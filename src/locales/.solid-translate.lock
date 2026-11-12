@@ -48717,6 +48717,986 @@
     "Your composer drafts stay with the account they belong to as you switch accounts, helping prevent unfinished messages and actions from appearing in another account. Ditto also warns you before a session-only draft disappears.": {
       "hash": "06501dd37dcb17f8",
       "source": "Your composer drafts stay with the account they belong to as you switch accounts, helping prevent unfinished messages and actions from appearing in another account. Ditto also warns you before a session-only draft disappears."
+    },
+    "{{amount}} in purchased credits": {
+      "hash": "b736ecadd0f143e9",
+      "source": "{{amount}} in purchased credits"
+    },
+    "{{n}} API and MCP keys": {
+      "hash": "4aa6cd1fa931521b",
+      "source": "{{n}} API and MCP keys"
+    },
+    "{{n}} API or MCP key": {
+      "hash": "652b4dc00fc6d79c",
+      "source": "{{n}} API or MCP key"
+    },
+    "{{n}} chat": {
+      "hash": "c19f70997fe55238",
+      "source": "{{n}} chat"
+    },
+    "{{n}} chats": {
+      "hash": "0a8059249da75d95",
+      "source": "{{n}} chats"
+    },
+    "{{n}} connected app": {
+      "hash": "f4bb712c52944a15",
+      "source": "{{n}} connected app"
+    },
+    "{{n}} connected apps": {
+      "hash": "34ea17af1e5ef7c1",
+      "source": "{{n}} connected apps"
+    },
+    "{{n}} custom MCP server": {
+      "hash": "7f1cd056c58fef13",
+      "source": "{{n}} custom MCP server"
+    },
+    "{{n}} custom MCP servers": {
+      "hash": "7897beea2c628eef",
+      "source": "{{n}} custom MCP servers"
+    },
+    "{{n}} developer app": {
+      "hash": "adf86cbdff17eff7",
+      "source": "{{n}} developer app"
+    },
+    "{{n}} developer apps": {
+      "hash": "fd151a3f5abd5690",
+      "source": "{{n}} developer apps"
+    },
+    "{{n}} file": {
+      "hash": "b99b18ddeb9e42de",
+      "source": "{{n}} file"
+    },
+    "{{n}} files": {
+      "hash": "54df4e808b2d0f2b",
+      "source": "{{n}} files"
+    },
+    "{{n}} memory": {
+      "hash": "a249b2925bee9a56",
+      "source": "{{n}} memory"
+    },
+    "{{n}} team membership": {
+      "hash": "12daa630d7b58318",
+      "source": "{{n}} team membership"
+    },
+    "{{n}} team memberships": {
+      "hash": "264122bdf81919fd",
+      "source": "{{n}} team memberships"
+    },
+    "{{n}} topics exist in both Spaces. Topics with the same name are combined; all memories are kept.": {
+      "hash": "1c7391f5629a5dad",
+      "source": "{{n}} topics exist in both Spaces. Topics with the same name are combined; all memories are kept."
+    },
+    "{{n}} vault secret": {
+      "hash": "9511caa717ee68dd",
+      "source": "{{n}} vault secret"
+    },
+    "{{n}} vault secrets": {
+      "hash": "215d31784599885a",
+      "source": "{{n}} vault secrets"
+    },
+    "{{name}} API key": {
+      "hash": "1b0d08a24c20e924",
+      "source": "{{name}} API key"
+    },
+    "{{name}}'s personal Space": {
+      "hash": "3a78b4d0a060a70a",
+      "source": "{{name}}'s personal Space"
+    },
+    "{{source}} merges into {{target}}": {
+      "hash": "cedf681cecab1eb9",
+      "source": "{{source}} merges into {{target}}"
+    },
+    "{{space}} → combined with {{into}}": {
+      "hash": "1d2543728699443f",
+      "source": "{{space}} → combined with {{into}}"
+    },
+    "{{space}} → moves as its own Space": {
+      "hash": "4b330d4a97f5a87a",
+      "source": "{{space}} → moves as its own Space"
+    },
+    "{{space}} → new Space “{{name}}”": {
+      "hash": "825c7813481a7027",
+      "source": "{{space}} → new Space “{{name}}”"
+    },
+    "{{space}} was merged into {{target}} and deleted.": {
+      "hash": "bdab8a0eae3b94c9",
+      "source": "{{space}} was merged into {{target}} and deleted."
+    },
+    "{0} approves next, from its own sign-in. Nothing moves until then.": {
+      "hash": "504535a3e6bcd427",
+      "source": "{0} approves next, from its own sign-in. Nothing moves until then."
+    },
+    "{0} asked for this. Approve only if both accounts are yours.": {
+      "hash": "99b01453d9a382b8",
+      "source": "{0} asked for this. Approve only if both accounts are yours."
+    },
+    "{0} can't be merged yet": {
+      "hash": "5b4e5bff3b3197bc",
+      "source": "{0} can't be merged yet"
+    },
+    "{0} has only its personal Space. Combine it with {1}, or keep it as a Space of its own.": {
+      "hash": "cd3ea6de910b3f44",
+      "source": "{0} has only its personal Space. Combine it with {1}, or keep it as a Space of its own."
+    },
+    "{0} is empty. Merging only deletes it.": {
+      "hash": "ca1079a0626c7fea",
+      "source": "{0} is empty. Merging only deletes it."
+    },
+    "{0} Spaces. Choose where each goes; memories, chats, agents and files move with their Space. Nothing changes until you confirm.": {
+      "hash": "0c524664586efe39",
+      "source": "{0} Spaces. Choose where each goes; memories, chats, agents and files move with their Space. Nothing changes until you confirm."
+    },
+    "{0} wants to merge into this account": {
+      "hash": "45d045820ae7588a",
+      "source": "{0} wants to merge into this account"
+    },
+    "{0} will be deleted.": {
+      "hash": "ec5cfa5653ad09b6",
+      "source": "{0} will be deleted."
+    },
+    "{0} will be permanently deleted": {
+      "hash": "ef9c5575f35f14d2",
+      "source": "{0} will be permanently deleted"
+    },
+    "1 topic exists in both Spaces. Topics with the same name are combined; all memories are kept.": {
+      "hash": "064fe483eb9719e9",
+      "source": "1 topic exists in both Spaces. Topics with the same name are combined; all memories are kept."
+    },
+    "A {{name}} key is already saved; saving a new one replaces it.": {
+      "hash": "54a38bca46826f78",
+      "source": "A {{name}} key is already saved; saving a new one replaces it."
+    },
+    "A merge is already open": {
+      "hash": "435446e687e2814e",
+      "source": "A merge is already open"
+    },
+    "A request from your other account may be waiting here. Try again.": {
+      "hash": "cdc7e920cbab197e",
+      "source": "A request from your other account may be waiting here. Try again."
+    },
+    "A Space can't merge into itself": {
+      "hash": "3301b20235a0a629",
+      "source": "A Space can't merge into itself"
+    },
+    "A team's inference endpoint saves into one of its Spaces": {
+      "hash": "b29c30ed25bb516f",
+      "source": "A team's inference endpoint saves into one of its Spaces"
+    },
+    "Account to delete after its data moves here": {
+      "hash": "e5ddd0bda5995811",
+      "source": "Account to delete after its data moves here"
+    },
+    "Account to keep": {
+      "hash": "2058d03300387278",
+      "source": "Account to keep"
+    },
+    "Accounts merged": {
+      "hash": "88d40ebdd956b5c8",
+      "source": "Accounts merged"
+    },
+    "Add a provider key from chat": {
+      "hash": "845239c92aca5083",
+      "source": "Add a provider key from chat"
+    },
+    "Add your {{name}} API key": {
+      "hash": "930f335d9408e8c0",
+      "source": "Add your {{name}} API key"
+    },
+    "After the merge, Ditto deletes it and anything that didn't move. You can't undo this.": {
+      "hash": "a6bbe3cad4c8e992",
+      "source": "After the merge, Ditto deletes it and anything that didn't move. You can't undo this."
+    },
+    "Agents and their chats move too. Sharing settings on {0} don't carry over.": {
+      "hash": "9cc27e8021f3a6a3",
+      "source": "Agents and their chats move too. Sharing settings on {0} don't carry over."
+    },
+    "An account can't merge into itself": {
+      "hash": "3236d3ef6d2437c3",
+      "source": "An account can't merge into itself"
+    },
+    "An account merge didn't finish": {
+      "hash": "678d86888a20386e",
+      "source": "An account merge didn't finish"
+    },
+    "An account that isn't signed in here": {
+      "hash": "098018814df98c02",
+      "source": "An account that isn't signed in here"
+    },
+    "An account that's being deleted can't be part of a merge. Choose another account.": {
+      "hash": "963abd3b74b0f004",
+      "source": "An account that's being deleted can't be part of a merge. Choose another account."
+    },
+    "Another Space": {
+      "hash": "8eec504635228489",
+      "source": "Another Space"
+    },
+    "API and MCP keys": {
+      "hash": "0a53947dba5aa28f",
+      "source": "API and MCP keys"
+    },
+    "Approve merge": {
+      "hash": "8ee60c124b484db4",
+      "source": "Approve merge"
+    },
+    "Arrives as {0}.": {
+      "hash": "29f826bf129b6054",
+      "source": "Arrives as {0}."
+    },
+    "Arrives as a separate Space you can switch to.": {
+      "hash": "0143212f32d59e77",
+      "source": "Arrives as a separate Space you can switch to."
+    },
+    "Attach images, documents, or audio to a Temporary Chat message and include them in follow-up questions. Temporary uploads are removed when the session ends, and attachments won’t carry into another chat.": {
+      "hash": "11191f31fca570e5",
+      "source": "Attach images, documents, or audio to a Temporary Chat message and include them in follow-up questions. Temporary uploads are removed when the session ends, and attachments won’t carry into another chat."
+    },
+    "Bookmarks, drafts and automations move with their Spaces.": {
+      "hash": "a8704917d8ecd4ab",
+      "source": "Bookmarks, drafts and automations move with their Spaces."
+    },
+    "Bring another account's Spaces (memories, chats, files) and purchased credits into {0}. The other account is deleted.": {
+      "hash": "91e9747ec2a8ece1",
+      "source": "Bring another account's Spaces (memories, chats, files) and purchased credits into {0}. The other account is deleted."
+    },
+    "Bring two Ditto accounts together": {
+      "hash": "ce01c112f6822d99",
+      "source": "Bring two Ditto accounts together"
+    },
+    "Cancel request": {
+      "hash": "56196683592dab4d",
+      "source": "Cancel request"
+    },
+    "Cancelled. Purchased credits move; plan allowances don't.": {
+      "hash": "55426ad9d7d44944",
+      "source": "Cancelled. Purchased credits move; plan allowances don't."
+    },
+    "Check the email, or sign in to that account on this device and choose it.": {
+      "hash": "f9aa772f5bfc19e7",
+      "source": "Check the email, or sign in to that account on this device and choose it."
+    },
+    "Check where each Space goes": {
+      "hash": "276e4d5fb1b3325d",
+      "source": "Check where each Space goes"
+    },
+    "Checking what moves…": {
+      "hash": "dc3d1b21313bffb3",
+      "source": "Checking what moves…"
+    },
+    "Choose a different account.": {
+      "hash": "90c138e7d33504a4",
+      "source": "Choose a different account."
+    },
+    "Choose a different Space to merge into.": {
+      "hash": "b1a277682b711442",
+      "source": "Choose a different Space to merge into."
+    },
+    "Choose a Space to merge": {
+      "hash": "274f24b9039d8767",
+      "source": "Choose a Space to merge"
+    },
+    "Choose a Space to merge into": {
+      "hash": "a42298dac39e5e0e",
+      "source": "Choose a Space to merge into"
+    },
+    "Choose a Space to see what moves.": {
+      "hash": "f86841fa14f63e48",
+      "source": "Choose a Space to see what moves."
+    },
+    "Choose different Spaces, then try again.": {
+      "hash": "766e8e3190b307bc",
+      "source": "Choose different Spaces, then try again."
+    },
+    "Choose where each Space goes": {
+      "hash": "13a67a779befe3ef",
+      "source": "Choose where each Space goes"
+    },
+    "Combine two of your Spaces": {
+      "hash": "7f7cf719c2c67975",
+      "source": "Combine two of your Spaces"
+    },
+    "Combine with {0}": {
+      "hash": "19e520cdf8f6aba5",
+      "source": "Combine with {0}"
+    },
+    "Combine with a Space there": {
+      "hash": "25e0a38554f7c45b",
+      "source": "Combine with a Space there"
+    },
+    "Combine your personal Spaces": {
+      "hash": "4d9a67ee2594d2eb",
+      "source": "Combine your personal Spaces"
+    },
+    "Come back once these are done. Nothing has changed.": {
+      "hash": "c2a273aba0de7e48",
+      "source": "Come back once these are done. Nothing has changed."
+    },
+    "Continue as {0}": {
+      "hash": "f32e2be99d248244",
+      "source": "Continue as {0}"
+    },
+    "Couldn't cancel the merge request": {
+      "hash": "12d0fc6906e2b1d2",
+      "source": "Couldn't cancel the merge request"
+    },
+    "Couldn't load merge requests": {
+      "hash": "680cec5fa6bec4a1",
+      "source": "Couldn't load merge requests"
+    },
+    "Couldn't merge the accounts": {
+      "hash": "4f0c0b74507c746f",
+      "source": "Couldn't merge the accounts"
+    },
+    "Couldn't merge the Spaces": {
+      "hash": "634f53cbb23bc5fc",
+      "source": "Couldn't merge the Spaces"
+    },
+    "Couldn't restart finishing the merge": {
+      "hash": "6347edf3d5a22a2d",
+      "source": "Couldn't restart finishing the merge"
+    },
+    "Couldn't save the {{name}} key": {
+      "hash": "0af2cbc41d5e43fc",
+      "source": "Couldn't save the {{name}} key"
+    },
+    "Couldn't start signing in to the other account. Try again.": {
+      "hash": "38fc1d3005d77600",
+      "source": "Couldn't start signing in to the other account. Try again."
+    },
+    "Couldn't start the merge": {
+      "hash": "f38bc232eb1a815e",
+      "source": "Couldn't start the merge"
+    },
+    "Custom MCP servers": {
+      "hash": "c1934afb6f1ab6fd",
+      "source": "Custom MCP servers"
+    },
+    "Deleted with the account.": {
+      "hash": "0717f2bcc8c44d7c",
+      "source": "Deleted with the account."
+    },
+    "Developer apps": {
+      "hash": "7acd1409f6b93f2f",
+      "source": "Developer apps"
+    },
+    "Disconnect the bucket in Settings › Storage first.": {
+      "hash": "26e34eb7026dfb25",
+      "source": "Disconnect the bucket in Settings › Storage first."
+    },
+    "Disconnected. Reconnect them on the account you keep.": {
+      "hash": "492c0334ff054d89",
+      "source": "Disconnected. Reconnect them on the account you keep."
+    },
+    "Ditto deletes {0} after {1} approves. Nothing moves until then, and you can cancel the request from the same page.": {
+      "hash": "4bd26324891356b1",
+      "source": "Ditto deletes {0} after {1} approves. Nothing moves until then, and you can cancel the request from the same page."
+    },
+    "Ditto deletes {0} after {1} approves. Nothing moves until then.": {
+      "hash": "4d102b4bdef1c7a6",
+      "source": "Ditto deletes {0} after {1} approves. Nothing moves until then."
+    },
+    "Ditto deletes {0} once its contents move. You can't undo this.": {
+      "hash": "fdd24f138d50aee2",
+      "source": "Ditto deletes {0} once its contents move. You can't undo this."
+    },
+    "Doesn't move": {
+      "hash": "36b15ce5d335d7da",
+      "source": "Doesn't move"
+    },
+    "Done. Everything that moves is in {0}, and Ditto deleted {1}.": {
+      "hash": "04b552e1b4cf5522",
+      "source": "Done. Everything that moves is in {0}, and Ditto deleted {1}."
+    },
+    "Email of the account to keep": {
+      "hash": "7e468abcf5a96805",
+      "source": "Email of the account to keep"
+    },
+    "Encrypted Spaces can't be merged": {
+      "hash": "4184a7537a0ccc71",
+      "source": "Encrypted Spaces can't be merged"
+    },
+    "End. Ask to be invited again with the account you keep.": {
+      "hash": "0181c63cdd8cacd1",
+      "source": "End. Ask to be invited again with the account you keep."
+    },
+    "Enter the email of a different Ditto account.": {
+      "hash": "473900cc86169039",
+      "source": "Enter the email of a different Ditto account."
+    },
+    "Expires {0}.": {
+      "hash": "1fadced3e89c4d4b",
+      "source": "Expires {0}."
+    },
+    "Export a copy first": {
+      "hash": "b6e9b62cde815cc9",
+      "source": "Export a copy first"
+    },
+    "Finish or cancel the open merge request above before starting another.": {
+      "hash": "26f60a0336d8c8fa",
+      "source": "Finish or cancel the open merge request above before starting another."
+    },
+    "Finish or cancel the open merge request in Settings › Account first.": {
+      "hash": "8b88dcce9d83eed5",
+      "source": "Finish or cancel the open merge request in Settings › Account first."
+    },
+    "Finished {0}.": {
+      "hash": "7ff6751aa561726a",
+      "source": "Finished {0}."
+    },
+    "Finishing stopped after the data moved.": {
+      "hash": "115194e968f240c3",
+      "source": "Finishing stopped after the data moved."
+    },
+    "Finishing takes a few minutes. You can keep using Ditto, and Settings › Account shows when it's done.": {
+      "hash": "9f89f55aa79d055d",
+      "source": "Finishing takes a few minutes. You can keep using Ditto, and Settings › Account shows when it's done."
+    },
+    "Finishing the merge": {
+      "hash": "4469a9b5f3f41826",
+      "source": "Finishing the merge"
+    },
+    "Finishing the merge stopped": {
+      "hash": "038d665485cfd260",
+      "source": "Finishing the merge stopped"
+    },
+    "Get a {{name}} key": {
+      "hash": "0a0571a18228800b",
+      "source": "Get a {{name}} key"
+    },
+    "Give the Space a name.": {
+      "hash": "0b888b32a3cf6100",
+      "source": "Give the Space a name."
+    },
+    "If WhatsApp revokes Ditto’s linked-device session, choose Reconnect WhatsApp to pair the device again on the existing connection. Your connection and message history stay in place while you scan the new QR code.": {
+      "hash": "fe7795a32760b893",
+      "source": "If WhatsApp revokes Ditto’s linked-device session, choose Reconnect WhatsApp to pair the device again on the existing connection. Your connection and message history stay in place while you scan the new QR code."
+    },
+    "In Settings, start a merge between two Ditto accounts, choose where the Spaces should go, and review the plan before confirming. Both account owners must approve; when the merge completes, Ditto deletes the account you chose to merge away.": {
+      "hash": "3921b86715a8b957",
+      "source": "In Settings, start a merge between two Ditto accounts, choose where the Spaces should go, and review the plan before confirming. Both account owners must approve; when the merge completes, Ditto deletes the account you chose to merge away."
+    },
+    "It approves the merge from its own Settings.": {
+      "hash": "8d395219eb99e9c3",
+      "source": "It approves the merge from its own Settings."
+    },
+    "It expired or was cancelled. Start a new merge.": {
+      "hash": "599b1e1035126823",
+      "source": "It expired or was cancelled. Start a new merge."
+    },
+    "It is saved encrypted to your account and used to run {0} models. It never appears in this chat.": {
+      "hash": "1bb945e2404d6255",
+      "source": "It is saved encrypted to your account and used to run {0} models. It never appears in this chat."
+    },
+    "It may have been deleted, or it isn't yours to merge.": {
+      "hash": "f4057dd259fb9d17",
+      "source": "It may have been deleted, or it isn't yours to merge."
+    },
+    "It stores files in its own storage bucket. Disconnect the bucket in its Settings › Privacy & security › Private storage, then try again.": {
+      "hash": "7eda52c77f6ba906",
+      "source": "It stores files in its own storage bucket. Disconnect the bucket in its Settings › Privacy & security › Private storage, then try again."
+    },
+    "It's being deleted": {
+      "hash": "5335c58cc1cb2209",
+      "source": "It's being deleted"
+    },
+    "It's the only owner of a team": {
+      "hash": "f5e20cfebc308ff4",
+      "source": "It's the only owner of a team"
+    },
+    "Its contents join the personal Space there.": {
+      "hash": "c40e81fc545b42dd",
+      "source": "Its contents join the personal Space there."
+    },
+    "Its contents join the Space you choose.": {
+      "hash": "8feed991c6565d9e",
+      "source": "Its contents join the Space you choose."
+    },
+    "Its files live in its own storage bucket": {
+      "hash": "4f5a1f590a3816eb",
+      "source": "Its files live in its own storage bucket"
+    },
+    "its Spaces": {
+      "hash": "2ba329f5fc304540",
+      "source": "its Spaces"
+    },
+    "Keep as its own Space": {
+      "hash": "e29ec680f7651b67",
+      "source": "Keep as its own Space"
+    },
+    "Loading that account's Spaces…": {
+      "hash": "c796ccaaac1fe374",
+      "source": "Loading that account's Spaces…"
+    },
+    "Loading the Spaces of {0}…": {
+      "hash": "82d67190a23c1bbc",
+      "source": "Loading the Spaces of {0}…"
+    },
+    "Make another member an owner of the team in the Admin console first.": {
+      "hash": "f29a93ce3be1410b",
+      "source": "Make another member an owner of the team in the Admin console first."
+    },
+    "Memories, chats, files and agents move into another Space; sharing settings don't. The Space you merge is then deleted.": {
+      "hash": "45a53ea64965875e",
+      "source": "Memories, chats, files and agents move into another Space; sharing settings don't. The Space you merge is then deleted."
+    },
+    "Memories, chats, files and agents move; sharing settings don't. The Space you merge is then deleted.": {
+      "hash": "dc1b5d81040d5778",
+      "source": "Memories, chats, files and agents move; sharing settings don't. The Space you merge is then deleted."
+    },
+    "Merge {0} into this account?": {
+      "hash": "1b27c45d1986fa18",
+      "source": "Merge {0} into this account?"
+    },
+    "Merge accounts": {
+      "hash": "3f284252b3814ab3",
+      "source": "Merge accounts"
+    },
+    "Merge accounts and Spaces": {
+      "hash": "d7b5a05d51ed9308",
+      "source": "Merge accounts and Spaces"
+    },
+    "Merge and delete {0}": {
+      "hash": "3dc2fa8bc3fce35d",
+      "source": "Merge and delete {0}"
+    },
+    "Merge and delete account": {
+      "hash": "52b121e24479e76d",
+      "source": "Merge and delete account"
+    },
+    "Merge and delete Space": {
+      "hash": "5bde6f243b4b1c25",
+      "source": "Merge and delete Space"
+    },
+    "Merge into another Space": {
+      "hash": "41a5f24c1867b6fd",
+      "source": "Merge into another Space"
+    },
+    "Merge or delete account": {
+      "hash": "b2cf8f000e9b9ca8",
+      "source": "Merge or delete account"
+    },
+    "Merge request cancelled": {
+      "hash": "e384ace0b8386d71",
+      "source": "Merge request cancelled"
+    },
+    "Merge request declined": {
+      "hash": "584b44e0337a955e",
+      "source": "Merge request declined"
+    },
+    "Merge requested": {
+      "hash": "263fc92e06f023c7",
+      "source": "Merge requested"
+    },
+    "Merge requests": {
+      "hash": "5aa2652026cae681",
+      "source": "Merge requests"
+    },
+    "Merge Space": {
+      "hash": "9c6dba62fb692c7b",
+      "source": "Merge Space"
+    },
+    "Merge Spaces": {
+      "hash": "207a4601073d2483",
+      "source": "Merge Spaces"
+    },
+    "Merge started": {
+      "hash": "edf9fb84b61d7f55",
+      "source": "Merge started"
+    },
+    "Merge started: {{source}} is moving into this account.": {
+      "hash": "09bbb1e7efee474e",
+      "source": "Merge started: {{source}} is moving into this account."
+    },
+    "Merge started. You're now using {{account}}.": {
+      "hash": "28b0520f40efc4b1",
+      "source": "Merge started. You're now using {{account}}."
+    },
+    "Merge two Ditto accounts": {
+      "hash": "595d8ba37dea72e4",
+      "source": "Merge two Ditto accounts"
+    },
+    "Merged {0} into {1}": {
+      "hash": "6db40eb530896750",
+      "source": "Merged {0} into {1}"
+    },
+    "Move {0} into another account.": {
+      "hash": "ca409729437c95d9",
+      "source": "Move {0} into another account."
+    },
+    "Move {0}'s memories, chats and files into another Space, then delete {1}.": {
+      "hash": "b5797ea80c65bf6d",
+      "source": "Move {0}'s memories, chats and files into another Space, then delete {1}."
+    },
+    "Move as its own Space": {
+      "hash": "fb4f5864d8102fc8",
+      "source": "Move as its own Space"
+    },
+    "Move Spaces (memories, chats, files) and purchased credits into one account. The other account is then deleted.": {
+      "hash": "c6926af73f353060",
+      "source": "Move Spaces (memories, chats, files) and purchased credits into one account. The other account is then deleted."
+    },
+    "Moved": {
+      "hash": "b11c9047f3512271",
+      "source": "Moved"
+    },
+    "Moves here: {{spaces}}, plus {{amount}} in credits.": {
+      "hash": "e5e4d61a3cf692ea",
+      "source": "Moves here: {{spaces}}, plus {{amount}} in credits."
+    },
+    "Moves here: {{spaces}}.": {
+      "hash": "4ee830e157580d9e",
+      "source": "Moves here: {{spaces}}."
+    },
+    "Moves into {0}: {1}.": {
+      "hash": "14777a4a14a985b6",
+      "source": "Moves into {0}: {1}."
+    },
+    "Moves to {0}": {
+      "hash": "f5fa188b8f2a9e40",
+      "source": "Moves to {0}"
+    },
+    "Moves to this account": {
+      "hash": "df17ccd30eb8d121",
+      "source": "Moves to this account"
+    },
+    "No Ditto account uses that email": {
+      "hash": "4ef528dc29bd1c5e",
+      "source": "No Ditto account uses that email"
+    },
+    "One of the Space choices is no longer valid. Go back, review them, then try again.": {
+      "hash": "e9daaa89e685ff3c",
+      "source": "One of the Space choices is no longer valid. Go back, review them, then try again."
+    },
+    "one of your Spaces": {
+      "hash": "b8dd9031c005dc68",
+      "source": "one of your Spaces"
+    },
+    "One personal Space with both histories. Topics with the same name are combined; all memories are kept.": {
+      "hash": "2dd0ccedc9cee1b3",
+      "source": "One personal Space with both histories. Topics with the same name are combined; all memories are kept."
+    },
+    "Only Spaces you own yourself can be merged.": {
+      "hash": "814681a0812007fa",
+      "source": "Only Spaces you own yourself can be merged."
+    },
+    "Other account settings": {
+      "hash": "751c7f558a92812d",
+      "source": "Other account settings"
+    },
+    "Paste your {{name}} API key": {
+      "hash": "5b486c95f9343a5a",
+      "source": "Paste your {{name}} API key"
+    },
+    "Pick another Space, then try again.": {
+      "hash": "4eadda0fa3a52bc9",
+      "source": "Pick another Space, then try again."
+    },
+    "Point that endpoint at another Space in the Admin console first.": {
+      "hash": "e7a3611a66d99aca",
+      "source": "Point that endpoint at another Space in the Admin console first."
+    },
+    "Preparing a secure API key card...": {
+      "hash": "3e244539aa37078a",
+      "source": "Preparing a secure API key card..."
+    },
+    "Preview what will move when you merge one of your personal Spaces into another. The merge moves memories, chats, files, and agents to the destination, then removes the source Space; its sharing settings don’t transfer.": {
+      "hash": "988a0276d4873859",
+      "source": "Preview what will move when you merge one of your personal Spaces into another. The merge moves memories, chats, files, and agents to the destination, then removes the source Space; its sharing settings don’t transfer."
+    },
+    "Reconnect WhatsApp": {
+      "hash": "b346fa0fde5bbe12",
+      "source": "Reconnect WhatsApp"
+    },
+    "Reconnect without losing your chat history": {
+      "hash": "9402358d7f41a6a6",
+      "source": "Reconnect without losing your chat history"
+    },
+    "Removed. Add them again on the account you keep.": {
+      "hash": "b661d042e2a83ab6",
+      "source": "Removed. Add them again on the account you keep."
+    },
+    "Replace key": {
+      "hash": "548dca59aca6ba0f",
+      "source": "Replace key"
+    },
+    "Request merge": {
+      "hash": "f4658411fede3dc1",
+      "source": "Request merge"
+    },
+    "Resolve the items the merge lists, then try again.": {
+      "hash": "2ee2dca9d7d77140",
+      "source": "Resolve the items the merge lists, then try again."
+    },
+    "Review and confirm": {
+      "hash": "f330af3bc4651002",
+      "source": "Review and confirm"
+    },
+    "Save a provider key in a secure chat card": {
+      "hash": "6c3ee8f4e9174b50",
+      "source": "Save a provider key in a secure chat card"
+    },
+    "Send feedback from Settings › Help and feedback so the team can look.": {
+      "hash": "da048765aea8e6b4",
+      "source": "Send feedback from Settings › Help and feedback so the team can look."
+    },
+    "Send feedback so the team can look at what happened.": {
+      "hash": "4c0fc04ad72c2aa2",
+      "source": "Send feedback so the team can look at what happened."
+    },
+    "Send images, documents, and audio temporarily": {
+      "hash": "548badbed72c2594",
+      "source": "Send images, documents, and audio temporarily"
+    },
+    "Share them again from the account you keep.": {
+      "hash": "c22b83a858bef521",
+      "source": "Share them again from the account you keep."
+    },
+    "Sharing settings on moved Spaces": {
+      "hash": "f6657f730f1a50b7",
+      "source": "Sharing settings on moved Spaces"
+    },
+    "Showed a secure API key card": {
+      "hash": "b15d00d0506be2f8",
+      "source": "Showed a secure API key card"
+    },
+    "Sign in to another account": {
+      "hash": "49077ef2d8425d18",
+      "source": "Sign in to another account"
+    },
+    "Sign in to approve here": {
+      "hash": "c91c4b89651a4fa2",
+      "source": "Sign in to approve here"
+    },
+    "Sign in to the other account on this device first. You come back here afterwards.": {
+      "hash": "246f93ae9f616a65",
+      "source": "Sign in to the other account on this device first. You come back here afterwards."
+    },
+    "Some of its Spaces are encrypted": {
+      "hash": "9a50854bd27d2a65",
+      "source": "Some of its Spaces are encrypted"
+    },
+    "Something needs attention before it can be merged": {
+      "hash": "94b2c687f820c8f4",
+      "source": "Something needs attention before it can be merged"
+    },
+    "Space to combine {{name}} with": {
+      "hash": "c9ff53e5ca1fde34",
+      "source": "Space to combine {{name}} with"
+    },
+    "Spaces and credits are already in {0}. Try again to finish copying files and deleting {1}.": {
+      "hash": "52f2c3a520aba466",
+      "source": "Spaces and credits are already in {0}. Try again to finish copying files and deleting {1}."
+    },
+    "Spaces and credits from {0} are moving into {1}. Ditto is copying files, then deletes {2}.": {
+      "hash": "b8f9f94e9d463b8c",
+      "source": "Spaces and credits from {0} are moving into {1}. Ditto is copying files, then deletes {2}."
+    },
+    "Spaces and credits from {0} are moving into this account. Ditto is copying files, then deletes {1}.": {
+      "hash": "e07f4f143a3aa472",
+      "source": "Spaces and credits from {0} are moving into this account. Ditto is copying files, then deletes {1}."
+    },
+    "Spaces and credits from {0} are moving to {1}. Ditto is copying files, then deletes {2}.": {
+      "hash": "9bc2db27ec6fba9c",
+      "source": "Spaces and credits from {0} are moving to {1}. Ditto is copying files, then deletes {2}."
+    },
+    "Stays": {
+      "hash": "cd797aae8e52c1e2",
+      "source": "Stays"
+    },
+    "Step {0} of 3": {
+      "hash": "c0c180baf06920a9",
+      "source": "Step {0} of 3"
+    },
+    "Stop working. Create new keys on the account you keep.": {
+      "hash": "a4ceeceba71fa786",
+      "source": "Stop working. Create new keys on the account you keep."
+    },
+    "Switch to {{account}} from the account menu.": {
+      "hash": "6e357ce471c5b344",
+      "source": "Switch to {{account}} from the account menu."
+    },
+    "Team memberships": {
+      "hash": "3480812155b536b1",
+      "source": "Team memberships"
+    },
+    "Team Spaces can't be merged here": {
+      "hash": "d86fb63b8b39716f",
+      "source": "Team Spaces can't be merged here"
+    },
+    "That account can't receive files yet": {
+      "hash": "45bab8474ac0a0b2",
+      "source": "That account can't receive files yet"
+    },
+    "That account's Spaces couldn't load.": {
+      "hash": "d6431e83cf05a26a",
+      "source": "That account's Spaces couldn't load."
+    },
+    "The account's other Spaces show up here when it's signed in on this device.": {
+      "hash": "1cbcefa044df8e8e",
+      "source": "The account's other Spaces show up here when it's signed in on this device."
+    },
+    "The email doesn't match": {
+      "hash": "4b269984493c2300",
+      "source": "The email doesn't match"
+    },
+    "The merge didn't finish": {
+      "hash": "8536e103a40e0d8a",
+      "source": "The merge didn't finish"
+    },
+    "The name doesn't match": {
+      "hash": "e41a582e103ced8f",
+      "source": "The name doesn't match"
+    },
+    "the other account": {
+      "hash": "aa6006ab1b86a341",
+      "source": "the other account"
+    },
+    "The other account": {
+      "hash": "2a7ac7b1a18c43f6",
+      "source": "The other account"
+    },
+    "the other Space": {
+      "hash": "cdb9c6068be76279",
+      "source": "the other Space"
+    },
+    "the personal Space of {{email}}": {
+      "hash": "ee8d011cec21ce9a",
+      "source": "the personal Space of {{email}}"
+    },
+    "The Spaces of {0} couldn't load, so you can't choose where yours go yet.": {
+      "hash": "dff39e8426c3e1e2",
+      "source": "The Spaces of {0} couldn't load, so you can't choose where yours go yet."
+    },
+    "Then Ditto deletes {0}.": {
+      "hash": "7560d31649a0d989",
+      "source": "Then Ditto deletes {0}."
+    },
+    "These Spaces can't be merged": {
+      "hash": "65c542eeb7bae3d4",
+      "source": "These Spaces can't be merged"
+    },
+    "this account": {
+      "hash": "2faca96de47e02cf",
+      "source": "this account"
+    },
+    "This account": {
+      "hash": "7c18ebbe6589c14f",
+      "source": "This account"
+    },
+    "This account can't be merged yet": {
+      "hash": "16d63f2494dc0edc",
+      "source": "This account can't be merged yet"
+    },
+    "This merge request isn't available": {
+      "hash": "9f6140d5a5044a18",
+      "source": "This merge request isn't available"
+    },
+    "This Space isn't available": {
+      "hash": "ebd253a5ea384b63",
+      "source": "This Space isn't available"
+    },
+    "To keep a copy, export it while signed in to {0}.": {
+      "hash": "f3dae72edd50594f",
+      "source": "To keep a copy, export it while signed in to {0}."
+    },
+    "Try again. Anything that already moved stays where it is.": {
+      "hash": "d662c0d437c92fda",
+      "source": "Try again. Anything that already moved stays where it is."
+    },
+    "Try finishing again": {
+      "hash": "0a8c7b8013fc5151",
+      "source": "Try finishing again"
+    },
+    "Turn off encryption for both Spaces in Settings › Privacy & security, then try again.": {
+      "hash": "e39776362820b136",
+      "source": "Turn off encryption for both Spaces in Settings › Privacy & security, then try again."
+    },
+    "Turn off encryption in Settings › Privacy & security while signed in to that account.": {
+      "hash": "dffe1dd31870f928",
+      "source": "Turn off encryption in Settings › Privacy & security while signed in to that account."
+    },
+    "Type {0} to confirm": {
+      "hash": "3fdb500a88757fb4",
+      "source": "Type {0} to confirm"
+    },
+    "Type the email of the account being merged exactly as shown.": {
+      "hash": "952218179db4087d",
+      "source": "Type the email of the account being merged exactly as shown."
+    },
+    "Type the Space's name exactly as shown.": {
+      "hash": "891107c903857e9f",
+      "source": "Type the Space's name exactly as shown."
+    },
+    "Use 120 characters or fewer.": {
+      "hash": "f825c4fef7ce02e3",
+      "source": "Use 120 characters or fewer."
+    },
+    "Use attachments in Temporary Chat": {
+      "hash": "588a9c029cae581d",
+      "source": "Use attachments in Temporary Chat"
+    },
+    "Vault secrets": {
+      "hash": "920ef07f84ca921a",
+      "source": "Vault secrets"
+    },
+    "Wait for its running jobs or batches to finish, then try again, so no credits are left behind.": {
+      "hash": "c42f4e88bd687534",
+      "source": "Wait for its running jobs or batches to finish, then try again, so no credits are left behind."
+    },
+    "Wait for the account merge above to finish.": {
+      "hash": "7e9ae5f5b7c7f752",
+      "source": "Wait for the account merge above to finish."
+    },
+    "Waiting for {0} to approve": {
+      "hash": "10c7df829a03d750",
+      "source": "Waiting for {0} to approve"
+    },
+    "Waiting for {0} to approve. Sign in to that account, open Settings › Account › Merge or delete account, and approve the request.": {
+      "hash": "2891778f2bb53ff6",
+      "source": "Waiting for {0} to approve. Sign in to that account, open Settings › Account › Merge or delete account, and approve the request."
+    },
+    "When Ditto asks you to add a provider key, enter it in the masked card in chat and save it securely. The key isn’t added to the conversation, and the card only shows whether it’s saved.": {
+      "hash": "7f8917b29d617985",
+      "source": "When Ditto asks you to add a provider key, enter it in the masked card in chat and save it securely. The key isn’t added to the conversation, and the card only shows whether it’s saved."
+    },
+    "Which account keeps everything?": {
+      "hash": "bf59f313e8972e1b",
+      "source": "Which account keeps everything?"
+    },
+    "Will be deleted": {
+      "hash": "6f36dd2498f49dd5",
+      "source": "Will be deleted"
+    },
+    "Word documents can't be sent in a temporary chat. Remove them to send.": {
+      "hash": "405b915de7c97d68",
+      "source": "Word documents can't be sent in a temporary chat. Remove them to send."
+    },
+    "Work running on it is holding credits": {
+      "hash": "5d5e280e24265b2d",
+      "source": "Work running on it is holding credits"
+    },
+    "You have no other Spaces of your own to merge. Spaces owned by a team can't be merged here.": {
+      "hash": "5d6b0e4dafcf7b09",
+      "source": "You have no other Spaces of your own to merge. Spaces owned by a team can't be merged here."
+    },
+    "You have only your personal Space. Create another Space to merge it later.": {
+      "hash": "8ddd99667661fb0a",
+      "source": "You have only your personal Space. Create another Space to merge it later."
+    },
+    "Your merge choices are kept. Open Merge accounts to continue.": {
+      "hash": "094032c29a6a6466",
+      "source": "Your merge choices are kept. Open Merge accounts to continue."
+    },
+    "Your request is saved, but approving it didn't finish. Try again, or cancel it from Settings › Account.": {
+      "hash": "29ebe93d37da95c4",
+      "source": "Your request is saved, but approving it didn't finish. Try again, or cancel it from Settings › Account."
+    },
+    "Your Spaces couldn't load.": {
+      "hash": "9ffa9eb20a481b74",
+      "source": "Your Spaces couldn't load."
+    },
+    "Your Spaces didn't load.": {
+      "hash": "f6c11b628e2f68f1",
+      "source": "Your Spaces didn't load."
     }
   }
 }
