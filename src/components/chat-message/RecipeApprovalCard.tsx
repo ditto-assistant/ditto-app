@@ -237,13 +237,18 @@ function markSuperseded(id: string) {
 // Save progress by account and tool-call id: transcript and attention-deck
 // copies share pending/errors and retire Apply only after both writes succeed.
 // After a reload, persisted decisions and entity lookups recover completion.
-type CardDecision = "applying" | "applied" | "dismissed" | "error"
-// stalled marks an "applying" that outlived APPLY_STALL_MS; the card renders
-// its own (translated) message for it.
+type CardDecision =
+  | "applying"
+  | "dismissing"
+  | "applied"
+  | "dismissed"
+  | "error"
+// A stalled decision outlived APPLY_STALL_MS; the card renders its own
+// translated message for the attempted action.
 type CardProgress = {
   decision: CardDecision
   error: string
-  stalled?: boolean
+  stalled?: "apply" | "dismiss"
   // What an applied card created, so every copy of it can open or run it.
   saved?: SavedWorkflow
 }
@@ -270,12 +275,16 @@ function recordCardDecision(
   if (cardDecisions().get(id)?.decision === "applied") return
   const progress: CardProgress = { decision, error, saved }
   setCardDecisions((prev) => new Map(prev).set(id, progress))
-  if (decision !== "applying") return
+  if (decision !== "applying" && decision !== "dismissing") return
   setTimeout(() => {
     // Only this attempt: a newer decision (or a retry) has its own entry.
     if (cardDecisions().get(id) !== progress) return
     setCardDecisions((prev) =>
-      new Map(prev).set(id, { decision: "error", error: "", stalled: true })
+      new Map(prev).set(id, {
+        decision: "error",
+        error: "",
+        stalled: decision === "dismissing" ? "dismiss" : "apply",
+      })
     )
   }, APPLY_STALL_MS)
 }
@@ -386,12 +395,14 @@ export const RecipeApprovalCard: Component<{
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // seed + self-heal query.
   const [override, setOverride] = createSignal<
-    "applying" | "applied" | "cancelled" | "error" | null
+    "applying" | "dismissing" | "applied" | "cancelled" | "error" | null
   >(null)
   const [editing, setEditing] = createSignal(false)
   const [localError, setLocalError] = createSignal("")
   const errorMsg = () => {
     const decision = sessionDecision()
+    if (decision?.stalled === "dismiss")
+      return t(msg("Could not save your choice. Try again."))
     if (decision?.stalled)
       return t(
         msg(
@@ -426,12 +437,23 @@ export const RecipeApprovalCard: Component<{
   const savedSchedule = () => queryData(healedSchedule)
 
   const state = createMemo<
-    "pending" | "applying" | "applied" | "cancelled" | "error" | "superseded"
+    | "pending"
+    | "applying"
+    | "dismissing"
+    | "applied"
+    | "cancelled"
+    | "error"
+    | "superseded"
   >(() => {
     const decided = sessionDecision()?.decision
     if (decided === "applied" || seededApplied()) return "applied"
     if (decided === "dismissed" || seededDismissed()) return "cancelled"
-    if (decided === "applying" || decided === "error") return decided
+    if (
+      decided === "applying" ||
+      decided === "dismissing" ||
+      decided === "error"
+    )
+      return decided
     const o = override()
     if (o) return o
     const recipe = savedRecipe()
@@ -445,8 +467,10 @@ export const RecipeApprovalCard: Component<{
     if (isSuperseded()) return "superseded"
     return "pending"
   })
+  const decisionPending = () =>
+    state() === "applying" || state() === "dismissing"
   const setState = (
-    next: "applying" | "applied" | "cancelled" | "error",
+    next: "applying" | "dismissing" | "applied" | "cancelled" | "error",
     saved?: SavedWorkflow
   ) => {
     if (progressKey()) {
@@ -502,7 +526,10 @@ export const RecipeApprovalCard: Component<{
   // Follow the stored card as it refreshes. A local start fills the gap until
   // the backend's stamp reaches this copy of the proposal.
   const storedRunId = () => props.proposal.lastRunId ?? ""
-  const [localRun, setLocalRun] = createSignal<{ id: string; previous: string }>()
+  const [localRun, setLocalRun] = createSignal<{
+    id: string
+    previous: string
+  }>()
   const startedRunId = () => {
     const stored = storedRunId()
     const local = localRun()
@@ -830,7 +857,7 @@ export const RecipeApprovalCard: Component<{
   // Edit form, which applies through this same path. Resolves false on failure
   // so the edit form can stay open.
   const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
-    if (statusBlocked() || state() === "applying") return false
+    if (statusBlocked() || decisionPending()) return false
     if (state() === "applied") return true
     // The card changes shape twice (Creating…, then the live workflow card)
     // and the chat refetches; the feed's scroll anchoring keeps it in place.
@@ -921,11 +948,10 @@ export const RecipeApprovalCard: Component<{
   }
 
   const onDismiss = async () => {
-    if (statusBlocked() || state() === "applying" || state() === "applied")
-      return
+    if (statusBlocked() || decisionPending() || state() === "applied") return
     const title = spec().name
     if (props.proposal.authoringOperationId) {
-      setState("applying")
+      setState("dismissing")
       try {
         await recordDecision(props.idempotencyKey, { status: "dismissed" })
       } catch {
@@ -1233,7 +1259,7 @@ export const RecipeApprovalCard: Component<{
                             otherText={draftFor(p).otherText}
                             error={typedError(p)}
                             invalid={isMissingInput(p)}
-                            disabled={state() === "applying"}
+                            disabled={decisionPending()}
                             onChange={(values) => setDraft(p, { values })}
                             onOtherChange={(otherText) =>
                               setDraft(p, { otherText })
@@ -1262,7 +1288,7 @@ export const RecipeApprovalCard: Component<{
                           class="min-h-11 md:min-h-9"
                           value={textFor(p)}
                           placeholder={p.description || undefined}
-                          disabled={state() === "applying"}
+                          disabled={decisionPending()}
                           aria-required={p.required ? "true" : undefined}
                           aria-invalid={isMissingInput(p) ? "true" : undefined}
                           onInput={(e) =>
@@ -1601,9 +1627,7 @@ export const RecipeApprovalCard: Component<{
               >
                 <PrimaryAction
                   onClick={() => void onApply()}
-                  disabled={
-                    state() === "applying" || blocked() || statusBlocked()
-                  }
+                  disabled={decisionPending() || blocked() || statusBlocked()}
                   aria-describedby={
                     showSetupGuidance() ? saveHelpId : undefined
                   }
@@ -1632,15 +1656,24 @@ export const RecipeApprovalCard: Component<{
                 </PrimaryAction>
                 <SecondaryAction
                   onClick={() => setEditing(true)}
-                  disabled={state() === "applying"}
+                  disabled={decisionPending() || statusBlocked()}
                 >
                   <T>Edit</T>
                 </SecondaryAction>
                 <SecondaryAction
                   onClick={() => void onDismiss()}
-                  disabled={state() === "applying" || statusBlocked()}
+                  disabled={decisionPending() || statusBlocked()}
                 >
-                  {isUpdate() ? <T>Not now</T> : <T>Don't save</T>}
+                  <Show
+                    when={state() === "dismissing"}
+                    fallback={isUpdate() ? <T>Not now</T> : <T>Don't save</T>}
+                  >
+                    <Loader2
+                      size={14}
+                      class="animate-spin motion-reduce:animate-none"
+                    />{" "}
+                    <T>Dismissing…</T>
+                  </Show>
                 </SecondaryAction>
               </Show>
             </ActionRow>

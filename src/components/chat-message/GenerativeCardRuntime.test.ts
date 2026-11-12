@@ -13,6 +13,10 @@ import {
   shouldQueueGenerativeCard,
 } from "./GenerativeCardRuntime"
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => null }),
+}))
+
 vi.mock("./GenUIBillingControl", () => ({
   GenUIBillingControl: () => "Trusted local billing controls",
 }))

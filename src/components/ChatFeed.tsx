@@ -28,8 +28,8 @@ import {
   Bot as BotIcon,
   Check as CheckIcon,
   Loader2,
-  X as XIcon,
   Workflow as WorkflowIcon,
+  X as XIcon,
 } from "@/components/shell/AppIcons"
 import type { Memory } from "@/api/memories"
 import { notificationEventData, NotificationSchema } from "@/api/notifications"

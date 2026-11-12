@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   cardStatus: undefined as
     | { status: "pending" | "dismissed" | "applied"; recipeId?: string }
     | undefined,
+  cardStatusError: false,
   recordDecision: vi.fn(),
   decisionLookup: vi.fn(),
 }))
@@ -28,6 +29,9 @@ vi.mock("@/hooks/useChatCardDecision", () => ({
         return mocks.cardStatus !== undefined
       },
       isRefetchError: false,
+      get isError() {
+        return mocks.cardStatusError
+      },
       get data() {
         return mocks.cardStatus
       },
@@ -110,6 +114,7 @@ describe("RecipeApprovalCard self-heal", () => {
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
     mocks.cardStatus = undefined
+    mocks.cardStatusError = false
     mocks.recordDecision.mockReset()
     mocks.decisionLookup.mockReset()
   })
@@ -179,6 +184,92 @@ describe("RecipeApprovalCard self-heal", () => {
       screen.getByRole("button", { name: /save workflow/i })
     ).toBeDisabled()
     expect(screen.getByRole("button", { name: /don.t save/i })).toBeDisabled()
+  })
+
+  it.each([false, true])(
+    "blocks Edit while decision status is unavailable (error=%s)",
+    (failed) => {
+      mocks.cardStatusError = failed
+      render(
+        withQuery(() => (
+          <RecipeApprovalCard
+            proposal={{ ...proposal, authoringOperationId: "op-edit" }}
+            idempotencyKey="edit-loading"
+          />
+        ))
+      )
+      expect(screen.getByRole("button", { name: /^edit$/i })).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: /save workflow/i })
+      ).toBeDisabled()
+      expect(screen.getByRole("button", { name: /don.t save/i })).toBeDisabled()
+      expect(
+        screen.getByText(
+          failed
+            ? /could not check this workflow/i
+            : /checking workflow status/i
+        )
+      ).toBeInTheDocument()
+    }
+  )
+
+  it("enables Edit after an async decision is known", () => {
+    mocks.cardStatus = { status: "pending" }
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{ ...proposal, authoringOperationId: "op-edit-ready" }}
+          idempotencyKey="edit-ready"
+        />
+      ))
+    )
+    expect(screen.getByRole("button", { name: /^edit$/i })).toBeEnabled()
+  })
+
+  it("announces dismissal instead of saving and blocks conflicting copies", async () => {
+    mocks.cardStatus = { status: "pending" }
+    let finish!: () => void
+    mocks.recordDecision.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    render(
+      withQuery(() => (
+        <>
+          <RecipeApprovalCard
+            proposal={{ ...proposal, authoringOperationId: "op-dismiss" }}
+            idempotencyKey="dismiss-a"
+            operationKey="workflow-authoring:op-dismiss"
+          />
+          <RecipeApprovalCard
+            proposal={{ ...proposal, authoringOperationId: "op-dismiss" }}
+            idempotencyKey="dismiss-b"
+            operationKey="workflow-authoring:op-dismiss"
+          />
+        </>
+      ))
+    )
+    fireEvent.click(screen.getAllByRole("button", { name: /don.t save/i })[0])
+    flush()
+    try {
+      expect(screen.queryAllByText(/^saving…$/i)).toHaveLength(0)
+      const buttons = screen.getAllByRole("button", { name: /dismissing/i })
+      expect(buttons).toHaveLength(2)
+      for (const button of buttons) expect(button).toBeDisabled()
+      for (const button of screen.getAllByRole("button", {
+        name: /save workflow|^edit$/i,
+      }))
+        expect(button).toBeDisabled()
+      fireEvent.click(buttons[1])
+      expect(mocks.recordDecision).toHaveBeenCalledTimes(1)
+      expect(mocks.mutate).not.toHaveBeenCalled()
+    } finally {
+      finish()
+    }
+    await waitFor(() =>
+      expect(screen.getAllByText(/not saved/i)).toHaveLength(2)
+    )
   })
 
   it("restores an async card's dismissed state from the decision ledger", () => {

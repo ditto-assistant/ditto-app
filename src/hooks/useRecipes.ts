@@ -265,6 +265,10 @@ export function useRecordChatCardDecision() {
       if (appendOnly) throw res.err
       console.warn("could not record workflow card decision", res.err)
     } else if (res.ok) {
+      await queryClient.cancelQueries({
+        queryKey: ["chat-card-status", uid, toolCallId],
+        exact: true,
+      })
       queryClient.setQueryData(["chat-card-status", uid, toolCallId], res.ok)
     }
   }
