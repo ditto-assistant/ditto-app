@@ -1,0 +1,49 @@
+{
+  "sections": [
+    {
+      "title": "Reconnect WhatsApp",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reconnect without losing your chat history",
+          "description": "If WhatsApp revokes Ditto’s linked-device session, choose Reconnect WhatsApp to pair the device again on the existing connection. Your connection and message history stay in place while you scan the new QR code."
+        }
+      ]
+    },
+    {
+      "title": "Add a provider key from chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Save a provider key in a secure chat card",
+          "description": "When Ditto asks you to add a provider key, enter it in the masked card in chat and save it securely. The key isn’t added to the conversation, and the card only shows whether it’s saved."
+        }
+      ]
+    },
+    {
+      "title": "Use attachments in Temporary Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Send images, documents, and audio temporarily",
+          "description": "Attach images, documents, or audio to a Temporary Chat message and include them in follow-up questions. Temporary uploads are removed when the session ends, and attachments won’t carry into another chat."
+        }
+      ]
+    },
+    {
+      "title": "Merge accounts and Spaces",
+      "features": [
+        {
+          "type": "new",
+          "title": "Bring two Ditto accounts together",
+          "description": "In Settings, start a merge between two Ditto accounts, choose where the Spaces should go, and review the plan before confirming. Both account owners must approve; when the merge completes, Ditto deletes the account you chose to merge away."
+        },
+        {
+          "type": "new",
+          "title": "Combine your personal Spaces",
+          "description": "Preview what will move when you merge one of your personal Spaces into another. The merge moves memories, chats, files, and agents to the destination, then removes the source Space; its sharing settings don’t transfer."
+        }
+      ]
+    }
+  ]
+}
