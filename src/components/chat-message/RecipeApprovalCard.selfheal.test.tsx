@@ -1,5 +1,6 @@
 import { createSignal, flush } from "solid-js"
 import { DittoHTTPError } from "@/types/errors"
+import { notifyError } from "@/lib/errors"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -186,6 +187,7 @@ const definitiveAuthoringError = () =>
 describe("RecipeApprovalCard self-heal", () => {
   beforeEach(() => {
     __resetSupersededProposals()
+    vi.mocked(notifyError).mockClear()
     mocks.uid = "u1"
     mocks.mutate.mockReset()
     mocks.createAutomation.mockReset()
@@ -1186,6 +1188,116 @@ describe("RecipeApprovalCard self-heal", () => {
             : /checking workflow status/i
         )
       ).toBeInTheDocument()
+    }
+  )
+
+  it.each(["applied", "dismissed", "superseded"] as const)(
+    "honors a cached %s decision after a failed background refetch",
+    (status) => {
+      const receipt = {
+        status,
+        ...(status === "applied" ? { recipeId: "saved-terminal" } : {}),
+      }
+      mocks.cardStatus = receipt
+      render(
+        withQuery(() => (
+          <RecipeApprovalCard
+            proposal={{ ...proposal, authoringOperationId: "terminal-refetch" }}
+          />
+        ))
+      )
+      mocks.cardStatusError = true
+      mocks.refreshDecision({ ...receipt })
+      flush()
+      expect(
+        screen.queryByText(/could not check this workflow/i)
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: /try again/i })
+      ).not.toBeInTheDocument()
+      if (status === "applied")
+        expect(screen.getByRole("button", { name: /^open$/i })).toBeEnabled()
+      if (status === "dismissed")
+        expect(screen.getByText(/not saved/i)).toBeInTheDocument()
+      expect(mocks.decideAuthoring).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([false, true])(
+    "handles a resolved status error without releasing the fence (actor changed=%s)",
+    async (changed) => {
+      mocks.cardStatus = { status: "pending" }
+      mocks.cardStatusError = true
+      const error = new Error("status lookup unavailable")
+      let finish!: (value: unknown) => void
+      mocks.refetchDecision.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        })
+      )
+      render(
+        withQuery(() => (
+          <RecipeApprovalCard
+            proposal={{
+              ...proposal,
+              authoringOperationId: "resolved-read-error",
+            }}
+          />
+        ))
+      )
+      fireEvent.click(screen.getByRole("button", { name: /try again/i }))
+      if (changed) {
+        mocks.refreshActor("other-actor")
+        flush()
+      }
+      finish({ isError: true, isSuccess: false, error })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      if (changed) expect(notifyError).not.toHaveBeenCalled()
+      else {
+        expect(notifyError).toHaveBeenCalledWith(
+          error,
+          expect.anything(),
+          expect.objectContaining({
+            operation: expect.stringMatching(/couldn.t check this workflow/i),
+          })
+        )
+        for (const name of [/save workflow/i, /^edit$/i, /don.t save/i])
+          expect(screen.getByRole("button", { name })).toBeDisabled()
+      }
+      expect(mocks.decideAuthoring).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    [400, "workflow_decision_invalid"],
+    [409, "workflow_decision_changed"],
+  ] as const)(
+    "reconciles a definitive wrapped %s/%s refusal",
+    async (status, code) => {
+      mocks.cardStatus = { status: "pending" }
+      mocks.decideAuthoring.mockRejectedValueOnce(
+        new Error("refused", { cause: { status, code } })
+      )
+      render(
+        withQuery(() => (
+          <RecipeApprovalCard
+            proposal={{ ...proposal, authoringOperationId: "wrapped-refusal" }}
+          />
+        ))
+      )
+      fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+      const retry = await screen.findByRole("button", { name: /try again/i })
+      expect(screen.getByRole("button", { name: /^edit$/i })).toBeDisabled()
+      mocks.refetchDecision.mockResolvedValueOnce({ isSuccess: true })
+      fireEvent.click(retry)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /^edit$/i })).toBeEnabled()
+      )
+      expect(screen.getByRole("button", { name: /don.t save/i })).toBeEnabled()
+      expect(
+        screen.queryByRole("button", { name: /retry saving/i })
+      ).not.toBeInTheDocument()
+      expect(mocks.decideAuthoring).toHaveBeenCalledTimes(1)
     }
   )
 

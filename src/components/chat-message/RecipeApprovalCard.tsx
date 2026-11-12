@@ -18,7 +18,7 @@ import {
   Show,
 } from "solid-js"
 import { z } from "zod"
-import { DittoHTTPError } from "@/types/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   OutlineBlockSchema,
   PERSONAL_MAIN_RECIPE_KG_ID,
@@ -327,12 +327,12 @@ function retireAuthoringScope(key: string) {
 // Only application-level validation/version refusals establish that no remote
 // save remains possible. Transport, malformed/empty receipts and 5xx do not.
 function isDefinitiveAuthoringRejection(error: unknown): boolean {
-  if (!(error instanceof DittoHTTPError)) return false
-  const code = (error.payload as { code?: unknown } | undefined)?.code
+  const status = getErrorStatus(error)
+  const code = getErrorCode(error)
   return (
-    (error.status === 400 &&
+    (status === 400 &&
       (code === "workflow_decision_invalid" || code === "workflow_invalid")) ||
-    (error.status === 409 && code === "workflow_decision_changed")
+    (status === 409 && code === "workflow_decision_changed")
   )
 }
 
@@ -486,9 +486,12 @@ export const RecipeApprovalCard: Component<{
     !!props.proposal.authoringOperationId &&
     props.recordToChat !== false &&
     (!persistedDecision() ||
-      statusQuery.isError ||
-      statusQuery.isRefetchError ||
-      authoringNeedsReconcile())
+      (!["applied", "dismissed", "superseded"].includes(
+        persistedDecision()?.status ?? ""
+      ) &&
+        (statusQuery.isError ||
+          statusQuery.isRefetchError ||
+          authoringNeedsReconcile())))
   const seededApplied = () =>
     APPLIED_PROPOSAL_STATUSES.has(props.proposal.status) ||
     !!props.proposal.appliedRecipeId ||
@@ -764,6 +767,14 @@ export const RecipeApprovalCard: Component<{
     )
     try {
       const result = await statusQuery.refetch()
+      if (
+        result?.isError &&
+        user()?.uid === actorUID &&
+        props.proposal.authoringOperationId === operationId
+      )
+        notifyError(result.error, t, {
+          operation: t(msg("Couldn't check this workflow's status")),
+        })
       if (
         result?.isSuccess &&
         key &&

@@ -6,6 +6,8 @@ import {
   DittoBackendError,
   DittoHTTPError,
   ErrorPaymentRequired,
+  getErrorCode,
+  getErrorStatus,
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
@@ -654,6 +656,32 @@ describe("fetchDittoAPI", () => {
         status: 502,
       })
     })
+
+    it.each([
+      [400, "workflow_decision_invalid"],
+      [409, "workflow_decision_changed"],
+    ] as const)(
+      "preserves a bare %s error code for decision reconciliation",
+      async (status, code) => {
+        mockFetchWithDittoHeaders.mockResolvedValue(
+          mockResponse(
+            { code },
+            {
+              status,
+              ok: false,
+              headers: {
+                "content-type": "application/json",
+                "Request-Id": "decision-error-ref",
+              },
+            }
+          )
+        )
+        const result = await fetchDittoAPI("/api/decision", SimpleSchema)
+        expect(getErrorStatus(result.err)).toBe(status)
+        expect(getErrorCode(result.err)).toBe(code)
+        expect(result.err).toHaveProperty("referenceId", "decision-error-ref")
+      }
+    )
 
     it("should preserve structured backend errors", async () => {
       mockFetchWithDittoHeaders.mockResolvedValue(
