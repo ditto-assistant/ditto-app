@@ -42,6 +42,12 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
  * A hook rather than a component because the list and the dialog need the same
  * merged state, and the Apps tab renders them in different places.
  */
+/** Where a disconnect was asked from. */
+export interface DisconnectOptions {
+  /** True when the request comes from an open drawer the question must cover. */
+  drawerPriority?: boolean
+}
+
 export function useChatApps(
   options: {
     openBillingOnPaidPlanRequired?: boolean
@@ -320,9 +326,14 @@ export function useChatApps(
     return { kind: "done" }
   }
 
-  const handleDisconnect = (conn: Connection) => {
+  const handleDisconnect = (
+    conn: Connection,
+    options: DisconnectOptions = {}
+  ) => {
     const label = conn.displayName || conn.name || conn.provider
     showConfirmationDialog({
+      // Asked from inside the app's drawer: replace the drawer while deciding.
+      drawerPriority: options.drawerPriority,
       title: t(msg("Disconnect {{name}}?"), { name: label }),
       content: t(
         msg(

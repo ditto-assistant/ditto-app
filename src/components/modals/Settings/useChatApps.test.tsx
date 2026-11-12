@@ -365,6 +365,32 @@ describe("useChatApps connector thread refresh", () => {
     })
   })
 
+  it("lets a disconnect asked from a drawer replace that drawer", () => {
+    mocks.billing = resourcesFixture({ status: "legacy" })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    const Probe = () => {
+      chatApps = useChatApps()
+      return null
+    }
+    render(() => <Probe />)
+    flush()
+    const conn = {
+      ...connection,
+      status: "active" as const,
+      needsReconnect: false,
+      isCatchingUp: false,
+      lastSyncedAt: new Date(connection.lastSyncedAt),
+    }
+    chatApps?.handleDisconnect(conn, { drawerPriority: true })
+    chatApps?.handleDisconnect(conn)
+    expect(mocks.showConfirmationDialog.mock.calls.at(-2)?.[0]).toMatchObject({
+      drawerPriority: true,
+    })
+    expect(
+      mocks.showConfirmationDialog.mock.calls.at(-1)?.[0].drawerPriority
+    ).toBeUndefined()
+  })
+
   it("refreshes chat sessions and composer capabilities after connecting", async () => {
     mocks.billing = resourcesFixture({ status: "legacy" })
     mocks.connectProvider.mockResolvedValue({ ok: { connection } })
