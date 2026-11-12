@@ -347,17 +347,18 @@ export function AccountMergeWizard(props: {
 
   const addAccount = async () => {
     const back = `${window.location.pathname}${window.location.search}${window.location.hash}`
-    props.onOpenChange(false)
+    // The wizard stays open until signing in has started: reopening it would
+    // start over and lose the step the person is on (the waiting screen).
     try {
       await auth.addAccount()
     } catch (err) {
       console.warn("[account merge] couldn't start adding an account", err)
-      props.onOpenChange(true)
       toast.error(
         t(msg("Couldn't start signing in to the other account. Try again."))
       )
       return
     }
+    props.onOpenChange(false)
     navigate(`/login?redirect=${encodeURIComponent(back)}`)
   }
 

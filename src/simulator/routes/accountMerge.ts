@@ -407,10 +407,16 @@ function normalizePlan(
   targetUid: string,
   plan: unknown
 ): { spaces: SimPlanSpace[] } | null {
-  // A merge lands in the target's personal Space or one of its own Spaces.
+  // A merge lands in the target's personal Space or one of its own live
+  // Spaces.
   const intoOK = (into: string) =>
     into === "main" ||
-    simulatorAccountSpaces(targetUid).some((s) => !s.main && s.appId === into)
+    simulatorAccountSpaces(targetUid).some(
+      (s) =>
+        !s.main &&
+        s.appId === into &&
+        !workspace.deletedKnowledgeGraphs.has(s.appId)
+    )
   const given = new Map<string, SimPlanSpace>()
   const raw =
     plan && typeof plan === "object"

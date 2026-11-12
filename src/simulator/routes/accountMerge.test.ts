@@ -46,6 +46,11 @@ it("refuses an account merge into a Space the target does not own", async () => 
     })
   const refused = await create("sim-not-the-targets-space")
   expect(getErrorCode(refused.err)).toBe("account_merge_invalid")
+  // Nor into one of the target's Spaces that was deleted.
+  workspace.deletedKnowledgeGraphs.add("sim-gmail-work")
+  const deleted = await create("sim-gmail-work")
+  expect(getErrorCode(deleted.err)).toBe("account_merge_invalid")
+  workspace.deletedKnowledgeGraphs.delete("sim-gmail-work")
   const accepted = await create("main")
   expect(accepted.err).toBeUndefined()
 })
