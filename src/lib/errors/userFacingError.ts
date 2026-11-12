@@ -8,6 +8,7 @@ import {
   isUsageAccessError,
   ResponseValidationError,
 } from "@/types/errors"
+import { mergeRefusal } from "./mergeRefusal"
 import { spaceTemplateRefusal } from "./spaceTemplateRefusal"
 
 /**
@@ -370,6 +371,11 @@ function classify(
       reportable: false,
     }
   }
+
+  // Space and account merges: before the status fallbacks, which would call
+  // a refused merge "not found" or "conflict" without saying what to do.
+  const merge = mergeRefusal(code, t)
+  if (merge) return merge
 
   // Funds held by in-flight work are not spent: waiting releases them, and
   // telling the person to buy credits would be wrong (DITTO-1912).

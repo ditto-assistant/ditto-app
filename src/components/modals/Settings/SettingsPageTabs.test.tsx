@@ -147,7 +147,7 @@ describe("SettingsPageTabs", () => {
     setActive("danger")
     flush()
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Delete account"
+      "Merge or delete account"
     )
     expect(screen.queryByRole("tablist")).toBeNull()
     // Agents is a quiet tab opened from Use Ditto in other apps: the page

@@ -727,7 +727,7 @@ describe("settingsPages (DITTO-2597)", () => {
     expect(settingsPageTitleForTab("apps")).toBe("Connectors")
     expect(settingsPageTitleForTab("friends")).toBe("Friends")
     expect(settingsTabLabel("keyboard")).toBe("Keyboard")
-    expect(settingsTabLabel("danger")).toBe("Delete account")
+    expect(settingsTabLabel("danger")).toBe("Merge or delete account")
     expect(settingsTabLabel("mcp")).toBe("Custom tools (MCP)")
     expect(settingsPageTitleForTab("agents")).toBe("Connectors")
   })

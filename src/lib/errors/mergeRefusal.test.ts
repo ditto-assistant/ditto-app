@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest"
+import { DittoBackendError } from "@/types/errors"
+import { toUserFacingError } from "./userFacingError"
+
+const backend = (status: number, code: string, action?: string) =>
+  new DittoBackendError({
+    status,
+    code,
+    action,
+    message: `internal ${code} detail uid=abc123`,
+    ref: `ref-${code}`,
+  })
+
+describe("merge error copy", () => {
+  it.each([
+    [400, "space_merge_invalid", "Choose a Space to merge into"],
+    [400, "space_merge_confirm_mismatch", "The name doesn't match"],
+    [404, "space_merge_not_found", "This Space isn't available"],
+    [400, "space_merge_same_space", "A Space can't merge into itself"],
+    [409, "space_merge_encrypted", "Encrypted Spaces can't be merged"],
+    [409, "space_merge_team_space", "Team Spaces can't be merged here"],
+    [500, "space_merge_failed", "The merge didn't finish"],
+    [400, "account_merge_invalid", "Check where each Space goes"],
+    [400, "account_merge_confirm_mismatch", "The email doesn't match"],
+    [404, "account_merge_target_not_found", "No Ditto account uses that email"],
+    [400, "account_merge_same_account", "An account can't merge into itself"],
+    [404, "account_merge_not_found", "This merge request isn't available"],
+    [409, "account_merge_in_progress", "A merge is already open"],
+    [409, "account_merge_blocked", "This account can't be merged yet"],
+    [
+      409,
+      "account_merge_target_own_storage",
+      "That account can't receive files yet",
+    ],
+    [500, "account_merge_failed", "The merge didn't finish"],
+  ])("%s %s reads as %s", (status, code, title) => {
+    const ue = toUserFacingError(backend(status, code))
+    expect(ue.title).toBe(title)
+    expect(ue.code).toBe(code)
+    expect(ue.referenceId).toBe(`ref-${code}`)
+    // The backend's own wording never reaches the screen.
+    expect(`${ue.title} ${ue.message}`).not.toContain("internal")
+  })
+
+  it("asks for a fix, not feedback, when the input is wrong", () => {
+    const ue = toUserFacingError(
+      backend(400, "account_merge_confirm_mismatch", "fix_input")
+    )
+    expect(ue.action).toBe("fix_input")
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("offers a retry and feedback when the merge itself failed", () => {
+    const ue = toUserFacingError(backend(500, "account_merge_failed", "retry"))
+    expect(ue.retryable).toBe(true)
+    expect(ue.reportable).toBe(true)
+    expect(ue.message).toBe(
+      "Try again. Anything that already moved stays where it is."
+    )
+  })
+
+  it("keeps the caller's operation as the title", () => {
+    const ue = toUserFacingError(
+      backend(409, "account_merge_blocked"),
+      undefined,
+      {
+        operation: "Couldn't start the merge",
+      }
+    )
+    expect(ue.title).toBe("Couldn't start the merge")
+    expect(ue.message).toBe(
+      "Resolve the items the merge lists, then try again."
+    )
+  })
+})

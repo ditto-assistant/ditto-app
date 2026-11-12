@@ -839,3 +839,12 @@ export function accessibleKnowledgeGraphs() {
     }))
   return [...personal, main, ...company, ...provisioned]
 }
+
+/** Removes a Space or app and everything the workspace keeps about it. */
+export function removeApp(appID: string) {
+  workspace.apps = workspace.apps.filter((a) => a.appID !== appID)
+  workspace.graphKeys = workspace.graphKeys.filter((k) => k.appID !== appID)
+  delete workspace.graphShares[appID]
+  delete workspace.outgoingTransfers[appID]
+  delete workspace.publishRequests[appID]
+}

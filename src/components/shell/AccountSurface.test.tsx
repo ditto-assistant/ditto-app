@@ -802,7 +802,9 @@ describe("AccountSurface", () => {
     ).toHaveClass("settings-page-title")
     expect(screen.queryByRole("tablist", { name: "Account" })).toBeNull()
     expect(screen.queryByRole("tab", { name: "Privacy & account" })).toBeNull()
-    const deleteAccount = screen.getByRole("button", { name: "Delete account" })
+    const deleteAccount = screen.getByRole("button", {
+      name: "Merge or delete account",
+    })
     expect(deleteAccount).toHaveClass("account-link-danger")
     // It is the last account link.
     expect(deleteAccount.parentElement?.lastElementChild).toBe(deleteAccount)

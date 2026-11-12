@@ -30,6 +30,7 @@ import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabConten
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
 import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
+import MergeSettingsGroups from "@/components/merge/MergeSettingsGroups"
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
@@ -172,9 +173,13 @@ function useSettingsContent(
     })
   }
 
-  // Create the tab content for the danger zone
-  const dangerTabContent = (
+  // The danger zone, built when its tab opens: the merge groups read merge
+  // requests and Spaces, which no other tab needs.
+  const dangerTabContent = () => (
     <SettingsPage>
+      {/* Merging accounts or Spaces deletes what is merged away, so it sits
+          with Delete account (DITTO-2669, DITTO-2670). */}
+      <MergeSettingsGroups />
       {/* Opened from the Account page (DITTO-2597). Sharing and sign-in have
           their own pages; only the export a person may want first stays. */}
       <SettingsGroup title={<T>Before you delete</T>}>
@@ -319,7 +324,7 @@ function useSettingsContent(
       case "about":
         return <AboutTabContent />
       case "danger":
-        return dangerTabContent
+        return dangerTabContent()
       default:
         return null
     }
