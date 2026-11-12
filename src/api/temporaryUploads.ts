@@ -110,7 +110,8 @@ export async function uploadTemporaryChatAttachment(
       body: file,
       signal: options.signal,
     })
-    throwIfAborted(options.signal)
+    // No abort check past this point: the object exists, and the caller needs
+    // its key to record or discard it even if the turn was cancelled.
     if (!put.ok) return new Error(`Failed to upload file: HTTP ${put.status}`)
     return {
       url: presigned.ok.presignedURL,
