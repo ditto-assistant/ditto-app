@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   uid: "u1" as string | undefined,
+  refreshActor: (_uid: string | undefined) => {},
   mutate: vi.fn(),
   createAutomation: vi.fn(),
   refreshDecision: vi.fn(),
@@ -39,7 +40,11 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : null) }),
+  useAuth: () => {
+    const [uid, setUID] = createSignal(mocks.uid)
+    mocks.refreshActor = setUID
+    return { user: () => (uid() ? { uid: uid()! } : null) }
+  },
 }))
 
 vi.mock("@/hooks/useChatCardDecision", () => ({
@@ -610,7 +615,7 @@ describe("RecipeApprovalCard self-heal", () => {
         })
       )
       flush()
-      if (scope === "actor") mocks.uid = "u2"
+      if (scope === "actor") mocks.refreshActor("u2")
       else setOperation("fa8f358d-713b-491b-ac97-681402baf2e8")
       mocks.refreshDecision({ status: "pending" })
       flush()
@@ -619,7 +624,7 @@ describe("RecipeApprovalCard self-heal", () => {
       else reject(new Error("offline"))
       // Let the old request's full await/catch/finally chain finish in its old scope.
       await new Promise((done) => setTimeout(done, 0))
-      if (scope === "actor") mocks.uid = "u1"
+      if (scope === "actor") mocks.refreshActor("u1")
       else setOperation(firstId)
       mocks.refreshDecision({ status: "pending" })
       flush()
@@ -666,11 +671,11 @@ describe("RecipeApprovalCard self-heal", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
-    mocks.uid = "u2"
+    mocks.refreshActor("u2")
     mocks.refreshDecision({ status: "pending" })
     flush()
     fireEvent.click(screen.getByRole("button", { name: /don.t save/i }))
-    mocks.uid = "u1"
+    mocks.refreshActor("u1")
     mocks.refreshDecision({ status: "applying" })
     flush()
     fireEvent.click(screen.getByRole("button", { name: /finish saving/i }))
@@ -874,9 +879,11 @@ describe("RecipeApprovalCard self-heal", () => {
     )
     mocks.refreshDecision({ status: "pending" })
     flush()
-    expect(
-      screen.getByRole("button", { name: /save workflow/i })
-    ).not.toBeDisabled()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /save workflow/i })
+      ).not.toBeDisabled()
+    )
     expect(screen.getByRole("button", { name: /^edit$/i })).not.toBeDisabled()
     expect(
       screen.getByRole("button", { name: /don.t save/i })

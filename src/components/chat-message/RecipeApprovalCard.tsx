@@ -268,14 +268,17 @@ type CardProgress = {
   stalled?: "apply" | "dismiss"
   // What an applied card created, so every copy of it can open or run it.
   saved?: SavedWorkflow
+  authoringAttemptId?: number
 }
 type SavedWorkflow = { recipeId: string; automationId?: string }
+let nextAuthoringAttemptId = 0
 type AuthoringAttempt = {
+  id: number
   actorUID: string | undefined
   operationId: string
   action: "applying" | "dismissing"
   progressKey: string | undefined
-  progress?: CardProgress
+  stalled?: boolean
 }
 const [cardDecisions, setCardDecisions] = createSignal<
   ReadonlyMap<string, CardProgress>
@@ -313,12 +316,13 @@ function recordCardDecision(
   decision: CardDecision,
   error = "",
   saved?: SavedWorkflow,
-  recoverAfterStall = true
+  recoverAfterStall = true,
+  authoringAttemptId?: number
 ) {
   if (!id) return
   // Applied is terminal: a stale surface dismissing the card cannot undo it.
   if (cardDecisions().get(id)?.decision === "applied") return
-  const progress: CardProgress = { decision, error, saved }
+  const progress: CardProgress = { decision, error, saved, authoringAttemptId }
   setCardDecisions((prev) => new Map(prev).set(id, progress))
   if (decision !== "applying" && decision !== "dismissing") return
   // Authoring recovery is governed by the server ledger. A wall-clock timer
@@ -448,7 +452,8 @@ export const RecipeApprovalCard: Component<{
       attempt.actorUID === user()?.uid &&
       attempt.operationId === props.proposal.authoringOperationId &&
       (!attempt.progressKey ||
-        cardDecisions().get(attempt.progressKey) === attempt.progress)
+        cardDecisions().get(attempt.progressKey)?.authoringAttemptId ===
+          attempt.id)
     )
   }
   const recordDecision = (
@@ -578,46 +583,56 @@ export const RecipeApprovalCard: Component<{
     action: AuthoringAttempt["action"]
   ): AuthoringAttempt => {
     const attempt: AuthoringAttempt = {
+      id: ++nextAuthoringAttemptId,
       actorUID: user()?.uid,
       operationId,
       action,
       progressKey: progressKey(),
     }
-    setActiveAuthoringAttempt(attempt)
     if (attempt.progressKey) {
-      recordCardDecision(attempt.progressKey, action, "", undefined, false)
-      attempt.progress = cardDecisions().get(attempt.progressKey)
+      recordCardDecision(
+        attempt.progressKey,
+        action,
+        "",
+        undefined,
+        false,
+        attempt.id
+      )
     } else setOverride(action)
+    // Signal writes settle on flush; track the attempt independently of map reads.
+    setActiveAuthoringAttempt(attempt)
     return attempt
   }
   const currentAuthoringAttempt = (attempt: AuthoringAttempt) =>
-    activeAuthoringAttempt() === attempt &&
+    activeAuthoringAttempt()?.id === attempt.id &&
     user()?.uid === attempt.actorUID &&
     props.proposal.authoringOperationId === attempt.operationId &&
     (!attempt.progressKey ||
-      cardDecisions().get(attempt.progressKey) === attempt.progress)
+      cardDecisions().get(attempt.progressKey)?.authoringAttemptId ===
+        attempt.id)
   const clearAuthoringProgress = (attempt: AuthoringAttempt) => {
     if (attempt.progressKey) {
       setCardDecisions((previous) => {
-        if (previous.get(attempt.progressKey!) !== attempt.progress)
+        if (
+          previous.get(attempt.progressKey!)?.authoringAttemptId !== attempt.id
+        )
           return previous
         const next = new Map(previous)
         next.delete(attempt.progressKey!)
         return next
       })
     } else if (
-      activeAuthoringAttempt() === attempt &&
+      activeAuthoringAttempt()?.id === attempt.id &&
       override() === attempt.action
     )
       setOverride(null)
   }
   const finishAuthoringAttempt = (attempt: AuthoringAttempt) => {
-    if (
-      !currentAuthoringAttempt(attempt) ||
-      attempt.progress?.decision === attempt.action
-    )
-      clearAuthoringProgress(attempt)
-    if (activeAuthoringAttempt() === attempt) setActiveAuthoringAttempt(null)
+    // Only a timed-out, unresolved attempt retains its reconciliation marker.
+    // Receipt/error writes have another token and cannot be cleared here.
+    if (!attempt.stalled) clearAuthoringProgress(attempt)
+    if (activeAuthoringAttempt()?.id === attempt.id)
+      setActiveAuthoringAttempt(null)
   }
   const refreshAuthoringStatus = async () => {
     const actorUID = user()?.uid
@@ -657,14 +672,18 @@ export const RecipeApprovalCard: Component<{
       decision: "error",
       error: "",
       stalled: attempt.action === "applying" ? "apply" : "dismiss",
+      authoringAttemptId: attempt.id,
     }
     if (attempt.progressKey) {
       setCardDecisions((previous) => {
-        if (previous.get(attempt.progressKey!) !== attempt.progress)
+        if (
+          previous.get(attempt.progressKey!)?.authoringAttemptId !== attempt.id
+        )
           return previous
         return new Map(previous).set(attempt.progressKey!, progress)
       })
-      attempt.progress = progress
+      attempt.stalled = true
+      flush()
     }
     void refreshAuthoringStatus()
   }
