@@ -74,6 +74,7 @@ import {
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
 import { SpaceTemplatesSection } from "@/components/spaceTemplates/SpaceTemplatesSection"
+import SpaceMergeDialog from "@/components/merge/SpaceMergeDialog"
 import type { ManagedSpace } from "@/components/spaceTemplates/SpaceTemplatePublishCard"
 import {
   ArchivedSpacesPanel,
@@ -1518,6 +1519,20 @@ export default function KnowledgeGraphsTabContent(props: {
     const alias = activeGraphAlias()
     return !alias || alias === "main"
   })
+  // A Space the caller owns outright can be merged into another of theirs
+  // (DITTO-2669); team Spaces and the personal Space cannot be the source.
+  const mergeableSpace = createMemo(() => {
+    const graph = activeAccessGraph()
+    return graph &&
+      !graph.isMain &&
+      graph.owned &&
+      graph.mode === "personal" &&
+      !graph.companyID &&
+      graph.appID
+      ? graph
+      : undefined
+  })
+  const [mergeOpen, setMergeOpen] = createSignal(false)
   // Hold company config only while membership is actually resolving. A loaded
   // member/editor/viewer is a stable non-manager state, not a loading state.
   const isConfigLoading = createMemo(
@@ -1673,6 +1688,38 @@ export default function KnowledgeGraphsTabContent(props: {
             <SubscribersList kg={selectedAppId} />
             <Show when={archivableGraph()}>
               {(graph) => <ArchiveSpaceCard graph={graph()} />}
+            </Show>
+            <Show when={mergeableSpace()}>
+              {(space) => (
+                <SettingsGroup title={<T>Merge</T>}>
+                  <SettingsRow
+                    title={<T>Merge into another Space</T>}
+                    description={
+                      <T>
+                        Move{" "}
+                        <Var name="space">{space().name || space().alias}</Var>
+                        's memories, chats and files into another Space, then
+                        delete{" "}
+                        <Var name="space">{space().name || space().alias}</Var>.
+                      </T>
+                    }
+                    action={
+                      <ModalButton
+                        variant="outline"
+                        onClick={() => setMergeOpen(true)}
+                        data-testid="space-settings-merge"
+                      >
+                        <T>Merge Space</T>
+                      </ModalButton>
+                    }
+                  />
+                  <SpaceMergeDialog
+                    open={mergeOpen()}
+                    onOpenChange={setMergeOpen}
+                    sourceAppID={space().appID}
+                  />
+                </SettingsGroup>
+              )}
             </Show>
           </Show>
         </Show>

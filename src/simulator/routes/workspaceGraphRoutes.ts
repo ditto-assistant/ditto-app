@@ -5,6 +5,8 @@
  * Memories picker's knowledge-graph list, alias resolution and deletion.
  */
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { SIMULATOR_UID_HEADER } from "../simulatorAccounts"
+import { simulatorSecondaryKnowledgeGraphs } from "./accountMerge"
 import { failure, noContent, route, type SimulatorRoute } from "./router"
 import {
   accessibleKnowledgeGraphs,
@@ -13,6 +15,7 @@ import {
   findCompany,
   isManager,
   nextWorkspaceId,
+  removeApp,
   SIM_DIRECTORY_COMPANIES,
   type SimApp,
   slugifyHandle,
@@ -189,14 +192,6 @@ function setSpaceArchived(appID: string, archive: boolean) {
   }
 }
 
-function removeApp(appID: string) {
-  workspace.apps = workspace.apps.filter((a) => a.appID !== appID)
-  workspace.graphKeys = workspace.graphKeys.filter((k) => k.appID !== appID)
-  delete workspace.graphShares[appID]
-  delete workspace.outgoingTransfers[appID]
-  delete workspace.publishRequests[appID]
-}
-
 const graphKeyResponse = (key: (typeof workspace.graphKeys)[number]) => ({
   keyID: key.keyID,
   name: key.name,
@@ -220,6 +215,15 @@ const threadNames = (value: unknown) =>
   Array.isArray(value)
     ? [...new Set(value.map((v) => String(v).trim()).filter(Boolean))]
     : []
+
+// The Spaces of the account a call acts as: another signed-in account
+// (?simAccounts=1) sees its own; null is that account's simulated failure.
+function graphsActingAs(headers: Record<string, string> | undefined) {
+  const actingAs = headers?.[SIMULATOR_UID_HEADER]
+  if (actingAs && actingAs !== SIMULATOR_USER_ID)
+    return simulatorSecondaryKnowledgeGraphs(actingAs)
+  return accessibleKnowledgeGraphs()
+}
 
 export const workspaceGraphRoutes: SimulatorRoute[] = [
   // ----- developer apps -----
@@ -628,22 +632,26 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
   }),
 
   // ----- Memories picker -----
-  route("GET", "/api/v5/knowledge-graphs", () => ({
-    knowledgeGraphs: accessibleKnowledgeGraphs(),
-  })),
-  route("GET", "/api/v5/knowledge-graphs/resolve", ({ query }) => {
+  route("GET", "/api/v5/knowledge-graphs", ({ headers }) => {
+    const graphs = graphsActingAs(headers)
+    return graphs
+      ? { knowledgeGraphs: graphs }
+      : failure(500, "Simulated failure")
+  }),
+  route("GET", "/api/v5/knowledge-graphs/resolve", ({ headers, query }) => {
     const alias = (query.get("alias") ?? "").trim().replace(/^@/, "")
     const lower = alias.toLowerCase()
-    const graphs = accessibleKnowledgeGraphs()
+    const graphs = graphsActingAs(headers)
+    if (!graphs) return failure(500, "Simulated failure")
     const match =
       graphs.find((g) => g.alias === alias) ??
       graphs.find((g) => g.alias.toLowerCase() === lower || g.kgID === alias)
     return match ?? failure(404, "No Space matches that address")
   }),
-  route("DELETE", "/api/v5/knowledge-graphs/:appID", ({ params }) => {
-    const known = accessibleKnowledgeGraphs().some(
-      (g) => g.appID === params.appID && !g.isMain
-    )
+  route("DELETE", "/api/v5/knowledge-graphs/:appID", ({ headers, params }) => {
+    const graphs = graphsActingAs(headers)
+    if (!graphs) return failure(500, "Simulated failure")
+    const known = graphs.some((g) => g.appID === params.appID && !g.isMain)
     if (!known) return failure(404, "Space not found")
     workspace.deletedKnowledgeGraphs.add(params.appID)
     return { ok: true }

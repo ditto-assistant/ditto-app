@@ -3,6 +3,7 @@
  * this table last, immediately before a request would reach the network.
  * Group routes by the product surface that issues them.
  */
+import { accountMergeRoutes } from "./accountMerge"
 import { agentRoutes } from "./agents"
 import { billingRoutes } from "./billing"
 import { connectionRoutes } from "./connections"
@@ -22,6 +23,8 @@ export const handleSimulatorRoutes = createRouter([
   ...homeDataRoutes,
   ...agentRoutes,
   ...billingRoutes,
+  // Before workspaceRoutes: /graphs/:id/merge sits under its graph paths.
+  ...accountMergeRoutes,
   ...workspaceRoutes,
   ...connectionRoutes,
   ...onboardingProfileRoutes,

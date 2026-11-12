@@ -48,13 +48,14 @@ describe("approvalOutcomeTone", () => {
     )
   })
 
-  it("reads approved, always allowed, applied and sent as positive", () => {
+  it("reads approved, always allowed, applied, sent and saved as positive", () => {
     expect(approvalOutcomeTone("Approved · Get Calendar Events")).toBe(
       "positive"
     )
     expect(approvalOutcomeTone("Always allowed")).toBe("positive")
     expect(approvalOutcomeTone("Applied · Theme")).toBe("positive")
     expect(approvalOutcomeTone("Sent · FB-12")).toBe("positive")
+    expect(approvalOutcomeTone("Saved · Chutes API key")).toBe("positive")
   })
 
   it("is neutral for a verb it does not know", () => {

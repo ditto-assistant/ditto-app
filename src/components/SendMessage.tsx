@@ -354,8 +354,11 @@ import { TEMPORARY_CHAT_DRAFT_AGENT_ID } from "@/lib/composerDrafts"
 import {
   requestTemporaryChatSend,
   requestTemporaryChatStop,
+  temporaryChatAttachmentRestore,
+  type TemporaryChatAttachments,
   temporaryChatStreaming,
 } from "@/components/shell/temporaryChatComposer"
+import { activeTemporaryChatID } from "@/lib/temporaryChats"
 import {
   type A2UIClientAction,
   A2UIClientActionSchema,
@@ -368,7 +371,7 @@ import {
 } from "@/lib/keyboardShortcuts"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
-import { cn, validateFileSizeCallback } from "@/lib/utils"
+import { cn, isDocxFile, validateFileSizeCallback } from "@/lib/utils"
 import {
   AttachmentUploadStatus,
   AttachmentUploadSummaryLine,
@@ -815,6 +818,27 @@ const SUBMIT_HANDOFF_GRACE_MS = 15_000
  * read as a turn the server is about to start rather than a wait. A preview
  * showed queued -> running within a few hundred ms. */
 const ABOUT_TO_START_GRACE_MS = 2_000
+// Which mode the composer's attachments belong to, and the saved chat's
+// attachments set aside while Temporary mode borrows the composer. Module
+// level so a composer remount (the mobile/desktop layout swap) neither loses
+// the set-aside attachments nor mistakes the remount for entering a mode.
+let composerAttachmentMode: {
+  temporary: boolean
+  chatID: string | null
+} | null = null
+let savedChatAttachments: TemporaryChatAttachments | null = null
+// The newest restore a composer has seen, applied or not. Module level so a
+// restore published while the composer was unmounted (a layout swap) still
+// lands on remount, and one already seen never lands twice.
+let seenAttachmentRestoreSeq = 0
+
+/** Test hook: forget the composer's attachment mode between tests. */
+export function resetComposerAttachmentModeForTests(): void {
+  composerAttachmentMode = null
+  savedChatAttachments = null
+  seenAttachmentRestoreSeq = temporaryChatAttachmentRestore().seq
+}
+
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -1739,6 +1763,71 @@ export default function SendMessage(props: SendMessageProps) {
     isAnyThreadWaitingInAnyGraph,
     setDepartingPrompt,
   } = useComposeContext()
+  // Temporary Chat attachments belong to one temporary chat (DITTO-834,
+  // DITTO-2661). The attachment lists live in ComposeContext, shared by every
+  // surface, so a chip picked in a temporary chat used to stay after Send and
+  // follow the person into the next temporary chat, or into a saved chat's
+  // composer. Entering Temporary mode sets the saved chat's attachments
+  // aside and leaving gives them back; leaving a temporary chat (New, another
+  // chat) drops its unsent ones, which were never uploaded.
+  const takeComposerAttachments = (): TemporaryChatAttachments => {
+    const taken = {
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+    setImages([])
+    setDocuments([])
+    setAudios([])
+    return taken
+  }
+  createEffect(
+    () => ({
+      temporary: temporaryComposerActive(),
+      chatID: activeTemporaryChatID(),
+    }),
+    (current) => {
+      const previous = composerAttachmentMode
+      composerAttachmentMode = current
+      const wasTemporary = previous?.temporary ?? false
+      if (current.temporary && !wasTemporary) {
+        savedChatAttachments = takeComposerAttachments()
+        return
+      }
+      if (!current.temporary && wasTemporary) {
+        takeComposerAttachments()
+        const saved = savedChatAttachments
+        savedChatAttachments = null
+        if (saved) {
+          setImages([...saved.images])
+          setDocuments([...saved.documents])
+          setAudios([...saved.audios])
+        }
+        return
+      }
+      // Any change of temporary chat drops unsent chips: New, another chat,
+      // or opening a chat from the empty state. A send from the empty state
+      // creates its chat after the composer already cleared.
+      if (
+        current.temporary &&
+        previous?.temporary &&
+        previous.chatID !== current.chatID
+      ) {
+        takeComposerAttachments()
+      }
+    }
+  )
+  // A temporary turn that could not upload hands its files back, in front of
+  // anything attached since — only into the chat it came from.
+  createEffect(temporaryChatAttachmentRestore, (restore) => {
+    if (restore.seq <= seenAttachmentRestoreSeq) return
+    seenAttachmentRestoreSeq = restore.seq
+    if (!temporaryComposerActive()) return
+    if (activeTemporaryChatID() !== restore.chatID) return
+    setImages((current) => [...restore.attachments.images, ...current])
+    setDocuments((current) => [...restore.attachments.documents, ...current])
+    setAudios((current) => [...restore.attachments.audios, ...current])
+  })
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
@@ -6724,10 +6813,47 @@ export default function SendMessage(props: SendMessageProps) {
     // state machine — and the conversation store — out of it entirely.
     if (temporaryComposerActive()) {
       const text = currentComposerMessage().trim()
-      if (!text) {
+      const attachments: TemporaryChatAttachments = {
+        images: [...images()],
+        documents: [...documents()],
+        audios: [...audios()],
+      }
+      const hasAttachments =
+        attachments.images.length > 0 ||
+        attachments.documents.length > 0 ||
+        attachments.audios.length > 0
+      if (!text && !hasAttachments) {
         return { status: "blocked", reason: "There is no message to send." }
       }
-      requestTemporaryChatSend(text)
+      // Say why before sending rather than let a file silently drop out of
+      // the turn (DITTO-834).
+      if (attachments.images.length > 0 && rejectUnsupportedImageInput()) {
+        return { status: "blocked", reason: imageInputDisabledReason() }
+      }
+      if (attachments.documents.some(isDocxFile)) {
+        const reason = t(
+          msg(
+            "Word documents can't be sent in a temporary chat. Remove them to send."
+          )
+        )
+        toast.info(reason)
+        return { status: "blocked", reason }
+      }
+      if (attachments.documents.length > 0 && fileInputDisabledReason()) {
+        const reason = fileInputDisabledReason()
+        toast.error(reason)
+        recheckAutoCapabilities()
+        return { status: "blocked", reason }
+      }
+      if (attachments.audios.length > 0 && rejectUnsupportedAudioInput()) {
+        return { status: "blocked", reason: audioInputDisabledReason() }
+      }
+      requestTemporaryChatSend(text, attachments)
+      // The chips go with the turn: they no longer sit in the composer after
+      // Send (DITTO-834). A failed upload hands them back.
+      setImages([])
+      setDocuments([])
+      setAudios([])
       // One transition: the draft empties as the turn becomes Submitting,
       // which holds until the temporary surface reports its stream.
       handOffSubmittingTurn(

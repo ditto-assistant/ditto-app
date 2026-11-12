@@ -23,6 +23,7 @@ import {
   simulatorSignedIn,
   simulatorSignOut,
 } from "./simulatorAuthSession"
+import { simulatorSecondaryAccounts } from "./simulatorAccounts"
 import type { JSX } from "@solidjs/web"
 
 const simulatorEmail = () => {
@@ -103,7 +104,13 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
-  const accountSessions: DittoAccountSession[] = [
+  // `?simAccounts=1` signs two more accounts in on this "device"
+  // (simulatorAccounts.ts) for flows that act as two accounts at once.
+  // Removing one takes it off the switcher; the simulator account itself
+  // stays, because the simulator has only one user it can be.
+  const [accountSessions, setAccountSessions] = createSignal<
+    DittoAccountSession[]
+  >([
     {
       id: "default",
       uid: SIMULATOR_USER_ID,
@@ -112,7 +119,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
       photoURL: null,
       lastActiveAt: 0,
     },
-  ]
+    ...simulatorSecondaryAccounts().map((account, index) => ({
+      id: account.id,
+      uid: account.uid,
+      email: account.email,
+      displayName: account.displayName,
+      photoURL: null,
+      lastActiveAt: index + 1,
+    })),
+  ])
 
   // `?simSignedOut=1` starts signed out and signs in from the Login screen
   // (simulatorAuthSession.ts), so the sign-in → first load path runs.
@@ -123,13 +138,18 @@ export const AuthProvider = (props: AuthProviderProps) => {
     user: () => (SIMULATOR_SIGNED_OUT || !signedIn() ? null : fakeUser),
     isLoading: () => false,
     error: () => null,
-    accountSessions: () => accountSessions,
+    accountSessions,
     activeAccountID: () => "default",
     accountScopedStateVersion: () => 0,
     isCurrentPrincipal: () => true,
     addAccount: async () => {},
     switchAccount: async () => {},
-    removeAccount: async () => {},
+    removeAccount: async (accountID: string) => {
+      if (accountID === "default") return
+      setAccountSessions((sessions) =>
+        sessions.filter((session) => session.id !== accountID)
+      )
+    },
     signOut: async () => simulatorSignOut(),
     // No token while signed out, as with a real signed-out session.
     getToken: async () =>

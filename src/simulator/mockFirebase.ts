@@ -15,6 +15,10 @@ import {
   simulatorSignedIn,
   simulatorSignOut,
 } from "./simulatorAuthSession"
+import {
+  simulatorAccountBySlot,
+  simulatorAccountUser,
+} from "./simulatorAccounts"
 
 const fakeUser = {
   uid: SIMULATOR_USER_ID,
@@ -102,10 +106,14 @@ export async function listSignedInUsers(): Promise<
 }
 
 // Mirrors lib/firebase: the single fake account is the only one that restores.
+// `?simAccounts=1` adds secondary accounts (simulatorAccounts.ts); they
+// restore as Firebase-shaped users whose requests the mocks attribute to them.
 export async function restoreAccountSessionUser(
   accountID: string
 ): Promise<unknown> {
-  return accountID === "default" ? currentFakeUser() : null
+  if (accountID === "default") return currentFakeUser()
+  const account = simulatorAccountBySlot(accountID)
+  return account ? simulatorAccountUser(account) : null
 }
 
 /**

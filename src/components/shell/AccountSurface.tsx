@@ -1165,13 +1165,14 @@ function AccountLanding(props: {
             <span>{t(msg("Sign out of all accounts"))}</span>
             <BrandIcon name="forward" />
           </button>
-          {/* Deleting the account lives with the account (DITTO-2597). */}
+          {/* Merging or deleting the account lives with the account
+              (DITTO-2597, DITTO-2670). */}
           <button
             type="button"
             class="account-link-danger"
             onClick={() => openSettingsTab("danger")}
           >
-            <span>{t(msg("Delete account"))}</span>
+            <span>{t(msg("Merge or delete account"))}</span>
             <BrandIcon name="forward" />
           </button>
         </div>

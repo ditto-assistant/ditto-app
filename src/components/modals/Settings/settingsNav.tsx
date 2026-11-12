@@ -114,8 +114,8 @@ export const settingsPages = (): SettingsPage[] => [
     icon: () => <AccountSettings size={16} />,
     section: "Personal",
     tabs: ["general"],
-    // Deleting the account is reached from the bottom of the Account page,
-    // where Claude and Perplexity put it.
+    // Merging or deleting the account is reached from the bottom of the
+    // Account page, where Claude and Perplexity put deletion.
     quietTabs: ["danger"],
   },
   {
@@ -658,10 +658,19 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "danger",
-    label: msg("Delete account"),
+    label: msg("Merge or delete account"),
     icon: <DangerZoneSettings size={16} />,
     section: "Personal",
-    aliases: ["delete account"],
+    aliases: [
+      "delete account",
+      "merge accounts",
+      "merge account",
+      "combine accounts",
+      "merge spaces",
+      "merge space",
+      "combine spaces",
+      "danger zone",
+    ],
   },
 ]
 
