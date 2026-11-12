@@ -48601,6 +48601,122 @@
     "The Docs-to-Notion setup now recognizes the latest template and lists all required accounts, so you can connect or choose each one before activating your agent.": {
       "hash": "b0d351f5b556a6d7",
       "source": "The Docs-to-Notion setup now recognizes the latest template and lists all required accounts, so you can connect or choose each one before activating your agent."
+    },
+    "Checking workflow status…": {
+      "hash": "1ac6ab80526906eb",
+      "source": "Checking workflow status…"
+    },
+    "Could not check this workflow's status.": {
+      "hash": "816810842e70ff65",
+      "source": "Could not check this workflow's status."
+    },
+    "Could not save your choice. Try again.": {
+      "hash": "1628699e90e14fa5",
+      "source": "Could not save your choice. Try again."
+    },
+    "Ditto could not prepare this workflow. Check the follow-up in this chat for details.": {
+      "hash": "a87b2b1ff2aab8f3",
+      "source": "Ditto could not prepare this workflow. Check the follow-up in this chat for details."
+    },
+    "Ditto has finished this request. Check the follow-up in this chat for the result.": {
+      "hash": "4dfe4951604a37db",
+      "source": "Ditto has finished this request. Check the follow-up in this chat for the result."
+    },
+    "Ditto is preparing this workflow and will follow up here when it finishes.": {
+      "hash": "2de021edb466c7a0",
+      "source": "Ditto is preparing this workflow and will follow up here when it finishes."
+    },
+    "Ditto Partners has moved": {
+      "hash": "a220c8a2cb251fc2",
+      "source": "Ditto Partners has moved"
+    },
+    "Ditto will follow up here and send a notification when it finishes.": {
+      "hash": "fff5e78586cdcb41",
+      "source": "Ditto will follow up here and send a notification when it finishes."
+    },
+    "Follow workflow requests in chat": {
+      "hash": "0665fe463c0dbde5",
+      "source": "Follow workflow requests in chat"
+    },
+    "If a partner connection uses retired access, you’ll need to reconnect before approving its request. This gives you a chance to review the current access instead of extending an old authorization.": {
+      "hash": "a0ca391980804f26",
+      "source": "If a partner connection uses retired access, you’ll need to reconnect before approving its request. This gives you a chance to review the current access instead of extending an old authorization."
+    },
+    "Keep drafts with your account": {
+      "hash": "39f18d0a4d0ff5b4",
+      "source": "Keep drafts with your account"
+    },
+    "Protect drafts when switching accounts": {
+      "hash": "5962f6dbf1779cdc",
+      "source": "Protect drafts when switching accounts"
+    },
+    "Reconnect retired partner access": {
+      "hash": "d651d5640df1c203",
+      "source": "Reconnect retired partner access"
+    },
+    "Reconnect the regular Ditto connector in your AI app using the server URL below, then review and approve a new connection. Existing partner permissions cannot be transferred automatically.": {
+      "hash": "cfcf8679b8927c55",
+      "source": "Reconnect the regular Ditto connector in your AI app using the server URL below, then review and approve a new connection. Existing partner permissions cannot be transferred automatically."
+    },
+    "Review retired partner requests with a fresh connection": {
+      "hash": "642052cac1137b33",
+      "source": "Review retired partner requests with a fresh connection"
+    },
+    "See when Ditto is preparing a workflow": {
+      "hash": "87d55534f2927e67",
+      "source": "See when Ditto is preparing a workflow"
+    },
+    "Sign in to check this workflow's status.": {
+      "hash": "e59dd4e78472fdef",
+      "source": "Sign in to check this workflow's status."
+    },
+    "The request was interrupted and its outcome is unconfirmed. Check this chat for an update before trying again.": {
+      "hash": "ec4e03fd18e7b360",
+      "source": "The request was interrupted and its outcome is unconfirmed. Check this chat for an update before trying again."
+    },
+    "This workflow was dismissed. Close the editor to see its status.": {
+      "hash": "19408f490897a2d8",
+      "source": "This workflow was dismissed. Close the editor to see its status."
+    },
+    "Wait for account switching to finish": {
+      "hash": "13e7190678e0dd42",
+      "source": "Wait for account switching to finish"
+    },
+    "When Ditto creates or updates a workflow from your request, a chat card shows whether it’s in progress, finished, or needs attention. You’ll also get a follow-up in the chat when there’s a result to review.": {
+      "hash": "b2f30f5389943c25",
+      "source": "When Ditto creates or updates a workflow from your request, a chat card shows whether it’s in progress, finished, or needs attention. You’ll also get a follow-up in the chat when there’s a result to review."
+    },
+    "Workflow in progress": {
+      "hash": "01b23389e85cb9cb",
+      "source": "Workflow in progress"
+    },
+    "Workflow outcome unconfirmed": {
+      "hash": "f83baa633cc2cf3c",
+      "source": "Workflow outcome unconfirmed"
+    },
+    "Workflow request failed": {
+      "hash": "98d164822528a570",
+      "source": "Workflow request failed"
+    },
+    "Workflow request finished": {
+      "hash": "0a0829f0c26df5dd",
+      "source": "Workflow request finished"
+    },
+    "Workflow requested": {
+      "hash": "b9132804b92d8f00",
+      "source": "Workflow requested"
+    },
+    "Workflow saved, but your choice could not be recorded. Try again.": {
+      "hash": "cb143c48bcbdd9d1",
+      "source": "Workflow saved, but your choice could not be recorded. Try again."
+    },
+    "Workflow update requested": {
+      "hash": "6b782ce1e5cf2cad",
+      "source": "Workflow update requested"
+    },
+    "Your composer drafts stay with the account they belong to as you switch accounts, helping prevent unfinished messages and actions from appearing in another account. Ditto also warns you before a session-only draft disappears.": {
+      "hash": "06501dd37dcb17f8",
+      "source": "Your composer drafts stay with the account they belong to as you switch accounts, helping prevent unfinished messages and actions from appearing in another account. Ditto also warns you before a session-only draft disappears."
     }
   }
 }
