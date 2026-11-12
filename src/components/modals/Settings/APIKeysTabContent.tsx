@@ -45,7 +45,7 @@ import { validateProviderAPIKeyDraft } from "@/lib/provider-key-validation"
 import { notifyError } from "@/lib/errors/notifyError"
 import { hasErrorStatus } from "@/types/errors"
 import { cn } from "@/lib/utils"
-import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
+import { ProviderMark } from "./ProviderMark"
 
 const CATEGORY_LABELS: Record<KeyStorageProvider["category"], string> = {
   llm: msg("Models"),
@@ -126,20 +126,6 @@ const ProviderRow: Component<{
     </button>
   )
 }
-
-const ProviderMark: Component<{ providerID: string }> = (props) => (
-  <span
-    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-primary-foreground"
-    style={{
-      "background-color":
-        VENDOR_COLORS[props.providerID] || "var(--muted-foreground)",
-    }}
-  >
-    {getModelIcon(props.providerID, props.providerID, "h-4 w-4") ?? (
-      <KeyRound class="h-4 w-4" />
-    )}
-  </span>
-)
 
 const APIKeysTabContent: Component<{
   embedded?: boolean

@@ -2,6 +2,11 @@ import {
   DiscordBotSetupCard,
   DiscordBotSetupCardSchema,
 } from "./DiscordBotSetupCard"
+import {
+  PRESENT_PROVIDER_KEY_CARD_TOOL,
+  ProviderKeyCard,
+  ProviderKeyCardSchema,
+} from "./ProviderKeyCard"
 import { Show } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
@@ -169,6 +174,16 @@ const CARD_ADAPTERS = [
     (_, context) =>
       context.originToolName === "discord_bot_setup" ? (
         <DiscordBotSetupCard />
+      ) : null
+  ),
+  // A provider's API key goes in this card's masked field (DITTO-2731), so it
+  // is drawn only for present_provider_key_card's own result.
+  defineCardAdapter(
+    "provider_key_card",
+    ProviderKeyCardSchema,
+    (card, context) =>
+      context.originToolName === PRESENT_PROVIDER_KEY_CARD_TOOL ? (
+        <ProviderKeyCard card={card} />
       ) : null
   ),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
@@ -673,6 +688,11 @@ export function renderGenerativeCard(
   if (
     match.kind === "discord_bot_setup" &&
     context.originToolName !== "discord_bot_setup"
+  )
+    return null
+  if (
+    match.kind === "provider_key_card" &&
+    context.originToolName !== PRESENT_PROVIDER_KEY_CARD_TOOL
   )
     return null
   const adapter = ADAPTER_BY_KIND.get(match.kind)
