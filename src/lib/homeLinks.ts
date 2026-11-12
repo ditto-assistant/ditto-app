@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/solid-query"
 import type { HomeLink, HomeLinks } from "@/api/homeLinks"
 
 /** How long Home keeps refetching while any preview is still pending. */
@@ -57,6 +58,55 @@ export function createLinkWriteTracker() {
 }
 
 export const linkWrites = createLinkWriteTracker()
+
+type LinkCache = Pick<
+  QueryClient,
+  "cancelQueries" | "setQueriesData" | "invalidateQueries"
+>
+
+/**
+ * Records one open or hide against the Home links cache. The optimistic
+ * update is applied before the write and applied again once it settles, so a
+ * fetch that slipped in while the write was in flight cannot leave the
+ * pre-write state cached; only then does the invalidation fetch the server's
+ * answer, which also reconciles a failed write. Every automatic refetch of
+ * the query is paused while `tracker` reports the scope busy.
+ */
+export function recordLinkWrite(
+  cache: LinkCache,
+  tracker: ReturnType<typeof createLinkWriteTracker>,
+  key: readonly unknown[],
+  scope: string,
+  update: (data: HomeLinks) => HomeLinks,
+  write: () => Promise<unknown>
+): Promise<unknown> {
+  const apply = () =>
+    cache.setQueriesData<HomeLinks>({ queryKey: key }, (old) =>
+      old ? update(old) : old
+    )
+  tracker.begin(scope)
+  return cache
+    .cancelQueries({ queryKey: key })
+    .then(() => {
+      apply()
+      return write()
+    })
+    .finally(() => {
+      apply()
+      tracker.end(scope)
+      void cache.invalidateQueries({ queryKey: key })
+    })
+}
+
+/** Recent then missed, each link once (a duplicate source id fails a Home snapshot). */
+export function uniqueHomeLinks(data: HomeLinks | undefined): HomeLink[] {
+  const seen = new Set<string>()
+  return [...(data?.recent ?? []), ...(data?.missed ?? [])].filter((link) => {
+    if (seen.has(link.id)) return false
+    seen.add(link.id)
+    return true
+  })
+}
 
 /** Cache state after opening a link: it leaves "missed" and is no longer unread. */
 export function withLinkOpened(data: HomeLinks, id: string): HomeLinks {

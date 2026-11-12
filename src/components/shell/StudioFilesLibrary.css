@@ -673,7 +673,7 @@
   .studio-shell.product-shell
     .tasks-files-tray
     > .storage-file-heading:not(:has(button))
-    > div:first-child {
+    > .storage-file-heading__lead {
     min-height: 0;
   }
 

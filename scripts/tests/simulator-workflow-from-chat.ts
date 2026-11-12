@@ -1892,6 +1892,46 @@ async function proposalCard(
   )
   assert.equal(await card.locator("[data-implications]").count(), 0)
   assert.equal(await card.getByText(/destructive/i).count(), 0)
+  // DITTO-2635: only the closing prose is in a chat bubble. The card is not
+  // inside it, nor inside any other filled frame, and sits above it.
+  const frame = await page
+    .locator('[data-message-id="sim-workflow-proposal-long-card"]')
+    .first()
+    .evaluate((turn) => {
+      const bubbles = [...turn.querySelectorAll(".chat-answer-bubble")]
+      const proposal = turn.querySelector("[data-recipe-proposal-card]")!
+      const bubble = bubbles[0]
+      const style = bubble ? getComputedStyle(bubble) : undefined
+      const replyCard = proposal.closest(".chat-message-card")
+      return {
+        bubbles: bubbles.length,
+        text: bubble?.textContent?.trim() ?? "",
+        cardInBubble: !!bubble?.contains(proposal),
+        cardAbove: bubble
+          ? proposal.getBoundingClientRect().bottom <=
+            bubble.getBoundingClientRect().top
+          : false,
+        bubbleFill: style?.backgroundColor ?? "",
+        bubbleRadius: parseFloat(style?.borderTopLeftRadius ?? "0"),
+        replyCardFill: replyCard
+          ? getComputedStyle(replyCard).backgroundColor
+          : "",
+      }
+    })
+  assert.equal(frame.bubbles, 1, `${label}: exactly one bubble in the turn`)
+  assert.match(frame.text, /^I built a workflow/, `${label}: bubble = reply`)
+  assert.equal(frame.cardInBubble, false, `${label}: card outside the bubble`)
+  assert(frame.cardAbove, `${label}: card above the bubble`)
+  assert(
+    !/rgba\(0, 0, 0, 0\)|transparent/.test(frame.bubbleFill) &&
+      frame.bubbleRadius >= 12,
+    `${label}: the answer is a filled, rounded bubble (${frame.bubbleFill}, ${frame.bubbleRadius}px)`
+  )
+  assert.match(
+    frame.replyCardFill,
+    /rgba\(0, 0, 0, 0\)|transparent/,
+    `${label}: the turn itself is unframed`
+  )
   await shot(page, `${label}-01-proposal`)
   const before = await card.evaluate((el) => el.getBoundingClientRect().top)
   await card.getByRole("button", { name: "Save workflow" }).click()

@@ -33,6 +33,10 @@ const ToolPreferencesSchema = z.object({
 })
 
 const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
+// Unknown future values read as the normal send, never as Send now.
+const RemoteControlDeliveryModeSchema = z
+  .enum(["queue", "steer"])
+  .catch("queue")
 
 const VoicePreferencesSchema = z.object({
   readAloudVoice: z.string().optional(),
@@ -108,6 +112,7 @@ const UserPreferencesSchema = z.object({
   appearanceUpdatedAt: z.coerce.date().optional(),
   tools: ToolPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
+  remoteControlDeliveryMode: RemoteControlDeliveryModeSchema.optional(),
   // Absence means enabled after this account's profile has loaded. Keep the
   // wire shape intact so an unresolved profile never becomes an opt-in.
   promptAutocomplete: z.boolean().optional(),
@@ -176,6 +181,9 @@ export const UserSchema = z.object({
 export type PreferredModels = z.infer<typeof PreferredModelsSchema>
 export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
+export type RemoteControlDeliveryMode = z.infer<
+  typeof RemoteControlDeliveryModeSchema
+>
 export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>
 export type DittoCodePreferences = z.infer<typeof DittoCodePreferencesSchema>
 export type ProfileLink = z.infer<typeof ProfileLinkSchema>

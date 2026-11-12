@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Safer Discord sending",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Only send Discord messages when you choose to",
+          "description": "The desktop app now sends a Discord message only when you explicitly send it, helping prevent searches or other actions from accidentally posting to a channel."
+        }
+      ]
+    }
+  ]
+}

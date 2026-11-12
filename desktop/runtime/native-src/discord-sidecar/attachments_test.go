@@ -32,7 +32,9 @@ func fakeDiscord(t *testing.T, uploadStatus int, slotCount int) (*sidecar, *[]re
 		t.Fatal(err)
 	}
 	var requests []recordedRequest
-	session.Client = &http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+	// Sends go through the same write guard connect installs, so these tests
+	// also prove an explicit send still reaches Discord past it.
+	session.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
 		var body []byte
 		if req.Body != nil {
 			body, _ = io.ReadAll(req.Body)
@@ -54,7 +56,7 @@ func fakeDiscord(t *testing.T, uploadStatus int, slotCount int) (*sidecar, *[]re
 		}
 		t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
 		return nil, nil
-	})}
+	})})
 	return &sidecar{session: session, receipts: map[string]sendReceipt{}, out: &output{encoder: json.NewEncoder(io.Discard)}}, &requests
 }
 
@@ -189,7 +191,7 @@ func TestAttachmentLimitsFailBeforeNetwork(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			s, requests := fakeDiscord(t, 200, 1)
-			_, err := uploadAttachments(s.session, "thread", tc.paths, nil)
+			_, err := uploadAttachments(withSendIntent(t.Context()), s.session, "thread", tc.paths, nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
@@ -198,7 +200,7 @@ func TestAttachmentLimitsFailBeforeNetwork(t *testing.T) {
 			}
 		})
 	}
-	if attachments, err := uploadAttachments(nil, "thread", nil, nil); attachments != nil || err != nil {
+	if attachments, err := uploadAttachments(t.Context(), nil, "thread", nil, nil); attachments != nil || err != nil {
 		t.Fatalf("no paths = %v, %v", attachments, err)
 	}
 }

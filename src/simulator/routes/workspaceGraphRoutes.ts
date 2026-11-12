@@ -110,6 +110,85 @@ function ownedApp(appID: string) {
   return { app }
 }
 
+function archivedSpaceResponse(app: SimApp) {
+  const company = app.companyId ? findCompany(app.companyId) : undefined
+  return {
+    parentAppID: app.parentAppID || app.parentGroupId || undefined,
+    appID: app.appID,
+    kgID: app.kgID,
+    name: app.name,
+    slug: app.slug || app.appID,
+    // Never stamped at read time: a GET must not move the simulator clock.
+    archivedAt: app.archivedAt ?? app.createdAt,
+    archivedBy: SIMULATOR_USER_ID,
+    mode: company ? "company" : "personal",
+    companyID: company?.id,
+    companySlug: company?.slug,
+    companyName: company?.name,
+    canRestore: company ? isManager(company) : true,
+    canRead: true,
+    owned: !company,
+  }
+}
+
+// Mirrors core.ArchiveSpace/UnarchiveSpace: managers only, spaces only, an
+// organization's main Space and a parent with live sub-spaces are refused,
+// and repeating a call changes nothing.
+// The archive state change itself, shared by the archive routes and the
+// admin app PATCH (which, as on the backend, routes a Space through the same
+// rules). Returns a refusal, or undefined after applying the change.
+function applySpaceArchived(app: SimApp, archive: boolean) {
+  // A deleted Space is gone from every list; it cannot be archived or
+  // brought back through archive.
+  if (workspace.deletedKnowledgeGraphs.has(app.appID))
+    return failure(404, "Not found")
+  if (!archive && app.archived) {
+    const parentID = app.parentAppID || app.parentGroupId
+    const parent = parentID ? findApp(parentID) : undefined
+    if (parent?.archived)
+      return failure(409, "Restore the parent space first, then this space")
+  }
+  if (archive && !app.archived) {
+    if (app.isMain)
+      return failure(409, "An organization's main Space can't be archived")
+    if (
+      workspace.apps.some(
+        (a) =>
+          a.kind === "graph" &&
+          (a.parentAppID === app.appID || a.parentGroupId === app.appID) &&
+          !a.archived &&
+          !workspace.deletedKnowledgeGraphs.has(a.appID)
+      )
+    )
+      return failure(409, "Archive this space's sub-spaces first")
+  }
+  if (app.archived !== archive) {
+    app.archived = archive
+    app.archivedAt = archive ? workspaceNow() : undefined
+  }
+  return undefined
+}
+
+function setSpaceArchived(appID: string, archive: boolean) {
+  const { app, error } = ownedApp(appID)
+  if (error) return error
+  if (app.kind !== "graph") return failure(400, "Only spaces can be archived")
+  const changed = app.archived !== archive
+  const refused = applySpaceArchived(app, archive)
+  if (refused) return refused
+  return {
+    space: {
+      appID: app.appID,
+      kgID: app.kgID,
+      name: app.name,
+      slug: app.slug || app.appID,
+      archived: app.archived,
+      archivedAt: app.archivedAt ?? null,
+      changed,
+    },
+  }
+}
+
 function removeApp(appID: string) {
   workspace.apps = workspace.apps.filter((a) => a.appID !== appID)
   workspace.graphKeys = workspace.graphKeys.filter((k) => k.appID !== appID)
@@ -168,13 +247,24 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
   route("PATCH", "/api/v5/admin/apps/:appId", ({ params, body }) => {
     const { app, error } = ownedApp(params.appId)
     if (error) return error
-    if (body.name !== undefined) {
-      const name = text(body.name)
-      if (!name) return failure(422, "Name is required")
-      app.name = name
+    const name = body.name === undefined ? undefined : text(body.name)
+    if (name === "") return failure(422, "Name is required")
+    // The archive transition goes first: a refused archive must leave the
+    // other fields of the same request unapplied. Every archive request on a
+    // Space goes through the archive rules, a repeat included (a deleted
+    // Space is 404 either way, as on the dedicated routes); an app is only
+    // delisted.
+    if (typeof body.archived === "boolean") {
+      if (app.kind === "graph") {
+        const refused = applySpaceArchived(app, body.archived)
+        if (refused) return refused
+      } else if (body.archived !== app.archived) {
+        app.archived = body.archived
+        app.archivedAt = body.archived ? workspaceNow() : undefined
+      }
     }
+    if (name) app.name = name
     if (typeof body.enabled === "boolean") app.enabled = body.enabled
-    if (typeof body.archived === "boolean") app.archived = body.archived
     for (const field of METADATA_FIELDS) {
       if (typeof body[field] === "string")
         app.metadata[field] = (body[field] as string).trim()
@@ -359,6 +449,27 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
     key.tools = tools.length > 0 ? tools : null
     return { keyID, tools: key.tools }
   }),
+
+  // ----- archivable Spaces (backend docs/space-archive.md) -----
+  route("GET", "/api/v5/graphs/archived", () => ({
+    // Only Spaces the simulated user can read: personal ones, and those of
+    // companies they belong to.
+    spaces: workspace.apps
+      .filter(
+        (a) =>
+          a.kind === "graph" &&
+          a.archived &&
+          !workspace.deletedKnowledgeGraphs.has(a.appID) &&
+          (!a.companyId || !!findCompany(a.companyId))
+      )
+      .map(archivedSpaceResponse),
+  })),
+  route("POST", "/api/v5/graphs/:appId/archive", ({ params }) =>
+    setSpaceArchived(params.appId, true)
+  ),
+  route("POST", "/api/v5/graphs/:appId/unarchive", ({ params }) =>
+    setSpaceArchived(params.appId, false)
+  ),
 
   // ----- dedicated graphs -----
   route("GET", "/api/v5/graphs", () => ({

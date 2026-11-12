@@ -238,7 +238,18 @@ describe("Settings feature projection", () => {
       </QueryClientProvider>
     ))
 
-    await screen.findByRole("tab", { name: "Notifications" })
+    // Settings lists pages, and every page keeps an ungated tab, so the flag
+    // projection shows in which tab a page opens: Connectors opens on the
+    // apps-gated Apps tab only while the flags are on, else on Use Ditto in other apps.
+    const expectFlaggedConnectors = (on: boolean) => {
+      const connectors = screen.getByRole("tab", { name: "Connectors" })
+      expect(connectors).toHaveAttribute(
+        "id",
+        on ? "settings-tab-apps" : "settings-tab-ditto-mcp"
+      )
+      expect(document.getElementById("settings-tab-apps") !== null).toBe(on)
+    }
+    await waitFor(() => expectFlaggedConnectors(true))
     const draft = screen.getByRole("textbox", { name: "Settings draft" })
     draft.focus()
     const originalPanel = screen.getByRole("tabpanel")
@@ -250,7 +261,7 @@ describe("Settings feature projection", () => {
 
     await waitFor(() => {
       expect(screen.queryByTestId("settings-suspended")).toBeNull()
-      expect(screen.queryByRole("tab", { name: "Notifications" })).toBeNull()
+      expectFlaggedConnectors(false)
       expect(screen.getByRole("tabpanel")).toBe(originalPanel)
       expect(screen.getByRole("textbox", { name: "Settings draft" })).toBe(
         draft
@@ -260,9 +271,7 @@ describe("Settings feature projection", () => {
 
     resetPending.resolve(enabledFeatures)
     await waitForSuccess(client, "feature-user-a")
-    expect(
-      screen.getByRole("tab", { name: "Notifications" })
-    ).toBeInTheDocument()
+    expectFlaggedConnectors(true)
     expect(document.activeElement).toBe(draft)
 
     const nextUserPending = deferred<unknown>()
@@ -273,15 +282,13 @@ describe("Settings feature projection", () => {
 
     await waitFor(() => {
       expect(screen.queryByTestId("settings-suspended")).toBeNull()
-      expect(screen.queryByRole("tab", { name: "Notifications" })).toBeNull()
+      expectFlaggedConnectors(false)
       expect(screen.getByRole("tabpanel")).toBe(originalPanel)
       expect(document.activeElement).toBe(draft)
     })
 
     nextUserPending.resolve(enabledFeatures)
     await waitForSuccess(client, "feature-user-b")
-    expect(
-      screen.getByRole("tab", { name: "Notifications" })
-    ).toBeInTheDocument()
+    expectFlaggedConnectors(true)
   })
 })

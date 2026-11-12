@@ -10,7 +10,7 @@ import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { SettingsSectionSelector } from "@/components/modals/Settings/MobileSettingsSections"
 import {
   type SettingsNavItem,
-  settingsNavTitleForTab,
+  settingsPageIdForTab,
   visibleSettingsTabItems,
 } from "@/components/modals/Settings/settingsNav"
 import { createListMotion } from "./listMotion"
@@ -57,7 +57,10 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
   // otherwise push the whole page down.
   const usesDesktopNavigation = () => isDesktop()
   const title = () => t(msg("Settings"))
-  const activeId = () => `studio-settings-tab-${props.activeTab}`
+  // The nav renders one entry per page, so label the panel by the entry of
+  // the page that holds the active tab.
+  const activeId = () =>
+    `studio-settings-tab-${settingsPageIdForTab(props.activeTab, props.items) ?? props.activeTab}`
   // The former Customize pages (Apps, Agents, Models, ...) are full-width
   // directories rather than forms. They are Settings pages (DITTO-2472) but
   // keep that layout; `data-space` only selects it.
@@ -115,24 +118,9 @@ export default function StudioSettingsLayout(props: StudioSettingsLayoutProps) {
             props.enabled && usesDesktopNavigation() ? activeId() : undefined
           }
         >
-          <Show
-            when={
-              props.enabled &&
-              layout() !== "settings" &&
-              props.activeTab !== "agents" &&
-              props.activeTab !== "apps"
-            }
-          >
-            <header
-              class={
-                props.activeTab === "models"
-                  ? "sr-only"
-                  : "studio-configuration-heading"
-              }
-            >
-              <h1>{t(settingsNavTitleForTab(props.activeTab))}</h1>
-            </header>
-          </Show>
+          {/* Page titles render with the page's tab strip
+              (SettingsPageTabs), at one left edge on every page
+              (DITTO-2597). */}
           {props.children}
         </div>
       </div>

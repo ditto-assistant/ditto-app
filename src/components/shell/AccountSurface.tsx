@@ -28,6 +28,7 @@ import {
 import { AccountProfileEditor } from "@/components/modals/Settings/AccountTabContent"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { MobileSettingsSectionOwnerContext } from "@/components/modals/Settings/MobileSettingsSections"
+import SettingsPageTabs from "@/components/modals/Settings/SettingsPageTabs"
 import StudioSettingsLayout, {
   useStudioSettingsItems,
 } from "./StudioSettingsLayout"
@@ -119,6 +120,17 @@ export default function AccountSurface(props: AccountSurfaceProps) {
           class="mobile-account-settings-owner"
           data-account-detail={accountDetail() ?? "overview"}
         >
+          {/* The Account landing names its page like every other Settings
+              page (DITTO-2597); the other tabs render the Settings surface,
+              which carries its own heading and tab strip. */}
+          <Show when={settingsSurfaceTab() === "general" && !accountDetail()}>
+            <SettingsPageTabs
+              items={settingsItems()}
+              activeTab={settingsSurfaceTab()}
+              onSelect={(tab) => surfaces.openSettings(tab)}
+              showTitle
+            />
+          </Show>
           <Show
             when={settingsSurfaceTab() === "general" && !accountDetail()}
             fallback={
@@ -1151,6 +1163,15 @@ function AccountLanding(props: {
             onClick={() => void signOutAll().catch(() => {})}
           >
             <span>{t(msg("Sign out of all accounts"))}</span>
+            <BrandIcon name="forward" />
+          </button>
+          {/* Deleting the account lives with the account (DITTO-2597). */}
+          <button
+            type="button"
+            class="account-link-danger"
+            onClick={() => openSettingsTab("danger")}
+          >
+            <span>{t(msg("Delete account"))}</span>
             <BrandIcon name="forward" />
           </button>
         </div>

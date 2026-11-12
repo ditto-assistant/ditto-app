@@ -22,6 +22,7 @@ import {
   Models,
   Plug,
   ReceiptSettings,
+  ShieldCheck,
   UsageSettings,
   UserPlus,
   Users,
@@ -37,17 +38,10 @@ import type { JSX } from "@solidjs/web"
 
 // Shared searchable registry. Settings selects its pages with
 // visibleSettingsTabItems; QuickSearch may search the complete registry.
-export const SETTINGS_SECTION_ORDER = [
-  "Account",
-  "Preferences",
-  // What Ditto says and does, then what it can reach. These were Customize,
-  // a separate destination, until DITTO-2472 made them Settings headings.
-  "Ditto",
-  "Connections",
-  "Data & Privacy",
-  "Advanced",
-  "Support",
-] as const
+// Three headings, like the settings of the apps people compare us with. The
+// order follows measured use (DITTO-2597): what everyone touches, then what
+// Ditto says, does and reaches, then everything a few people need.
+export const SETTINGS_SECTION_ORDER = ["Personal", "Ditto", "More"] as const
 
 export type SettingsSection = (typeof SETTINGS_SECTION_ORDER)[number]
 
@@ -65,7 +59,136 @@ export interface SettingsNavItem {
    * cover synonyms and common alternative names.
    */
   aliases?: string[]
+  /**
+   * Set on Settings page entries (see `settingsPages`): the tabs this page
+   * groups, already filtered to the ones the user can see. The entry's `id`
+   * is the first of them.
+   */
+  tabs?: SettingsSurfaceTab[]
+  /** Visible tabs that belong to the page without a place in its strip. */
+  quietTabs?: SettingsSurfaceTab[]
+  /** The strip tab a quiet tab is opened from (see `SettingsPage`). */
+  quietUnder?: Partial<Record<SettingsSurfaceTab, SettingsSurfaceTab>>
 }
+
+export interface SettingsPage {
+  label: string
+  icon: () => JSX.Element
+  section: SettingsSection
+  /** The tabs this page's strip shows, in order. */
+  tabs: readonly SettingsSurfaceTab[]
+  /**
+   * Tabs that belong to this page but are opened from inside it rather than
+   * from its strip: Delete account opens from the Account page.
+   */
+  quietTabs?: readonly SettingsSurfaceTab[]
+  /**
+   * The strip tab a quiet tab is opened from. While the quiet tab is open,
+   * that tab stays current in the strip and the page keeps its own title.
+   * A quiet tab without one is a destination of its own and is titled by
+   * name (Delete account).
+   */
+  quietUnder?: Partial<Record<SettingsSurfaceTab, SettingsSurfaceTab>>
+}
+
+/**
+ * The pages the Settings navigation lists (DITTO-2597).
+ *
+ * Settings used to list every tab on its own, 24 of them, and half the list
+ * sat below the fold. Each tab still exists, keeps its `/settings/<tab>` URL
+ * and its Quick Search entry; a page groups related tabs behind a tab strip
+ * instead. Grouping was chosen from production use and from the settings of
+ * the assistants people compare us with: the pages most people touch come
+ * first, every concept has one home, and the pages only a handful of people
+ * have opened sit together under "Developer".
+ */
+export const settingsPages = (): SettingsPage[] => [
+  {
+    label: msg("General"),
+    icon: () => <InterfaceSettings size={16} />,
+    section: "Personal",
+    tabs: ["preferences", "voice", "keyboard", "notifications"],
+  },
+  {
+    label: msg("Account"),
+    icon: () => <AccountSettings size={16} />,
+    section: "Personal",
+    tabs: ["general"],
+    // Deleting the account is reached from the bottom of the Account page,
+    // where Claude and Perplexity put it.
+    quietTabs: ["danger"],
+  },
+  {
+    label: msg("Billing"),
+    icon: () => <UsageSettings size={16} />,
+    section: "Personal",
+    tabs: ["usage", "receipts", "referrals"],
+  },
+  {
+    // Export first: it is what people come here for, and it opens in one
+    // click like ChatGPT's Data controls.
+    label: msg("Data controls"),
+    icon: () => <ExportBackupSettings size={16} />,
+    section: "Personal",
+    tabs: ["passport", "import"],
+  },
+  {
+    // Everything that keeps your data private, in one place: memory
+    // encryption first, then the encrypted secrets vault and your own storage.
+    label: msg("Privacy & security"),
+    icon: () => <ShieldCheck size={16} />,
+    section: "Personal",
+    tabs: ["security", "secrets", "storage"],
+  },
+  {
+    label: msg("Instructions & style"),
+    icon: () => <BrainCircuit size={16} />,
+    section: "Ditto",
+    tabs: ["instructions"],
+  },
+  {
+    label: msg("Models"),
+    icon: () => <Models size={16} />,
+    section: "Ditto",
+    tabs: ["models"],
+  },
+  {
+    label: msg("Spaces & sharing"),
+    icon: () => <Users size={16} />,
+    section: "Ditto",
+    tabs: ["groups"],
+  },
+  {
+    label: msg("Automation"),
+    icon: () => <CalendarClock size={16} />,
+    section: "Ditto",
+    tabs: ["workflows", "ditto-code"],
+  },
+  {
+    label: msg("Connectors"),
+    icon: () => <LayoutGrid size={16} />,
+    section: "Ditto",
+    // Everything that connects Ditto to other software, in one place: apps
+    // Ditto uses, apps and agents that use Ditto, and custom MCP tools.
+    // Agents is part of "Use Ditto in other apps" (both are software that
+    // reaches into Ditto), so it has no tab of its own.
+    tabs: ["apps", "ditto-mcp", "mcp"],
+    quietTabs: ["agents"],
+    quietUnder: { agents: "ditto-mcp" },
+  },
+  {
+    label: msg("Developer"),
+    icon: () => <DeveloperSettings size={16} />,
+    section: "More",
+    tabs: ["consoles", "dev"],
+  },
+  {
+    label: msg("Help & feedback"),
+    icon: () => <Megaphone size={16} />,
+    section: "More",
+    tabs: ["feedback", "about"],
+  },
+]
 
 export const settingsNavItems = (): SettingsNavItem[] => [
   {
@@ -73,7 +196,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Profile"),
     pageTitle: msg("Profile"),
     icon: <AccountSettings size={16} />,
-    section: "Account",
+    section: "Personal",
     aliases: ["profile", "user", "email", "password", "name"],
   },
   {
@@ -81,7 +204,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Appearance"),
     pageTitle: msg("Appearance"),
     icon: <InterfaceSettings size={16} />,
-    section: "Preferences",
+    section: "Personal",
     aliases: [
       "preferences",
       "personalize",
@@ -126,7 +249,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Keyboard"),
     pageTitle: msg("Keyboard Shortcuts"),
     icon: <Keyboard size={16} />,
-    section: "Preferences",
+    section: "Personal",
     aliases: [
       "shortcuts",
       "hotkeys",
@@ -140,7 +263,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "notifications",
     label: msg("Notifications"),
     icon: <Bell size={16} />,
-    section: "Preferences",
+    section: "Personal",
     aliases: [
       "notification",
       "alerts",
@@ -156,7 +279,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "friends",
     label: msg("Friends"),
     icon: <Users size={16} />,
-    section: "Account",
+    section: "Personal",
     aliases: ["people", "contacts", "social"],
   },
   {
@@ -182,7 +305,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "usage",
     label: msg("Plans & usage"),
     icon: <UsageSettings size={16} />,
-    section: "Account",
+    section: "Personal",
     aliases: ["credits", "tokens", "billing", "subscription", "plan", "markup"],
   },
   {
@@ -190,7 +313,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Receipts"),
     pageTitle: msg("Receipts"),
     icon: <ReceiptSettings size={16} />,
-    section: "Account",
+    section: "Personal",
     aliases: [
       "receipts",
       "spend",
@@ -205,7 +328,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Referrals"),
     pageTitle: msg("Referrals"),
     icon: <UserPlus size={16} />,
-    section: "Account",
+    section: "Personal",
     aliases: [
       "referral",
       "refer a friend",
@@ -221,7 +344,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "feedback",
     label: msg("Feedback"),
     icon: <Megaphone size={16} />,
-    section: "Support",
+    section: "More",
     aliases: [
       "feedback",
       "bug report",
@@ -239,7 +362,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "apps",
     label: msg("Connectors"),
     icon: <LayoutGrid size={16} />,
-    section: "Connections",
+    section: "Ditto",
     aliases: [
       "Apps & services",
       "connectors",
@@ -263,7 +386,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "agents",
-    label: msg("Agent integrations"),
+    label: msg("Agents"),
     icon: <AgentsSettings size={16} />,
     section: "Ditto",
     aliases: ["agents", "bots", "assistants", "integrations"],
@@ -295,7 +418,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "archived",
     label: msg("Archived"),
     icon: <ArchivedSettings size={16} />,
-    section: "Data & Privacy",
+    section: "More",
     aliases: ["archive", "history", "old", "stored"],
   },
   {
@@ -340,7 +463,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "voice",
     label: msg("Voice & audio"),
     icon: <VoiceSettings size={16} />,
-    section: "Preferences",
+    section: "Personal",
     aliases: [
       "audio",
       "speech",
@@ -354,11 +477,29 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
+    id: "security",
+    label: msg("Encryption"),
+    pageTitle: msg("Encryption"),
+    icon: <ShieldCheck size={16} />,
+    section: "Personal",
+    aliases: [
+      "encryption",
+      "encrypt",
+      "end-to-end",
+      "e2e",
+      "privacy",
+      "security",
+      "passphrase",
+      "encrypt memories",
+      "private memory",
+    ],
+  },
+  {
     id: "storage",
     label: msg("Private storage"),
     pageTitle: msg("Private Storage"),
     icon: <HardDrive size={16} />,
-    section: "Data & Privacy",
+    section: "Personal",
     aliases: [
       "hippius",
       "bucket",
@@ -374,10 +515,10 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // Third-party MCP servers Ditto connects to and uses as tools. Connecting
     // Ditto INTO other apps is the "ditto-mcp" page below (DITTO-2524).
     id: "mcp",
-    label: msg("MCP servers"),
-    pageTitle: msg("MCP servers"),
+    label: msg("Custom tools (MCP)"),
+    pageTitle: msg("Custom tools (MCP)"),
     icon: <McpSettings size={16} />,
-    section: "Connections",
+    section: "Ditto",
     aliases: [
       "mcp",
       "mcp servers",
@@ -394,14 +535,17 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Use Ditto in other apps"),
     pageTitle: msg("Use Ditto in other apps"),
     icon: <Plug size={16} />,
-    section: "Connections",
+    section: "Ditto",
     aliases: [
       "mcp",
       "ditto mcp",
+      "mcp server",
+      "ditto mcp server",
       "mcp url",
       "mcp keys",
       "mcp api keys",
       "api keys",
+      "chatgpt",
       "claude",
       "claude code",
       "claude desktop",
@@ -410,8 +554,10 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "grok",
       "opencode",
       "antigravity",
+      "connect chatgpt",
       "connect claude",
       "connect cursor",
+      "connect ditto",
       "connections",
     ],
   },
@@ -420,7 +566,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Secrets"),
     pageTitle: msg("Secrets"),
     icon: <Lock size={16} />,
-    section: "Data & Privacy",
+    section: "Personal",
     aliases: [
       "secrets",
       "vault",
@@ -442,10 +588,10 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // (admin.heyditto.ai, developer.heyditto.ai). This page only links out;
     // the aliases keep Quick Search finding what used to live here.
     id: "consoles",
-    label: msg("Admin & developer"),
+    label: msg("Admin consoles"),
     pageTitle: msg("Admin & developer consoles"),
     icon: <DeveloperSettings size={16} />,
-    section: "Advanced",
+    section: "More",
     aliases: [
       "console",
       "consoles",
@@ -480,7 +626,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "import",
     label: msg("Import"),
     icon: <ImportSettings size={16} />,
-    section: "Data & Privacy",
+    section: "More",
     aliases: ["upload"],
   },
   {
@@ -488,7 +634,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Export & backup"),
     pageTitle: msg("Export & backup"),
     icon: <ExportBackupSettings size={16} />,
-    section: "Data & Privacy",
+    section: "More",
     aliases: ["passport", "export", "backup"],
   },
   ...(isDevSettingsTabVisible()
@@ -497,7 +643,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
           id: "dev" as const,
           label: msg("Dev"),
           icon: <DevSettings size={16} />,
-          section: "Advanced" as const,
+          section: "More" as const,
           aliases: ["development", "debug", "api base", "staging"],
         },
       ]
@@ -507,14 +653,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("About"),
     pageTitle: msg("About Ditto"),
     icon: <Info size={16} />,
-    section: "Support",
+    section: "More",
     aliases: ["version", "info", "credits", "build"],
   },
   {
     id: "danger",
-    label: msg("Privacy & account"),
+    label: msg("Delete account"),
     icon: <DangerZoneSettings size={16} />,
-    section: "Data & Privacy",
+    section: "Personal",
     aliases: ["delete account"],
   },
 ]
@@ -546,16 +692,61 @@ export const visibleSettingsNavItems = (
     return !flags || flags.some(featureOn)
   })
 
-/** Every Settings page, in order, preserving every feature gate. */
+/**
+ * The Settings navigation: one entry per page, in order, preserving every
+ * feature gate. A page whose tabs are all hidden is left out; otherwise its
+ * entry opens the first tab the user can see.
+ */
 export const visibleSettingsTabItems = (
   featureOn: (flag: string) => boolean
 ): SettingsNavItem[] => {
-  const visible = visibleSettingsNavItems(featureOn)
-  return SETTINGS_TABS.flatMap((id) => {
-    const item = visible.find((candidate) => candidate.id === id)
-    return item ? [item] : []
+  const visible = new Set<SettingsSurfaceTab>(
+    visibleSettingsNavItems(featureOn).map((item) => item.id)
+  )
+  return settingsPages().flatMap((page) => {
+    const tabs = page.tabs.filter(
+      (tab) => visible.has(tab) && SETTINGS_TABS.includes(tab)
+    )
+    if (tabs.length === 0) return []
+    const quietTabs = (page.quietTabs ?? []).filter(
+      (tab) => visible.has(tab) && SETTINGS_TABS.includes(tab)
+    )
+    return [
+      {
+        id: tabs[0],
+        label: page.label,
+        pageTitle: page.label,
+        icon: page.icon(),
+        section: page.section,
+        tabs,
+        ...(quietTabs.length > 0 ? { quietTabs } : {}),
+        ...(page.quietUnder ? { quietUnder: page.quietUnder } : {}),
+      },
+    ]
   })
 }
+
+/** The id of the navigation entry whose page holds `tab`, if one does. */
+export const settingsPageIdForTab = (
+  tab: SettingsSurfaceTab,
+  items: readonly SettingsNavItem[]
+): SettingsSurfaceTab | undefined =>
+  items.find(
+    (item) =>
+      item.id === tab ||
+      item.tabs?.includes(tab) ||
+      item.quietTabs?.includes(tab)
+  )?.id
+
+/** The heading of the page that holds `tab`, falling back to the tab's own. */
+export const settingsPageTitleForTab = (tab: SettingsSurfaceTab): string =>
+  settingsPages().find(
+    (page) => page.tabs.includes(tab) || page.quietTabs?.includes(tab)
+  )?.label ?? settingsNavTitleForTab(tab)
+
+/** A tab's short name inside its page's tab strip. */
+export const settingsTabLabel = (tab: SettingsSurfaceTab): string =>
+  settingsNavItems().find((item) => item.id === tab)?.label ?? tab
 
 /**
  * Display label for a nav section heading. The `SettingsSection` union values
@@ -564,20 +755,12 @@ export const visibleSettingsTabItems = (
  */
 export const settingsSectionLabel = (section: SettingsSection): string => {
   switch (section) {
-    case "Account":
-      return msg("Account")
-    case "Preferences":
-      return msg("Preferences")
+    case "Personal":
+      return msg("Personal")
     case "Ditto":
-      return msg("Ditto")
-    case "Connections":
-      return msg("Connections")
-    case "Data & Privacy":
-      return msg("Data & Privacy")
-    case "Advanced":
-      return msg("Advanced")
-    case "Support":
-      return msg("Support")
+      return msg("Assistant")
+    case "More":
+      return msg("More")
   }
 }
 

@@ -377,7 +377,7 @@ html .document-assistant-preview.file-preview .doc-page {
 @media (max-width: 640px) {
   .file-preview.is-document:has(.document-assistant-trigger)
     .preview-edit-mode
-    span {
+    .preview-edit-mode__label {
     display: none;
   }
   .file-preview.is-document:has(.document-assistant-trigger)

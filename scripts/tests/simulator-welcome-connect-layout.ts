@@ -120,6 +120,15 @@ async function openSurface(page: Page, surface: Surface) {
   await page.waitForSelector("[data-chat-onboarding-apps]", {
     timeout: 20_000,
   })
+  // The app-free task is available before optional connection setup. Open
+  // the disclosure as a person would before measuring its hidden tiles.
+  const disclosure = page.locator("details[data-chat-onboarding-apps]")
+  if ((await disclosure.getAttribute("open")) !== null)
+    throw new Error(`${surface}: optional app setup must start collapsed`)
+  await page.getByRole("button", { name: "Start without connecting" }).waitFor()
+  await disclosure.locator("summary").click()
+  if ((await disclosure.getAttribute("open")) === null)
+    throw new Error(`${surface}: optional app setup did not open`)
   // Tiles and chips settle after the connector catalog answers.
   await page.waitForTimeout(1_200)
   if (await page.locator('[role="dialog"]:visible').count())

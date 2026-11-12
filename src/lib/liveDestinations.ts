@@ -141,7 +141,7 @@ const TAB_DESTINATIONS: Record<
     aliases: ["about", "version", "what's new", "release notes"],
   },
   agents: {
-    label: "Agent integrations",
+    label: "Agents",
     description: "Connect coding agents and other agents to Ditto.",
     aliases: ["agent settings", "integrations", "claude code", "codex"],
   },
@@ -185,15 +185,22 @@ const TAB_DESTINATIONS: Record<
     aliases: ["apps", "connected apps", "integrations", "services"],
   },
   mcp: {
-    label: "MCP servers",
+    label: "Custom tools (MCP)",
     description: "Third-party MCP servers whose tools Ditto can use.",
     aliases: ["mcp", "tools", "mcp servers"],
   },
   "ditto-mcp": {
     label: "Use Ditto in other apps",
     description:
-      "Connect Claude, Codex, Cursor and other MCP clients to Ditto, and manage personal MCP keys.",
-    aliases: ["mcp keys", "mcp url", "connect claude", "connect cursor"],
+      "Connect ChatGPT, Claude, Codex, Cursor and other MCP clients to Ditto, and manage personal MCP keys.",
+    aliases: [
+      "mcp keys",
+      "mcp url",
+      "ditto mcp server",
+      "connect chatgpt",
+      "connect claude",
+      "connect cursor",
+    ],
   },
   "ditto-code": {
     label: "Ditto Code settings",
@@ -211,6 +218,11 @@ const TAB_DESTINATIONS: Record<
     label: "Private storage",
     description: "Private storage providers for your data.",
     aliases: ["storage", "private storage", "hippius"],
+  },
+  security: {
+    label: "Encryption",
+    description: "Encrypt a Space's memories and check encryption status.",
+    aliases: ["encryption", "privacy", "security", "encrypt memories"],
   },
   secrets: {
     label: "Secrets",

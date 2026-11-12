@@ -30,8 +30,11 @@ export function errorActionLabel(
     case "sign_in":
       return t(msg("Sign in again"))
     case "add_credits":
-    case "upgrade":
       return t(msg("Add credits"))
+    // A plan limit (Spaces, workflows, org funding) is lifted by a plan, not
+    // by credits.
+    case "upgrade":
+      return t(msg("See plans"))
     case "update_settings":
       return t(msg("Open settings"))
     case "reconnect":

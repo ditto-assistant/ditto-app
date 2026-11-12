@@ -502,6 +502,7 @@ export const ConnectorAttachmentView: Component<{
   }
   let root: HTMLDivElement | undefined
   let objectURL = ""
+  let localBlob: Blob | undefined
   let controller: AbortController | undefined
 
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
@@ -538,6 +539,7 @@ export const ConnectorAttachmentView: Component<{
       }
       return ""
     }
+    localBlob = result.ok
     objectURL = URL.createObjectURL(result.ok)
     setLocalURL(objectURL)
     setState("ready")
@@ -564,9 +566,26 @@ export const ConnectorAttachmentView: Component<{
       URL.revokeObjectURL(objectURL)
       objectURL = ""
     }
+    localBlob = undefined
     setLocalURL("")
     setState("idle")
     void load(true)
+  }
+
+  const isPDF = () => /\.pdf$/i.test(props.attachment.name.trim())
+
+  const openFile = async () => {
+    if (!isPDF()) return download()
+    const href = await load()
+    if (!href || !root?.isConnected || href !== localURL()) return
+    const viewerURL = localBlob ? URL.createObjectURL(localBlob) : href
+    setMediaUrl(viewerURL, {
+      ownedObjectURL: !!localBlob,
+      contentType: "application/pdf",
+      filename: props.attachment.name,
+    })
+    track("media", { action: "view", context: "connector_attachment" })
+    modal.createOpenHandler(ModalId.imageViewer)()
   }
 
   const download = async () => {
@@ -586,6 +605,7 @@ export const ConnectorAttachmentView: Component<{
       controller = undefined
       if (objectURL) URL.revokeObjectURL(objectURL)
       objectURL = ""
+      localBlob = undefined
       setLocalURL("")
       setState("idle")
       setError("")
@@ -695,8 +715,11 @@ export const ConnectorAttachmentView: Component<{
             type="button"
             class="connector-attachment-chip"
             disabled={state() === "loading"}
-            onClick={() => void download()}
-            title={error() || t(msg("Download attachment"))}
+            onClick={() => void openFile()}
+            title={
+              error() ||
+              (isPDF() ? t(msg("Preview PDF")) : t(msg("Download attachment")))
+            }
           >
             <Show
               when={state() !== "loading"}

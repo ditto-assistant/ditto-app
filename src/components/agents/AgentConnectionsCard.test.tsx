@@ -107,7 +107,7 @@ const failed = {
   error: new Error("Network unavailable"),
 }
 
-describe("MCP connections loading and recovery", () => {
+describe("Apps connected to your memory: loading and recovery", () => {
   beforeEach(() => vi.clearAllMocks())
 
   it.each(["partner:guide offline_access", "partner:guide memory:read"])(

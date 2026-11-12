@@ -8,17 +8,27 @@ import {
   Terminal,
   X,
 } from "@/components/shell/AppIcons"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
 import { Button } from "@/components/ui/button"
 import {
   invalidateAgentJobScope,
+  useAgentJobArtifacts,
   useAgentJobDetail,
   useAgentJobScope,
 } from "@/hooks/useAgentJobs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useFeature } from "@/hooks/useFeatures"
@@ -33,6 +43,9 @@ import {
   harnessOption,
 } from "@/lib/harness"
 import { docxProposalMatchesActiveGraph } from "@/lib/docxProposalScope"
+import { queryData } from "@/lib/queryData"
+import { queryClient } from "@/lib/queryClient"
+import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import {
   beginHarnessSetup,
   rememberHarnessForJob,
@@ -297,6 +310,35 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     }
   }
 
+  // #2232: a dispatched DOCX card follows its run to the end so it can say
+  // when the document is ready and open it directly, instead of leaving the
+  // user to find it in Tasks. useAgentJobDetail stops polling at a terminal
+  // status, so a finished card in history costs one fetch.
+  const docxRun = useAgentJobDetail(() =>
+    isDocx() && local() === "applied" && scopeReady()
+      ? props.proposal.jobId
+      : undefined
+  )
+  const docxStatus = () => queryData(docxRun)?.status
+  // A run stopped from Tasks after approval leaves this card "applied", so
+  // the run's own status is what says it was cancelled.
+  const docxEnded = () =>
+    docxStatus() === "failed" || docxStatus() === "cancelled"
+  const docxArtifacts = useAgentJobArtifacts(
+    () => props.proposal.jobId,
+    () => isDocx() && docxStatus() === "completed" && scopeReady()
+  )
+  const completedDocx = () =>
+    findDocxJobArtifact(queryData(docxArtifacts)?.artifacts ?? [])
+  const { viewArtifact } = useArtifactViewer()
+  const openCompletedDocx = () => {
+    const artifact = completedDocx()
+    if (!artifact) return
+    // Files lists cached before the run finished do not hold the new DOCX.
+    queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    viewArtifact(artifact.id, artifact.agentId)
+  }
+
   const openExactTask = () => {
     const uid = user()?.uid
     const kgID = proposalKgID()
@@ -360,7 +402,19 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               when={local() === "applied"}
               fallback={isDocx() ? <T>Word document</T> : <T>Agent job</T>}
             >
-              {isDocx() ? <T>Document queued</T> : <T>Agent dispatched</T>}
+              <Show when={isDocx()} fallback={<T>Agent dispatched</T>}>
+                <Switch fallback={<T>Document queued</T>}>
+                  <Match when={docxStatus() === "completed"}>
+                    <T>Document ready</T>
+                  </Match>
+                  <Match when={docxStatus() === "failed"}>
+                    <T>Document failed</T>
+                  </Match>
+                  <Match when={docxStatus() === "cancelled"}>
+                    <T>Document cancelled</T>
+                  </Match>
+                </Switch>
+              </Show>
             </Show>
           </div>
           <div class="text-xs text-muted-foreground">
@@ -382,7 +436,21 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               }
             >
               {isDocx() ? (
-                <T>DOCX Studio is building and checking this document</T>
+                <Switch
+                  fallback={
+                    <T>DOCX Studio is building and checking this document</T>
+                  }
+                >
+                  <Match when={docxStatus() === "completed"}>
+                    <T>DOCX Studio built and checked this document</T>
+                  </Match>
+                  <Match when={docxStatus() === "failed"}>
+                    <T>Open the task to see what went wrong</T>
+                  </Match>
+                  <Match when={docxStatus() === "cancelled"}>
+                    <T>This document was stopped before it finished</T>
+                  </Match>
+                </Switch>
               ) : (
                 t(msg("{{label}} is working on this task"), {
                   label: harnessOption(effectiveHarness()).label,
@@ -404,7 +472,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <T>Updated</T>
           </span>
         </Show>
-        <Show when={local() === "applied"}>
+        <Show when={local() === "applied" && !docxEnded()}>
           <Check size={16} class="text-green-600 dark:text-green-400" />
         </Show>
       </div>
@@ -604,6 +672,28 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <T>Dispatching...</T>
           </span>
         </Show>
+        <Show when={local() === "applied" && docxStatus() === "completed"}>
+          <Button
+            size="sm"
+            onClick={openCompletedDocx}
+            disabled={docxArtifacts.isPending || !completedDocx()}
+            aria-busy={docxArtifacts.isPending ? "true" : "false"}
+            class="min-h-11 gap-1.5"
+          >
+            <FileText size={14} />
+            <Show
+              when={!docxArtifacts.isPending}
+              fallback={<T>Finding document…</T>}
+            >
+              <Show
+                when={completedDocx()}
+                fallback={<T>Document unavailable</T>}
+              >
+                <T>Open document</T>
+              </Show>
+            </Show>
+          </Button>
+        </Show>
         <Show when={local() === "applied"}>
           <Button
             size="sm"
@@ -616,12 +706,20 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                 : undefined
             }
             class="min-h-11 gap-1.5 border-green-600/30 text-green-700 dark:text-green-400"
-            aria-label={t(msg("Track task {{jobId}} in Tasks"), {
-              jobId: props.proposal.jobId,
-            })}
+            aria-label={
+              isDocx()
+                ? t(msg("Open task {{jobId}} in Tasks"), {
+                    jobId: props.proposal.jobId,
+                  })
+                : t(msg("Track task {{jobId}} in Tasks"), {
+                    jobId: props.proposal.jobId,
+                  })
+            }
           >
             <Check size={14} />
-            <T>Track progress in Tasks</T>
+            <Show when={isDocx()} fallback={<T>Track progress in Tasks</T>}>
+              <T>Open task</T>
+            </Show>
           </Button>
         </Show>
         <Show when={local() === "cancelled"}>

@@ -1420,13 +1420,17 @@ export default function FilePreview(props: {
               >
                 <Pencil size={17} aria-hidden="true" />
               </Show>
-              <span>{isEditing() ? t(msg("Editing")) : t(msg("Reading"))}</span>
+              <span class="preview-edit-mode__label">
+                {isEditing() ? t(msg("Editing")) : t(msg("Reading"))}
+              </span>
             </button>
           </Show>
           <Show when={displayKind() === "markdown" && !canEditContent()}>
             <span class="preview-edit-mode is-readonly">
               <Eye size={17} aria-hidden="true" />
-              <span>{t(msg("Read-only"))}</span>
+              <span class="preview-edit-mode__label">
+                {t(msg("Read-only"))}
+              </span>
             </span>
           </Show>
           <Show

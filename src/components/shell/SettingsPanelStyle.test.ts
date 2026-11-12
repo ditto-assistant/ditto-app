@@ -34,7 +34,7 @@ describe("V2 shared settings panel styles", () => {
       )
       const root = document.createElement("div")
       root.className = "studio-shell"
-      root.innerHTML = `<div class="studio-settings-content"><div class="settings-page"><div class="settings-group-heading"><h3>Heading</h3></div><div class="settings-row-copy"></div><div class="settings-row-title"></div><div class="settings-row-description"></div><div class="settings-row-action"><button role="switch"></button></div></div></div>`
+      root.innerHTML = `<div class="studio-settings-content"><div class="settings-page"><div class="settings-group-heading"><h3 class="settings-group-title">Heading</h3></div><div class="settings-row-copy"></div><div class="settings-row-title"></div><div class="settings-row-description"></div><div class="settings-row-action"><button role="switch"></button></div></div></div>`
       const page = root.querySelector(".settings-page")!
       const selectors = [...formRules.matchAll(/([^{}]+)\{[^{}]*\}/g)]
         .map((match) => match[1].trim())
@@ -62,7 +62,7 @@ describe("V2 shared settings panel styles", () => {
         resolve("src/components/shell/StudioSettings.css"),
         "utf8"
       )
-      const comment = studio.indexOf("/* AI and connection forms center")
+      const comment = studio.indexOf("/* AI and connection forms use")
       const wideRules = studio.slice(
         studio.indexOf("@media (min-width: 1024px)", comment),
         studio.indexOf(".instructions-editor .instructions-save-bar", comment)

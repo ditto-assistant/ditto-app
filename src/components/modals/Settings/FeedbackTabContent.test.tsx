@@ -71,7 +71,11 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
 }))
 
 vi.mock("@/components/chat-message/FeedbackReportDialog", () => ({
-  FeedbackEngineeringBadge: () => null,
+  // Renders its state so the list's badge rule is observable.
+  FeedbackEngineeringBadge: (props: { state?: string }) =>
+    props.state ? (
+      <span data-testid="engineering-badge">{props.state}</span>
+    ) : null,
   FeedbackReportDialog: () => null,
   FeedbackStatusBadge: () => null,
 }))
@@ -321,5 +325,42 @@ describe("FeedbackTabContent empty state", () => {
       screen.getByRole("group", { name: "Filter feedback" })
     ).toBeInTheDocument()
     expect(screen.queryByText("Couldn't load your feedback")).toBeNull()
+  })
+
+  it("hides the engineering badge only on a resolved report whose fix shipped", () => {
+    const report = (id: string, status: string, state?: string) => ({
+      id,
+      status,
+      title: `Report ${id}`,
+      summary: "s",
+      category: "bug",
+      createdAt: "2026-10-01T00:00:00Z",
+      attachments: [],
+      ...(state ? { engineering: { state } } : {}),
+    })
+    mocks.reports = {
+      isSuccess: true,
+      isPending: false,
+      isRefetchError: false,
+      isError: false,
+      data: [
+        // Would read "Resolved Resolved".
+        report("shipped-resolved", "resolved", "shipped"),
+        report("shipped-open", "in_progress", "shipped"),
+        report("working-resolved", "resolved", "in_progress"),
+      ],
+      error: undefined,
+      refetch: vi.fn(),
+    }
+    render(() => <FeedbackTabContent />)
+
+    const badgeFor = (id: string) =>
+      screen
+        .getByText(`Report ${id}`)
+        .closest("button")!
+        .querySelector('[data-testid="engineering-badge"]')
+    expect(badgeFor("shipped-resolved")).toBeNull()
+    expect(badgeFor("shipped-open")).toHaveTextContent("shipped")
+    expect(badgeFor("working-resolved")).toHaveTextContent("in_progress")
   })
 })

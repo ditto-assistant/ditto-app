@@ -141,6 +141,10 @@
 .studio-create:hover {
   background: var(--app-studio-hover, var(--app-raised));
 }
+/* Mobile pane Home row (DITTO-2665): marked while Home is the open surface. */
+.studio-home-entry[aria-current="page"] {
+  background: var(--app-studio-hover, var(--app-raised));
+}
 /* Shortcuts are reference, not decoration: shown when the row is pointed at. */
 .studio-sidebar .studio-shortcut {
   margin-left: auto;

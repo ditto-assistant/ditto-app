@@ -63,6 +63,7 @@ vi.mock("@/lib/brand-icons", () => {
   )
   return {
     SiClaude: Icon,
+    SiCodex: Icon,
     SiCursor: Icon,
     SiGemini: Icon,
     SiGrok: Icon,

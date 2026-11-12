@@ -8,6 +8,7 @@ export const HOME_SECTIONS = [
   "world",
   "image",
   "document",
+  "link",
 ] as const
 export type HomeSection = (typeof HOME_SECTIONS)[number]
 
@@ -66,7 +67,9 @@ export type HomePinnedPanel = z.infer<typeof HomePinnedPanelSchema>
 const layoutSchema = z
   .object({
     version: z.literal(2),
-    hidden: z.array(z.enum(HOME_SECTIONS)).max(5),
+    // Every section can be hidden; layouts saved before a section existed
+    // still parse because the enum only grows.
+    hidden: z.array(z.enum(HOME_SECTIONS)).max(HOME_SECTIONS.length),
     pins: z.array(HomePinnedPanelSchema).max(12),
   })
   .strict()

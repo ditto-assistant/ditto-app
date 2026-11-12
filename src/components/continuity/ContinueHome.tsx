@@ -24,8 +24,24 @@ import type { RecentArtifact } from "@/api/agentArtifacts"
 import { inferenceHarnessLabel } from "@/api/sessions"
 import { useContinueHome } from "@/hooks/useContinueHome"
 import { HomeLinks } from "@/components/continuity/HomeLinks"
+import { useHomeLinks } from "@/hooks/useHomeLinks"
+import {
+  homeLinkHref,
+  homeLinkImage,
+  homeLinkProviderName,
+  homeLinkSourceName,
+  homeLinkTitle,
+  uniqueHomeLinks,
+} from "@/lib/homeLinks"
+import { queryData } from "@/lib/queryData"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  useActiveArchivedSpaceLookup,
+  useRestoreSpace,
+} from "@/hooks/useSpaceArchive"
+import { archivedSpaceLabel } from "@/api/spaceArchive"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
@@ -40,6 +56,7 @@ import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { HomeChatWorkspace, type HomeVisualSource } from "./HomeChatWorkspace"
 import type { HomeSection } from "@/lib/homeLayout"
+import { HOME_SOURCE_LIMIT } from "@/lib/homePanels"
 
 import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 
@@ -81,7 +98,6 @@ const stamp = (value: string) => {
 
 /** A scope change disposes all local selections before showing another space. */
 export default function ContinueHome() {
-  const t = useT()
   const auth = useAuth()
   const graph = useActiveGraphState()
   const scope = () =>
@@ -93,19 +109,111 @@ export default function ContinueHome() {
       when={graph().ready}
       fallback={
         <Show when={graph().status === "missing"} fallback={<HomeSkeleton />}>
-          <p role="status" class="p-8 text-muted-foreground">
-            {t(
-              msg(
-                "This space is unavailable. Choose another space above to see your home."
-              )
-            )}
-          </p>
+          <MissingSpaceNotice />
         </Show>
       }
     >
       <For each={scope()} keyed={(key) => key}>
         {() => <ContinueHomeContent />}
       </For>
+    </Show>
+  )
+}
+
+/**
+ * The selected Space is not in the user's Space list. An archived Space says
+ * so, and its managers get Restore right here. When the archived list could not
+ * be loaded the notice says so and offers to try again, rather than calling a
+ * restorable Space unavailable, and while it is still loading Home shows its
+ * loading skeleton. Anything else stays the generic "unavailable" (which also
+ * covers Spaces the user cannot reach).
+ */
+function MissingSpaceNotice() {
+  const t = useT()
+  const lookup = useActiveArchivedSpaceLookup()
+  const restore = useRestoreSpace()
+  return (
+    <Show
+      when={lookup.space()}
+      fallback={
+        <Show
+          when={lookup.failed()}
+          fallback={
+            <Show when={!lookup.checking()} fallback={<HomeSkeleton />}>
+              <p role="status" class="p-8 text-muted-foreground">
+                {t(
+                  msg(
+                    "This space is unavailable. Choose another space above to see your home."
+                  )
+                )}
+              </p>
+            </Show>
+          }
+        >
+          <div role="alert" class="space-y-3 p-8">
+            <p class="text-muted-foreground">
+              {t(
+                msg(
+                  "Couldn't check whether this Space is archived. Try again, or choose another space above."
+                )
+              )}
+            </p>
+            <button
+              type="button"
+              class={quietButton}
+              onClick={() => lookup.retry()}
+            >
+              <RefreshCw class="h-4 w-4" aria-hidden="true" />
+              {t(msg("Try again"))}
+            </button>
+          </div>
+        </Show>
+      }
+    >
+      {(space) => (
+        <div class="space-y-3 p-8">
+          <div role="status" class="space-y-3">
+            <p class="font-medium">
+              {t(msg("{{label}} is archived"), {
+                label: archivedSpaceLabel(space()),
+              })}
+            </p>
+            <p class="text-sm text-muted-foreground">
+              {space().canRestore
+                ? t(
+                    msg(
+                      "Everything in it is kept, read-only. Restore it to work in it again, or choose another space above."
+                    )
+                  )
+                : t(
+                    msg(
+                      "Everything in it is kept, read-only. Its owner or an organization admin can restore it. Choose another space above."
+                    )
+                  )}
+            </p>
+          </div>
+          <Show when={space().canRestore}>
+            <button
+              type="button"
+              class={quietButton}
+              disabled={restore.isPending}
+              onClick={() =>
+                void restore
+                  .mutate({
+                    appID: space().appID,
+                    label: archivedSpaceLabel(space()),
+                    // This view is that Space; follow it if restore moves it.
+                    alias: activeGraphAlias(),
+                  })
+                  .catch(() => undefined)
+              }
+            >
+              <RefreshCw class="h-4 w-4" aria-hidden="true" />
+              {t(msg("Restore Space"))}
+            </button>
+          </Show>
+        </div>
+      )}
     </Show>
   )
 }
@@ -242,6 +350,19 @@ export function ContinueHomeContent() {
     documents: () =>
       rawHome.documents().filter((item) => includes("document", item.id)),
   }
+  const homeLinks = useHomeLinks()
+  // Recent and missed are disjoint by construction on the server; dedupe
+  // anyway, since a duplicate source id fails the whole Home snapshot.
+  const allLinks = () => uniqueHomeLinks(queryData(homeLinks.query))
+  // Counted from the snapshot, not the feed: a link left out of the source
+  // budget cannot be cited, so it must not keep the section visible while an
+  // answer filters Home.
+  const linkCount = () =>
+    sources().filter(
+      (source) =>
+        source.kind === "link" &&
+        includes("link", source.id.slice("link:".length))
+    ).length
   const visible = (kind: HomeSection, count: number) =>
     !hiddenSections().includes(kind) && (sourceFilter() === null || count > 0)
   const auth = useAuth()
@@ -272,62 +393,108 @@ export function ContinueHomeContent() {
   const recent = () => home.threads()[0]
   const openFile = (file: RecentArtifact) =>
     viewer.viewArtifact(file.id, file.agentId)
-  const sources = createMemo<HomeVisualSource[]>(() => [
-    ...rawHome.threads().map((item) => ({
-      id: `conversation:${item.id}`,
-      kind: "conversation" as const,
-      title: homeExcerpt(item.title ?? "", 159),
-      excerpt: "Recent conversation",
-      open: () => surfaces.openThread(item.id),
-    })),
-    ...rawHome.worlds().map((item) => ({
-      id: `world:${item.id}`,
-      kind: "world" as const,
-      title: homeExcerpt(item.subjectText, 159),
-      excerpt: homeExcerpt(item.description ?? "", 1000),
-      open: () =>
-        requestSubjectView({
-          id: item.id,
-          name: item.subjectText,
-          description: item.description,
-          pairCount: item.pairCount,
-        }),
-    })),
-    ...rawHome.images().map((item) => ({
-      id: `image:${item.id}`,
-      kind: "image" as const,
-      title: homeExcerpt(item.title || item.originalFilename || item.path, 159),
-      excerpt: `Saved image · ${item.updatedAt || item.createdAt}`,
-      imageURL: item.previewURL || item.fileURL || item.downloadURL,
-      open: () => openFile(item),
-    })),
-    ...rawHome.documents().map((item) => ({
-      id: `document:${item.id}`,
-      kind: "document" as const,
-      title: homeExcerpt(item.title || item.originalFilename || item.path, 159),
-      excerpt: `Saved file · ${item.updatedAt || item.createdAt}`,
-      open: () => openFile(item),
-    })),
-    ...rawHome
-      .jobs()
-      .slice(0, 30)
-      .map((item) => ({
-        id: `activity:${item.id}`,
-        kind: "activity" as const,
-        title: homeExcerpt(item.prompt, 159),
-        excerpt: homeExcerpt(item.output || item.prompt, 1000),
-        status: homeActivity(item.status)!,
-        open: () => {
-          const user = auth.user()
-          if (!user) return
-          requestAgentTask({
-            jobId: item.id,
-            userId: user.uid,
-            kgID: home.graph().kgID,
+  // Links an answer can cite and filter to. Opening one behaves like the
+  // row's anchor: a new tab, no referrer, and the open is recorded. They are
+  // the lowest-priority sources: a Home snapshot holds at most
+  // HOME_SOURCE_LIMIT, so links only fill the room the others leave.
+  const linkSources = (budget: number): HomeVisualSource[] =>
+    budget <= 0
+      ? []
+      : allLinks()
+          .flatMap((item): HomeVisualSource[] => {
+            const href = homeLinkHref(item)
+            if (!href) return []
+            const who =
+              !item.fromSelf && item.senderName
+                ? ` · from ${item.senderName} in ${homeLinkSourceName(item.source)}`
+                : ` · in ${homeLinkSourceName(item.source)}`
+            return [
+              {
+                id: `link:${item.id}`,
+                kind: "link" as const,
+                title: homeExcerpt(homeLinkTitle(item), 159),
+                excerpt: homeExcerpt(
+                  `Link · ${homeLinkProviderName(item)}${who} · ${item.lastSeenAt}${item.ref ? ` · ${item.ref}` : ""}`,
+                  1000
+                ),
+                imageURL: homeLinkImage(item),
+                open: () => {
+                  window.open(href, "_blank", "noopener,noreferrer")
+                  homeLinks.opened(item.id)
+                },
+              },
+            ]
           })
-        },
+          .slice(0, budget)
+  const sources = createMemo<HomeVisualSource[]>(() => {
+    const base: HomeVisualSource[] = [
+      ...rawHome.threads().map((item) => ({
+        id: `conversation:${item.id}`,
+        kind: "conversation" as const,
+        title: homeExcerpt(item.title ?? "", 159),
+        excerpt: "Recent conversation",
+        open: () => surfaces.openThread(item.id),
       })),
-  ])
+      ...rawHome.worlds().map((item) => ({
+        id: `world:${item.id}`,
+        kind: "world" as const,
+        title: homeExcerpt(item.subjectText, 159),
+        excerpt: homeExcerpt(item.description ?? "", 1000),
+        open: () =>
+          requestSubjectView({
+            id: item.id,
+            name: item.subjectText,
+            description: item.description,
+            pairCount: item.pairCount,
+          }),
+      })),
+      ...rawHome.images().map((item) => ({
+        id: `image:${item.id}`,
+        kind: "image" as const,
+        title: homeExcerpt(
+          item.title || item.originalFilename || item.path,
+          159
+        ),
+        excerpt: `Saved image · ${item.updatedAt || item.createdAt}`,
+        imageURL: item.previewURL || item.fileURL || item.downloadURL,
+        open: () => openFile(item),
+      })),
+      ...rawHome.documents().map((item) => ({
+        id: `document:${item.id}`,
+        kind: "document" as const,
+        title: homeExcerpt(
+          item.title || item.originalFilename || item.path,
+          159
+        ),
+        excerpt: `Saved file · ${item.updatedAt || item.createdAt}`,
+        open: () => openFile(item),
+      })),
+      ...rawHome
+        .jobs()
+        .slice(0, 30)
+        .map((item) => ({
+          id: `activity:${item.id}`,
+          kind: "activity" as const,
+          title: homeExcerpt(item.prompt, 159),
+          excerpt: homeExcerpt(item.output || item.prompt, 1000),
+          status: homeActivity(item.status)!,
+          open: () => {
+            const user = auth.user()
+            if (!user) return
+            requestAgentTask({
+              jobId: item.id,
+              userId: user.uid,
+              kgID: home.graph().kgID,
+            })
+          },
+        })),
+    ]
+    // The snapshot schema refuses more than HOME_SOURCE_LIMIT sources, so the
+    // base is capped too (a busy space can exceed it on its own), and links
+    // fill only what is left.
+    const capped = base.slice(0, HOME_SOURCE_LIMIT)
+    return [...capped, ...linkSources(HOME_SOURCE_LIMIT - capped.length)]
+  })
   const refresh = async () => {
     if (refreshing()) return
     setRefreshing(true)
@@ -367,8 +534,8 @@ export function ContinueHomeContent() {
           </p>
           <h1 class="text-[28px] font-semibold tracking-[-0.035em] sm:text-[34px]">
             {home.name()
-              ? t(msg("Welcome back, {{name}}."), { name: home.name() })
-              : t(msg("Welcome back."))}
+              ? t(msg("Welcome, {{name}}."), { name: home.name() })
+              : t(msg("Welcome"))}
           </h1>
           <p class="mt-2 text-sm text-muted-foreground">
             {t(msg("A place for everything taking shape."))}
@@ -1102,10 +1269,8 @@ export function ContinueHomeContent() {
             </Show>
           </section>
         </div>
-        {/* Links are not among the sources an answer can cite, so they step
-            aside while an answer is filtering Home (DITTO-2397). */}
-        <Show when={sourceFilter() === null}>
-          <HomeLinks />
+        <Show when={visible("link", linkCount())}>
+          <HomeLinks links={homeLinks} include={(id) => includes("link", id)} />
         </Show>
         <Show
           when={

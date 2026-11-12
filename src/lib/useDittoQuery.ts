@@ -24,7 +24,11 @@ interface QueryOptionsPassthrough<TData> {
     TData,
     readonly unknown[]
   >["placeholderData"]
-  refetchOnWindowFocus?: boolean
+  /** As TanStack: a function decides per focus from the cached query. */
+  refetchOnWindowFocus?:
+    | boolean
+    | "always"
+    | ((query: Query<any, any, any, any>) => boolean | "always")
   /** As TanStack: a function decides per mount from the cached query. */
   refetchOnMount?:
     | boolean
@@ -38,7 +42,7 @@ interface QueryOptionsPassthrough<TData> {
     TData,
     readonly unknown[]
   >["refetchInterval"]
-  retry?: boolean | number
+  retry?: boolean | number | ((failureCount: number, error: Error) => boolean)
   retryDelay?: number | ((attemptIndex: number) => number)
 }
 

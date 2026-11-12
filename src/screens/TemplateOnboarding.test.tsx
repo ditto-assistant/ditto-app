@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import TemplateOnboarding from "./TemplateOnboarding"
 import type { ComposioConnection } from "@/api/composio"
+import templateV2 from "@/api/__fixtures__/onboarding-template-v2.json"
 
 const mocks = vi.hoisted(() => ({
   params: { journey: "journey-1", template: undefined as string | undefined },
@@ -175,6 +176,33 @@ describe("TemplateOnboarding", () => {
     mocks.agents = []
   })
   afterEach(() => cleanup())
+
+  it.each(["unresolved", "connected"])(
+    "requires the third v2 account when Drive is %s",
+    (driveStatus) => {
+      const current = journey()
+      mocks.journey = {
+        ...current,
+        data: {
+          ...current.data,
+          templateVersion: 2,
+          requirements: templateV2.requirements.map((slot) => ({
+            ...slot,
+            status: slot.id === "google-drive" ? driveStatus : "connected",
+            accounts: [],
+            connectionId: slot.id + "-bound",
+          })),
+        },
+      }
+      render(() => <TemplateOnboarding />)
+      expect(
+        screen.getByRole("heading", { name: "Google Drive (find documents)" })
+      ).toBeInTheDocument()
+      const activate = screen.getByRole("button", { name: "Activate agent" })
+      if (driveStatus === "connected") expect(activate).toBeEnabled()
+      else expect(activate).toBeDisabled()
+    }
+  )
 
   it.each(["pending", "error"])(
     "does not offer duplicate creation while an existing journey is %s",

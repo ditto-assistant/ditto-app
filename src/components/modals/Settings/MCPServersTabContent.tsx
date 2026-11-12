@@ -1040,9 +1040,8 @@ const MCPServersTabContent: Component = () => {
             title={<T>Connected servers</T>}
             description={
               <T>
-                Connect to 3rd party MCP servers to extend Ditto's capabilities.
-                MCP servers provide additional tools and resources that Ditto
-                can use in conversations.
+                Add third-party MCP servers so Ditto can use their tools and
+                resources in your conversations.
               </T>
             }
             action={
@@ -1082,9 +1081,9 @@ const MCPServersTabContent: Component = () => {
                     <Show when={!showCreateForm() && !editingServer()}>
                       <SettingsEmpty
                         icon={<Server class="h-5 w-5" />}
-                        title={<T>No MCP servers configured</T>}
+                        title={<T>No third-party servers yet</T>}
                         description={
-                          <T>Add a server to extend Ditto's capabilities</T>
+                          <T>Add one and Ditto can use its tools in chats</T>
                         }
                       />
                     </Show>

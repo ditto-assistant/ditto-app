@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose how Remote Control sends by default",
+      "features": [
+        {
+          "type": "new",
+          "title": "Make Send now your default",
+          "description": "In Settings under Ditto behavior, choose Send now to make the composer’s primary button and Enter steer the active session. Queue/Send remains available as a secondary action or with Ctrl+Enter when the session supports it; this preference doesn’t grant steering access."
+        }
+      ]
+    }
+  ]
+}

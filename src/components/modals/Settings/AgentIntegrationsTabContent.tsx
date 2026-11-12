@@ -57,7 +57,9 @@ const integrationLinks: AgentIntegrationLink[] = [
   {
     settingsTab: "ditto-mcp",
     label: "MCP Server",
-    description: msg("Connect Codex, Claude, Cursor, and other MCP clients."),
+    description: msg(
+      "Connect ChatGPT, Claude, Codex, Cursor and other MCP clients."
+    ),
     mark: "MCP",
     context: "connect_mcp",
   },
@@ -130,7 +132,7 @@ const AgentIntegrationsTabContent: Component = () => (
     <AgentConnectionsCard />
     <AgentAccountsManager />
     <SettingsGroup
-      title={<T>Agent integrations</T>}
+      title={<T>Agents</T>}
       description={
         <T>
           Connect Ditto memory to agent tools. OpenClaw and Hermes use API keys

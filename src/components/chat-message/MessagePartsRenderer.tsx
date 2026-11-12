@@ -681,6 +681,11 @@ interface MessagePartsRendererProps {
   isMessageStreaming?: boolean
   /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
+  /**
+   * Frame the reply's answer, its final prose, as a chat bubble below every
+   * card; memories, Details and cards stay unframed above it (compact only).
+   */
+  answerBubble?: boolean
   /** The reply's ⋯ menu owns pricing, so no billing row is drawn under it. */
   usageInMenu?: boolean
   /**
@@ -1278,15 +1283,47 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       ? displayItems().find((item) => item.type === "activity")
       : undefined
   )
-  const answerItems = createMemo(() =>
-    props.compactAssistant
-      ? displayItems().filter(
-          (item) =>
-            item.type !== "activity" &&
-            !(item.type === "part" && item.part.type === "token_usage")
-        )
-      : displayItems()
-  )
+  // The answer is the reply's last prose, and in a bubbled chat it is the
+  // only thing in a bubble (DITTO-2635). While the turn streams, prose that a
+  // card has already followed may still be an introduction to that card, so
+  // it waits for the turn to settle rather than jumping below the card and
+  // back again when more prose arrives.
+  const answerBubbleKey = createMemo(() => {
+    if (!props.answerBubble || !props.compactAssistant) return undefined
+    const items = displayItems()
+    const answer = items.findLast(
+      (item) =>
+        item.type === "part" &&
+        item.part.type === "text" &&
+        !!item.part.content?.trim()
+    )
+    if (!answer || answer.type !== "part") return undefined
+    if (
+      props.isMessageStreaming &&
+      items.some(
+        (item) =>
+          item.type === "part" &&
+          item.index > answer.index &&
+          item.part.type !== "token_usage"
+      )
+    ) {
+      return undefined
+    }
+    return answer.key
+  })
+  const answerItems = createMemo(() => {
+    if (!props.compactAssistant) return displayItems()
+    const items = displayItems().filter(
+      (item) =>
+        item.type !== "activity" &&
+        !(item.type === "part" && item.part.type === "token_usage")
+    )
+    // Cards always sit above the bubbled answer.
+    const key = answerBubbleKey()
+    const at = key ? items.findIndex((item) => item.key === key) : -1
+    if (at < 0 || at === items.length - 1) return items
+    return [...items.slice(0, at), ...items.slice(at + 1), items[at]]
+  })
   const compactUsageItems = createMemo(() =>
     props.compactAssistant
       ? displayItems().filter(
@@ -3735,6 +3772,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       <MarkdownRenderer
                         math
                         streaming={props.isMessageStreaming}
+                        class={
+                          item().key === answerBubbleKey()
+                            ? "chat-answer-bubble"
+                            : undefined
+                        }
                       >
                         {textSource()}
                       </MarkdownRenderer>

@@ -62,7 +62,8 @@ export const DeviceVerifyResponseSchema = z.object({
 /**
  * Actions a device code can carry (FUNNEL-CONTRACT §1). `mcp_link` is not the
  * CLI: an MCP connection's `link_account` tool asks the approving account to
- * join that connection.
+ * join that connection. `keys` is a login whose key may also save, replace,
+ * turn off and remove the account's provider keys (never read them).
  */
 export const DEVICE_CODE_INTENTS = [
   "login",
@@ -70,6 +71,7 @@ export const DEVICE_CODE_INTENTS = [
   "codex",
   "mcp_link",
   "mcp_inbox_recovery",
+  "keys",
 ] as const
 export const DeviceCodeIntentSchema = z.enum(DEVICE_CODE_INTENTS)
 export type DeviceCodeIntent = z.infer<typeof DeviceCodeIntentSchema>

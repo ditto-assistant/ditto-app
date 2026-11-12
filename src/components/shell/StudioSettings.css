@@ -999,12 +999,13 @@ body.platform-native
   }
 }
 
-/* The mobile chooser expands inside the page, preserving the settings hierarchy. */
+/* The mobile chooser expands inside the page as one vertical list, like a
+   phone's own settings (DITTO-2597). */
 .studio-shell .studio-settings-section-groups {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px 14px;
-  max-height: min(60dvh, 480px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  max-height: min(72dvh, 620px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 22px 0;
@@ -1229,6 +1230,8 @@ html[data-interface-input="keyboard"]
 }
 .studio-shell .studio-settings-content .usage-page {
   padding-inline: 0;
+  /* Billing's title lines up with every other page's (DITTO-2597). */
+  padding-block-start: 0;
 }
 
 @media (max-width: 559px) {
@@ -1243,7 +1246,11 @@ html[data-interface-input="keyboard"]
   .studio-shell .studio-settings-content .settings-row-description {
     overflow-wrap: anywhere;
   }
-  /* Switches stay beside their labels; forms and actions need a full row. */
+  /* Switches stay beside their labels; forms and actions need a full row.
+     The child rules below ask "is there a switch anywhere in this action?"
+     from the child (itself, inside it, a sibling after or before it), not
+     with `.settings-row-action:not(:has(…)) > button`: a bare tag after a
+     :has() makes every DOM insertion restyle the page (hasInvalidation.test). */
   .studio-shell
     .studio-settings-content
     .settings-row:not(.settings-action-row):not(.settings-row-compact-action)
@@ -1256,16 +1263,46 @@ html[data-interface-input="keyboard"]
   .studio-shell
     .studio-settings-content
     .settings-row:not(.settings-action-row):not(.settings-row-compact-action)
-    :is(.settings-row-action):not(:has(.ditto-switch-hit, [role="switch"]))
-    > :is(button, a, input, select, textarea) {
+    .settings-row-action
+    > :is(button, a, input, select, textarea):not(
+      .ditto-switch-hit,
+      [role="switch"],
+      :has(.ditto-switch-hit, [role="switch"]),
+      :has(
+        ~ :is(.ditto-switch-hit, [role="switch"]),
+        ~ * :is(.ditto-switch-hit, [role="switch"])
+      )
+    ):not(
+      :is(
+          .ditto-switch-hit,
+          [role="switch"],
+          :has(.ditto-switch-hit, [role="switch"])
+        )
+        ~ *
+    ) {
     width: 100%;
     max-width: 100%;
   }
   .studio-shell
     .studio-settings-content
     .settings-row:not(.settings-action-row):not(.settings-row-compact-action)
-    :is(.settings-row-action):not(:has(.ditto-switch-hit, [role="switch"]))
-    > :is(button, a) {
+    .settings-row-action
+    > :is(button, a):not(
+      .ditto-switch-hit,
+      [role="switch"],
+      :has(.ditto-switch-hit, [role="switch"]),
+      :has(
+        ~ :is(.ditto-switch-hit, [role="switch"]),
+        ~ * :is(.ditto-switch-hit, [role="switch"])
+      )
+    ):not(
+      :is(
+          .ditto-switch-hit,
+          [role="switch"],
+          :has(.ditto-switch-hit, [role="switch"])
+        )
+        ~ *
+    ) {
     height: auto;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1273,8 +1310,23 @@ html[data-interface-input="keyboard"]
   .studio-shell
     .studio-settings-content
     .settings-row:not(.settings-action-row):not(.settings-row-compact-action)
-    :is(.settings-row-action):not(:has(.ditto-switch-hit, [role="switch"]))
-    > button {
+    .settings-row-action
+    > button:not(
+      .ditto-switch-hit,
+      [role="switch"],
+      :has(.ditto-switch-hit, [role="switch"]),
+      :has(
+        ~ :is(.ditto-switch-hit, [role="switch"]),
+        ~ * :is(.ditto-switch-hit, [role="switch"])
+      )
+    ):not(
+      :is(
+          .ditto-switch-hit,
+          [role="switch"],
+          :has(.ditto-switch-hit, [role="switch"])
+        )
+        ~ *
+    ) {
     justify-content: center;
   }
   .studio-shell
@@ -1429,7 +1481,8 @@ html
       .dev-details dt,
       kbd,
       .text-sm:not(h2, h3, p)
-    ) {
+    ):not(.settings-page-tab) {
+    /* A page's tab strip keeps one size on every page (DITTO-2597). */
     font-size: 1rem;
     line-height: 1.5rem;
     letter-spacing: normal;
@@ -1550,7 +1603,8 @@ html
         .profile-service-row,
         .account-plan,
         .account-links > button,
-        .studio-company-trigger
+        .studio-company-trigger,
+        .settings-page-tab
       )
     ) {
     min-height: 44px !important;
@@ -1860,7 +1914,7 @@ html
     )
   )
   .settings-group-heading
-  h3 {
+  .settings-group-title {
   font-size: 1.125rem;
   line-height: 1.5;
   font-weight: 600;
@@ -2022,8 +2076,8 @@ html
   --app-theme-chip-ink: var(--app-ink);
 }
 
-/* AI and connection forms center a 760px page inside the wider workspace.
-   Give their outer title that same measure and gutter. Catalogs never match. */
+/* AI and connection forms use a 760px page inside the wider workspace, at
+   the same left gutter as the page title. Catalogs never match. */
 @media (min-width: 1024px) {
   .studio-shell
     .studio-settings-layout:not([data-space="settings"])
@@ -2052,6 +2106,9 @@ html
       .teleport-settings-page,
       .settings-mcp-page
     ) {
+    /* Start at the panel gutter, under the page title, rather than centred
+       away from it (DITTO-2597). */
+    margin-inline: 0;
     padding-inline: 32px;
   }
   .instructions-editor .instructions-save-bar > [data-slot="button"] {

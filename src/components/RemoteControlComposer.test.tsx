@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   fileErrorNotification: vi.fn(),
   afterStage: undefined as (() => void) | undefined,
   rejectRestore: false,
+  deliveryMode: "queue" as "queue" | "steer",
   toast: {
     error: vi.fn(),
     warning: vi.fn(),
@@ -133,6 +134,14 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+}))
+vi.mock("@/hooks/useRemoteControlDeliveryPreference", () => ({
+  useRemoteControlDeliveryPreference: () => ({
+    ready: () => true,
+    mode: () => mocks.deliveryMode,
+    isPending: () => false,
+    setMode: vi.fn(),
+  }),
 }))
 vi.mock("@/hooks/usePlanTierName", () => ({
   usePlanTierName: () => () => "Hero",
@@ -2475,6 +2484,135 @@ describe("capability-driven Claude delivery modes", () => {
     mocks.interruptSessionTurn.mockReset().mockResolvedValue(undefined)
     mocks.uploadFile.mockReset().mockResolvedValue(blobReceipt)
     mocks.getSessionCommands.mockResolvedValue({ mode: "tui", commands: [] })
+    mocks.deliveryMode = "queue"
+  })
+
+  describe("with Send now saved as the default (DITTO-2443)", () => {
+    beforeEach(() => {
+      mocks.deliveryMode = "steer"
+    })
+
+    it("makes Send now the primary action and Enter, with Queue one Ctrl+Enter away", async () => {
+      renderComposer(running, session, () => owner())
+      fireEvent.input(input(), { target: { value: "steer by default" } })
+      flush()
+      const primary = screen.getByTestId("remote-control-send")
+      expect(primary.textContent).toBe("Send now")
+      expect(primary.dataset.deliveryMode).toBe("steer")
+      expect(screen.queryByTestId("remote-control-send-now")).toBeNull()
+      expect(screen.getByTestId("remote-control-send-normal").textContent).toBe(
+        "Queue"
+      )
+      fireEvent.keyDown(input(), { key: "Enter" })
+      flush()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+        kind: "prompt",
+        deliveryMode: "steer",
+        text: "steer by default",
+      })
+    })
+
+    it("keeps the normal Queue on Ctrl+Enter and the secondary button", async () => {
+      renderComposer(running, session, () => owner())
+      fireEvent.input(input(), { target: { value: "queue this one" } })
+      flush()
+      fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+      flush()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+        deliveryMode: "queue",
+        text: "queue this one",
+      })
+    })
+
+    it("sends via the secondary normal button", async () => {
+      renderComposer(running, session, () => owner())
+      fireEvent.input(input(), { target: { value: "click queue" } })
+      flush()
+      fireEvent.click(screen.getByTestId("remote-control-send-normal"))
+      flush()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+        deliveryMode: "queue",
+      })
+    })
+
+    it("sends now on Ctrl+Enter where the session steers but cannot queue", async () => {
+      renderComposer(running, session, () =>
+        owner({ ...tuiDelivery, queue: false })
+      )
+      fireEvent.input(input(), { target: { value: "no queue here" } })
+      flush()
+      fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+      flush()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+        deliveryMode: "steer",
+        text: "no queue here",
+      })
+    })
+
+    it("explains instead of silently dropping a mid-turn command on Ctrl+Enter", async () => {
+      mocks.getSessionCommands.mockResolvedValue({
+        mode: "tui",
+        commands: [
+          {
+            name: "compact",
+            description: "Compact the conversation",
+            source: "builtin",
+            headless: true,
+          },
+        ],
+      })
+      renderComposer(running, session, () => owner())
+      // The catalog must be loaded before a slash line is a command.
+      fireEvent.input(input(), { target: { value: "/" } })
+      flush()
+      await waitFor(() =>
+        expect(screen.getByTestId("remote-control-palette")).toBeTruthy()
+      )
+      fireEvent.input(input(), { target: { value: "/compact keep notes" } })
+      flush()
+      fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+      flush()
+      await waitFor(() =>
+        expect(mocks.toast.message).toHaveBeenCalledWith(
+          "Commands can't be sent while a turn is running."
+        )
+      )
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+      expect(input().value).toBe("/compact keep notes")
+    })
+
+    it("falls back to the normal send where the session cannot steer", async () => {
+      renderComposer(running, session, () =>
+        owner({ ...tuiDelivery, steer: false })
+      )
+      fireEvent.input(input(), { target: { value: "no steering here" } })
+      flush()
+      const primary = screen.getByTestId("remote-control-send")
+      expect(primary.textContent).toBe("Queue")
+      expect(primary.dataset.deliveryMode).toBe("queue")
+      expect(screen.queryByTestId("remote-control-send-now")).toBeNull()
+      expect(screen.queryByTestId("remote-control-send-normal")).toBeNull()
+      fireEvent.keyDown(input(), { key: "Enter" })
+      flush()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+        deliveryMode: "queue",
+      })
+    })
   })
 
   it("explains terminal dialog handling only for offered steering without remounting input", () => {

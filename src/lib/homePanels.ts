@@ -36,15 +36,19 @@ export const HomeSourceSchema = z.strictObject({
     "document",
     "activity",
     "memory",
+    "link",
   ]),
   title: z.string().max(160),
   excerpt: z.string().max(1_200),
   status: z.enum(["attention", "finished", "working"]).optional(),
 })
 
+/** The most sources one Home snapshot may carry. */
+export const HOME_SOURCE_LIMIT = 80
+
 export const HomeSourcesSchema = z
   .array(HomeSourceSchema)
-  .max(80)
+  .max(HOME_SOURCE_LIMIT)
   .refine(
     (sources) => unique(sources.map((source) => source.id)),
     "Duplicate source IDs"

@@ -1,0 +1,192 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+
+/**
+ * A `:has()` that is not in a selector's last compound (`.a:has(.b) span`)
+ * costs every DOM insertion in the document, not just the ones near `.a`.
+ *
+ * Chromium keeps one invalidation set for all such rules. When an inserted
+ * element could change any `:has()` argument, it applies that set to every
+ * ancestor of the insertion, which ends at <html>, so whatever the rules
+ * style to the right of their `:has()` is restyled across the whole page. A
+ * class there restyles the few elements that carry it; a bare tag (`span`,
+ * `div:first-child`, `> button`) or `*` restyles every span, div or button on
+ * the page. Six such rules made each row the phone's agent list built on
+ * scroll cost ~55 ms of style recalc at 4× CPU instead of ~18 ms, so the list
+ * stuttered however few rows it mounted (ditto-app#2646).
+ *
+ * Name the element with a class instead. `tag:where(.class)` does not help;
+ * neither does moving the tag in front (`span:is(.a:has(.b) *)`), which
+ * makes it worse. Third-party CSS under src/a2ui/vendor is exempt: it loads
+ * only with an a2ui surface.
+ */
+
+/** Split at top-level commas, outside (), [] and quotes. */
+function splitSelectorList(list: string): string[] {
+  const out: string[] = []
+  let current = ""
+  scan(list, (ch, depth) => {
+    if (ch === "," && depth === 0) {
+      out.push(current.trim())
+      current = ""
+    } else current += ch
+  })
+  out.push(current.trim())
+  return out.filter(Boolean)
+}
+
+/** Split a complex selector into its compounds, dropping the combinators. */
+function compounds(selector: string): string[] {
+  const out: string[] = []
+  let current = ""
+  scan(selector, (ch, depth) => {
+    if (depth === 0 && /[\s>+~]/.test(ch)) {
+      if (current) out.push(current)
+      current = ""
+    } else current += ch
+  })
+  if (current) out.push(current)
+  return out
+}
+
+/** Calls `visit` per character with the nesting depth of (), [] and quotes. */
+function scan(text: string, visit: (ch: string, depth: number) => void): void {
+  let depth = 0
+  let quote = ""
+  for (const ch of text) {
+    if (quote) {
+      if (ch === quote) quote = ""
+      visit(ch, depth + 1)
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      visit(ch, depth + 1)
+      continue
+    }
+    if (ch === "(" || ch === "[") {
+      visit(ch, depth)
+      depth += 1
+      continue
+    }
+    if (ch === ")" || ch === "]") {
+      depth -= 1
+      visit(ch, depth)
+      continue
+    }
+    visit(ch, depth)
+  }
+}
+
+/**
+ * The arguments of each `:is()`, `:where()` and `:not()` in a compound.
+ * `:not(span)` matches nearly everything, so it is as broad as a tag.
+ */
+function pseudoArguments(compound: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let start = -1
+  let at = 0
+  scan(compound, (ch, d) => {
+    if (start < 0 && d === 0 && ch === "(") {
+      if (/:(?:is|where|not)$/.test(compound.slice(0, at))) {
+        start = at + 1
+        depth = d
+      }
+    } else if (start >= 0 && d === depth && ch === ")") {
+      out.push(...splitSelectorList(compound.slice(start, at)))
+      start = -1
+    }
+    at += ch.length
+  })
+  return out
+}
+
+/** A compound led by a type selector or `*`, here or inside :is()/:where(). */
+function isBroadCompound(compound: string): boolean {
+  if (/^(\*|[a-z][a-z0-9]*)(?![a-z0-9-])/.test(compound)) return true
+  return pseudoArguments(compound).some((argument) =>
+    compounds(argument).some(isBroadCompound)
+  )
+}
+
+/**
+ * Whether a complex selector has a compound with `:has()` that is followed
+ * by a compound led by a bare tag or `*`.
+ */
+function hasBroadNonSubjectHas(selector: string): boolean {
+  const parts = compounds(selector)
+  const firstHas = parts.findIndex((part) => part.includes(":has("))
+  if (firstHas < 0) return false
+  return parts.slice(firstHas + 1).some(isBroadCompound)
+}
+
+function cssFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory())
+      return path.startsWith(join("src", "a2ui", "vendor"))
+        ? []
+        : cssFiles(path)
+    return entry.name.endsWith(".css") ? [path] : []
+  })
+}
+
+function broadRules(): string[] {
+  const found: string[] = []
+  for (const file of cssFiles("src")) {
+    // Blank comments out, keeping newlines so line numbers stay right.
+    // Blank comments and string contents, keeping newlines so line numbers
+    // stay right and a ":has(" in a content string is not a selector.
+    const css = readFileSync(file, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
+      .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (q) =>
+        q.replace(/[^\n]/g, "_")
+      )
+    const prelude = /(^|[{};])([^{};@]*:has\([^{};]*)\{/g
+    let match: RegExpExecArray | null
+    while ((match = prelude.exec(css))) {
+      const selector = match[2].replace(/\s+/g, " ").trim()
+      if (!splitSelectorList(selector).some(hasBroadNonSubjectHas)) continue
+      const offset = match.index + match[1].length
+      const leading = /^\s*/.exec(match[2])?.[0] ?? ""
+      const line = css.slice(0, offset + leading.length).split("\n").length
+      found.push(`${file}:${line} ${selector}`)
+    }
+  }
+  return found
+}
+
+describe(":has() invalidation cost", () => {
+  it("recognises the shapes that restyle the whole page", () => {
+    expect(hasBroadNonSubjectHas(".a:has(.b) .preview-edit-mode span")).toBe(
+      true
+    )
+    expect(
+      hasBroadNonSubjectHas(".a:not(:has(button)) > div:first-child")
+    ).toBe(true)
+    expect(hasBroadNonSubjectHas(".a:has(.b) > .c *")).toBe(true)
+    expect(hasBroadNonSubjectHas("span:where(.x):has(.b) h3")).toBe(true)
+    // Any :has(), not just the last one; tags inside :is() count.
+    expect(hasBroadNonSubjectHas(".a:has(.b) span:not(:has(.c))")).toBe(true)
+    expect(hasBroadNonSubjectHas(".a:has(.b) > :is(button, a)")).toBe(true)
+    // A class to the right, or :has() in the last compound, is fine.
+    expect(hasBroadNonSubjectHas(".a:has(.b) .c .d")).toBe(false)
+    expect(hasBroadNonSubjectHas(".a .b > button:not(:has(.c))")).toBe(false)
+    expect(hasBroadNonSubjectHas(".a:has(> svg)")).toBe(false)
+    expect(hasBroadNonSubjectHas(".a:has(.b):hover")).toBe(false)
+    expect(hasBroadNonSubjectHas(".a:has(.b) :not(span)")).toBe(true)
+    expect(hasBroadNonSubjectHas('.a:has(.b) :is([title="a)b"], span)')).toBe(
+      true
+    )
+    // A quoted attribute value is not a compound.
+    expect(hasBroadNonSubjectHas('.x:has(.y) [aria-label="Open file"]')).toBe(
+      false
+    )
+  })
+
+  it("no app stylesheet styles bare tags to the right of a :has()", () => {
+    expect(broadRules()).toEqual([])
+  })
+})

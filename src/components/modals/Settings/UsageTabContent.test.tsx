@@ -87,7 +87,7 @@ describe("UsageTabContent", () => {
     render(() => <UsageTabContent />)
 
     expect(screen.queryByText("API keys content")).toBeNull()
-    expect(screen.queryByText("Your provider keys")).toBeNull()
+    expect(screen.queryByText("Your model provider keys")).toBeNull()
     expect(screen.getByText("Using your own keys?")).toBeInTheDocument()
     fireEvent.click(
       screen.getByRole("button", { name: "Manage them in Models" })

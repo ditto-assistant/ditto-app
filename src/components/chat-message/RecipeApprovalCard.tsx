@@ -167,6 +167,9 @@ export const RecipeApprovalProposalSchema = z.object({
   // assistant) know which workflow and schedule it created.
   appliedRecipeId: z.string().nullable().optional(),
   appliedAutomationId: z.string().nullable().optional(),
+  // The run the applied card's Run now started last, written into the stored
+  // card, so a reloaded card still follows and opens it.
+  lastRunId: z.string().nullable().optional(),
   // Set when the card came from a template (use_workflow_template): the card
   // re-resolves it once the person connects an app it needs.
   templateId: z.string().nullable().optional(),
@@ -458,7 +461,15 @@ export const RecipeApprovalCard: Component<{
   }
   // Quiet: the run's progress appears on this card.
   const runNow = useRunRecipeNow({ quiet: true })
-  const [startedRunId, setStartedRunId] = createSignal("")
+  // Follow the stored card as it refreshes. A local start fills the gap until
+  // the backend's stamp reaches this copy of the proposal.
+  const storedRunId = () => props.proposal.lastRunId ?? ""
+  const [localRun, setLocalRun] = createSignal<{ id: string; previous: string }>()
+  const startedRunId = () => {
+    const stored = storedRunId()
+    const local = localRun()
+    return local?.previous === stored ? local.id : stored
+  }
   const openSaved = () => {
     const saved = savedWorkflow()
     if (saved) openWorkflowTarget(saved)
@@ -473,9 +484,10 @@ export const RecipeApprovalCard: Component<{
         id: recipeId,
         kgId: PERSONAL_MAIN_RECIPE_KG_ID,
         ...(inputs().length > 0 ? { inputs: inputValues() } : {}),
+        savedCardToolCallId: props.idempotencyKey,
       })
       .then((run) => {
-        setStartedRunId(run.id)
+        setLocalRun({ id: run.id, previous: storedRunId() })
       })
       .catch(() => {})
   }
@@ -1577,6 +1589,8 @@ export const RecipeApprovalCard: Component<{
             }
             appliedAt={props.proposal.appliedAt ?? undefined}
             onUndo={canUndoEdit() ? onUndo : undefined}
+            toolCallId={props.idempotencyKey}
+            lastRunId={props.proposal.lastRunId ?? undefined}
           />
         )}
       </Show>

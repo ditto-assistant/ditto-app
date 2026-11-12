@@ -1,5 +1,9 @@
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister"
-import { QueryClient } from "@tanstack/solid-query"
+import {
+  defaultShouldDehydrateQuery,
+  type Query,
+  QueryClient,
+} from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 import { getAPIBaseURL } from "@/firebaseConfig"
 
@@ -195,6 +199,30 @@ export const persister = createAsyncStoragePersister({
   key: QUERY_CACHE_KEY,
 })
 
+/**
+ * Query roots kept in memory but never written to IndexedDB. The persister
+ * re-serializes the WHOLE cache (throttled to once a second) after every cache
+ * event, and polling queries emit events every few seconds even when nothing
+ * changed. On a real account (Pixel 8 Pro, 2026-11-11) the persisted cache was
+ * 21 MB across 209 queries, and these three roots were 17.3 MB of it: one
+ * recipe run alone was 10 MB. Each write was a ~300 ms main-thread task, so a
+ * keyboard dismissal landing on one waited for it. None of them is needed to
+ * paint the app on boot; they refetch when their screen opens.
+ */
+const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
+  "recipe-run",
+  "recipe-runs",
+  "automation-tools",
+])
+
+export function shouldPersistQuery(query: Query): boolean {
+  const root = query.queryKey[0]
+  if (typeof root === "string" && NON_PERSISTED_QUERY_ROOTS.has(root)) {
+    return false
+  }
+  return defaultShouldDehydrateQuery(query)
+}
+
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
   // How old a persisted entry may be and still be RESTORED on boot. Restored
@@ -210,7 +238,10 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   // all — which here means a vault passphrase, recovery code or secret value
   // written to IndexedDB in plaintext. No mutation defaults are registered, so
   // a restored mutation has no mutationFn and could never resume anyway.
-  dehydrateOptions: { shouldDehydrateMutation: () => false },
+  dehydrateOptions: {
+    shouldDehydrateMutation: () => false,
+    shouldDehydrateQuery: shouldPersistQuery,
+  },
 }
 
 /**
