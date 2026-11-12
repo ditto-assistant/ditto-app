@@ -15,11 +15,14 @@ const {
 } = await import("./temporaryChatUploads")
 const {
   beginTemporaryChatTurn,
+  clearTemporaryChats,
   createTemporaryChat,
   findTemporaryChat,
   hydrateTemporaryChats,
   recordTemporaryChatUploads,
+  removeTemporaryChat,
   resetTemporaryChatsForTests,
+  sweepExpiredTemporaryChats,
 } = await import("./temporaryChats")
 
 const KEY = "user-1/attachments/temporary/zebra.png"
@@ -272,6 +275,33 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
     await endAllTemporaryChatSessions()
 
     expect(findTemporaryChat(theirs.id)!.uploads).toEqual([KEY])
+  })
+
+  // A chat deleted from the list, cleared, or expired never gets a session
+  // end of its own; its files must not wait for the server TTL.
+  it("deletes the uploads of a chat removed outright", () => {
+    const keys = [KEY, "user-1/attachments/temporary/n.md"]
+    const ways: Array<[string, (chatID: string) => void]> = [
+      ["deleted", (chatID) => removeTemporaryChat(chatID)],
+      ["cleared", () => clearTemporaryChats()],
+      [
+        "expired",
+        (chatID) =>
+          sweepExpiredTemporaryChats(findTemporaryChat(chatID)!.expiresAt + 1),
+      ],
+    ]
+    for (const [way, remove] of ways) {
+      deleteMock.mockClear()
+      const chatID = chatWithUploads()
+
+      remove(chatID)
+
+      expect(findTemporaryChat(chatID), way).toBeUndefined()
+      expect(deleteMock, way).toHaveBeenCalledWith(keys, {
+        expectedUserID: "user-1",
+        keepalive: false,
+      })
+    }
   })
 
   it("survives a reload: stored uploads are purged when the chats load again", async () => {

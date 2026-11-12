@@ -243,6 +243,26 @@ describe("useTemporaryChatTurn attachments", () => {
     expect(promptMock).not.toHaveBeenCalled()
   })
 
+  // A text-only turn is on screen from Send; one with files must be too, or
+  // Stop during the upload loses the words that were already sent.
+  it("keeps the sent words when Stop interrupts the upload", async () => {
+    uploadMock.mockImplementationOnce(() => new Promise(() => {}))
+    const { turn, dispose } = mountTurn()
+    void turn.send("look at this", files({ images: [png()] }))
+    await Promise.resolve()
+
+    turn.cancel()
+    dispose()
+
+    const messages = activeChat().messages
+    expect(messages).toHaveLength(1)
+    expect(messages[0]!.input).toEqual([
+      { type: "text", content: "look at this" },
+    ])
+    expect(messages[0]!.status).toBe("done")
+    expect(promptMock).not.toHaveBeenCalled()
+  })
+
   // A file that finishes uploading after its turn was cancelled (its session
   // ended) is never sent and never swept by a session end: delete it now.
   it("deletes an upload that finished after its turn was cancelled", async () => {
