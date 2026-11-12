@@ -827,11 +827,16 @@ let composerAttachmentMode: {
   chatID: string | null
 } | null = null
 let savedChatAttachments: TemporaryChatAttachments | null = null
+// The newest restore a composer has seen, applied or not. Module level so a
+// restore published while the composer was unmounted (a layout swap) still
+// lands on remount, and one already seen never lands twice.
+let seenAttachmentRestoreSeq = 0
 
 /** Test hook: forget the composer's attachment mode between tests. */
 export function resetComposerAttachmentModeForTests(): void {
   composerAttachmentMode = null
   savedChatAttachments = null
+  seenAttachmentRestoreSeq = temporaryChatAttachmentRestore().seq
 }
 
 export default function SendMessage(props: SendMessageProps) {
@@ -1800,11 +1805,12 @@ export default function SendMessage(props: SendMessageProps) {
         }
         return
       }
-      // A send from the empty state creates the chat (null -> id) after the
-      // composer already cleared, so only leaving an existing chat clears.
+      // Any change of temporary chat drops unsent chips: New, another chat,
+      // or opening a chat from the empty state. A send from the empty state
+      // creates its chat after the composer already cleared.
       if (
         current.temporary &&
-        previous?.chatID &&
+        previous?.temporary &&
         previous.chatID !== current.chatID
       ) {
         takeComposerAttachments()
@@ -1813,8 +1819,9 @@ export default function SendMessage(props: SendMessageProps) {
   )
   // A temporary turn that could not upload hands its files back, in front of
   // anything attached since — only into the chat it came from.
-  createEffect(temporaryChatAttachmentRestore, (restore, previous) => {
-    if (previous === undefined || restore.seq === 0) return
+  createEffect(temporaryChatAttachmentRestore, (restore) => {
+    if (restore.seq <= seenAttachmentRestoreSeq) return
+    seenAttachmentRestoreSeq = restore.seq
     if (!temporaryComposerActive()) return
     if (activeTemporaryChatID() !== restore.chatID) return
     setImages((current) => [...restore.attachments.images, ...current])

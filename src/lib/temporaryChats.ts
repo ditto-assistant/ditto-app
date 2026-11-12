@@ -448,10 +448,10 @@ export function beginTemporaryChatTurn(
   setStore((state) => {
     const chat = state.chats.find((chat) => chat.id === chatID)
     if (!chat) return
-    if (!chat.title) {
-      const text = input.find((part) => part.type === "text")?.content ?? ""
-      chat.title = temporaryChatTitleFor(text)
-    }
+    const text = input.find((part) => part.type === "text")?.content ?? ""
+    // A files-only first turn leaves the title to its files' names, once
+    // they are uploaded (attachTemporaryChatTurnFiles), or a later message.
+    if (!chat.title && text.trim()) chat.title = temporaryChatTitleFor(text)
     chat.messages.push({
       id,
       timestamp: now,
@@ -516,12 +516,17 @@ export function attachTemporaryChatTurnFiles(
 ): void {
   if (parts.length === 0) return
   setStore((state) => {
-    const message = state.chats
-      .find((chat) => chat.id === chatID)
-      ?.messages.find((message) => message.id === messageID)
-    if (!message) return
+    const chat = state.chats.find((chat) => chat.id === chatID)
+    const message = chat?.messages.find((message) => message.id === messageID)
+    if (!chat || !message) return
     message.input.push(...parts)
     message.uploadOwner = uploadOwner
+    if (!chat.title) {
+      const named = parts.find((part) => part.originalFilename)
+      chat.title = temporaryChatTitleFor(
+        named?.originalFilename ?? (parts[0]?.type === "image" ? "Image" : "")
+      )
+    }
   })
   persistNow()
 }
