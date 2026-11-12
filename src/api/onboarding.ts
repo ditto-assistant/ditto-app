@@ -17,17 +17,17 @@ export const AcquisitionSchema = z
   .strict()
 
 export const TemplateRequirementSchema = z.object({
-  id: z.enum(["google-docs", "notion"]),
+  id: z.enum(["google-docs", "notion", "google-drive"]),
   label: z.string(),
   kind: z.literal("app_connection"),
   provider: z.literal("composio"),
-  toolkitSlug: z.enum(["googledocs", "notion"]),
+  toolkitSlug: z.enum(["googledocs", "notion", "googledrive"]),
   required: z.literal(true),
 })
 
 export const OnboardingTemplateSchema = z.object({
   id: z.literal("google-docs-notion"),
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   name: z.string(),
   description: z.string(),
   agentName: z.string(),

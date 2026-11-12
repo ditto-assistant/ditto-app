@@ -367,7 +367,7 @@ export default function TemplateOnboarding(
                             </h2>
                             <p class="mt-1 text-sm text-muted-foreground">
                               A real personal agent, held in Needs setup until
-                              both accounts are verified.
+                              all required accounts are verified.
                             </p>
                           </div>
                           <span class="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
@@ -394,7 +394,7 @@ export default function TemplateOnboarding(
                         </h2>
                         <p class="mt-1 text-sm text-muted-foreground">
                           Choose each account explicitly. Creating the agent
-                          does not write to either service.
+                          does not write to any connected app.
                         </p>
                         <div class="mt-5 divide-y divide-border border-y border-border">
                           <For each={requirements()}>
@@ -592,18 +592,18 @@ export default function TemplateOnboarding(
                   <ul class="mt-4 space-y-3 text-sm leading-6 text-muted-foreground">
                     <li class="flex gap-3">
                       <Check class="mt-1 size-4 shrink-0 text-status-positive" />
-                      One preconfigured personal agent with a restricted Docs
-                      and Notion tool scope.
+                      One preconfigured personal agent with tools limited to its
+                      connected apps.
                     </li>
                     <li class="flex gap-3">
                       <Check class="mt-1 size-4 shrink-0 text-status-positive" />
-                      Explicit account selection before the agent can use either
+                      Explicit account selection before the agent can use an
                       app.
                     </li>
                     <li class="flex gap-3">
                       <Check class="mt-1 size-4 shrink-0 text-status-positive" />
-                      A first prompt that asks you to choose the source and
-                      destination in chat.
+                      A starting prompt to help you plan the work before
+                      anything is written.
                     </li>
                   </ul>
                   <div class="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">

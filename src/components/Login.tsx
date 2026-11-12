@@ -1730,7 +1730,7 @@ const LoginForm = (props: LoginFormProps) => {
               ) : templateSignup() ? (
                 <T>
                   Sign in or create an account, then review the agent and
-                  connect the exact Google Docs and Notion accounts it may use.
+                  connect the exact accounts it may use.
                 </T>
               ) : isCreatingAccount() ? (
                 <T>Create your account to start building memory with Ditto.</T>
