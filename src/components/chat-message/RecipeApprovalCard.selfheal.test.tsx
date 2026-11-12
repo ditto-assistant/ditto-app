@@ -405,6 +405,46 @@ describe("RecipeApprovalCard self-heal", () => {
     expect(mocks.createAutomation).not.toHaveBeenCalled()
   })
 
+  it("resumes a durable approval even when the original proposal lacks a required input", async () => {
+    mocks.cardStatus = { status: "applying" }
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+            spec: {
+              ...proposal.spec,
+              inputSchema: [
+                {
+                  name: "recipient",
+                  label: "Recipient",
+                  type: "string",
+                  required: true,
+                  description: "",
+                },
+              ],
+            },
+          }}
+          idempotencyKey="reload-edited-approval"
+        />
+      ))
+    )
+    const resume = screen.getByRole("button", { name: /finish saving/i })
+    expect(resume).not.toBeDisabled()
+    expect(screen.getByRole("button", { name: /^edit$/i })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /don.t save/i })).toBeDisabled()
+    fireEvent.click(resume)
+    await waitFor(() =>
+      expect(mocks.decideAuthoring).toHaveBeenCalledWith(
+        "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+        { choice: "apply" }
+      )
+    )
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(mocks.createAutomation).not.toHaveBeenCalled()
+  })
+
   it("sends captured update versions and explicit schedule removal in one approval", async () => {
     mocks.cardStatus = { status: "pending" }
     render(

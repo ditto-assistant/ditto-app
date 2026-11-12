@@ -1,4 +1,4 @@
-import { render } from "@solidjs/testing-library"
+import { render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -102,5 +102,49 @@ describe("transactional authoring decisions", () => {
         "workflow-authoring:operation",
       ])
     ).toEqual({ status: "applying", accepted: false })
+  })
+
+  it("reconciles an empty success response before reporting a recoverable error", async () => {
+    const client = new QueryClient()
+    const queryKey = ["chat-card-status", "u1", "workflow-authoring:operation"]
+    client.setQueryData(queryKey, { status: "pending" })
+    const cancel = vi.spyOn(client, "cancelQueries")
+    const cache = vi.spyOn(client, "setQueryData")
+    let finishReconciliation!: () => void
+    const invalidated = new Promise<void>((resolve) => {
+      finishReconciliation = resolve
+    })
+    const invalidate = vi
+      .spyOn(client, "invalidateQueries")
+      .mockReturnValueOnce(invalidated)
+    api.fetch.mockResolvedValueOnce({ ok: undefined })
+    const decide = harness(client)
+    let settled = false
+    const failure = decide("operation", { choice: "apply" }).catch((error) => {
+      settled = true
+      return error
+    })
+
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey, exact: true })
+    )
+    expect(cancel).toHaveBeenCalledWith({ queryKey, exact: true })
+    expect(cancel.mock.invocationCallOrder[0]).toBeLessThan(
+      invalidate.mock.invocationCallOrder[0]
+    )
+    expect(settled).toBe(false)
+    expect(cache).not.toHaveBeenCalled()
+    finishReconciliation()
+
+    const error = await failure
+    expect(error).toMatchObject({
+      name: "DittoHTTPError",
+      status: 503,
+      message:
+        "Could not confirm this workflow's status. Check it and try again.",
+      payload: { action: "retry", retryable: true },
+    })
+    expect(client.getQueryData(queryKey)).toEqual({ status: "pending" })
+    expect(cache).not.toHaveBeenCalled()
   })
 })

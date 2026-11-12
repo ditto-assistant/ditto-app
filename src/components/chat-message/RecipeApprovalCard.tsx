@@ -502,7 +502,10 @@ export const RecipeApprovalCard: Component<{
   })
   const decisionPending = () =>
     state() === "applying" || state() === "dismissing"
+  // Resume uses the stored approval, so original inputs/connections must not
+  // gate it. Only a new approval is checked against the proposal's setup.
   const canResumeAuthoring = () =>
+    !!user()?.uid &&
     !!props.proposal.authoringOperationId &&
     persistedDecision()?.status === "applying" &&
     !authoringRequestPending() &&
@@ -891,6 +894,9 @@ export const RecipeApprovalCard: Component<{
     timezone: s.timezone || "UTC",
   })
 
+  // The server decision outbox durably resumes the original chat. Authoring
+  // intentionally does not call reportOutcome again; that generic client wake
+  // remains for ordinary cards whose save path does not own this outbox.
   const adoptAuthoringDecision = (decision: WorkflowAuthoringDecision) => {
     if (decision.status === "applied" && decision.recipeId) {
       const saved = {
@@ -1783,7 +1789,7 @@ export const RecipeApprovalCard: Component<{
                   disabled={
                     authoringRequestPending() ||
                     (decisionPending() && !canResumeAuthoring()) ||
-                    blocked() ||
+                    (!canResumeAuthoring() && blocked()) ||
                     statusBlocked()
                   }
                   aria-describedby={

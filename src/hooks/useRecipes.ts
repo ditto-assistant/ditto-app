@@ -281,6 +281,7 @@ export function useRecordChatCardDecision() {
 /** Authoring Apply/Dismiss is one server transaction. Never infer completion
  * from a recipe-by-key cache or follow it with a separate status write. */
 export function useDecideWorkflowAuthoring() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return async (
@@ -297,13 +298,24 @@ export function useDecideWorkflowAuthoring() {
     const res = await decideWorkflowAuthoring(uid, operationId, body)
     // A GET started before this decision must not later replace its receipt.
     await queryClient.cancelQueries({ queryKey, exact: true })
-    if (res.err) {
+    const decision = res.ok
+    if (res.err || !decision) {
       // The response can be lost after the claim/commit. Read the ledger before
       // choosing another action; a retry resumes the same durable approval.
       await queryClient.invalidateQueries({ queryKey, exact: true })
-      throw res.err
+      throw (
+        res.err ??
+        new DittoHTTPError(
+          503,
+          t(
+            msg(
+              "Could not confirm this workflow's status. Check it and try again."
+            )
+          ),
+          { payload: { action: "retry", retryable: true } }
+        )
+      )
     }
-    const decision = res.ok!
     queryClient.setQueryData(queryKey, decision)
     if (decision.status === "applied") {
       void queryClient.invalidateQueries({ queryKey: ["recipes"] })
