@@ -26,7 +26,7 @@ export type ComposerField = {
    * open. A draft that did not change writes nothing, so the field keeps what
    * the user typed even if the draft signal has not caught up yet.
    */
-  write(value: string): void
+  write(value: string, options?: { replace?: boolean }): void
   /**
    * Finish an open composition so its word is part of the value and the IME
    * has let go of it. Resolves once compositionend has fired, or after a
@@ -99,8 +99,8 @@ export function createComposerField(
       if (!touched) apply(initial)
     },
     composing: () => open,
-    write(value) {
-      if (value === draft) {
+    write(value, options) {
+      if (value === draft && !options?.replace) {
         // Unchanged draft: only an untouched field is brought back to it.
         if (!touched && !open) apply(value)
         return

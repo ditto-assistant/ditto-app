@@ -8,6 +8,7 @@ import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
 import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
 import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
+import type { User } from "firebase/auth"
 import { withLinkDismissed, withLinkOpened } from "@/lib/homeLinks"
 import type { HomeLinks } from "@/api/homeLinks"
 /**
@@ -130,6 +131,8 @@ export interface FetchDittoAPIOptions {
   body?: unknown
   headers?: Record<string, string>
   signal?: AbortSignal
+  user?: User
+  expectedUserID?: string
 }
 
 const instructionViews = new Map<string, InstructionView>()
@@ -7792,6 +7795,12 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
   options: FetchDittoAPIOptions = {}
 ): Promise<Result<z.infer<TSchema>>> {
   try {
+    const principalUID = options.user?.uid ?? SIMULATOR_USER_ID
+    if (options.expectedUserID && principalUID !== options.expectedUserID) {
+      const error = new Error("Account scope changed")
+      error.name = "AbortError"
+      return { err: error }
+    }
     const requestPath = requestPathFor(url)
     const record = beginSimulatorRequest(requestPath, options.method ?? "GET")
     // Legacy dispatcher first: injected overrides and not-yet-ported routes win.

@@ -6,6 +6,7 @@ import { getActiveAuth } from "./firebase"
 import { getPlatformString } from "./platform"
 import { revalidateCredential } from "./sessionRevocation"
 import { abortable } from "./abortable"
+import { admitPrincipal } from "./principalGate"
 
 // Promise that resolves when Firebase auth state is determined (after page refresh)
 let authReadyPromise: {
@@ -91,6 +92,7 @@ export async function fetchWithDittoHeadersForUser(
         headers: { "Content-Type": "application/json" },
       })
     }
+    await admitPrincipal(user.uid, options.signal)
     const token = await abortable(options.signal, () => user.getIdToken())
     headers.set("Authorization", `Bearer ${token}`)
     headers.set("X-Email", user.email ?? "")
@@ -101,6 +103,7 @@ export async function fetchWithDittoHeadersForUser(
     // An absolute URL can come from data or a link; only Ditto's own hosts
     // ever see the user's token.
     if (user && mayCarryDittoCredentials(url)) {
+      await admitPrincipal(user.uid, options.signal)
       const token = await abortable(options.signal, () => user.getIdToken())
       headers.set("Authorization", `Bearer ${token}`)
       headers.set("X-Email", user.email ?? "")

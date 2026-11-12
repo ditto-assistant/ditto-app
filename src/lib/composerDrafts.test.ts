@@ -42,6 +42,10 @@ import {
   setDraftWriteGuard,
   writeLocalDraft,
 } from "./composerDrafts"
+import {
+  forgetAccountDrafts,
+  setActiveDraftOwner,
+} from "./draftSessionRetention"
 
 const scope = (overrides: Partial<DraftScope> = {}): DraftScope => ({
   accountVersion: 0,
@@ -647,6 +651,89 @@ describe("local mirror", () => {
     expect(removed).toBe(2)
     expect(readLocalDraft(scope({ uid: "user-a" }))?.prompt).toBe("mine")
     expect(readLocalDraft(scope({ uid: "user-b" }))).toBeNull()
+  })
+
+  it("retains only the owner's unsynced draft in memory while another account is active", () => {
+    const owner = scope({ uid: "user-a" })
+    const other = scope({ uid: "user-b", accountVersion: 1 })
+    const returning = scope({ uid: "user-a", accountVersion: 2 })
+    writeLocalDraft(owner, {
+      prompt: "offline A draft",
+      updatedAt: Date.now(),
+      dirty: true,
+      meta: { replyTo: { messageId: "reply-a", preview: "private reply" } },
+    })
+    pruneDraftsOutsideAccount(other)
+    expect(localStorage.getItem(draftStorageKey(owner))).toBeNull()
+    expect(readLocalDraft(other)).toBeNull()
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)).toMatchObject({
+      prompt: "offline A draft",
+      dirty: true,
+      meta: { replyTo: { messageId: "reply-a" } },
+    })
+    expect(localStorage.getItem(draftStorageKey(returning))).not.toBeNull()
+    forgetAccountDrafts("user-a")
+    expect(readLocalDraft(returning)).toBeNull()
+    pruneDraftsOutsideAccount(other)
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)).toBeNull()
+  })
+})
+
+describe("retained local-only edits", () => {
+  it("does not bring back an edit whose send was confirmed while away", () => {
+    const owner = scope({ uid: "user-a", localOnly: true })
+    const other = scope({ uid: "user-b", accountVersion: 1 })
+    const returning = scope({ uid: "user-a", accountVersion: 2 })
+    writeLocalDraft(owner, {
+      prompt: "edited temporary message",
+      updatedAt: Date.now(),
+      dirty: true,
+      meta: {
+        editingMessageId: "temporary-message",
+        connectorSend: {
+          actionId: "temporary-edit",
+          payload: JSON.stringify([
+            "temporary-message",
+            "edited temporary message",
+          ]),
+        },
+      },
+    })
+    pruneDraftsOutsideAccount(other)
+    rememberConfirmedConnectorIntent(owner, "temporary-edit")
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)?.prompt ?? "").toBe("")
+    expect(readLocalDraft(returning)?.meta?.connectorSend).toBeUndefined()
+  })
+})
+
+describe("discarding a retained local-only draft", () => {
+  it("does not bring back an unsynced copy kept in memory", () => {
+    const owner = scope({ uid: "user-a", localOnly: true })
+    const other = scope({ uid: "user-b", accountVersion: 1 })
+    const returning = scope({
+      uid: "user-a",
+      accountVersion: 2,
+      localOnly: true,
+    })
+    writeLocalDraft(owner, {
+      prompt: "temporary A draft",
+      updatedAt: Date.now(),
+      dirty: true,
+    })
+    pruneDraftsOutsideAccount(other)
+    // The owner is active again before its unsynced copy has been written
+    // back to storage, so the composer reads the copy kept in memory.
+    setActiveDraftOwner(returning)
+    expect(localStorage.getItem(draftStorageKey(returning))).toBeNull()
+    expect(readLocalDraft(returning)?.prompt).toBe("temporary A draft")
+    expect(discardDraft(returning)).toBe(true)
+    expect(readLocalDraft(returning)).toBeNull()
+    pruneDraftsOutsideAccount(other)
+    pruneDraftsOutsideAccount(returning)
+    expect(readLocalDraft(returning)).toBeNull()
   })
 })
 

@@ -43,6 +43,8 @@ export interface AuthPageData {
   error: AuthPublicError | null
   microsoftEnabled: boolean
   appURL: string
+  /** Public API origin selected by this auth deployment, never by query parameters. */
+  apiURL?: string
   oauth?: {
     params: Record<string, string>
     profile: ConsentProfile | null

@@ -91,6 +91,26 @@ export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
   setAudios: (value: Audio[]) => void
   /** A message edit in progress: submitting now would replace that message. */
   isEditing: () => boolean
+  /** Restore the stashed draft before the active account is published. */
+  registerAccountRestore?: (
+    restore: () => void,
+    hasDraft: boolean,
+    orphan: () => void
+  ) => () => void
+  deferAccountRestore?: (restore: () => void) => void
+  accountScope?: () => string
+  canRestoreAccountScope?: (scope: string) => boolean
+  orphanAccountDraft?: (
+    scope: string,
+    snapshot: {
+      draft: string
+      placed: string
+      mentions: Mention[]
+      images: Image[]
+      documents: Doc[]
+      audios: Audio[]
+    }
+  ) => void
   submit: (options?: {
     targetThreadID?: string
     voiceAgent?: boolean
@@ -120,6 +140,45 @@ export async function runAside<Image, Doc, Audio, Mention>(
   const pendingImages = composer.images()
   const pendingDocuments = composer.documents()
   const pendingAudios = composer.audios()
+  const accountScope = composer.accountScope?.()
+  let restored = false
+  let unregister = () => {}
+  const restore = () => {
+    if (restored) return
+    restored = true
+    unregister()
+    composer.setMessage(restoreAsideText(draft, text, composer.message()))
+    composer.setMentions(restoreAsideList(draftMentions, composer.mentions()))
+    composer.setImages(restoreAsideList(pendingImages, composer.images()))
+    composer.setDocuments(
+      restoreAsideList(pendingDocuments, composer.documents())
+    )
+    composer.setAudios(restoreAsideList(pendingAudios, composer.audios()))
+  }
+  const orphan = () => {
+    if (restored || accountScope === undefined || !composer.orphanAccountDraft)
+      return
+    restored = true
+    unregister()
+    composer.orphanAccountDraft(accountScope, {
+      draft,
+      placed: text,
+      mentions: [...draftMentions],
+      images: [...pendingImages],
+      documents: [...pendingDocuments],
+      audios: [...pendingAudios],
+    })
+  }
+  unregister =
+    composer.registerAccountRestore?.(
+      restore,
+      !!draft ||
+        draftMentions.length > 0 ||
+        pendingImages.length > 0 ||
+        pendingDocuments.length > 0 ||
+        pendingAudios.length > 0,
+      orphan
+    ) ?? unregister
   try {
     composer.setImages([])
     composer.setDocuments([])
@@ -128,16 +187,22 @@ export async function runAside<Image, Doc, Audio, Mention>(
     composer.setMentions([])
     composer.setMessage(text)
     await Promise.resolve()
+    if (
+      accountScope !== undefined &&
+      composer.canRestoreAccountScope &&
+      !composer.canRestoreAccountScope(accountScope)
+    )
+      return { status: "blocked", reason: "The account is still switching." }
     return await composer.submit(options)
   } finally {
     // The person may have kept typing or attaching while this submitted;
     // put their draft back without discarding what they added.
-    composer.setMessage(restoreAsideText(draft, text, composer.message()))
-    composer.setMentions(restoreAsideList(draftMentions, composer.mentions()))
-    composer.setImages(restoreAsideList(pendingImages, composer.images()))
-    composer.setDocuments(
-      restoreAsideList(pendingDocuments, composer.documents())
+    if (
+      accountScope === undefined ||
+      !composer.canRestoreAccountScope ||
+      composer.canRestoreAccountScope(accountScope)
     )
-    composer.setAudios(restoreAsideList(pendingAudios, composer.audios()))
+      restore()
+    else composer.deferAccountRestore?.(restore)
   }
 }

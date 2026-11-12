@@ -90,6 +90,19 @@ function form(values: Record<string, string | string[]> = {}): FormData {
 }
 
 describe("native OAuth consent", () => {
+  it.each([
+    ["partner:guide offline_access", "https://api.heyditto.ai/mcp/partners"],
+    ["memory:read", "https://pr-4106-api.heyditto.ai/mcp/partners"],
+    ["partner:guide memory:read", "https://api.heyditto.ai/mcp"],
+  ])(
+    "refuses retired requests even when posted directly (%s)",
+    (scope, resource) => {
+      const requestPage = page(scope)
+      requestPage.oauth!.params.resource = resource
+      expect(parseOAuthConsentForm(form(), requestPage)).toBeNull()
+    }
+  )
+
   it("keeps the server-loaded client, PKCE, state, resource and nonce binding", () => {
     const result = parseOAuthConsentForm(
       form({ client_id: "injected-client", state: "injected-state" }),

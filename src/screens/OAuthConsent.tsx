@@ -2,7 +2,10 @@ import { useNavigate, useSearchParams } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck, ShieldX, TriangleAlert } from "lucide-solid"
 import { offeredOptInScopes, optInConsentFields } from "@/lib/oauthOptInScopes"
-import { isPartnerGuideScope } from "@/lib/partnerOAuth"
+import {
+  isPartnerGuideScope,
+  isRetiredPartnerRequest,
+} from "@/lib/partnerOAuth"
 import {
   createEffect,
   createMemo,
@@ -41,7 +44,8 @@ import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { queryData } from "@/lib/queryData"
-import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
+import { getAPIBaseURL, trustedLinkAPIBaseURL } from "@/lib/apiBase"
+import { getMCPURLForAPIBaseURL } from "@/lib/mcpUrls"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   type DittoAccountSession,
@@ -212,6 +216,7 @@ export default function OAuthConsent() {
   // requests.
   const signInOnly = () => !usesAgentConnection(scope())
   const partnerConsent = () => isPartnerGuideScope(scope())
+  const retiredPartner = () => isRetiredPartnerRequest(scope(), resource())
 
   // Whether this account may sign in to the app at all, is signing in from
   // outside the organization that owns it, or skips consent because that
@@ -508,6 +513,7 @@ export default function OAuthConsent() {
     const body = request()
     const actingUser = user()
     if (
+      retiredPartner() ||
       !hasValidParams() ||
       !actingUser ||
       !body ||
@@ -614,7 +620,7 @@ export default function OAuthConsent() {
   createEffect(
     () => ({
       key: `${user()?.uid ?? ""}|${clientId()}`,
-      skip: trustedSkip(),
+      skip: !retiredPartner() && trustedSkip(),
       valid: hasValidParams(),
       state: consentState(),
       changing: accountChanging(),
@@ -631,6 +637,7 @@ export default function OAuthConsent() {
     }
   )
   const autoSigningIn = () =>
+    !retiredPartner() &&
     trustedSkip() &&
     (consentState() === "idle" || consentState() === "authorizing")
 
@@ -661,7 +668,7 @@ export default function OAuthConsent() {
           </div>
           <CardTitle class="text-2xl [overflow-wrap:anywhere]">
             <Show
-              when={partnerConsent()}
+              when={retiredPartner()}
               fallback={
                 <Show
                   when={profile() || signInOnly()}
@@ -673,7 +680,7 @@ export default function OAuthConsent() {
                 </Show>
               }
             >
-              <T>Connect to Ditto Partners</T>
+              <T>Ditto Partners has moved</T>
             </Show>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2 [overflow-wrap:anywhere]">
@@ -710,14 +717,18 @@ export default function OAuthConsent() {
               </p>
             )}
           </Show>
-          <Show when={partnerConsent()}>
-            <p class="mt-2 text-sm text-muted-foreground">
+          <Show when={retiredPartner()}>
+            <p class="mt-2 text-sm text-muted-foreground" role="status">
               <T>
-                Access the partner playbook and guided sales flows. This does
-                not grant access to your memories, spend credits or enroll you
-                as an approved partner.
+                Reconnect the regular Ditto connector in your AI app using the
+                server URL below, then review and approve a new connection.
+                Existing partner permissions cannot be transferred
+                automatically.
               </T>
             </p>
+            <code class="mt-2 block break-all text-sm">
+              {getMCPURLForAPIBaseURL(apiBase() ?? getAPIBaseURL())}
+            </code>
           </Show>
           <Show when={profile()?.ownerName || profile()?.description}>
             <p class="mt-1 text-xs text-muted-foreground">
@@ -783,7 +794,11 @@ export default function OAuthConsent() {
                       )
                     }}
                   />
-                  <Show when={canLinkAccounts() && !accessDenied()}>
+                  <Show
+                    when={
+                      !retiredPartner() && canLinkAccounts() && !accessDenied()
+                    }
+                  >
                     <fieldset
                       class="space-y-1 border-b border-border pb-3"
                       data-testid="oauth-link-accounts"
@@ -981,6 +996,7 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
+                        !retiredPartner() &&
                         (profile() !== null || signInOnly()) &&
                         listedScopes().length > 0
                       }
@@ -1042,6 +1058,7 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
+                        !retiredPartner() &&
                         (profile() !== null || signInOnly()) &&
                         listedScopes().includes("credits:spend")
                       }
@@ -1113,7 +1130,9 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={offeredOptIns().length > 0}>
+                    <Show
+                      when={!retiredPartner() && offeredOptIns().length > 0}
+                    >
                       <fieldset
                         class="space-y-2 rounded-lg border border-border p-3"
                         disabled={busy()}
@@ -1173,6 +1192,7 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
+                        !retiredPartner() &&
                         usesAgentConnection(scope()) &&
                         automaticRoutingAvailable()
                       }
@@ -1186,7 +1206,11 @@ export default function OAuthConsent() {
                       </p>
                     </Show>
                     <Show
-                      when={usesAgentConnection(scope()) && !automaticRouting()}
+                      when={
+                        !retiredPartner() &&
+                        usesAgentConnection(scope()) &&
+                        !automaticRouting()
+                      }
                     >
                       <fieldset
                         class="space-y-3 rounded-lg border border-border p-3"
@@ -1412,7 +1436,11 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={!signInOnly() || partnerConsent()}>
+                    <Show
+                      when={
+                        !retiredPartner() && (!signInOnly() || partnerConsent())
+                      }
+                    >
                       <fieldset disabled={busy()}>
                         <AgentConnectionForm
                           idPrefix="oauth-consent"
@@ -1430,80 +1458,84 @@ export default function OAuthConsent() {
                         />
                       </fieldset>
                     </Show>
-                    <p class="text-xs leading-relaxed text-muted-foreground">
-                      <Show
-                        when={usesAgentConnection(scope())}
-                        fallback={
-                          <Show
-                            when={partnerConsent()}
-                            fallback={
-                              <T>
-                                You can revoke access any time from Settings →
-                                Apps.
-                              </T>
-                            }
-                          >
-                            {/* Partner guidance asks for no expiry too
-                                (DITTO-2489); say what the backend stores. */}
+                    <Show when={!retiredPartner()}>
+                      <p class="text-xs leading-relaxed text-muted-foreground">
+                        <Show
+                          when={usesAgentConnection(scope())}
+                          fallback={
                             <Show
-                              when={
-                                consentFeatures.isSuccess &&
-                                connectionLastsUntilRevoked(
-                                  queryData(consentFeatures)?.features
-                                )
-                              }
+                              when={partnerConsent()}
                               fallback={
                                 <T>
-                                  This access lasts up to 30 days unless you
-                                  revoke it sooner; connect again after that.
-                                  Ditto uses access tokens that last an hour and
-                                  renews them meanwhile. You can revoke it any
-                                  time from Settings → Agents.
+                                  You can revoke access any time from Settings →
+                                  Apps.
                                 </T>
                               }
                             >
-                              <T>
-                                This access stays until you revoke it. Ditto
-                                uses access tokens that last an hour and renews
-                                them meanwhile. You can revoke it any time from
-                                Settings → Agents.
-                              </T>
+                              {/* Partner guidance asks for no expiry too
+                                (DITTO-2489); say what the backend stores. */}
+                              <Show
+                                when={
+                                  consentFeatures.isSuccess &&
+                                  connectionLastsUntilRevoked(
+                                    queryData(consentFeatures)?.features
+                                  )
+                                }
+                                fallback={
+                                  <T>
+                                    This access lasts up to 30 days unless you
+                                    revoke it sooner; connect again after that.
+                                    Ditto uses access tokens that last an hour
+                                    and renews them meanwhile. You can revoke it
+                                    any time from Settings → Agents.
+                                  </T>
+                                }
+                              >
+                                <T>
+                                  This access stays until you revoke it. Ditto
+                                  uses access tokens that last an hour and
+                                  renews them meanwhile. You can revoke it any
+                                  time from Settings → Agents.
+                                </T>
+                              </Show>
                             </Show>
-                          </Show>
-                        }
-                      >
-                        <Show
-                          when={
-                            consentFeatures.isSuccess &&
-                            connectionLastsUntilRevoked(
-                              queryData(consentFeatures)?.features
-                            )
                           }
-                          fallback={
+                        >
+                          <Show
+                            when={
+                              consentFeatures.isSuccess &&
+                              connectionLastsUntilRevoked(
+                                queryData(consentFeatures)?.features
+                              )
+                            }
+                            fallback={
+                              <T>
+                                This connection lasts up to 30 days unless you
+                                disconnect it sooner; reconnect it after that.
+                                Ditto uses access tokens that last an hour and
+                                renews them while it stays connected. You can
+                                rename, move or revoke it any time from Settings
+                                → Agents.
+                              </T>
+                            }
+                          >
                             <T>
-                              This connection lasts up to 30 days unless you
-                              disconnect it sooner; reconnect it after that.
+                              This connection stays until you disconnect it.
                               Ditto uses access tokens that last an hour and
                               renews them while it stays connected. You can
                               rename, move or revoke it any time from Settings →
                               Agents.
                             </T>
-                          }
-                        >
-                          <T>
-                            This connection stays until you disconnect it. Ditto
-                            uses access tokens that last an hour and renews them
-                            while it stays connected. You can rename, move or
-                            revoke it any time from Settings → Agents.
-                          </T>
+                          </Show>
                         </Show>
-                      </Show>
-                    </p>
+                      </p>
+                    </Show>
                     <div class="flex gap-3">
                       <Button
                         class="flex-1 min-h-11"
                         onClick={handleAllow}
                         disabled={
+                          retiredPartner() ||
                           busy() ||
                           !request() ||
                           !selectionReady() ||

@@ -30,7 +30,6 @@
     "credits:spend",
     "partner:crm:read",
     "partner:crm:write",
-    "operator",
-    "partner:guide"
+    "operator"
   ]
 }

@@ -1,3 +1,4 @@
+import { isRetiredPartnerRequest } from "@/lib/partnerOAuth"
 import { flush } from "solid-js"
 import {
   cleanup,
@@ -195,67 +196,84 @@ describe("OAuth multi-agent consent UI", () => {
     mocks.params.client_id = "example-app"
     mocks.params.redirect_uri = "https://example.com/callback"
     mocks.params._api_base = ""
+    mocks.params.resource = ""
   })
   afterEach(cleanup)
 
-  it("connects to partner guidance without agents, memory access or spending", async () => {
-    mocks.params.scope = "partner:guide offline_access"
-    mocks.params.resource = "https://api.heyditto.ai/mcp/partners"
-    render(withQuery(() => <OAuthConsent />))
-    expect(await screen.findByText("Connect to Ditto Partners")).toBeVisible()
+  it("does not treat another service's resource path as Ditto retirement", () => {
     expect(
-      screen.getByText(
-        "Use your Ditto account to access partner guides and workflows"
+      isRetiredPartnerRequest(
+        "memory:read",
+        "https://mcp.acme.example/mcp/partners"
       )
-    ).toBeVisible()
-    expect(screen.queryByText("Connect agents")).toBeNull()
-    expect(screen.queryByText("Read your memories")).toBeNull()
-    expect(screen.queryByText("Spend your Ditto credits")).toBeNull()
-    // No expiry picker (DITTO-2489): partner guidance lasts until revoked.
-    expect(screen.queryByRole("button", { name: /^1 week$/ })).toBeNull()
-    expect(screen.queryByText("Expires")).toBeNull()
-    await clickContinue()
-    const body = mocks.authorize.mock.calls[0][0]
-    expect(body.scope).toBe("partner:guide offline_access")
-    expect(body.resource).toBe("https://api.heyditto.ai/mcp/partners")
-    expect(body.agent_id).toBeUndefined()
-    expect(body.agent_ids).toBeUndefined()
-    expect(body.new_agent_name).toBeUndefined()
-    expect(body.spend_limit_tokens).toBeUndefined()
-    expect(body.authorization_never_expires).toBe(true)
-    expect(body).not.toHaveProperty("authorization_duration_seconds")
-    expect(mocks.agentsFetch).not.toHaveBeenCalled()
-    // The lifetime copy says what the backend stores: up to 30 days until
-    // it reports oauth_connections_until_revoked (DITTO-2489).
-    expect(mocks.featureFetch).toHaveBeenCalled()
+    ).toBe(false)
     expect(
-      screen.getByText(/This access lasts up to 30 days unless you revoke it/)
-    ).toBeVisible()
+      isRetiredPartnerRequest(
+        "memory:read",
+        "https://api.heyditto.ai.attacker.example/mcp/partners"
+      )
+    ).toBe(false)
     expect(
-      screen.queryByText(/This access stays until you revoke it/)
-    ).toBeNull()
-    mocks.params.resource = ""
+      isRetiredPartnerRequest(
+        "memory:read",
+        "https://pr-4106-api.heyditto.ai/mcp/partners"
+      )
+    ).toBe(true)
+    expect(
+      isRetiredPartnerRequest(
+        "memory:read",
+        "https://api.heyditto.ai./mcp/partners"
+      )
+    ).toBe(true)
   })
 
-  it("tells partner guidance it stays until revoked once the backend does", async () => {
-    mocks.params.scope = "partner:guide offline_access"
-    mocks.features = { oauth_connections_until_revoked: true }
-    render(withQuery(() => <OAuthConsent />))
-    expect(
-      await screen.findByText(/This access stays until you revoke it/)
-    ).toBeVisible()
-    expect(screen.queryByText(/lasts up to 30 days/)).toBeNull()
-    await clickContinue()
-    const body = mocks.authorize.mock.calls[0][0]
-    expect(body.authorization_never_expires).toBe(true)
-    expect(body).not.toHaveProperty("authorization_duration_seconds")
-  })
+  it.each([
+    ["partner:guide offline_access", "https://api.heyditto.ai/mcp/partners"],
+    ["partner:guide memory:read", "https://api.heyditto.ai/mcp"],
+    ["memory:read", "https://api.heyditto.ai/mcp/partners"],
+  ])(
+    "requires a new connection for retired requests (%s)",
+    async (scope, resource) => {
+      mocks.params.scope = scope
+      mocks.params.resource = resource
+      render(withQuery(() => <OAuthConsent />))
+      expect(await screen.findByText("Ditto Partners has moved")).toBeVisible()
+      expect(screen.getByText("https://api.heyditto.ai/mcp")).toBeVisible()
+      const button = screen.getByRole("button", { name: "Continue" })
+      expect(button).toBeDisabled()
+      await fireEvent.click(button)
+      expect(mocks.authorize).not.toHaveBeenCalled()
+      mocks.params.resource = ""
+    }
+  )
+
+  it.each([false, true])(
+    "uses the selected backend and hides grant lifetime for retired requests (until revoked=%s)",
+    async (untilRevoked) => {
+      mocks.params.scope = "partner:guide offline_access"
+      mocks.params.resource = "https://pr-4106-api.heyditto.ai/mcp/partners"
+      mocks.params._api_base = "https://pr-4106-api.heyditto.ai"
+      mocks.features = { oauth_connections_until_revoked: untilRevoked }
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByText("https://pr-4106-api.heyditto.ai/mcp")
+      ).toBeVisible()
+      expect(screen.queryByText("https://api.heyditto.ai/mcp")).toBeNull()
+      expect(
+        screen.queryByText(
+          /This access lasts|This access stays|This connection lasts|This connection stays/
+        )
+      ).toBeNull()
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+      expect(mocks.authorize).not.toHaveBeenCalled()
+    }
+  )
 
   it("does not describe mixed memory scopes as partner-only access", async () => {
     mocks.params.scope = "partner:guide memory:read"
     render(withQuery(() => <OAuthConsent />))
-    expect(screen.queryByText("Connect to Ditto Partners")).toBeNull()
-    expect(await screen.findByText("Connect agents")).toBeVisible()
+    expect(await screen.findByText("Ditto Partners has moved")).toBeVisible()
+    expect(screen.queryByText("Connect agents")).toBeNull()
     expect(screen.queryByText(/does not grant memory access/)).toBeNull()
   })
 
@@ -779,6 +797,7 @@ describe("OAuth spending consent UI", () => {
     mocks.params.resource = ""
     mocks.profile = null
     mocks.params._api_base = ""
+    mocks.params.resource = ""
     mocks.navigate.mockReset()
     mocks.switchAccount.mockReset()
     mocks.switchAccount.mockResolvedValue(undefined)
@@ -1060,6 +1079,7 @@ describe("OAuth consent link hardening", () => {
     mocks.agentsFetch.mockResolvedValue(consentAgents)
     mocks.params.scope = "memory:read memory:write offline_access"
     mocks.params._api_base = ""
+    mocks.params.resource = ""
     mocks.params.redirect_uri = "https://example.com/callback"
     const fake = new URL(originalLocation.href)
     Object.defineProperty(window, "location", {
@@ -1083,6 +1103,7 @@ describe("OAuth consent link hardening", () => {
       value: originalLocation,
     })
     mocks.params._api_base = ""
+    mocks.params.resource = ""
     mocks.params.redirect_uri = "https://example.com/callback"
   })
 
@@ -1192,6 +1213,7 @@ describe("OAuth consent for an organization's app", () => {
     mocks.params.scope = "openid email org"
     mocks.params.resource = ""
     mocks.params._api_base = ""
+    mocks.params.resource = ""
     mocks.profile = null
     mocks.context = null
     mocks.contextGate = null
@@ -1472,6 +1494,7 @@ describe("OAuth consent scope labels", () => {
     mocks.params.redirect_uri = "http://localhost:6274/oauth/callback"
     mocks.params.resource = ""
     mocks.params._api_base = ""
+    mocks.params.resource = ""
     mocks.params.scope = advertised
     mocks.profile = {
       appID: "ditto-3f2a9c",
@@ -1629,6 +1652,7 @@ describe("OAuth consent connection name", () => {
     mocks.params.scope = "memory:read memory:write offline_access"
     mocks.params.resource = ""
     mocks.params._api_base = ""
+    mocks.params.resource = ""
     mocks.profile = {
       appID: dcrClient,
       name: "MCP Inspector",
