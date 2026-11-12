@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read Slack group chats more clearly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See names in group chat mentions",
+          "description": "Slack mentions in group chats now show the person’s name, making it easier to follow who a message refers to."
+        }
+      ]
+    }
+  ]
+}

@@ -49697,6 +49697,18 @@
     "Your Spaces didn't load.": {
       "hash": "f6c11b628e2f68f1",
       "source": "Your Spaces didn't load."
+    },
+    "Read Slack group chats more clearly": {
+      "hash": "baf866e977c75b3b",
+      "source": "Read Slack group chats more clearly"
+    },
+    "See names in group chat mentions": {
+      "hash": "42826261ae517624",
+      "source": "See names in group chat mentions"
+    },
+    "Slack mentions in group chats now show the person’s name, making it easier to follow who a message refers to.": {
+      "hash": "bcbf8f9cbbc3ba7c",
+      "source": "Slack mentions in group chats now show the person’s name, making it easier to follow who a message refers to."
     }
   }
 }
