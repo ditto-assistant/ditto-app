@@ -1633,10 +1633,15 @@ import {
 import SendMessage, {
   documentContentTypeFor,
   queuedPromptMetadata,
+  resetComposerAttachmentModeForTests,
   routeAttachmentFiles,
 } from "./SendMessage"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { temporaryChatSendRequest } from "@/components/shell/temporaryChatComposer"
+import {
+  requestTemporaryChatAttachmentRestore,
+  temporaryChatSendRequest,
+} from "@/components/shell/temporaryChatComposer"
+import { setActiveTemporaryChatID } from "@/lib/temporaryChats"
 import {
   codeTaskDraft,
   registerCodeTaskStarter,
@@ -1784,6 +1789,7 @@ beforeEach(() => {
   mockCompactionLive[1](null)
   mockDocuments[1]([])
   mockAudios[1]([])
+  resetComposerAttachmentModeForTests()
   mockIsWaitingForResponse[1](false)
   mockIsOpen[1](false)
   mockEditingMessage[1](null)
@@ -14473,6 +14479,164 @@ describe("Temporary Chats composer text lifecycle", () => {
     const surfaces = useSurfaceCoordinator()
     surfaces.setTemporaryChatDraft("")
     surfaces.openNewChat()
+    setActiveTemporaryChatID(null)
+  })
+
+  const png = () => new File(["png"], "zebra.png", { type: "image/png" })
+  const md = () => new File(["# hi"], "note.md", { type: "text/markdown" })
+
+  // DITTO-834: the attached files stayed in the composer after Send and never
+  // reached the turn; only the text went.
+  it("hands attached files to the surface and clears the chips", () => {
+    openTemporarySurface()
+    renderSendMessage()
+    flush()
+    const image = png()
+    const doc = md()
+    mockImages[1]([image])
+    mockDocuments[1]([doc])
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+
+    fireEvent.input(textarea, { target: { value: "what is this?" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+
+    const request = temporaryChatSendRequest()
+    expect(request.text).toBe("what is this?")
+    expect(request.attachments.images).toEqual([image])
+    expect(request.attachments.documents).toEqual([doc])
+    expect(mockImages[0]()).toEqual([])
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it("sends files with no text", () => {
+    openTemporarySurface()
+    renderSendMessage()
+    flush()
+    const image = png()
+    mockImages[1]([image])
+    const before = temporaryChatSendRequest().seq
+
+    fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+      key: "Enter",
+    })
+
+    expect(temporaryChatSendRequest().seq).toBe(before + 1)
+    expect(temporaryChatSendRequest().attachments.images).toEqual([image])
+  })
+
+  it("refuses a Word document before sending instead of dropping it", () => {
+    openTemporarySurface()
+    renderSendMessage()
+    flush()
+    const docx = new File(["x"], "plan.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    })
+    mockDocuments[1]([docx])
+    const before = temporaryChatSendRequest().seq
+
+    fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+      key: "Enter",
+    })
+
+    expect(temporaryChatSendRequest().seq).toBe(before)
+    expect(mockDocuments[0]()).toEqual([docx])
+  })
+
+  // DITTO-834/DITTO-2661: clicking New carried the old chip into the empty
+  // next temporary chat.
+  it("does not carry a chip into the next temporary chat", () => {
+    setActiveTemporaryChatID("chat-a")
+    openTemporarySurface()
+    renderSendMessage()
+    flush()
+    mockImages[1]([png()])
+
+    setActiveTemporaryChatID(null)
+    flush()
+
+    expect(mockImages[0]()).toEqual([])
+  })
+
+  // Opening an existing temporary chat from the empty state is a change of
+  // chat too: chips picked there must not ride into that chat's next send.
+  it("does not carry an empty-state chip into a temporary chat opened next", () => {
+    setActiveTemporaryChatID(null)
+    openTemporarySurface()
+    renderSendMessage()
+    flush()
+    mockImages[1]([png()])
+
+    setActiveTemporaryChatID("chat-a")
+    flush()
+
+    expect(mockImages[0]()).toEqual([])
+  })
+
+  // The composer remounts on a layout swap; a failed upload's files handed
+  // back meanwhile must still land in the same chat.
+  it("puts files back after a failed upload that finished while remounting", () => {
+    setActiveTemporaryChatID("chat-a")
+    openTemporarySurface()
+    const first = renderSendMessage()
+    flush()
+    first.unmount()
+    const image = png()
+
+    requestTemporaryChatAttachmentRestore("chat-a", {
+      images: [image],
+      documents: [],
+      audios: [],
+    })
+    renderSendMessage()
+    flush()
+
+    expect(mockImages[0]()).toEqual([image])
+  })
+
+  it("keeps a saved chat's attachments apart from Temporary mode", () => {
+    const surfaces = useSurfaceCoordinator()
+    surfaces.openNewChat()
+    renderSendMessage()
+    flush()
+    const saved = new File(["%PDF"], "saved.pdf", { type: "application/pdf" })
+    mockDocuments[1]([saved])
+
+    surfaces.openTemporaryChats()
+    flush()
+    expect(mockDocuments[0]()).toEqual([])
+    mockDocuments[1]([md()])
+
+    surfaces.openNewChat()
+    flush()
+    // The temporary file never reaches the saved chat; the saved one is back.
+    expect(mockDocuments[0]()).toEqual([saved])
+  })
+
+  it("puts files back after a failed upload, only into the same chat", () => {
+    setActiveTemporaryChatID("chat-a")
+    openTemporarySurface()
+    renderSendMessage()
+    flush()
+    const image = png()
+
+    requestTemporaryChatAttachmentRestore("chat-b", {
+      images: [image],
+      documents: [],
+      audios: [],
+    })
+    flush()
+    expect(mockImages[0]()).toEqual([])
+
+    requestTemporaryChatAttachmentRestore("chat-a", {
+      images: [image],
+      documents: [],
+      audios: [],
+    })
+    flush()
+    expect(mockImages[0]()).toEqual([image])
   })
 
   it("does not carry a temporary draft into another account", () => {

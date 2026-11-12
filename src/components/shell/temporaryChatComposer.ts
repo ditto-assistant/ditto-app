@@ -10,21 +10,64 @@ import { createSignal } from "solid-js"
  * in ChatFeed's chrome and the surface inside its Switch, so there is no
  * shared provider to hang this on — module-level signals carry the intent.
  */
+/** What the composer had attached when it submitted on the surface. */
+export interface TemporaryChatAttachments {
+  /** Picked image Files or camera data URLs. */
+  images: ReadonlyArray<File | string>
+  documents: readonly File[]
+  audios: readonly File[]
+}
+
+const NO_ATTACHMENTS: TemporaryChatAttachments = {
+  images: [],
+  documents: [],
+  audios: [],
+}
+
 const [sendRequest, setSendRequest] = createSignal<{
   seq: number
   text: string
-}>({ seq: 0, text: "" })
+  attachments: TemporaryChatAttachments
+}>({ seq: 0, text: "", attachments: NO_ATTACHMENTS })
 
 /**
  * Bumped when the composer submits on the Temporary Chats surface, carrying
- * the text it submitted. The text rides along rather than being re-read from
- * the draft because the composer clears itself on submit; reading the draft
- * afterwards would race that clear and send an empty message.
+ * the text and attachments it submitted. They ride along rather than being
+ * re-read from the composer because it clears itself on submit; reading
+ * afterwards would race that clear and send an empty message (DITTO-834: the
+ * attachments used to be left behind entirely).
  */
 export const temporaryChatSendRequest = sendRequest
 
-export function requestTemporaryChatSend(text: string): void {
-  setSendRequest((current) => ({ seq: current.seq + 1, text }))
+export function requestTemporaryChatSend(
+  text: string,
+  attachments: TemporaryChatAttachments = NO_ATTACHMENTS
+): void {
+  setSendRequest((current) => ({ seq: current.seq + 1, text, attachments }))
+}
+
+const [attachmentRestore, setAttachmentRestore] = createSignal<{
+  seq: number
+  chatID: string
+  attachments: TemporaryChatAttachments
+}>({ seq: 0, chatID: "", attachments: NO_ATTACHMENTS })
+
+/**
+ * Bumped when a temporary turn could not upload its files, carrying them back
+ * so the composer re-attaches what it cleared on submit — but only while the
+ * same temporary chat is still open, never into the next one.
+ */
+export const temporaryChatAttachmentRestore = attachmentRestore
+
+export function requestTemporaryChatAttachmentRestore(
+  chatID: string,
+  attachments: TemporaryChatAttachments
+): void {
+  setAttachmentRestore((current) => ({
+    seq: current.seq + 1,
+    chatID,
+    attachments,
+  }))
 }
 
 /** Bumped when the composer's Stop control is pressed on the surface. */

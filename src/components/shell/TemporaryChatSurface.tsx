@@ -21,6 +21,11 @@ import { useTemporaryChatsStore } from "@/hooks/useTemporaryChatsStore"
 import { useTemporaryChatTurn } from "@/hooks/useTemporaryChatTurn"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import {
+  endAllTemporaryChatSessions,
+  endTemporaryChatSession,
+  startTemporaryChatHeartbeat,
+} from "@/lib/temporaryChatUploads"
+import {
   activeTemporaryChat,
   formatTemporaryChatTimeLeft,
   removeTemporaryChat,
@@ -104,8 +109,41 @@ export default function TemporaryChatSurface() {
 
   createEffect(temporaryChatSendRequest, (request, previous) => {
     if (previous === undefined || request.seq === 0) return
-    void turn.send(request.text)
+    void turn.send(request.text, request.attachments)
   })
+
+  // A temporary session ends when its chat stops being the open one (New,
+  // another temporary chat, Delete now), when this surface closes (leaving
+  // Temporary mode), and when the page closes or reloads. Its uploads go then,
+  // "like Snapchat" (DITTO-2661); the server TTL covers a page that dies
+  // without saying so.
+  createEffect(
+    () => chat()?.id,
+    (currentChatID, previousChatID) => {
+      if (previousChatID && previousChatID !== currentChatID) {
+        // Stop its turn first, or a send still uploading could hand the
+        // model links to files this deletes.
+        turn.cancelChat(previousChatID)
+        void endTemporaryChatSession(previousChatID)
+      }
+    }
+  )
+  // This tab is using its sessions while the surface is open; other tabs
+  // leave them alone until it stops (see temporaryChatUploads).
+  createEffect(
+    () => user()?.uid ?? "",
+    (uid) => (uid ? startTemporaryChatHeartbeat(uid) : undefined)
+  )
+  onCleanup(() => {
+    void endTemporaryChatSession(activeTemporaryChat()?.id)
+  })
+  if (typeof window !== "undefined") {
+    const onPageHide = (): void => {
+      void endAllTemporaryChatSessions({ keepalive: true })
+    }
+    window.addEventListener("pagehide", onPageHide)
+    onCleanup(() => window.removeEventListener("pagehide", onPageHide))
+  }
 
   createEffect(temporaryChatStopRequest, (count, previous) => {
     if (previous === undefined || count === 0) return
@@ -139,6 +177,8 @@ export default function TemporaryChatSurface() {
     const current = chat()
     if (!current) return
     turn.cancel()
+    // Before the chat is gone, or its uploads would be forgotten.
+    void endTemporaryChatSession(current.id)
     removeTemporaryChat(current.id)
     surfaces.openTemporaryChats({ focus: true })
   }
@@ -257,6 +297,12 @@ export default function TemporaryChatSurface() {
                         hideActions={{ delete: true, feedback: true }}
                         menuProps={{ id: message.id }}
                       />
+                    </Show>
+                    <Show when={message.attachmentsRemoved}>
+                      <p class="temporary-meta temporary-attachments-removed">
+                        Attachments were deleted when that temporary session
+                        ended.
+                      </p>
                     </Show>
                     <Show when={message.status === "error" && message.error}>
                       <p class="temporary-error" role="alert">
