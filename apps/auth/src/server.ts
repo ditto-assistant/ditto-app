@@ -361,6 +361,7 @@ export async function loadAuthPage(
     error: null,
     microsoftEnabled: import.meta.env.VITE_MICROSOFT_SIGN_IN === "true",
     appURL: context.config.appURL,
+    apiURL: context.config.apiOrigin,
   }
   const consent = new URL(target, context.config.publicOrigin)
   if (consent.pathname === "/oauth/consent") {
