@@ -14560,6 +14560,42 @@ describe("Temporary Chats composer text lifecycle", () => {
     expect(mockImages[0]()).toEqual([])
   })
 
+  // Opening an existing temporary chat from the empty state is a change of
+  // chat too: chips picked there must not ride into that chat's next send.
+  it("does not carry an empty-state chip into a temporary chat opened next", () => {
+    setActiveTemporaryChatID(null)
+    openTemporarySurface()
+    renderSendMessage()
+    flush()
+    mockImages[1]([png()])
+
+    setActiveTemporaryChatID("chat-a")
+    flush()
+
+    expect(mockImages[0]()).toEqual([])
+  })
+
+  // The composer remounts on a layout swap; a failed upload's files handed
+  // back meanwhile must still land in the same chat.
+  it("puts files back after a failed upload that finished while remounting", () => {
+    setActiveTemporaryChatID("chat-a")
+    openTemporarySurface()
+    const first = renderSendMessage()
+    flush()
+    first.unmount()
+    const image = png()
+
+    requestTemporaryChatAttachmentRestore("chat-a", {
+      images: [image],
+      documents: [],
+      audios: [],
+    })
+    renderSendMessage()
+    flush()
+
+    expect(mockImages[0]()).toEqual([image])
+  })
+
   it("keeps a saved chat's attachments apart from Temporary mode", () => {
     const surfaces = useSurfaceCoordinator()
     surfaces.openNewChat()

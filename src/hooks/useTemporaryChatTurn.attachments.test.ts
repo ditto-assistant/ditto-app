@@ -165,6 +165,16 @@ describe("useTemporaryChatTurn attachments", () => {
     expect(input[1]?.type).toBe("image")
   })
 
+  it("names a files-only chat after its file, not the generic title", async () => {
+    uploadsSucceed()
+
+    await runTurn("", files({ documents: [md("plan.md")] }))
+    expect(activeChat().title).toBe("plan.md")
+
+    await runTurn("and what next?")
+    expect(activeChat().title).toBe("plan.md")
+  })
+
   // DITTO-2499: a saved chat keeps Markdown in its rebuilt history; a
   // temporary chat has none on the server, so it carries the file itself.
   it("carries an earlier Markdown file into a follow-up", async () => {
