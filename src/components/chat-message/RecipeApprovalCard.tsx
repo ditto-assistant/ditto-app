@@ -1163,7 +1163,8 @@ export const RecipeApprovalCard: Component<{
                           "This workflow was dismissed. Close the editor to see its status."
                         )
                       )
-                    : errorMsg()
+                    : errorMsg() ||
+                        t(msg("Could not save your choice. Try again."))
                 )
               }
             }}
@@ -1579,13 +1580,18 @@ export const RecipeApprovalCard: Component<{
             <Show when={statusBlocked()}>
               <p class="mt-2 text-sm text-muted-foreground" role="status">
                 <Show
-                  when={statusQuery.isError}
-                  fallback={<T>Checking workflow status…</T>}
+                  when={!!user()?.uid}
+                  fallback={<T>Sign in to check this workflow's status.</T>}
                 >
-                  <T>Could not check this workflow's status.</T>{" "}
-                  <TextAction onClick={() => void statusQuery.refetch()}>
-                    <T>Try again</T>
-                  </TextAction>
+                  <Show
+                    when={statusQuery.isError}
+                    fallback={<T>Checking workflow status…</T>}
+                  >
+                    <T>Could not check this workflow's status.</T>{" "}
+                    <TextAction onClick={() => void statusQuery.refetch()}>
+                      <T>Try again</T>
+                    </TextAction>
+                  </Show>
                 </Show>
               </p>
             </Show>

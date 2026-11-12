@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
+  uid: "u1" as string | undefined,
   mutate: vi.fn(),
   createAutomation: vi.fn(),
   refreshDecision: vi.fn(),
@@ -23,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : null) }),
 }))
 
 vi.mock("@/hooks/useChatCardDecision", () => ({
@@ -135,6 +136,7 @@ const proposal = {
 describe("RecipeApprovalCard self-heal", () => {
   beforeEach(() => {
     __resetSupersededProposals()
+    mocks.uid = "u1"
     mocks.mutate.mockReset()
     mocks.createAutomation.mockReset()
     mocks.refreshDecision.mockReset()
@@ -402,6 +404,74 @@ describe("RecipeApprovalCard self-heal", () => {
     await waitFor(() =>
       expect(screen.getAllByText(/not saved/i)).toHaveLength(2)
     )
+  })
+
+  it("explains a concurrent dismissal to an already-open editor", async () => {
+    mocks.cardStatus = { status: "pending" }
+    let finish!: () => void
+    mocks.recordDecision.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    const authored = {
+      ...proposal,
+      authoringOperationId: "op-concurrent-dismiss",
+    }
+    render(
+      withQuery(() => (
+        <>
+          <RecipeApprovalCard proposal={authored} idempotencyKey="edit-copy" />
+          <RecipeApprovalCard
+            proposal={authored}
+            idempotencyKey="dismiss-copy"
+          />
+        </>
+      ))
+    )
+    fireEvent.click(screen.getAllByRole("button", { name: /^edit$/i })[0])
+    flush()
+    const submit = mocks.editSubmit!
+    expect(submit).toBeTypeOf("function")
+    fireEvent.click(screen.getByRole("button", { name: /don.t save/i }))
+    flush()
+    try {
+      await expect(submit(proposal.spec)).rejects.toThrow(
+        "Could not save your choice. Try again."
+      )
+      expect(mocks.mutate).not.toHaveBeenCalled()
+      expect(mocks.createAutomation).not.toHaveBeenCalled()
+      expect(mocks.recordDecision).toHaveBeenCalledTimes(1)
+    } finally {
+      finish()
+    }
+    await waitFor(() =>
+      expect(screen.getByText(/not saved/i)).toBeInTheDocument()
+    )
+  })
+
+  it("asks signed-out viewers to sign in while keeping authoring actions blocked", () => {
+    mocks.uid = undefined
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{ ...proposal, authoringOperationId: "op-signed-out" }}
+          idempotencyKey="signed-out-call"
+        />
+      ))
+    )
+    expect(
+      screen.getByText(/sign in to check this workflow/i)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/checking workflow status/i)
+    ).not.toBeInTheDocument()
+    for (const button of screen.getAllByRole("button", {
+      name: /save workflow|^edit$|don.t save/i,
+    }))
+      expect(button).toBeDisabled()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(mocks.recordDecision).not.toHaveBeenCalled()
   })
 
   it("restores an async card's dismissed state from the decision ledger", () => {
