@@ -281,9 +281,15 @@ export function discardTemporaryUploads(
 }
 
 // A chat removed outright (deleted from the list, cleared, expired, past the
-// cap) has no session left to end: its files are deleted with it.
-setTemporaryChatUploadsDroppedHandler((storageKeys) => {
-  void discardTemporaryUploads(storageKeys)
+// cap) has no session left to end in this tab: its files are deleted with it,
+// except those of another live tab, which still holds the chat in memory and
+// deletes them when its own session ends.
+setTemporaryChatUploadsDroppedHandler((uploads) => {
+  void discardTemporaryUploads(
+    uploads
+      .filter((upload) => mayEndOwner(upload.owner))
+      .map((upload) => upload.storageKey)
+  )
 })
 
 /** Test hooks. */

@@ -280,23 +280,35 @@ function persistNow(): void {
   writeStoredChats(uid, store.chats)
 }
 
-let onUploadsDropped: ((storageKeys: string[]) => void) | null = null
+/** An upload a removed chat held, with the tab whose session made it. */
+export interface DroppedTemporaryChatUpload {
+  storageKey: string
+  owner?: string
+}
+
+let onUploadsDropped: ((uploads: DroppedTemporaryChatUpload[]) => void) | null =
+  null
 
 /**
  * Called with the uploads of chats removed outright — deleted, cleared,
- * expired or past the cap — which no session end will ever see. The chat is
- * gone for every tab, so its files go too (see temporaryChatUploads).
+ * expired or past the cap — which no session end in this tab will see (see
+ * temporaryChatUploads, which still leaves another live tab's to that tab).
  */
 export function setTemporaryChatUploadsDroppedHandler(
-  handler: ((storageKeys: string[]) => void) | null
+  handler: ((uploads: DroppedTemporaryChatUpload[]) => void) | null
 ): void {
   onUploadsDropped = handler
 }
 
 /** Hand a removed chat's uploads on; call before the chats leave the store. */
 function dropUploadsOf(chats: readonly TemporaryChat[]): void {
-  const keys = chats.flatMap((chat) => [...chat.uploads])
-  if (keys.length > 0) onUploadsDropped?.(keys)
+  const uploads = chats.flatMap((chat) =>
+    chat.uploads.map((storageKey) => ({
+      storageKey,
+      owner: chat.uploadOwners[storageKey],
+    }))
+  )
+  if (uploads.length > 0) onUploadsDropped?.(uploads)
 }
 
 /** Drop every chat past its expiry. Returns true when something was removed. */
