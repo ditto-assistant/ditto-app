@@ -30,9 +30,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/lib/errors", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/errors")>(),
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
   notifyError: vi.fn(),
-  toUserFacingError: () => ({ message: "Could not save this workflow. Try again." }),
+  toUserFacingError: () => ({
+    message: "Could not save this workflow. Try again.",
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -68,6 +70,27 @@ vi.mock("@/hooks/useRecipes", () => ({
   }),
   useUpdateRecipe: () => ({ isPending: false, mutate: mocks.updateRecipe }),
   useRunRecipeNow: () => ({ isPending: false, mutate: mocks.runNow }),
+  useRecipeRunDetail: () => ({
+    isSuccess: true,
+    isError: false,
+    dataUpdatedAt: 1,
+    status: "success",
+    fetchStatus: "idle",
+    data: {
+      id: "run-1",
+      recipeId: "graph-workflow",
+      userId: "u1",
+      kgId: "app_team_owner",
+      status: "running",
+      trigger: "manual",
+      createdAt: "2026-11-12T10:00:00Z",
+      stepRuns: [],
+      actions: [],
+      events: [],
+    },
+  }),
+  useRecipeRuns: () => ({ isSuccess: true, data: { runs: [] } }),
+  useAnswerRecipeRun: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({
     get isSuccess() {
       return mocks.byKeyData !== undefined
@@ -161,11 +184,15 @@ describe("RecipeApprovalCard self-heal", () => {
     mocks.recordDecision.mockReset()
     mocks.updateRecipe.mockReset()
     mocks.runNow.mockReset().mockResolvedValue({ id: "run-1" })
-    mocks.decideAuthoring.mockReset().mockImplementation(async (_id, request) => ({
-      status: request.choice === "dismiss" ? "dismissed" : "applied",
-      accepted: true,
-      ...(request.choice === "apply" ? { recipeId: "shared-recipe", automationId: "shared-schedule" } : {}),
-    }))
+    mocks.decideAuthoring
+      .mockReset()
+      .mockImplementation(async (_id, request) => ({
+        status: request.choice === "dismiss" ? "dismissed" : "applied",
+        accepted: true,
+        ...(request.choice === "apply"
+          ? { recipeId: "shared-recipe", automationId: "shared-schedule" }
+          : {}),
+      }))
     mocks.decisionLookup.mockReset()
   })
 
@@ -257,16 +284,36 @@ describe("RecipeApprovalCard self-heal", () => {
       const operationId = "7fa8acdd-cd46-4352-bb87-a06587a6267f"
       const key = `workflow-authoring:${operationId}`
       let finish!: (value: unknown) => void
-      mocks.decideAuthoring.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+      mocks.decideAuthoring.mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve
+        })
+      )
       const authored = {
         ...proposal,
         authoringOperationId: operationId,
-        schedule: { runMode: "cron" as const, cronExpr: "0 9 * * *", timezone: "UTC" },
+        schedule: {
+          runMode: "cron" as const,
+          cronExpr: "0 9 * * *",
+          timezone: "UTC",
+        },
       }
-      render(withQuery(() => <>
-        <RecipeApprovalCard proposal={authored} idempotencyKey="replay-a" operationKey={operationKey} />
-        <RecipeApprovalCard proposal={authored} idempotencyKey="replay-b" operationKey={operationKey} />
-      </>))
+      render(
+        withQuery(() => (
+          <>
+            <RecipeApprovalCard
+              proposal={authored}
+              idempotencyKey="replay-a"
+              operationKey={operationKey}
+            />
+            <RecipeApprovalCard
+              proposal={authored}
+              idempotencyKey="replay-b"
+              operationKey={operationKey}
+            />
+          </>
+        ))
+      )
       const buttons = screen.getAllByRole("button", { name: /save workflow/i })
       fireEvent.click(buttons[0])
       flush()
@@ -277,30 +324,57 @@ describe("RecipeApprovalCard self-heal", () => {
         approval: expect.objectContaining({
           workflow: expect.objectContaining({ name: "Email summary" }),
           scheduleAction: "set",
-          schedule: expect.objectContaining({ idempotencyKey: `${key}:schedule`, cronExpr: "0 9 * * *" }),
+          schedule: expect.objectContaining({
+            idempotencyKey: `${key}:schedule`,
+            cronExpr: "0 9 * * *",
+          }),
           recipeId: "",
           automationId: "",
         }),
       })
-      expect(mocks.decisionLookup.mock.calls.map(([id]) => id)).toEqual([key, key])
+      expect(mocks.decisionLookup.mock.calls.map(([id]) => id)).toEqual([
+        key,
+        key,
+      ])
       expect(mocks.mutate).not.toHaveBeenCalled()
       expect(mocks.updateRecipe).not.toHaveBeenCalled()
       expect(mocks.createAutomation).not.toHaveBeenCalled()
       expect(mocks.recordDecision).not.toHaveBeenCalled()
-      finish({ status: "applied", accepted: true, recipeId: "shared-recipe", automationId: "shared-schedule" })
-      await waitFor(() => expect(screen.getAllByRole("button", { name: /^open$/i })).toHaveLength(2))
+      finish({
+        status: "applied",
+        accepted: true,
+        recipeId: "shared-recipe",
+        automationId: "shared-schedule",
+      })
+      await waitFor(() =>
+        expect(screen.getAllByRole("button", { name: /^open$/i })).toHaveLength(
+          2
+        )
+      )
     }
   )
 
   it("does not create anything when Dismiss won on another client", async () => {
     mocks.cardStatus = { status: "pending" }
-    mocks.decideAuthoring.mockResolvedValueOnce({ status: "dismissed", accepted: false })
-    render(withQuery(() => <RecipeApprovalCard
-      proposal={{ ...proposal, authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f" }}
-      idempotencyKey="competing-apply"
-    />))
+    mocks.decideAuthoring.mockResolvedValueOnce({
+      status: "dismissed",
+      accepted: false,
+    })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+          idempotencyKey="competing-apply"
+        />
+      ))
+    )
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
-    await waitFor(() => expect(screen.getByText(/not saved/i)).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByText(/not saved/i)).toBeInTheDocument()
+    )
     expect(mocks.mutate).not.toHaveBeenCalled()
     expect(mocks.updateRecipe).not.toHaveBeenCalled()
     expect(mocks.createAutomation).not.toHaveBeenCalled()
@@ -309,38 +383,64 @@ describe("RecipeApprovalCard self-heal", () => {
 
   it("resumes stored edits after reload without re-sending or reconstructing approval", async () => {
     mocks.cardStatus = { status: "applying" }
-    render(withQuery(() => <RecipeApprovalCard
-      proposal={{ ...proposal, authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f" }}
-      idempotencyKey="reload-apply"
-    />))
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+          idempotencyKey="reload-apply"
+        />
+      ))
+    )
     fireEvent.click(screen.getByRole("button", { name: /finish saving/i }))
-    await waitFor(() => expect(mocks.decideAuthoring).toHaveBeenCalledWith(
-      "7fa8acdd-cd46-4352-bb87-a06587a6267f", { choice: "apply" }
-    ))
+    await waitFor(() =>
+      expect(mocks.decideAuthoring).toHaveBeenCalledWith(
+        "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+        { choice: "apply" }
+      )
+    )
     expect(mocks.mutate).not.toHaveBeenCalled()
     expect(mocks.createAutomation).not.toHaveBeenCalled()
   })
 
   it("sends captured update versions and explicit schedule removal in one approval", async () => {
     mocks.cardStatus = { status: "pending" }
-    render(withQuery(() => <RecipeApprovalCard
-      proposal={{
-        ...proposal, kind: "recipe_update_proposal",
-        authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
-        recipeId: "existing-recipe", recipeUpdatedAt: "2026-11-12T10:00:00.123456Z",
-        automationId: "existing-schedule", automationUpdatedAt: "2026-11-12T10:01:00.123456Z",
-        scheduleAction: "clear",
-      }} idempotencyKey="update-apply"
-    />))
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            kind: "recipe_update_proposal",
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+            recipeId: "existing-recipe",
+            recipeUpdatedAt: "2026-11-12T10:00:00.123456Z",
+            automationId: "existing-schedule",
+            automationUpdatedAt: "2026-11-12T10:01:00.123456Z",
+            scheduleAction: "clear",
+          }}
+          idempotencyKey="update-apply"
+        />
+      ))
+    )
     fireEvent.click(screen.getByRole("button", { name: /update workflow/i }))
-    await waitFor(() => expect(mocks.decideAuthoring).toHaveBeenCalledWith(
-      "7fa8acdd-cd46-4352-bb87-a06587a6267f",
-      { choice: "apply", approval: expect.objectContaining({
-        recipeId: "existing-recipe", recipeUpdatedAt: "2026-11-12T10:00:00.123456Z",
-        automationId: "existing-schedule", automationUpdatedAt: "2026-11-12T10:01:00.123456Z",
-        scheduleAction: "clear", schedule: null,
-      }) }
-    ))
+    await waitFor(() =>
+      expect(mocks.decideAuthoring).toHaveBeenCalledWith(
+        "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+        {
+          choice: "apply",
+          approval: expect.objectContaining({
+            recipeId: "existing-recipe",
+            recipeUpdatedAt: "2026-11-12T10:00:00.123456Z",
+            automationId: "existing-schedule",
+            automationUpdatedAt: "2026-11-12T10:01:00.123456Z",
+            scheduleAction: "clear",
+            schedule: null,
+          }),
+        }
+      )
+    )
     expect(mocks.updateRecipe).not.toHaveBeenCalled()
     expect(mocks.createAutomation).not.toHaveBeenCalled()
     expect(mocks.recordDecision).not.toHaveBeenCalled()
@@ -349,42 +449,85 @@ describe("RecipeApprovalCard self-heal", () => {
   it("ignores a legacy saved-recipe cache while the authoritative decision is pending", () => {
     mocks.cardStatus = { status: "pending" }
     mocks.byKeyData = { id: "unrelated-save", name: "Email summary" }
-    render(withQuery(() => <RecipeApprovalCard
-      proposal={{ ...proposal, authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f" }}
-    />))
-    expect(screen.getByRole("button", { name: /save workflow/i })).toBeInTheDocument()
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+        />
+      ))
+    )
+    expect(
+      screen.getByRole("button", { name: /save workflow/i })
+    ).toBeInTheDocument()
     expect(screen.queryByText(/workflow saved/i)).not.toBeInTheDocument()
   })
 
   it("runs an applied authoring workflow in its original graph", async () => {
     mocks.cardStatus = { status: "applied", recipeId: "graph-workflow" }
-    render(withQuery(() => <RecipeApprovalCard
-      proposal={{ ...proposal, authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f", kgId: "app_team_owner" }}
-    />))
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+            kgId: "app_team_owner",
+          }}
+        />
+      ))
+    )
     fireEvent.click(screen.getByRole("button", { name: /run now/i }))
-    await waitFor(() => expect(mocks.runNow).toHaveBeenCalledWith(expect.objectContaining({
-      id: "graph-workflow", kgId: "app_team_owner",
-    })))
+    await waitFor(() =>
+      expect(mocks.runNow).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "graph-workflow",
+          kgId: "app_team_owner",
+        })
+      )
+    )
+    expect(await screen.findByText("Running…")).toBeInTheDocument()
   })
 
   it("honors a server supersession over stale local history", () => {
     mocks.cardStatus = { status: "superseded" }
-    render(withQuery(() => <RecipeApprovalCard
-      proposal={{ ...proposal, authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f" }}
-    />))
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+        />
+      ))
+    )
     expect(screen.getByText(/replaced by a newer version/i)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /save workflow/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /save workflow/i })
+    ).not.toBeInTheDocument()
   })
 
   it("keeps actions closed when a status refresh failed despite stale pending data", () => {
     mocks.cardStatus = { status: "pending" }
     mocks.cardStatusError = true
-    render(withQuery(() => <RecipeApprovalCard
-      proposal={{ ...proposal, authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f" }}
-    />))
-    for (const button of screen.getAllByRole("button", { name: /save workflow|^edit$|don.t save/i }))
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+        />
+      ))
+    )
+    for (const button of screen.getAllByRole("button", {
+      name: /save workflow|^edit$|don.t save/i,
+    }))
       expect(button).toBeDisabled()
-    expect(screen.getByText(/could not check this workflow/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/could not check this workflow/i)
+    ).toBeInTheDocument()
   })
 
   it("blocks actions until an async card's decision is known", () => {
@@ -591,7 +734,9 @@ describe("RecipeApprovalCard self-heal", () => {
         />
       ))
     )
-    expect(screen.getByRole("button", { name: /finish saving/i })).not.toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: /finish saving/i })
+    ).not.toBeDisabled()
     expect(screen.getByRole("button", { name: /don.t save/i })).toBeDisabled()
     expect(screen.getByRole("button", { name: /^edit$/i })).toBeDisabled()
     expect(mocks.mutate).not.toHaveBeenCalled()
@@ -649,10 +794,17 @@ describe("RecipeApprovalCard self-heal", () => {
   it("never falls back to legacy writes after an uncertain server response", async () => {
     mocks.cardStatus = { status: "pending" }
     mocks.decideAuthoring.mockRejectedValueOnce(new Error("offline"))
-    render(withQuery(() => <RecipeApprovalCard
-      proposal={{ ...proposal, authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f" }}
-      idempotencyKey="call-offline-apply"
-    />))
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+          idempotencyKey="call-offline-apply"
+        />
+      ))
+    )
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
     await waitFor(() => expect(mocks.decideAuthoring).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument())

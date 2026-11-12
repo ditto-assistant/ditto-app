@@ -194,19 +194,28 @@ describe("GenerativeCardRuntime", () => {
     const record = {
       kind: "workflow_authoring_proposal",
       proposal: {
-        kind: "recipe_proposal", status: "awaiting_confirmation",
+        kind: "recipe_proposal",
+        status: "awaiting_confirmation",
         authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
         kgId: "",
         spec: { name: "Email summary", steps: [] },
       },
     }
-    expect(matchGenerativeCard(record)?.kind).toBe("workflow_authoring_proposal")
+    expect(matchGenerativeCard(record)?.kind).toBe(
+      "workflow_authoring_proposal"
+    )
     expect(generativeCardMetadata({ kind: record.kind, record })).toEqual({
-      eyebrow: "WORKFLOW", title: "Email summary", status: "Needs you", complete: false,
+      eyebrow: "WORKFLOW",
+      title: "Email summary",
+      status: "Needs you",
+      complete: false,
     })
-    expect(renderGenerativeCard({
-      ...record, proposal: { ...record.proposal, authoringOperationId: undefined },
-    })).toBeNull()
+    expect(
+      renderGenerativeCard({
+        ...record,
+        proposal: { ...record.proposal, authoringOperationId: undefined },
+      })
+    ).toBeNull()
   })
 
   it("owns the complete supported card-kind registry", () => {

@@ -403,7 +403,8 @@ export const RecipeApprovalCard: Component<{
     progressKey() ? cardDecisions().get(progressKey()!) : undefined
   const recordChatDecision = useRecordChatCardDecision()
   const decideAuthoring = useDecideWorkflowAuthoring()
-  const [authoringRequestPending, setAuthoringRequestPending] = createSignal(false)
+  const [authoringRequestPending, setAuthoringRequestPending] =
+    createSignal(false)
   const recordDecision = (
     id: Parameters<typeof recordChatDecision>[0],
     body: Parameters<typeof recordChatDecision>[1]
@@ -950,11 +951,17 @@ export const RecipeApprovalCard: Component<{
               },
             }),
       })
-      if (user()?.uid !== actorUID || props.proposal.authoringOperationId !== operationId)
+      if (
+        user()?.uid !== actorUID ||
+        props.proposal.authoringOperationId !== operationId
+      )
         return false
       return adoptAuthoringDecision(decision)
     } catch (error) {
-      if (user()?.uid !== actorUID || props.proposal.authoringOperationId !== operationId)
+      if (
+        user()?.uid !== actorUID ||
+        props.proposal.authoringOperationId !== operationId
+      )
         return false
       setState("error")
       const operation = t(msg("Couldn't save this workflow"))
@@ -977,8 +984,7 @@ export const RecipeApprovalCard: Component<{
     if (state() === "cancelled") return false
     if (state() === "superseded") return false
     if (state() === "applied") return true
-    if (props.proposal.authoringOperationId)
-      return submitAuthoringApply(edited)
+    if (props.proposal.authoringOperationId) return submitAuthoringApply(edited)
     // The card changes shape twice (Creating…, then the live workflow card)
     // and the chat refetches; the feed's scroll anchoring keeps it in place.
     setState("applying")
@@ -1032,9 +1038,9 @@ export const RecipeApprovalCard: Component<{
       }
       const title = spec().name
       setState("applied", saved)
-      void Promise.resolve(
-        recordDecision(props.idempotencyKey, decision)
-      ).then(() => reportOutcome("applied", title))
+      void Promise.resolve(recordDecision(props.idempotencyKey, decision)).then(
+        () => reportOutcome("applied", title)
+      )
       return true
     } catch (e) {
       setState("error")
@@ -1064,11 +1070,19 @@ export const RecipeApprovalCard: Component<{
       setState("dismissing")
       setAuthoringRequestPending(true)
       try {
-        const decision = await decideAuthoring(operationId, { choice: "dismiss" })
-        if (user()?.uid === actorUID && props.proposal.authoringOperationId === operationId)
+        const decision = await decideAuthoring(operationId, {
+          choice: "dismiss",
+        })
+        if (
+          user()?.uid === actorUID &&
+          props.proposal.authoringOperationId === operationId
+        )
           adoptAuthoringDecision(decision)
       } catch (error) {
-        if (user()?.uid !== actorUID || props.proposal.authoringOperationId !== operationId)
+        if (
+          user()?.uid !== actorUID ||
+          props.proposal.authoringOperationId !== operationId
+        )
           return
         setState("error")
         setErrorMsg(t(msg("Could not save your choice. Try again.")))
@@ -1644,7 +1658,9 @@ export const RecipeApprovalCard: Component<{
               </div>
             </Show>
 
-            <Show when={state() === "error" || (canResumeAuthoring() && errorMsg())}>
+            <Show
+              when={state() === "error" || (canResumeAuthoring() && errorMsg())}
+            >
               <p class="mt-2 text-xs text-destructive" role="alert">
                 {errorMsg()}
               </p>
@@ -1800,13 +1816,21 @@ export const RecipeApprovalCard: Component<{
                 </PrimaryAction>
                 <SecondaryAction
                   onClick={() => setEditing(true)}
-                  disabled={authoringRequestPending() || decisionPending() || statusBlocked()}
+                  disabled={
+                    authoringRequestPending() ||
+                    decisionPending() ||
+                    statusBlocked()
+                  }
                 >
                   <T>Edit</T>
                 </SecondaryAction>
                 <SecondaryAction
                   onClick={() => void onDismiss()}
-                  disabled={authoringRequestPending() || decisionPending() || statusBlocked()}
+                  disabled={
+                    authoringRequestPending() ||
+                    decisionPending() ||
+                    statusBlocked()
+                  }
                 >
                   <Show
                     when={state() === "dismissing"}

@@ -17,9 +17,13 @@ describe("workflow authoring simulator boundaries", () => {
 
   it("requires a paired backend for transactional authoring acceptance", () => {
     expect(
-      route("/api/v2/users/simulator/workflow-authoring/example/decision", "POST", {
-        choice: "apply",
-      })
+      route(
+        "/api/v2/users/simulator/workflow-authoring/example/decision",
+        "POST",
+        {
+          choice: "apply",
+        }
+      )
     ).toMatchObject({ handled: true, status: 501 })
   })
 

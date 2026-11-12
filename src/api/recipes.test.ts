@@ -21,9 +21,9 @@ describe("workflow card decisions", () => {
     )
   })
   it("accepts an authoritative superseded decision", () => {
-    expect(ChatCardStatusReadSchema.parse({ status: "superseded" }).status).toBe(
-      "superseded"
-    )
+    expect(
+      ChatCardStatusReadSchema.parse({ status: "superseded" }).status
+    ).toBe("superseded")
   })
   it("rejects an applied receipt without a saved workflow identity", () => {
     expect(

@@ -1341,8 +1341,11 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   ),
 
   // Apply / Dismiss on an in-chat workflow card, recorded so a reload keeps it.
-  route("GET", `${USER}/chat-cards/:toolCallId/status`, ({ params }) =>
-    chatCardStatuses.get(params.toolCallId) ?? { status: "pending" }
+  route(
+    "GET",
+    `${USER}/chat-cards/:toolCallId/status`,
+    ({ params }) =>
+      chatCardStatuses.get(params.toolCallId) ?? { status: "pending" }
   ),
 
   // An authoring decision must be exercised against the paired backend. A

@@ -4,9 +4,9 @@ import type { Result } from "@/types/common"
 import { getErrorStatus } from "@/types/errors"
 import type { ChatWorkflowEntry, WorkflowEntry } from "@/lib/workflowEvents"
 import {
-  type AutomationWriteSpec,
   type AutomationToolsResponse,
   AutomationToolsResponseSchema,
+  type AutomationWriteSpec,
 } from "@/api/automations"
 
 /** Scheduled/settings recipe runs are intentionally Personal Main only. */
@@ -688,9 +688,12 @@ export type WorkflowAuthoringDecisionRequest = {
 
 export const WorkflowAuthoringDecisionSchema = ChatCardStatusReadSchema.extend({
   accepted: z.boolean(),
-}).refine((decision) => decision.status !== "applied" || !!decision.recipeId?.trim(), {
-  message: "An applied workflow decision must identify its workflow",
-})
+}).refine(
+  (decision) => decision.status !== "applied" || !!decision.recipeId?.trim(),
+  {
+    message: "An applied workflow decision must identify its workflow",
+  }
+)
 export type WorkflowAuthoringDecision = z.infer<
   typeof WorkflowAuthoringDecisionSchema
 >
