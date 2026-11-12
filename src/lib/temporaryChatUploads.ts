@@ -150,45 +150,55 @@ function mayEndOwner(owner: string | undefined, now = Date.now()): boolean {
   return seen === undefined || now - seen > LIVE_TAB_MS
 }
 
-function pendingKey(uid: string): string {
-  return `${PENDING_PREFIX}${encodeURIComponent(uid)}`
+/**
+ * One localStorage entry per pending upload, so tabs never read-modify-write
+ * a shared list: two tabs adding and removing at once cannot erase each
+ * other's entries.
+ */
+function pendingPrefix(uid: string): string {
+  return `${PENDING_PREFIX}${encodeURIComponent(uid)}:`
 }
 
 function readPending(uid: string): string[] {
   if (typeof localStorage === "undefined") return []
+  const prefix = pendingPrefix(uid)
+  const keys: string[] = []
   try {
-    const parsed: unknown = JSON.parse(
-      localStorage.getItem(pendingKey(uid)) ?? "[]"
-    )
-    return Array.isArray(parsed)
-      ? parsed.filter((key): key is string => typeof key === "string")
-      : []
+    for (let index = 0; index < localStorage.length; index++) {
+      const entry = localStorage.key(index)
+      if (!entry?.startsWith(prefix)) continue
+      try {
+        keys.push(decodeURIComponent(entry.slice(prefix.length)))
+      } catch {
+        // Not one of ours; leave it.
+      }
+    }
   } catch {
     return []
   }
+  return keys
 }
 
-function writePending(uid: string, keys: readonly string[]): void {
+function addPending(uid: string, keys: readonly string[]): void {
   if (typeof localStorage === "undefined") return
   try {
-    if (keys.length === 0) localStorage.removeItem(pendingKey(uid))
-    else localStorage.setItem(pendingKey(uid), JSON.stringify(keys))
+    for (const key of keys) {
+      localStorage.setItem(pendingPrefix(uid) + encodeURIComponent(key), "1")
+    }
   } catch {
     // Quota or private mode: the server TTL still deletes them.
   }
 }
 
-function addPending(uid: string, keys: readonly string[]): void {
-  const pending = readPending(uid)
-  writePending(uid, [...new Set([...pending, ...keys])])
-}
-
 function removePending(uid: string, keys: readonly string[]): void {
-  const done = new Set(keys)
-  writePending(
-    uid,
-    readPending(uid).filter((key) => !done.has(key))
-  )
+  if (typeof localStorage === "undefined") return
+  try {
+    for (const key of keys) {
+      localStorage.removeItem(pendingPrefix(uid) + encodeURIComponent(key))
+    }
+  } catch {
+    // Best effort: a stale entry is retried and the server ignores it.
+  }
 }
 
 /** The server refuses a longer list rather than drop part of it. */
