@@ -310,8 +310,8 @@ export const RecipeApprovalCard: Component<{
   // Stable tool-call id; stamped on Apply so a repeat create is a server-side
   // no-op, and used to self-heal the card to its terminal state on reload.
   idempotencyKey?: string
-  // Multiple replayed result cards use one operation key for the save, while
-  // their own tool-call ids still identify the distinct chat records.
+  // Non-authoring replayed cards may supply a shared save key. Authoring
+  // proposals always use their server-issued operation ID instead.
   operationKey?: string
   // False when the card is not itself a chat tool result (a template opened
   // from the template picker card): there is no chat card row to record the
@@ -320,14 +320,15 @@ export const RecipeApprovalCard: Component<{
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
-  const saveKey = () => props.operationKey ?? props.idempotencyKey
+  const saveKey = () =>
+    props.proposal.authoringOperationId
+      ? `workflow-authoring:${props.proposal.authoringOperationId}`
+      : (props.operationKey ?? props.idempotencyKey)
   // Replayed tool results have different tool-call IDs but represent one
   // authoring operation. Persist their shared decision under that operation,
   // while the outcome hook continues to identify the actual displayed card.
   const decisionKey = () =>
-    props.proposal.authoringOperationId
-      ? `workflow-authoring:${props.proposal.authoringOperationId}`
-      : props.idempotencyKey
+    props.proposal.authoringOperationId ? saveKey() : props.idempotencyKey
   const progressKey = () =>
     saveKey() && user()?.uid ? `${user()!.uid}:${saveKey()}` : undefined
   // Quiet: the card itself turns into the live workflow card, so a toast
@@ -858,6 +859,7 @@ export const RecipeApprovalCard: Component<{
   // so the edit form can stay open.
   const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
     if (statusBlocked() || decisionPending()) return false
+    if (state() === "cancelled") return false
     if (state() === "applied") return true
     // The card changes shape twice (Creating…, then the live workflow card)
     // and the chat refetches; the feed's scroll anchoring keeps it in place.
@@ -1153,7 +1155,17 @@ export const RecipeApprovalCard: Component<{
             initialSpec={spec() as RecipeWriteSpec}
             autosave={false}
             onSubmit={async (edited) => {
-              if (!(await onApply(edited))) throw new Error(errorMsg())
+              if (!(await onApply(edited))) {
+                throw new Error(
+                  state() === "cancelled"
+                    ? t(
+                        msg(
+                          "This workflow was dismissed. Close the editor to see its status."
+                        )
+                      )
+                    : errorMsg()
+                )
+              }
             }}
             onDone={() => setEditing(false)}
           />

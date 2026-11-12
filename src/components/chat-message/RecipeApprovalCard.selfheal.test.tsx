@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -7,6 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
+  createAutomation: vi.fn(),
+  refreshDecision: vi.fn(),
+  editSubmit: undefined as
+    | ((spec: RecipeWriteSpec) => Promise<void>)
+    | undefined,
   byKeyData: undefined as unknown,
   byKeyPending: false,
   cardStatus: undefined as
@@ -24,16 +29,18 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useChatCardDecision", () => ({
   useChatCardDecision: (key: () => string | undefined) => {
     mocks.decisionLookup(key())
+    const [status, setStatus] = createSignal(mocks.cardStatus)
+    mocks.refreshDecision.mockImplementation((next) => setStatus(next))
     return {
       get isSuccess() {
-        return mocks.cardStatus !== undefined
+        return status() !== undefined
       },
       isRefetchError: false,
       get isError() {
         return mocks.cardStatusError
       },
       get data() {
-        return mocks.cardStatus
+        return status()
       },
     }
   },
@@ -62,8 +69,25 @@ vi.mock("@/hooks/useRecipes", () => ({
   useRecordChatCardDecision: () => mocks.recordDecision,
 }))
 
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: () => ({ isSuccess: true, data: undefined }),
+  useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
+  useAutomationByKey: () => ({ isSuccess: true, data: undefined }),
+  useCreateAutomation: () => ({
+    isPending: false,
+    mutate: mocks.createAutomation,
+  }),
+  useUpdateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+  useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+}))
+
 vi.mock("@/components/recipes/RecipeForm", () => ({
-  RecipeForm: () => null,
+  RecipeForm: (props: {
+    onSubmit?: (spec: RecipeWriteSpec) => Promise<void>
+  }) => {
+    mocks.editSubmit = props.onSubmit
+    return null
+  },
 }))
 
 import {
@@ -71,6 +95,7 @@ import {
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
 import type { JSX } from "@solidjs/web"
+import type { RecipeWriteSpec } from "@/api/recipes"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -111,6 +136,9 @@ describe("RecipeApprovalCard self-heal", () => {
   beforeEach(() => {
     __resetSupersededProposals()
     mocks.mutate.mockReset()
+    mocks.createAutomation.mockReset()
+    mocks.refreshDecision.mockReset()
+    mocks.editSubmit = undefined
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
     mocks.cardStatus = undefined
@@ -167,6 +195,110 @@ describe("RecipeApprovalCard self-heal", () => {
       "workflow-authoring:abc"
     )
   })
+
+  it("rejects an edit submission after a refreshed ledger dismissal", async () => {
+    mocks.cardStatus = { status: "pending" }
+    mocks.mutate.mockResolvedValue({ id: "recipe-dismissed" })
+    mocks.createAutomation.mockResolvedValue({ id: "schedule-dismissed" })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "op-dismiss-edit",
+            schedule: {
+              runMode: "cron",
+              cronExpr: "0 9 * * *",
+              timezone: "UTC",
+            },
+          }}
+          idempotencyKey="edit-before-dismiss"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^edit$/i }))
+    flush()
+    expect(mocks.editSubmit).toBeTypeOf("function")
+    mocks.refreshDecision({ status: "dismissed" })
+    flush()
+    await expect(mocks.editSubmit!(proposal.spec)).rejects.toThrow(/dismissed/i)
+    await expect(mocks.editSubmit!(proposal.spec)).rejects.toThrow(/dismissed/i)
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(mocks.createAutomation).not.toHaveBeenCalled()
+    expect(mocks.recordDecision).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, "workflow-authoring:conflicting-call-context"])(
+    "uses one authoring save, schedule and ledger key across copies (caller key=%s)",
+    async (operationKey) => {
+      mocks.cardStatus = { status: "pending" }
+      const operationId = "7fa8acdd-cd46-4352-bb87-a06587a6267f"
+      const key = `workflow-authoring:${operationId}`
+      let finish!: (recipe: { id: string }) => void
+      mocks.mutate.mockReturnValue(
+        new Promise<{ id: string }>((resolve) => {
+          finish = resolve
+        })
+      )
+      mocks.createAutomation.mockResolvedValue({ id: "shared-schedule" })
+      const authored = {
+        ...proposal,
+        authoringOperationId: operationId,
+        schedule: {
+          runMode: "cron" as const,
+          cronExpr: "0 9 * * *",
+          timezone: "UTC",
+        },
+      }
+      render(
+        withQuery(() => (
+          <>
+            <RecipeApprovalCard
+              proposal={authored}
+              idempotencyKey="replay-a"
+              operationKey={operationKey}
+            />
+            <RecipeApprovalCard
+              proposal={authored}
+              idempotencyKey="replay-b"
+              operationKey={operationKey}
+            />
+          </>
+        ))
+      )
+      const buttons = screen.getAllByRole("button", { name: /save workflow/i })
+      fireEvent.click(buttons[0])
+      flush()
+      try {
+        fireEvent.click(buttons[1])
+        expect(mocks.mutate).toHaveBeenCalledTimes(1)
+        expect(mocks.mutate.mock.calls[0][0].idempotencyKey).toBe(key)
+        expect(mocks.decisionLookup.mock.calls.map(([id]) => id)).toEqual([
+          key,
+          key,
+        ])
+        for (const button of screen.getAllByRole("button", { name: /saving/i }))
+          expect(button).toBeDisabled()
+      } finally {
+        finish({ id: "shared-recipe" })
+      }
+      await waitFor(() =>
+        expect(mocks.recordDecision).toHaveBeenCalledWith(
+          key,
+          {
+            status: "applied",
+            recipeId: "shared-recipe",
+            automationId: "shared-schedule",
+          },
+          true
+        )
+      )
+      expect(mocks.createAutomation).toHaveBeenCalledTimes(1)
+      expect(mocks.createAutomation.mock.calls[0][0].idempotencyKey).toBe(
+        `${key}:schedule`
+      )
+    }
+  )
 
   it("blocks actions until an async card's decision is known", () => {
     render(
