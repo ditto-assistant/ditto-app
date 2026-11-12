@@ -186,6 +186,29 @@ describe("DeviceAuth", () => {
     ).toBeInTheDocument()
   })
 
+  it("tells the approver a keys sign-in can manage their provider keys", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "keys" }
+    renderPage()
+    expect(
+      screen.getByRole("heading", {
+        name: "Sign in with access to your provider keys",
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("device-key-access")).toHaveTextContent(
+      "It can't read them back."
+    )
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Authorize" })
+    ).toBeInTheDocument()
+  })
+
+  it("does not mention key access on a plain login", () => {
+    mocks.searchParams = { code: "ABCD-1234" }
+    renderPage()
+    expect(screen.queryByTestId("device-key-access")).not.toBeInTheDocument()
+  })
+
   it("renders the harness and host from query params, then prefers the stored context", async () => {
     mocks.searchParams = {
       code: "ABCD-1234",

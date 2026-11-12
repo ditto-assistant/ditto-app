@@ -55,6 +55,7 @@ const HARNESS_LABEL: Record<DeviceCodeIntent, string> = {
   codex: "Codex",
   mcp_link: "Ditto MCP",
   mcp_inbox_recovery: "Ditto MCP",
+  keys: "Ditto CLI",
 }
 
 export function formatUserCode(input: string): string {
@@ -135,6 +136,8 @@ export default function DeviceAuth() {
   )
   const accountLink = createMemo(() => intent() === "mcp_link")
   const inboxRecovery = createMemo(() => intent() === "mcp_inbox_recovery")
+  // A login that may also manage the account's provider keys (`keys`).
+  const keyAccess = createMemo(() => intent() === "keys")
   const harnessLabel = createMemo(() => HARNESS_LABEL[intent()])
   const expiresInMinutes = createMemo(() =>
     Math.max(1, Math.ceil((queryData(context)?.expires_in ?? 0) / 60))
@@ -287,6 +290,9 @@ export default function DeviceAuth() {
               <Match when={inboxRecovery()}>
                 <T>Reconnect an inbox</T>
               </Match>
+              <Match when={keyAccess()}>
+                <T>Sign in with access to your provider keys</T>
+              </Match>
             </Switch>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2">
@@ -378,6 +384,22 @@ export default function DeviceAuth() {
               disabled={verifyState() === "verifying"}
               onSwitched={() => setSelectedEndpointId("")}
             />
+            <Show when={keyAccess()}>
+              <div
+                class="-mt-3 mb-6 flex gap-2 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground"
+                data-testid="device-key-access"
+              >
+                <Lock class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <p>
+                  <T>
+                    This sign-in can also save, replace, turn off and remove the
+                    AI provider keys in your Ditto account (GM, OpenRouter,
+                    OpenAI and others). It can't read them back. Approve only if
+                    you started it.
+                  </T>
+                </p>
+              </div>
+            </Show>
             <Show when={accountLink()}>
               <p class="-mt-3 mb-6 text-xs text-muted-foreground">
                 <T>
