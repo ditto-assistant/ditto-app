@@ -38,6 +38,10 @@ import {
 } from "./WorkflowActionProposalCard"
 import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
 import {
+  WorkflowAuthoringStartedCard,
+  WorkflowAuthoringStartedSchema,
+} from "./WorkflowAuthoringStartedCard"
+import {
   WorkflowTemplateListCard,
   WorkflowTemplateListSchema,
 } from "./WorkflowTemplateListCard"
@@ -191,12 +195,22 @@ const CARD_ADAPTERS = [
     )
   ),
   defineCardAdapter(
+    "workflow_authoring_started",
+    WorkflowAuthoringStartedSchema,
+    (receipt) => <WorkflowAuthoringStartedCard receipt={receipt} />
+  ),
+  defineCardAdapter(
     "recipe_proposal",
     RecipeApprovalProposalSchema,
     (proposal, context) => (
       <RecipeApprovalCard
         proposal={proposal}
         idempotencyKey={context.toolCallId}
+        operationKey={
+          proposal.authoringOperationId
+            ? `workflow-authoring:${proposal.authoringOperationId}`
+            : undefined
+        }
       />
     )
   ),
@@ -252,6 +266,11 @@ const CARD_ADAPTERS = [
       <RecipeApprovalCard
         proposal={proposal}
         idempotencyKey={context.toolCallId}
+        operationKey={
+          proposal.authoringOperationId
+            ? `workflow-authoring:${proposal.authoringOperationId}`
+            : undefined
+        }
       />
     )
   ),

@@ -1677,4 +1677,15 @@ describe("delivery origin forward compatibility", () => {
       }).messageOrigin
     ).toBe("mcp")
   })
+  it.each(["mcp", "workflow_authoring"])(
+    "retains recognized %s origin",
+    (origin) => {
+      expect(
+        ChatSocketEventSchema.parse({
+          type: "stream.start",
+          messageOrigin: origin,
+        }).messageOrigin
+      ).toBe(origin)
+    }
+  )
 })

@@ -22,6 +22,7 @@ export const INTERACTIVE_TOOL_RESULT_KINDS: ReadonlySet<string> = new Set([
   "tool_approval_proposal",
   "workflow_action_proposal",
   "workflow_approval_proposal",
+  "workflow_authoring_started",
   "workflow_card",
   "workflow_guide",
   "workflow_template_list",

@@ -1576,6 +1576,27 @@ describe("planStreamEvent", () => {
     expect(forged).not.toMatchObject({ identity: { messageOrigin: "mcp" } })
   })
 
+  it("preserves workflow completion origin only from the server event", () => {
+    const event = planStreamEvent(
+      mainStream("stream.start", { messageOrigin: "workflow_authoring" }),
+      viewingMain
+    )
+    expect(event).toMatchObject({
+      kind: "stream",
+      phase: "start",
+      identity: { messageOrigin: "workflow_authoring" },
+    })
+    const forged = planStreamEvent(
+      mainStream("stream.start", {
+        metadata: { messageOrigin: "workflow_authoring" },
+      }),
+      viewingMain
+    )
+    expect(forged).not.toMatchObject({
+      identity: { messageOrigin: "workflow_authoring" },
+    })
+  })
+
   it("renders in-flight REMOTE frames LIVE for the ACTIVE thread (stream kind)", () => {
     expect(planStreamEvent(mainStream("stream.start"), viewingMain)).toEqual({
       kind: "stream",

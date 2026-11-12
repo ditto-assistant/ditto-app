@@ -245,12 +245,32 @@ export function useRecipeByKey(
  */
 export function useRecordChatCardDecision() {
   const { user } = useAuth()
-  return async (toolCallId: string | undefined, body: ChatCardStatus) => {
+  const queryClient = useQueryClient()
+  return async (
+    toolCallId: string | undefined,
+    body: ChatCardStatus,
+    appendOnly = false
+  ) => {
     const uid = user()?.uid
-    if (!uid || !toolCallId) return
-    const res = await setChatCardStatus(uid, toolCallId, body)
-    if (res.err)
+    if (!uid || !toolCallId) {
+      if (appendOnly) throw new Error("Workflow decision unavailable")
+      return
+    }
+    const res = await setChatCardStatus(
+      uid,
+      toolCallId,
+      appendOnly ? { ...body, appendOnly: true } : body
+    )
+    if (res.err) {
+      if (appendOnly) throw res.err
       console.warn("could not record workflow card decision", res.err)
+    } else if (res.ok) {
+      await queryClient.cancelQueries({
+        queryKey: ["chat-card-status", uid, toolCallId],
+        exact: true,
+      })
+      queryClient.setQueryData(["chat-card-status", uid, toolCallId], res.ok)
+    }
   }
 }
 
