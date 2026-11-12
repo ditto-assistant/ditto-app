@@ -280,11 +280,31 @@ function persistNow(): void {
   writeStoredChats(uid, store.chats)
 }
 
+let onUploadsDropped: ((storageKeys: string[]) => void) | null = null
+
+/**
+ * Called with the uploads of chats removed outright — deleted, cleared,
+ * expired or past the cap — which no session end will ever see. The chat is
+ * gone for every tab, so its files go too (see temporaryChatUploads).
+ */
+export function setTemporaryChatUploadsDroppedHandler(
+  handler: ((storageKeys: string[]) => void) | null
+): void {
+  onUploadsDropped = handler
+}
+
+/** Hand a removed chat's uploads on; call before the chats leave the store. */
+function dropUploadsOf(chats: readonly TemporaryChat[]): void {
+  const keys = chats.flatMap((chat) => [...chat.uploads])
+  if (keys.length > 0) onUploadsDropped?.(keys)
+}
+
 /** Drop every chat past its expiry. Returns true when something was removed. */
 export function sweepExpiredTemporaryChats(now = Date.now()): boolean {
   const before = store.chats.length
   const kept = store.chats.filter((chat) => !isTemporaryChatExpired(chat, now))
   if (kept.length === before) return false
+  dropUploadsOf(store.chats.filter((chat) => isTemporaryChatExpired(chat, now)))
   setStore((state) => {
     reconcile(kept, "id")(state.chats)
   })
@@ -318,7 +338,8 @@ export function hydrateTemporaryChats(uid: string): void {
     return
   }
   const now = Date.now()
-  const chats = readStoredChats(uid)
+  const stored = readStoredChats(uid)
+  const chats = stored
     .filter((chat) => !isTemporaryChatExpired(chat, now))
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, MAX_CHATS)
@@ -333,6 +354,8 @@ export function hydrateTemporaryChats(uid: string): void {
   )
   flush()
   writeStoredChats(uid, chats)
+  // After the flush, so the scope the deletes read is this user's.
+  dropUploadsOf(stored.filter((chat) => !chats.includes(chat)))
   if (!sweepTimer && typeof setInterval === "function") {
     sweepTimer = setInterval(() => {
       sweepExpiredTemporaryChats()
@@ -371,6 +394,7 @@ export function createTemporaryChat(now = Date.now()): TemporaryChat {
     uploads: [],
     uploadOwners: {},
   }
+  dropUploadsOf(store.chats.slice(MAX_CHATS - 1))
   setStore((state) => {
     state.chats.unshift(chat)
     if (state.chats.length > MAX_CHATS) state.chats.length = MAX_CHATS
@@ -381,6 +405,7 @@ export function createTemporaryChat(now = Date.now()): TemporaryChat {
 }
 
 export function removeTemporaryChat(id: string): void {
+  dropUploadsOf(store.chats.filter((chat) => chat.id === id))
   setStore((state) => {
     state.chats = state.chats.filter((chat) => chat.id !== id)
   })
@@ -389,6 +414,7 @@ export function removeTemporaryChat(id: string): void {
 }
 
 export function clearTemporaryChats(): void {
+  dropUploadsOf(store.chats)
   setStore((state) => {
     state.chats = []
   })
@@ -462,6 +488,28 @@ export function finishTemporaryChatTurn(
     for (const part of message.output) {
       if (part.isStreaming) part.isStreaming = false
     }
+  })
+  persistNow()
+}
+
+/**
+ * Add a turn's uploaded files to its input once they exist, with the tab
+ * whose session owns them.
+ */
+export function attachTemporaryChatTurnFiles(
+  chatID: string,
+  messageID: string,
+  parts: readonly ContentV2[],
+  uploadOwner: string
+): void {
+  if (parts.length === 0) return
+  setStore((state) => {
+    const message = state.chats
+      .find((chat) => chat.id === chatID)
+      ?.messages.find((message) => message.id === messageID)
+    if (!message) return
+    message.input.push(...parts)
+    message.uploadOwner = uploadOwner
   })
   persistNow()
 }

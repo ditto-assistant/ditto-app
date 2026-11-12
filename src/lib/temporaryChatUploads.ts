@@ -1,6 +1,7 @@
 import { deleteTemporaryUploads } from "@/api/temporaryUploads"
 import {
   recordTemporaryChatUploads,
+  setTemporaryChatUploadsDroppedHandler,
   takeTemporaryChatUploads,
   temporaryChats,
   temporaryChatsScope,
@@ -268,6 +269,12 @@ export function discardTemporaryUploads(
   addPending(uid, storageKeys)
   return flushPending(uid, false)
 }
+
+// A chat removed outright (deleted from the list, cleared, expired, past the
+// cap) has no session left to end: its files are deleted with it.
+setTemporaryChatUploadsDroppedHandler((storageKeys) => {
+  void discardTemporaryUploads(storageKeys)
+})
 
 /** Test hooks. */
 export function resetTemporaryChatTabForTests(id: string | null = null): void {

@@ -25,6 +25,7 @@ import {
 } from "@/lib/temporaryChatUploads"
 import {
   activeTemporaryChatID,
+  attachTemporaryChatTurnFiles,
   beginTemporaryChatTurn,
   createTemporaryChat,
   findTemporaryChat,
@@ -371,8 +372,15 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
 
     const seq = ++requestSeq
     const isCurrent = (): boolean => seq === requestSeq && !disposed
-    inFlightMessageID = null
+    // The turn is on screen from Send, as a text-only turn always was: Stop
+    // or a newer send while its files upload keeps the words that were sent.
+    const messageID = beginTemporaryChatTurn(
+      chatID,
+      trimmed ? [{ type: "text", content: trimmed }] : []
+    )
+    inFlightMessageID = messageID
     inFlightChatID = chatID
+    setStreamingMessageID(messageID)
     setTemporaryChatStreaming(true)
 
     // Upload first (DITTO-834, DITTO-2499): the model reads attachments from
@@ -436,10 +444,6 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
       if (uploadAbort === abort) uploadAbort = null
       if (!isCurrent()) return
       if (results.some((result) => result instanceof Error)) {
-        const messageID = beginTemporaryChatTurn(
-          chatID,
-          trimmed ? [{ type: "text", content: trimmed }] : []
-        )
         finishTemporaryChatTurn(chatID, messageID, {
           status: "error",
           error: UPLOAD_FAILED,
@@ -449,21 +453,16 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
         return
       }
       attachmentParts = results as PromptV2Content[]
-    }
-
-    const messageID = beginTemporaryChatTurn(
-      chatID,
-      [
-        ...(trimmed ? [{ type: "text" as const, content: trimmed }] : []),
-        ...attachmentParts,
-      ],
-      Date.now(),
       // Whose session these files belong to, so only that tab (or one that
       // outlives it) strips them from the transcript.
-      attachmentParts.length > 0 ? temporaryChatTabID() : undefined
-    )
-    inFlightMessageID = messageID
-    setStreamingMessageID(messageID)
+      attachTemporaryChatTurnFiles(
+        chatID,
+        messageID,
+        attachmentParts,
+        temporaryChatTabID()
+      )
+    }
+
     const edit = (update: (output: ContentV2[]) => void): void => {
       if (isCurrent()) updateTemporaryChatOutput(chatID, messageID, update)
     }
