@@ -49709,6 +49709,18 @@
     "Slack mentions in group chats now show the person’s name, making it easier to follow who a message refers to.": {
       "hash": "bcbf8f9cbbc3ba7c",
       "source": "Slack mentions in group chats now show the person’s name, making it easier to follow who a message refers to."
+    },
+    "Confirm chat app disconnects": {
+      "hash": "8144b55f05447806",
+      "source": "Confirm chat app disconnects"
+    },
+    "See the disconnect confirmation right away": {
+      "hash": "baa9f7d546ddf882",
+      "source": "See the disconnect confirmation right away"
+    },
+    "When you disconnect a chat app, its confirmation now appears over the open drawer. After you decide, the drawer returns so you can continue where you left off.": {
+      "hash": "cd424ee56bbb1f83",
+      "source": "When you disconnect a chat app, its confirmation now appears over the open drawer. After you decide, the drawer returns so you can continue where you left off."
     }
   }
 }

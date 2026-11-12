@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirm chat app disconnects",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the disconnect confirmation right away",
+          "description": "When you disconnect a chat app, its confirmation now appears over the open drawer. After you decide, the drawer returns so you can continue where you left off."
+        }
+      ]
+    }
+  ]
+}
