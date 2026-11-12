@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   createAutomation: vi.fn(),
   refreshDecision: vi.fn(),
+  refetchDecision: vi.fn(),
   editSubmit: undefined as
     | ((spec: RecipeWriteSpec) => Promise<void>)
     | undefined,
@@ -57,6 +58,7 @@ vi.mock("@/hooks/useChatCardDecision", () => ({
       get data() {
         return status()
       },
+      refetch: mocks.refetchDecision,
     }
   },
 }))
@@ -129,6 +131,7 @@ vi.mock("@/components/recipes/RecipeForm", () => ({
 
 import {
   __resetSupersededProposals,
+  AUTHORING_DECISION_TIMEOUT_MS,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
 import type { JSX } from "@solidjs/web"
@@ -176,6 +179,7 @@ describe("RecipeApprovalCard self-heal", () => {
     mocks.mutate.mockReset()
     mocks.createAutomation.mockReset()
     mocks.refreshDecision.mockReset()
+    mocks.refetchDecision.mockReset().mockResolvedValue({ isSuccess: false })
     mocks.editSubmit = undefined
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
@@ -568,6 +572,316 @@ describe("RecipeApprovalCard self-heal", () => {
     expect(
       screen.getByText(/could not check this workflow/i)
     ).toBeInTheDocument()
+  })
+
+  it.each([
+    ["apply", "actor", "resolve"],
+    ["apply", "actor", "reject"],
+    ["dismiss", "actor", "resolve"],
+    ["dismiss", "actor", "reject"],
+    ["apply", "operation", "resolve"],
+    ["apply", "operation", "reject"],
+    ["dismiss", "operation", "resolve"],
+    ["dismiss", "operation", "reject"],
+  ] as const)(
+    "cleans only the original %s progress after %s switches and requests %s",
+    async (choice, scope, outcome) => {
+      mocks.cardStatus = { status: "pending" }
+      let resolve!: (value: unknown) => void
+      let reject!: (error: Error) => void
+      mocks.decideAuthoring.mockReturnValueOnce(
+        new Promise((done, fail) => {
+          resolve = done
+          reject = fail
+        })
+      )
+      const firstId = "7fa8acdd-cd46-4352-bb87-a06587a6267f"
+      const [operation, setOperation] = createSignal(firstId)
+      render(
+        withQuery(() => (
+          <RecipeApprovalCard
+            proposal={{ ...proposal, authoringOperationId: operation() }}
+          />
+        ))
+      )
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: choice === "apply" ? /save workflow/i : /don.t save/i,
+        })
+      )
+      flush()
+      if (scope === "actor") mocks.uid = "u2"
+      else setOperation("fa8f358d-713b-491b-ac97-681402baf2e8")
+      mocks.refreshDecision({ status: "pending" })
+      flush()
+      if (outcome === "resolve")
+        resolve({ status: "applying", accepted: choice === "apply" })
+      else reject(new Error("offline"))
+      // Let the old request's full await/catch/finally chain finish in its old scope.
+      await new Promise((done) => setTimeout(done, 0))
+      if (scope === "actor") mocks.uid = "u1"
+      else setOperation(firstId)
+      mocks.refreshDecision({ status: "pending" })
+      flush()
+      expect(
+        screen.getByRole("button", { name: /save workflow/i })
+      ).not.toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: /don.t save/i })
+      ).not.toBeDisabled()
+      expect(mocks.mutate).not.toHaveBeenCalled()
+      expect(mocks.recordDecision).not.toHaveBeenCalled()
+    }
+  )
+
+  it("does not let old actor attempts clear a newer attempt under the original key", async () => {
+    mocks.cardStatus = { status: "pending" }
+    let rejectFirst!: (error: Error) => void
+    let rejectSecond!: (error: Error) => void
+    let finishLatest!: (value: unknown) => void
+    mocks.decideAuthoring
+      .mockReturnValueOnce(
+        new Promise((_done, fail) => {
+          rejectFirst = fail
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise((_done, fail) => {
+          rejectSecond = fail
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise((done) => {
+          finishLatest = done
+        })
+      )
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+    mocks.uid = "u2"
+    mocks.refreshDecision({ status: "pending" })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /don.t save/i }))
+    mocks.uid = "u1"
+    mocks.refreshDecision({ status: "applying" })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /finish saving/i }))
+    expect(mocks.decideAuthoring).toHaveBeenCalledTimes(3)
+    rejectFirst(new Error("old actor apply failed"))
+    rejectSecond(new Error("old actor dismissal failed"))
+    await new Promise((done) => setTimeout(done, 0))
+    mocks.refreshDecision({ status: "pending" })
+    flush()
+    expect(screen.getByRole("button", { name: /^saving/i })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /^edit$/i })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /don.t save/i })).toBeDisabled()
+    finishLatest({
+      status: "applied",
+      accepted: true,
+      recipeId: "latest-recipe",
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /^open$/i })
+      ).toBeInTheDocument()
+    )
+  })
+
+  it("does not let an old surface overwrite a newer resumed request's progress", async () => {
+    mocks.cardStatus = { status: "pending" }
+    let rejectFirst!: (error: Error) => void
+    let finishLatest!: (value: unknown) => void
+    mocks.decideAuthoring
+      .mockReturnValueOnce(
+        new Promise((_done, fail) => {
+          rejectFirst = fail
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise((done) => {
+          finishLatest = done
+        })
+      )
+    const authored = {
+      ...proposal,
+      authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+    }
+    render(
+      withQuery(() => (
+        <>
+          <RecipeApprovalCard proposal={authored} />
+          <RecipeApprovalCard proposal={authored} />
+        </>
+      ))
+    )
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /save workflow/i })[0]
+    )
+    // The mock's refresh handle belongs to the second surface; that surface
+    // learns the durable claim and can safely resume it from the ledger.
+    mocks.refreshDecision({ status: "applying" })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /finish saving/i }))
+    rejectFirst(new Error("older surface lost its response"))
+    await new Promise((done) => setTimeout(done, 0))
+    mocks.refreshDecision({ status: "pending" })
+    flush()
+    for (const button of screen.getAllByRole("button", { name: /^saving/i }))
+      expect(button).toBeDisabled()
+    for (const button of screen.getAllByRole("button", { name: /^edit$/i }))
+      expect(button).toBeDisabled()
+    finishLatest({
+      status: "applied",
+      accepted: true,
+      recipeId: "latest-recipe",
+    })
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /^open$/i })).toHaveLength(2)
+    )
+  })
+
+  it("allows ledger-driven recovery from a request that never settles without reopening competing choices", async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.cardStatus = { status: "pending" }
+      let lateFirst!: (value: unknown) => void
+      let finishLatest!: (value: unknown) => void
+      mocks.decideAuthoring
+        .mockReturnValueOnce(
+          new Promise((done) => {
+            lateFirst = done
+          })
+        )
+        .mockReturnValueOnce(
+          new Promise((done) => {
+            finishLatest = done
+          })
+        )
+      render(
+        withQuery(() => (
+          <RecipeApprovalCard
+            proposal={{
+              ...proposal,
+              authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+            }}
+          />
+        ))
+      )
+      fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+      mocks.refreshDecision({ status: "applying" })
+      flush()
+      expect(screen.getByRole("button", { name: /^saving/i })).toBeDisabled()
+      await vi.advanceTimersByTimeAsync(AUTHORING_DECISION_TIMEOUT_MS)
+      flush()
+      const resume = screen.getByRole("button", { name: /finish saving/i })
+      expect(resume).not.toBeDisabled()
+      expect(screen.getByRole("button", { name: /^edit$/i })).toBeDisabled()
+      expect(screen.getByRole("button", { name: /don.t save/i })).toBeDisabled()
+      fireEvent.click(resume)
+      expect(mocks.decideAuthoring).toHaveBeenLastCalledWith(
+        "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+        { choice: "apply" }
+      )
+      lateFirst({ status: "applied", accepted: true, recipeId: "late-recipe" })
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      expect(screen.getByRole("button", { name: /^saving/i })).toBeDisabled()
+      expect(screen.getByRole("button", { name: /^edit$/i })).toBeDisabled()
+      finishLatest({
+        status: "applied",
+        accepted: true,
+        recipeId: "latest-recipe",
+      })
+      mocks.refreshDecision({ status: "applied", recipeId: "latest-recipe" })
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      expect(
+        screen.getByRole("button", { name: /^open$/i })
+      ).toBeInTheDocument()
+      expect(mocks.mutate).not.toHaveBeenCalled()
+      expect(mocks.recordDecision).not.toHaveBeenCalled()
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps an unknown timed-out outcome blocked until the ledger is read again", async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.cardStatus = { status: "pending" }
+      mocks.decideAuthoring.mockReturnValueOnce(new Promise(() => {}))
+      render(
+        withQuery(() => (
+          <RecipeApprovalCard
+            proposal={{
+              ...proposal,
+              authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+            }}
+          />
+        ))
+      )
+      fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+      await vi.advanceTimersByTimeAsync(AUTHORING_DECISION_TIMEOUT_MS)
+      flush()
+      expect(
+        screen.getByRole("button", { name: /save workflow/i })
+      ).toBeDisabled()
+      expect(screen.getByRole("button", { name: /^edit$/i })).toBeDisabled()
+      expect(screen.getByRole("button", { name: /don.t save/i })).toBeDisabled()
+      mocks.refetchDecision.mockResolvedValueOnce({ isSuccess: true })
+      fireEvent.click(screen.getByRole("button", { name: /try again/i }))
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      expect(
+        screen.getByRole("button", { name: /save workflow/i })
+      ).not.toBeDisabled()
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
+  it("restores pending after an opposing dismissal observes another apply that later rolls back", async () => {
+    mocks.cardStatus = { status: "pending" }
+    mocks.decideAuthoring.mockImplementationOnce(async () => {
+      mocks.refreshDecision({ status: "applying" })
+      return { status: "applying", accepted: false }
+    })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...proposal,
+            authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+          }}
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /don.t save/i }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /finish saving/i })
+      ).not.toBeDisabled()
+    )
+    mocks.refreshDecision({ status: "pending" })
+    flush()
+    expect(
+      screen.getByRole("button", { name: /save workflow/i })
+    ).not.toBeDisabled()
+    expect(screen.getByRole("button", { name: /^edit$/i })).not.toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: /don.t save/i })
+    ).not.toBeDisabled()
+    expect(mocks.decideAuthoring).toHaveBeenCalledTimes(1)
   })
 
   it("blocks actions until an async card's decision is known", () => {

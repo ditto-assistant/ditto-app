@@ -270,6 +270,13 @@ type CardProgress = {
   saved?: SavedWorkflow
 }
 type SavedWorkflow = { recipeId: string; automationId?: string }
+type AuthoringAttempt = {
+  actorUID: string | undefined
+  operationId: string
+  action: "applying" | "dismissing"
+  progressKey: string | undefined
+  progress?: CardProgress
+}
 const [cardDecisions, setCardDecisions] = createSignal<
   ReadonlyMap<string, CardProgress>
 >(new Map())
@@ -280,6 +287,26 @@ const [cardDecisions, setCardDecisions] = createSignal<
 // keys (and an update is a PATCH), so it cannot create a second workflow. A
 // late success or failure still lands and replaces the stalled state.
 export const APPLY_STALL_MS = 60_000
+export const AUTHORING_DECISION_TIMEOUT_MS = 60_000
+
+class AuthoringDecisionTimedOut extends Error {}
+
+// The transport has no default deadline. Stop waiting in this card without
+// claiming the server stopped: its durable ledger owns the eventual outcome.
+async function waitForAuthoringDecision<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new AuthoringDecisionTimedOut()),
+      AUTHORING_DECISION_TIMEOUT_MS
+    )
+  })
+  try {
+    return await Promise.race([request, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 function recordCardDecision(
   id: string | undefined,
@@ -391,7 +418,10 @@ export const RecipeApprovalCard: Component<{
   const statusBlocked = () =>
     !!props.proposal.authoringOperationId &&
     props.recordToChat !== false &&
-    (!persistedDecision() || statusQuery.isError || statusQuery.isRefetchError)
+    (!persistedDecision() ||
+      statusQuery.isError ||
+      statusQuery.isRefetchError ||
+      authoringNeedsReconcile())
   const seededApplied = () =>
     APPLIED_PROPOSAL_STATUSES.has(props.proposal.status) ||
     !!props.proposal.appliedRecipeId ||
@@ -401,10 +431,26 @@ export const RecipeApprovalCard: Component<{
     persistedDecision()?.status === "dismissed"
   const sessionDecision = () =>
     progressKey() ? cardDecisions().get(progressKey()!) : undefined
+  const authoringNeedsReconcile = () =>
+    !!props.proposal.authoringOperationId &&
+    !!sessionDecision()?.stalled &&
+    !["applying", "applied", "dismissed", "superseded"].includes(
+      persistedDecision()?.status ?? ""
+    )
   const recordChatDecision = useRecordChatCardDecision()
   const decideAuthoring = useDecideWorkflowAuthoring()
-  const [authoringRequestPending, setAuthoringRequestPending] =
-    createSignal(false)
+  const [activeAuthoringAttempt, setActiveAuthoringAttempt] =
+    createSignal<AuthoringAttempt | null>(null)
+  const authoringRequestPending = () => {
+    const attempt = activeAuthoringAttempt()
+    return (
+      !!attempt &&
+      attempt.actorUID === user()?.uid &&
+      attempt.operationId === props.proposal.authoringOperationId &&
+      (!attempt.progressKey ||
+        cardDecisions().get(attempt.progressKey) === attempt.progress)
+    )
+  }
   const recordDecision = (
     id: Parameters<typeof recordChatDecision>[0],
     body: Parameters<typeof recordChatDecision>[1]
@@ -525,6 +571,102 @@ export const RecipeApprovalCard: Component<{
     } else {
       setOverride(next)
     }
+  }
+
+  const beginAuthoringAttempt = (
+    operationId: string,
+    action: AuthoringAttempt["action"]
+  ): AuthoringAttempt => {
+    const attempt: AuthoringAttempt = {
+      actorUID: user()?.uid,
+      operationId,
+      action,
+      progressKey: progressKey(),
+    }
+    setActiveAuthoringAttempt(attempt)
+    if (attempt.progressKey) {
+      recordCardDecision(attempt.progressKey, action, "", undefined, false)
+      attempt.progress = cardDecisions().get(attempt.progressKey)
+    } else setOverride(action)
+    return attempt
+  }
+  const currentAuthoringAttempt = (attempt: AuthoringAttempt) =>
+    activeAuthoringAttempt() === attempt &&
+    user()?.uid === attempt.actorUID &&
+    props.proposal.authoringOperationId === attempt.operationId &&
+    (!attempt.progressKey ||
+      cardDecisions().get(attempt.progressKey) === attempt.progress)
+  const clearAuthoringProgress = (attempt: AuthoringAttempt) => {
+    if (attempt.progressKey) {
+      setCardDecisions((previous) => {
+        if (previous.get(attempt.progressKey!) !== attempt.progress)
+          return previous
+        const next = new Map(previous)
+        next.delete(attempt.progressKey!)
+        return next
+      })
+    } else if (
+      activeAuthoringAttempt() === attempt &&
+      override() === attempt.action
+    )
+      setOverride(null)
+  }
+  const finishAuthoringAttempt = (attempt: AuthoringAttempt) => {
+    if (
+      !currentAuthoringAttempt(attempt) ||
+      attempt.progress?.decision === attempt.action
+    )
+      clearAuthoringProgress(attempt)
+    if (activeAuthoringAttempt() === attempt) setActiveAuthoringAttempt(null)
+  }
+  const refreshAuthoringStatus = async () => {
+    const actorUID = user()?.uid
+    const operationId = props.proposal.authoringOperationId
+    const key = progressKey()
+    const progress = sessionDecision()
+    try {
+      const result = await statusQuery.refetch()
+      if (
+        result?.isSuccess &&
+        progress?.stalled &&
+        key &&
+        user()?.uid === actorUID &&
+        props.proposal.authoringOperationId === operationId
+      ) {
+        setCardDecisions((previous) => {
+          if (previous.get(key) !== progress) return previous
+          const next = new Map(previous)
+          next.delete(key)
+          return next
+        })
+      }
+    } catch (error) {
+      // The stalled marker still blocks competing choices; the status UI
+      // offers another read rather than pretending an unknown outcome failed.
+      if (
+        user()?.uid === actorUID &&
+        props.proposal.authoringOperationId === operationId
+      )
+        notifyError(error, t, {
+          operation: t(msg("Couldn't check this workflow's status")),
+        })
+    }
+  }
+  const stallAuthoringAttempt = (attempt: AuthoringAttempt) => {
+    const progress: CardProgress = {
+      decision: "error",
+      error: "",
+      stalled: attempt.action === "applying" ? "apply" : "dismiss",
+    }
+    if (attempt.progressKey) {
+      setCardDecisions((previous) => {
+        if (previous.get(attempt.progressKey!) !== attempt.progress)
+          return previous
+        return new Map(previous).set(attempt.progressKey!, progress)
+      })
+      attempt.progress = progress
+    }
+    void refreshAuthoringStatus()
   }
 
   // The workflow this card created (or updated), so an applied card can offer
@@ -903,7 +1045,8 @@ export const RecipeApprovalCard: Component<{
         recipeId: decision.recipeId,
         automationId: decision.automationId,
       }
-      setLocalSaved(saved)
+      // The actor/operation-scoped shared entry owns this receipt. Keeping a
+      // second unscoped local copy would leak it across reused card scopes.
       setState("applied", saved)
       return true
     }
@@ -912,7 +1055,8 @@ export const RecipeApprovalCard: Component<{
       return false
     }
     if (decision.status === "applying") {
-      setState("applying")
+      // This is the ledger's state, not a local in-flight request. Do not
+      // retain it as session progress: a rollback may restore pending later.
       // The approval is durable. Close a submitted editor while the card
       // follows the server decision; a retry uses these same stored edits.
       return true
@@ -925,10 +1069,8 @@ export const RecipeApprovalCard: Component<{
     resume = false
   ): Promise<boolean> => {
     const operationId = props.proposal.authoringOperationId
-    const actorUID = user()?.uid
     if (!operationId || authoringRequestPending()) return false
-    setAuthoringRequestPending(true)
-    setState("applying")
+    const attempt = beginAuthoringAttempt(operationId, "applying")
     setLocalError("")
     flush()
     try {
@@ -937,45 +1079,43 @@ export const RecipeApprovalCard: Component<{
         : schedule()
           ? "set"
           : ""
-      const decision = await decideAuthoring(operationId, {
-        choice: "apply",
-        ...(resume
-          ? {}
-          : {
-              approval: {
-                workflow: specToApply(edited),
-                schedule:
-                  action === "set" && schedule()
-                    ? scheduleSpec(targetRecipeId(), schedule()!)
-                    : null,
-                scheduleAction: action,
-                recipeId: targetRecipeId(),
-                recipeUpdatedAt: props.proposal.recipeUpdatedAt ?? undefined,
-                automationId: props.proposal.automationId?.trim() ?? "",
-                automationUpdatedAt:
-                  props.proposal.automationUpdatedAt ?? undefined,
-              },
-            }),
-      })
-      if (
-        user()?.uid !== actorUID ||
-        props.proposal.authoringOperationId !== operationId
+      const decision = await waitForAuthoringDecision(
+        decideAuthoring(operationId, {
+          choice: "apply",
+          ...(resume
+            ? {}
+            : {
+                approval: {
+                  workflow: specToApply(edited),
+                  schedule:
+                    action === "set" && schedule()
+                      ? scheduleSpec(targetRecipeId(), schedule()!)
+                      : null,
+                  scheduleAction: action,
+                  recipeId: targetRecipeId(),
+                  recipeUpdatedAt: props.proposal.recipeUpdatedAt ?? undefined,
+                  automationId: props.proposal.automationId?.trim() ?? "",
+                  automationUpdatedAt:
+                    props.proposal.automationUpdatedAt ?? undefined,
+                },
+              }),
+        })
       )
-        return false
+      if (!currentAuthoringAttempt(attempt)) return false
       return adoptAuthoringDecision(decision)
     } catch (error) {
-      if (
-        user()?.uid !== actorUID ||
-        props.proposal.authoringOperationId !== operationId
-      )
+      if (!currentAuthoringAttempt(attempt)) return false
+      if (error instanceof AuthoringDecisionTimedOut) {
+        stallAuthoringAttempt(attempt)
         return false
+      }
       setState("error")
       const operation = t(msg("Couldn't save this workflow"))
       setErrorMsg(toUserFacingError(error, t, { operation }).message)
       notifyError(error, t, { operation })
       return false
     } finally {
-      setAuthoringRequestPending(false)
+      finishAuthoringAttempt(attempt)
     }
   }
 
@@ -1072,31 +1212,27 @@ export const RecipeApprovalCard: Component<{
     const title = spec().name
     if (props.proposal.authoringOperationId) {
       const operationId = props.proposal.authoringOperationId
-      const actorUID = user()?.uid
-      setState("dismissing")
-      setAuthoringRequestPending(true)
+      const attempt = beginAuthoringAttempt(operationId, "dismissing")
       try {
-        const decision = await decideAuthoring(operationId, {
-          choice: "dismiss",
-        })
-        if (
-          user()?.uid === actorUID &&
-          props.proposal.authoringOperationId === operationId
+        const decision = await waitForAuthoringDecision(
+          decideAuthoring(operationId, {
+            choice: "dismiss",
+          })
         )
-          adoptAuthoringDecision(decision)
+        if (currentAuthoringAttempt(attempt)) adoptAuthoringDecision(decision)
       } catch (error) {
-        if (
-          user()?.uid !== actorUID ||
-          props.proposal.authoringOperationId !== operationId
-        )
+        if (!currentAuthoringAttempt(attempt)) return
+        if (error instanceof AuthoringDecisionTimedOut) {
+          stallAuthoringAttempt(attempt)
           return
+        }
         setState("error")
         setErrorMsg(t(msg("Could not save your choice. Try again.")))
         notifyError(error, t, {
           operation: t(msg("Couldn't save your choice")),
         })
       } finally {
-        setAuthoringRequestPending(false)
+        finishAuthoringAttempt(attempt)
       }
     } else {
       setState("cancelled")
@@ -1721,11 +1857,15 @@ export const RecipeApprovalCard: Component<{
                   fallback={<T>Sign in to check this workflow's status.</T>}
                 >
                   <Show
-                    when={statusQuery.isError || statusQuery.isRefetchError}
+                    when={
+                      statusQuery.isError ||
+                      statusQuery.isRefetchError ||
+                      authoringNeedsReconcile()
+                    }
                     fallback={<T>Checking workflow status…</T>}
                   >
                     <T>Could not check this workflow's status.</T>{" "}
-                    <TextAction onClick={() => void statusQuery.refetch()}>
+                    <TextAction onClick={() => void refreshAuthoringStatus()}>
                       <T>Try again</T>
                     </TextAction>
                   </Show>
