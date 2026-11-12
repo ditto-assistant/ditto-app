@@ -1785,6 +1785,47 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
 })
 
 describe("ConnectorChatSurface Slack and Discord send parity", () => {
+  it("renders the reported group-DM mentions using response metadata and preserves source text", () => {
+    mocks.connection.provider = "slack"
+    const text =
+      "<@U0B08KTL8FN> <@U0B030MQMGE> re-review request: <https://github.com/ditto-assistant/heyditto-stack/pull/173|PR>"
+    mocks.messages = [
+      {
+        id: "mention-message",
+        attachments: [],
+        reactions: [],
+        isUnread: false,
+        messageId: "Ggroup:1.0",
+        senderId: "UPEYTON",
+        senderName: "Peyton",
+        sentAt: "2026-11-06T19:24:00Z",
+        isFromSelf: true,
+        text,
+        mentionNames: {
+          U0B08KTL8FN: "Omar Barazanji",
+          U0B030MQMGE: "Nick Anderson",
+        },
+      },
+    ]
+    const { container } = render(() => (
+      <ConnectorChatSurface
+        session={{
+          ...session(),
+          metadata: { provider: "slack", threadKind: "group-dm" },
+        }}
+      />
+    ))
+    const bubble = container.querySelector(".connector-bubble")!
+    expect(bubble.textContent).toContain(
+      "@Omar Barazanji @Nick Anderson re-review request:"
+    )
+    expect(bubble.textContent).not.toContain("@U0B08KTL8FN")
+    expect(bubble.textContent).toContain(
+      "[PR](<https://github.com/ditto-assistant/heyditto-stack/pull/173>)"
+    )
+    expect(mocks.messages[0].text).toBe(text)
+  })
+
   it("routes Slack thread sends through the platform composer as the user", () => {
     mocks.connection.provider = "slack"
     mocks.connection.capabilities = {

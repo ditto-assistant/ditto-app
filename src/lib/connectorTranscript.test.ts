@@ -204,6 +204,29 @@ describe("normalizePlatformMarkup", () => {
     )
   })
 
+  it("resolves group-DM users without changing explicit labels, code or other entities", () => {
+    const raw =
+      "<@U0B08KTL8FN> *<@U0B030MQMGE>* <@U0B08KTL8FN|Omar> <@UUNKNOWN> <#C1> `call <@U0B08KTL8FN>`\n```\n<@U0B030MQMGE>\n```"
+    expect(
+      normalizePlatformMarkup(raw, "slack", {
+        U0B08KTL8FN: "Omar Barazanji",
+        U0B030MQMGE: "Nick Anderson",
+        C1: "wrong",
+      })
+    ).toBe(
+      "@Omar Barazanji **@Nick Anderson** @Omar @UUNKNOWN #C1 `call <@U0B08KTL8FN>`\n```\n<@U0B030MQMGE>\n```"
+    )
+  })
+
+  it("treats resolved names as literal text, including HTML and Markdown punctuation", () => {
+    const label = "N*[i]ck &lt; <img src=x onerror=alert(1)>"
+    const normalized = normalizePlatformMarkup("<@U1>", "slack", { U1: label })
+    const element = document.createElement("div")
+    element.innerHTML = markdown.parse(normalized, { async: false })
+    expect(element.textContent?.trim()).toBe(`@${label}`)
+    expect(element.querySelector("img, a, strong, em")).toBeNull()
+  })
+
   it("renders Discord users, roles, channels and custom emoji without inventing names or images", () => {
     const html = render(
       "<@123> <@!456> <@&789> <#987> <:party_parrot:654> <a:wave:321> 🙂",

@@ -335,6 +335,7 @@ export const ConnectorMessageSchema = z.object({
   clientActionId: z.string().optional().default(""),
   senderId: z.string().optional().default(""),
   senderName: z.string().optional().default(""),
+  mentionNames: z.record(z.string(), z.string()).optional(),
   // Owner-scoped URL serving the sender's cached peer photo (Telegram DM
   // and group avatars). Empty = none cached; render the initials fallback.
   senderAvatarUrl: z.string().optional().default(""),
