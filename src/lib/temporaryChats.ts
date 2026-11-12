@@ -479,7 +479,7 @@ export function recordTemporaryChatUploads(
     // The first tab keeps ownership: a second tab recording into the same
     // chat must not take over (and later delete) the first tab's files.
     for (const key of storageKeys) {
-      if (owner) chat.uploadOwners[key] = owner
+      if (owner && !chat.uploadOwners[key]) chat.uploadOwners[key] = owner
       if (!chat.uploads.includes(key)) chat.uploads.push(key)
     }
   })
