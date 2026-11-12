@@ -50,6 +50,7 @@ vi.mock("@/hooks/useRecipes", () => ({
   useDeleteRecipe: () => ({ mutate: vi.fn() }),
   useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
+  useDecideWorkflowAuthoring: () => vi.fn(),
   useRecordChatCardDecision: () => mocks.recordDecision ?? vi.fn(),
 }))
 

@@ -4,6 +4,7 @@ import type { Result } from "@/types/common"
 import { getErrorStatus } from "@/types/errors"
 import type { ChatWorkflowEntry, WorkflowEntry } from "@/lib/workflowEvents"
 import {
+  type AutomationWriteSpec,
   type AutomationToolsResponse,
   AutomationToolsResponseSchema,
 } from "@/api/automations"
@@ -663,9 +664,48 @@ export const ChatCardStatusSchema = z.object({
 export type ChatCardStatus = z.infer<typeof ChatCardStatusSchema>
 
 export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
-  status: z.enum(["pending", "applying", "applied", "dismissed"]),
+  status: z.enum(["pending", "applying", "applied", "dismissed", "superseded"]),
 })
 export type ChatCardStatusRead = z.infer<typeof ChatCardStatusReadSchema>
+
+/** Exact edits and versions approved by the person; the server commits both
+ * definitions and their decision together. Omit approval only to resume an
+ * already-claimed Apply using its durable server copy. */
+export type WorkflowAuthoringApproval = {
+  workflow: RecipeWriteSpec
+  schedule: AutomationWriteSpec | null
+  scheduleAction: "" | "set" | "clear"
+  recipeId: string
+  recipeUpdatedAt?: string
+  automationId: string
+  automationUpdatedAt?: string
+}
+
+export type WorkflowAuthoringDecisionRequest = {
+  choice: "apply" | "dismiss"
+  approval?: WorkflowAuthoringApproval
+}
+
+export const WorkflowAuthoringDecisionSchema = ChatCardStatusReadSchema.extend({
+  accepted: z.boolean(),
+}).refine((decision) => decision.status !== "applied" || !!decision.recipeId?.trim(), {
+  message: "An applied workflow decision must identify its workflow",
+})
+export type WorkflowAuthoringDecision = z.infer<
+  typeof WorkflowAuthoringDecisionSchema
+>
+
+export function decideWorkflowAuthoring(
+  userId: string,
+  operationId: string,
+  body: WorkflowAuthoringDecisionRequest
+): Promise<Result<WorkflowAuthoringDecision>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/workflow-authoring/${encodeURIComponent(operationId)}/decision`,
+    WorkflowAuthoringDecisionSchema,
+    { method: "POST", body }
+  )
+}
 
 export function setChatCardStatus(
   userId: string,

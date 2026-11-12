@@ -7,6 +7,7 @@ import {
   applyRecipeAction,
   type ChatCardStatus,
   createRecipe,
+  decideWorkflowAuthoring,
   deleteRecipe,
   getRecipeByKey,
   type PendingRecipeAction,
@@ -25,6 +26,7 @@ import {
   runRecipeNow,
   setChatCardStatus,
   updateRecipe,
+  type WorkflowAuthoringDecisionRequest,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
 import { track } from "@/lib/analytics"
@@ -273,6 +275,45 @@ export function useRecordChatCardDecision() {
       if (appendOnly && res.ok.status !== body.status)
         throw new Error("Workflow decision changed")
     }
+  }
+}
+
+/** Authoring Apply/Dismiss is one server transaction. Never infer completion
+ * from a recipe-by-key cache or follow it with a separate status write. */
+export function useDecideWorkflowAuthoring() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return async (
+    operationId: string,
+    body: WorkflowAuthoringDecisionRequest
+  ) => {
+    const uid = user()?.uid
+    if (!uid) throw new Error("Workflow decision unavailable")
+    const queryKey = [
+      "chat-card-status",
+      uid,
+      `workflow-authoring:${operationId}`,
+    ]
+    const res = await decideWorkflowAuthoring(uid, operationId, body)
+    // A GET started before this decision must not later replace its receipt.
+    await queryClient.cancelQueries({ queryKey, exact: true })
+    if (res.err) {
+      // The response can be lost after the claim/commit. Read the ledger before
+      // choosing another action; a retry resumes the same durable approval.
+      await queryClient.invalidateQueries({ queryKey, exact: true })
+      throw res.err
+    }
+    const decision = res.ok!
+    queryClient.setQueryData(queryKey, decision)
+    if (decision.status === "applied") {
+      void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      void queryClient.invalidateQueries({ queryKey: ["automations"] })
+      if (decision.recipeId)
+        void queryClient.invalidateQueries({
+          queryKey: ["recipe", decision.recipeId],
+        })
+    }
+    return decision
   }
 }
 

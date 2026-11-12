@@ -27,6 +27,7 @@ vi.mock("@/hooks/useRecipes", () => ({
     mutate: mocks.runNowAsync,
   }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
+  useDecideWorkflowAuthoring: () => vi.fn(),
   useRecordChatCardDecision: () => vi.fn(),
   useRecipeRunDetail: () => ({
     isSuccess: true,

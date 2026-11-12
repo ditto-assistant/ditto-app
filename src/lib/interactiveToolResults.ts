@@ -23,6 +23,7 @@ export const INTERACTIVE_TOOL_RESULT_KINDS: ReadonlySet<string> = new Set([
   "workflow_action_proposal",
   "workflow_approval_proposal",
   "workflow_authoring_started",
+  "workflow_authoring_proposal",
   "workflow_card",
   "workflow_guide",
   "workflow_template_list",
@@ -69,6 +70,7 @@ const SETTLED_STATUSES: ReadonlySet<string> = new Set([
   "running",
   "started",
   "succeeded",
+  "superseded",
   "synthesizing",
 ])
 
@@ -89,8 +91,14 @@ const LIFECYCLE_APPROVAL_KINDS: ReadonlySet<string> = new Set([
  * settled. Unknown status reads as unresolved, so the card stays visible.
  */
 export const isUnresolvedInteractiveResult = (output: unknown): boolean => {
-  const record = getInteractiveToolResultRecord(output)
+  let record = getInteractiveToolResultRecord(output)
   if (!record) return false
+  if (record.kind === "workflow_authoring_proposal") {
+    const proposal = record.proposal
+    if (!proposal || typeof proposal !== "object" || Array.isArray(proposal))
+      return true
+    record = proposal as Record<string, unknown>
+  }
   const status = record.status
   if (LIFECYCLE_APPROVAL_KINDS.has(record.kind as string)) {
     return !status || status === "awaiting_approval"

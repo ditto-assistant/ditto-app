@@ -190,6 +190,25 @@ describe("GenerativeCardRuntime", () => {
     ).toBeNull()
   })
 
+  it("recognizes the isolated authoring wrapper and derives its workflow metadata", () => {
+    const record = {
+      kind: "workflow_authoring_proposal",
+      proposal: {
+        kind: "recipe_proposal", status: "awaiting_confirmation",
+        authoringOperationId: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+        kgId: "",
+        spec: { name: "Email summary", steps: [] },
+      },
+    }
+    expect(matchGenerativeCard(record)?.kind).toBe("workflow_authoring_proposal")
+    expect(generativeCardMetadata({ kind: record.kind, record })).toEqual({
+      eyebrow: "WORKFLOW", title: "Email summary", status: "Needs you", complete: false,
+    })
+    expect(renderGenerativeCard({
+      ...record, proposal: { ...record.proposal, authoringOperationId: undefined },
+    })).toBeNull()
+  })
+
   it("owns the complete supported card-kind registry", () => {
     expect(GENERATIVE_CARD_KINDS).toEqual([
       "billing_control",
@@ -203,6 +222,7 @@ describe("GenerativeCardRuntime", () => {
       "job_approval_proposal",
       "automation_proposal",
       "workflow_authoring_started",
+      "workflow_authoring_proposal",
       "recipe_proposal",
       "feedback_proposal",
       "workflow_template_list",
