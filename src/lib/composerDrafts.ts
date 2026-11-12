@@ -31,9 +31,15 @@ import {
   saveAgentDraft,
 } from "@/api/userDrafts"
 import { registerDraftFlush } from "@/lib/draftFlushRegistry"
+import {
+  clearTransitionInputs,
+  DRAFT_KEY_PREFIX,
+  isActiveDraftOwner,
+  retainedDirtyDrafts,
+  retainedDraftKey,
+  setActiveDraftOwner,
+} from "@/lib/draftSessionRetention"
 
-/** Namespace for every mirrored draft. Bump on an incompatible shape change. */
-const DRAFT_KEY_PREFIX = "ditto:composer-draft:v1:"
 /** Local-only backups of admitted remote turns, including unknown/live turns. */
 export const REMOTE_TURN_RECOVERY_DRAFT_PREFIX = "remote-recovery:"
 /** Pre-delivery uncertainty records; only a receipt or explicit retry retires them. */
@@ -237,12 +243,21 @@ const parseDraftRecord = (raw: string | null): DraftRecord | null => {
 
 export const readLocalDraft = (scope: DraftScope): DraftRecord | null => {
   const store = storage()
-  if (!store) return null
-  let record: DraftRecord | null = null
+  const retained = isActiveDraftOwner(scope)
+    ? (retainedDirtyDrafts.get(retainedDraftKey(scope)) ?? null)
+    : null
+  let record: DraftRecord | null = retained
   try {
-    record = parseDraftRecord(store.getItem(draftStorageKey(scope)))
+    const stored = store
+      ? parseDraftRecord(store.getItem(draftStorageKey(scope)))
+      : null
+    if (
+      stored &&
+      (!retained || (stored.dirty && stored.updatedAt >= retained.updatedAt))
+    )
+      record = stored
   } catch {
-    return null
+    // An inaccessible store does not erase a session copy.
   }
   if (!record) return null
   // An expired tombstone is indistinguishable from "no draft here": its only
@@ -318,6 +333,7 @@ export const writeLocalDraft = (
   const payload = JSON.stringify(record)
   try {
     store.setItem(key, payload)
+    retainedDirtyDrafts.delete(retainedDraftKey(scope))
     return true
   } catch {
     // A recovery copy must never evict the person's current unsent input.
@@ -326,6 +342,7 @@ export const writeLocalDraft = (
     try {
       if (!evictOldestDrafts(store, key)) return false
       store.setItem(key, payload)
+      retainedDirtyDrafts.delete(retainedDraftKey(scope))
       return true
     } catch {
       return false
@@ -334,6 +351,7 @@ export const writeLocalDraft = (
 }
 
 export const clearLocalDraft = (scope: DraftScope): void => {
+  retainedDirtyDrafts.delete(retainedDraftKey(scope))
   const store = storage()
   if (!store) return
   try {
@@ -354,6 +372,7 @@ export const pruneDraftsOutsideAccount = (keep: {
   accountVersion: number
   uid: string
 }): number => {
+  setActiveDraftOwner(keep)
   const store = storage()
   if (!store) return 0
   const prefix =
@@ -384,7 +403,58 @@ export const pruneDraftsOutsideAccount = (keep: {
         doomed.push(key)
       }
     }
-    for (const key of doomed) store.removeItem(key)
+    for (const key of doomed) {
+      const record = parseDraftRecord(store.getItem(key))
+      try {
+        const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+        if (
+          record?.dirty &&
+          Array.isArray(parts) &&
+          parts.length === 4 &&
+          typeof parts[1] === "string" &&
+          typeof parts[2] === "string" &&
+          typeof parts[3] === "string"
+        ) {
+          const retainedKey = JSON.stringify([parts[1], parts[2], parts[3]])
+          const previous = retainedDirtyDrafts.get(retainedKey)
+          if (!previous || previous.updatedAt <= record.updatedAt)
+            retainedDirtyDrafts.set(retainedKey, record)
+        }
+      } catch {
+        // Do not retain a record with an unknown owner.
+      }
+      store.removeItem(key)
+    }
+    // Once the owner is active again, make its unsynced session drafts durable
+    // under the current version. Failed storage writes stay in memory.
+    for (const [key, record] of retainedDirtyDrafts) {
+      const [uid, agentID, kgID] = JSON.parse(key) as [string, string, string]
+      if (uid !== keep.uid) continue
+      const target = { accountVersion: keep.accountVersion, uid, agentID, kgID }
+      // Storage keys do not record `localOnly`, and receipts are qualified by
+      // it. Operation IDs are unique, so a receipt under either scope proves
+      // the retained edit was already sent.
+      const reconciled = reconcileConfirmedConnectorDraft(
+        { ...target, localOnly: true },
+        reconcileConfirmedConnectorDraft(target, record)
+      )
+      if (
+        record.meta?.connectorSend &&
+        !reconciled.meta?.connectorSend &&
+        !reconciled.prompt &&
+        !hasRestorableMeta(reconciled.meta) &&
+        !reconciled.meta?.connectorRetry
+      ) {
+        retainedDirtyDrafts.delete(key)
+        continue
+      }
+      const current = parseDraftRecord(store.getItem(draftStorageKey(target)))
+      if (current?.dirty && current.updatedAt > reconciled.updatedAt) {
+        retainedDirtyDrafts.delete(key)
+        continue
+      }
+      writeLocalDraft(target, reconciled, { evictOnQuota: false })
+    }
   } catch {
     return 0
   }
@@ -399,6 +469,9 @@ export const pruneDraftsOutsideAccount = (keep: {
  * composer into whatever opens that thread next.
  */
 export const clearAllLocalDrafts = (): number => {
+  retainedDirtyDrafts.clear()
+  clearTransitionInputs()
+  setActiveDraftOwner(null)
   confirmedIntents.clear()
   confirmationSweepCursor = 0
   const store = storage()
@@ -813,7 +886,7 @@ const sendWrite = async ({
   // before the timer fired, drop it rather than writing A's text as B.
   if (writeGuard && !writeGuard(scope)) return
   if (record.prompt === "" && !hasRestorableMeta(record.meta)) {
-    const deleted = await deleteAgentDraft(scope.agentID, scope.kgID)
+    const deleted = await deleteAgentDraft(scope.agentID, scope.kgID, scope.uid)
     if (deleted.err) {
       // The local mirror already holds this text, so a failed write is
       // recoverable rather than lost. Surface it and leave the mirror alone —
@@ -830,7 +903,8 @@ const sendWrite = async ({
     scope.agentID,
     scope.kgID,
     record.prompt,
-    record.meta
+    record.meta,
+    scope.uid
   )
   if (result.err) {
     console.error("Error saving draft:", result.err)
@@ -925,6 +999,8 @@ export const discardDraft = (scope: DraftScope): boolean => {
   pending.get(key)?.saver.cancel()
   pending.delete(key)
   if (scope.localOnly) {
+    // A retained unsynced copy would otherwise be read back or rematerialized.
+    retainedDirtyDrafts.delete(retainedDraftKey(scope))
     const store = storage()
     if (!store) return false
     try {
@@ -944,7 +1020,7 @@ export const discardDraft = (scope: DraftScope): boolean => {
   // server applies for this key.
   void enqueueNetworkWrite(key, async () => {
     if (writeGuard && !writeGuard(scope)) return
-    const result = await deleteAgentDraft(scope.agentID, scope.kgID)
+    const result = await deleteAgentDraft(scope.agentID, scope.kgID, scope.uid)
     if (result.err) console.error("Error clearing draft:", result.err)
   })
   return mirrored

@@ -2,9 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   agentDraftPath,
   AgentDraftSchema,
-  deleteAgentDraft,
-  saveAgentDraft,
+  deleteAgentDraft as deleteDraftForOwner,
+  saveAgentDraft as saveDraftForOwner,
 } from "./userDrafts"
+import type { AgentDraftMetadata } from "./userDrafts"
+
+const saveAgentDraft = (
+  agentID: string,
+  kgID: string | null,
+  prompt: string,
+  metadata?: AgentDraftMetadata
+) => saveDraftForOwner(agentID, kgID, prompt, metadata, "test-user")
+
+const deleteAgentDraft = (agentID: string, kgID: string | null) =>
+  deleteDraftForOwner(agentID, kgID, "test-user")
 
 it("retains connector operation identity and reply metadata through server draft parsing", () => {
   const metadata = {

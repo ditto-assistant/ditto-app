@@ -39,6 +39,9 @@ import type { EnterKeyBehavior } from "@/api/getUser"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
+import { runAccountTransition } from "@/lib/accountTransition"
+import { clearTransitionInputs } from "@/lib/draftSessionRetention"
+import { requestGenUIResponse } from "@/lib/genUIEvents"
 
 const composerBilling = vi.hoisted(() => ({
   read: undefined as undefined | (() => BillingResources | undefined),
@@ -227,8 +230,10 @@ const mockDeleteConversation = vi.fn()
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
 })
+const mockPrincipalCurrent = createSignal(true)
 const mockIsAuthLoading = createSignal(false)
 const mockAccountStateVersion = createSignal(0)
+const mockAppliedAccountScope = createSignal<string | null>(null)
 const mockUserRefetch = vi.fn()
 const mockUserDataVersion = createSignal(0)
 const mockUserDataUpdatedAt = createSignal(1)
@@ -628,6 +633,9 @@ vi.mock("@/contexts/LiveModeContext", () => ({
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     message: mockMessage[0],
+    appliedAccountScope: () =>
+      mockAppliedAccountScope[0]() ??
+      `${mockAccountStateVersion[0]()}:${mockAuthUser[0]()?.uid ?? ""}`,
     setMessage: mockSetMessage,
     appendToMessage: mockAppendToMessage,
     images: mockImages[0],
@@ -689,6 +697,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
+    isCurrentPrincipal: mockPrincipalCurrent[0],
     user: mockAuthUser[0],
     isLoading: mockIsAuthLoading[0],
     // The composer's durable Temporary Chats draft is account-scoped, so this
@@ -1477,7 +1486,9 @@ vi.mock("@/components/ui/textarea", () => ({
     onBlur?: (e: FocusEvent) => void
     placeholder?: string
     disabled?: boolean
+    readonly?: boolean
     autofocus?: boolean
+    "aria-busy"?: "true" | undefined
     "aria-keyshortcuts"?: string
     "data-has-composer-mentions"?: string
     class?: string
@@ -1505,7 +1516,9 @@ vi.mock("@/components/ui/textarea", () => ({
         onBlur={props.onBlur}
         placeholder={props.placeholder}
         disabled={props.disabled}
+        readonly={props.readonly}
         autofocus={props.autofocus}
+        aria-busy={props["aria-busy"]}
         aria-keyshortcuts={props["aria-keyshortcuts"]}
         data-has-composer-mentions={props["data-has-composer-mentions"]}
         class={props.class}
@@ -1627,6 +1640,7 @@ import { temporaryChatSendRequest } from "@/components/shell/temporaryChatCompos
 import {
   codeTaskDraft,
   registerCodeTaskStarter,
+  resubmitCodeTask,
   setCodeTaskDraft,
 } from "@/components/code/codeComposer"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
@@ -1726,6 +1740,7 @@ function filedErrors() {
 const defaultTestMatchMedia = window.matchMedia
 
 beforeEach(() => {
+  clearTransitionInputs()
   // Uploads live in a module-level queue so they survive composer remounts.
   composerAttachmentUploads.clear()
   mockPromptAutocomplete[1](false)
@@ -1782,6 +1797,8 @@ beforeEach(() => {
     ready: true,
   })
   mockAuthUser[1]({ uid: "test-user-123" })
+  mockPrincipalCurrent[1](true)
+  mockAppliedAccountScope[1](null)
   mockIsAuthLoading[1](false)
   mockUserDataVersion[1](0)
   mockUserDataUpdatedAt[1](1)
@@ -2317,6 +2334,571 @@ describe("prompt autocomplete in the real composer", () => {
 })
 
 describe("SendMessage", () => {
+  it("recovers a card draft and attachment after a different thread causes a remount", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    const file = createTestFile("draft.pdf", "application/pdf")
+    mockActiveThreadId[1]("thread-one")
+    mockMessage[1]("first thread draft")
+    mockDocuments[1]([file])
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    const view = renderSendMessage()
+    flush()
+    const action = requestGenUIResponse({
+      uiId: "card",
+      actionId: "accept",
+      response: "approve",
+      a2uiAction: {
+        version: "v0.9",
+        action: {
+          name: "respond",
+          surfaceId: "surface",
+          sourceComponentId: "button",
+          timestamp: "2026-11-08T00:00:00.000Z",
+          context: { actionId: "accept", response: "approve" },
+        },
+      },
+    })
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    mockActiveThreadId[1]("thread-two")
+    mockMessage[1]("second thread draft")
+    mockDocuments[1]([])
+    flush()
+    view.unmount()
+    expect(mockMessage[0]()).toBe("second thread draft")
+    mockMessage[1]("")
+    mockActiveThreadId[1]("thread-one")
+    renderSendMessage()
+    flush()
+    await waitFor(() => expect(mockMessage[0]()).toBe("first thread draft"))
+    expect(mockDocuments[0]()).toEqual([file])
+    consent.resolve(true)
+    await action
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+    expect(mockMessage[0]()).toBe("first thread draft")
+  })
+
+  it("keeps a card draft with its original thread when the user navigates during consent", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    mockActiveThreadId[1]("thread-one")
+    mockMessage[1]("first thread draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const action = requestGenUIResponse({
+      uiId: "card",
+      actionId: "accept",
+      response: "approve",
+      a2uiAction: {
+        version: "v0.9",
+        action: {
+          name: "respond",
+          surfaceId: "surface",
+          sourceComponentId: "button",
+          timestamp: "2026-11-08T00:00:00.000Z",
+          context: { actionId: "accept", response: "approve" },
+        },
+      },
+    })
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    mockActiveThreadId[1]("thread-two")
+    mockMessage[1]("second thread draft")
+    flush()
+    consent.resolve(true)
+    await action
+    expect(mockMessage[0]()).toBe("second thread draft")
+    mockMessage[1]("")
+    mockActiveThreadId[1]("thread-one")
+    flush()
+    await waitFor(() => expect(mockMessage[0]()).toBe("first thread draft"))
+  })
+
+  it("restores a deferred card draft if cross-tab auth returns to the displayed account", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    mockMessage[1]("A private draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const action = requestGenUIResponse({
+      uiId: "card",
+      actionId: "accept",
+      response: "approve",
+      a2uiAction: {
+        version: "v0.9",
+        action: {
+          name: "respond",
+          surfaceId: "surface",
+          sourceComponentId: "button",
+          timestamp: "2026-11-08T00:00:00.000Z",
+          context: { actionId: "accept", response: "approve" },
+        },
+      },
+    })
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    mockPrincipalCurrent[1](false)
+    consent.resolve(true)
+    await action
+    expect(mockMessage[0]()).toBe("approve")
+    mockPrincipalCurrent[1](true)
+    mockAuthUser[1]({ uid: "test-user-123" })
+    flush()
+    await waitFor(() => expect(mockMessage[0]()).toBe("A private draft"))
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it("restores a card action's stashed draft before switching accounts, never into the next account", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    const file = createTestFile("private.pdf", "application/pdf")
+    mockMessage[1]("A private draft")
+    mockDocuments[1]([file])
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const action = requestGenUIResponse({
+      uiId: "card",
+      actionId: "accept",
+      response: "approve",
+      a2uiAction: {
+        version: "v0.9",
+        action: {
+          name: "respond",
+          surfaceId: "surface",
+          sourceComponentId: "button",
+          timestamp: "2026-11-08T00:00:00.000Z",
+          context: { actionId: "accept", response: "approve" },
+        },
+      },
+    })
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    await runAccountTransition(() => {
+      expect(mockMessage[0]()).toBe("A private draft")
+      expect(mockDocuments[0]()).toEqual([file])
+      mockAuthUser[1]({ uid: "other-account" })
+    })
+    mockMessage[1]("B draft")
+    mockDocuments[1]([])
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    consent.resolve(true)
+    await action
+    expect(mockMessage[0]()).toBe("B draft")
+    expect(mockDocuments[0]()).toEqual([])
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it("keeps input typed during account and workspace hydration until that workspace resolves", async () => {
+    mockMessage[1]("old draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    await runAccountTransition(() => mockAuthUser[1]({ uid: "other-account" }))
+    Object.assign(mockActiveGraph.state, {
+      alias: "work",
+      kgID: "",
+      status: "loading",
+      ready: false,
+    })
+    fireEvent.input(textarea, { target: { value: "draft for work" } })
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    expect(mockSetMessage).not.toHaveBeenCalledWith("draft for work")
+    Object.assign(mockActiveGraph.state, {
+      kgID: "kg-work",
+      status: "resolved",
+      ready: true,
+    })
+    // The real graph accessor is reactive; the mock is a plain object, so
+    // drive the effect by delivering the destination provider update here.
+    mockMessage[1]("destination draft")
+    flush()
+    expect(textarea.value).toBe("draft for work")
+    expect(mockSetMessage).toHaveBeenCalledWith("draft for work")
+  })
+
+  it("does not start an old attachment upload under the next account while its draft settles", async () => {
+    const start = vi.spyOn(composerAttachmentUploads, "start")
+    mockDocuments[1]([createTestFile("private.pdf", "application/pdf")])
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    start.mockClear()
+    await runAccountTransition(() => mockAuthUser[1]({ uid: "other-account" }))
+    flush()
+    expect(
+      start.mock.calls.some(([, , scope]) => scope.uid === "other-account")
+    ).toBe(false)
+    start.mockRestore()
+  })
+
+  it("does not attach a file to the previous account while auth is settling", async () => {
+    renderSendMessage()
+    flush()
+    let restore = () => {}
+    await runAccountTransition((undo) => {
+      restore = undo
+    })
+    const picker = document.querySelector<HTMLInputElement>("#pdf-upload")!
+    fireEvent.input(picker, {
+      target: { files: [createTestFile("private.pdf", "application/pdf")] },
+    })
+    expect(mockDocuments[0]()).toEqual([])
+    restore()
+  })
+
+  it("keeps typing scoped to its thread when navigation occurs during account hydration", async () => {
+    mockMessage[1]("old draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    mockActiveThreadId[1]("thread-one")
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    await runAccountTransition(() => mockAuthUser[1]({ uid: "other-account" }))
+    fireEvent.input(textarea, { target: { value: "thread one private text" } })
+    mockActiveThreadId[1]("thread-two")
+    mockMessage[1]("")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    expect(textarea.value).toBe("")
+    expect(mockSetMessage).not.toHaveBeenCalledWith("thread one private text")
+    mockActiveThreadId[1]("thread-one")
+    flush()
+    await waitFor(() => expect(textarea.value).toBe("thread one private text"))
+  })
+
+  it("keeps overlapping auth preparations isolated until both are aborted", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    let restoreFirst = () => {}
+    let restoreSecond = () => {}
+    await runAccountTransition((restore) => {
+      restoreFirst = restore
+    })
+    await runAccountTransition((restore) => {
+      restoreSecond = restore
+    })
+    expect(textarea.value).toBe("")
+    restoreFirst()
+    flush()
+    expect(textarea.value).toBe("")
+    expect(textarea).toHaveAttribute("aria-busy", "true")
+    restoreSecond()
+    flush()
+    expect(textarea.value).toBe("previous account draft")
+    expect(textarea).not.toHaveAttribute("aria-busy")
+  })
+
+  it("does not strand an account switch if the composing field unmounts", async () => {
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    fireEvent.compositionStart(textarea)
+    let switched = false
+    const transition = runAccountTransition(() => {
+      switched = true
+    })
+    await Promise.resolve()
+    expect(switched).toBe(false)
+    cleanup()
+    await transition
+    expect(switched).toBe(true)
+  })
+
+  it("does not strand an account switch if only the composing field detaches", async () => {
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    fireEvent.compositionStart(textarea)
+    let switched = false
+    const transition = runAccountTransition(() => {
+      switched = true
+    })
+    await Promise.resolve()
+    expect(switched).toBe(false)
+    textarea.remove()
+    await transition
+    expect(switched).toBe(true)
+  })
+
+  it("removes old attachment controls from the accessibility tree before publishing the next account", async () => {
+    mockMessage[1]("old draft")
+    mockDocuments[1]([createTestFile("private.pdf", "application/pdf")])
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    expect(screen.getByLabelText("Remove document")).toBeInTheDocument()
+    await runAccountTransition(() => {
+      expect(screen.queryByLabelText("Remove document")).not.toBeInTheDocument()
+      mockAuthUser[1]({ uid: "other-account" })
+    })
+    expect(screen.queryByLabelText("Remove document")).not.toBeInTheDocument()
+    mockDocuments[1]([])
+    mockMessage[1]("")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    expect(screen.queryByLabelText("Remove document")).not.toBeInTheDocument()
+  })
+
+  it("keeps the old field isolated during auth preparation and restores it on abort", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea.value).toBe("previous account draft")
+    textarea.focus()
+    let restore = () => {}
+    await runAccountTransition((undo) => {
+      restore = undo
+    })
+    mockMessage[1]("late previous account update")
+    flush()
+    expect(textarea.value).toBe("")
+    expect(textarea).toHaveAttribute("aria-busy", "true")
+    expect(textarea.readOnly).toBe(true)
+    expect(document.activeElement).toBe(textarea)
+    restore()
+    flush()
+    expect(textarea.value).toBe("late previous account update")
+    expect(textarea.readOnly).toBe(false)
+    expect(document.activeElement).toBe(textarea)
+  })
+
+  it("blocks a submit when Firebase changes before the published user", async () => {
+    mockMessage[1]("old private draft")
+    renderSendMessage()
+    flush()
+    mockPrincipalCurrent[1](false)
+    flush()
+    const submit = mockRegisterSubmitCallback.mock.calls.at(
+      -1
+    )![0] as () => Promise<{ status: string }>
+    expect((await submit()).status).toBe("blocked")
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it("stops a normal send if Firebase changes while consent is pending", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+    mockMessage[1]("old account draft")
+    renderSendMessage()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce())
+    // Firebase may have changed in another tab while the published user and
+    // an open composition still belong to the original account.
+    mockPrincipalCurrent[1](false)
+    consent.resolve(true)
+    await consent.promise
+    await new Promise((done) => setTimeout(done, 0))
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+    expect(mockMessage[0]()).toBe("old account draft")
+  })
+
+  it("keeps the old account's focused composer usable for an open composition while a cross-tab change is held", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    fireEvent.compositionStart(textarea)
+    // Another tab changed Firebase's principal; auth holds publication until
+    // this composition ends, so the screen still belongs to the old account.
+    mockPrincipalCurrent[1](false)
+    flush()
+
+    expect(textarea.value).toBe("previous account draft")
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.readOnly).toBe(false)
+    expect(textarea.disabled).toBe(false)
+    expect(textarea.getAttribute("aria-busy")).toBeNull()
+    expect(textarea.closest("[aria-hidden='true'], [inert], [hidden]")).toBe(
+      null
+    )
+    // Still exposed to assistive technology as the editable field.
+    expect(screen.getAllByRole("textbox")).toContain(textarea)
+
+    // The IME keeps composing into the old account's own draft.
+    fireEvent.input(textarea, {
+      target: { value: "previous account draft にほん" },
+    })
+    fireEvent.compositionEnd(textarea)
+    flush()
+    expect(mockSetMessage).toHaveBeenLastCalledWith(
+      "previous account draft にほん"
+    )
+    expect(document.activeElement).toBe(textarea)
+
+    // Sending stays blocked until the new principal is published.
+    const submit = mockRegisterSubmitCallback.mock.calls.at(
+      -1
+    )![0] as () => Promise<{ status: string }>
+    expect((await submit()).status).toBe("blocked")
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await new Promise((done) => setTimeout(done, 0))
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+  })
+
+  it("keeps pending input with its owner across a second account switch", async () => {
+    mockMessage[1]("old draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    await runAccountTransition(() => mockAuthUser[1]({ uid: "other-account" }))
+    fireEvent.input(textarea, { target: { value: "typed for B" } })
+    await runAccountTransition(() => mockAuthUser[1]({ uid: "third-account" }))
+    mockMessage[1]("")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:third-account`)
+    flush()
+    expect(textarea.value).toBe("")
+    expect(mockSetMessage).not.toHaveBeenCalledWith("typed for B")
+    await runAccountTransition(() => mockAuthUser[1]({ uid: "other-account" }))
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    await waitFor(() => expect(textarea.value).toBe("typed for B"))
+    expect(mockSetMessage).toHaveBeenCalledWith("typed for B")
+  })
+
+  it("keeps typing made while the new account's draft provider is still settling", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    await runAccountTransition(() => mockAuthUser[1]({ uid: "other-account" }))
+    fireEvent.input(textarea, { target: { value: "new text while loading" } })
+    mockMessage[1]("")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    expect(textarea.value).toBe("new text while loading")
+    expect(mockSetMessage).toHaveBeenCalledWith("new text while loading")
+  })
+
+  it("isolates the old focused draft before publishing a new account and preserves an open composition", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    fireEvent.compositionStart(textarea)
+
+    let published = false
+    const transition = runAccountTransition(() => {
+      expect(textarea.value).toBe("")
+      expect(document.activeElement).toBe(textarea)
+      published = true
+      mockAuthUser[1]({ uid: "other-account" })
+    })
+    await Promise.resolve()
+    expect(published).toBe(false)
+    expect(textarea.value).toBe("previous account draft")
+    expect(document.activeElement).toBe(textarea)
+
+    fireEvent.compositionEnd(textarea)
+    await transition
+    expect(published).toBe(true)
+    expect(textarea.value).toBe("")
+    expect(document.activeElement).toBe(textarea)
+
+    mockMessage[1]("")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    fireEvent.input(textarea, { target: { value: "new account text" } })
+    expect(mockSetMessage).toHaveBeenCalledWith("new account text")
+  })
+
+  it("does not restore the old draft into the next account when a published change rolls back", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea.value).toBe("previous account draft")
+
+    await expect(
+      runAccountTransition(() => {
+        // The next account is published, then applying it fails.
+        mockAuthUser[1]({ uid: "other-account" })
+        flush()
+        throw new Error("apply failed")
+      })
+    ).rejects.toThrow("apply failed")
+    flush()
+    expect(textarea.value).not.toContain("previous account draft")
+  })
+
+  it("does not submit the previous account's still-visible field after auth changes", async () => {
+    mockMessage[1]("previous account draft")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:test-user-123`)
+    renderSendMessage()
+    flush()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea.value).toBe("previous account draft")
+    const submit = mockRegisterSubmitCallback.mock.calls.at(
+      -1
+    )![0] as () => Promise<{
+      status: string
+      reason?: string
+    }>
+    mockAuthUser[1]({ uid: "other-account" })
+    // Publish auth while the provider still exposes the prior applied scope.
+    flush()
+    const writesBeforeSwitchSettles = mockSetMessage.mock.calls.length
+    dispatchEvent.input(textarea, {
+      target: { value: "previous account draft plus input" },
+    })
+    expect(mockSetMessage).toHaveBeenCalledTimes(writesBeforeSwitchSettles)
+    expect(await submit()).toEqual({
+      status: "blocked",
+      reason: "The account is still switching.",
+    })
+    expect(mockPrompt).not.toHaveBeenCalled()
+
+    mockMessage[1]("")
+    mockAppliedAccountScope[1](`${mockAccountStateVersion[0]()}:other-account`)
+    flush()
+    fireEvent.input(textarea, { target: { value: "new account draft" } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
   it("hides skills and retries a failed policy in an existing chat", async () => {
     const [failed, setFailed] = createSignal(true)
     const retry = vi.fn(async () => {
@@ -7713,7 +8295,7 @@ describe("SendMessage", () => {
   // Auto-queue follow-ups (FE-3)
   // --------------------------------------------------------------------------
   describe("auto-queue follow-ups", () => {
-    it.each(["account", "lifecycle", "thread", "graph"])(
+    it.each(["account", "principal", "lifecycle", "thread", "graph"])(
       "does not upload queued attachments after %s changes during consent",
       async (change) => {
         const consent = createDeferred<boolean>()
@@ -7729,6 +8311,7 @@ describe("SendMessage", () => {
         )
         if (change === "account")
           mockAuthUser[1]({ ...mockAuthUser[0]()!, uid: "another-user" })
+        if (change === "principal") mockPrincipalCurrent[1](false)
         if (change === "lifecycle")
           mockAccountStateVersion[1]((current) => current + 1)
         if (change === "thread") mockActiveThreadId[1]("another-thread")
@@ -13892,6 +14475,26 @@ describe("Temporary Chats composer text lifecycle", () => {
     surfaces.openNewChat()
   })
 
+  it("does not carry a temporary draft into another account", () => {
+    openTemporarySurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "private temporary draft" } })
+    mockAuthUser[1]({ uid: "other-account" })
+    mockAccountStateVersion[1]((version) => version + 1)
+    flush()
+    expect(textarea.value).toBe("")
+    const before = temporaryChatSendRequest().seq
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    expect(temporaryChatSendRequest().seq).toBe(before)
+    mockAuthUser[1]({ uid: "test-user-123" })
+    mockAccountStateVersion[1]((version) => version + 1)
+    flush()
+    expect(textarea.value).toBe("private temporary draft")
+  })
+
   it("keeps an existing chat draft separate from the temporary draft", () => {
     const surfaces = useSurfaceCoordinator()
     surfaces.openNewChat()
@@ -13968,6 +14571,88 @@ describe("Code mode new-task composer", () => {
     setCodeTaskDraft("")
     clearCodeTask("test-user-123", "")
     useSurfaceCoordinator().openNewChat()
+  })
+
+  it("does not carry a code-task draft into another account", async () => {
+    const starter = vi.fn(async () => ({
+      status: "started" as const,
+      jobId: "job-1",
+    }))
+    const unregister = registerCodeTaskStarter(starter)
+    try {
+      requestCode()
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "private code draft" } })
+      mockAuthUser[1]({ uid: "other-account" })
+      mockAccountStateVersion[1]((version) => version + 1)
+      flush()
+      expect(textarea.value).toBe("")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await Promise.resolve()
+      expect(starter).not.toHaveBeenCalled()
+      mockAuthUser[1]({ uid: "test-user-123" })
+      mockAccountStateVersion[1]((version) => version + 1)
+      flush()
+      expect(textarea.value).toBe("private code draft")
+    } finally {
+      unregister()
+    }
+  })
+
+  it("blocks a code-task retry after Firebase changes its principal", async () => {
+    const starter = vi.fn(async () => ({
+      status: "started" as const,
+      jobId: "job-1",
+    }))
+    const unregister = registerCodeTaskStarter(starter)
+    try {
+      requestCode()
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "private task" } })
+      mockPrincipalCurrent[1](false)
+      flush()
+      resubmitCodeTask()
+      await Promise.resolve()
+      expect(starter).not.toHaveBeenCalled()
+    } finally {
+      unregister()
+    }
+  })
+
+  it("does not start a code task if the account changes during consent", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockReturnValueOnce(consent.promise)
+    const starter = vi.fn(async () => ({
+      status: "started" as const,
+      jobId: "job-1",
+    }))
+    const unregister = registerCodeTaskStarter(starter)
+    try {
+      requestCode()
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "private task" } })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() =>
+        expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce()
+      )
+      mockPrincipalCurrent[1](false)
+      flush()
+      consent.resolve(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(starter).not.toHaveBeenCalled()
+    } finally {
+      unregister()
+    }
   })
 
   it("writes a code task with the chat composer, keeping the chat draft apart", async () => {

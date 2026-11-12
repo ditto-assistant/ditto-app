@@ -54,6 +54,8 @@ interface ComposerSnapshot {
 
 interface ComposeContextType {
   message: Accessor<string>
+  /** Account whose draft state has been applied by this provider. */
+  appliedAccountScope: Accessor<string | null>
   setMessage: (message: string) => void
   appendToMessage: (textToAppend: string) => void
   // Pending attachments live here (not in SendMessage) so they survive a
@@ -192,6 +194,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     Object.values(waitingByAgentId).some((waiting) => waiting === true)
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
+  const [appliedAccountScope, setAppliedAccountScope] = createSignal<
+    string | null
+  >(null)
   // Track if user has typed - prevents draft API response from overwriting user input
   const [userHasTyped, setUserHasTyped] = createSignal(false)
   // Pending attachments — hoisted from SendMessage so they survive a composer
@@ -274,6 +279,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       }
       previousDraftScope = draftScope
       previousAccountScope = accountScope
+      setAppliedAccountScope(accountScope)
 
       // Populate the composer with this scope's saved draft.
       //
@@ -506,6 +512,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     <ComposeContext
       value={{
         message: localMessage,
+        appliedAccountScope,
         setMessage,
         appendToMessage,
         images,

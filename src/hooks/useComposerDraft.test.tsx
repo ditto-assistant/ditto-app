@@ -590,6 +590,31 @@ describe("useComposerDraft restoration", () => {
       expect(localStorage.getItem(draftStorageKey(other))).toBeNull()
     )
   })
+
+  it("keeps an unsynced draft for its owner in this session when switching away and back", async () => {
+    const [uid, setUID] = createSignal("user-a")
+    const [version, setVersion] = createSignal(0)
+    currentUser = () => ({ uid: uid() })
+    currentVersion = version
+    const draft = mount({ agentID: () => "main" })
+    const accountA = draft().scope()!
+    draft().save("offline text for A")
+    flush()
+    expect(readLocalDraft(accountA)?.dirty).toBe(true)
+    setUID("user-b")
+    setVersion(1)
+    flush()
+    await waitFor(() =>
+      expect(localStorage.getItem(draftStorageKey(accountA))).toBeNull()
+    )
+    expect(draft().hydration()?.prompt).not.toBe("offline text for A")
+    setUID("user-a")
+    setVersion(2)
+    flush()
+    await waitFor(() =>
+      expect(draft().hydration()?.prompt).toBe("offline text for A")
+    )
+  })
 })
 
 /** Deliver a server answer AND notify, the way a real query would. */

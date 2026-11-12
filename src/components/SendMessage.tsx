@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
 import {
@@ -78,6 +79,18 @@ import {
   turnStateFor,
 } from "@/lib/chat/composerMachines"
 import { createComposerField } from "@/lib/chat/composerField"
+import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
+import {
+  actionDraftRecoveryRevision,
+  rememberActionDraftRecovery,
+  takeActionDraftRecoveries,
+} from "@/lib/actionDraftRecovery"
+import {
+  rememberTransitionInput,
+  retainPendingSessionDraft,
+  takeTransitionInput,
+  type TransitionInputScope,
+} from "@/lib/draftSessionRetention"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   FLAG_CHAT_PLACEMENT,
@@ -300,7 +313,12 @@ import {
   type LivePromptControl,
   onLivePromptRequest,
 } from "@/lib/livePromptEvents"
-import { createAsideQueue, runAside } from "@/lib/composerAside"
+import {
+  createAsideQueue,
+  restoreAsideList,
+  restoreAsideText,
+  runAside,
+} from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { onRetryReplyRequest } from "@/lib/retryReply"
 import { activeBotFor } from "@/components/shell/activeBot"
@@ -1098,6 +1116,13 @@ export default function SendMessage(props: SendMessageProps) {
   // same mentions, drafts and keyboard as Chats, but submit hands the prompt
   // to the Code surface instead of sending a chat turn (codeComposer.ts).
   const codeComposerAuth = useAuth()
+  const surfaceAccountScope = () =>
+    `${codeComposerAuth.accountScopedStateVersion()}:${codeComposerAuth.user()?.uid ?? ""}`
+  const [appliedCodeSurfaceScope, setAppliedCodeSurfaceScope] = createSignal<
+    string | null
+  >(null)
+  const [appliedTemporarySurfaceScope, setAppliedTemporarySurfaceScope] =
+    createSignal<string | null>(null)
   const codeComposerActive = (): boolean =>
     codeStartViewActive(codeComposerAuth.user()?.uid ?? "", activeGraph().kgID)
   // A code task's own thread: the chat composer continues the task through
@@ -1129,16 +1154,26 @@ export default function SendMessage(props: SendMessageProps) {
   })
   let lastAppliedCodeDraft: string | null = null
   createEffect(
-    () => [codeDraft.scopeKey(), codeDraft.hydration()],
-    () => {
-      const scopeKey = codeDraft.scopeKey()
-      const resolved = codeDraft.hydration()
+    () =>
+      [
+        surfaceAccountScope(),
+        codeComposerAuth.user()?.uid ?? "",
+        codeDraft.scopeKey(),
+        codeDraft.hydration(),
+      ] as const,
+    ([accountScope, uid, scopeKey, resolved]) => {
+      const next = scopeSurfaceDraft("code", uid, untrack(codeTaskDraft))
+      if (next.changed) {
+        setCodeTaskDraft(next.text)
+        lastAppliedCodeDraft = null
+      }
+      setAppliedCodeSurfaceScope(accountScope)
       if (!scopeKey || !resolved) return
       const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
       if (identity === lastAppliedCodeDraft) return
       lastAppliedCodeDraft = identity
       untrack(() => {
-        const current = codeTaskDraft()
+        const current = next.changed ? next.text : codeTaskDraft()
         if (current !== "" && current !== resolved.prompt) return
         setCodeTaskDraft(resolved.prompt)
       })
@@ -1163,10 +1198,24 @@ export default function SendMessage(props: SendMessageProps) {
   })
   let lastAppliedTemporaryDraft: string | null = null
   createEffect(
-    () => [temporaryDraft.scopeKey(), temporaryDraft.hydration()],
-    () => {
-      const scopeKey = temporaryDraft.scopeKey()
-      const resolved = temporaryDraft.hydration()
+    () =>
+      [
+        surfaceAccountScope(),
+        codeComposerAuth.user()?.uid ?? "",
+        temporaryDraft.scopeKey(),
+        temporaryDraft.hydration(),
+      ] as const,
+    ([accountScope, uid, scopeKey, resolved]) => {
+      const next = scopeSurfaceDraft(
+        "temporary",
+        uid,
+        untrack(composerSurfaces.temporaryChatDraft)
+      )
+      if (next.changed) {
+        composerSurfaces.setTemporaryChatDraft(next.text)
+        lastAppliedTemporaryDraft = null
+      }
+      setAppliedTemporarySurfaceScope(accountScope)
       if (!scopeKey || !resolved) return
       const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
       if (identity === lastAppliedTemporaryDraft) return
@@ -1174,7 +1223,9 @@ export default function SendMessage(props: SendMessageProps) {
       untrack(() => {
         // Never over text typed since: the signal already holding something
         // different is newer than anything being restored.
-        const current = composerSurfaces.temporaryChatDraft()
+        const current = next.changed
+          ? next.text
+          : composerSurfaces.temporaryChatDraft()
         if (current !== "" && current !== resolved.prompt) return
         composerSurfaces.setTemporaryChatDraft(resolved.prompt)
       })
@@ -1222,12 +1273,75 @@ export default function SendMessage(props: SendMessageProps) {
   // The draft machine's third state: an IME composition is open on the field
   // (Gboard keeps the word being typed open until it is committed).
   const [promptComposing, setPromptComposing] = createSignal(false)
+  const compositionWaiters = new Set<() => void>()
   // The field is uncontrolled and has one writer. What the user types stays
   // in the DOM; the draft is written into it only when the two disagree, and
   // never while a composition is open (see composerField).
   const composerField = createComposerField({
-    onComposingChange: setPromptComposing,
+    onComposingChange: (composing) => {
+      setPromptComposing(composing)
+      if (!composing) {
+        for (const resolve of compositionWaiters) resolve()
+        compositionWaiters.clear()
+      }
+    },
   })
+  // The uncontrolled field can still display the previous account's text
+  // after auth changes and before the draft writer runs.
+  let composerFieldAccountScope: string | null = null
+  let composerFieldInputKey: string | null = null
+  const [accountTransitionMasked, setAccountTransitionMasked] =
+    createSignal(false)
+  let transitionSourceScope: string | null = null
+  const [transitionInputRevision, setTransitionInputRevision] = createSignal(0)
+  let accountIsolation: {
+    scope: string
+    owners: number
+    field: HTMLTextAreaElement | undefined
+    value: string
+    wasMasked: boolean
+    previousSourceScope: string | null
+  } | null = null
+  let composerDisposed = false
+  const accountDraftRestores = new Map<
+    () => void,
+    {
+      scope: string
+      identity: string
+      deferred: boolean
+      release: () => void
+      orphan: () => void
+    }
+  >()
+  const [deferredRestoreRevision, setDeferredRestoreRevision] = createSignal(0)
+  const registerAccountDraftRestore = (
+    restore: () => void,
+    hasDraft: boolean,
+    orphan: () => void
+  ) => {
+    if (!hasDraft) return () => {}
+    accountDraftRestores.set(restore, {
+      scope: activeComposerAccountScope(),
+      identity: actionDraftIdentity(),
+      deferred: false,
+      orphan,
+      release: retainPendingSessionDraft(authUser()?.uid, () => {
+        accountDraftRestores.delete(restore)
+      }),
+    })
+    return () => {
+      const record = accountDraftRestores.get(restore)
+      if (!record) return
+      accountDraftRestores.delete(restore)
+      record.release()
+    }
+  }
+  const deferAccountDraftRestore = (restore: () => void) => {
+    const record = accountDraftRestores.get(restore)
+    if (!record) return
+    record.deferred = true
+    setDeferredRestoreRevision((value) => value + 1)
+  }
   // Set by the textarea's ref. Tracked so a field the user has not typed in
   // yet is brought back to the draft if anything (the Textarea wrapper's own
   // initial value) wrote over it after the ref ran.
@@ -1450,6 +1564,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
   )
   const imageInputDisabledReason = createMemo(() => {
+    if (accountTransitionMasked() || !codeComposerAuth.isCurrentPrincipal())
+      return t(msg("Wait for account switching to finish"))
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
@@ -1462,6 +1578,8 @@ export default function SendMessage(props: SendMessageProps) {
     return ""
   })
   const fileInputDisabledReason = createMemo(() => {
+    if (accountTransitionMasked() || !codeComposerAuth.isCurrentPrincipal())
+      return t(msg("Wait for account switching to finish"))
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
@@ -1474,6 +1592,8 @@ export default function SendMessage(props: SendMessageProps) {
     return ""
   })
   const audioInputDisabledReason = createMemo(() => {
+    if (accountTransitionMasked() || !codeComposerAuth.isCurrentPrincipal())
+      return t(msg("Wait for account switching to finish"))
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
@@ -1602,6 +1722,7 @@ export default function SendMessage(props: SendMessageProps) {
     setIsWaitingForResponse,
     registerSubmitCallback,
     beforeSubmit,
+    appliedAccountScope,
     appendToMessage,
     images,
     setImages,
@@ -1618,15 +1739,6 @@ export default function SendMessage(props: SendMessageProps) {
     isAnyThreadWaitingInAnyGraph,
     setDepartingPrompt,
   } = useComposeContext()
-  // Declared after `message` exists: a Solid 2 effect's compute runs at
-  // creation, and reading `composerText()` before this point threw
-  // "Cannot access 'message' before initialization" on every mount.
-  createEffect(
-    () => [composerFieldElement(), composerText()] as const,
-    ([element, text]) => {
-      if (element) composerField.write(text)
-    }
-  )
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
@@ -1636,7 +1748,151 @@ export default function SendMessage(props: SendMessageProps) {
     user: authUser,
     isLoading: isAuthLoading,
     accountScopedStateVersion,
+    isCurrentPrincipal,
   } = useAuth()
+  const activeComposerAccountScope = () =>
+    `${accountScopedStateVersion()}:${authUser()?.uid ?? ""}`
+  const transitionInputScope = (): TransitionInputScope => ({
+    uid: authUser()?.uid ?? "",
+    kgID: activeKgID(),
+    graphAlias: activeGraph().alias,
+    graphReady: activeGraph().ready,
+    agentID: activeThreadId() ?? MAIN_SESSION_ID,
+    surface: temporaryComposerActive()
+      ? "temporary"
+      : codeComposerActive()
+        ? "code"
+        : "chat",
+  })
+  // The alias stays stable while a workspace's kgID is resolving. The user,
+  // workspace, thread and composer surface must all match before restoring.
+  const actionDraftIdentity = () => {
+    const { uid, graphAlias, agentID, surface } = transitionInputScope()
+    return JSON.stringify([uid, graphAlias, agentID, surface])
+  }
+  const actionDraftScope = () =>
+    JSON.stringify([activeComposerAccountScope(), actionDraftIdentity()])
+  const composerSurfaceBelongsToActiveAccount = () =>
+    temporaryComposerActive()
+      ? appliedTemporarySurfaceScope() === activeComposerAccountScope()
+      : codeComposerActive()
+        ? appliedCodeSurfaceScope() === activeComposerAccountScope()
+        : true
+  const composerFieldBelongsToActiveAccount = () =>
+    !accountTransitionMasked() &&
+    appliedAccountScope() === activeComposerAccountScope() &&
+    composerSurfaceBelongsToActiveAccount() &&
+    composerFieldAccountScope === activeComposerAccountScope()
+  onCleanup(() => {
+    composerDisposed = true
+    const scope = activeComposerAccountScope()
+    for (const [restore, record] of accountDraftRestores) {
+      if (
+        isCurrentPrincipal() &&
+        record.scope === scope &&
+        record.identity === actionDraftIdentity() &&
+        appliedAccountScope() === scope
+      )
+        restore()
+      else {
+        record.orphan()
+      }
+    }
+  })
+  // A cross-tab Firebase change can return to this account while an IME was
+  // still open, without publishing an intervening user. Restore only actions
+  // that finished and explicitly deferred their draft in that window.
+  createEffect(
+    () =>
+      [
+        authUser(),
+        accountScopedStateVersion(),
+        isCurrentPrincipal(),
+        appliedAccountScope(),
+        promptComposing(),
+        accountTransitionMasked(),
+        transitionInputScope(),
+        composerSurfaceBelongsToActiveAccount(),
+        deferredRestoreRevision(),
+        actionDraftRecoveryRevision(),
+      ] as const,
+    () => {
+      const scope = activeComposerAccountScope()
+      if (
+        !isCurrentPrincipal() ||
+        promptComposing() ||
+        accountTransitionMasked() ||
+        !transitionInputScope().graphReady ||
+        !composerSurfaceBelongsToActiveAccount() ||
+        appliedAccountScope() !== scope
+      )
+        return
+      for (const [restore, record] of accountDraftRestores) {
+        if (record.deferred && record.identity === actionDraftIdentity())
+          restore()
+      }
+      for (const snapshot of takeActionDraftRecoveries(actionDraftIdentity())) {
+        setMessage(restoreAsideText(snapshot.draft, snapshot.placed, message()))
+        setComposerMentions(
+          restoreAsideList(snapshot.mentions, composerMentions())
+        )
+        setImages(restoreAsideList(snapshot.images, images()))
+        setDocuments(restoreAsideList(snapshot.documents, documents()))
+        setAudios(restoreAsideList(snapshot.audios, audios()))
+      }
+    }
+  )
+  // Only assign ownership once the provider has applied that account and
+  // its text has reached the field. Composition can postpone that write.
+  createEffect(
+    () =>
+      [
+        composerFieldElement(),
+        composerText(),
+        appliedAccountScope(),
+        promptComposing(),
+        activeComposerAccountScope(),
+        composerSurfaceBelongsToActiveAccount(),
+        accountTransitionMasked(),
+        transitionInputScope(),
+        transitionInputRevision(),
+      ] as const,
+    ([
+      element,
+      text,
+      scope,
+      composing,
+      activeScope,
+      surfaceReady,
+      masked,
+      inputScope,
+    ]) => {
+      if (!element || !scope || scope !== activeScope || !surfaceReady) return
+      if (masked && scope === transitionSourceScope) return
+      if (masked && !inputScope.graphReady) return
+      const pending = inputScope.uid
+        ? takeTransitionInput(inputScope)
+        : undefined
+      const nextText = pending ?? text
+      if (pending !== undefined) setComposerText(pending)
+      const inputKey = JSON.stringify(inputScope)
+      composerField.write(nextText, {
+        replace:
+          (composerFieldAccountScope !== null &&
+            composerFieldAccountScope !== scope) ||
+          (composerFieldInputKey !== null &&
+            composerFieldInputKey !== inputKey),
+      })
+      if (!composing && element.value === nextText) {
+        composerFieldAccountScope = scope
+        composerFieldInputKey = inputKey
+        if (scope !== transitionSourceScope) {
+          accountIsolation = null
+          setAccountTransitionMasked(false)
+        }
+      }
+    }
+  )
   const canUseThreadQueue = () => {
     const uid = authUser()?.uid
     const graph = activeGraph()
@@ -1751,12 +2007,28 @@ export default function SendMessage(props: SendMessageProps) {
       audios: audios(),
       user: authUser(),
       sessionId: activeThreadId() ?? "main",
+      ownershipReady:
+        !accountTransitionMasked() &&
+        appliedAccountScope() === activeComposerAccountScope() &&
+        isCurrentPrincipal(),
       eligible:
         aiDataConsentAccepted() &&
         !temporaryComposerActive() &&
         !codeComposerActive(),
     }),
-    ({ images, documents, audios, user, sessionId, eligible }) => {
+    ({
+      images,
+      documents,
+      audios,
+      user,
+      sessionId,
+      ownershipReady,
+      eligible,
+    }) => {
+      // Do not start an old attachment for a new principal. Leave already
+      // captured uploads alone until the provider has applied the new scope;
+      // cancelling them here can break a send that already awaits its upload.
+      if (!ownershipReady) return
       // An ineligible composer (no consent, Temporary Chat, code task) holds
       // no upload state, so a failed chip there offers no Retry to upload
       // with. A send already awaiting an upload is unaffected (pinned).
@@ -2092,6 +2364,104 @@ export default function SendMessage(props: SendMessageProps) {
   const [composerMentions, setComposerMentions] = createSignal<
     ComposerContextMention[]
   >([])
+  onSettled(() => {
+    const compositionOpenOnAttachedField = () =>
+      !!textAreaRef?.isConnected && composerField.composing()
+    const unregister = registerAccountTransitionParticipant({
+      ready: () => !compositionOpenOnAttachedField(),
+      waitUntilReady: async () => {
+        if (compositionOpenOnAttachedField()) {
+          const field = textAreaRef
+          await new Promise<void>((resolve) => {
+            const observer = new MutationObserver(() => {
+              if (!field.isConnected) done()
+            })
+            const done = () => {
+              observer.disconnect()
+              compositionWaiters.delete(done)
+              resolve()
+            }
+            compositionWaiters.add(done)
+            observer.observe(document.documentElement, {
+              childList: true,
+              subtree: true,
+            })
+            if (!field.isConnected || !composerField.composing()) done()
+          })
+        }
+      },
+      isolate: () => {
+        // Asides temporarily put their own text in the shared composer. Put
+        // the owner's draft back before changing the account so an eventual
+        // async completion cannot restore that draft into the next account.
+        if (accountDraftRestores.size) {
+          for (const [restore, record] of accountDraftRestores) {
+            if (record.identity === actionDraftIdentity()) restore()
+            else record.deferred = true
+          }
+          flush()
+        }
+        const scope = activeComposerAccountScope()
+        if (accountIsolation?.scope === scope && accountTransitionMasked()) {
+          const isolation = accountIsolation
+          isolation.owners++
+          return () => releaseIsolation(isolation)
+        }
+        const field = textAreaRef
+        const previous = field?.value ?? ""
+        const previouslyMasked = accountTransitionMasked()
+        const previousSourceScope = transitionSourceScope
+        transitionSourceScope = scope
+        // Some IMEs deliver their final input after compositionend. Save the
+        // DOM's committed value while it still belongs to the old account.
+        if (
+          field?.isConnected &&
+          composerFieldBelongsToActiveAccount() &&
+          previous !== composerText()
+        )
+          setComposerText(previous)
+        const isolation = {
+          scope,
+          owners: 1,
+          field,
+          value: previous,
+          wasMasked: previouslyMasked,
+          previousSourceScope,
+        }
+        accountIsolation = isolation
+        const restore = () => releaseIsolation(isolation)
+        try {
+          setAccountTransitionMasked(true)
+          composerField.write("", { replace: true })
+          flush()
+        } catch (error) {
+          restore()
+          throw error
+        }
+        return restore
+      },
+    })
+    return () => {
+      unregister()
+      for (const resolve of compositionWaiters) resolve()
+      compositionWaiters.clear()
+    }
+  })
+  function releaseIsolation(isolation: NonNullable<typeof accountIsolation>) {
+    if (accountIsolation !== isolation || --isolation.owners > 0) return
+    accountIsolation = null
+    // A failed change can roll back after the next account was published;
+    // the stashed draft goes back only to the scope it was taken from.
+    if (
+      isolation.field?.isConnected &&
+      isolation.scope === activeComposerAccountScope() &&
+      isCurrentPrincipal()
+    )
+      composerField.write(isolation.value, { replace: true })
+    setAccountTransitionMasked(isolation.wasMasked)
+    transitionSourceScope = isolation.previousSourceScope
+    flush()
+  }
   const [composerScrollTop, setComposerScrollTop] = createSignal(0)
   createEffect(
     () =>
@@ -5272,6 +5642,8 @@ export default function SendMessage(props: SendMessageProps) {
     const queuedMentions = [...composerMentions()]
     const queueAccountVersion = accountScopedStateVersion()
     const sameQueueAccount = () =>
+      !composerDisposed &&
+      isCurrentPrincipal() &&
       authUser()?.uid === userID &&
       accountScopedStateVersion() === queueAccountVersion
     const queueContextChanged = () =>
@@ -6249,6 +6621,12 @@ export default function SendMessage(props: SendMessageProps) {
   // exactly as they do for a chat message, and the draft clears only once the
   // task was accepted.
   const submitCodeTask = async (): Promise<ComposeSubmitReceipt> => {
+    if (
+      !isCurrentPrincipal() ||
+      appliedAccountScope() !== activeComposerAccountScope() ||
+      (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+    )
+      return { status: "blocked", reason: "The account is still switching." }
     if (codeTaskStarting()) {
       return { status: "blocked", reason: "A task is already starting." }
     }
@@ -6260,6 +6638,7 @@ export default function SendMessage(props: SendMessageProps) {
     const catalog = [...mentionItems()]
     const submittedDraft = codeTaskDraft()
     const submittedRevision = codeDraftRevision
+    const submittedUID = authUser()?.uid
     setCodeTaskStarting(true)
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
@@ -6272,6 +6651,13 @@ export default function SendMessage(props: SendMessageProps) {
           reason: "AI processing permission is required before sending.",
         }
       }
+      if (
+        submittedUID !== authUser()?.uid ||
+        !isCurrentPrincipal() ||
+        appliedAccountScope() !== activeComposerAccountScope() ||
+        (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+      )
+        return { status: "blocked", reason: "The account is still switching." }
       const result = await startCodeTaskFromComposer({
         prompt: serializeComposerMentions(text, mentions).trim(),
         displayPrompt: text.trim(),
@@ -6311,9 +6697,21 @@ export default function SendMessage(props: SendMessageProps) {
     options: { targetThreadID?: string; voiceAgent?: boolean } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    if (
+      !isCurrentPrincipal() ||
+      appliedAccountScope() !== activeComposerAccountScope() ||
+      (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+    )
+      return { status: "blocked", reason: "The account is still switching." }
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
     if (composerField.composing()) await composerField.commitComposition()
+    if (
+      !isCurrentPrincipal() ||
+      appliedAccountScope() !== activeComposerAccountScope() ||
+      (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+    )
+      return { status: "blocked", reason: "The account is still switching." }
     if (codeComposerActive()) return submitCodeTask()
     const codeReplyBlocked = codeThreadReplyBlockedReason()
     if (codeReplyBlocked) {
@@ -6490,6 +6888,8 @@ export default function SendMessage(props: SendMessageProps) {
     )
     const submissionAccountVersion = accountScopedStateVersion()
     const sameSubmissionAccount = () =>
+      !composerDisposed &&
+      isCurrentPrincipal() &&
       authUser()?.uid === userID &&
       accountScopedStateVersion() === submissionAccountVersion
     const sameSubmissionScope = () =>
@@ -6648,7 +7048,7 @@ export default function SendMessage(props: SendMessageProps) {
           kgID: target.kgID,
         })
         if (
-          authUser()?.uid !== userID ||
+          !sameSubmissionAccount() ||
           !activeGraphTargetMatches(target, activeGraph()) ||
           pendingAgentThread() !== pendingAgent
         ) {
@@ -6834,7 +7234,7 @@ export default function SendMessage(props: SendMessageProps) {
           // Personal Main is "" in one place and undefined in another;
           // they are the same memory.
           if (
-            authUser()?.uid !== userID ||
+            !sameSubmissionAccount() ||
             (activeKgID() ?? "") !== (target.kgID ?? "")
           )
             return
@@ -6894,7 +7294,7 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "blocked", reason: "Couldn't start a new thread." }
         }
         if (
-          authUser()?.uid !== userID ||
+          !sameSubmissionAccount() ||
           !activeGraphTargetMatches(target, activeGraph()) ||
           pendingAgentThread() !== pendingAgent
         ) {
@@ -8120,6 +8520,20 @@ export default function SendMessage(props: SendMessageProps) {
         cardTitle,
         actionLabel,
       }) => {
+        const accountScope = activeComposerAccountScope()
+        const draftScope = actionDraftScope()
+        const draftIdentity = actionDraftIdentity()
+        const draftUID = authUser()?.uid ?? ""
+        if (
+          composerDisposed ||
+          !isCurrentPrincipal() ||
+          appliedAccountScope() !== accountScope ||
+          (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
+        )
+          return {
+            status: "blocked",
+            reason: "The account is still switching.",
+          }
         pendingGenUIAction = a2uiAction
         pendingGenUIMeta = cardTitle
           ? { uiId, cardTitle, actionLabel: actionLabel ?? "" }
@@ -8135,12 +8549,65 @@ export default function SendMessage(props: SendMessageProps) {
         const pendingImages = images()
         const pendingDocuments = documents()
         const pendingAudios = audios()
+        const pendingMentions = composerMentions()
+        let restored = false
+        let unregister = () => {}
+        const restore = () => {
+          if (restored) return
+          restored = true
+          unregister()
+          if (pendingGenUIAction === a2uiAction) {
+            pendingGenUIAction = undefined
+            pendingGenUIMeta = undefined
+          }
+          setMessage(restoreAsideText(draft, response, message()))
+          setComposerMentions(
+            restoreAsideList(pendingMentions, composerMentions())
+          )
+          setImages(restoreAsideList(pendingImages, images()))
+          setDocuments(restoreAsideList(pendingDocuments, documents()))
+          setAudios(restoreAsideList(pendingAudios, audios()))
+        }
+        const orphan = () => {
+          if (restored) return
+          restored = true
+          unregister()
+          rememberActionDraftRecovery({
+            identity: draftIdentity,
+            uid: draftUID,
+            draft,
+            placed: response,
+            mentions: [...pendingMentions],
+            images: [...pendingImages],
+            documents: [...pendingDocuments],
+            audios: [...pendingAudios],
+          })
+        }
+        unregister = registerAccountDraftRestore(
+          restore,
+          !!draft ||
+            pendingMentions.length > 0 ||
+            pendingImages.length > 0 ||
+            pendingDocuments.length > 0 ||
+            pendingAudios.length > 0,
+          orphan
+        )
         try {
           setImages([])
           setDocuments([])
           setAudios([])
+          setComposerMentions([])
           setMessage(response)
           await Promise.resolve()
+          if (
+            composerDisposed ||
+            !isCurrentPrincipal() ||
+            actionDraftScope() !== draftScope
+          )
+            return {
+              status: "blocked",
+              reason: "The account is still switching.",
+            }
           const receipt = await handleSubmit(
             undefined,
             sessionId ? { targetThreadID: sessionId } : undefined
@@ -8168,12 +8635,17 @@ export default function SendMessage(props: SendMessageProps) {
           }
           return receipt
         } finally {
-          pendingGenUIAction = undefined
-          pendingGenUIMeta = undefined
-          setMessage(draft)
-          setImages(pendingImages)
-          setDocuments(pendingDocuments)
-          setAudios(pendingAudios)
+          if (pendingGenUIAction === a2uiAction) {
+            pendingGenUIAction = undefined
+            pendingGenUIMeta = undefined
+          }
+          if (
+            !composerDisposed &&
+            isCurrentPrincipal() &&
+            actionDraftScope() === draftScope
+          )
+            restore()
+          else deferAccountDraftRestore(restore)
         }
       }
     )
@@ -8208,6 +8680,26 @@ export default function SendMessage(props: SendMessageProps) {
     audios,
     setAudios,
     isEditing: () => !!editingMessage(),
+    registerAccountRestore: registerAccountDraftRestore,
+    deferAccountRestore: deferAccountDraftRestore,
+    accountScope: actionDraftScope,
+    canRestoreAccountScope: (scope: string) =>
+      !composerDisposed && isCurrentPrincipal() && actionDraftScope() === scope,
+    orphanAccountDraft: (
+      scope: string,
+      snapshot: {
+        draft: string
+        placed: string
+        mentions: ComposerContextMention[]
+        images: Array<string | File>
+        documents: File[]
+        audios: File[]
+      }
+    ) => {
+      const [, identity] = JSON.parse(scope) as [string, string]
+      const [uid] = JSON.parse(identity) as [string]
+      rememberActionDraftRecovery({ identity, uid, ...snapshot })
+    },
     submit: (options?: { targetThreadID?: string; voiceAgent?: boolean }) =>
       handleSubmit(undefined, options),
   }
@@ -8215,8 +8707,21 @@ export default function SendMessage(props: SendMessageProps) {
     text: string,
     options?: { targetThreadID?: string; voiceAgent?: boolean },
     control?: LivePromptControl
-  ): Promise<ComposeSubmitReceipt> =>
-    enqueueAside(() => runAside(asideComposer, text, options, control))
+  ): Promise<ComposeSubmitReceipt> => {
+    const scope = actionDraftScope()
+    return enqueueAside(() => {
+      if (
+        composerDisposed ||
+        !isCurrentPrincipal() ||
+        actionDraftScope() !== scope
+      )
+        return Promise.resolve({
+          status: "blocked" as const,
+          reason: "The account is still switching.",
+        })
+      return runAside(asideComposer, text, options, control)
+    })
+  }
   onSettled(() => {
     const stopListening = onErrorFeedbackRequest(({ prompt }) =>
       submitAside(prompt)
@@ -8248,6 +8753,10 @@ export default function SendMessage(props: SendMessageProps) {
   const handleImageUpload = (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
+    if (accountTransitionMasked() || !isCurrentPrincipal()) {
+      event.currentTarget.value = ""
+      return
+    }
     if (rejectUnsupportedImageInput()) {
       event.currentTarget.value = ""
       return
@@ -8281,6 +8790,8 @@ export default function SendMessage(props: SendMessageProps) {
     routing: AttachmentRouting,
     source: "picker" | "drop"
   ) => {
+    if (accountTransitionMasked() || !isCurrentPrincipal()) return
+    const owner = authUser()?.uid
     const suffix = source === "drop" ? "_drop" : ""
     if (routing.images.length > 0) {
       track("compose", { action: "attach", context: `image${suffix}` })
@@ -8297,6 +8808,12 @@ export default function SendMessage(props: SendMessageProps) {
           toast.error(message)
         )
       : routing.documents
+    if (
+      accountTransitionMasked() ||
+      !isCurrentPrincipal() ||
+      owner !== authUser()?.uid
+    )
+      return
     if (documents.length > 0) {
       track("compose", { action: "attach", context: `document${suffix}` })
       setDocuments((prev) => [...prev, ...documents])
@@ -8356,6 +8873,10 @@ export default function SendMessage(props: SendMessageProps) {
   const handleDocumentUpload = async (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
+    if (accountTransitionMasked() || !isCurrentPrincipal()) {
+      event.currentTarget.value = ""
+      return
+    }
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
@@ -8373,6 +8894,10 @@ export default function SendMessage(props: SendMessageProps) {
   const handleAudioUpload = (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
+    if (accountTransitionMasked() || !isCurrentPrincipal()) {
+      event.currentTarget.value = ""
+      return
+    }
     if (rejectUnsupportedAudioInput()) {
       event.currentTarget.value = ""
       return
@@ -8542,6 +9067,18 @@ export default function SendMessage(props: SendMessageProps) {
   const handleTextareaChange = (
     e: Event & { currentTarget: HTMLTextAreaElement }
   ) => {
+    if (!composerFieldBelongsToActiveAccount()) {
+      const uid = authUser()?.uid
+      if (
+        accountTransitionMasked() &&
+        uid &&
+        activeComposerAccountScope() !== transitionSourceScope
+      ) {
+        rememberTransitionInput(transitionInputScope(), e.currentTarget.value)
+        setTransitionInputRevision((value) => value + 1)
+      }
+      return
+    }
     if (shouldAutoFocusTextarea()) {
       renewComposerFocusLease()
     }
@@ -8723,6 +9260,17 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handlePaste = (event: ClipboardEvent) => {
+    if (accountTransitionMasked() || !isCurrentPrincipal()) {
+      if (
+        Array.from(event.clipboardData?.items ?? []).some((item) =>
+          item.type.startsWith("image/")
+        )
+      ) {
+        event.preventDefault()
+        toast.error(t(msg("Wait for account switching to finish")))
+      }
+      return
+    }
     const items = event.clipboardData?.items
     if (items) {
       for (let i = 0; i < items.length; i++) {
@@ -8846,6 +9394,11 @@ export default function SendMessage(props: SendMessageProps) {
     setIsDragOver(false)
     resetInternalDragState()
 
+    if (accountTransitionMasked() || !isCurrentPrincipal()) {
+      toast.error(t(msg("Wait for account switching to finish")))
+      return
+    }
+
     if (isUploading() || isWaitingForResponse()) {
       toast.error(t(msg("Please wait for the current operation to complete")))
       return
@@ -8877,6 +9430,10 @@ export default function SendMessage(props: SendMessageProps) {
    * screenshot picked from the "Files" door is still an image.
    */
   const attachPickedFiles = async (picked: File[]) => {
+    if (accountTransitionMasked() || !isCurrentPrincipal()) {
+      toast.error(t(msg("Wait for account switching to finish")))
+      return
+    }
     if (picked.length === 0) return
     if (isSimulator) {
       gate()
@@ -9507,6 +10064,8 @@ export default function SendMessage(props: SendMessageProps) {
 
   const attachTextarea = (textarea: HTMLTextAreaElement) => {
     textAreaRef = textarea
+    composerFieldAccountScope = null
+    composerFieldInputKey = null
     composerField.attach(textarea, untrack(composerText))
     setComposerFieldElement(textarea)
     textarea.addEventListener(
@@ -9605,7 +10164,7 @@ export default function SendMessage(props: SendMessageProps) {
         }}
       >
         {/* Audio controls - attached above SendMessage form */}
-        <Show when={showAudioControls()}>
+        <Show when={!accountTransitionMasked() && showAudioControls()}>
           <AudioControlsOverlay />
         </Show>
 
@@ -9645,7 +10204,7 @@ export default function SendMessage(props: SendMessageProps) {
                       )}
             </p>
           </Show>
-          <For each={failedSubmissionsHere()}>
+          <For each={accountTransitionMasked() ? [] : failedSubmissionsHere()}>
             {(failed) => (
               <details
                 class="mb-2 rounded-xl border border-border bg-card px-3 py-2 text-sm"
@@ -9807,7 +10366,7 @@ export default function SendMessage(props: SendMessageProps) {
             <>
               {/* Send is held until every attachment has uploaded (FB-84).
                   Say so in words; byte totals meant nothing to people. */}
-              <Show when={uploadProgress()}>
+              <Show when={!accountTransitionMasked() && uploadProgress()}>
                 {(progress) => (
                   <div
                     class="col-span-full mb-2 w-full px-1"
@@ -9862,6 +10421,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Loading fallback={null}>
                 <Show
                   when={
+                    !accountTransitionMasked() &&
                     !codeComposerActive() &&
                     canUseThreadQueue() &&
                     activeQueuedCount() > 0
@@ -10282,7 +10842,7 @@ export default function SendMessage(props: SendMessageProps) {
                 </Show>
               </Loading>
 
-              <Show when={editingMessage()}>
+              <Show when={!accountTransitionMasked() && editingMessage()}>
                 <div
                   id="message-edit-status"
                   role="status"
@@ -10357,10 +10917,14 @@ export default function SendMessage(props: SendMessageProps) {
               </Show>
               <div class="flex flex-wrap gap-2" aria-label="Attached files">
                 <For
-                  each={activeComposerContextMentions(
-                    composerText(),
-                    composerMentions()
-                  ).filter(({ mention }) => mention.type === "artifact")}
+                  each={
+                    accountTransitionMasked()
+                      ? []
+                      : activeComposerContextMentions(
+                          composerText(),
+                          composerMentions()
+                        ).filter(({ mention }) => mention.type === "artifact")
+                  }
                 >
                   {(item) => (
                     <ArtifactMentionPreview
@@ -10399,7 +10963,7 @@ export default function SendMessage(props: SendMessageProps) {
                         if (policyThreadId()) void threadToolPolicy.refetch()
                       } else void mentionFiles.refetch()
                     }}
-                    visible={mentionActive()}
+                    visible={!accountTransitionMasked() && mentionActive()}
                     selectedIndex={mentionIndex()}
                     onSelect={handleMentionSelect}
                     mode={isPhoneComposer() ? "sheet" : "popover"}
@@ -10412,7 +10976,7 @@ export default function SendMessage(props: SendMessageProps) {
                   />
                 </Loading>
                 <ComposerMentionOverlay
-                  message={composerText()}
+                  message={accountTransitionMasked() ? "" : composerText()}
                   mentions={visibleMentions()}
                   scrollTop={composerScrollTop()}
                   textarea={composerFieldElement()}
@@ -10426,6 +10990,11 @@ export default function SendMessage(props: SendMessageProps) {
                   // One row at rest where field-sizing is missing (WebKit
                   // before 26); the default two rows would rest taller.
                   rows={1}
+                  readonly={
+                    accountTransitionMasked() &&
+                    activeComposerAccountScope() === transitionSourceScope
+                  }
+                  aria-busy={accountTransitionMasked() ? "true" : undefined}
                   // The placeholder is state-dependent, so it cannot be the
                   // accessible name either — and a placeholder is not a label:
                   // it disappears the moment there is text to read it against.
@@ -10451,23 +11020,35 @@ export default function SendMessage(props: SendMessageProps) {
                     updatePromptSelection(event.currentTarget)
                   }
                   data-has-composer-mentions={
-                    visibleMentions().length > 0 ? "true" : "false"
+                    !accountTransitionMasked() && visibleMentions().length > 0
+                      ? "true"
+                      : "false"
                   }
                   data-has-prompt-suggestion={
-                    promptSuggestions.suggestion() ? "true" : "false"
+                    !accountTransitionMasked() && promptSuggestions.suggestion()
+                      ? "true"
+                      : "false"
                   }
                   aria-autocomplete="list"
                   aria-controls={
-                    mentionActive() ? "composer-mention-listbox" : undefined
+                    !accountTransitionMasked() && mentionActive()
+                      ? "composer-mention-listbox"
+                      : undefined
                   }
-                  aria-expanded={mentionActive() ? "true" : "false"}
+                  aria-expanded={
+                    !accountTransitionMasked() && mentionActive()
+                      ? "true"
+                      : "false"
+                  }
                   aria-activedescendant={
-                    mentionActive() && mentionFiltered().length > 0
+                    !accountTransitionMasked() &&
+                    mentionActive() &&
+                    mentionFiltered().length > 0
                       ? `composer-mention-option-${mentionIndex()}`
                       : undefined
                   }
                   aria-describedby={
-                    editingMessage()
+                    !accountTransitionMasked() && editingMessage()
                       ? "composer-workspace-status message-edit-status"
                       : "composer-workspace-status"
                   }
@@ -10505,7 +11086,7 @@ export default function SendMessage(props: SendMessageProps) {
                     scheduleMentionTextareaFocus({ force: true })
                   }}
                   placeholder={
-                    promptSuggestions.suggestion()
+                    !accountTransitionMasked() && promptSuggestions.suggestion()
                       ? ""
                       : shouldQueueSubmit()
                         ? composerHasText()
@@ -10549,7 +11130,11 @@ export default function SendMessage(props: SendMessageProps) {
                   }}
                 />
                 <PromptSuggestionGhost
-                  suggestion={promptSuggestions.suggestion()}
+                  suggestion={
+                    accountTransitionMasked()
+                      ? null
+                      : promptSuggestions.suggestion()
+                  }
                   textarea={composerFieldElement()}
                   scrollTop={composerScrollTop()}
                   onHeight={setPromptGhostHeight}
@@ -11640,9 +12225,10 @@ export default function SendMessage(props: SendMessageProps) {
           {/* Media previews */}
           <Show
             when={
-              images().length > 0 ||
-              documents().length > 0 ||
-              audios().length > 0
+              !accountTransitionMasked() &&
+              (images().length > 0 ||
+                documents().length > 0 ||
+                audios().length > 0)
             }
           >
             <div class="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">

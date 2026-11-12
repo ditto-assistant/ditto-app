@@ -163,6 +163,97 @@ function fakeComposer(
 }
 
 describe("runAside", () => {
+  it("defers restoration when the real principal changes before the displayed account", async () => {
+    const { composer, state } = fakeComposer({ message: "A draft" })
+    let principalCurrent = true
+    let deferredRestore: (() => void) | undefined
+    const scopedComposer = {
+      ...composer,
+      accountScope: () => "A",
+      canRestoreAccountScope: () => principalCurrent,
+      registerAccountRestore: () => () => {},
+      deferAccountRestore: (restore: () => void) => {
+        deferredRestore = restore
+      },
+    }
+    const action = runAside(scopedComposer, "voice prompt")
+    principalCurrent = false
+    await expect(action).resolves.toMatchObject({ status: "blocked" })
+    expect(composer.submit).not.toHaveBeenCalled()
+    expect(deferredRestore).toBeTypeOf("function")
+    principalCurrent = true
+    deferredRestore?.()
+    expect(state.message).toBe("A draft")
+  })
+
+  it("restores the original draft before an account switch and never restores it into the next account", async () => {
+    const { composer, state } = fakeComposer({
+      message: "A private draft",
+      mentions: ["A mention"],
+    })
+    state.images = ["A image"]
+    state.documents = ["A document"]
+    const send = deferred<ComposeSubmitReceipt>()
+    composer.submit.mockReturnValueOnce(send.promise)
+    let scope = "A"
+    let prepareSwitch: (() => void) | undefined
+    const scopedComposer = {
+      ...composer,
+      accountScope: () => scope,
+      canRestoreAccountScope: (owner: string) => owner === scope,
+      registerAccountRestore: (restore: () => void) => {
+        prepareSwitch = restore
+        return () => {
+          prepareSwitch = undefined
+        }
+      },
+    }
+    const action = runAside(scopedComposer, "voice prompt")
+    await Promise.resolve()
+    expect(composer.submit).toHaveBeenCalledOnce()
+    expect(prepareSwitch).toBeTypeOf("function")
+    prepareSwitch?.()
+    expect(state.message).toBe("A private draft")
+    expect(state.images).toEqual(["A image"])
+    expect(state.documents).toEqual(["A document"])
+    expect(state.mentions).toEqual(["A mention"])
+    scope = "B"
+    state.message = "B draft"
+    state.images = ["B image"]
+    state.documents = ["B document"]
+    state.mentions = ["B mention"]
+    send.resolve({ status: "queued" })
+    await action
+    expect(state.message).toBe("B draft")
+    expect(state.images).toEqual(["B image"])
+    expect(state.documents).toEqual(["B document"])
+    expect(state.mentions).toEqual(["B mention"])
+  })
+
+  it("does not submit an aside if its account changes before dispatch", async () => {
+    const { composer, state } = fakeComposer({ message: "A draft" })
+    let scope = "A"
+    let prepareSwitch: (() => void) | undefined
+    const scopedComposer = {
+      ...composer,
+      accountScope: () => scope,
+      canRestoreAccountScope: (owner: string) => owner === scope,
+      registerAccountRestore: (restore: () => void) => {
+        prepareSwitch = restore
+        return () => {
+          prepareSwitch = undefined
+        }
+      },
+    }
+    const action = runAside(scopedComposer, "voice prompt")
+    prepareSwitch?.()
+    scope = "B"
+    state.message = "B draft"
+    await expect(action).resolves.toMatchObject({ status: "blocked" })
+    expect(composer.submit).not.toHaveBeenCalled()
+    expect(state.message).toBe("B draft")
+  })
+
   it("refuses while a message edit is open, leaving the edit untouched", async () => {
     const { composer, state } = fakeComposer({
       message: "edited text",

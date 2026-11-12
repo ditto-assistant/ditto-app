@@ -4,22 +4,44 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
 import { revalidateCredential } from "@/lib/sessionRevocation"
+import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
+import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
 import type { EnrollOutcome, SharedSession } from "@/lib/sharedSession"
+import type { User } from "firebase/auth"
+import { getToken } from "@/api/auth"
+import {
+  fetchWithDittoHeaders,
+  fetchWithDittoHeadersForUser,
+} from "@/lib/fetch"
 import { AuthProvider, useAuth } from "./useAuth"
 
 const firebaseMocks = vi.hoisted(() => {
   const unsubscribeAuth = vi.fn()
   const state = {
     emittedUser: null as Record<string, unknown> | null,
+    beforeChange: null as null | ((user: unknown) => Promise<void>),
+    abortChange: null as null | (() => void),
+    observer: null as null | ((user: unknown) => void),
     sessions: [] as Array<{ id: string; uid?: string; email: string | null }>,
     activeAccountID: "default",
   }
   return {
     state,
     auth: {
-      currentUser: null,
+      currentUser: null as Record<string, unknown> | null,
+      beforeAuthStateChanged: vi.fn(
+        (callback: (user: unknown) => Promise<void>, abort: () => void) => {
+          state.beforeChange = callback
+          state.abortChange = abort
+          return vi.fn()
+        }
+      ),
       onAuthStateChanged: vi.fn((callback: (user: unknown) => void) => {
-        Promise.resolve().then(() => callback(state.emittedUser))
+        state.observer = callback
+        Promise.resolve().then(() => {
+          firebaseMocks.auth.currentUser = state.emittedUser
+          callback(state.emittedUser)
+        })
         return unsubscribeAuth
       }),
     },
@@ -36,6 +58,13 @@ const firebaseMocks = vi.hoisted(() => {
     ),
     setActiveAccountSession: vi.fn(),
   }
+})
+
+afterEach(() => {
+  firebaseMocks.auth.currentUser = null
+  firebaseMocks.state.beforeChange = null
+  firebaseMocks.state.abortChange = null
+  firebaseMocks.state.observer = null
 })
 
 const sharedSessionMocks = vi.hoisted(() => ({
@@ -90,6 +119,7 @@ vi.mock("@/api/nativeNotifications", () => ({
 }))
 
 vi.mock("@/lib/deviceId", () => ({
+  APP_VERSION: "test",
   getDeviceID: () => "test-device-id",
 }))
 
@@ -142,6 +172,470 @@ function SignOutButton() {
   const auth = useAuth()
   return <button onClick={() => void auth.signOut()}>Sign out</button>
 }
+
+function CurrentAccount() {
+  const auth = useAuth()
+  return (
+    <span data-testid="current-account">
+      {auth.user()?.uid ?? "signed-out"}
+    </span>
+  )
+}
+
+function CurrentPrincipal() {
+  const auth = useAuth()
+  return (
+    <span data-testid="current-principal">
+      {String(auth.isCurrentPrincipal())}
+    </span>
+  )
+}
+
+describe("auth account transitions", () => {
+  beforeEach(() => {
+    firebaseMocks.state.emittedUser = { uid: "account-a", email: null }
+    firebaseMocks.state.sessions = []
+    vi.clearAllMocks()
+  })
+
+  it("reactively reports a cross-tab principal change and return while composition delays publication", async () => {
+    let finish!: () => void
+    let composing = true
+    let remove = () => {}
+    try {
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+          <CurrentPrincipal />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => {
+                finish = resolve
+              })
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => () => {},
+      })
+      expect(screen.getByTestId("current-principal")).toHaveTextContent("true")
+      const original = firebaseMocks.auth.currentUser
+      const next = { uid: "account-b", email: null }
+      firebaseMocks.auth.currentUser = next
+      firebaseMocks.state.observer!(next)
+      await waitFor(() =>
+        expect(screen.getByTestId("current-principal")).toHaveTextContent(
+          "false"
+        )
+      )
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-a"
+      )
+      firebaseMocks.auth.currentUser = original
+      firebaseMocks.state.observer!(original)
+      await waitFor(() =>
+        expect(screen.getByTestId("current-principal")).toHaveTextContent(
+          "true"
+        )
+      )
+      composing = false
+      finish()
+    } finally {
+      remove()
+    }
+  })
+
+  it("waits for the composer before a Firebase user change and restores on abort", async () => {
+    let composing = true
+    let finish!: () => void
+    let visible = "account A draft"
+    let remove = () => {}
+    try {
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => (finish = resolve))
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => {
+          const previous = visible
+          visible = ""
+          return () => {
+            visible = previous
+          }
+        },
+      })
+      const before = firebaseMocks.state.beforeChange!(null)
+      await Promise.resolve()
+      expect(visible).toBe("account A draft")
+      expect(firebaseMocks.auth.currentUser?.uid).toBe("account-a")
+      composing = false
+      finish()
+      await before
+      expect(visible).toBe("")
+      firebaseMocks.state.abortChange!()
+      expect(visible).toBe("account A draft")
+    } finally {
+      remove()
+    }
+  })
+
+  it("does not let a no-op switch supersede a sign-in waiting for composition", async () => {
+    let composing = true
+    let finish!: () => void
+    let remove = () => {}
+    let auth!: ReturnType<typeof useAuth>
+    function CaptureAuth() {
+      auth = useAuth()
+      return null
+    }
+    try {
+      render(() => (
+        <AuthProvider>
+          <CaptureAuth />
+          <CurrentAccount />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => (finish = resolve))
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => () => {},
+      })
+      const before = firebaseMocks.state.beforeChange!({ uid: "account-b" })
+      await Promise.resolve()
+      await auth.switchAccount(firebaseMocks.state.activeAccountID)
+      composing = false
+      finish()
+      await expect(before).resolves.toBeUndefined()
+    } finally {
+      remove()
+    }
+  })
+
+  it("restores the old surface if sign-out fails after Firebase preparation", async () => {
+    let visible = "account A draft"
+    let remove = () => {}
+    let signOut!: () => Promise<void>
+    const Capture = () => {
+      const auth = useAuth()
+      signOut = auth.signOut
+      return <CurrentAccount />
+    }
+    try {
+      render(() => (
+        <AuthProvider>
+          <Capture />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: async () => {},
+        ready: () => true,
+        isolate: () => {
+          visible = ""
+          return () => {
+            visible = "account A draft"
+          }
+        },
+      })
+      firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
+        await firebaseMocks.state.beforeChange!(null)
+        expect(visible).toBe("")
+        throw new Error("storage failure")
+      })
+      await expect(signOut()).rejects.toThrow("storage failure")
+      expect(visible).toBe("account A draft")
+      expect(firebaseMocks.auth.currentUser?.uid).toBe("account-a")
+    } finally {
+      remove()
+    }
+  })
+
+  it("delays publishing a cross-tab account change until the composer is isolated", async () => {
+    let composing = true
+    let finish!: () => void
+    let visible = "account A draft"
+    let remove = () => {}
+    try {
+      render(() => (
+        <AuthProvider>
+          <CurrentAccount />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-a"
+        )
+      )
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => (finish = resolve))
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => {
+          visible = ""
+          return () => {
+            visible = "account A draft"
+          }
+        },
+      })
+      const next = { uid: "account-b", email: null }
+      firebaseMocks.auth.currentUser = next
+      firebaseMocks.state.observer!(next)
+      await Promise.resolve()
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-a"
+      )
+      expect(visible).toBe("account A draft")
+      composing = false
+      finish()
+      await waitFor(() =>
+        expect(screen.getByTestId("current-account")).toHaveTextContent(
+          "account-b"
+        )
+      )
+      expect(visible).toBe("")
+    } finally {
+      remove()
+    }
+  })
+})
+
+describe("credentialed work during a held cross-tab transition (DITTO-2482)", () => {
+  const principal = (uid: string) => ({
+    uid,
+    email: `${uid}@example.test`,
+    getIdToken: vi.fn(async () => `token-${uid}`),
+  })
+  let fetchMock: ReturnType<typeof vi.fn>
+  let composing: boolean
+  let finish: () => void
+  let remove: () => void
+  let auth!: ReturnType<typeof useAuth>
+
+  function CaptureAuth() {
+    auth = useAuth()
+    return null
+  }
+
+  const settle = () => new Promise((done) => setTimeout(done, 0))
+  const sentTokens = () =>
+    fetchMock.mock.calls.map(([, init]) =>
+      new Headers((init as RequestInit).headers).get("Authorization")
+    )
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    firebaseMocks.state.sessions = []
+    firebaseMocks.state.emittedUser = principal("account-a")
+    fetchMock = vi.fn(async () => new Response("{}"))
+    vi.stubGlobal("fetch", fetchMock)
+    composing = true
+    finish = () => {}
+    render(() => (
+      <AuthProvider>
+        <CaptureAuth />
+        <CurrentAccount />
+      </AuthProvider>
+    ))
+    await waitFor(() =>
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-a"
+      )
+    )
+    // An open IME composition in the old account's composer.
+    remove = registerAccountTransitionParticipant({
+      waitUntilReady: () =>
+        composing
+          ? new Promise<void>((resolve) => (finish = resolve))
+          : Promise.resolve(),
+      ready: () => !composing,
+      isolate: () => () => {},
+    })
+  })
+
+  afterEach(() => {
+    remove()
+    vi.unstubAllGlobals()
+  })
+
+  const changeInAnotherTab = (next: Record<string, unknown> | null) => {
+    firebaseMocks.auth.currentUser = next
+    firebaseMocks.state.observer!(next)
+  }
+
+  it("dispatches nothing from the old screen while composing, then refuses it", async () => {
+    const accountA = firebaseMocks.auth.currentUser as unknown as User
+    changeInAnotherTab(principal("account-b"))
+    expect(screen.getByTestId("current-account")).toHaveTextContent("account-a")
+
+    const settled: string[] = []
+    const track = (name: string, work: Promise<unknown>) =>
+      work.then(
+        () => settled.push(`${name}:sent`),
+        (error: Error) => settled.push(`${name}:${error.name}`)
+      )
+    // The old screen resolves its principal from Firebase, which is already B.
+    const uncaptured = track(
+      "uncaptured",
+      fetchWithDittoHeaders((uid) => `/api/v2/users/${uid}/agents`, {
+        method: "POST",
+      })
+    )
+    const capturedA = track(
+      "capturedA",
+      fetchWithDittoHeadersForUser(accountA, "/api/v2/drafts", {
+        method: "PATCH",
+      })
+    )
+    const socketToken = track(
+      "socketToken",
+      getToken().then((result) => {
+        if (result.err) throw result.err
+      })
+    )
+    const providerToken = track("providerToken", auth.getToken())
+    await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(settled).toEqual([])
+    expect(screen.getByTestId("current-account")).toHaveTextContent("account-a")
+
+    composing = false
+    finish()
+    await waitFor(() =>
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-b"
+      )
+    )
+    await Promise.all([uncaptured, capturedA, socketToken, providerToken])
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(settled.sort()).toEqual([
+      "capturedA:AbortError",
+      "providerToken:AbortError",
+      "socketToken:AbortError",
+      "uncaptured:AbortError",
+    ])
+
+    // Work started by the published account afterwards is not held.
+    await fetchWithDittoHeaders((uid) => `/api/v2/users/${uid}/agents`)
+    expect(sentTokens()).toEqual(["Bearer token-account-b"])
+  })
+
+  it("lets the original account continue when the other tab returns to it", async () => {
+    const accountA = firebaseMocks.auth.currentUser as Record<string, unknown>
+    changeInAnotherTab(principal("account-b"))
+    const capturedA = fetchWithDittoHeadersForUser(
+      accountA as unknown as User,
+      "/api/v2/drafts",
+      { method: "PATCH" }
+    )
+    const uncaptured = fetchWithDittoHeaders("/api/v2/drafts", {
+      method: "PATCH",
+    }).catch((error: Error) => error.name)
+    await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    changeInAnotherTab(accountA)
+    await capturedA
+    // B's principal was resolved while held, so its request stays refused.
+    expect(await uncaptured).toBe("AbortError")
+    expect(sentTokens()).toEqual(["Bearer token-account-a"])
+    expect(screen.getByTestId("current-account")).toHaveTextContent("account-a")
+    composing = false
+    finish()
+  })
+
+  it("keeps holding the old screen's work when the deferred switch fails", async () => {
+    const accountA = firebaseMocks.auth.currentUser as Record<string, unknown>
+    const removeFailing = registerAccountTransitionParticipant({
+      waitUntilReady: () => Promise.reject(new Error("participant failed")),
+      ready: () => false,
+      isolate: () => () => {},
+    })
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      changeInAnotherTab(principal("account-b"))
+      await settle()
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to apply auth transition:",
+        expect.any(Error)
+      )
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "account-a"
+      )
+      // The transition is over but the screen and Firebase still disagree.
+      const late = fetchWithDittoHeaders("/api/v2/drafts", {
+        method: "PATCH",
+      }).catch((error: Error) => error.name)
+      await settle()
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      changeInAnotherTab(accountA)
+      expect(await late).toBe("AbortError")
+      await fetchWithDittoHeaders("/api/v2/drafts")
+      expect(sentTokens()).toEqual(["Bearer token-account-a"])
+    } finally {
+      removeFailing()
+      consoleError.mockRestore()
+    }
+  })
+
+  it("lets a caller abort a token request held by the transition", async () => {
+    changeInAnotherTab(principal("account-b"))
+    const controller = new AbortController()
+    const pending = getToken(undefined, controller.signal)
+    await settle()
+    const reason = new Error("turn fallback cancelled")
+    controller.abort(reason)
+    expect((await pending).err).toBe(reason)
+    expect(fetchMock).not.toHaveBeenCalled()
+    composing = false
+    finish()
+  })
+
+  it("refuses the old account's work after it signs out in another tab", async () => {
+    const accountA = firebaseMocks.auth.currentUser as unknown as User
+    changeInAnotherTab(null)
+    const capturedA = fetchWithDittoHeadersForUser(accountA, "/api/v2/drafts", {
+      method: "PATCH",
+    }).catch((error: Error) => error.name)
+    await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+    composing = false
+    finish()
+    expect(await capturedA).toBe("AbortError")
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
 
 function SignOutAllButton() {
   const auth = useAuth()
@@ -245,6 +739,8 @@ describe("AuthProvider signOut", () => {
   })
 
   it("signs out of all accounts and cleans up an active user not yet in the registry", async () => {
+    scopeSurfaceDraft("code", "user-music", "")
+    scopeSurfaceDraft("code", "user-unregistered", "music draft")
     const identity = {
       setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),
       signOut: vi.fn(async () => ({ ok: true, value: {} })),
@@ -278,6 +774,9 @@ describe("AuthProvider signOut", () => {
       expect(identity.signOut).toHaveBeenCalledWith("user-music")
       expect(identity.signOut).toHaveBeenCalledWith("user-unregistered")
       expect(clearAuthSession).toHaveBeenCalled()
+      expect(scopeSurfaceDraft("code", "user-music", "active draft").text).toBe(
+        ""
+      )
     } finally {
       delete window.dittoDesktop
     }
@@ -359,6 +858,7 @@ describe("AuthProvider signOut", () => {
       firebaseMocks.state.sessions = firebaseMocks.state.sessions.filter(
         (session) => session.uid === "user-music"
       )
+      firebaseMocks.auth.currentUser = null
       throw new Error("storage unavailable")
     })
     try {
@@ -507,6 +1007,66 @@ describe("AuthProvider signOut", () => {
       }
     }
   )
+
+  it("forgets drafts when removing an active user not yet in the registry", async () => {
+    firebaseMocks.state.emittedUser = { uid: "unregistered-removal" }
+    firebaseMocks.state.sessions = []
+    scopeSurfaceDraft("temporary", "unregistered-removal", "")
+    render(() => (
+      <AuthProvider>
+        <CurrentAccount />
+        <AuthActionButtons />
+      </AuthProvider>
+    ))
+    await waitFor(() =>
+      expect(screen.getByTestId("current-account")).toHaveTextContent(
+        "unregistered-removal"
+      )
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Remove account" }))
+    await waitFor(() =>
+      expect(firebaseMocks.removeAccountSession).toHaveBeenCalled()
+    )
+    await waitFor(() =>
+      expect(
+        scopeSurfaceDraft("temporary", "unregistered-removal", "private draft")
+          .text
+      ).toBe("")
+    )
+  })
+
+  it("waits for composition before resetting the active account during removal", async () => {
+    let composing = true
+    let finish!: () => void
+    const remove = registerAccountTransitionParticipant({
+      waitUntilReady: () =>
+        composing
+          ? new Promise<void>((resolve) => (finish = resolve))
+          : Promise.resolve(),
+      ready: () => !composing,
+      isolate: () => () => {},
+    })
+    try {
+      render(() => (
+        <AuthProvider>
+          <AuthActionButtons />
+        </AuthProvider>
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "Remove account" }))
+      await waitFor(() => expect(finish).toBeTypeOf("function"))
+      expect(screen.getByTestId("account-state-version")).toHaveTextContent("0")
+      expect(firebaseMocks.removeAccountSession).not.toHaveBeenCalled()
+      composing = false
+      finish()
+      await waitFor(() =>
+        expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(
+          "default"
+        )
+      )
+    } finally {
+      remove()
+    }
+  })
 
   it("clears account-scoped state before awaiting active account removal fallback", async () => {
     let finishRemoval!: () => void

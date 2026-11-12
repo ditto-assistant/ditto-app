@@ -80,6 +80,7 @@ type AuthContextType = {
   accountSessions: Accessor<DittoAccountSession[]>
   activeAccountID: Accessor<string>
   accountScopedStateVersion: Accessor<number>
+  isCurrentPrincipal: () => boolean
   addAccount: () => Promise<void>
   switchAccount: (accountID: string) => Promise<void>
   removeAccount: (accountID: string) => Promise<void>
@@ -125,6 +126,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     accountSessions: () => accountSessions,
     activeAccountID: () => "default",
     accountScopedStateVersion: () => 0,
+    isCurrentPrincipal: () => true,
     addAccount: async () => {},
     switchAccount: async () => {},
     removeAccount: async () => {},
