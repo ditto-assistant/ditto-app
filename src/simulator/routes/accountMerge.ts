@@ -130,6 +130,13 @@ const accountJSON = (account: SimulatorAccount) => ({
 // --------------------------------------------------------------------------
 
 /** The Spaces each simulated account owns outright. */
+/** One of the person's Spaces, unless it was deleted (as the lists show). */
+function liveSpace(appID: string) {
+  return personalGraphs().find(
+    (g) => g.appID === appID && !workspace.deletedKnowledgeGraphs.has(g.appID)
+  )
+}
+
 /** The name a Space merge confirms, as on the backend: a Space without a
  * name is confirmed by its id. */
 function spaceConfirmName(space: { appID: string; name?: string }) {
@@ -397,8 +404,13 @@ function requestJSON(request: SimRequest, caller: string) {
 
 function normalizePlan(
   uid: string,
+  targetUid: string,
   plan: unknown
 ): { spaces: SimPlanSpace[] } | null {
+  // A merge lands in the target's personal Space or one of its own Spaces.
+  const intoOK = (into: string) =>
+    into === "main" ||
+    simulatorAccountSpaces(targetUid).some((s) => !s.main && s.appId === into)
   const given = new Map<string, SimPlanSpace>()
   const raw =
     plan && typeof plan === "object"
@@ -418,13 +430,11 @@ function normalizePlan(
     const choice = given.get(space.source)
     given.delete(space.source)
     const action = choice?.action ?? (space.main ? "merge" : "move")
-    if (action === "merge")
-      out.push({
-        source: space.source,
-        action,
-        into: choice?.into?.trim() || "main",
-      })
-    else if (action === "move")
+    if (action === "merge") {
+      const into = choice?.into?.trim() || "main"
+      if (!intoOK(into)) return null
+      out.push({ source: space.source, action, into })
+    } else if (action === "move")
       out.push({
         source: space.source,
         action,
@@ -482,15 +492,12 @@ const live = (uid: string) =>
 export const accountMergeRoutes: SimulatorRoute[] = [
   // ----- Space merge -----
   route("GET", "/api/v5/graphs/:appId/merge", ({ params, query }) => {
-    const source = personalGraphs().find((g) => g.appID === params.appId)
+    const source = liveSpace(params.appId)
     const into = query.get("into") || "main"
     if (!source) return coded(404, "space_merge_not_found", "Not found")
     if (into === source.appID)
       return coded(400, "space_merge_same_space", "Same Space")
-    const target =
-      into === "main"
-        ? undefined
-        : personalGraphs().find((g) => g.appID === into)
+    const target = into === "main" ? undefined : liveSpace(into)
     if (into !== "main" && !target)
       return coded(404, "space_merge_not_found", "Not found")
     return {
@@ -516,16 +523,13 @@ export const accountMergeRoutes: SimulatorRoute[] = [
     }
   }),
   route("POST", "/api/v5/graphs/:appId/merge", ({ params, body }) => {
-    const source = personalGraphs().find((g) => g.appID === params.appId)
+    const source = liveSpace(params.appId)
     const into = typeof body.into === "string" ? body.into : ""
     if (!source) return coded(404, "space_merge_not_found", "Not found")
     if (!into) return coded(400, "space_merge_invalid", "Choose a Space")
     if (into === source.appID)
       return coded(400, "space_merge_same_space", "Same Space")
-    const target =
-      into === "main"
-        ? undefined
-        : personalGraphs().find((g) => g.appID === into)
+    const target = into === "main" ? undefined : liveSpace(into)
     if (into !== "main" && !target)
       return coded(404, "space_merge_not_found", "Not found")
     // Case doesn't matter, as on the backend.
@@ -627,7 +631,7 @@ export const accountMergeRoutes: SimulatorRoute[] = [
       return coded(409, "account_merge_blocked", "Blocked")
     if (live(uid) || live(targetUid))
       return coded(409, "account_merge_in_progress", "In progress")
-    const plan = normalizePlan(uid, body.plan)
+    const plan = normalizePlan(uid, targetUid, body.plan)
     if (!plan) return coded(400, "account_merge_invalid", "Invalid plan")
     requestCounter += 1
     const request: SimRequest = {

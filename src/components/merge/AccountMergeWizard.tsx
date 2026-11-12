@@ -348,7 +348,16 @@ export function AccountMergeWizard(props: {
   const addAccount = async () => {
     const back = `${window.location.pathname}${window.location.search}${window.location.hash}`
     props.onOpenChange(false)
-    await auth.addAccount()
+    try {
+      await auth.addAccount()
+    } catch (err) {
+      console.warn("[account merge] couldn't start adding an account", err)
+      props.onOpenChange(true)
+      toast.error(
+        t(msg("Couldn't start signing in to the other account. Try again."))
+      )
+      return
+    }
     navigate(`/login?redirect=${encodeURIComponent(back)}`)
   }
 

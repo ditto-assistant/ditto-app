@@ -157,6 +157,7 @@ function SpaceMergeDialog(props: {
       await merge.mutate({
         sourceAppID: source(),
         sourceKgID: sourceSpace()?.kgID ?? "",
+        sourceAlias: sourceSpace()?.alias ?? "",
         into: into(),
         // What the person typed: the server checks the confirmation too.
         confirmName: typed().trim(),

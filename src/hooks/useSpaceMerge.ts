@@ -53,7 +53,11 @@ export function useMergeSpace() {
   const mutation = useMutation<
     SpaceMergeResult,
     Error,
-    MergeSpaceInput & { sourceName: string; sourceKgID?: string }
+    MergeSpaceInput & {
+      sourceName: string
+      sourceKgID?: string
+      sourceAlias?: string
+    }
   >(() => ({
     mutationFn: async ({ sourceAppID, into, confirmName }) =>
       unwrap(await mergeSpace({ sourceAppID, into, confirmName })),
@@ -62,7 +66,8 @@ export function useMergeSpace() {
       const active = activeGraphAlias()
       const wasActive =
         graphAliasMatches(active, input.sourceAppID) ||
-        (!!input.sourceKgID && graphAliasMatches(active, input.sourceKgID))
+        (!!input.sourceKgID && graphAliasMatches(active, input.sourceKgID)) ||
+        (!!input.sourceAlias && graphAliasMatches(active, input.sourceAlias))
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["accessibleKnowledgeGraphs"],
@@ -70,6 +75,10 @@ export function useMergeSpace() {
         queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
         queryClient.invalidateQueries({ queryKey: ["companyGraphs"] }),
         queryClient.invalidateQueries({ queryKey: ["adminApps"] }),
+        // Pickers of writable Spaces and the Space count against the plan.
+        queryClient.invalidateQueries({ queryKey: ["writableGraphs"] }),
+        queryClient.invalidateQueries({ queryKey: ["entitlements"] }),
+        queryClient.invalidateQueries({ queryKey: ["billingResources"] }),
         // Memories moved between Spaces.
         queryClient.invalidateQueries({ queryKey: ["memory-count"] }),
         queryClient.removeQueries({ queryKey: [SPACE_MERGE_PREVIEW_KEY] }),
