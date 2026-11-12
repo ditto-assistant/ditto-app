@@ -238,6 +238,22 @@ describe("runAccountMerge", () => {
     expect(outcome).toMatchObject({ ok: true, outcome: "awaiting_target" })
   })
 
+  it("waits for the target when an earlier attempt created the request and the target left", async () => {
+    const create = vi.fn(async () => ({ ok: request() }))
+    const outcome = await runAccountMerge({
+      existingRequestId: "req-1",
+      create,
+      approve: null,
+    })
+    expect(create).not.toHaveBeenCalled()
+    expect(outcome).toEqual({
+      ok: true,
+      outcome: "awaiting_target",
+      requestId: "req-1",
+      request: undefined,
+    })
+  })
+
   it("reports a failed create and never approves", async () => {
     const approve = vi.fn()
     const error = new Error("refused")

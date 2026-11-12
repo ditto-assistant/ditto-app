@@ -130,6 +130,12 @@ const accountJSON = (account: SimulatorAccount) => ({
 // --------------------------------------------------------------------------
 
 /** The Spaces each simulated account owns outright. */
+/** The name a Space merge confirms, as on the backend: a Space without a
+ * name is confirmed by its id. */
+function spaceConfirmName(space: { appID: string; name?: string }) {
+  return space.name?.trim() || space.appID
+}
+
 export function simulatorAccountSpaces(uid: string): SimSourceSpace[] {
   const personal = (s: SimSummary): SimSourceSpace => ({
     source: "main",
@@ -491,7 +497,7 @@ export const accountMergeRoutes: SimulatorRoute[] = [
       source: {
         appId: source.appID,
         kgId: source.kgID,
-        name: source.name,
+        name: spaceConfirmName(source),
         main: false,
       },
       target: target
@@ -525,7 +531,8 @@ export const accountMergeRoutes: SimulatorRoute[] = [
     // Case doesn't matter, as on the backend.
     if (
       typeof body.confirmName !== "string" ||
-      body.confirmName.trim().toLowerCase() !== source.name.trim().toLowerCase()
+      body.confirmName.trim().toLowerCase() !==
+        spaceConfirmName(source).toLowerCase()
     )
       return coded(400, "space_merge_confirm_mismatch", "Name mismatch")
     const s = spaceSummary(source.appID)

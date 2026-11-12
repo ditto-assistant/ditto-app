@@ -463,7 +463,7 @@ export function AccountMergeWizard(props: {
       setPendingRequestId(gone ? undefined : outcome.requestId)
       return
     }
-    setFinished(outcome.request)
+    setFinished(outcome.request ?? null)
     if (outcome.outcome === "awaiting_target") {
       setPhase("waiting")
       return

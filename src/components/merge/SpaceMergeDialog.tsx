@@ -90,8 +90,17 @@ function SpaceMergeDialog(props: {
   )
 
   const sourceSpace = () => spaces().find((g) => g.appID === source())
-  // What the picker shows, which is what the person types to confirm.
-  const sourceName = () => sourceSpace()?.name || sourceSpace()?.alias || ""
+  // What the person types to confirm: the name the server checks (the
+  // preview's), else what the picker shows while the preview loads.
+  const sourceName = () => {
+    const preview = data()?.source
+    return (
+      (preview?.appId === source() && preview.name) ||
+      sourceSpace()?.name ||
+      sourceSpace()?.alias ||
+      ""
+    )
+  }
   const sourceOptions = () =>
     spaces().map((g) => ({ value: g.appID, label: g.name || g.alias }))
   const intoOptions = () => [

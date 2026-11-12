@@ -189,10 +189,13 @@ export function mergeRunMode(targetSignedIn: boolean): MergeRunMode {
 }
 
 export type MergeRunOutcome =
+  | { ok: true; outcome: "merged"; request: AccountMergeRequest }
   | {
       ok: true
-      outcome: "merged" | "awaiting_target"
-      request: AccountMergeRequest
+      outcome: "awaiting_target"
+      requestId: string
+      /** Absent when an earlier attempt created the request. */
+      request?: AccountMergeRequest
     }
   | {
       ok: false
@@ -221,16 +224,10 @@ export async function runAccountMerge(options: {
     created = result.ok as AccountMergeRequest
     requestId = created.id
   }
-  if (!options.approve) {
-    if (!created)
-      return {
-        ok: false,
-        phase: "approve",
-        error: new Error("The other account isn't signed in here"),
-        requestId,
-      }
-    return { ok: true, outcome: "awaiting_target", request: created }
-  }
+  // The other account isn't signed in here (any more): the request waits
+  // for it to approve from its own Settings, whichever attempt created it.
+  if (!options.approve)
+    return { ok: true, outcome: "awaiting_target", requestId, request: created }
   const approved = await options.approve(requestId)
   if (approved.err)
     return { ok: false, phase: "approve", error: approved.err, requestId }

@@ -125,7 +125,7 @@ export function mergeRefusal(
         t(msg("That account can't receive files yet")),
         t(
           msg(
-            "It stores files in its own storage bucket. Disconnect the bucket in its Settings › Storage, then try again."
+            "It stores files in its own storage bucket. Disconnect the bucket in its Settings › Privacy & security › Private storage, then try again."
           )
         )
       )
