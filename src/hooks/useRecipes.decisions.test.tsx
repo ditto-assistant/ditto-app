@@ -29,15 +29,24 @@ it("keeps a recorded decision when an older status response arrives late", async
   const staleRead = client
     .fetchQuery({ queryKey: key, queryFn: () => held })
     .catch(() => undefined)
-  const { result } = renderHook(() => useRecordChatCardDecision(), {
-    wrapper: (props) => (
-      <QueryClientProvider client={client}>
-        {props.children}
-      </QueryClientProvider>
-    ),
-  })
+  const { result: recordDecision } = renderHook(
+    () => useRecordChatCardDecision(),
+    {
+      wrapper: (props) => (
+        <QueryClientProvider client={client}>
+          {props.children}
+        </QueryClientProvider>
+      ),
+    }
+  )
   mocks.record.mockResolvedValue({ ok: { status: "dismissed" } })
-  await result("call-1", { status: "dismissed" }, true)
+  // renderHook returns the hook value directly in the installed Solid library.
+  await recordDecision("call-1", { status: "dismissed" }, true)
+  expect(mocks.record).toHaveBeenCalledExactlyOnceWith(
+    "decision-user",
+    "call-1",
+    { status: "dismissed", appendOnly: true }
+  )
   respond({ status: "pending" })
   await staleRead
   await held

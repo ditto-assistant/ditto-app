@@ -131,6 +131,49 @@ describe("GenerativeCardRuntime", () => {
     ).toBeTruthy()
   })
 
+  it.each([
+    [
+      "running",
+      "Workflow in progress",
+      "Ditto is preparing this workflow and will follow up here when it finishes.",
+    ],
+    [
+      "completed",
+      "Workflow request finished",
+      "Ditto has finished this request. Check the follow-up in this chat for the result.",
+    ],
+    [
+      "failed",
+      "Workflow request failed",
+      "Ditto could not prepare this workflow. Check the follow-up in this chat for details.",
+    ],
+    [
+      "outcome_unknown",
+      "Workflow outcome unconfirmed",
+      "The request was interrupted and its outcome is unconfirmed. Check this chat for an update before trying again.",
+    ],
+  ] as const)(
+    "renders a reconciled %s receipt accurately",
+    (status, title, detail) => {
+      render(() =>
+        renderGenerativeCard({
+          kind: "workflow_authoring_started",
+          status,
+          operation: "create",
+          operation_id: "7fa8acdd-cd46-4352-bb87-a06587a6267f",
+        })
+      )
+      expect(screen.getByText(title)).toBeInTheDocument()
+      expect(screen.getByText(detail)).toBeInTheDocument()
+      expect(screen.queryByText("Workflow requested")).not.toBeInTheDocument()
+      expect(
+        screen.queryByText(
+          "Ditto will follow up here and send a notification when it finishes."
+        )
+      ).not.toBeInTheDocument()
+    }
+  )
+
   it("rejects an authoring receipt without a valid operation handle", () => {
     expect(
       renderGenerativeCard({
