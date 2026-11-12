@@ -48573,6 +48573,34 @@
     "When a manager archives a Space, Ditto shows its status when you open it and offers managers a way to restore it. Other members see that they can only read it.": {
       "hash": "b0c986ca551931e7",
       "source": "When a manager archives a Space, Ditto shows its status when you open it and offers managers a way to restore it. Other members see that they can only read it."
+    },
+    "Connect Ditto to ChatGPT": {
+      "hash": "cf58b86d7054409b",
+      "source": "Connect Ditto to ChatGPT"
+    },
+    "Connections now puts Use Ditto in other apps ahead of third-party MCP servers, with clearer guidance about which servers belong in each place. A shortcut in a new chat also helps you find setup instructions when you haven't connected an app yet.": {
+      "hash": "f38ad9821691f209",
+      "source": "Connections now puts Use Ditto in other apps ahead of third-party MCP servers, with clearer guidance about which servers belong in each place. A shortcut in a new chat also helps you find setup instructions when you haven't connected an app yet."
+    },
+    "Find setup instructions for Ditto": {
+      "hash": "73de0ad59b7f84bb",
+      "source": "Find setup instructions for Ditto"
+    },
+    "Follow the ChatGPT web setup steps to add Ditto as a custom MCP server and sign in with OAuth. Copy Ditto's server URL from the instructions, and check the plan and workspace notes to see what access ChatGPT supports for you.": {
+      "hash": "c78afe9832f4f23c",
+      "source": "Follow the ChatGPT web setup steps to add Ditto as a custom MCP server and sign in with OAuth. Copy Ditto's server URL from the instructions, and check the plan and workspace notes to see what access ChatGPT supports for you."
+    },
+    "See every account the setup needs": {
+      "hash": "92b76c28fe96cb72",
+      "source": "See every account the setup needs"
+    },
+    "Set up your Docs-to-Notion agent": {
+      "hash": "0f1ce3fdddf93e7a",
+      "source": "Set up your Docs-to-Notion agent"
+    },
+    "The Docs-to-Notion setup now recognizes the latest template and lists all required accounts, so you can connect or choose each one before activating your agent.": {
+      "hash": "b0d351f5b556a6d7",
+      "source": "The Docs-to-Notion setup now recognizes the latest template and lists all required accounts, so you can connect or choose each one before activating your agent."
     }
   }
 }
