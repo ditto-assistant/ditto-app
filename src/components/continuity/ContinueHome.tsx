@@ -36,6 +36,12 @@ import {
 import { queryData } from "@/lib/queryData"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  useActiveArchivedSpaceLookup,
+  useRestoreSpace,
+} from "@/hooks/useSpaceArchive"
+import { archivedSpaceLabel } from "@/api/spaceArchive"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
@@ -92,7 +98,6 @@ const stamp = (value: string) => {
 
 /** A scope change disposes all local selections before showing another space. */
 export default function ContinueHome() {
-  const t = useT()
   const auth = useAuth()
   const graph = useActiveGraphState()
   const scope = () =>
@@ -104,19 +109,111 @@ export default function ContinueHome() {
       when={graph().ready}
       fallback={
         <Show when={graph().status === "missing"} fallback={<HomeSkeleton />}>
-          <p role="status" class="p-8 text-muted-foreground">
-            {t(
-              msg(
-                "This space is unavailable. Choose another space above to see your home."
-              )
-            )}
-          </p>
+          <MissingSpaceNotice />
         </Show>
       }
     >
       <For each={scope()} keyed={(key) => key}>
         {() => <ContinueHomeContent />}
       </For>
+    </Show>
+  )
+}
+
+/**
+ * The selected Space is not in the user's Space list. An archived Space says
+ * so, and its managers get Restore right here. When the archived list could not
+ * be loaded the notice says so and offers to try again, rather than calling a
+ * restorable Space unavailable, and while it is still loading Home shows its
+ * loading skeleton. Anything else stays the generic "unavailable" (which also
+ * covers Spaces the user cannot reach).
+ */
+function MissingSpaceNotice() {
+  const t = useT()
+  const lookup = useActiveArchivedSpaceLookup()
+  const restore = useRestoreSpace()
+  return (
+    <Show
+      when={lookup.space()}
+      fallback={
+        <Show
+          when={lookup.failed()}
+          fallback={
+            <Show when={!lookup.checking()} fallback={<HomeSkeleton />}>
+              <p role="status" class="p-8 text-muted-foreground">
+                {t(
+                  msg(
+                    "This space is unavailable. Choose another space above to see your home."
+                  )
+                )}
+              </p>
+            </Show>
+          }
+        >
+          <div role="alert" class="space-y-3 p-8">
+            <p class="text-muted-foreground">
+              {t(
+                msg(
+                  "Couldn't check whether this Space is archived. Try again, or choose another space above."
+                )
+              )}
+            </p>
+            <button
+              type="button"
+              class={quietButton}
+              onClick={() => lookup.retry()}
+            >
+              <RefreshCw class="h-4 w-4" aria-hidden="true" />
+              {t(msg("Try again"))}
+            </button>
+          </div>
+        </Show>
+      }
+    >
+      {(space) => (
+        <div class="space-y-3 p-8">
+          <div role="status" class="space-y-3">
+            <p class="font-medium">
+              {t(msg("{{label}} is archived"), {
+                label: archivedSpaceLabel(space()),
+              })}
+            </p>
+            <p class="text-sm text-muted-foreground">
+              {space().canRestore
+                ? t(
+                    msg(
+                      "Everything in it is kept, read-only. Restore it to work in it again, or choose another space above."
+                    )
+                  )
+                : t(
+                    msg(
+                      "Everything in it is kept, read-only. Its owner or an organization admin can restore it. Choose another space above."
+                    )
+                  )}
+            </p>
+          </div>
+          <Show when={space().canRestore}>
+            <button
+              type="button"
+              class={quietButton}
+              disabled={restore.isPending}
+              onClick={() =>
+                void restore
+                  .mutate({
+                    appID: space().appID,
+                    label: archivedSpaceLabel(space()),
+                    // This view is that Space; follow it if restore moves it.
+                    alias: activeGraphAlias(),
+                  })
+                  .catch(() => undefined)
+              }
+            >
+              <RefreshCw class="h-4 w-4" aria-hidden="true" />
+              {t(msg("Restore Space"))}
+            </button>
+          </Show>
+        </div>
+      )}
     </Show>
   )
 }

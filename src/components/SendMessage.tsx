@@ -22,6 +22,10 @@ import {
   writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
 import {
+  missingSpaceReason,
+  useActiveArchivedSpaceLookup,
+} from "@/hooks/useSpaceArchive"
+import {
   AlertTriangle,
   AtSign,
   AudioLines,
@@ -801,11 +805,25 @@ export default function SendMessage(props: SendMessageProps) {
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
+  const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
   const composerWriteBlockedReason = () => {
     const graph = activeGraph()
     if (graph.status === "loading") return t(msg("Workspace is still loading"))
-    if (graph.status === "missing") return t(msg("Workspace is unavailable"))
+    if (graph.status === "missing") {
+      // Only a settled non-match is "unavailable": an archived Space says so,
+      // and a lookup still running or failed is not reported as gone.
+      switch (missingSpaceReason(archivedLookup)) {
+        case "archived":
+          return t(msg("This Space is archived and read-only"))
+        case "checking":
+          return t(msg("Workspace is still loading"))
+        case "unknown":
+          return t(msg("Couldn't check this workspace"))
+        default:
+          return t(msg("Workspace is unavailable"))
+      }
+    }
     if (!graph.canWrite) return t(msg("Read-only workspace"))
     return null
   }

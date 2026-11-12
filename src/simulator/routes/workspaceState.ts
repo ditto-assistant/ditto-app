@@ -146,6 +146,8 @@ export interface SimApp {
   isMain: boolean
   enabled: boolean
   archived: boolean
+  /** When the Space was archived (archive/unarchive simulator routes). */
+  archivedAt?: string
   createdAt: string
   metadata: SimAppMetadata
 }
@@ -763,8 +765,9 @@ const kgRole = (companyRole: string) =>
  */
 export function accessibleKnowledgeGraphs() {
   const hidden = workspace.deletedKnowledgeGraphs
+  // Archived Spaces leave every picker, as on the backend.
   const personal = personalGraphs()
-    .filter((g) => !hidden.has(g.appID))
+    .filter((g) => !hidden.has(g.appID) && !g.archived)
     .map((g) => ({
       alias: g.slug || g.appID,
       kgID: g.kgID,
@@ -799,7 +802,7 @@ export function accessibleKnowledgeGraphs() {
     const role = kgRole(c.role)
     const canWrite = role !== "viewer"
     return companyGraphs(c.id)
-      .filter((g) => !hidden.has(g.appID))
+      .filter((g) => !hidden.has(g.appID) && !g.archived)
       .map((g) => ({
         alias: g.isMain ? c.slug : `${c.slug}/${g.path || g.slug}`,
         kgID: g.kgID,

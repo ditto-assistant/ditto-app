@@ -71,7 +71,7 @@ import {
 } from "@/api/orgInference"
 import { fetchWithDittoHeaders } from "../mockFetch"
 import { fetchDittoAPI } from "../mockFetchDittoAPI"
-import { resetWorkspaceSimulatorState } from "./workspaceState"
+import { findApp, resetWorkspaceSimulatorState } from "./workspaceState"
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE"
 
@@ -733,5 +733,64 @@ describe("simulator Router, keys and catalogs", () => {
     expect(packs.packs.map((p) => p.tokens)).toEqual([
       5_000_000_000, 20_000_000_000, 50_000_000_000,
     ])
+  })
+})
+
+describe("simulator Space archive", () => {
+  it("refuses an archive without applying the rest of the request", async () => {
+    expect(
+      await status("/api/v5/admin/apps/omniaura", "PATCH", {
+        name: "Renamed while refused",
+        archived: true,
+      })
+    ).toBe(409)
+    expect(findApp("omniaura")?.name).toBe("Omni Aura graph")
+    expect(findApp("omniaura")?.archived).toBeFalsy()
+  })
+
+  it("lets a parent go once its only sub-space is deleted", async () => {
+    expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe(409)
+    const removed = await fetchWithDittoHeaders(
+      "/api/v5/knowledge-graphs/subnet",
+      { method: "DELETE" }
+    )
+    expect(removed.ok).toBe(true)
+    expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe("ok")
+    expect(findApp("ditto")?.archived).toBe(true)
+    expect(await status("/api/v5/graphs/ditto/unarchive", "POST")).toBe("ok")
+    expect(findApp("ditto")?.archived).toBe(false)
+  })
+
+  it("does not archive, list or restore a deleted Space", async () => {
+    const removed = await fetchWithDittoHeaders(
+      "/api/v5/knowledge-graphs/subnet",
+      { method: "DELETE" }
+    )
+    expect(removed.ok).toBe(true)
+    expect(await status("/api/v5/graphs/subnet/archive", "POST")).toBe(404)
+    expect(findApp("subnet")?.archived).toBeFalsy()
+    // Stand in for a Space archived before it was deleted.
+    const tombstoned = findApp("subnet")
+    if (!tombstoned) throw new Error("fixture: subnet")
+    tombstoned.archived = true
+    const archived = await ok(
+      "/api/v5/graphs/archived",
+      z.object({ spaces: z.array(z.object({ appID: z.string() })) })
+    )
+    expect(archived.spaces.map((s) => s.appID)).not.toContain("subnet")
+    expect(await status("/api/v5/graphs/subnet/unarchive", "POST")).toBe(404)
+    // The admin PATCH follows the same rules, a repeat of the current state
+    // included.
+    expect(
+      await status("/api/v5/admin/apps/subnet", "PATCH", { archived: true })
+    ).toBe(404)
+    expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe("ok")
+  })
+
+  it("is not blocked by a sub-space that became an app", async () => {
+    const child = findApp("subnet")
+    if (!child) throw new Error("fixture: subnet")
+    child.kind = "app"
+    expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe("ok")
   })
 })
