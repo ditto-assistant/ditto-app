@@ -665,6 +665,9 @@ export const accountMergeRoutes: SimulatorRoute[] = [
       return coded(404, "account_merge_not_found", "Not found")
     if (!sameEmail(ctx.body.confirmEmail, accountFor(request.sourceUid).email))
       return coded(400, "account_merge_confirm_mismatch", "Confirm mismatch")
+    // The target may have deleted a destination Space since the request.
+    if (!normalizePlan(request.sourceUid, request.targetUid, request.plan))
+      return coded(400, "account_merge_invalid", "Invalid plan")
     if (blockers(request.sourceUid).length > 0)
       return coded(409, "account_merge_blocked", "Blocked")
     request.status = "running"
