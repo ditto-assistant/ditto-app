@@ -6,6 +6,7 @@ vi.mock("@/api/temporaryUploads", () => ({
 }))
 
 const {
+  discardTemporaryUploads,
   endAllTemporaryChatSessions,
   endTemporaryChatSession,
   markTemporaryChatTabLiveForTests,
@@ -302,6 +303,43 @@ describe("ending a temporary chat session (DITTO-2661)", () => {
         keepalive: false,
       })
     }
+  })
+
+  // Tabs share the pending list's storage. One tab recording a pending
+  // delete in the middle of another's write must not be erased by it.
+  it("keeps another tab's pending delete written during this tab's", () => {
+    deleteMock.mockImplementation(() => new Promise(() => {}))
+    const other = "user-1/attachments/temporary/other-tab.png"
+    const getItem = localStorage.getItem
+    const setItem = localStorage.setItem
+    let interleaved = false
+    const interleave = (key: string): void => {
+      if (interleaved || !key.startsWith("ditto:temporary-uploads:pending:")) {
+        return
+      }
+      interleaved = true
+      void discardTemporaryUploads([other])
+    }
+    localStorage.getItem = (key) => {
+      const value = getItem.call(localStorage, key)
+      interleave(key)
+      return value
+    }
+    localStorage.setItem = (key, value) => {
+      interleave(key)
+      setItem.call(localStorage, key, value)
+    }
+    try {
+      void discardTemporaryUploads([KEY])
+    } finally {
+      localStorage.getItem = getItem
+      localStorage.setItem = setItem
+    }
+
+    expect(interleaved).toBe(true)
+    expect(new Set(pendingTemporaryUploadsForTests("user-1"))).toEqual(
+      new Set([KEY, other])
+    )
   })
 
   it("survives a reload: stored uploads are purged when the chats load again", async () => {
