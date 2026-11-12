@@ -271,6 +271,7 @@ describe("ChatAppDialog connection diagnostics", () => {
   it.each([
     ["telegram", "Telegram"],
     ["slack", "Slack"],
+    ["whatsapp", "WhatsApp"],
   ])(
     "explains %s reauthorization even when lastError is empty",
     (provider, name) => {
@@ -360,6 +361,132 @@ describe("ChatAppDialog connection diagnostics", () => {
       screen.queryByRole("button", { name: "Reconnect Telegram" })
     ).toBeNull()
     expect(screen.queryByText("Phone number")).toBeNull()
+  })
+
+  const whatsAppConnector = {
+    id: "whatsapp",
+    name: "WhatsApp",
+    authKind: "qr" as const,
+    logoKey: "whatsapp",
+    description: "",
+    enabled: true,
+    comingSoon: false,
+    officialApi: false,
+    risk: "high" as const,
+    setupSummary: "",
+    setupUrl: "",
+    connectionBonus: 0,
+  }
+  const whatsAppConnection = (overrides: Partial<Connection> = {}) =>
+    makeConnection({
+      provider: "whatsapp",
+      name: "WhatsApp",
+      displayName: "WhatsApp",
+      logoKey: "whatsapp",
+      ...overrides,
+    })
+
+  // Covers the dialog's half: the revoked row offers a re-link that starts
+  // pairing over the existing connection and never disconnects it. Pairing and
+  // history retention themselves are the backend's reconnect path.
+  it("offers a WhatsApp re-link that starts pairing without disconnecting", async () => {
+    const [app, setApp] = createSignal<ChatApp | null>({
+      ...makeApp(
+        whatsAppConnection({
+          status: "error",
+          needsReconnect: true,
+          lastError: "provider-internal-sentinel",
+        })
+      ),
+      connector: whatsAppConnector,
+    })
+    const onDisconnect = vi.fn()
+    // A failed start keeps the form open without drawing a QR in jsdom.
+    const onConnect = vi.fn().mockResolvedValue({ kind: "error" })
+    render(() => (
+      <ChatAppDialog
+        app={app()}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={onDisconnect}
+      />
+    ))
+    expect(screen.getByText("Reconnect required")).toBeVisible()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Reconnect WhatsApp to resume updates. Your imported history is kept."
+    )
+    expect(screen.queryByText("provider-internal-sentinel")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Reconnect Telegram" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect WhatsApp" }))
+    flush()
+    expect(
+      screen.queryByRole("button", { name: "Reconnect WhatsApp" })
+    ).toBeNull()
+    expect(screen.getByText("12")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
+    await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(1))
+    expect(onConnect).toHaveBeenCalledWith("whatsapp", { start: "1" })
+    expect(onDisconnect).not.toHaveBeenCalled()
+
+    setApp({
+      ...app()!,
+      connection: whatsAppConnection(),
+      needsAttention: false,
+    })
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent("Automatic")
+    expect(
+      screen.queryByRole("button", { name: "Reconnect WhatsApp" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+  })
+
+  it("closes the WhatsApp re-link form on cancel without disconnecting", () => {
+    const onDisconnect = vi.fn()
+    const onConnect = vi.fn()
+    render(() => (
+      <ChatAppDialog
+        app={{
+          ...makeApp(
+            whatsAppConnection({ status: "error", needsReconnect: true })
+          ),
+          connector: whatsAppConnector,
+        }}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={onDisconnect}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect WhatsApp" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Reconnect WhatsApp" })
+    ).toBeVisible()
+    expect(onConnect).not.toHaveBeenCalled()
+    expect(onDisconnect).not.toHaveBeenCalled()
+  })
+
+  it("does not offer WhatsApp re-linking for a transient sync error", () => {
+    renderDialog(() => ({
+      ...makeApp(
+        whatsAppConnection({ status: "error", needsReconnect: false })
+      ),
+      connector: whatsAppConnector,
+    }))
+    expect(screen.getByText("Needs attention")).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Reconnect WhatsApp" })
+    ).toBeNull()
   })
 
   it("does not offer Telegram reauthorization for a transient sync error", () => {

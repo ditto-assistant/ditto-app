@@ -2340,6 +2340,7 @@ type SimulatorConnection = {
   name: string
   displayName: string
   status: string
+  needsReconnect?: boolean
   graphId: string
   agentId: string
   messageCount: number
@@ -2436,6 +2437,36 @@ if (
       canSend: true,
       sendHint: "Synthetic account; no GroupMe requests are sent.",
       sendMode: "user",
+    },
+  })
+}
+
+// `?whatsappReconnectQA` seeds a WhatsApp connection whose linked-device
+// session WhatsApp revoked, so Settings -> Apps -> WhatsApp shows the in-place
+// re-link (DITTO-2584). The QR is synthetic; nothing reaches WhatsApp. Its own
+// parameter, because `?whatsappQA` turns on the chat-list fixtures too.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("whatsappReconnectQA")
+) {
+  simulatorConnections.push({
+    id: "sim-connection-whatsapp",
+    provider: "whatsapp",
+    name: "+15550100",
+    displayName: "WhatsApp",
+    status: "error",
+    needsReconnect: true,
+    graphId: "app_whatsapp_simulator",
+    agentId: "sim-agent-whatsapp",
+    messageCount: 128,
+    lastSyncedAt: simulatorTimestamp,
+    lastError: "",
+    logoKey: "whatsapp",
+    // What the backend reports for a revoked session (backend#4440).
+    capabilities: {
+      canSend: false,
+      sendHint: "Reconnect WhatsApp to enable sending",
+      sendMode: "read_only",
     },
   })
 }
@@ -4294,15 +4325,20 @@ const handleSimulatorRequest = (
         },
       }
     }
+    // Like the backend, a reconnect reuses the existing row and keeps the
+    // history it already imported, along with the account it names.
+    const previous = simulatorConnections.find(
+      (entry) => entry.provider === provider
+    )
     const connection: SimulatorConnection = {
       id: `sim-connection-${provider}`,
       provider,
-      name: provider,
+      name: previous?.name ?? provider,
       displayName: catalogEntry?.name ?? provider,
       status: "active",
       graphId: `app_${provider}_simulator`,
       agentId: `sim-agent-${provider}`,
-      messageCount: 0,
+      messageCount: previous?.messageCount ?? 0,
       lastSyncedAt: simulatorTimestamp,
       lastError: "",
       logoKey: catalogEntry?.logoKey ?? provider,
