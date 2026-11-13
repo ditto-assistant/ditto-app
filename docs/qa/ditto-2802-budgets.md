@@ -203,7 +203,7 @@ not generated memory bodies, across subsequent detail and page reads.
 
 The `ee8697063` matrix is excluded too: review found that a synthetic Shift
 keydown could overlap a wheel gesture and redirect it horizontally. Concurrent
-non-text probes now use F24, a non-modifier, while regular composer trials
-still type text. The deliberate blocking-key positive control must detect F24
+non-text probes now use Pause, a non-modifier, while regular composer trials
+still type text. The deliberate blocking-key positive control must detect Pause
 in Event Timing before any run proceeds. Artifact JSON paths also register
 their construction-time byte counts without buffering a response clone.
