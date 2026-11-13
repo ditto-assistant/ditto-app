@@ -321,6 +321,11 @@ describe("sanitizeAnalyticsProps", () => {
     expect(
       sanitizeAnalyticsProps({ utm_content: "a".repeat(10) + "@x.co" })
     ).toBeUndefined()
+    // The onboarding intent is a slug of up to 80 characters.
+    const intent =
+      "spring-launch-one-memory-switch-ai-tell-once-variant-b-longer-copy-q4"
+    expect(intent.length).toBeGreaterThan(64)
+    expect(sanitizeAnalyticsProps({ intent })).toEqual({ intent })
     expect(
       redactAnalyticsUrl(
         `https://app.heyditto.ai/signup?utm_campaign=${encodeURIComponent(tag)}`

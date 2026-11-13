@@ -115,7 +115,17 @@ export function isSafeAnalyticsEventName(name: string): boolean {
  */
 const CAMPAIGN_TAG = /^[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$/
 
-/** Whether a `utm_*` value may be sent. */
+/**
+ * Keys whose values come from campaignOfDestination: `utm_*` (UTM_TOKEN, up
+ * to 120) and the onboarding `intent` (IDENTIFIER, up to 80).
+ */
+const CAMPAIGN_KEYS: ReadonlySet<string> = new Set([
+  "utm_campaign",
+  "utm_content",
+  "intent",
+])
+
+/** Whether a campaign value may be sent. */
 export function isSafeCampaignTag(value: string): boolean {
   return (
     isSafeAnalyticsString(value) ||
@@ -169,7 +179,7 @@ export function sanitizeAnalyticsProps(
     } else if (typeof value === "string") {
       // The transformRequest pass sees numbers already stringified, so a
       // canonical number string passes here as it did as a number.
-      const safe = key.startsWith("utm_")
+      const safe = CAMPAIGN_KEYS.has(key)
         ? isSafeCampaignTag(value)
         : isSafeAnalyticsString(value) || CANONICAL_NUMBER.test(value)
       if (!safe) continue
