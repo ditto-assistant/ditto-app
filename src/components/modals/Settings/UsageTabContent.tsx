@@ -35,6 +35,7 @@ const UsageTabContent: Component = () => {
         <SettingsIntro
           class="usage-balance-intro"
           title={<T>Balance</T>}
+          description={<T>Credits you can spend on usage, shown in dollars.</T>}
           action={
             <span class="usage-balance">
               <Show

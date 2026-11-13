@@ -310,7 +310,7 @@ describe("BillingTabContent", () => {
     expect(mocks.createCheckout).not.toHaveBeenCalled()
     expect(mocks.createPortal).not.toHaveBeenCalled()
   })
-  it("drops 'instead' from the credits disclosure once a plan is active", () => {
+  it("drops the no-subscription alternative from the credits disclosure once a plan is active", () => {
     mocks.resourceSubscription = {
       available: true,
       legacy: false,
@@ -321,8 +321,10 @@ describe("BillingTabContent", () => {
     }
     render(() => <BillingTabContent />)
     flush()
-    expect(screen.getByText("Buy credits")).toBeVisible()
-    expect(screen.queryByText("Buy credits instead")).toBeNull()
+    expect(screen.getByText("Buy more credits")).toBeVisible()
+    expect(
+      screen.queryByText("Or buy credits without a subscription")
+    ).toBeNull()
   })
   it("puts plan selection before optional credit purchases and usage controls", () => {
     render(() => <BillingTabContent />)
@@ -335,7 +337,10 @@ describe("BillingTabContent", () => {
     ).toBeTruthy()
     expect(topup.closest("details")).not.toHaveAttribute("open")
     expect(usage.closest("details")).not.toHaveAttribute("open")
-    expect(screen.getByText("Buy credits instead")).toBeVisible()
+    expect(
+      screen.getByText("Or buy credits without a subscription")
+    ).toBeVisible()
+    expect(screen.queryByText("Buy more credits")).toBeNull()
     expect(
       screen.getByText("Usage details and spending controls")
     ).toBeVisible()
