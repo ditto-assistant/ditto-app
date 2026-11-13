@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest"
 import {
   type BudgetPhase,
   evaluateLargeSpaceBudgets,
+  isLargeSpaceAcceptanceProfile,
 } from "../../../scripts/tests/large-space-budgets"
 
 const phase = (name: string): BudgetPhase => ({
   name,
+  cpuThrottleRate: 1,
   longestTask: 0,
   blockingMs: 0,
   longTaskCount: 0,
@@ -20,7 +22,7 @@ const phase = (name: string): BudgetPhase => ({
   typed: 1,
   landed: 1,
   composer: true,
-  countedEvents: [{}],
+  countedEvents: [{ delayProbe: false }],
   interactionSamples: [],
 })
 function fixture() {
@@ -67,6 +69,14 @@ function fixture() {
 }
 
 describe("large-space budget evaluator (synthetic test records, not measurements)", () => {
+  it("accepts only the predeclared native and worst-case profiles", () => {
+    expect(isLargeSpaceAcceptanceProfile(1, "native", 0)).toBe(true)
+    expect(isLargeSpaceAcceptanceProfile(4, "slow3g", 1500)).toBe(true)
+    expect(isLargeSpaceAcceptanceProfile(6, "slow3g", 1500)).toBe(true)
+    expect(isLargeSpaceAcceptanceProfile(2, "slow3g", 1500)).toBe(false)
+    expect(isLargeSpaceAcceptanceProfile(4, "native", 1500)).toBe(false)
+    expect(isLargeSpaceAcceptanceProfile(6, "slow3g", 300)).toBe(false)
+  })
   it("passes a complete within-budget record, including censored fast input", () => {
     const result = evaluateLargeSpaceBudgets(fixture())
     expect(result.verdict).toBe("PASS")
@@ -138,5 +148,55 @@ describe("large-space budget evaluator (synthetic test records, not measurements
     expect(result.missing).toContain(
       "scroll: action did not exercise its target"
     )
+  })
+  it("keeps Pause input delay but excludes its unrelated later paint", () => {
+    const phases = fixture()
+    phases[0].countedEvents = [{ delayProbe: true }, { delayProbe: false }]
+    phases[0].interactionSamples = [
+      { duration: 6000, delay: 150, delayProbe: true },
+      { duration: 40, delay: 20, delayProbe: false },
+    ]
+    const result = evaluateLargeSpaceBudgets(phases)
+    expect(result.metrics.input_delay_max_upper_ms).toBe(150)
+    expect(result.metrics.event_duration_max_upper_ms).toBe(48)
+    expect(result.failures.some((f) => f.startsWith("input_delay_max"))).toBe(
+      true
+    )
+    expect(result.failures.some((f) => f.startsWith("event_duration"))).toBe(
+      false
+    )
+  })
+  it("cannot pass event duration without classifying the measured input", () => {
+    const phases = fixture()
+    phases[0].interactionSamples = [{ duration: 40, delay: 20 }]
+    expect(evaluateLargeSpaceBudgets(phases).missing).toContain(
+      "input role classification"
+    )
+  })
+  it("requires a native idle companion and never subtracts emulation cost", () => {
+    const phases = fixture()
+    const idle = phases.at(-1)!
+    idle.cpuThrottleRate = 4
+    idle.rendererCpuPercentOneCore = 82
+    let result = evaluateLargeSpaceBudgets(phases)
+    expect(result.missing).toContain("native idle CPU companion")
+    expect(result.metrics.idle_cpu_percent_one_core).toBeNull()
+    const native = {
+      ...idle,
+      name: "idle-native-10s",
+      cpuThrottleRate: 1,
+      rendererCpuPercentOneCore: 2,
+    }
+    phases.push(native)
+    result = evaluateLargeSpaceBudgets(phases)
+    expect(result.metrics.idle_emulated_renderer_cpu_percent_one_core).toBe(82)
+    expect(result.metrics.idle_cpu_percent_one_core).toBe(2)
+    expect(
+      result.failures.some((f) => f.startsWith("idle_cpu_percent_one_core"))
+    ).toBe(true)
+    native.rendererCpuPercentOneCore = 0
+    native.requests = [{ path: "/api/poll", method: "GET", start: 0 }]
+    result = evaluateLargeSpaceBudgets(phases)
+    expect(result.failures).toContain("idle_new_api_requests: 1 > 0")
   })
 })

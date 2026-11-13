@@ -1,9 +1,10 @@
 /** DITTO-2802 predeclared budgets. This evaluator never treats missing data as zero. */
 import type { SimulatorRequestRecord } from "../../src/simulator/simulatorLatency"
 
-type EventSample = { duration: number; delay: number }
+type EventSample = { duration: number; delay: number; delayProbe?: boolean }
 export interface BudgetPhase {
   name: string
+  cpuThrottleRate?: number
   longestTask: number
   blockingMs: number
   longTaskCount?: number
@@ -19,7 +20,7 @@ export interface BudgetPhase {
   allRequests?: SimulatorRequestRecord[]
   requests?: SimulatorRequestRecord[]
   interactionSamples?: EventSample[]
-  countedEvents?: unknown[]
+  countedEvents?: { delayProbe?: boolean }[]
   composer: boolean
   typed: number
   landed: number
@@ -31,6 +32,16 @@ export interface BudgetPhase {
 }
 
 const MIB = 1024 * 1024
+export function isLargeSpaceAcceptanceProfile(
+  cpu: number,
+  network: string,
+  latency: number
+): boolean {
+  return (
+    (cpu === 1 && network === "native" && latency === 0) ||
+    ([4, 6].includes(cpu) && network === "slow3g" && latency === 1500)
+  )
+}
 const percentile = (values: number[], fraction: number): number | null => {
   if (!values.length) return null
   const sorted = [...values].sort((a, b) => a - b)
@@ -112,13 +123,31 @@ export function evaluateLargeSpaceBudgets(phases: BudgetPhase[]) {
     2
   )
   const idle = phases.find((p) => p.name === "idle-10s")
+  if (idle?.cpuThrottleRate === undefined)
+    missing.push("idle CPU throttle rate")
+  const nativeIdle =
+    idle?.cpuThrottleRate === 1
+      ? idle
+      : phases.find(
+          (p) => p.name === "idle-native-10s" && p.cpuThrottleRate === 1
+        )
+  if (!nativeIdle) missing.push("native idle CPU companion")
   ceiling(
     "settled_heap_mib",
     idle?.heapAtEndBytes === undefined ? null : idle.heapAtEndBytes / MIB,
     160
   )
-  ceiling("idle_cpu_percent_one_core", idle?.rendererCpuPercentOneCore, 1)
-  ceiling("idle_new_api_requests", idle?.requests?.length, 0)
+  metrics.idle_emulated_renderer_cpu_percent_one_core =
+    idle?.rendererCpuPercentOneCore ?? null
+  ceiling("idle_cpu_percent_one_core", nativeIdle?.rendererCpuPercentOneCore, 1)
+  const idleRequestCounts = [idle, nativeIdle].map((p) => p?.requests?.length)
+  ceiling(
+    "idle_new_api_requests",
+    idleRequestCounts.every((n) => n !== undefined)
+      ? maximum(idleRequestCounts)
+      : null,
+    0
+  )
   const retained = idle?.note
     ? (JSON.parse(idle.note) as { retainedGrowthBytes?: number })
     : undefined
@@ -142,14 +171,32 @@ export function evaluateLargeSpaceBudgets(phases: BudgetPhase[]) {
     () => 16
   )
   const delays = [...samples.map((e) => e.delay), ...censored]
-  const durations = [...samples.map((e) => e.duration + 8), ...censored]
+  // Pause measures event-loop availability, but it intentionally makes no UI
+  // response. Its wait for an unrelated later paint is not typing/click INP.
+  const census = phases.flatMap((p) => p.countedEvents ?? [])
+  if (
+    samples.some((e) => e.delayProbe === undefined) ||
+    census.some((e) => e.delayProbe === undefined)
+  )
+    missing.push("input role classification")
+  const responseSamples = samples.filter((e) => e.delayProbe === false)
+  const responseCount = census.filter((e) => e.delayProbe === false).length
+  if (responseCount === 0 || responseCount < responseSamples.length)
+    missing.push("valid typing/click census")
+  const durations = [
+    ...responseSamples.map((e) => e.duration + 8),
+    ...Array.from(
+      { length: Math.max(0, responseCount - responseSamples.length) },
+      () => 16
+    ),
+  ]
   ceiling("input_delay_p95_upper_ms", percentile(delays, 0.95), 50)
   ceiling("input_delay_max_upper_ms", maximum(delays), 100)
   ceiling("event_duration_p95_upper_ms", percentile(durations, 0.95), 100)
   ceiling("event_duration_max_upper_ms", maximum(durations), 200)
   for (const p of phases) {
     if (
-      p.name !== "idle-10s" &&
+      !["idle-10s", "idle-native-10s"].includes(p.name) &&
       !Number.isFinite(p.sampledTabRendererRssMaxBytes)
     )
       missing.push(`${p.name}: tab RSS not measured`)

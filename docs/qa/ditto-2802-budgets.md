@@ -1,6 +1,6 @@
 # DITTO-2802: offline large-space performance
 
-Status: Phase 0 calibration; no fixed-sample baseline collected and no root cause established.
+Status: Phase 0 measurements at `55e2bca` show heap/RSS, latency, payload and input-retention failures. The complete acceptance baseline is pending the instrumentation corrections below; no product performance fix has shipped.
 This document declares the budgets before any performance fix. Do not substitute
 DITTO-2529's historical numbers for a current baseline.
 
@@ -45,22 +45,22 @@ report all raw samples, median and range. Gate every run, not just medians.
 
 Same hard ceilings at 20k and 50k, including the throttled profiles:
 
-| Metric | Budget | Instrument |
-| --- | --- | --- |
-| JS heap peak / settled | <=256 MiB / <=160 MiB | 250 ms CDP samples (peak is a sampled lower bound); settled after fixed 5 s quieting, GC, then 10 s idle |
-| Tab renderer RSS peak | <=512 MiB | Trace marker maps this tab's frame renderer PIDs to OS RSS; browser/GPU process-tree totals retained separately |
-| OOM / renderer crash / lost inputs | 0 | Page crash listener, isolated crash positive control, delivered/retained text count; timeouts remain incomplete |
-| Cold load max long task / TBT / count >50 ms | <=100 ms / <=250 ms / <=10 | Buffered PerformanceObserver, navigation through composer and launcher usability |
-| Space switch max long task / TBT / count >50 ms | <=100 ms / <=100 ms / <=2 | Ten Personal Space → ditto cycles |
-| Input delay p95 / max | <=50 ms / <=100 ms | Trusted keydown/click census + Event Timing; omitted sub-16 ms events conservatively bounded at 16 ms |
-| Event duration p95 / max | <=100 ms / <=200 ms | Lab proxy, not field INP; reported durations use an 8 ms rounding upper bound |
-| Cold navigation to composer and sidebar usable | <=30 s | Composer accepts/retains text and launcher opens |
-| Warm-shell space switch to usable | <=3 s | Same text/launcher proof on every cycle |
-| Chat / memory / sidebar scroll | >=55 FPS; p95 frame <=25 ms; max gap <=100 ms | Three trials each, 50 real wheel events at 100 ms spacing; measured scroll range/motion required |
-| Idle renderer CPU | <=1% of one core over 10 s; 0 new API polls | Linux renderer process utime+stime ticks over monotonic wall time; probe rAF and heap sampling stopped |
-| API decoded body / bootstrap JS transfer | <=512 KiB per response / <=1 MiB gzip JS | Mock UTF-8 bytes and CDP actual loadingFinished bytes reported separately |
-| JSON parse per response | <=10 ms p95 / <=25 ms max | Real JSON.parse or native Response.json; schema validation separate; missing decoder coverage is inconclusive |
-| Retained growth after ten switches | <=10 MiB | Same GC protocol before/after |
+| Metric                                          | Budget                                        | Instrument                                                                                                                                                                                                                                          |
+| ----------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JS heap peak / settled                          | <=256 MiB / <=160 MiB                         | 250 ms CDP samples (peak is a sampled lower bound); settled after fixed 5 s quieting, GC, then 10 s idle                                                                                                                                            |
+| Tab renderer RSS peak                           | <=512 MiB                                     | Trace marker maps this tab's frame renderer PIDs to OS RSS; browser/GPU process-tree totals retained separately                                                                                                                                     |
+| OOM / renderer crash / lost inputs              | 0                                             | Page crash listener, isolated crash positive control, delivered/retained text count; timeouts remain incomplete                                                                                                                                     |
+| Cold load max long task / TBT / count >50 ms    | <=100 ms / <=250 ms / <=10                    | Buffered PerformanceObserver, navigation through composer and launcher usability                                                                                                                                                                    |
+| Space switch max long task / TBT / count >50 ms | <=100 ms / <=100 ms / <=2                     | Ten Personal Space → ditto cycles                                                                                                                                                                                                                   |
+| Input delay p95 / max                           | <=50 ms / <=100 ms                            | Trusted keydown/click census + Event Timing; omitted sub-16 ms events conservatively bounded at 16 ms                                                                                                                                               |
+| Event duration p95 / max                        | <=100 ms / <=200 ms                           | Lab proxy for typing/clicks, not field INP; reported durations use an 8 ms rounding upper bound. Pause probes contribute input delay only. Missing event-role classification is inconclusive.                                                       |
+| Cold navigation to composer and sidebar usable  | <=30 s                                        | Composer accepts/retains text and launcher opens                                                                                                                                                                                                    |
+| Warm-shell space switch to usable               | <=3 s                                         | Same text/launcher proof on every cycle                                                                                                                                                                                                             |
+| Chat / memory / sidebar scroll                  | >=55 FPS; p95 frame <=25 ms; max gap <=100 ms | Three trials each, 50 real wheel events at 100 ms spacing; measured scroll range/motion required                                                                                                                                                    |
+| Idle renderer CPU                               | <=1% of one core over 10 s; 0 new API polls   | Linux utime+stime; preserve raw throttled total, then a 1x CPU companion window after 5 s quieting; no subtraction. Native profiles use their original idle window. Both windows must have zero new API polls. Probe rAF and heap sampling stopped. |
+| API decoded body / bootstrap JS transfer        | <=512 KiB per response / <=1 MiB gzip JS      | Mock UTF-8 bytes and CDP actual loadingFinished bytes reported separately                                                                                                                                                                           |
+| JSON parse per response                         | <=10 ms p95 / <=25 ms max                     | Real JSON.parse or native Response.json; schema validation separate; missing decoder coverage is inconclusive                                                                                                                                       |
+| Retained growth after ten switches              | <=10 MiB                                      | Same GC protocol before/after                                                                                                                                                                                                                       |
 
 No budget passes with missing measurements. Measured failure is exit 1,
 missing evidence is exit 2, and a complete fixed-three-run passing cell is
@@ -89,8 +89,8 @@ pairs, including the giant turns), Router launcher drill, three scroll trials
 per surface, ten space switches and a settled idle window. History waits for
 actual query item counts rather than DOM counts, so virtualization is permitted
 and slow large pages cannot be skipped. The memory list loads 45 subject rows
-before scrolling. Each timed action receives real Shift events while it runs,
-then six seconds of regular composer typing (or Shift without a composer).
+before scrolling. Each timed action receives real Pause events while it runs,
+then six seconds of regular composer typing (or Pause without a composer).
 
 For separate allocation/heap/trace diagnostics (not comparable acceptance data):
 
@@ -109,14 +109,15 @@ roots. Preserve crash/timeout runs as failures/incomplete, never discard them.
 
 ## Baseline ledger
 
-| Conditions                                  | 20k baseline | 20k current | 50k baseline | 50k current |
-| ------------------------------------------- | ------------ | ----------- | ------------ | ----------- |
-| Native, 3 runs                              | Not run      | Not run     | Not run      | Not run     |
-| 4x + slow 3G + 1,500 ms sim latency, 3 runs | Not run      | Not run     | Not run      | Not run     |
-| 6x + slow 3G + 1,500 ms sim latency, 3 runs | Not run      | Not run     | Not run      | Not run     |
+The source-55 records are preserved in [the calibration report](ditto-2802-source-55-calibration.md), including every per-attempt budget record and configuration. The corrected acceptance matrix is pending; no product change or after measurement exists yet.
 
-Compute authorization updated Nov 13 at 12:30pm ET: Peyton approved up to
-approximately $5 from the existing Boat wallet, and local compute where cheaper.
+| Conditions                                      | 20k collected               | 50k collected    | Current product |
+| ----------------------------------------------- | --------------------------- | ---------------- | --------------- |
+| Native, 3 attempts                              | 3 complete; FAIL            | 3 complete; FAIL | Unchanged       |
+| 4x + slow 3G + 1,500 ms sim latency, 3 attempts | 2 complete, 1 timeout; FAIL | Collecting       | Unchanged       |
+| 6x + slow 3G + 1,500 ms sim latency, 3 attempts | 3 incomplete; FAIL          | Queued           | Unchanged       |
+
+Compute authorization updated Nov 13 at 12:30pm ET: Peyton initially approved approximately $5 from the existing Boat wallet and local compute where cheaper. At 5:59pm ET he superseded that cap with standing approval for Boat PAYG spend on this work. Track actual daily and weekly task spend, flag when org usage trends above the $100 tier or a tier limit slows this work, and leave any plan upgrade to Peyton.
 Use task-owned sandbox usage to report actual spend in Jira; a shared wallet
 balance delta includes other sessions and is not this task's cost. No production
 data access, secrets access, billing changes or unrelated infrastructure changes.
@@ -124,7 +125,7 @@ data access, secrets access, billing changes or unrelated infrastructure changes
 ## Instrumentation update before baseline
 
 The harness now exercises the Router through Apps, code and tools (the current
-UI moved it out of the Agents list); sends Shift input during blocking actions;
+UI moved it out of the Agents list); sends Pause input during blocking actions;
 and self-tests both long-task and Event Timing observers with a real 100 ms
 keydown handler, outside measured phases. Delays below the browser's 16 ms
 Event Timing reporting threshold are conservatively reported with a 16 ms
@@ -150,7 +151,6 @@ capture is attempted even on failure and records capture errors separately.
 Index-only Boat sync has no `.git`. Pass `BENCHMARK_SHA=<full commit>` when
 running the one-command matrix there. A normal checkout reads its own HEAD.
 
-
 ## Calibration ledger
 
 The three-run 20k native cell at `28878219d` is retained as calibration,
@@ -164,7 +164,6 @@ now target the outer container's margin with real wheel events; they still
 require actual query growth and scroll movement. CPU and persister diagnostics
 are preserved on failing phases too. Legacy DITTO-2529 scenarios retain their
 original opt-out wire behavior.
-
 
 Final baseline calibration adds a 20-minute per-attempt watchdog, records source
 and harness/evaluator hashes before launch, and uses Linux `/proc/<pid>/status`
@@ -212,3 +211,39 @@ Failed actions retain their sampled heap/process RSS and kernel high-water
 evidence as an incomplete phase. Unobserved timing/input fields remain missing;
 the attempt cannot pass. Per-context renderer IDs are reset before navigation
 so an early failure cannot inherit a previous context's renderer metrics.
+
+## CPU and event-duration attribution correction
+
+The source-55 records remain raw evidence of heap/RSS, load, hardware input
+delay, payload, parse and input-retention failures. Their whole-cell verdicts
+are not complete acceptance evidence for the refined protocol: the previous
+event-duration metric included Pause, and throttled raw OS CPU included the
+emulator itself. No change in either number after the correction is an app
+performance improvement.
+
+Event Timing duration ends at the next render update ([W3C specification](https://www.w3.org/TR/event-timing/)). A non-text Pause probe can therefore
+wait for an unrelated later paint. The probe now tags trusted Pause events;
+they remain in the hardware input-delay census and are excluded only from
+the typing/click paint-duration census. The positive control verifies the tag.
+Unknown roles cannot pass.
+
+On POSIX, Chromium's CPU throttle busy-spins inside the renderer's signal
+handler ([upstream source](https://chromium.googlesource.com/chromium/src/+/b5e9a80d71482c9f173bee4ad3ac77ca39d3ab60/third_party/blink/renderer/platform/scheduler/common/thread_cpu_throttler.cc)). Preserve the raw
+throttled OS CPU and main-thread task-time diagnostic, then turn off only CPU
+throttling after all timed interactions and the original idle window. After
+a fixed 5 s quieting period, measure another 10 s window at CPU 1x. Network
+and Scenario Sim settings stay unchanged. The 1% app-idle budget uses this
+companion, while any new poll in either window still fails. There is no
+control-cost subtraction. In native profiles the original window suffices.
+
+Measure the emulator separately with an empty page, never as an app pass:
+
+```sh
+BENCHMARK_SHA=$(git rev-parse HEAD) \
+LS_CONTROL_OUT=.tmp/ditto-2802/idle-control.json \
+bun scripts/tests/large-space-idle-control.ts
+```
+
+This fixed control uses CPU 1x/4x/6x, three fresh contexts each, 5 s quieting
+and 10 s OS CPU windows. Run it separately from the app matrix. The refined
+acceptance protocol also rejects non-predeclared CPU/network/latency profiles.

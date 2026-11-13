@@ -65,7 +65,10 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type CDPSession, chromium, type Page } from "playwright"
 
-import { evaluateLargeSpaceBudgets } from "./large-space-budgets"
+import {
+  evaluateLargeSpaceBudgets,
+  isLargeSpaceAcceptanceProfile,
+} from "./large-space-budgets"
 
 import {
   LARGE_SPACE_SPECS,
@@ -119,7 +122,7 @@ if (!Number.isFinite(MAX_TASK) || MAX_TASK <= 0)
   throw new Error("LS_MAX_TASK_MS must be positive")
 /** Phases the gate applies to: everything after the cold load. */
 const gated = (phase: string) =>
-  !["home", "idle-10s", "scroll-frames"].includes(phase)
+  !["home", "idle-10s", "idle-native-10s", "scroll-frames"].includes(phase)
 const PROFILE_DIR = process.env.LS_PROFILE_DIR
 const OUT = process.env.LS_OUT
 const COMPOSER =
@@ -197,8 +200,14 @@ interface Probe {
   tasks: [number, number][]
   keys: { start: number; delay: number; duration: number }[]
   frames: number[]
-  events: { name: string; start: number; delay: number; duration: number }[]
-  countedEvents: { name: string; start: number }[]
+  events: {
+    name: string
+    start: number
+    delay: number
+    duration: number
+    delayProbe?: boolean
+  }[]
+  countedEvents: { name: string; start: number; delayProbe: boolean }[]
   frameHandle: number
 }
 declare global {
@@ -224,6 +233,7 @@ declare global {
 }
 
 function installProbe() {
+  const keyRoles = new Map<number, boolean>()
   const probe: Probe = {
     tasks: [],
     keys: [],
@@ -241,8 +251,16 @@ function installProbe() {
     document.addEventListener(
       name,
       (event) => {
-        if (event.isTrusted)
-          probe.countedEvents.push({ name, start: event.timeStamp })
+        if (event.isTrusted) {
+          const delayProbe =
+            event instanceof KeyboardEvent && event.key === "Pause"
+          probe.countedEvents.push({
+            name,
+            start: event.timeStamp,
+            delayProbe,
+          })
+          if (name === "keydown") keyRoles.set(event.timeStamp, delayProbe)
+        }
       },
       { capture: true }
     )
@@ -265,6 +283,7 @@ function installProbe() {
           start: e.startTime,
           delay: e.processingStart - e.startTime,
           duration: e.duration,
+          delayProbe: e.name === "click" ? false : keyRoles.get(e.startTime),
         })
     }
   }).observe({
@@ -341,6 +360,7 @@ function installPersistProbe() {
 
 interface Phase {
   name: string
+  cpuThrottleRate?: number
   longestTask: number
   blockingMs: number
   maxKeyWait: number
@@ -484,7 +504,8 @@ async function phase(
   action: () => Promise<{ note: string; moot?: boolean } | void>,
   /** The action navigates: count from the new document's time origin. */
   fromNavigation = false,
-  noInput = false
+  noInput = false,
+  cpuThrottleRate = CPU
 ): Promise<Phase> {
   console.log(`PHASE ${run} ${name} start`)
   if (PROFILE_DIR) {
@@ -497,7 +518,8 @@ async function phase(
   let start = await pageNow(page)
   const wall = Date.now()
   const metricsBefore = await cdp.send("Performance.getMetrics")
-  const cpuBefore = name === "idle-10s" ? rendererCpuSample() : undefined
+  const idle = name === "idle-10s" || name === "idle-native-10s"
+  const cpuBefore = idle ? rendererCpuSample() : undefined
   const heaps: number[] = []
   const rss: number[] = []
   let peakRssProcesses: typeof lastRssProcesses = []
@@ -508,7 +530,7 @@ async function phase(
   let sampling = true
   let samplerError: unknown
   const sampler = (async () => {
-    while (sampling && name !== "idle-10s") {
+    while (sampling && !idle) {
       const sampleRss = browserRssBytes()
       rss.push(sampleRss)
       for (const p of lastRssProcesses)
@@ -614,7 +636,7 @@ async function phase(
   }
   if (samplerError) throw incomplete(samplerError)
   const { typed, landed, composer } = input
-  const cpuAfter = name === "idle-10s" ? rendererCpuSample() : undefined
+  const cpuAfter = idle ? rendererCpuSample() : undefined
   const metricsAfter = await cdp.send("Performance.getMetrics")
   const value = (metrics: typeof metricsAfter, name: string) =>
     metrics.metrics.find((m) => m.name === name)?.value ?? NaN
@@ -632,6 +654,7 @@ async function phase(
   const processTypes = new Map(processInfo.map((p) => [p.id, p.type]))
   return {
     name,
+    cpuThrottleRate,
     rendererCpuPercentOneCore:
       cpuBefore && cpuAfter
         ? (100 * ((cpuAfter.ticks - cpuBefore.ticks) / cpuBefore.hz)) /
@@ -1012,7 +1035,10 @@ async function oneRun(
       const p = window.__lsProbe!
       return (
         p.tasks.some(([at, duration]) => at >= start && duration >= 80) &&
-        p.keys.some((key) => key.start >= start && key.duration >= 80)
+        p.keys.some((key) => key.start >= start && key.duration >= 80) &&
+        p.events.some(
+          (event) => event.start >= start && event.delayProbe === true
+        )
       )
     }, controlStart)
     if (!controlSeen)
@@ -1274,6 +1300,27 @@ async function oneRun(
           true
         )
       )
+      if (CPU > 1) {
+        // POSIX CDP throttling busy-spins inside the renderer. Preserve the
+        // emulated total above, then measure app idle CPU without that spin.
+        // This is a companion window, not a subtraction or an app speedup.
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 })
+        await page.waitForTimeout(5000)
+        phases.push(
+          await phase(
+            page,
+            cdp,
+            "idle-native-10s",
+            run,
+            async () => {
+              await page.waitForTimeout(10000)
+            },
+            false,
+            true,
+            1
+          )
+        )
+      }
     }
     annotateRss()
     const last = phases.at(-1)
@@ -1624,7 +1671,10 @@ const budgetIncomplete =
   budgetResults.some((result) => result.missing.length > 0) ||
   all.some((run) => run.error) ||
   (extendedBudget &&
-    (RUNS !== 3 || PHASE_MS !== 6000 || HISTORY_TIMEOUT_MS !== 240000))
+    (RUNS !== 3 ||
+      PHASE_MS !== 6000 ||
+      HISTORY_TIMEOUT_MS !== 240000 ||
+      !isLargeSpaceAcceptanceProfile(CPU, NETWORK, Number(LATENCY))))
 const diagnostic = !!(CAPTURE_DIR || PROFILE_DIR || DEBUG_CDP)
 let result = budgetIncomplete || diagnostic ? "INCONCLUSIVE" : "PASS"
 let exitCode = budgetIncomplete || diagnostic ? 2 : 0
@@ -1646,7 +1696,13 @@ if (OUT) {
       {
         ...measurementRevision,
         browserVersion,
-        runtime: { bun: Bun.version, node: process.version },
+        runtime: {
+          bun: Bun.version,
+          nodeCompatibilityVersion: process.version,
+          nodeExecutableVersion: execFileSync("node", ["--version"], {
+            encoding: "utf8",
+          }).trim(),
+        },
         hardware: {
           platform: process.platform,
           arch: process.arch,
