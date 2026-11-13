@@ -5,15 +5,17 @@
  * artifact the Files feed lists, with its own Content-Type.
  */
 import { simulatorArtifactsSnapshot } from "../mockFetchDittoAPI"
+import {
+  registerSimulatorResponseBodyBytes,
+  simulatorJSONResponse,
+  simulatorUTF8ByteLength,
+} from "../simulatorLatency"
 
 const CONTENT_PATH =
   /^\/api\/v5\/agents\/[^/]+\/artifacts\/([^/]+)\/content\/?$/
 
 const json = (body: unknown, status: number) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  })
+  simulatorJSONResponse(body, { status })
 
 function disposition(filename: string) {
   const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_")
@@ -43,9 +45,13 @@ export async function simulatorArtifactContentResponse(
     headers["Content-Disposition"] = disposition(filename)
 
   if (artifact.artifactType === "bookmark") {
-    return new Response(JSON.stringify(artifact.metadata, null, 2), {
-      headers: { ...headers, "Content-Type": "application/json" },
-    })
+    const text = JSON.stringify(artifact.metadata, null, 2)
+    return registerSimulatorResponseBodyBytes(
+      new Response(text, {
+        headers: { ...headers, "Content-Type": "application/json" },
+      }),
+      simulatorUTF8ByteLength(text)
+    )
   }
 
   // Images and other uploads carry no inline text: their bytes are the
@@ -68,12 +74,17 @@ export async function simulatorArtifactContentResponse(
           await asset.body?.cancel()
           continue
         }
-        return new Response(await asset.blob(), {
-          headers: {
-            ...headers,
-            "Content-Type": artifact.contentType || "application/octet-stream",
-          },
-        })
+        const blob = await asset.blob()
+        return registerSimulatorResponseBodyBytes(
+          new Response(blob, {
+            headers: {
+              ...headers,
+              "Content-Type":
+                artifact.contentType || "application/octet-stream",
+            },
+          }),
+          blob.size
+        )
       } catch {
         // A stale upload URL must not hide another available asset candidate.
       }
@@ -81,10 +92,13 @@ export async function simulatorArtifactContentResponse(
     return json({ error: "file content unavailable" }, 404)
   }
 
-  return new Response(artifact.content, {
-    headers: {
-      ...headers,
-      "Content-Type": artifact.contentType || "text/plain; charset=utf-8",
-    },
-  })
+  return registerSimulatorResponseBodyBytes(
+    new Response(artifact.content, {
+      headers: {
+        ...headers,
+        "Content-Type": artifact.contentType || "text/plain; charset=utf-8",
+      },
+    }),
+    simulatorUTF8ByteLength(artifact.content)
+  )
 }

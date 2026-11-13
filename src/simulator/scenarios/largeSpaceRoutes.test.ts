@@ -32,6 +32,20 @@ describe("DITTO-2802 graph-scoped offline routes", () => {
           throw new Error("Byte counting must not clone a response")
         })
       const base = "/api/v4/users/sim-user-001/kg/subjects/top"
+      const bookmark = await fetchWithDittoHeaders(
+        "/api/v5/agents/main/artifacts/sim-bookmark-1/content"
+      )
+      expect(bookmark.status).toBe(200)
+      expect(await bookmark.json()).toMatchObject({
+        conversationId: "sim-pair-1",
+      })
+      const missingArtifact = await fetchWithDittoHeaders(
+        "/api/v5/agents/main/artifacts/missing-synthetic/content"
+      )
+      expect(missingArtifact.status).toBe(404)
+      expect(await missingArtifact.json()).toEqual({
+        error: "artifact not found",
+      })
       const first = await (
         await fetchWithDittoHeaders(
           `${base}?kg=app_ditto_simulator&limit=15&offset=0`

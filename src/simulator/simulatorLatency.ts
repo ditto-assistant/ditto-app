@@ -238,6 +238,13 @@ export function simulatorUTF8ByteLength(text: string): number {
 }
 
 const responseBodyBytes = new WeakMap<Response, number>()
+export function registerSimulatorResponseBodyBytes(
+  response: Response,
+  bytes: number
+): Response {
+  responseBodyBytes.set(response, bytes)
+  return response
+}
 /** JSON response metadata is computed at construction, without cloning bodies. */
 export function simulatorJSONResponse(
   body: unknown,
@@ -252,11 +259,10 @@ export function simulatorJSONResponse(
       ...(init.headers ?? {}),
     },
   })
-  responseBodyBytes.set(
+  return registerSimulatorResponseBodyBytes(
     response,
     text === undefined ? 0 : simulatorUTF8ByteLength(text)
   )
-  return response
 }
 
 export function simulatorResponseBodyBytes(response: Response) {

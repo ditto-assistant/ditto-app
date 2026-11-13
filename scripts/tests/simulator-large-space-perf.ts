@@ -38,7 +38,7 @@
  *   - a phase where a run pressed no key: its input latency is unknown, its
  *     key wait reads "not measured", the result line names it, and the probe
  *     exits 2 when nothing failed. Its long tasks are still measured and gated.
- * Surfaces without a composer (a Router session, scrolled history) get Shift
+ * Surfaces without a composer (a Router session, scrolled history) get F24
  * key presses instead of typing: real key events whose wait Event Timing
  * measures, with "keys kept" shown as n/a.
  * Exit codes: 1 a measured run went over the bound, 2 inconclusive (a moot
@@ -346,7 +346,7 @@ interface Phase {
   maxKeyWait: number
   typed: number
   landed: number
-  /** Keys went into a composer; false: Shift keys on a surface without one. */
+  /** Keys went into a composer; false: F24 keys on a surface without one. */
   composer: boolean
   wallMs: number
   /** What the action did, e.g. "row clicked" or "40 turns rendered". */
@@ -400,7 +400,7 @@ async function pageNow(page: Page): Promise<number> {
 /**
  * Keys pressed in a phase. On a surface with a composer, "a" is typed into it
  * and `landed` counts what arrived. A surface without one (a Router session,
- * scrolled history) still gets real key events: Shift, which types nothing
+ * scrolled history) still gets real key events: F24, which types nothing
  * and triggers no app shortcut, so Event Timing still measures each key's
  * wait. `composer: false` marks those, where "keys kept" does not apply.
  */
@@ -418,14 +418,14 @@ async function typeFor(
   const until = Date.now() + ms
   while (Date.now() < until) {
     const pressed = await page.keyboard
-      .press(composer ? "a" : "Shift")
+      .press(composer ? "a" : "F24")
       .then(() => true)
       .catch(() => false)
     if (pressed) typed++
     await page.waitForTimeout(80)
   }
   await page.waitForTimeout(300)
-  // Shift types nothing, so no key landed anywhere: keys kept does not apply.
+  // F24 types nothing, so no key landed anywhere: keys kept does not apply.
   if (!composer) return { typed, landed: 0, composer }
   const after = (await box.inputValue().catch(() => "")).length
   await box.fill("").catch(() => {})
@@ -518,7 +518,7 @@ async function phase(
   let topSelf: string[] | undefined
   try {
     // Keep real hardware-timestamped input arriving WHILE the action blocks.
-    // Shift has no shortcut or text effect, so it cannot steal a scroll or
+    // F24 is a non-modifier with no app shortcut or text effect; it cannot redirect a scroll or
     // click's focus. Then type normally into the settled surface as before.
     let actionDone = false
     const actionPromise = action().finally(() => {
@@ -527,7 +527,7 @@ async function phase(
     const inputDuringAction = (async () => {
       while (!actionDone && !noInput) {
         await page.keyboard
-          .press("Shift")
+          .press("F24")
           .then(() => {
             actionKeyCount++
           })
@@ -959,7 +959,7 @@ async function oneRun(
       )
       return start
     })
-    await page.keyboard.press("Shift")
+    await page.keyboard.press("F24")
     await page.waitForTimeout(350)
     const controlSeen = await page.evaluate((start) => {
       const p = window.__lsProbe!
@@ -1480,7 +1480,7 @@ try {
     }
     for (const p of phases) {
       console.log(
-        `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${p.typed > 0 ? fmt(p.maxKeyWait) : "not-measured"} keys=${p.composer ? `${p.landed}/${p.typed}` : `shift×${p.typed}`} wall=${p.wallMs}${p.note ? ` (${p.note})` : ""}${p.moot ? " INCONCLUSIVE" : ""}`
+        `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${p.typed > 0 ? fmt(p.maxKeyWait) : "not-measured"} keys=${p.composer ? `${p.landed}/${p.typed}` : `F24×${p.typed}`} wall=${p.wallMs}${p.note ? ` (${p.note})` : ""}${p.moot ? " INCONCLUSIVE" : ""}`
       )
       for (const line of p.topSelf ?? []) console.log(`      ${line}`)
     }
