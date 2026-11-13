@@ -893,6 +893,10 @@ describe("Login", () => {
       expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledOnce()
       if (code === "auth/too-many-requests") {
         expect(
+          screen.getAllByText(/Try again once the resend option is available/)
+            .length
+        ).toBeGreaterThan(0)
+        expect(
           screen.getByRole("button", { name: "Try again later" })
         ).toBeDisabled()
       } else {

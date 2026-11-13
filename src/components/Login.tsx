@@ -146,7 +146,7 @@ type BrowserSignInOutcome =
 
 const VERIFICATION_MESSAGES = {
   DELIVERY_FAILED: msg(
-    "Your account was created, but we couldn't send the verification email. Use Resend email to try again."
+    "Your account was created, but we couldn't send the verification email. Try again once the resend option is available."
   ),
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
   VERIFICATION_SENT: msg(
