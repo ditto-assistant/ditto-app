@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   resetSimulatorLatencyCache,
   simulatorSlowPathMs,
@@ -44,6 +44,38 @@ describe("simulatorSlowPathMs", () => {
 })
 
 describe("benchmark JSON wire model", () => {
+  it("counts long UTF-8 bodies with bounded scratch and no response clone", async () => {
+    const {
+      simulatorUTF8ByteLength,
+      simulatorJSONResponse,
+      simulatorResponseBodyBytes,
+    } = await import("./simulatorLatency")
+    for (const text of [
+      "",
+      "a".repeat(65535) + "🌱é\ud800",
+      "café 🌱".repeat(30_000),
+    ]) {
+      expect(simulatorUTF8ByteLength(text)).toBe(
+        new TextEncoder().encode(text).byteLength
+      )
+    }
+    const body = { text: "café 🌱".repeat(30_000) }
+    const clone = vi
+      .spyOn(Response.prototype, "clone")
+      .mockImplementation(() => {
+        throw new Error("Body cloning is forbidden in byte instrumentation")
+      })
+    try {
+      const response = simulatorJSONResponse(body)
+      expect(simulatorResponseBodyBytes(response)).toBe(
+        new TextEncoder().encode(JSON.stringify(body)).byteLength
+      )
+      expect(await response.json()).toEqual(body)
+      expect(clone).not.toHaveBeenCalled()
+    } finally {
+      clone.mockRestore()
+    }
+  })
   it("measures UTF-8 logical bytes and performs a real JSON decode only when opted in", async () => {
     const { beginSimulatorRequest, encodeSimulatorBody, decodeSimulatorBody } =
       await import("./simulatorLatency")

@@ -420,6 +420,22 @@ const RESULT_BODY =
     13
   )
 
+// Keep user edits, not generated bodies: visiting a pair must not grow a
+// simulator-side cache of full Router histories.
+const memoryFeedback = new Map<
+  string,
+  { feedbackType: "like" | "dislike"; feedbackComment?: string }
+>()
+export function setLargeSpaceMemoryFeedback(
+  id: string,
+  feedbackType?: "like" | "dislike",
+  feedbackComment?: string
+) {
+  if (!id.startsWith("sim-ls-pair-")) return
+  if (feedbackType === undefined) memoryFeedback.delete(id)
+  else memoryFeedback.set(id, { feedbackType, feedbackComment })
+}
+
 function routerTurn(session: LazySession, rank: number): Memory {
   const parts =
     session.giants.get(rank) ?? partsFor(session.index * 9973 + rank)
@@ -460,6 +476,7 @@ function routerTurn(session: LazySession, rank: number): Memory {
   output.push({ type: "text", content: `Done with step ${rank}. Tests pass.` })
   return {
     id: `sim-ls-pair-${key}`,
+    ...memoryFeedback.get(`sim-ls-pair-${key}`),
     score: 1,
     timestamp: new Date(session.newestAt - (rank - 1) * ROUTER_TURN_GAP_MS),
     vector_distance: 0.82,
@@ -487,6 +504,7 @@ function chatTurn(session: LazySession, rank: number): Memory {
   const key = `${session.spec.key}-chat-${session.index}-${rank}`
   return {
     id: `sim-ls-pair-${key}`,
+    ...memoryFeedback.get(`sim-ls-pair-${key}`),
     score: 1,
     timestamp: new Date(session.newestAt - (rank - 1) * HOUR_MS),
     vector_distance: 0.82,

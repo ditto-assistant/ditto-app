@@ -1,4 +1,5 @@
 import { peerMessageFixture } from "./peerMessageFixture"
+import { simulatorJSONResponse } from "./simulatorLatency"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
@@ -18,9 +19,9 @@ import {
 } from "./scenarios/largeAccount"
 import {
   CONNECTOR_HEAVY_ACCOUNT_SCENARIO,
+  connectorHeavyAccountFixture,
   HEAVY_ACCOUNT_SCENARIO,
   HEAVY_ACCOUNT_TELEGRAM_CHATS,
-  connectorHeavyAccountFixture,
   heavyAccountFixture,
   heavyTelegramChatId,
   heavyTelegramMessages,
@@ -3101,14 +3102,7 @@ export const searchSimulatorSubjects = (query: string) => {
   )
 }
 
-export const simulatorRawResponse = (body: unknown, init: ResponseInit = {}) =>
-  new Response(body === undefined ? null : JSON.stringify(body), {
-    status: init.status ?? 200,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init.headers ?? {}),
-    },
-  })
+export const simulatorRawResponse = simulatorJSONResponse
 
 export const simulatorUserPathPattern = (suffix: string) =>
   new RegExp(`^/api/v\\d+/users/${SIMULATOR_USER_ID}/${suffix}`)

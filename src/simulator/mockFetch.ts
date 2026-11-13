@@ -20,6 +20,7 @@ import {
   associateSimulatorResponse,
   beginSimulatorRequest,
   finishSimulatorRequest,
+  simulatorResponseBodyBytes,
   simulatorWireOptions,
 } from "./simulatorLatency"
 import {
@@ -329,7 +330,10 @@ export async function fetchWithDittoHeadersForUser(
   ) {
     // This path already uses a real Response; instrument its actual json()
     // decoder and the logical encoded body instead of adding a second parse.
-    record.bodyBytes = (await response.clone().arrayBuffer()).byteLength
+    const bodyBytes = simulatorResponseBodyBytes(response)
+    if (bodyBytes === undefined)
+      throw new Error("Benchmark JSON response has no byte-count metadata")
+    record.bodyBytes = bodyBytes
     const json = response.json.bind(response)
     response.json = async () => {
       const start = performance.now()

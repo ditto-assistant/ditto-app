@@ -189,3 +189,14 @@ Idle CPU uses Linux renderer process CPU ticks (all threads) divided by measured
 monotonic wall time, normalized to one core. CDP TaskDuration remains a separate
 main-thread busy-time diagnostic: under CPU throttling it must not be labelled
 actual CPU consumption. Missing platform CPU counters cannot pass the idle gate.
+
+The matrix at `377f413b` is also excluded calibration: its 20k native cell ran
+alongside an own leftover Bun diagnostic process, and local review then found
+that raw mock responses were cloned into a full buffer just to count bytes.
+That instrumentation can inflate memory peaks. The process and its descendants
+were confirmed stopped. JSON response byte counts are now recorded at
+construction with a bounded 64 KiB encoding scratch buffer; no response clone
+is read for instrumentation. Native JSON parsing is still measured at the
+consumer. An unregistered JSON response fails the opt-in benchmark rather
+than silently reporting zero bytes. Feedback retains only edited fields,
+not generated memory bodies, across subsequent detail and page reads.

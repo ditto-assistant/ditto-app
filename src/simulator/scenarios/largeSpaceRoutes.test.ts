@@ -5,6 +5,7 @@ afterEach(() => {
   window.sessionStorage.clear()
   window.history.replaceState({}, "", "/")
   vi.resetModules()
+  vi.restoreAllMocks()
 })
 
 describe("DITTO-2802 graph-scoped offline routes", () => {
@@ -18,13 +19,18 @@ describe("DITTO-2802 graph-scoped offline routes", () => {
       window.history.replaceState(
         {},
         "",
-        `/?scenario=${scenario}&graph=omniaura/ditto`
+        `/?scenario=${scenario}&graph=omniaura/ditto&simWire=1`
       )
       vi.resetModules()
       const largeSpace = await import("./largeSpace")
       const materialize = vi.spyOn(largeSpace, "largeSpaceSubjects")
       const { fetchDittoAPI } = await import("../mockFetchDittoAPI")
       const { fetchWithDittoHeaders } = await import("../mockFetch")
+      const clone = vi
+        .spyOn(Response.prototype, "clone")
+        .mockImplementation(() => {
+          throw new Error("Byte counting must not clone a response")
+        })
       const base = "/api/v4/users/sim-user-001/kg/subjects/top"
       const first = await (
         await fetchWithDittoHeaders(
@@ -81,6 +87,30 @@ describe("DITTO-2802 graph-scoped offline routes", () => {
         z.object({ memories: z.array(z.object({ pairId: z.string() })) })
       )
       expect(subject.ok?.memories).toHaveLength(10)
+      const pairID = subject.ok!.memories[0].pairId
+      const { findSimulatorMemory } = await import("../routes/memoryFixtures")
+      const feedbackPath = `/api/v4/users/sim-user-001/pairs/${pairID}/feedback`
+      const savedFeedback = await fetchWithDittoHeaders(feedbackPath, {
+        method: "POST",
+        body: JSON.stringify({
+          feedbackType: "like",
+          comment: "Synthetic feedback",
+        }),
+      })
+      expect(savedFeedback.status).toBe(200)
+      expect(findSimulatorMemory(pairID)).toMatchObject({
+        feedbackType: "like",
+        feedbackComment: "Synthetic feedback",
+      })
+      const original = findSimulatorMemory(pairID)
+      expect(largeSpace.largeSpaceMemoryById(pairID)).not.toBe(original)
+      expect(
+        largeSpace.largeSpaceMemoryPage(scenario, 0, 1).items[0]
+      ).toMatchObject({
+        feedbackType: "like",
+      })
+      await fetchWithDittoHeaders(feedbackPath, { method: "DELETE" })
+      expect(findSimulatorMemory(pairID)?.feedbackType).toBeUndefined()
       const {
         editSimulatorSubject,
         findSimulatorSubject,
@@ -101,6 +131,7 @@ describe("DITTO-2802 graph-scoped offline routes", () => {
         await fetchWithDittoHeaders(`${base}?kg=app_ditto_simulator&limit=1`)
       ).json()
       expect(reread.results[0]).toMatchObject(edit)
+      expect(clone).not.toHaveBeenCalled()
     }
   )
 })

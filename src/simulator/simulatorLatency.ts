@@ -217,8 +217,50 @@ export function encodeSimulatorBody(
   const start = performance.now()
   const text = JSON.stringify(body)
   record.serializeMs = performance.now() - start
-  record.bodyBytes = new TextEncoder().encode(text).byteLength
+  record.bodyBytes = simulatorUTF8ByteLength(text)
   return text
+}
+
+// Count with bounded scratch space. Encoding the whole string into another
+// response-sized buffer would inflate the memory peak we are measuring.
+let byteCounter: Uint8Array | undefined
+export function simulatorUTF8ByteLength(text: string): number {
+  const encoder = new TextEncoder()
+  const scratch = (byteCounter ??= new Uint8Array(64 * 1024))
+  let read = 0
+  let bytes = 0
+  while (read < text.length) {
+    const chunk = encoder.encodeInto(text.slice(read), scratch)
+    read += chunk.read
+    bytes += chunk.written
+  }
+  return bytes
+}
+
+const responseBodyBytes = new WeakMap<Response, number>()
+/** JSON response metadata is computed at construction, without cloning bodies. */
+export function simulatorJSONResponse(
+  body: unknown,
+  init: ResponseInit = {}
+): Response {
+  const text = body === undefined ? undefined : JSON.stringify(body)
+  const response = new Response(text ?? null, {
+    ...init,
+    status: init.status ?? 200,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  })
+  responseBodyBytes.set(
+    response,
+    text === undefined ? 0 : simulatorUTF8ByteLength(text)
+  )
+  return response
+}
+
+export function simulatorResponseBodyBytes(response: Response) {
+  return responseBodyBytes.get(response)
 }
 
 export function decodeSimulatorBody(

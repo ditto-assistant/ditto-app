@@ -45,9 +45,26 @@ const gzipPlugin: Plugin = {
   configurePreviewServer(server) {
     if (process.env.SIMULATOR_GZIP !== "1") return
     server.middlewares.use((request, response, next) => {
+      const encodings = (request.headers["accept-encoding"] ?? "")
+        .split(",")
+        .map((part) => {
+          const [coding, ...parameters] = part.trim().toLowerCase().split(";")
+          const quality = parameters.find((value) =>
+            value.trim().startsWith("q=")
+          )
+          return {
+            coding: coding.trim(),
+            quality:
+              quality === undefined ? 1 : Number(quality.trim().slice(2)),
+          }
+        })
+      const gzip =
+        encodings.find((value) => value.coding === "gzip") ??
+        encodings.find((value) => value.coding === "*")
       if (
         request.method !== "GET" ||
-        !request.headers["accept-encoding"]?.includes("gzip")
+        !gzip ||
+        !(gzip.quality > 0 && gzip.quality <= 1)
       )
         return next()
       const pathname = new URL(request.url ?? "/", "http://simulator.local")
