@@ -24,16 +24,21 @@ export default function DesktopEdgeNode() {
   const [status, setStatus] = createSignal<DesktopEdgeNodeStatus>()
   const [busy, setBusy] = createSignal(false)
   const [failed, setFailed] = createSignal(false)
+  const [loadFailed, setLoadFailed] = createSignal(false)
 
   onSettled(() => {
     if (!api) return
-    void api
-      .status()
-      .then((result) => {
-        if (result?.ok) setStatus(result.value)
-      })
-      .catch(() => {})
-    return api.onStatus((next) => setStatus(next))
+    const unreadable = () => {
+      if (!status()) setLoadFailed(true)
+    }
+    void api.status().then((result) => {
+      if (result?.ok) setStatus(result.value)
+      else unreadable()
+    }, unreadable)
+    return api.onStatus((next) => {
+      setLoadFailed(false)
+      setStatus(next)
+    })
   })
 
   const visible = () => Boolean(api) && (flag() || status()?.enabled === true)
@@ -125,6 +130,11 @@ export default function DesktopEdgeNode() {
                 <T>Node ID</T> <code class="font-mono">{nodeId()}</code>
               </p>
             )}
+          </Show>
+          <Show when={loadFailed()}>
+            <p role="alert" class="text-sm text-muted-foreground">
+              <T>Couldn't load this setting. Reopen Settings to try again.</T>
+            </p>
           </Show>
           <Show when={failed()}>
             <p role="alert" class="text-sm text-muted-foreground">

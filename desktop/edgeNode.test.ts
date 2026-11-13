@@ -237,6 +237,12 @@ describe("Ditto Edge main registration", () => {
     expect(
       await electron.handlers.get(EDGE_NODE_CHANNEL)!({}, "status")
     ).toEqual({ ok: false, code: "unauthorized" })
+    // Another module finishes its own drain first and asks to quit again:
+    // that quit must wait for this drain too.
+    const early = { preventDefault: vi.fn() }
+    beforeQuit(early)
+    expect(early.preventDefault).toHaveBeenCalled()
+    expect(host.close).toHaveBeenCalledTimes(1)
     finishClose()
     await settle()
     await settle()
@@ -271,8 +277,12 @@ describe("Ditto Edge main registration", () => {
     expect(resolveEdgeApiBase("http://127.0.0.1:8000", true)).toBe(
       "http://127.0.0.1:8000"
     )
+    expect(resolveEdgeApiBase("http://[::1]:8000", true)).toBe(
+      "http://[::1]:8000"
+    )
     for (const [override, loopback] of [
       ["http://127.0.0.1:8000", false],
+      ["http://[::1]:8000", false],
       ["https://platform.example.com", true],
       ["https://heyditto.ai.example.com", true],
       ["https://user:pass@platform-api.heyditto.ai", true],

@@ -181,4 +181,22 @@ describe("DesktopEdgeNode", () => {
     )
     expect((await statusLine()).textContent).toBe("Off")
   })
+
+  it("says so when the status cannot be read, and recovers on the next status", async () => {
+    setTestFlags({ ditto_edge: true })
+    const { raw, push } = bridge(nodeStatus())
+    raw.status.mockResolvedValueOnce({
+      ok: false,
+      code: "edge-node-failed",
+    } as never)
+    mount()
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Couldn't load this setting. Reopen Settings to try again."
+    )
+    const toggle = screen.getByRole("switch", { name: LABEL })
+    expect(toggle.hasAttribute("disabled")).toBe(true)
+    push(nodeStatus())
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false))
+  })
 })

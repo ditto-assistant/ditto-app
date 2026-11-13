@@ -52,7 +52,9 @@ export function resolveEdgeApiBase(
   }
   const loopback =
     url.protocol === "http:" &&
-    (url.hostname === "127.0.0.1" || url.hostname === "localhost")
+    (url.hostname === "127.0.0.1" ||
+      url.hostname === "localhost" ||
+      url.hostname === "[::1]")
   const ditto =
     url.protocol === "https:" &&
     (url.hostname === "heyditto.ai" || url.hostname.endsWith(".heyditto.ai"))
@@ -128,8 +130,13 @@ export function registerEdgeNode(options: EdgeNodeOptions): void {
     })
     .catch((error) => options.logError("Ditto Edge could not start", error))
 
+  let drained = false
   app.on("before-quit", (event) => {
-    if (!host) return
+    if (!host) {
+      // Another module's drain can ask to quit while this one still runs.
+      if (closing && !drained) event.preventDefault()
+      return
+    }
     event.preventDefault()
     const current = host
     host = undefined
@@ -138,6 +145,9 @@ export function registerEdgeNode(options: EdgeNodeOptions): void {
     closing ??= current
       .close()
       .catch((error) => options.logError("Ditto Edge did not stop", error))
-      .finally(() => setImmediate(() => app.quit()))
+      .finally(() => {
+        drained = true
+        setImmediate(() => app.quit())
+      })
   })
 }

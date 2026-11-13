@@ -1208,6 +1208,51 @@ test("free quota follows the lane's cap and oversized objects are never download
   assert.equal(transport.calls.polls[1].free_bytes, 40)
 })
 
+test("free quota is read once per poll and reduced by each verified fill", async () => {
+  const items = ["a", "b", "c", "d"].map((label) =>
+    object(`budget-${label}`, 40)
+  )
+  const bad = object("budget-bad", 40)
+  const limits = { ...LIMITS, node_quota_cap_bytes: 100 }
+  const transport = stubTransport([
+    pollFixture({
+      limits,
+      assignments: [bad, ...items].map(({ digest }) => ({
+        digest,
+        size_bytes: 40,
+        media_type: "text/plain",
+        lease_expires_at: 9e9,
+      })),
+    }),
+  ])
+  for (const item of items) transport.objects.set(item.digest, item.data)
+  // Bytes that do not verify must not use up any of the budget.
+  transport.objects.set(bad.digest, Buffer.alloc(40))
+  const store = new MemoryStore()
+  let scans = 0
+  const usedBytes = store.usedBytes.bind(store)
+  store.usedBytes = () => {
+    scans += 1
+    return usedBytes()
+  }
+  const node = new edge.EdgeNode({
+    transport,
+    store,
+    config: { quotaBytes: edge.GIB },
+    clock: () => 1,
+  })
+  const report = await node.step()
+  // 100 bytes of quota: the bad fill costs nothing, two good ones fit.
+  assert.deepEqual(report.filled, [items[0].digest, items[1].digest])
+  assert.equal(report.rejectedFills, 3)
+  assert.deepEqual(transport.calls.fills, [
+    bad.digest,
+    items[0].digest,
+    items[1].digest,
+  ])
+  assert.equal(scans, 2, "one read for the poll, one for the fills")
+})
+
 // -- transport ----------------------------------------------------------------
 
 test("Platform is reached over https, or plain http on loopback only", () => {

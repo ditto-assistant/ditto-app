@@ -1282,6 +1282,10 @@ class EdgeNode {
       await this.transport.answer(challenge.challenge_id, answer)
     }
 
+    // The reference re-reads free quota before every fill. Inside this loop
+    // only a verified fill changes it, so it is read once, at the first fill,
+    // and reduced by each one instead of rescanning the store each time.
+    const budget = { free: null }
     const listed = new Set()
     for (const assignment of response.assignments) {
       listed.add(assignment.digest)
@@ -1295,7 +1299,8 @@ class EdgeNode {
       }
       this.leases.set(assignment.digest, assignment.lease_expires_at)
       if (!(await this.store.has(assignment.digest))) {
-        if (await this.#fill(assignment)) report.filled.push(assignment.digest)
+        if (await this.#fill(assignment, budget))
+          report.filled.push(assignment.digest)
         else report.rejectedFills += 1
       }
     }
@@ -1337,13 +1342,14 @@ class EdgeNode {
     this.acked.delete(digest)
   }
 
-  async #fill(assignment) {
+  async #fill(assignment, budget) {
     if (
       this.limits !== null &&
       assignment.size_bytes > this.limits.max_object_bytes
     )
       return false
-    if (assignment.size_bytes > (await this.freeBytes())) return false
+    budget.free ??= await this.freeBytes()
+    if (assignment.size_bytes > budget.free) return false
     const data = await this.transport.fill(
       assignment.digest,
       assignment.size_bytes
@@ -1356,6 +1362,7 @@ class EdgeNode {
       return false
     }
     await this.store.put(assignment.digest, data)
+    budget.free = Math.max(0, budget.free - data.length)
     return true
   }
 
