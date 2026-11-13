@@ -261,4 +261,18 @@ describe("ConsentGate", () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.getByTestId("consent-step")).toBe(step)
   })
+  it("gives way to the consent step when a fresh status says consent is missing", async () => {
+    // A persisted cache can still say "accepted" for an account whose consent
+    // the server no longer holds; the page opens on it, then must not stay open
+    // once the refetch answers.
+    state.setUser(signedIn())
+    state.setTermsAccepted(true)
+    state.setAIAccepted(true)
+    renderGate()
+    expect(await screen.findByText("Create MCP key")).toBeInTheDocument()
+    state.setTermsAccepted(false)
+    state.setAIAccepted(false)
+    expect(await screen.findByTestId("consent-step")).toBeInTheDocument()
+    expect(screen.queryByText("Create MCP key")).toBeNull()
+  })
 })

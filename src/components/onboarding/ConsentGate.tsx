@@ -50,17 +50,16 @@ export default function ConsentGate(props: {
   const tos = useTermsOfService()
   const ai = useAIDataConsent()
   const [decision, setDecision] = createSignal<ConsentGateDecision>("wait")
-  // The account this gate already let through. A status refetch that is
-  // briefly unknown must not unmount a page mid-flow (a half-typed key name,
-  // an OAuth approval); a different account is decided afresh.
-  let openFor: string | null = null
   // The account this gate has decided for. Once decided, an unknown status
-  // never sends it back to the loader: the consent step's own Terms hook
-  // refetches on mount (refetchOnMount "always"), an unaccepted status reads
-  // as unknown while it refetches, and going back to "wait" unmounted the
-  // step, whose next mount refetched again. On the PR preview that looped
-  // every ~400 ms with the page stuck on a loader. Like OnboardingGate, the
-  // gate decides once per account and only moves forward (to "open").
+  // never sends it back to the loader: a refetch must not unmount a page
+  // mid-flow (a half-typed key name, an OAuth approval), and the consent
+  // step's own Terms hook refetches on mount (refetchOnMount "always"), so
+  // going back to "wait" unmounted the step, whose next mount refetched
+  // again; on the PR preview that looped every ~400 ms. A definite answer
+  // still moves it either way: an open decided from a persisted cache gives
+  // way to the consent step when the fresh status says consent is missing
+  // (seen on the PR preview after its database was reset). A different
+  // account is decided afresh.
   let decidedFor: string | null = null
 
   // Decides in an effect, like OnboardingGate, so no query read can suspend
@@ -85,20 +84,16 @@ export default function ConsentGate(props: {
             aiKnown: !ai.isLoading(),
             aiAccepted: ai.hasAccepted(),
           })
-      return { next, uid, signedIn, skipped: !!props.skip }
+      return { next, uid, skipped: !!props.skip }
     },
-    ({ next, uid, signedIn, skipped }) => {
+    ({ next, uid, skipped }) => {
       // A skipped page is remembered as nothing: once it talks to this app's
       // own backend it must be decided from scratch.
       if (skipped) {
+        decidedFor = null
         setDecision(next)
         return
       }
-      if (uid && openFor === uid) {
-        setDecision("open")
-        return
-      }
-      if (next === "open" && signedIn && uid) openFor = uid
       if (next === "wait" && uid && decidedFor === uid) return
       decidedFor = next === "wait" ? null : uid
       setDecision(next)
@@ -115,10 +110,7 @@ export default function ConsentGate(props: {
             open
             needsTerms
             chat
-            onDone={() => {
-              openFor = user()?.uid ?? null
-              setDecision("open")
-            }}
+            onDone={() => setDecision("open")}
           />
         </Loading>
       </Match>
