@@ -18,7 +18,7 @@ export function modelDataPolicyAcknowledgementKey(model: LLMModel) {
  */
 export function dataPolicyWarningDetail(model: LLMModel) {
   return routedWithDittoPrivacy(model)
-    ? "Ditto sends it only to providers that don't train on your prompts, but they may keep prompts for a limited time, for example to monitor abuse. With your own OpenRouter key, your OpenRouter privacy settings apply instead."
+    ? "Ditto sends it only to providers that don't train on your prompts, but they may keep prompts for a limited time, for example to monitor abuse. With your own or your organization's OpenRouter key, that account's privacy settings apply instead."
     : "Its provider may retain prompts, review them, or use them for model training according to its own data policy. Use it only for content you are comfortable sharing with that provider."
 }
 

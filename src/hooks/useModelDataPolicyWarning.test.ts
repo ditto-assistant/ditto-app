@@ -130,6 +130,9 @@ describe("dataPolicyWarningDetail", () => {
     expect(dataPolicyWarningDetail(baseModel)).toContain(
       "don't train on your prompts"
     )
+    expect(dataPolicyWarningDetail(baseModel)).toContain(
+      "your organization's OpenRouter key"
+    )
     const prefixed = {
       ...baseModel,
       name: "chutes/foo" as LLMModel["name"],

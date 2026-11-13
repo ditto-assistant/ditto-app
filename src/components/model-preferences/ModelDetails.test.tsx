@@ -293,7 +293,9 @@ describe("ModelDetails", () => {
       screen.getByText(/keep no copy of your prompts and don't train on them/)
     ).toBeVisible()
     expect(
-      screen.getByText(/that account.s privacy settings apply instead/)
+      screen.getByText(
+        /your organization.s provider key, that account.s privacy settings apply instead/
+      )
     ).toBeVisible()
     cleanup()
     document.body.innerHTML = ""

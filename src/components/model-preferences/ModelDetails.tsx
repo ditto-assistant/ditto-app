@@ -206,8 +206,8 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                           </T>
                         )}{" "}
                         <T>
-                          With your own provider key, that account's privacy
-                          settings apply instead.
+                          With your own or your organization's provider key,
+                          that account's privacy settings apply instead.
                         </T>
                       </p>
                     </Show>
