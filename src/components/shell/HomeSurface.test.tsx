@@ -258,17 +258,34 @@ describe("ThreadEmptyState", () => {
     render(() => <ThreadEmptyState />)
 
     // Value comes first; the task has everything it needs with zero apps.
-    // Using Ditto inside ChatGPT or Claude is offered beside Connect apps
-    // (DITTO-2651).
+    // Its button names the task, and the line under it says what comes back.
     expect(
       screen.getByText(/Start with a small task, no connected apps needed/)
     ).toBeInTheDocument()
     const starters = screen.getByRole("group", { name: "Start with a prompt" })
     const buttons = starters.querySelectorAll("button")
-    expect(buttons).toHaveLength(3)
-    expect(buttons[0]).toHaveTextContent("Start without connecting")
-    expect(buttons[1]).toHaveTextContent("Connect apps")
-    expect(buttons[2]).toHaveTextContent("Use Ditto in ChatGPT or Claude")
+    expect(buttons).toHaveLength(1)
+    const task = screen.getByRole("button", { name: "Plan tomorrow morning" })
+    expect(task).toBe(buttons[0])
+    expect(task).toHaveAttribute("data-primary-starter")
+    expect(task).toHaveAccessibleDescription(
+      "A simple schedule and three priorities, no apps needed"
+    )
+
+    // Setup is a separate, later group of secondary actions. Using Ditto
+    // inside ChatGPT or Claude is still offered beside Connect apps
+    // (DITTO-2651).
+    const optional = screen.getByRole("group", { name: "Optional setup" })
+    expect(
+      starters.compareDocumentPosition(optional) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    const setup = optional.querySelectorAll("button")
+    expect(setup).toHaveLength(2)
+    expect(setup[0]).toHaveTextContent("Connect apps")
+    expect(setup[1]).toHaveTextContent("Use Ditto in ChatGPT or Claude")
+    for (const link of setup)
+      expect(link).not.toHaveAttribute("data-primary-starter")
 
     await fireEvent.click(screen.getByRole("button", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
@@ -281,7 +298,7 @@ describe("ThreadEmptyState", () => {
     expect(composeMocks.setMessage).not.toHaveBeenCalled()
 
     await fireEvent.click(
-      screen.getByRole("button", { name: "Start without connecting" })
+      screen.getByRole("button", { name: "Plan tomorrow morning" })
     )
     expect(composeMocks.setMessage).toHaveBeenCalledWith(
       expect.stringContaining("Help me plan tomorrow morning from 9 to 12.")
@@ -292,7 +309,7 @@ describe("ThreadEmptyState", () => {
     appsMocks.connected = false
     render(() => <ThreadEmptyState />)
     const starter = screen.getByRole("button", {
-      name: "Start without connecting",
+      name: "Plan tomorrow morning",
     })
     composeMocks.draft = "My own task is already here"
     await fireEvent.click(starter)
@@ -399,7 +416,7 @@ describe("ThreadEmptyState", () => {
       screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Start without connecting" })
+      screen.getByRole("button", { name: "Plan tomorrow morning" })
     ).toBeInTheDocument()
   })
 
@@ -414,7 +431,7 @@ describe("ThreadEmptyState", () => {
     render(() => <ThreadEmptyState />)
     expect(screen.queryByTestId("chat-onboarding-tiles")).toBeNull()
     await fireEvent.click(
-      screen.getByRole("button", { name: "Start without connecting" })
+      screen.getByRole("button", { name: "Plan tomorrow morning" })
     )
     expect(composeMocks.setMessage).toHaveBeenCalledWith(
       expect.stringContaining("Help me plan tomorrow morning from 9 to 12.")
@@ -547,12 +564,32 @@ it("keeps the starters' space while drafting so the greeting does not jump", () 
   composeMocks.draft = ""
 })
 
+it("steps the optional setup links aside with the starters while drafting", () => {
+  setTestFlags({ chat_onboarding: true })
+  appsMocks.connected = false
+  composeMocks.draft = "Plan a trip"
+  render(() => <ThreadEmptyState />)
+  const links = document.querySelector(
+    ".thread-zero-optional-links"
+  ) as HTMLElement
+  expect(links).toHaveAttribute("data-drafting", "true")
+  expect(links).toHaveAttribute("inert")
+  // The folded app tiles are not part of what a draft hides.
+  const tiles = document.querySelector("details[data-chat-onboarding-apps]")
+  expect(tiles).not.toHaveAttribute("inert")
+  expect(tiles?.closest("[inert]")).toBeNull()
+  composeMocks.draft = ""
+})
+
 it("renders exactly three personalized suggestions in a pending Main draft", () => {
   startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
   render(() => <HomeSurface />)
 
   const suggestions = screen.getByRole("group", { name: "Start with a prompt" })
   expect(suggestions.querySelectorAll("button")).toHaveLength(3)
+  // Only the app-free first task is drawn as the primary action.
+  expect(suggestions.querySelector("[data-primary-starter]")).toBeNull()
+  expect(screen.queryByRole("group", { name: "Optional setup" })).toBeNull()
   expect(
     screen.getByRole("button", { name: "Prioritize a project decision" })
   ).toBeVisible()
