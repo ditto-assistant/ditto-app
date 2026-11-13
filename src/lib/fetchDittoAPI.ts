@@ -295,7 +295,11 @@ export function parseDittoErrorResponse(
   return new DittoHTTPError(
     response.status,
     `HTTP ${response.status}: ${/^\s*</.test(text) || contentType.includes("text/html") ? "The service is temporarily unavailable. Please try again shortly." : trimmedText || "Unknown error"}`,
-    { bodyText: trimmedText || "Unknown error", referenceId }
+    {
+      payload: parsed && typeof parsed === "object" ? parsed : undefined,
+      bodyText: trimmedText || "Unknown error",
+      referenceId,
+    }
   )
 }
 

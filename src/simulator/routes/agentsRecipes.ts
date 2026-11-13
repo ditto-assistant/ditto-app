@@ -1341,7 +1341,23 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   ),
 
   // Apply / Dismiss on an in-chat workflow card, recorded so a reload keeps it.
+  route(
+    "GET",
+    `${USER}/chat-cards/:toolCallId/status`,
+    ({ params }) =>
+      chatCardStatuses.get(params.toolCallId) ?? { status: "pending" }
+  ),
+
+  // An authoring decision must be exercised against the paired backend. A
+  // simulator must never accidentally fall through to a real API, or pretend
+  // independent in-memory saves prove the transactional fence.
+  route("POST", `${USER}/workflow-authoring/:operationId/decision`, () =>
+    failure(501, "Use a paired backend preview to save this workflow.")
+  ),
+
   route("POST", `${USER}/chat-cards/:toolCallId/status`, ({ params, body }) => {
+    if (params.toolCallId.startsWith("workflow-authoring:"))
+      return failure(409, "Use the workflow authoring decision endpoint.")
     const status = body.status === "dismissed" ? "dismissed" : "applied"
     const record: ChatCardStatus = {
       status,

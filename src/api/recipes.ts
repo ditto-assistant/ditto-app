@@ -6,6 +6,7 @@ import type { ChatWorkflowEntry, WorkflowEntry } from "@/lib/workflowEvents"
 import {
   type AutomationToolsResponse,
   AutomationToolsResponseSchema,
+  type AutomationWriteSpec,
 } from "@/api/automations"
 
 /** Scheduled/settings recipe runs are intentionally Personal Main only. */
@@ -662,22 +663,64 @@ export const ChatCardStatusSchema = z.object({
 })
 export type ChatCardStatus = z.infer<typeof ChatCardStatusSchema>
 
-export function setChatCardStatus(
+export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
+  status: z.enum(["pending", "applying", "applied", "dismissed", "superseded"]),
+})
+export type ChatCardStatusRead = z.infer<typeof ChatCardStatusReadSchema>
+
+/** Exact edits and versions approved by the person; the server commits both
+ * definitions and their decision together. Omit approval only to resume an
+ * already-claimed Apply using its durable server copy. */
+export type WorkflowAuthoringApproval = {
+  workflow: RecipeWriteSpec
+  schedule: AutomationWriteSpec | null
+  scheduleAction: "" | "set" | "clear"
+  recipeId: string
+  recipeUpdatedAt?: string
+  automationId: string
+  automationUpdatedAt?: string
+}
+
+export type WorkflowAuthoringDecisionRequest = {
+  choice: "apply" | "dismiss"
+  approval?: WorkflowAuthoringApproval
+}
+
+export const WorkflowAuthoringDecisionSchema = ChatCardStatusReadSchema.extend({
+  accepted: z.boolean(),
+}).refine(
+  (decision) => decision.status !== "applied" || !!decision.recipeId?.trim(),
+  {
+    message: "An applied workflow decision must identify its workflow",
+  }
+)
+export type WorkflowAuthoringDecision = z.infer<
+  typeof WorkflowAuthoringDecisionSchema
+>
+
+export function decideWorkflowAuthoring(
   userId: string,
-  toolCallId: string,
-  body: ChatCardStatus & { appendOnly?: boolean }
-): Promise<Result<ChatCardStatus>> {
+  operationId: string,
+  body: WorkflowAuthoringDecisionRequest
+): Promise<Result<WorkflowAuthoringDecision>> {
   return fetchDittoAPI(
-    `${userBase(userId)}/chat-cards/${encodeURIComponent(toolCallId)}/status`,
-    ChatCardStatusSchema,
+    `${userBase(userId)}/workflow-authoring/${encodeURIComponent(operationId)}/decision`,
+    WorkflowAuthoringDecisionSchema,
     { method: "POST", body }
   )
 }
 
-export const ChatCardStatusReadSchema = ChatCardStatusSchema.extend({
-  status: z.enum(["pending", "applied", "dismissed"]),
-})
-export type ChatCardStatusRead = z.infer<typeof ChatCardStatusReadSchema>
+export function setChatCardStatus(
+  userId: string,
+  toolCallId: string,
+  body: ChatCardStatus & { appendOnly?: boolean }
+): Promise<Result<ChatCardStatusRead>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/chat-cards/${encodeURIComponent(toolCallId)}/status`,
+    ChatCardStatusReadSchema,
+    { method: "POST", body }
+  )
+}
 
 /** Read a decision without changing the historical tool result. */
 export function getChatCardStatus(

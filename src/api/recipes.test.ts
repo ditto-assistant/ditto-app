@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { RecipeWriteSpecSchema } from "./recipeSpecSchema"
 import {
+  ChatCardStatusReadSchema,
+  decideWorkflowAuthoring,
   FAILURE_OUTPUT_FORMAT,
   listPendingRecipeActions,
   PendingRecipeActionsResponseSchema,
@@ -9,12 +11,53 @@ import {
   RecipeThreadSynthesisSchema,
   runRecipeNow,
   synthesizeRecipeFromThread,
+  WorkflowAuthoringDecisionSchema,
 } from "./recipes"
+
+describe("workflow card decisions", () => {
+  it("accepts a durable in-progress decision", () => {
+    expect(ChatCardStatusReadSchema.parse({ status: "applying" }).status).toBe(
+      "applying"
+    )
+  })
+  it("accepts an authoritative superseded decision", () => {
+    expect(
+      ChatCardStatusReadSchema.parse({ status: "superseded" }).status
+    ).toBe("superseded")
+  })
+  it("rejects an applied receipt without a saved workflow identity", () => {
+    expect(
+      WorkflowAuthoringDecisionSchema.safeParse({
+        status: "applied",
+        accepted: true,
+      }).success
+    ).toBe(false)
+  })
+})
 
 const mockFetchDittoAPI = vi.fn()
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPI: (...args: unknown[]) => mockFetchDittoAPI(...args),
 }))
+
+describe("decideWorkflowAuthoring", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  it("sends one operation decision without a legacy workflow write", async () => {
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: { status: "applied", accepted: true, recipeId: "recipe-1" },
+    })
+    await decideWorkflowAuthoring("u1", "operation-1", { choice: "apply" })
+    expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+    expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+      "/api/v2/users/u1/workflow-authoring/operation-1/decision"
+    )
+    expect(mockFetchDittoAPI.mock.calls[0][2]).toEqual({
+      method: "POST",
+      body: { choice: "apply" },
+    })
+  })
+})
 
 describe("runRecipeNow", () => {
   beforeEach(() => mockFetchDittoAPI.mockReset())

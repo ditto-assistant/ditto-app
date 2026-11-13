@@ -31,6 +31,7 @@ import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
 import {
   RecipeApprovalCard,
   RecipeApprovalProposalSchema,
+  WorkflowAuthoringProposalSchema,
 } from "./RecipeApprovalCard"
 import {
   RecipeRunProposalCard,
@@ -215,6 +216,16 @@ const CARD_ADAPTERS = [
     (receipt) => <WorkflowAuthoringStartedCard receipt={receipt} />
   ),
   defineCardAdapter(
+    "workflow_authoring_proposal",
+    WorkflowAuthoringProposalSchema,
+    ({ proposal }, context) => (
+      <RecipeApprovalCard
+        proposal={proposal}
+        idempotencyKey={context.toolCallId}
+      />
+    )
+  ),
+  defineCardAdapter(
     "recipe_proposal",
     RecipeApprovalProposalSchema,
     (proposal, context) => (
@@ -344,6 +355,7 @@ const resolvedStatuses = new Set([
   "rejected",
   "resolved",
   "success",
+  "superseded",
 ])
 
 const textField = (
@@ -382,6 +394,20 @@ export function generativeCardMetadata(
   const complete = resolvedStatuses.has(rawStatus.toLowerCase())
 
   switch (kind) {
+    case "workflow_authoring_proposal": {
+      const parsed = WorkflowAuthoringProposalSchema.safeParse(record)
+      return parsed.success
+        ? generativeCardMetadata({
+            kind: parsed.data.proposal.kind,
+            record: parsed.data.proposal,
+          })
+        : {
+            eyebrow: "WORKFLOW",
+            title: "Review this workflow",
+            status: "Needs you",
+            complete: false,
+          }
+    }
     case "workflow_approval_proposal":
       return {
         eyebrow: "DITTO WORKFLOW",
