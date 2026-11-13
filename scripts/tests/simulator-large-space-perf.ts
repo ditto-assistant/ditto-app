@@ -187,6 +187,15 @@ declare global {
       chars: number
       queryCount: number
       roots: Record<string, number>
+      directories?: {
+        key: unknown[]
+        agents: {
+          id: string
+          name: string
+          kind: string
+          endpointId?: string
+        }[]
+      }[]
     }[]
   }
 }
@@ -250,6 +259,7 @@ function installPersistProbe() {
     apply(target, thisArg, args) {
       const start = performance.now()
       const result = Reflect.apply(target, thisArg, args) as string | undefined
+      const durationMs = performance.now() - start
       const value = args[0]
       if (
         result !== undefined &&
@@ -267,7 +277,40 @@ function installPersistProbe() {
           }
         window.__lsPersistWrites!.push({
           start,
-          durationMs: performance.now() - start,
+          durationMs,
+          directories: queries
+            .filter(
+              (query) =>
+                query.queryKey?.[0] === "sessions" &&
+                query.queryKey?.[3] === "agent-directory"
+            )
+            .map((query) => ({
+              key: query.queryKey,
+              agents: (query.state.data?.pages ?? [])
+                .flatMap(
+                  (page: {
+                    agents?: {
+                      id: string
+                      name: string
+                      kind: string
+                      metadata?: { inference?: { endpointId?: string } }
+                    }[]
+                  }) => page.agents ?? []
+                )
+                .map(
+                  (agent: {
+                    id: string
+                    name: string
+                    kind: string
+                    metadata?: { inference?: { endpointId?: string } }
+                  }) => ({
+                    id: agent.id,
+                    name: agent.name,
+                    kind: agent.kind,
+                    endpointId: agent.metadata?.inference?.endpointId,
+                  })
+                ),
+            })),
           chars: result.length,
           queryCount: queries.length,
           roots,
