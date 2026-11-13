@@ -61,7 +61,7 @@
 import { createHash } from "node:crypto"
 import { cpus, totalmem } from "node:os"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type CDPSession, chromium, type Page } from "playwright"
 
@@ -97,6 +97,7 @@ const LATENCY = process.env.SIM_LATENCY ?? "300"
 const NETWORK = process.env.LS_NETWORK ?? "native"
 if (!["native", "slow3g"].includes(NETWORK))
   throw new Error("LS_NETWORK must be native or slow3g")
+const DEBUG_CDP = process.env.LS_DEBUG_CDP === "1"
 const CAPTURE_DIR = process.env.LS_CAPTURE_DIR
 if (CAPTURE_DIR) mkdirSync(CAPTURE_DIR, { recursive: true })
 const PHASE_MS = Number(process.env.LS_PHASE_MS ?? "6000")
@@ -1015,6 +1016,8 @@ async function oneRun(
           .click({ timeout: 10_000 })
           .then(() => true)
           .catch(() => false)
+        if (!clicked && OUT)
+          writeFileSync(`${OUT}.pane-failure.html`, await page.content())
         const menuItems = clicked
           ? []
           : await page
@@ -1246,6 +1249,10 @@ async function oneRun(
         )
       )
       await page
+        .content()
+        .then((html) => writeFileSync(`${OUT}.failed-${run}.html`, html))
+        .catch(() => {})
+      await page
         .screenshot({ path: `${OUT}.failed-${run}.png` })
         .catch(() => {})
     }
@@ -1356,13 +1363,31 @@ const measurementRevision = {
 console.log("Launching dedicated browser")
 const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+  args: DEBUG_CDP
+    ? ["--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"]
+    : [],
 })
 const browserCDP = await browser.newBrowserCDPSession()
 const { processInfo } = await browserCDP.send("SystemInfo.getProcessInfo")
 browserPID = processInfo.find((process) => process.type === "browser")?.id ?? 0
 if (!browserPID) throw new Error("Browser process PID unavailable for RSS")
 const browserVersion = browser.version()
-console.log(`Browser ready: ${browserVersion}`)
+console.log(`Browser ready: ${browserVersion}; pid=${browserPID}`)
+const independentRss =
+  DEBUG_CDP && OUT
+    ? setInterval(() => {
+        try {
+          browserRssBytes()
+          appendFileSync(
+            `${OUT}.rss.jsonl`,
+            JSON.stringify({ at: Date.now(), processes: lastRssProcesses }) +
+              "\n"
+          )
+        } catch (error) {
+          console.error("Independent RSS sampling failed", String(error))
+        }
+      }, 1000)
+    : undefined
 const crashTestPage = await browser.newPage()
 const crashTestCDP = await crashTestPage.context().newCDPSession(crashTestPage)
 let crashControlPassed = false
@@ -1413,6 +1438,7 @@ try {
     )
   throw error
 } finally {
+  if (independentRss) clearInterval(independentRss)
   await browser.close()
 }
 
@@ -1490,7 +1516,7 @@ const budgetIncomplete =
   all.some((run) => run.error) ||
   (extendedBudget &&
     (RUNS !== 3 || PHASE_MS !== 6000 || HISTORY_TIMEOUT_MS !== 240000))
-const diagnostic = !!(CAPTURE_DIR || PROFILE_DIR)
+const diagnostic = !!(CAPTURE_DIR || PROFILE_DIR || DEBUG_CDP)
 let result = budgetIncomplete || diagnostic ? "INCONCLUSIVE" : "PASS"
 let exitCode = budgetIncomplete || diagnostic ? 2 : 0
 if (failed > 0) {
@@ -1527,6 +1553,7 @@ if (OUT) {
         runs: RUNS,
         phaseMs: PHASE_MS,
         diagnostic,
+        debugCDP: DEBUG_CDP,
         acceptance: result,
         acceptanceEligible: !diagnostic && !budgetIncomplete,
       },
