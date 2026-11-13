@@ -101,7 +101,7 @@ const NewChat: Component = () => {
     const agentId = selectedAgentIdForActiveGraph()
     track("new_chat", {
       action: "open_agent_thread",
-      agent: agentId ?? "main",
+      agent: agentId ? "named" : "main",
     })
     setActiveThreadId(agentId)
     requestThreadView()
@@ -245,7 +245,7 @@ const NewChat: Component = () => {
           onSelectThread={(thread) => {
             track("new_chat", {
               action: "agent_select",
-              agent: thread.id ?? "main",
+              agent: thread.id ? "named" : "main",
             })
             setSelectedAgentId(thread.id)
             setPickerOpen(false)

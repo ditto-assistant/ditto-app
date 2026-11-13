@@ -2131,7 +2131,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     })
     track("Live Mode User Approval", {
       action: approved ? "approve" : "decline",
-      tool: approval.name,
     })
   }
 

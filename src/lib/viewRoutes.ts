@@ -86,8 +86,11 @@ export function isDefaultHomeLaunch(location: {
   )
 }
 
-/** First path segments the shell owns, including legacy aliases. */
-const VIEW_PATH_HEADS = new Set([
+/**
+ * First path segments the shell owns, including legacy aliases. Analytics
+ * redacts pageview paths against this list (analytics.privacy.test.ts).
+ */
+export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
   "",
   "chat",
   // Legacy home alias (see onboardingGateDecision HOME_PATHS); falls home.

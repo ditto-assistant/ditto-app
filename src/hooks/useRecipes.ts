@@ -363,7 +363,7 @@ export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
       // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
       // match it, so the detail view keeps stale steps/edges without this.
       queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
-      track("recipes", { action: "create", context: r.id })
+      track("recipes", { action: "create" })
       if (!opts.quietSuccess) toast.success(t(msg("Workflow created")))
     },
     onError: (e) => {
@@ -390,7 +390,7 @@ export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
         // The detail query is keyed ["recipe", id, userId] — not a prefix of
         // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
         queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
-        track("recipes", { action: "update", context: vars.id })
+        track("recipes", { action: "update" })
         if (!opts.quietSuccess) toast.success(t(msg("Workflow updated")))
       },
       onError: (e) => {
@@ -422,7 +422,7 @@ export function usePreauthorizeRecipeStep() {
     onSuccess: (_r, vars) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       queryClient.invalidateQueries({ queryKey: ["recipe", vars.recipeId] })
-      track("recipes", { action: "preauthorize_step", context: vars.recipeId })
+      track("recipes", { action: "preauthorize_step" })
       toast.success(t(msg("Step can now run on its own")))
     },
     onError: (e) =>
@@ -439,9 +439,9 @@ export function useDeleteRecipe() {
   const queryClient = useQueryClient()
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
     mutationFn: async (id) => unwrap(await deleteRecipe(user()!.uid, id)),
-    onSuccess: (_r, id) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
-      track("recipes", { action: "delete", context: id })
+      track("recipes", { action: "delete" })
       toast.success(t(msg("Workflow deleted")))
     },
     onError: (e) =>
@@ -482,7 +482,7 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
     onSuccess: (_r, vars) => {
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
-      track("recipes", { action: "run_now", context: vars.id })
+      track("recipes", { action: "run_now" })
       if (!opts.quiet) toast.success(t(msg("Run started")))
     },
     onError: (e) =>
@@ -505,8 +505,8 @@ export function useAnswerRecipeRun() {
   >(() => ({
     mutationFn: async ({ runId, answers }) =>
       unwrap(await answerRecipeRun(user()!.uid, runId, answers)),
-    onSuccess: (_run, vars) => {
-      track("recipes", { action: "answer_question", context: vars.runId })
+    onSuccess: () => {
+      track("recipes", { action: "answer_question" })
     },
     onError: (e) => {
       notifyError(e, t, {
@@ -544,7 +544,6 @@ export function useResolveRecipeAction() {
     onSuccess: (action, vars) => {
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",
-        context: vars.runId ?? "",
       })
       // The tool ran and refused the call (a file that no longer exists). The
       // backend closed the action and resumed the run with that error, so it

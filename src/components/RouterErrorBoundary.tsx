@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { analyticsErrorType } from "@/lib/analyticsLabels"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   applyUpdate,
@@ -262,17 +263,15 @@ function AppCrashScreen(props: {
   // shape of hole (#2343) and it hid a bug from every dashboard for a month
   // until a user reported it by hand.
   //
-  // `errorId` is the code printed at the bottom of this screen, so a user's
-  // screenshot ties straight back to the event. `outdated` separates a stale
+  // Only the error's class goes to analytics (DITTO-2772): the message and
+  // stack can quote user content, URLs and ids, and the on-screen `errorId`
+  // would tie a user's screenshot to their event. `outdated` separates a stale
   // deploy chunk that got past the auto-update guard from a real fault.
   if (props.reportCrash) {
     track("error", {
       component,
-      error: getErrorMessage(),
-      stack:
-        error instanceof Error ? (error.stack ?? "").substring(0, 500) : "",
+      error_type: analyticsErrorType(error),
       outdated,
-      errorId: errorId(),
     })
   }
 

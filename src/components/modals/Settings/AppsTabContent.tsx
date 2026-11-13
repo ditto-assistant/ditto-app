@@ -1823,7 +1823,7 @@ export const DiscordBotPanel: Component<{
       confirmLabel: t(msg("Remove")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
-        track("apps", { action: "disconnect_discord", teamId: install.teamId })
+        track("apps", { action: "disconnect_discord" })
         disconnect(install.id)
       },
       variant: "destructive",
@@ -2007,7 +2007,7 @@ export const SlackBotPanel: Component<{
       confirmLabel: t(msg("Remove")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
-        track("apps", { action: "disconnect_slack", teamId: install.teamId })
+        track("apps", { action: "disconnect_slack" })
         disconnect(install.id)
       },
       variant: "destructive",

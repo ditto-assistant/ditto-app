@@ -7167,10 +7167,12 @@ describe("SendMessage", () => {
 
       expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
       expect(mockSetMessage).toHaveBeenCalledWith("retry after edit")
+      // The category describes what the person wrote, so only a count is
+      // sent (DITTO-2772).
       expect(mockTrack).toHaveBeenCalledWith("moderation_blocked", {
         context: "send_message",
         platform: "android",
-        categories: "self-harm/instructions",
+        count: 1,
       })
       expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
     })

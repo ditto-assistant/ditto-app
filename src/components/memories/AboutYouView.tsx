@@ -152,7 +152,7 @@ const AboutYouView: Component = () => {
     setBusyId(fact.id)
     try {
       const removalId = await facts.remove(fact.id)
-      track("memories", { action: "fact_remove", topic: fact.topic })
+      track("memories", { action: "fact_remove" })
       toast(t(msg("Removed. Ditto won't use this any more.")), {
         action: removalId
           ? {
@@ -177,7 +177,7 @@ const AboutYouView: Component = () => {
     setBusyId(fact.id)
     try {
       await facts.save({ topic: fact.topic, entity: fact.entity, value: next })
-      track("memories", { action: "fact_correct", topic: fact.topic })
+      track("memories", { action: "fact_correct" })
       setEditingId(null)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't save that")) })
@@ -277,10 +277,7 @@ const AboutYouView: Component = () => {
                 onSave={async (input) => {
                   try {
                     await facts.save(input)
-                    track("memories", {
-                      action: "fact_add",
-                      topic: input.topic,
-                    })
+                    track("memories", { action: "fact_add" })
                     setAdding(false)
                   } catch (error) {
                     notifyError(error, t, {

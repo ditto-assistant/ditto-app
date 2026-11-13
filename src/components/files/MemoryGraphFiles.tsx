@@ -11,6 +11,17 @@ function graphFileTitle(graph: AccessibleKnowledgeGraph): string {
   return graph.name?.trim() || graph.alias.replace(/^@/, "")
 }
 
+/**
+ * Which kind of Space was opened, never which one (its alias is an id). Same
+ * order as the row's own description: a company's first, then by write access.
+ */
+function graphAnalyticsKind(graph: AccessibleKnowledgeGraph): string {
+  if (graph.companyID) return "company_space"
+  if (graph.isMain) return "main"
+  if (graph.owned) return "space"
+  return graph.canWrite ? "shared_space_editor" : "shared_space"
+}
+
 const FolderShareIcon: Component = () => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -61,13 +72,19 @@ const MemoryGraphFiles: Component<{
     directory.selectWorkspace(graph)
     if (props.onOpenGraph) props.onOpenGraph()
     else surfaces.openMemories("map")
-    track("memories", { action: "open_graph_file", alias: graph.alias })
+    track("memories", {
+      action: "open_graph_file",
+      context: graphAnalyticsKind(graph),
+    })
   }
 
   const shareGraph = (graph: AccessibleKnowledgeGraph): void => {
     directory.selectWorkspace(graph)
     surfaces.openSettings("groups")
-    track("memories", { action: "share_graph_file", alias: graph.alias })
+    track("memories", {
+      action: "share_graph_file",
+      context: graphAnalyticsKind(graph),
+    })
   }
 
   return (

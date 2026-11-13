@@ -2,6 +2,7 @@ import { AlertCircle, RefreshCw } from "lucide-solid"
 import { type Component, Errored } from "solid-js"
 import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { analyticsErrorType } from "@/lib/analyticsLabels"
 import { Button } from "./ui/button"
 import type { JSX } from "@solidjs/web"
 
@@ -20,8 +21,7 @@ const ChatFeedFallback: Component<{ error: Error; reset: () => void }> = (
   console.error("[ChatFeedErrorBoundary]", props.error)
   track("error", {
     component: "ChatFeed",
-    error: props.error.message,
-    stack: props.error.stack ? props.error.stack.substring(0, 500) : "",
+    error_type: analyticsErrorType(props.error),
   })
 
   return (
