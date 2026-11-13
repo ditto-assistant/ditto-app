@@ -17,7 +17,15 @@ done
 test -s "$run_dir/ready" || { cat "$run_dir/server.log"; exit 1; }
 export SIMULATOR_URL
 SIMULATOR_URL=$(cat "$run_dir/ready")
-git rev-parse HEAD >"$run_dir/head.txt"
+# Index-only Boat sync deliberately has no .git or credentials.
+if [[ -n "${BENCHMARK_SHA:-}" ]]; then
+  [[ "$BENCHMARK_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'BENCHMARK_SHA must be a full SHA' >&2; exit 1; }
+  printf '%s\n' "$BENCHMARK_SHA" >"$run_dir/head.txt"
+else
+  git rev-parse HEAD >"$run_dir/head.txt"
+fi
+export BENCHMARK_SHA
+BENCHMARK_SHA=$(cat "$run_dir/head.txt")
 uname -a >"$run_dir/hardware.txt"
 exit_code=0
 for scenario in large-space-20k large-space-50k; do

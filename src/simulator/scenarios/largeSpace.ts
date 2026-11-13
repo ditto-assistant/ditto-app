@@ -32,6 +32,8 @@ import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
 import type { SimulatorChatAgentRow } from "../mockChatState"
 
+import { simulatorScenario } from "../simulatorScenario"
+
 export const LARGE_SPACE_SUBNET_SCENARIO = "large-space-subnet"
 export const LARGE_SPACE_DITTO_SCENARIO = "large-space-ditto"
 export const LARGE_SPACE_20K_SCENARIO = "large-space-20k"
@@ -636,4 +638,21 @@ export function largeSpaceSubjectForMemory(
     }
     offset += session.turns
   }
+}
+
+/** Only the benchmark's company graph uses the generated corpus. Main stays separate. */
+export function benchmarkSpaceForPath(
+  path: string,
+  scenario = simulatorScenario()
+) {
+  if (
+    scenario !== LARGE_SPACE_20K_SCENARIO &&
+    scenario !== LARGE_SPACE_50K_SCENARIO
+  )
+    return undefined
+  const params = new URL(path, "http://simulator.local").searchParams
+  const scope = params.get("kg") ?? params.get("graph")
+  return scope === "app_ditto_simulator" || scope === "omniaura/ditto"
+    ? scenario
+    : undefined
 }

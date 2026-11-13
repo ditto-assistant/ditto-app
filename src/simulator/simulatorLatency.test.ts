@@ -42,3 +42,26 @@ describe("simulatorSlowPathMs", () => {
     expect(simulatorSlowPathMs("/y")).toBe(0)
   })
 })
+
+describe("benchmark JSON wire model", () => {
+  it("measures UTF-8 logical bytes and performs a real JSON decode only when opted in", async () => {
+    const { beginSimulatorRequest, encodeSimulatorBody, decodeSimulatorBody } =
+      await import("./simulatorLatency")
+    setSearch("?simWire=1&simBytesPerSecond=50000")
+    const record = beginSimulatorRequest("/api/test", "GET")!
+    const body = {
+      text: "Synthetic café 🌱",
+      timestamp: new Date("2026-11-13T16:00:00Z"),
+    }
+    const encoded = encodeSimulatorBody(record, body)!
+    expect(record.bodyBytes).toBe(new TextEncoder().encode(encoded).length)
+    expect(decodeSimulatorBody(record, encoded, body)).toEqual({
+      text: body.text,
+      timestamp: body.timestamp.toISOString(),
+    })
+    expect(record.jsonParseMs).toBeGreaterThanOrEqual(0)
+    setSearch("")
+    expect(encodeSimulatorBody(record, body)).toBeUndefined()
+    expect(decodeSimulatorBody(record, undefined, body)).toBe(body)
+  })
+})

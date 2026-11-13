@@ -1,4 +1,9 @@
 import {
+  benchmarkSpaceForPath,
+  largeSpaceMemoryCount,
+  LARGE_SPACE_SPECS,
+} from "./scenarios/largeSpace"
+import {
   LARGE_SPACE_20K_SCENARIO,
   LARGE_SPACE_50K_SCENARIO,
   largeSpaceMemoryPage,
@@ -45,6 +50,8 @@ import type { Memory } from "@/types/memory"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
   beginSimulatorRequest,
+  encodeSimulatorBody,
+  decodeSimulatorBody,
   discardSimulatorRequest,
   finishSimulatorRequest,
 } from "./simulatorLatency"
@@ -5860,7 +5867,13 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { count: 0 },
+      body: {
+        count: benchmarkSpaceForPath(path)
+          ? largeSpaceMemoryCount(
+              LARGE_SPACE_SPECS[benchmarkSpaceForPath(path)!]
+            )
+          : 0,
+      },
     }
   }
 
@@ -6318,7 +6331,8 @@ const handleSimulatorRequest = (
     // Split subjects across a couple of persisted clusters so the cluster-name
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
-    const clusterIdFor = (i: number) => (i % 3 === 2 ? 1 : 0)
+    const clusterIdFor = (i: number) =>
+      largeGraph ? i % 32 : i % 3 === 2 ? 1 : 0
     const nodes = graphSubjects.map((s, i) => ({
       id: s.id,
       title: s.title,
@@ -6332,26 +6346,45 @@ const handleSimulatorRequest = (
       },
     }))
     const root = graphSubjects[0]?.id
-    const edges = graphSubjects.slice(1).map((s, i) => ({
-      src: root,
-      dst: s.id,
-      type: i % 2 === 0 ? "cooccur" : "semantic",
-      weight: 0.4 + i * 0.1,
-      pairCount: s.pairCount,
-    }))
+    const edges = largeGraph
+      ? nodes.flatMap((node, i) =>
+          [1, 32, 97]
+            .filter((delta) => i + delta < nodes.length)
+            .map((delta) => ({
+              src: node.id,
+              dst: nodes[i + delta].id,
+              type: delta === 32 ? "semantic" : "cooccur",
+              weight: 0.5,
+              pairCount: node.pairCount,
+            }))
+        )
+      : graphSubjects.slice(1).map((s, i) => ({
+          src: root,
+          dst: s.id,
+          type: i % 2 === 0 ? "cooccur" : "semantic",
+          weight: 0.4 + i * 0.1,
+          pairCount: s.pairCount,
+        }))
     const sizeOf = (cid: number) =>
       graphSubjects.filter((_, i) => clusterIdFor(i) === cid).length
     // One confident cluster and one deliberately borderline (below the tentative
     // threshold) so the map exercises both the solid and "emerging" render paths.
-    const clusters = [
-      {
-        id: 0,
-        label: "Daily Life & Planning",
-        size: sizeOf(0),
-        coherence: 0.82,
-      },
-      { id: 1, label: "Work & Projects", size: sizeOf(1), coherence: 0.45 },
-    ].filter((c) => c.size > 0)
+    const clusters = largeGraph
+      ? Array.from({ length: 32 }, (_, id) => ({
+          id,
+          label: `Synthetic workstream ${id + 1}`,
+          size: sizeOf(id),
+          coherence: 0.8,
+        }))
+      : [
+          {
+            id: 0,
+            label: "Daily Life & Planning",
+            size: sizeOf(0),
+            coherence: 0.82,
+          },
+          { id: 1, label: "Work & Projects", size: sizeOf(1), coherence: 0.45 },
+        ].filter((c) => c.size > 0)
     const clusterEdges =
       clusters.length > 1 ? [{ src: 0, dst: 1, weight: 0.5 }] : []
     if (params.get("mode") === "overview") {
@@ -7936,7 +7969,13 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       if (simulatorResponse.delayMs && simulatorResponse.delayMs > 0) {
         await delay(simulatorResponse.delayMs)
       }
+      const encoded = encodeSimulatorBody(record, simulatorResponse.body)
       await finishSimulatorRequest(record)
+      const decoded = decodeSimulatorBody(
+        record,
+        encoded,
+        simulatorResponse.body
+      )
 
       if (simulatorResponse.status >= 400) {
         // Route error bodies through the same parser as production so a mocked
@@ -7961,7 +8000,9 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         return { ok: undefined as z.infer<TSchema> }
       }
 
-      const parseResult = schema.safeParse(simulatorResponse.body)
+      const validationStart = performance.now()
+      const parseResult = schema.safeParse(decoded)
+      if (record) record.validationMs = performance.now() - validationStart
       if (!parseResult.success) {
         console.error(
           `"[fetchDittoAPI] Zod validation failed: for simulator path ${requestPath}`,

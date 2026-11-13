@@ -1,0 +1,65 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { z } from "zod"
+
+afterEach(() => {
+  window.sessionStorage.clear()
+  window.history.replaceState({}, "", "/")
+  vi.resetModules()
+})
+
+describe("DITTO-2802 graph-scoped offline routes", () => {
+  it.each([
+    ["large-space-20k", 20_000],
+    ["large-space-50k", 50_000],
+  ] as const)(
+    "serves the corpus in %s, without replacing Main",
+    async (scenario, count) => {
+      window.sessionStorage.clear()
+      window.history.replaceState(
+        {},
+        "",
+        `/?scenario=${scenario}&graph=omniaura/ditto`
+      )
+      vi.resetModules()
+      const { fetchDittoAPI } = await import("../mockFetchDittoAPI")
+      const { fetchWithDittoHeaders } = await import("../mockFetch")
+      const base = "/api/v4/users/sim-user-001/kg/subjects/top"
+      const first = await (
+        await fetchWithDittoHeaders(
+          `${base}?kg=app_ditto_simulator&limit=15&offset=0`
+        )
+      ).json()
+      const second = await (
+        await fetchWithDittoHeaders(
+          `${base}?kg=app_ditto_simulator&limit=15&offset=15`
+        )
+      ).json()
+      expect(first.results).toHaveLength(15)
+      expect(first.metadata.totalCount).toBe(count / 10)
+      expect(second.results[0].id).not.toBe(first.results[0].id)
+      expect(first.results[0].subjectText).toContain("Router latency")
+      const main = await (
+        await fetchWithDittoHeaders(`${base}?limit=15`)
+      ).json()
+      expect(main.metadata.totalCount).not.toBe(count / 10)
+      const result = await fetchDittoAPI(
+        "/api/v2/users/sim-user-001/conversation-count?kg=app_ditto_simulator",
+        z.object({ count: z.number() })
+      )
+      expect(result).toEqual({ ok: { count } })
+      const overview = await fetchDittoAPI(
+        "/api/v4/users/sim-user-001/kg/graph?kg=app_ditto_simulator&mode=overview",
+        z.object({ clusters: z.array(z.object({ size: z.number() })) })
+      )
+      expect(overview.ok?.clusters).toHaveLength(32)
+      expect(
+        overview.ok?.clusters.reduce((sum, cluster) => sum + cluster.size, 0)
+      ).toBe(count / 10)
+      const subject = await fetchDittoAPI(
+        `/api/v5/users/sim-user-001/kg/subjects/${first.results[0].id}?kg=app_ditto_simulator`,
+        z.object({ memories: z.array(z.object({ pairId: z.string() })) })
+      )
+      expect(subject.ok?.memories).toHaveLength(10)
+    }
+  )
+})

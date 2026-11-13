@@ -109,8 +109,36 @@ roots. Preserve crash/timeout runs as failures/incomplete, never discard them.
 | 4x + slow 3G + 1,500 ms sim latency, 3 runs | Not run      | Not run     | Not run      | Not run     |
 | 6x + slow 3G + 1,500 ms sim latency, 3 runs | Not run      | Not run     | Not run      | Not run     |
 
-Compute preflight on Nov 13: Boat Omni Aura is authenticated and healthy, but
-`planIncluded.vmHoursRemaining` is 0. Running consumes paid wallet credit.
-The user prohibited infrastructure spend. Do not launch/resume paid compute
-or substitute a workstation build without explicit authorization. No build,
-profiling, heap capture or performance fix has been validated at this checkpoint.
+Compute authorization updated Nov 13 at 12:30pm ET: Peyton approved up to
+approximately $5 from the existing Boat wallet, and local compute where cheaper.
+Use task-owned sandbox usage to report actual spend in Jira; a shared wallet
+balance delta includes other sessions and is not this task's cost. No production
+data access, secrets access, billing changes or unrelated infrastructure changes.
+
+## Instrumentation update before baseline
+
+The harness now exercises the Router through Apps, code and tools (the current
+UI moved it out of the Agents list); sends Shift input during blocking actions;
+and self-tests both long-task and Event Timing observers with a real 100 ms
+keydown handler, outside measured phases. Delays below the browser's 16 ms
+Event Timing reporting threshold are conservatively reported with a 16 ms
+upper bound, rather than zero. Regular typing still follows each action for
+6 seconds; actual delivered and retained key counts are recorded.
+
+`simWire=1` opt-in performs a JSON encode/decode and records decoded UTF-8
+body bytes, encode time, JSON parse time and schema-validation time. With
+`simBytesPerSecond=50000`, the mock adds per-request virtual transfer delay.
+This is not a shared-link bandwidth model or actual transferred network bytes.
+CDP independently throttles actual assets. The raw-response path measures its
+native Response.json decoder. Default simulator behavior remains unchanged.
+
+Added instruments (not yet validated as acceptance): sampled dedicated-browser
+process-tree RSS; three scroll trials of 50 real wheel events at 100 ms spacing
+on each surface; ten Main/ditto away/back switches; same-protocol GC before/after
+retained-heap measurements; a 10-second idle window with the probe's own rAF and
+heap sampling stopped. Missing/immobile scroll surfaces remain inconclusive.
+Failures preserve partial phase results and screenshots. Optional diagnostic
+capture is attempted even on failure and records capture errors separately.
+
+Index-only Boat sync has no `.git`. Pass `BENCHMARK_SHA=<full commit>` when
+running the one-command matrix there. A normal checkout reads its own HEAD.

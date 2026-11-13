@@ -1,3 +1,9 @@
+import {
+  benchmarkSpaceForPath,
+  largeSpaceMemoryCount,
+  largeSpaceSubject,
+  LARGE_SPACE_SPECS,
+} from "./scenarios/largeSpace"
 /**
  * Simulator-mode replacement for @/lib/fetch.
  * Bypasses Firebase auth entirely — no TDZ issues.
@@ -12,6 +18,7 @@ import {
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
   beginSimulatorRequest,
+  simulatorWireOptions,
   finishSimulatorRequest,
 } from "./simulatorLatency"
 import {
@@ -313,6 +320,22 @@ export async function fetchWithDittoHeadersForUser(
       options.body,
       options.signal
     )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
+  if (
+    record &&
+    simulatorWireOptions().enabled &&
+    response.headers.get("content-type")?.includes("application/json")
+  ) {
+    // This path already uses a real Response; instrument its actual json()
+    // decoder and the logical encoded body instead of adding a second parse.
+    record.bodyBytes = (await response.clone().arrayBuffer()).byteLength
+    const json = response.json.bind(response)
+    response.json = async () => {
+      const start = performance.now()
+      const body = await json()
+      record.jsonParseMs = performance.now() - start
+      return body
+    }
+  }
   await finishSimulatorRequest(record)
   return response
 }
@@ -472,13 +495,39 @@ async function answerSimulatorRequest(
   // Subject lookups behind the V2 "New agent" sheet's context picker. Without
   // these the sheet falls through to a real backend from inside the simulator.
   if (/^\/api\/v4\/users\/[^/]+\/kg\/subjects\/top$/.test(parsedURL.pathname)) {
+    const scenario = benchmarkSpaceForPath(
+      parsedURL.pathname + parsedURL.search
+    )
+    const limit = Math.max(
+      1,
+      Math.floor(Number(parsedURL.searchParams.get("limit")) || 15)
+    )
+    const offset = Math.max(
+      0,
+      Math.floor(Number(parsedURL.searchParams.get("offset")) || 0)
+    )
+    if (scenario) {
+      const totalCount = Math.ceil(
+        largeSpaceMemoryCount(LARGE_SPACE_SPECS[scenario]) / 10
+      )
+      const results = Array.from(
+        { length: Math.min(limit, Math.max(0, totalCount - offset)) },
+        (_, i) => largeSpaceSubject(scenario, offset + i)!
+      ).map((node) => ({
+        id: node.id,
+        subjectText: node.title,
+        description: node.description,
+        pairCount: node.pairCount,
+        isKeySubject: true,
+      }))
+      return simulatorRawResponse({
+        results,
+        metadata: { limit, offset, totalCount },
+      })
+    }
     return simulatorRawResponse({
       results: simulatorTopSubjects(),
-      metadata: {
-        limit: Number(parsedURL.searchParams.get("limit") ?? 15),
-        offset: Number(parsedURL.searchParams.get("offset") ?? 0),
-        totalCount: simulatorTopSubjects().length,
-      },
+      metadata: { limit, offset, totalCount: simulatorTopSubjects().length },
     })
   }
 
