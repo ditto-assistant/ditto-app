@@ -2,6 +2,7 @@ import { createRoot } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import { LLMModel } from "@/api/services"
 import {
+  dataPolicyWarningDetail,
   shouldWarnForModelDataPolicy,
   useModelDataPolicyWarning,
 } from "./useModelDataPolicyWarning"
@@ -119,5 +120,27 @@ describe("useModelDataPolicyWarning", () => {
     expect(onConfirm).not.toHaveBeenCalled()
     expect(confirm).toHaveBeenCalledOnce()
     expect(confirm.mock.calls[0]![0].content).toBeTypeOf("function")
+  })
+})
+
+// DITTO-2772: the no-training assurance is only for models Ditto routes
+// itself; a prefix-picked provider keeps the original caution.
+describe("dataPolicyWarningDetail", () => {
+  it("promises no training only for Ditto-routed models", () => {
+    expect(dataPolicyWarningDetail(baseModel)).toContain(
+      "don't train on your prompts"
+    )
+    const prefixed = {
+      ...baseModel,
+      name: "chutes/foo" as LLMModel["name"],
+      openrouterName: "chutes/foo",
+      catalogProvider: undefined,
+    }
+    expect(dataPolicyWarningDetail(prefixed)).toContain(
+      "may retain prompts, review them, or use them for model training"
+    )
+    expect(dataPolicyWarningDetail(prefixed)).not.toContain(
+      "don't train on your prompts"
+    )
   })
 })
