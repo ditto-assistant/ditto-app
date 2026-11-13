@@ -80,14 +80,16 @@ export default function ConsentGate(props: {
             aiKnown: !ai.isLoading(),
             aiAccepted: ai.hasAccepted(),
           })
-      return { next, uid, signedIn }
+      return { next, uid, signedIn, skipped: !!props.skip }
     },
-    ({ next, uid, signedIn }) => {
-      if (uid && openFor === uid) {
+    ({ next, uid, signedIn, skipped }) => {
+      // Only an open the consent decision produced is remembered: a skipped
+      // page that later talks to this app's own backend must be decided.
+      if (!skipped && uid && openFor === uid) {
         setDecision("open")
         return
       }
-      if (next === "open" && signedIn && uid) openFor = uid
+      if (!skipped && next === "open" && signedIn && uid) openFor = uid
       setDecision(next)
     }
   )

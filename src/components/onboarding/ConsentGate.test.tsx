@@ -227,4 +227,19 @@ describe("ConsentGate", () => {
     expect(await screen.findByTestId("consent-step")).toBeInTheDocument()
     expect(screen.queryByText("OAuth consent")).toBeNull()
   })
+  it("does not remember a skipped open once the page talks to this app's backend", async () => {
+    state.setUser(signedIn())
+    state.setTermsAccepted(false)
+    state.setAIAccepted(false)
+    const [skip, setSkip] = createSignal(true)
+    render(() => (
+      <ConsentGate skip={skip()}>
+        <p>OAuth consent</p>
+      </ConsentGate>
+    ))
+    expect(await screen.findByText("OAuth consent")).toBeInTheDocument()
+    setSkip(false)
+    expect(await screen.findByTestId("consent-step")).toBeInTheDocument()
+    expect(screen.queryByText("OAuth consent")).toBeNull()
+  })
 })

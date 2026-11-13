@@ -350,7 +350,9 @@ const FullAppRouter = createRouter({
           path: "/google/callback",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <GoogleOAuthCallback />
+              <ConsentGate>
+                <GoogleOAuthCallback />
+              </ConsentGate>
             </Loading>
           ),
         },
@@ -359,7 +361,9 @@ const FullAppRouter = createRouter({
           path: "/github/callback",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <GitHubOAuthCallback />
+              <ConsentGate>
+                <GitHubOAuthCallback />
+              </ConsentGate>
             </Loading>
           ),
         },
@@ -368,7 +372,9 @@ const FullAppRouter = createRouter({
           path: "/slack/callback",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <SlackOAuthCallback />
+              <ConsentGate>
+                <SlackOAuthCallback />
+              </ConsentGate>
             </Loading>
           ),
         },
@@ -377,7 +383,9 @@ const FullAppRouter = createRouter({
           path: "/discord/callback",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <DiscordOAuthCallback />
+              <ConsentGate>
+                <DiscordOAuthCallback />
+              </ConsentGate>
             </Loading>
           ),
         },
