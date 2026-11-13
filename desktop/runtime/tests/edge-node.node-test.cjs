@@ -1849,3 +1849,62 @@ test("a slow but steady download finishes; only a stalled one times out", async 
     (error) => error instanceof edge.TransportError && error.status === 0
   )
 })
+
+
+test("a cache that cannot be fully deleted still leaves the lane-off error and no stale state", async () => {
+  const held = object("undeletable-at-lane-off", 8)
+  const transport = stubTransport([
+    pollFixture({
+      assignments: [{ digest: held.digest, ...LEASED, lease_expires_at: 9e9 }],
+    }),
+  ])
+  transport.objects.set(held.digest, held.data)
+  const store = new MemoryStore()
+  const warnings = []
+  const node = new edge.EdgeNode({
+    transport,
+    store,
+    config: { quotaBytes: edge.GIB },
+    warn: (message) => warnings.push(message),
+  })
+  await node.step()
+  store.delete = async () => {
+    throw new Error("EBUSY: resource busy")
+  }
+  transport.poll = async () => {
+    throw new edge.TransportError(503, "the edge lane is off", edge.ERROR_CODE_LANE_OFF)
+  }
+  await assert.rejects(node.step(), (error) => edge.isLaneOff(error))
+  assert.equal(node.leases.size, 0)
+  assert.equal(node.acked.size, 0)
+  assert.match(warnings.join("\n"), /could not clear the cache: EBUSY/)
+})
+
+test("a fill the disk cannot store is rejected and the step still acknowledges", async () => {
+  const [unstorable, storable] = [object("disk-full", 8), object("fits", 8)]
+  const transport = stubTransport([
+    pollFixture({
+      assignments: [unstorable, storable].map(({ digest }) => ({
+        digest,
+        ...LEASED,
+        lease_expires_at: 9e9,
+      })),
+    }),
+  ])
+  for (const item of [unstorable, storable]) transport.objects.set(item.digest, item.data)
+  const store = new MemoryStore()
+  const put = store.put.bind(store)
+  store.put = async (digest, data) => {
+    if (digest === unstorable.digest) throw new Error("ENOSPC: no space left on device")
+    return put(digest, data)
+  }
+  const node = new edge.EdgeNode({
+    transport,
+    store,
+    config: { quotaBytes: edge.GIB },
+  })
+  const report = await node.step()
+  assert.equal(report.rejectedFills, 1)
+  assert.deepEqual(report.filled, [storable.digest])
+  assert.deepEqual(transport.calls.acks.flatMap((ack) => ack.held), [storable.digest])
+})

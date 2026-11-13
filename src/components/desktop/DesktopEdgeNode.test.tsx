@@ -108,6 +108,12 @@ describe("DesktopEdgeNode", () => {
     mount()
     expect(await screen.findByText(LABEL)).toBeTruthy()
     expect(screen.getByText("Shadow test: no earnings yet")).toBeTruthy()
+    // The opt-in says what it costs before anyone turns it on.
+    expect(
+      screen.getByText(
+        "Uses up to 2 GB of storage and some background bandwidth, and runs whenever Ditto is open."
+      )
+    ).toBeTruthy()
     expect((await statusLine()).textContent).toBe("Off")
     const toggle = screen.getByRole("switch", { name: LABEL })
     await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false))

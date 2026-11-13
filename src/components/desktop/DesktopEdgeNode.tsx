@@ -82,6 +82,12 @@ export default function DesktopEdgeNode() {
               />
             }
           />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Uses up to 2 GB of storage and some background bandwidth, and runs
+              whenever Ditto is open.
+            </T>
+          </p>
           <p
             class="text-sm text-muted-foreground"
             role="status"

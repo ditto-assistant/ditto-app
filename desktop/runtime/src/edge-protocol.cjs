@@ -971,6 +971,9 @@ class TransportError extends Error {
 
 /** Platform answers 503 with this envelope code while the lane is `off`. */
 const ERROR_CODE_LANE_OFF = 6001
+const errorText = (error) =>
+  error instanceof Error ? error.message : String(error)
+
 const isLaneOff = (error) =>
   error instanceof TransportError &&
   error.status === 503 &&
@@ -1307,7 +1310,12 @@ class EdgeNode {
     } catch (error) {
       // The operator's kill switch. Revocations cannot reach this node while
       // the lane is off, so it holds nothing until it reopens.
-      if (isLaneOff(error)) await this.dropCache()
+      // A cleanup failure must not hide the lane-off: the host still waits for
+      // the lane, and drops the cache again (logging any failure) as it does.
+      if (isLaneOff(error))
+        await this.dropCache().catch((cause) =>
+          this.warn(`could not clear the cache: ${errorText(cause)}`)
+        )
       throw error
     }
     this.limits = response.limits
@@ -1392,10 +1400,19 @@ class EdgeNode {
 
   /** Deletes every cached object; the key and the opt-in stay. */
   async dropCache() {
-    for (const digest of await this.store.digests())
-      await this.store.delete(digest)
+    // Forget every lease and acknowledgement even if a delete fails, so a
+    // later poll never trusts state about bytes that may be gone.
     this.leases.clear()
     this.acked.clear()
+    let failure = null
+    for (const digest of await this.store.digests()) {
+      try {
+        await this.store.delete(digest)
+      } catch (error) {
+        failure ??= error
+      }
+    }
+    if (failure !== null) throw failure
   }
 
   async #revoke(digest) {
@@ -1424,7 +1441,14 @@ class EdgeNode {
       this.warn(`filled bytes for ${assignment.digest} did not verify; dropped`)
       return false
     }
-    await this.store.put(assignment.digest, data)
+    try {
+      await this.store.put(assignment.digest, data)
+    } catch (error) {
+      // A full or failing disk rejects this fill; the step still acknowledges
+      // what the node does hold.
+      this.warn(`could not store ${assignment.digest}: ${errorText(error)}`)
+      return false
+    }
     budget.free = Math.max(0, budget.free - data.length)
     return true
   }
