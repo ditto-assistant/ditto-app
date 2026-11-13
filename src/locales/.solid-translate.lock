@@ -50797,6 +50797,406 @@
     "Improve model experiments": {
       "hash": "690ef3eb6d8ec1be",
       "source": "Improve model experiments"
+    },
+    "{{tool}} help": {
+      "hash": "e7b8eacef31224e3",
+      "source": "{{tool}} help"
+    },
+    "{{tool}} is connected (approved at {{time}}).": {
+      "hash": "214e02b9155f0c2f",
+      "source": "{{tool}} is connected (approved at {{time}})."
+    },
+    "{{tool}} read your brief from Ditto at {{time}}.": {
+      "hash": "8ae9d61d1f0cae9f",
+      "source": "{{tool}} read your brief from Ditto at {{time}}."
+    },
+    "A decision you've already made": {
+      "hash": "99fc3ac254723394",
+      "source": "A decision you've already made"
+    },
+    "A sample with made-up data. Nothing here is from your account, and nothing was connected.": {
+      "hash": "a9bdc19f33993e66",
+      "source": "A sample with made-up data. Nothing here is from your account, and nothing was connected."
+    },
+    "Add a remote server named ditto with the URL below.": {
+      "hash": "301c7e0bc90da819",
+      "source": "Add a remote server named ditto with the URL below."
+    },
+    "Add Ditto in the tool, then approve it. Your brief and choices stay saved if this takes a few tries.": {
+      "hash": "2b32c1cfd8f7a445",
+      "source": "Add Ditto in the tool, then approve it. Your brief and choices stay saved if this takes a few tries."
+    },
+    "AI tools to connect": {
+      "hash": "80c35c9927571d93",
+      "source": "AI tools to connect"
+    },
+    "Another AI": {
+      "hash": "d31a2d2b2dd0cbe6",
+      "source": "Another AI"
+    },
+    "Approving Ditto failed": {
+      "hash": "689daa9d385b175d",
+      "source": "Approving Ditto failed"
+    },
+    "Ask {{tool}} about your project": {
+      "hash": "12393bc5e8c99eba",
+      "source": "Ask {{tool}} about your project"
+    },
+    "Ask both tools about your project": {
+      "hash": "6ef8bcdfd3a9bf99",
+      "source": "Ask both tools about your project"
+    },
+    "Ask in any connected tool and it reads your project from Ditto. Update the brief in Ditto and they all see the change.": {
+      "hash": "372768476839318a",
+      "source": "Ask in any connected tool and it reads your project from Ditto. Update the brief in Ditto and they all see the change."
+    },
+    "Choose a different tool": {
+      "hash": "0980aa000899f935",
+      "source": "Choose a different tool"
+    },
+    "Choose Add custom connector, name it Ditto and paste the URL below.": {
+      "hash": "3fb3a5b7e144a550",
+      "source": "Choose Add custom connector, name it Ditto and paste the URL below."
+    },
+    "Choose Connect, then approve Ditto on the screen that opens.": {
+      "hash": "90f5c6d281f6e1cc",
+      "source": "Choose Connect, then approve Ditto on the screen that opens."
+    },
+    "Choose Sign in and approve Ditto.": {
+      "hash": "1317906bd4adbb95",
+      "source": "Choose Sign in and approve Ditto."
+    },
+    "Claude searched Ditto memory and found: Project brief. Working on: Spring catalog launch. Decision made: Stripe Checkout, not a custom cart. Next step: Product page copy by Friday.": {
+      "hash": "466bac494866ee51",
+      "source": "Claude searched Ditto memory and found: Project brief. Working on: Spring catalog launch. Decision made: Stripe Checkout, not a custom cart. Next step: Product page copy by Friday."
+    },
+    "Claude's Free plan allows one custom connector.": {
+      "hash": "8b011c3d0e027ab8",
+      "source": "Claude's Free plan allows one custom connector."
+    },
+    "Codex opens a browser window: approve Ditto there.": {
+      "hash": "8b3b64f004c9829d",
+      "source": "Codex opens a browser window: approve Ditto there."
+    },
+    "Connect {{tool}}": {
+      "hash": "a9b94112b045d962",
+      "source": "Connect {{tool}}"
+    },
+    "Connect a tool": {
+      "hash": "f1ddc1edb82af6ab",
+      "source": "Connect a tool"
+    },
+    "Connect it once and it can read the brief you just saved.": {
+      "hash": "779cfa91912d12a2",
+      "source": "Connect it once and it can read the brief you just saved."
+    },
+    "Connect your two tools": {
+      "hash": "3eea5a9dff8c7315",
+      "source": "Connect your two tools"
+    },
+    "Continue in {{tool}}": {
+      "hash": "29c70c604bbe37ae",
+      "source": "Continue in {{tool}}"
+    },
+    "Continue in {{tool}}: ask “{{question}}” any time.": {
+      "hash": "416c6acc4707c852",
+      "source": "Continue in {{tool}}: ask “{{question}}” any time."
+    },
+    "Continue setup from an X campaign": {
+      "hash": "cb90de727ac76af6",
+      "source": "Continue setup from an X campaign"
+    },
+    "Copy isn't available here. Select the text and copy it.": {
+      "hash": "c625cb2c4d2ccd24",
+      "source": "Copy isn't available here. Select the text and copy it."
+    },
+    "Copy the Ditto URL": {
+      "hash": "e3e59471abaee6f8",
+      "source": "Copy the Ditto URL"
+    },
+    "Copy the question": {
+      "hash": "d42b2610689110d5",
+      "source": "Copy the question"
+    },
+    "Copy the setup command": {
+      "hash": "232a0450d10cf82f",
+      "source": "Copy the setup command"
+    },
+    "Couldn't delete your brief": {
+      "hash": "8a603b2f28f74c37",
+      "source": "Couldn't delete your brief"
+    },
+    "Couldn't save your brief": {
+      "hash": "66bc2afce1a99c53",
+      "source": "Couldn't save your brief"
+    },
+    "Couldn't save your tools": {
+      "hash": "777ca247d582211e",
+      "source": "Couldn't save your tools"
+    },
+    "Create it as a plugin, install it and approve Ditto when asked.": {
+      "hash": "579c662f8ff988b0",
+      "source": "Create it as a plugin, install it and approve Ditto when asked."
+    },
+    "Delete brief": {
+      "hash": "62c300b38ef19a5b",
+      "source": "Delete brief"
+    },
+    "Delete this brief from your Ditto memory?": {
+      "hash": "3bc2cdf142e1ff09",
+      "source": "Delete this brief from your Ditto memory?"
+    },
+    "Ditto can't reset another AI's usage limit. It keeps your project in Ditto so the AI you continue in can pick it up.": {
+      "hash": "7a6ef07b88477411",
+      "source": "Ditto can't reset another AI's usage limit. It keeps your project in Ditto so the AI you continue in can pick it up."
+    },
+    "Ditto's approval screen shows what {{tool}} is asking for before you approve. To find your brief it needs to search and read your Ditto memory. You can disconnect it anytime in Settings, under Use Ditto in other apps.": {
+      "hash": "a96e17aedb1d961f",
+      "source": "Ditto's approval screen shows what {{tool}} is asking for before you approve. To find your brief it needs to search and read your Ditto memory. You can disconnect it anytime in Settings, under Use Ditto in other apps."
+    },
+    "Finish later": {
+      "hash": "ebe1b4195ee4b6a0",
+      "source": "Finish later"
+    },
+    "Handoff summary (optional)": {
+      "hash": "82bfc0bfe62df070",
+      "source": "Handoff summary (optional)"
+    },
+    "I can't find that option": {
+      "hash": "e4fd304cea05be72",
+      "source": "I can't find that option"
+    },
+    "If you sign up from a supported X campaign, choose the AI tools you use, save a short project brief to your Ditto memories, and connect each tool to try it with your project. Ditto adds the brief to your memories only when you choose Save, and you can edit or delete it later. Ditto remembers your setup progress so you can come back and finish later.": {
+      "hash": "4ff87dcf4d0706b8",
+      "source": "If you sign up from a supported X campaign, choose the AI tools you use, save a short project brief to your Ditto memories, and connect each tool to try it with your project. Ditto adds the brief to your memories only when you choose Save, and you can edit or delete it later. Ditto remembers your setup progress so you can come back and finish later."
+    },
+    "In Claude Code, run /mcp, choose ditto and approve Ditto in your browser.": {
+      "hash": "49796cbecdb4ca35",
+      "source": "In Claude Code, run /mcp, choose ditto and approve Ditto in your browser."
+    },
+    "It should answer with your next step: “{{step}}”.": {
+      "hash": "b623b0e3a0fcffb1",
+      "source": "It should answer with your next step: “{{step}}”."
+    },
+    "My plan doesn't include it": {
+      "hash": "86c01550f8c0961d",
+      "source": "My plan doesn't include it"
+    },
+    "Name it Ditto, paste the URL below as the Server URL and choose OAuth.": {
+      "hash": "a4d95e15b523e16a",
+      "source": "Name it Ditto, paste the URL below as the Server URL and choose OAuth."
+    },
+    "Not answering from Ditto? Mention Ditto in the question, or check that the connection is turned on in that chat.": {
+      "hash": "532e0cf06580404d",
+      "source": "Not answering from Ditto? Mention Ditto in the question, or check that the connection is turned on in that chat."
+    },
+    "Not saved yet.": {
+      "hash": "5a117c7b4e6cca47",
+      "source": "Not saved yet."
+    },
+    "Not working?": {
+      "hash": "192a869d5fb482af",
+      "source": "Not working?"
+    },
+    "Nothing happened": {
+      "hash": "a837801b93728bc0",
+      "source": "Nothing happened"
+    },
+    "Nothing was connected yet. Your brief stays in Ditto; connect a tool later in Settings, under Use Ditto in other apps.": {
+      "hash": "43838b9df2083ee1",
+      "source": "Nothing was connected yet. Your brief stays in Ditto; connect a tool later in Settings, under Use Ditto in other apps."
+    },
+    "Only tools you connect can read your Ditto memory, and only after you approve them.": {
+      "hash": "58eee754d6476a33",
+      "source": "Only tools you connect can read your Ditto memory, and only after you approve them."
+    },
+    "Open {{tool}}": {
+      "hash": "a0541f77bcba095d",
+      "source": "Open {{tool}}"
+    },
+    "Open Claude connectors": {
+      "hash": "59282b562b441fd4",
+      "source": "Open Claude connectors"
+    },
+    "Open Claude, then Settings and Connectors.": {
+      "hash": "05ddfb0d2852b8b7",
+      "source": "Open Claude, then Settings and Connectors."
+    },
+    "Open Cursor Settings, then MCP.": {
+      "hash": "dc677e47d42f5c74",
+      "source": "Open Cursor Settings, then MCP."
+    },
+    "Paste a short summary of where you got to": {
+      "hash": "e29c833b721a3162",
+      "source": "Paste a short summary of where you got to"
+    },
+    "Paste it yourself: Ditto can't open a chat in the AI you're leaving.": {
+      "hash": "00baf8790a271199",
+      "source": "Paste it yourself: Ditto can't open a chat in the AI you're leaving."
+    },
+    "Paste this question into a new chat. Ditto marks this done when the tool actually reads your brief from Ditto, not when you connect it.": {
+      "hash": "2b8cca782b1e4983",
+      "source": "Paste this question into a new chat. Ditto marks this done when the tool actually reads your brief from Ditto, not when you connect it."
+    },
+    "Remove Ditto in the tool and add it again, then approve it in the window that opens.": {
+      "hash": "4631a1792711b613",
+      "source": "Remove Ditto in the tool and add it again, then approve it in the window that opens."
+    },
+    "Run the command below where you use Claude Code.": {
+      "hash": "e44622f92e9dba4f",
+      "source": "Run the command below where you use Claude Code."
+    },
+    "Run this on the computer you use it on.": {
+      "hash": "303e2d2e060864ce",
+      "source": "Run this on the computer you use it on."
+    },
+    "Sample conversation": {
+      "hash": "b9560ce4cba49ce6",
+      "source": "Sample conversation"
+    },
+    "Save brief": {
+      "hash": "7ce90025d8b243a5",
+      "source": "Save brief"
+    },
+    "Saved to your Ditto memory at {{time}}.": {
+      "hash": "36f1e48afbbfec4d",
+      "source": "Saved to your Ditto memory at {{time}}."
+    },
+    "See a sample instead": {
+      "hash": "1932a35ce5cc9455",
+      "source": "See a sample instead"
+    },
+    "Set up Ditto with your AI tools": {
+      "hash": "d305fc99169edd6c",
+      "source": "Set up Ditto with your AI tools"
+    },
+    "Something else": {
+      "hash": "cc72843144841a6f",
+      "source": "Something else"
+    },
+    "Spring catalog launch": {
+      "hash": "66b0b17e5ffe869a",
+      "source": "Spring catalog launch"
+    },
+    "Stripe Checkout, not a custom cart": {
+      "hash": "b7c0a8aed388fcb7",
+      "source": "Stripe Checkout, not a custom cart"
+    },
+    "Switch AIs and keep your context": {
+      "hash": "27d52d8ad0ed167c",
+      "source": "Switch AIs and keep your context"
+    },
+    "Tell Ditto once": {
+      "hash": "2f89f402bdb71c76",
+      "source": "Tell Ditto once"
+    },
+    "The next step": {
+      "hash": "18a8514a81b5a6da",
+      "source": "The next step"
+    },
+    "This depends on your ChatGPT plan, and some plans only let ChatGPT read your memory.": {
+      "hash": "6ad29b2b486c2131",
+      "source": "This depends on your ChatGPT plan, and some plans only let ChatGPT read your memory."
+    },
+    "Three short answers. Ditto saves them as one memory when you choose Save, and each AI tool you connect can read it. Include only what you're happy for those tools to see.": {
+      "hash": "4c7cce01be7f6c76",
+      "source": "Three short answers. Ditto saves them as one memory when you choose Save, and each AI tool you connect can read it. Include only what you're happy for those tools to see."
+    },
+    "Try another tool: Claude works on its Free plan with one custom connector.": {
+      "hash": "ec4491c7de669df3",
+      "source": "Try another tool: Claude works on its Free plan with one custom connector."
+    },
+    "Unsaved changes.": {
+      "hash": "efa5855ff5094230",
+      "source": "Unsaved changes."
+    },
+    "Use Ditto to find my project brief. What is the next step for my project?": {
+      "hash": "971e0944a744301a",
+      "source": "Use Ditto to find my project brief. What is the next step for my project?"
+    },
+    "Waiting for {{tool}} to connect. This page updates on its own.": {
+      "hash": "f1022613ee88c163",
+      "source": "Waiting for {{tool}} to connect. This page updates on its own."
+    },
+    "Waiting for {{tool}} to read your brief from Ditto.": {
+      "hash": "2f2d5ddf9305a8fc",
+      "source": "Waiting for {{tool}} to read your brief from Ditto."
+    },
+    "Web and desktop": {
+      "hash": "a32b276e1061a4a0",
+      "source": "Web and desktop"
+    },
+    "What are you working on?": {
+      "hash": "d06df7c13088e226",
+      "source": "What are you working on?"
+    },
+    "What it looks like once connected": {
+      "hash": "e48fa1604409deb4",
+      "source": "What it looks like once connected"
+    },
+    "What went wrong?": {
+      "hash": "3f5cd5dde41c30ac",
+      "source": "What went wrong?"
+    },
+    "Where do you want to continue?": {
+      "hash": "a73cab364a555a89",
+      "source": "Where do you want to continue?"
+    },
+    "Which AI are you leaving?": {
+      "hash": "048820c4e45fc2cd",
+      "source": "Which AI are you leaving?"
+    },
+    "Which AI tool should read your brief first?": {
+      "hash": "2e58a2791420789d",
+      "source": "Which AI tool should read your brief first?"
+    },
+    "Which two AI tools do you use?": {
+      "hash": "25b7573254fc8b74",
+      "source": "Which two AI tools do you use?"
+    },
+    "Write the product page copy by Friday": {
+      "hash": "2b541452572813b6",
+      "source": "Write the product page copy by Friday"
+    },
+    "Write your handoff": {
+      "hash": "54a5729cd75e2154",
+      "source": "Write your handoff"
+    },
+    "You can pick another tool, see a sample, or finish this later. Everything you saved stays.": {
+      "hash": "03a014b1b1c28c39",
+      "source": "You can pick another tool, see a sample, or finish this later. Everything you saved stays."
+    },
+    "You saw a sample. It used made-up data and did not connect anything.": {
+      "hash": "52a4cb9f2cd3672b",
+      "source": "You saw a sample. It used made-up data and did not connect anything."
+    },
+    "You'll save one project brief, and both tools will read it from Ditto.": {
+      "hash": "2c594c24f744d301",
+      "source": "You'll save one project brief, and both tools will read it from Ditto."
+    },
+    "You'll set up only this one.": {
+      "hash": "d813a46bac938470",
+      "source": "You'll set up only this one."
+    },
+    "Your brief is in {{tools}}": {
+      "hash": "ade4002047aefccc",
+      "source": "Your brief is in {{tools}}"
+    },
+    "Your brief was edited outside setup. This is what Ditto has saved:": {
+      "hash": "566b50acd33e2588",
+      "source": "Your brief was edited outside setup. This is what Ditto has saved:"
+    },
+    "Your next step is the product page copy, due Friday. You already chose Stripe Checkout, so the page can link straight to it.": {
+      "hash": "31c6c170ebbc20bf",
+      "source": "Your next step is the product page copy, due Friday. You already chose Stripe Checkout, so the page can link straight to it."
+    },
+    "Your project, in one brief": {
+      "hash": "0c747e55c4cd9672",
+      "source": "Your project, in one brief"
+    },
+    "Your setup is saved for later": {
+      "hash": "44c19ca2c04e6031",
+      "source": "Your setup is saved for later"
     }
   }
 }
