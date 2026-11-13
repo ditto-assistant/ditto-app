@@ -1504,7 +1504,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   const handleCreateKeyInline = async (name: string) => {
     try {
-      track("mcp_keys", { action: "create", context: `inline_${name}` })
+      track("mcp_keys", { action: "create", context: "inline" })
       const result = await createKeyMutation.mutate(name)
       if (result.key) {
         setKeyCreationSource("inline")

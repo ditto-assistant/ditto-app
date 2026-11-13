@@ -3,356 +3,387 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 // ============================================================================
 // Tests for analytics.ts
 //
-// Since analytics.ts evaluates getAnalyticsDomain() and initPlausible() at
-// module load time, we must use vi.resetModules() + dynamic import to test
-// different environment modes.
+// analytics.ts resolves its domain and starts the tracker at module load, so
+// each test resets modules and imports it again under the MODE it needs. The
+// npm tracker is mocked: these tests assert what the app HANDS it (URL and
+// props) and the transformRequest it installs, which is what reaches
+// plausible.io.
 // ============================================================================
 
-/** Extract script elements with data-domain from appendChild spy calls */
-function getInjectedScripts(
-  spy: ReturnType<typeof vi.spyOn>
-): HTMLScriptElement[] {
-  const results: HTMLScriptElement[] = []
-  for (const call of spy.mock.calls) {
-    const el = call[0] as Node
-    if (el instanceof HTMLScriptElement && el.dataset.domain) {
-      results.push(el)
-    }
-  }
-  return results
+const tracker = vi.hoisted(() => ({
+  init: vi.fn(),
+  track: vi.fn(),
+  /** When set, the tracker module does not finish loading until it resolves. */
+  gate: null as Promise<void> | null,
+}))
+
+vi.mock("@plausible-analytics/tracker", async () => {
+  if (tracker.gate) await tracker.gate
+  return { init: tracker.init, track: tracker.track }
+})
+
+const ORIGINAL_PUSH_STATE = window.history.pushState
+
+async function loadAnalytics(mode: string, path = "/") {
+  vi.stubEnv("MODE", mode)
+  window.history.replaceState(null, "", path)
+  const analytics = await import("./analytics")
+  await vi.dynamicImportSettled()
+  return analytics
 }
 
-describe("analytics", () => {
-  let appendChildSpy: ReturnType<typeof vi.spyOn>
+function sent(eventName: string) {
+  return tracker.track.mock.calls
+    .filter(([name]) => name === eventName)
+    .map(([, options]) => options)
+}
 
-  beforeEach(() => {
-    vi.resetModules()
-    // Clean up any plausible state from previous tests
-    delete window.plausible
-    // Remove any injected script tags from previous tests
-    document.head
-      .querySelectorAll("script[data-domain]")
-      .forEach((el) => el.remove())
-    // Spy on document.head.appendChild to track script injection
-    appendChildSpy = vi.spyOn(document.head, "appendChild")
+beforeEach(() => {
+  vi.resetModules()
+  tracker.init.mockReset()
+  tracker.track.mockReset()
+  tracker.gate = null
+  window.history.pushState = ORIGINAL_PUSH_STATE
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  window.history.pushState = ORIGINAL_PUSH_STATE
+  window.history.replaceState(null, "", "/")
+})
+
+describe("tracker setup", () => {
+  it("initializes the production domain in production", async () => {
+    await loadAnalytics("production")
+    expect(tracker.init).toHaveBeenCalledTimes(1)
+    expect(tracker.init.mock.calls[0]![0].domain).toBe("assistant.heyditto.ai")
   })
 
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.unstubAllEnvs()
-    delete window.plausible
-    document.head
-      .querySelectorAll("script[data-domain]")
-      .forEach((el) => el.remove())
+  it("initializes the staging domain in staging", async () => {
+    await loadAnalytics("staging")
+    expect(tracker.init.mock.calls[0]![0].domain).toBe(
+      "staging-assistant.heyditto.ai"
+    )
   })
 
-  // --------------------------------------------------------------------------
-  // getAnalyticsDomain (tested via module behavior)
-  // --------------------------------------------------------------------------
+  it.each(["development", "test", "simulator"])(
+    "does not load the tracker in %s",
+    async (mode) => {
+      const { track } = await loadAnalytics(mode)
+      track("should_not_fire", { action: "x" })
+      expect(tracker.init).not.toHaveBeenCalled()
+      expect(tracker.track).not.toHaveBeenCalled()
+    }
+  )
 
-  describe("domain resolution via import.meta.env.MODE", () => {
-    it("should inject script with production domain when MODE is production", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts).toHaveLength(1)
-      expect(scripts[0]!.dataset.domain).toBe("assistant.heyditto.ai")
-    })
-
-    it("should inject script with staging domain when MODE is staging", async () => {
-      vi.stubEnv("MODE", "staging")
-
-      await import("./analytics")
-
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts).toHaveLength(1)
-      expect(scripts[0]!.dataset.domain).toBe("staging-assistant.heyditto.ai")
-    })
-
-    it("should NOT inject script when MODE is development", async () => {
-      vi.stubEnv("MODE", "development")
-
-      await import("./analytics")
-
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts).toHaveLength(0)
-    })
-
-    it("should NOT inject script for unknown MODE values", async () => {
-      vi.stubEnv("MODE", "test")
-
-      await import("./analytics")
-
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts).toHaveLength(0)
-    })
+  it("uses manual pageviews and sanitizes every request", async () => {
+    const { sanitizeAnalyticsPayload } = await loadAnalytics("production")
+    const config = tracker.init.mock.calls[0]![0]
+    expect(config.autoCapturePageviews).toBe(false)
+    expect(config.bindToWindow).toBe(false)
+    expect(config.transformRequest).toBe(sanitizeAnalyticsPayload)
   })
 
-  // --------------------------------------------------------------------------
-  // initPlausible - script injection
-  // --------------------------------------------------------------------------
-
-  describe("initPlausible script injection", () => {
-    it("should inject a script element with defer attribute", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts[0]!.defer).toBe(true)
-    })
-
-    it("should set correct Plausible script src", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts[0]!.src).toBe(
-        "https://plausible.io/js/script.pageview-props.js"
-      )
-    })
-
-    it("should append script to document.head", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      expect(appendChildSpy).toHaveBeenCalled()
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts.length).toBeGreaterThanOrEqual(1)
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // initPlausible - queue function setup
-  // --------------------------------------------------------------------------
-
-  describe("initPlausible queue setup", () => {
-    it("should set window.plausible as a function in production", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      expect(typeof window.plausible).toBe("function")
-    })
-
-    it("should set window.plausible as a function in staging", async () => {
-      vi.stubEnv("MODE", "staging")
-
-      await import("./analytics")
-
-      expect(typeof window.plausible).toBe("function")
-    })
-
-    it("should NOT set window.plausible in development", async () => {
-      vi.stubEnv("MODE", "development")
-
-      await import("./analytics")
-
-      expect(window.plausible).toBeUndefined()
-    })
-
-    it("should preserve existing window.plausible if already defined", async () => {
-      vi.stubEnv("MODE", "production")
-      const existingFn = vi.fn() as any
-      window.plausible = existingFn
-
-      await import("./analytics")
-
-      expect(window.plausible).toBe(existingFn)
-    })
-
-    it("should queue events via the fallback function", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      // Call the queue function directly
-      window.plausible!("test-event", { props: { key: "value" } })
-
-      expect(window.plausible!.q).toBeDefined()
-      expect(window.plausible!.q).toHaveLength(1)
-      expect(window.plausible!.q![0]).toEqual([
-        "test-event",
-        { props: { key: "value" } },
-      ])
-    })
-
-    it("should accumulate multiple queued events", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      window.plausible!("event1")
-      window.plausible!("event2", { props: { a: 1 } })
-      window.plausible!("event3")
-
-      expect(window.plausible!.q).toHaveLength(3)
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // track() function
-  // --------------------------------------------------------------------------
-
-  describe("track", () => {
-    it("should call window.plausible with event name and props in production", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("button_click", { button: "submit" })
-
-      expect(mockPlausible).toHaveBeenCalledWith("button_click", {
-        props: { button: "submit" },
-      })
-    })
-
-    it("should call window.plausible with event name only (no props)", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("page_view")
-
-      expect(mockPlausible).toHaveBeenCalledWith("page_view", {
-        props: undefined,
-      })
-    })
-
-    it("should pass props with string values", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("signup", { method: "google", source: "header" })
-
-      expect(mockPlausible).toHaveBeenCalledWith("signup", {
-        props: { method: "google", source: "header" },
-      })
-    })
-
-    it("should pass props with number values", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("purchase", { amount: 99, quantity: 3 })
-
-      expect(mockPlausible).toHaveBeenCalledWith("purchase", {
-        props: { amount: 99, quantity: 3 },
-      })
-    })
-
-    it("should pass props with boolean values", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("feature_toggle", { enabled: true, premium: false })
-
-      expect(mockPlausible).toHaveBeenCalledWith("feature_toggle", {
-        props: { enabled: true, premium: false },
-      })
-    })
-
-    it("should be a no-op when MODE is development", async () => {
-      vi.stubEnv("MODE", "development")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("should_not_fire")
-
-      expect(mockPlausible).not.toHaveBeenCalled()
-    })
-
-    it("should be a no-op when window.plausible is not defined", async () => {
-      vi.stubEnv("MODE", "production")
-      // Don't set window.plausible - but initPlausible will set it.
-      // We need to delete it after import.
-      const { track } = await import("./analytics")
-      delete window.plausible
-
-      // Should not throw
-      expect(() => track("test_event")).not.toThrow()
-    })
-
-    it("should call window.plausible exactly once per track call", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("event1")
-      track("event2")
-      track("event3")
-
-      expect(mockPlausible).toHaveBeenCalledTimes(3)
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // track() with staging mode
-  // --------------------------------------------------------------------------
-
-  describe("track in staging mode", () => {
-    it("should call window.plausible in staging mode", async () => {
-      vi.stubEnv("MODE", "staging")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("staging_event", { env: "staging" })
-
-      expect(mockPlausible).toHaveBeenCalledWith("staging_event", {
-        props: { env: "staging" },
-      })
-    })
+  it("injects no third-party script", async () => {
+    const appendChild = vi.spyOn(document.head, "appendChild")
+    await loadAnalytics("production")
+    const scripts = appendChild.mock.calls.filter(
+      ([node]) => node instanceof HTMLScriptElement
+    )
+    expect(scripts).toEqual([])
+    appendChild.mockRestore()
   })
 })
 
-describe("track resilience", () => {
-  beforeEach(() => {
-    vi.resetModules()
-    delete window.plausible
+describe("pageviews", () => {
+  it("sends the first pageview with the token redacted", async () => {
+    await loadAnalytics(
+      "production",
+      "/companies/join/Zx81kQ0pTokenValue?graph=app_12_uid&utm_source=mail#x"
+    )
+    expect(sent("pageview")).toEqual([
+      {
+        url: `${window.location.origin}/companies/join/:token?utm_source=mail`,
+      },
+    ])
   })
 
-  afterEach(() => {
-    vi.unstubAllEnvs()
-    delete window.plausible
+  it("sends one redacted pageview per path change", async () => {
+    await loadAnalytics("production", "/")
+    window.history.pushState(
+      null,
+      "",
+      "/chat/3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60"
+    )
+    window.history.pushState(
+      null,
+      "",
+      "/chat/3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60?q=1"
+    )
+    window.history.pushState(null, "", "/settings/apps")
+    expect(sent("pageview").map((o) => o.url)).toEqual([
+      `${window.location.origin}/`,
+      `${window.location.origin}/chat/:id`,
+      `${window.location.origin}/settings/apps`,
+    ])
+  })
+
+  it("counts back/forward navigation", async () => {
+    await loadAnalytics("production", "/r/peyton-friend")
+    window.history.replaceState(null, "", "/apps/invite/abc")
+    window.dispatchEvent(new PopStateEvent("popstate"))
+    expect(sent("pageview").map((o) => o.url)).toEqual([
+      `${window.location.origin}/r/:code`,
+      `${window.location.origin}/apps/invite/:token`,
+    ])
+  })
+})
+
+describe("track", () => {
+  it("sends allowlisted props with the redacted page URL", async () => {
+    const { track } = await loadAnalytics(
+      "production",
+      "/kg/claim/secretclaimtoken?code=oauthcode"
+    )
+    track("apps", { action: "connect_google", count: 2, enabled: true })
+    expect(sent("apps")).toEqual([
+      {
+        url: `${window.location.origin}/kg/claim/:token`,
+        props: { action: "connect_google", count: "2", enabled: "true" },
+      },
+    ])
+  })
+
+  it("drops keys outside the allowlist and unsafe values", async () => {
+    const { track } = await loadAnalytics("production")
+    track("apps", {
+      action: "disconnect",
+      // Deliberately outside the typed allowlist: what an old call sent.
+      ...({
+        email: "person@example.com",
+        teamId: "T01ABCDEF",
+        topic: "health",
+        stack: "Error: x\n at y",
+      } as object),
+      context: "someone@example.com",
+      provider: "3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60",
+    })
+    expect(sent("apps")).toEqual([
+      { url: `${window.location.origin}/`, props: { action: "disconnect" } },
+    ])
+  })
+
+  it("omits props when none survive", async () => {
+    const { track } = await loadAnalytics("production")
+    track("error", { context: "a@b.co" })
+    expect(sent("error")).toEqual([{ url: `${window.location.origin}/` }])
+  })
+
+  it("refuses an event name that is not a label", async () => {
+    const { track } = await loadAnalytics("production")
+    track("person@example.com")
+    expect(tracker.track).not.toHaveBeenCalledWith(
+      "person@example.com",
+      expect.anything()
+    )
+  })
+
+  it("queues events fired before the tracker loads", async () => {
+    let release!: () => void
+    tracker.gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    vi.stubEnv("MODE", "production")
+    const { track } = await import("./analytics")
+    track("compose", { action: "attach" })
+    expect(tracker.init).not.toHaveBeenCalled()
+    expect(tracker.track).not.toHaveBeenCalled()
+    release()
+    await vi.dynamicImportSettled()
+    expect(tracker.track.mock.calls.map(([name]) => name)).toEqual([
+      "pageview",
+      "compose",
+    ])
+    expect(sent("compose")).toEqual([
+      { url: `${window.location.origin}/`, props: { action: "attach" } },
+    ])
   })
 
   /**
    * track() is called from inside error-boundary fallbacks, including the
-   * app-root one. A throw from the third-party `window.plausible` there would
-   * escape the outermost boundary — a white screen caused by the very
-   * telemetry meant to make white screens visible. A dropped event is always
-   * the better trade.
+   * app-root one. A throw from the third-party tracker there would escape the
+   * outermost boundary: a white screen caused by the very telemetry meant to
+   * make white screens visible. A dropped event is always the better trade.
    */
-  it("never throws when the analytics script does", async () => {
-    vi.stubEnv("MODE", "production")
-    const { track } = await import("./analytics")
-    window.plausible = (() => {
+  it("never throws when the tracker does", async () => {
+    const { track } = await loadAnalytics("production")
+    tracker.track.mockImplementation(() => {
       throw new Error("plausible blew up")
-    }) as unknown as typeof window.plausible
-
+    })
     expect(() => track("error", { component: "AppRoot" })).not.toThrow()
+  })
+})
+
+describe("sanitizeAnalyticsProps", () => {
+  it("keeps product labels, counts and flags", async () => {
+    const { sanitizeAnalyticsProps } = await import("./analytics")
+    expect(
+      sanitizeAnalyticsProps({
+        action: "view",
+        context: "claude-sonnet-4-5-20250929",
+        error_code: "auth/wrong-password",
+        locale: "pt-BR",
+        count: 3,
+        enabled: false,
+      })
+    ).toEqual({
+      action: "view",
+      context: "claude-sonnet-4-5-20250929",
+      error_code: "auth/wrong-password",
+      locale: "pt-BR",
+      count: "3",
+      enabled: "false",
+    })
+  })
+
+  it.each([
+    ["an email", "someone@example.com"],
+    ["a UUID", "3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60"],
+    ["a Firebase uid", "aB3dE5fG7hI9jK1lM3nO5pQ7rS9t"],
+    ["a Slack team id", "T01ABCDEF2"],
+    ["a base-36 error id", "MHX1Z2AB"],
+    ["a Discord snowflake", "112233445566778899"],
+    ["a sentence", "My mother's cancer diagnosis and what we decided to do"],
+    ["non-ASCII text", "Café notes"],
+    ["a query string", "?code=abc"],
+    ["a URL", "https://example.com/x"],
+  ])("drops %s", async (_, value) => {
+    const { sanitizeAnalyticsProps } = await import("./analytics")
+    expect(sanitizeAnalyticsProps({ action: "x", context: value })).toEqual({
+      action: "x",
+    })
+  })
+
+  it("drops non-finite numbers and non-scalar values", async () => {
+    const { sanitizeAnalyticsProps } = await import("./analytics")
+    expect(
+      sanitizeAnalyticsProps({
+        count: Number.NaN,
+        attempt: Number.POSITIVE_INFINITY,
+        context: { nested: "x" },
+      })
+    ).toBeUndefined()
+  })
+})
+
+describe("redactAnalyticsPath", () => {
+  it.each([
+    ["/", "/"],
+    ["/chat", "/chat"],
+    ["/chat/archive", "/chat/archive"],
+    ["/chat/t-ops", "/chat/:id"],
+    ["/chat/3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60", "/chat/:id"],
+    ["/r/peyton", "/r/:code"],
+    ["/apps/invite/abc", "/apps/invite/:token"],
+    ["/apps/tryout/abc", "/apps/tryout/:token"],
+    ["/apps/consent/app123", "/apps/consent/:id"],
+    ["/companies/join/abc", "/companies/join/:token"],
+    ["/kg/claim/abc", "/kg/claim/:token"],
+    ["/connect/oauth/google_drive", "/connect/oauth/:provider"],
+    ["/connect/claude", "/connect/claude"],
+    ["/settings/mcp-keys", "/settings/mcp-keys"],
+    ["/files/Quarterly%20Plan", "/files/:id"],
+    [
+      "/memories/about-you/extra/deeper/still",
+      "/memories/about-you/extra/deeper",
+    ],
+    ["/someone-typed-this", "/:unknown"],
+    ["/settings/x9", "/settings/:id"],
+  ])("%s -> %s", async (input, expected) => {
+    const { redactAnalyticsPath } = await import("./analytics")
+    expect(redactAnalyticsPath(input)).toBe(expected)
+    // Idempotent: a redacted path survives a second pass.
+    expect(redactAnalyticsPath(expected)).toBe(expected)
+  })
+})
+
+describe("redactAnalyticsUrl", () => {
+  it("keeps only safe utm tags", async () => {
+    const { redactAnalyticsUrl } = await import("./analytics")
+    expect(
+      redactAnalyticsUrl(
+        "https://user:pw@assistant.heyditto.ai/chat/abc123?ref=CODE&graph=app_1_u&session_id=cs_1&utm_source=newsletter&utm_campaign=a%40b#frag"
+      )
+    ).toBe("https://assistant.heyditto.ai/chat/:id?utm_source=newsletter")
+  })
+
+  it("refuses non-http URLs", async () => {
+    const { redactAnalyticsUrl } = await import("./analytics")
+    expect(redactAnalyticsUrl("capacitor://localhost/chat/abc")).toBe("")
+    expect(redactAnalyticsUrl("not a url")).toBe("")
+  })
+})
+
+describe("sanitizeAnalyticsPayload", () => {
+  it("redacts the URL, cuts the referrer to its origin and filters props", async () => {
+    const { sanitizeAnalyticsPayload } = await import("./analytics")
+    expect(
+      sanitizeAnalyticsPayload({
+        n: "engagement",
+        u: "https://assistant.heyditto.ai/companies/join/tok123?x=1",
+        d: "assistant.heyditto.ai",
+        r: "https://mail.example.com/inbox/thread/123?q=me@example.com",
+        p: { action: "view", email: "me@example.com" },
+        v: 36,
+      })
+    ).toEqual({
+      n: "engagement",
+      u: "https://assistant.heyditto.ai/companies/join/:token",
+      d: "assistant.heyditto.ai",
+      r: "https://mail.example.com",
+      p: { action: "view" },
+      v: 36,
+    })
+  })
+
+  it("drops an event whose URL cannot be made safe", async () => {
+    const { sanitizeAnalyticsPayload } = await import("./analytics")
+    expect(
+      sanitizeAnalyticsPayload({
+        n: "pageview",
+        u: "capacitor://localhost/",
+        d: "assistant.heyditto.ai",
+      })
+    ).toBeNull()
+  })
+})
+
+describe("analyticsErrorType", () => {
+  it("keeps the class, never the message", async () => {
+    const { analyticsErrorType } = await import("./analyticsLabels")
+    expect(analyticsErrorType(new TypeError("x.y of user@example.com"))).toBe(
+      "TypeError"
+    )
+    const custom = new Error("boom")
+    custom.name = "ChunkLoadError"
+    expect(analyticsErrorType(custom)).toBe("ChunkLoadError")
+    const odd = new Error("boom")
+    odd.name = "Failed for someone@example.com"
+    expect(analyticsErrorType(odd)).toBe("Error")
+    expect(analyticsErrorType("a thrown string")).toBe("non_error")
+  })
+})
+
+describe("analyticsSizeBucket", () => {
+  it.each([
+    [512, "lt_1mb"],
+    [5 * 1024 * 1024, "1_10mb"],
+    [50 * 1024 * 1024, "10_100mb"],
+    [500 * 1024 * 1024, "100mb_1gb"],
+    [5 * 1024 * 1024 * 1024, "gte_1gb"],
+    [Number.NaN, "unknown"],
+  ])("%d bytes -> %s", async (bytes, bucket) => {
+    const { analyticsSizeBucket } = await import("./analyticsLabels")
+    expect(analyticsSizeBucket(bytes)).toBe(bucket)
   })
 })

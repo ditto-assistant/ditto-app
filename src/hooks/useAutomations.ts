@@ -207,7 +207,7 @@ export function useCreateAutomation(
           a
         )
       }
-      track("automations", { action: "create", context: a.id })
+      track("automations", { action: "create" })
       if (opts.quietSuccess) return
       // Say WHICH schedule: a template can carry one ("every Monday") the
       // person never set themselves.
@@ -247,10 +247,10 @@ export function useUpdateAutomation(
   >(() => ({
     mutationFn: async ({ id, spec }) =>
       unwrap(await updateAutomation(user()!.uid, id, spec)),
-    onSuccess: (_a, vars) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
-      track("automations", { action: "update", context: vars.id })
+      track("automations", { action: "update" })
       toast.success(t(msg("Schedule updated")))
     },
     onError: (e) => {
@@ -272,10 +272,10 @@ export function useDeleteAutomation(
   const t = useT()
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
     mutationFn: async (id) => unwrap(await deleteAutomation(user()!.uid, id)),
-    onSuccess: (_r, id) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
-      track("automations", { action: "delete", context: id })
+      track("automations", { action: "delete" })
       toast.success(t(msg("Schedule removed")))
     },
     onError: (e) => {
@@ -312,10 +312,7 @@ export function useSetAutomationEnabled() {
           a
         )
       }
-      track("automations", {
-        action: vars.enabled ? "resume" : "pause",
-        context: vars.id,
-      })
+      track("automations", { action: vars.enabled ? "resume" : "pause" })
       toast.success(
         vars.enabled
           ? t(msg("Workflow resumed"))
@@ -343,7 +340,7 @@ export function useRunAutomationNow() {
       queryClient.invalidateQueries({ queryKey: ["automation-runs", id] })
       // Also refresh the list so lastRunStatus/nextRunAt/runCount/spent update.
       queryClient.invalidateQueries({ queryKey: ["automations"] })
-      track("automations", { action: "run_now", context: id })
+      track("automations", { action: "run_now" })
       toast.success(t(msg("Run started")))
     },
     onError: (e) =>
@@ -372,7 +369,6 @@ export function useResolveAutomationAction() {
     onSuccess: (action, vars) => {
       track("automations", {
         action: vars.apply ? "apply_action" : "reject_action",
-        context: vars.runId ?? "",
       })
       // The tool ran and refused the call; the backend closed the action as
       // failed. Not a failed request, but not "applied" either.

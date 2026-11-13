@@ -39,6 +39,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { analyticsSizeBucket } from "@/lib/analyticsLabels"
 import { formatBytes } from "./passport/formatters"
 
 /**
@@ -264,7 +265,9 @@ export function ExportPassportCard() {
       track("passport", {
         action: "export_downloaded",
         memories: est?.memories ?? 0,
-        size_bytes: polled.ok.output_bytes || est?.approx_bytes || 0,
+        size_bucket: analyticsSizeBucket(
+          polled.ok.output_bytes || est?.approx_bytes || 0
+        ),
       })
       toast.success(t(msg("Passport downloaded.")))
     } finally {

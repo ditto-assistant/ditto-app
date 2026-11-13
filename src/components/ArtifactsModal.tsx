@@ -7011,7 +7011,7 @@ ${instruction}`
     }
     // Invalidate ALL artifact queries to clear paginated caches
     queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-    track("artifacts", { action: "delete_folder", folder: folderPath })
+    track("artifacts", { action: "delete_folder" })
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     toast.success(
@@ -7067,10 +7067,7 @@ ${instruction}`
       invalidateAllArtifactQueries()
       setSelectedArtifactId(null)
       setWorkspaceScreen("browser")
-      track("artifacts", {
-        action: "delete_project",
-        project: project.projectDir,
-      })
+      track("artifacts", { action: "delete_project" })
       toast.success(
         res.deleted > 0
           ? res.deleted === 1
@@ -7298,10 +7295,7 @@ ${instruction}`
       }
       if (!artifactWriteTargetStillActive(target)) return
       invalidateAllArtifactQueries()
-      track("artifacts", {
-        action: "move_folder",
-        folder: source.path,
-      })
+      track("artifacts", { action: "move_folder" })
       toast.success(`Moved ${artifactMoveDestinationPath(source.path, "")}`)
     } catch (error) {
       console.error("Failed to move artifact:", error)
@@ -7354,7 +7348,7 @@ ${instruction}`
       }
     }
     invalidateAllArtifactQueries()
-    track("artifacts", { action: "rename_folder", folder: oldPath })
+    track("artifacts", { action: "rename_folder" })
     toast.success(t(msg("Renamed folder to {{name}}"), { name: segment }))
     return renamed
   }

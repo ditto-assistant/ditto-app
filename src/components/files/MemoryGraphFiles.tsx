@@ -11,6 +11,12 @@ function graphFileTitle(graph: AccessibleKnowledgeGraph): string {
   return graph.name?.trim() || graph.alias.replace(/^@/, "")
 }
 
+/** Which kind of Space was opened, never which one (its alias is an id). */
+function graphAnalyticsKind(graph: AccessibleKnowledgeGraph): string {
+  if (graph.isMain) return "main"
+  return graph.canWrite ? "space" : "shared_space"
+}
+
 const FolderShareIcon: Component = () => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -61,13 +67,19 @@ const MemoryGraphFiles: Component<{
     directory.selectWorkspace(graph)
     if (props.onOpenGraph) props.onOpenGraph()
     else surfaces.openMemories("map")
-    track("memories", { action: "open_graph_file", alias: graph.alias })
+    track("memories", {
+      action: "open_graph_file",
+      context: graphAnalyticsKind(graph),
+    })
   }
 
   const shareGraph = (graph: AccessibleKnowledgeGraph): void => {
     directory.selectWorkspace(graph)
     surfaces.openSettings("groups")
-    track("memories", { action: "share_graph_file", alias: graph.alias })
+    track("memories", {
+      action: "share_graph_file",
+      context: graphAnalyticsKind(graph),
+    })
   }
 
   return (

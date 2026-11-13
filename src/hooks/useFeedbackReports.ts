@@ -83,7 +83,7 @@ export function useCreateFeedbackReport() {
       unwrap(await createFeedbackReport(user()!.uid, spec)),
     onSuccess: (report, spec) => {
       invalidate(report, spec.sourceToolCallId)
-      track("feedback_report", { action: "send", context: report.id })
+      track("feedback_report", { action: "send" })
       toast.success(t(msg("Feedback sent to the Ditto team")))
     },
     onError: (e) => toast.error(e.message || t(msg("Failed to send feedback"))),
@@ -202,7 +202,7 @@ export function useSubmitFeedbackDraft() {
     mutationFn: ({ reportId }) => submitFeedbackDraft(user()!.uid, reportId),
     onSuccess: (report, vars) => {
       invalidate(report, vars.toolCallId)
-      track("feedback_report", { action: "send", context: report.id })
+      track("feedback_report", { action: "send" })
       toast.success(t(msg("Feedback sent to the Ditto team")))
     },
     onError: (e) => toast.error(e.message || t(msg("Failed to send feedback"))),
@@ -215,12 +215,9 @@ export function useDeleteFeedbackDraft() {
   const t = useT()
   return useMutation<void, Error, { reportId: string }>(() => ({
     mutationFn: ({ reportId }) => deleteFeedbackDraft(user()!.uid, reportId),
-    onSuccess: (_, vars) => {
+    onSuccess: () => {
       invalidate()
-      track("feedback_report", {
-        action: "discard_draft",
-        context: vars.reportId,
-      })
+      track("feedback_report", { action: "discard_draft" })
     },
     onError: (e) => toast.error(e.message || t(msg("Failed to discard draft"))),
   }))
@@ -346,7 +343,7 @@ export function useSendFeedbackFollowUp() {
         queryKey: reportKey(uid, vars.reportId),
       })
       void queryClient.invalidateQueries({ queryKey: ["feedback-reports"] })
-      track("feedback_report", { action: "follow_up", context: vars.reportId })
+      track("feedback_report", { action: "follow_up" })
       toast.success(t(msg("Follow-up sent to the Ditto team")))
     },
     onError: (e) =>

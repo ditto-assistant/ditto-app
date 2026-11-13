@@ -8173,7 +8173,7 @@ export default function SendMessage(props: SendMessageProps) {
                 ? "android"
                 : "android_web"
               : "other",
-            categories: blockedCategories.join(","),
+            count: blockedCategories.length,
           })
           toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
           if (blockedPairID || generatedOutputBlocked) {

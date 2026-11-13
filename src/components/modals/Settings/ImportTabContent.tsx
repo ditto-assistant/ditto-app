@@ -61,6 +61,7 @@ import {
 } from "@/hooks/useActiveGraph"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { analyticsSizeBucket } from "@/lib/analyticsLabels"
 import { notify } from "@/lib/notify"
 import { cn } from "@/lib/utils"
 import {
@@ -389,7 +390,7 @@ export default function ImportTabContent() {
     track("passport", {
       action: "import_started",
       vendor,
-      size_bytes: file.size,
+      size_bucket: analyticsSizeBucket(file.size),
     })
     try {
       const target = {
