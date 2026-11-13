@@ -77,6 +77,23 @@ describe("EmailLinkSent", () => {
     )
   })
 
+  it("unlocks on time even when a background tab delays the timer", () => {
+    renderSent(async () => 60)
+
+    // A throttled tab: 45 seconds pass but the interval fires only once.
+    vi.setSystemTime(Date.now() + 45_000)
+    vi.advanceTimersByTime(1_000)
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Resend link in 0:14" })
+    ).toBeDisabled()
+
+    vi.setSystemTime(Date.now() + 20_000)
+    vi.advanceTimersByTime(1_000)
+    flush()
+    expect(screen.getByRole("button", { name: "Resend link" })).toBeEnabled()
+  })
+
   it("contains a rejected resend and lets the person try again", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
     const onResend = vi.fn(async (): Promise<number | null> => {

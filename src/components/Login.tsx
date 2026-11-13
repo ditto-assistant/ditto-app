@@ -79,12 +79,14 @@ import {
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { emailInboxLinks } from "@/lib/emailInboxProviders"
 import {
+  clearPendingEmailLink,
   completeEmailLinkSignIn,
   type EmailLinkCompletion,
   emailLinkSignInAvailable,
   isEmailSignInLink,
   isSameEmail,
   mapEmailLinkError,
+  mapEmailLinkSendError,
   readPendingEmailLink,
   sendEmailSignInLink,
   stripEmailLinkParams,
@@ -1042,7 +1044,7 @@ const LoginForm = (props: LoginFormProps) => {
    */
   const sendEmailLink = async (
     address: string,
-    via: "signup" | "signin" | "resend" | "verify"
+    via: "signup" | "signin" | "resend"
   ): Promise<"sent" | "rate-limited" | "failed"> => {
     const trimmed = address.trim()
     if (!trimmed) {
@@ -1061,9 +1063,7 @@ const LoginForm = (props: LoginFormProps) => {
       if (via !== "resend") {
         setEmailLinkSentFor(via === "signup" ? "signup" : "signin")
       }
-      // The unverified-email notice must come back if they leave the
-      // check-email screen, so a verify send (or its resend) keeps it.
-      if (via === "signup" || via === "signin") setVerificationMessage("")
+      setVerificationMessage("")
       setEmailLinkSentTo(trimmed)
       return "sent"
     } catch (error) {
@@ -1072,14 +1072,7 @@ const LoginForm = (props: LoginFormProps) => {
         via,
         error_code: firebaseErrorCode(error) ?? "unknown",
       })
-      toast.error(
-        t(
-          mapEmailLinkError(
-            error,
-            msg("We couldn't send the sign-in link. Please try again.")
-          )
-        )
-      )
+      toast.error(t(mapEmailLinkSendError(error)))
       return firebaseErrorCode(error) === "auth/too-many-requests"
         ? "rate-limited"
         : "failed"
@@ -2101,7 +2094,12 @@ const LoginForm = (props: LoginFormProps) => {
                     ? "signup_open_inbox"
                     : "login_open_inbox"
                 }
-                onUseDifferentEmail={() => setEmailLinkSentTo("")}
+                onUseDifferentEmail={() => {
+                  // The address and names typed for the old one stay behind
+                  // otherwise, on a computer that may be shared.
+                  clearPendingEmailLink()
+                  setEmailLinkSentTo("")
+                }}
               />
             </Match>
             <Match when={microsoftLinkUser()}>
@@ -2730,24 +2728,6 @@ const LoginForm = (props: LoginFormProps) => {
                     t(msg("Resend Verification Email"))
                   )}
                 </Button>
-                {/* Opening a sign-in link verifies the address and signs in
-                    at once, instead of verifying and then signing in again. */}
-                <Show when={emailLinkEnabled}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      void sendEmailLink(
-                        auth.currentUser?.email ?? email(),
-                        "verify"
-                      )
-                    }
-                    disabled={isAuthBusy()}
-                    class="mt-2 w-full bg-card"
-                  >
-                    <T>Email me a sign-in link</T>
-                  </Button>
-                </Show>
               </Show>
             </div>
           </Show>

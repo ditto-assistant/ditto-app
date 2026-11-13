@@ -14,14 +14,18 @@ import {
 import { msg } from "@/i18n"
 import { PASSWORD_PROVIDER_ID } from "@/lib/authAccess"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
+import { getPlatformInfo } from "@/lib/platform"
 
 /**
  * Passwordless sign-in by emailed link (DITTO-2680).
  *
  * Opening the link signs the person in and proves they own the address, so
  * creating an account and verifying its email are one step. The link signs in
- * to the account that already holds the address — a password account stays
- * the same account, with its password intact.
+ * to the account that already holds the address. A verified password account
+ * keeps its password. An unverified one keeps its uid, but Firebase removes the
+ * password and invalidates its other sessions: whoever registered the address
+ * without proving it cannot sign in with that password again ("Security
+ * concerns", https://firebase.google.com/docs/auth/web/email-link-auth).
  */
 
 /**
@@ -56,15 +60,18 @@ export type PendingEmailLink = {
 }
 
 /**
- * Email links are offered on the web only. A native or desktop shell would
- * receive the link in the system browser, which would then hold the session
- * instead of the app; the one-time code (a later phase) covers those.
+ * Email links are offered in a browser tab only. A native shell, the desktop
+ * app or an installed web app would receive the link in the system browser,
+ * which would then hold the session instead of the app: an iOS home-screen
+ * app keeps storage apart from Safari, where Mail opens links. The one-time
+ * code (a later phase) covers those.
  */
 export function emailLinkSignInAvailable(): boolean {
   return (
     typeof window !== "undefined" &&
     !Capacitor.isNativePlatform() &&
-    !window.dittoDesktop
+    !window.dittoDesktop &&
+    !getPlatformInfo().isPWA
   )
 }
 
@@ -130,6 +137,12 @@ export function readPendingEmailLink(): PendingEmailLink | null {
       at: value.at,
     }
   } catch {
+    // Unparseable: drop it so later reads don't parse it again.
+    try {
+      localStorage.removeItem(PENDING_KEY)
+    } catch {
+      // Storage may be unavailable.
+    }
     return null
   }
 }
@@ -294,10 +307,10 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<string, string> = {
     "Email sign-in links aren't available right now. Use a password or another sign-in method."
   ),
   "auth/unauthorized-continue-uri": msg(
-    "We couldn't send the email from this build. Try again on app.heyditto.ai."
+    "Sign-in links don't work on this address yet. Open app.heyditto.ai to continue."
   ),
   "auth/invalid-continue-uri": msg(
-    "We couldn't send the email from this build. Try again on app.heyditto.ai."
+    "Sign-in links don't work on this address yet. Open app.heyditto.ai to continue."
   ),
   "auth/credential-already-in-use": msg(
     "That email already signs in to another Ditto account."
@@ -317,9 +330,29 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<string, string> = {
   ),
 }
 
+/** Codes that read differently when sending than when completing a link. */
+const EMAIL_LINK_SEND_ERROR_MESSAGES: Record<string, string> = {
+  "auth/invalid-email": msg("Please enter a valid email address."),
+}
+
 /**
- * Message for a failed send or sign-in, as an untranslated `msg` string — pass
- * it through the caller's `t()`.
+ * Message for a failed send, as an untranslated `msg` string — pass it through
+ * the caller's `t()`.
+ */
+export function mapEmailLinkSendError(
+  error: unknown,
+  fallback: string = msg("We couldn't send the sign-in link. Please try again.")
+): string {
+  const code = firebaseErrorCode(error)
+  return (
+    (code && EMAIL_LINK_SEND_ERROR_MESSAGES[code]) ||
+    mapEmailLinkError(error, fallback)
+  )
+}
+
+/**
+ * Message for a failed sign-in from an opened link, as an untranslated `msg`
+ * string — pass it through the caller's `t()`.
  */
 export function mapEmailLinkError(
   error: unknown,

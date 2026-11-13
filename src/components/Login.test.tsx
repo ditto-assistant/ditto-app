@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => ({
     isIOS: false,
     isMac: false,
     isMobile: false,
+    isPWA: false,
     isTablet: false,
   },
   signInWithEmailAndPassword: vi.fn(),
@@ -303,6 +304,7 @@ describe("Login", () => {
       isIOS: false,
       isMac: false,
       isMobile: false,
+      isPWA: false,
       isTablet: false,
     })
     mocks.signInWithEmailAndPassword.mockReset()
@@ -1101,6 +1103,8 @@ describe("Login", () => {
       expect(screen.getByLabelText<HTMLInputElement>(/^Email$/i).value).toBe(
         "new@example.com"
       )
+      // The address and names typed for that send are not left behind.
+      expect(localStorage.getItem("ditto.emailLinkSignIn.v1")).toBeNull()
     })
 
     it("asks for every field before sending a sign-up link", () => {
@@ -1324,34 +1328,10 @@ describe("Login", () => {
       toastError.mockRestore()
     })
 
-    it("offers a sign-in link to an unverified password account", async () => {
-      render(() => <Login />)
-
-      fillInput("Email", "new@example.com")
-      fillInput("Password", "secret123")
-      fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
-      flush()
-      await screen.findByText("Please verify your email before signing in.")
-
-      const notice = screen
-        .getByText("Please verify your email before signing in.")
-        .closest("div")!.parentElement!
-      fireEvent.click(
-        within(notice).getByRole("button", { name: "Email me a sign-in link" })
-      )
-      flush()
-
-      expect(
-        await screen.findByRole("heading", { name: "Check your email" })
-      ).toBeInTheDocument()
-      expect(mocks.sendSignInLinkToEmail).toHaveBeenCalledWith(
-        expect.anything(),
-        "new@example.com",
-        expect.objectContaining({ linkDomain: "app.heyditto.ai" })
-      )
-    })
-
-    it("brings the unverified-email notice back after leaving the check-email screen", async () => {
+    it("does not offer a sign-in link from the unverified-password notice", async () => {
+      // Opening a link removes an unverified password (Firebase's
+      // anti-takeover rule), so this notice keeps to verification, which
+      // leaves the password the person chose in place.
       render(() => <Login />)
 
       fillInput("Email", "new@example.com")
@@ -1361,23 +1341,54 @@ describe("Login", () => {
       const notice = (
         await screen.findByText("Please verify your email before signing in.")
       ).closest("div")!.parentElement!
-      fireEvent.click(
-        within(notice).getByRole("button", { name: "Email me a sign-in link" })
-      )
-      flush()
-      await screen.findByRole("heading", { name: "Check your email" })
-
-      fireEvent.click(
-        screen.getByRole("button", { name: "Use a different email" })
-      )
-      flush()
 
       expect(
-        screen.getByText("Please verify your email before signing in.")
+        within(notice).getByRole("button", {
+          name: "Resend Verification Email",
+        })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("button", { name: "Resend Verification Email" })
-      ).toBeEnabled()
+        within(notice).queryByRole("button", {
+          name: "Email me a sign-in link",
+        })
+      ).not.toBeInTheDocument()
+    })
+
+    it("explains a malformed address when sending, not the completion copy", async () => {
+      const toastError = vi.spyOn(toast, "error")
+      mocks.sendSignInLinkToEmail.mockRejectedValue(
+        new FirebaseError("auth/invalid-email", "bad")
+      )
+      render(() => <Login />)
+
+      fillInput("Email", "not-an-address@")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Email me a sign-in link" })
+      )
+      flush()
+
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          "Please enter a valid email address."
+        )
+      )
+      toastError.mockRestore()
+    })
+
+    it("keeps the password form in an installed web app", () => {
+      mocks.platform.isPWA = true
+      mocks.pathname = "/signup"
+      render(() => <Login />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+
+      expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Use a password instead" })
+      ).not.toBeInTheDocument()
     })
 
     it("does not leave the form busy when an opened link cannot be processed", async () => {

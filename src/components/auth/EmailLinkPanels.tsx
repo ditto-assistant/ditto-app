@@ -14,12 +14,15 @@ export const EMAIL_LINK_RATE_LIMIT_COOLDOWN_S = 5 * 60
  * Counts down whole seconds to zero. `start` restarts it from an event
  * handler; nothing runs while it is at zero.
  *
- * The count is kept in a plain variable and the signal is written only from
- * the timer and `start`: Solid 2 refuses signal writes during component setup.
+ * Each tick reads the remaining time from a deadline rather than subtracting
+ * a second, because a background tab throttles `setInterval` and the count
+ * would otherwise keep the button locked long after the cooldown ended. The
+ * signal is written only from the timer and `start`: Solid 2 refuses signal
+ * writes during component setup.
  */
 export function createCountdown(initialSeconds = 0) {
-  const [remaining, setRemaining] = createSignal(initialSeconds)
-  let left = initialSeconds
+  const [remaining, setRemaining] = createSignal(Math.max(0, initialSeconds))
+  let deadline = Date.now() + Math.max(0, initialSeconds) * 1000
   let timer: ReturnType<typeof setInterval> | undefined
 
   const stop = () => {
@@ -28,15 +31,16 @@ export function createCountdown(initialSeconds = 0) {
   }
   const run = () => {
     stop()
-    if (left <= 0) return
+    if (deadline <= Date.now()) return
     timer = setInterval(() => {
-      left = Math.max(0, left - 1)
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
       setRemaining(left)
       if (left === 0) stop()
     }, 1000)
   }
   const start = (seconds: number) => {
-    left = Math.max(0, seconds)
+    const left = Math.max(0, seconds)
+    deadline = Date.now() + left * 1000
     setRemaining(left)
     run()
   }
