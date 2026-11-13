@@ -125,7 +125,7 @@ async function openSurface(page: Page, surface: Surface) {
   const disclosure = page.locator("details[data-chat-onboarding-apps]")
   if ((await disclosure.getAttribute("open")) !== null)
     throw new Error(`${surface}: optional app setup must start collapsed`)
-  await page.getByRole("button", { name: "Start without connecting" }).waitFor()
+  await page.getByRole("button", { name: "Plan tomorrow morning" }).waitFor()
   await disclosure.locator("summary").click()
   if ((await disclosure.getAttribute("open")) === null)
     throw new Error(`${surface}: optional app setup did not open`)
@@ -162,7 +162,9 @@ function visibility(page: Page) {
     )
     const chips = Array.from(
       document.querySelectorAll<HTMLElement>(
-        ".thread-zero .chat-starters button"
+        // The starters, then the optional setup links (More apps, Use Ditto
+        // in ChatGPT or Claude) that follow them in their own group.
+        ".thread-zero .chat-starters button, .thread-zero .thread-zero-optional-links button"
       )
     )
     type Box = { top: number; bottom: number; left: number; right: number }
@@ -245,8 +247,9 @@ async function measureAt(page: Page, surface: Surface, viewport: Viewport) {
   if (!snapshot.hasComposer) local.push("no-composer: composer missing")
   if (snapshot.tiles < 5)
     local.push(`coverage: expected 5 connect tiles, saw ${snapshot.tiles}`)
-  if (snapshot.chips < 2)
-    local.push(`coverage: expected starter chips, saw ${snapshot.chips}`)
+  // The first task, More apps and Use Ditto in ChatGPT or Claude.
+  if (snapshot.chips < 3)
+    local.push(`coverage: expected 3 starter and setup chips, saw ${snapshot.chips}`)
 
   const feed = await page.evaluate((js) => {
     const scroller = (0, eval)(js) as HTMLElement | null

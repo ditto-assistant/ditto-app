@@ -622,6 +622,96 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
   padding: 0;
   border-radius: 0 8px 8px 0;
 }
+/* A starter with a detail line stacks the task over what it gives back. */
+.chat-starters .chat-starter-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+.chat-starters .chat-starter-detail {
+  font-size: var(--app-font-meta);
+  line-height: 1.35;
+  color: var(--app-muted);
+}
+/* The app-free first task is the one action this screen is for, so it takes
+   the palette's action pair; everything optional stays quieter below it. */
+.chat-starters button[data-primary-starter] {
+  padding: 11px 18px;
+  border-color: var(--app-action);
+  background: var(--app-action);
+  color: var(--app-action-ink);
+}
+.chat-starters button[data-primary-starter] .chat-starter-label {
+  font-weight: 600;
+}
+.chat-starters button[data-primary-starter] .chat-starter-detail {
+  color: color-mix(in oklch, var(--app-action-ink) 78%, var(--app-action));
+}
+.chat-starters button[data-primary-starter]:hover {
+  background: color-mix(in oklch, var(--app-action) 88%, var(--app-action-ink));
+  color: var(--app-action-ink);
+}
+
+/* Optional setup after the first task: the folded app tiles, then two quiet
+   links to Settings. Drawn as text actions so they never compete with it. */
+.thread-zero-optional {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 20px;
+}
+.thread-zero-optional .thread-zero-connect {
+  margin-top: 0;
+}
+.thread-zero-optional .thread-zero-connect > summary {
+  width: fit-content;
+  margin-inline: auto;
+  padding: 8px 10px;
+  border-radius: var(--app-radius-control);
+  color: var(--app-muted);
+  font-size: var(--app-font-control);
+  line-height: var(--app-font-line-control);
+  cursor: pointer;
+}
+.thread-zero-optional .thread-zero-connect > summary:hover,
+.thread-zero-optional .thread-zero-connect[open] > summary {
+  color: var(--app-ink);
+}
+.thread-zero-optional-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  transition:
+    opacity var(--app-motion-state, 140ms) ease-out,
+    visibility var(--app-motion-state, 140ms);
+}
+.thread-zero-optional-links[data-drafting] {
+  opacity: 0;
+  visibility: hidden;
+}
+.thread-zero-optional-links button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--app-radius-control);
+  background: transparent;
+  color: var(--app-muted);
+  font-size: var(--app-font-control);
+  line-height: var(--app-font-line-control);
+  transition:
+    background-color 120ms,
+    color 120ms;
+}
+.thread-zero-optional-links button:hover {
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
 @media (max-width: 767px) {
   .chat-starters {
     display: grid;
@@ -645,7 +735,9 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
   }
 }
 @media (max-width: 1279px) {
-  .chat-starters button {
+  .chat-starters button,
+  .thread-zero-optional-links button,
+  .thread-zero-optional .thread-zero-connect > summary {
     min-height: 44px;
   }
   .chat-starters .chat-starter-dismissible .chat-starter-dismiss {

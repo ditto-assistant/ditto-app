@@ -61,11 +61,19 @@ export function botStarters(
   return starters
 }
 
-/** One useful first task with all context supplied in the prompt. */
-export function noAppsStarters(t: TranslateFn): WelcomeSuggestion[] {
+/** A starter chip; `detail` is a one-line note of what the task gives back. */
+export type StarterChip = WelcomeSuggestion & { detail?: string }
+
+/**
+ * One useful first task with all context supplied in the prompt. The label
+ * names the task itself so a newcomer can tell what pressing it does; the
+ * detail says what comes back and that no apps are involved.
+ */
+export function noAppsStarters(t: TranslateFn): StarterChip[] {
   return [
     {
-      label: t(msg("Start without connecting")),
+      label: t(msg("Plan tomorrow morning")),
+      detail: t(msg("A simple schedule and three priorities, no apps needed")),
       prompt: t(
         msg(
           "Help me plan tomorrow morning from 9 to 12. I need to finish one important task, catch up on small jobs and take a break. Give me a simple schedule and three priorities I can adapt. Use only what I've told you here; no connected apps are needed."

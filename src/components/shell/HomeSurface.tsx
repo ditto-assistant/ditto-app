@@ -1,5 +1,12 @@
 import { queryData } from "@/lib/queryData"
-import { createMemo, For, lazy, Loading, Show } from "solid-js"
+import {
+  createMemo,
+  createUniqueId,
+  For,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
@@ -22,6 +29,7 @@ import {
   botStarters,
   CHAT_ONBOARDING_APPS,
   noAppsStarters,
+  type StarterChip,
 } from "./botStarters"
 import AgentAvatar from "./AgentAvatar"
 
@@ -139,10 +147,12 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   const botDescription = () => {
     const value = bot()?.metadata.description
     if (typeof value === "string" && value.trim()) return value.trim()
+    // The task itself is named on its button, so this line only sets the
+    // expectation: something useful now, apps later if ever.
     return offerNoAppsStarter()
       ? t(
           msg(
-            "I'm Ditto, your main agent. Start with a small task, no connected apps needed. Try planning tomorrow morning: you'll get a simple schedule and three priorities."
+            "I'm Ditto, your main agent. Start with a small task, no connected apps needed."
           )
         )
       : ""
@@ -158,7 +168,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     (!pendingAgentThread() || pendingAgentThread()?.agentId === "main")
       ? workflowStarter.recommendation()
       : undefined
-  const starters = createMemo(() => {
+  const starters = createMemo((): readonly StarterChip[] => {
     // A bot's chat starts from what that bot does, not Main's suggestions.
     const current = bot()
     if (current) return botStarters(current, t)
@@ -170,6 +180,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     return suggestedWorkflow() ? list.slice(0, 2) : list
   })
   const starterIcons = ["memory-dropdown", "doc", "search"] as const
+  const drafting = () => !!compose.message().trim()
 
   return (
     <Show
@@ -208,71 +219,58 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
             <Show when={botDescription()}>
               <p class="thread-zero-bot">{botDescription()}</p>
             </Show>
-            <Show when={greetNewUser()}>
-              <details class="thread-zero-connect" data-chat-onboarding-apps>
-                <summary>{t(msg("Connect an app (optional)"))}</summary>
-                <ChatAppConnectionsCard
-                  apps={onboardingApps()}
-                  flag={FLAG_CHAT_ONBOARDING}
-                  title={t(msg("Available apps"))}
-                />
-              </details>
-            </Show>
             {/* Starters step aside while a draft exists but keep their space,
               so the greeting does not jump on the first keystroke. */}
             <div
               class="chat-starters"
               role="group"
               aria-label="Start with a prompt"
-              data-drafting={compose.message().trim() ? "true" : undefined}
-              aria-hidden={compose.message().trim() ? "true" : undefined}
-              inert={!!compose.message().trim()}
+              data-drafting={drafting() ? "true" : undefined}
+              aria-hidden={drafting() ? "true" : undefined}
+              inert={drafting()}
             >
               <For each={starters()}>
-                {(starter, index) => (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // User supplies the subject; nothing is sent until they submit.
-                      if (compose.message().trim()) return
-                      compose.setMessage(starter.prompt)
-                      compose.focusMainInput()
-                    }}
-                  >
-                    <BrandIcon
-                      name={starterIcons[index()] ?? "memory-dropdown"}
-                      size={16}
-                    />
-                    <span>{starter.label}</span>
-                  </button>
-                )}
+                {(starter, index) => {
+                  const detailID = createUniqueId()
+                  return (
+                    <button
+                      type="button"
+                      // The app-free first task is the one thing to do here,
+                      // so it is drawn as the primary action.
+                      data-primary-starter={starter.detail ? "" : undefined}
+                      // Named by the task alone; the detail line is read as
+                      // its description rather than run into the name.
+                      aria-label={starter.detail ? starter.label : undefined}
+                      aria-describedby={
+                        starter.detail ? detailID : undefined
+                      }
+                      onClick={() => {
+                        // User supplies the subject; nothing is sent until they submit.
+                        if (compose.message().trim()) return
+                        compose.setMessage(starter.prompt)
+                        compose.focusMainInput()
+                      }}
+                    >
+                      <BrandIcon
+                        name={starterIcons[index()] ?? "memory-dropdown"}
+                        size={16}
+                      />
+                      <span class="chat-starter-text">
+                        <span class="chat-starter-label">
+                          {starter.label}
+                        </span>
+                        <Show when={starter.detail}>
+                          {(detail) => (
+                            <span id={detailID} class="chat-starter-detail">
+                              {detail()}
+                            </span>
+                          )}
+                        </Show>
+                      </span>
+                    </button>
+                  )
+                }}
               </For>
-              <Show when={nudgeConnectApps()}>
-                {/* Same destination as Connect apps in the launcher. */}
-                <button
-                  type="button"
-                  data-connect-apps-starter
-                  onClick={() => surfaces.openSettings("apps")}
-                >
-                  <BrandIcon name="plug" size={16} />
-                  <span>
-                    {greetNewUser()
-                      ? t(msg("More apps"))
-                      : t(msg("Connect apps"))}
-                  </span>
-                </button>
-                {/* The other way round: Ditto's memory inside the AI app
-                    someone already uses. Without it the only way in was two
-                    levels down in Settings (DITTO-2651). */}
-                <button
-                  type="button"
-                  data-use-ditto-elsewhere-starter
-                  onClick={() => surfaces.openSettings("ditto-mcp")}
-                >
-                  <BrandIcon name="link" size={16} />
-                  <span>{t(msg("Use Ditto in ChatGPT or Claude"))}</span>
-                </button>
-              </Show>
               <Show when={suggestedWorkflow()}>
                 {(recommendation) => (
                   // One chip, two buttons: the prompt, and a small × that
@@ -300,6 +298,63 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                 )}
               </Show>
             </div>
+            {/* Setup is optional and comes after the first task: the app
+                tiles stay folded, and the two Settings links are drawn as
+                quiet secondary actions rather than as more starters. */}
+            <Show when={nudgeConnectApps()}>
+              <div
+                class="thread-zero-optional"
+                role="group"
+                aria-label={t(msg("Optional setup"))}
+                data-optional-setup
+              >
+                <Show when={greetNewUser()}>
+                  <details
+                    class="thread-zero-connect"
+                    data-chat-onboarding-apps
+                  >
+                    <summary>{t(msg("Connect an app (optional)"))}</summary>
+                    <ChatAppConnectionsCard
+                      apps={onboardingApps()}
+                      flag={FLAG_CHAT_ONBOARDING}
+                      title={t(msg("Available apps"))}
+                    />
+                  </details>
+                </Show>
+                {/* These step aside with the starters while drafting. */}
+                <div
+                  class="thread-zero-optional-links"
+                  data-drafting={drafting() ? "true" : undefined}
+                  aria-hidden={drafting() ? "true" : undefined}
+                  inert={drafting()}
+                >
+                  {/* Same destination as Connect apps in the launcher. */}
+                  <button
+                    type="button"
+                    data-connect-apps-starter
+                    onClick={() => surfaces.openSettings("apps")}
+                  >
+                    <BrandIcon name="plug" size={16} />
+                    <span>
+                      {greetNewUser()
+                        ? t(msg("More apps"))
+                        : t(msg("Connect apps"))}
+                    </span>
+                  </button>
+                  {/* The other way round: Ditto's memory inside the AI app
+                      someone already uses. Without it the only way in was two
+                      levels down in Settings (DITTO-2651). */}
+                  <button
+                    type="button"
+                    data-use-ditto-elsewhere-starter
+                    onClick={() => surfaces.openSettings("ditto-mcp")}
+                  >
+                    <BrandIcon name="link" size={16} />
+                    <span>{t(msg("Use Ditto in ChatGPT or Claude"))}</span>
+                  </button>
+                </div>
+              </div>
+            </Show>
           </div>
         </div>
       </section>
