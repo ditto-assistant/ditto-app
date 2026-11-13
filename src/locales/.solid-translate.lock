@@ -49721,6 +49721,34 @@
     "When you disconnect a chat app, its confirmation now appears over the open drawer. After you decide, the drawer returns so you can continue where you left off.": {
       "hash": "cd424ee56bbb1f83",
       "source": "When you disconnect a chat app, its confirmation now appears over the open drawer. After you decide, the drawer returns so you can continue where you left off."
+    },
+    "A simple schedule and three priorities, no apps needed": {
+      "hash": "321199dafea99617",
+      "source": "A simple schedule and three priorities, no apps needed"
+    },
+    "Choose a first task": {
+      "hash": "3880120a7e03aa43",
+      "source": "Choose a first task"
+    },
+    "I'm Ditto, your main agent. Start with a small task, no connected apps needed.": {
+      "hash": "e6240c457a2d0ec0",
+      "source": "I'm Ditto, your main agent. Start with a small task, no connected apps needed."
+    },
+    "If you haven’t connected any apps, your first suggestion is now “Plan tomorrow morning,” with a short line explaining the task. Optional app connections and setup links appear below, so you can start with the task or explore setup first.": {
+      "hash": "2336071ea36f9a0f",
+      "source": "If you haven’t connected any apps, your first suggestion is now “Plan tomorrow morning,” with a short line explaining the task. Optional app connections and setup links appear below, so you can start with the task or explore setup first."
+    },
+    "Optional setup": {
+      "hash": "0a913677522fb46f",
+      "source": "Optional setup"
+    },
+    "Plan tomorrow morning": {
+      "hash": "dc98952ea145fac3",
+      "source": "Plan tomorrow morning"
+    },
+    "Start with a clear task, no apps needed": {
+      "hash": "cea6f00f6ef793e6",
+      "source": "Start with a clear task, no apps needed"
     }
   }
 }
