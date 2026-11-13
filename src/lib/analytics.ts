@@ -144,7 +144,10 @@ export function sanitizeAnalyticsProps(
     if (typeof value === "boolean") {
       clean[key] = String(value)
     } else if (typeof value === "number") {
-      if (!Number.isFinite(value)) continue
+      // Same check as strings, so the transformRequest pass (which sees the
+      // stringified value) keeps exactly what this pass kept.
+      if (!Number.isFinite(value) || !isSafeAnalyticsString(String(value)))
+        continue
       clean[key] = String(value)
     } else if (typeof value === "string") {
       if (!isSafeAnalyticsString(value)) continue
@@ -224,8 +227,117 @@ const PATH_PARAM_SLOTS: Readonly<
   chat: { placeholder: ":id", keep: new Set(["archive"]) },
 }
 
-/** A static route word: lower-case letters, `-` and `_`, no digits. */
-const STATIC_SEGMENT = /^[a-z][a-z_-]{0,31}$/
+/**
+ * Every word a route below its head may contain: FullApp's static routes,
+ * Settings tabs and their legacy aliases, Memories tabs, Files categories and
+ * the shell's sub-routes. Any other segment is sent as `:id`, so a crafted
+ * `/files/<some words>` link cannot carry text out. `analytics.privacy.test.ts`
+ * derives the same list from those sources and fails when one is missing.
+ */
+export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
+  "about",
+  "about-you",
+  "account",
+  "agent",
+  "agents",
+  "all",
+  "api-keys",
+  "apps",
+  "archive",
+  "archived",
+  "audio",
+  "automations",
+  "billing",
+  "callback",
+  "claim",
+  "claude",
+  "cli-auth",
+  "code-mode",
+  "code-mode-docs",
+  "companies",
+  "connect",
+  "connections",
+  "consent",
+  "consoles",
+  "danger",
+  "dev",
+  "developer",
+  "device",
+  "discord",
+  "discord-link",
+  "ditto-code",
+  "ditto-mcp",
+  "dittos",
+  "docs",
+  "encryption",
+  "endpoints",
+  "facts",
+  "favorites",
+  "feedback",
+  "folders",
+  "friends",
+  "general",
+  "github",
+  "google",
+  "graph",
+  "graphs",
+  "groups",
+  "hermes",
+  "hippius",
+  "images",
+  "import",
+  "insights",
+  "instructions",
+  "invite",
+  "join",
+  "keyboard",
+  "kg",
+  "login",
+  "map",
+  "mcp",
+  "mcp-keys",
+  "mcp-servers",
+  "mcp-setup",
+  "memories",
+  "memory",
+  "models",
+  "newkey",
+  "notifications",
+  "oauth",
+  "onboarding",
+  "openclaw",
+  "passport",
+  "personality",
+  "preferences",
+  "privacy",
+  "privacy-security",
+  "private-storage",
+  "projects",
+  "r",
+  "receipts",
+  "recents",
+  "recipes",
+  "referrals",
+  "rewards",
+  "router",
+  "secrets",
+  "security",
+  "signup",
+  "skills",
+  "slack",
+  "slack-link",
+  "storage",
+  "subjects",
+  "tasks",
+  "teleport",
+  "todos",
+  "transfers",
+  "tryout",
+  "usage",
+  "use-ditto",
+  "voice",
+  "workflows",
+])
 
 /** No app route is deeper than this; anything below it is dropped. */
 const MAX_PATH_SEGMENTS = 4
@@ -233,7 +345,7 @@ const MAX_PATH_SEGMENTS = 4
 /**
  * The route shape of a path: `/companies/join/<token>` becomes
  * `/companies/join/:token`, `/chat/<thread id>` becomes `/chat/:id`, and any
- * segment that is not a static route word becomes `:id`. Idempotent, so a
+ * segment that is not a known route word becomes `:id`. Idempotent, so a
  * redacted path survives a second pass unchanged.
  */
 export function redactAnalyticsPath(pathname: string): string {
@@ -247,7 +359,7 @@ export function redactAnalyticsPath(pathname: string): string {
     const segment = segments[i]!
     const slot = PATH_PARAM_SLOTS[out.join("/")]
     if (slot && !slot.keep?.has(segment)) out.push(slot.placeholder)
-    else if (STATIC_SEGMENT.test(segment)) out.push(segment)
+    else if (ANALYTICS_PATH_WORDS.has(segment)) out.push(segment)
     else out.push(":id")
   }
   return `/${out.join("/")}`

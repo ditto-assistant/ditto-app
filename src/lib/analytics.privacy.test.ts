@@ -3,6 +3,7 @@ import { join, relative, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   ANALYTICS_PATH_HEADS,
+  ANALYTICS_PATH_WORDS,
   ANALYTICS_PROP_KEYS,
   redactAnalyticsPath,
 } from "@/lib/analytics"
@@ -33,7 +34,10 @@ const FORBIDDEN_VALUE: ReadonlyArray<[RegExp, string]> = [
   [/e-?mail/i, "email"],
   [/\.(message|stack)\b/, "error message/stack"],
   [/\bgetErrorMessage\b/, "error message"],
-  [/\.(id|uid|alias|topic|path|name|title|slug|projectDir)\b/, "object field"],
+  [
+    /\.(id|uid|alias|topic|path|name|title|slug|projectDir|folder|project|phone|address|url|token)\b/,
+    "object field",
+  ],
   [/\b[a-z]\w*(Id|ID|Ids|Path|Dir|Name|Email|Token)\b/, "id/name identifier"],
   [/\b(id|uid|path|name|alias|topic|token|title)\b/, "id/name identifier"],
 ]
@@ -265,6 +269,22 @@ function literalsIn(expr: string): string[] {
   return literals
 }
 
+/**
+ * Whether a spread can produce something other than the object literals in it:
+ * `...props`, or `...(cond ? { a: 1 } : props)`. Only a condition may read
+ * other values, as in `...(chatsOnly ? { context: "chats" } : {})`.
+ */
+function spreadReachesNonLiteral(expr: string, literals: string[]): boolean {
+  let rest = expr
+  for (const literal of literals) rest = rest.replace(literal, "{}")
+  rest = rest.trim().replace(/^\(([\s\S]*)\)$/, "$1")
+  let branches = valueBranches(rest)
+  if (branches === rest && rest.includes("&&")) {
+    branches = rest.slice(rest.lastIndexOf("&&") + 2)
+  }
+  return branches.replace(/[{}():\s]/g, "") !== ""
+}
+
 interface TrackCall {
   file: string
   line: number
@@ -286,6 +306,15 @@ function scanTrackCalls() {
     if (/window\.plausible\b/.test(src)) {
       importViolations.push(`${file}: calls window.plausible directly`)
     }
+    if (/import\s*\*\s*as\s+\w+\s+from\s*["']@\/lib\/analytics["']/.test(src)) {
+      importViolations.push(`${file}: namespace-imports @/lib/analytics`)
+    }
+    if (
+      /export\s*\*\s*from\s*["']@\/lib\/analytics["']/.test(src) ||
+      /export\s*\{[^}]*\btrack\b[^}]*\}/.test(src)
+    ) {
+      importViolations.push(`${file}: re-exports track`)
+    }
     let importsTrack = false
     for (const match of src.matchAll(ANALYTICS_IMPORT)) {
       const names = match[1]!
@@ -296,6 +325,12 @@ function scanTrackCalls() {
     }
     if (!importsTrack) continue
     importingFiles++
+    // `track` handed on as a value (`onClick={track}`, `const t = track`)
+    // would be called somewhere this scan does not look.
+    const code = src.replace(ANALYTICS_IMPORT, "")
+    if (/(?:[=(,[{]|=>)\s*track\s*(?:[,)\]};]|$)/m.test(code)) {
+      importViolations.push(`${file}: passes track as a value`)
+    }
     for (const match of src.matchAll(/(?<![\w.$])track\(/g)) {
       const open = match.index! + match[0].length
       const close = matchClose(src, open)
@@ -330,11 +365,11 @@ function checkEntries(file: string, entries: PropEntry[]): string[] {
   for (const entry of entries) {
     if (entry.spread) {
       const literals = literalsIn(entry.value)
-      if (literals.length === 0) {
-        if (!ALLOWED_SPREADS.has(`${file}::${entry.value}`)) {
-          problems.push(`spreads unchecked props: ...${entry.value}`)
-        }
-        continue
+      if (
+        !ALLOWED_SPREADS.has(`${file}::${entry.value}`) &&
+        spreadReachesNonLiteral(entry.value, literals)
+      ) {
+        problems.push(`spreads unchecked props: ...${entry.value}`)
       }
       for (const literal of literals) {
         problems.push(...checkEntries(file, objectEntries(literal)))
@@ -423,6 +458,17 @@ describe("analytics privacy guard (DITTO-2772)", () => {
     ).toEqual([])
     // A negation sends a boolean, not the id it tests.
     expect(sample('"apps", { action: "x", set: !!kgID }')).toEqual([])
+    // A spread may only add literals; a variable branch is unchecked.
+    expect(
+      sample(
+        '"search", { action: "view", ...(only ? { context: "chats" } : {}) }'
+      )
+    ).toEqual([])
+    expect(
+      sample('"a", { action: "x", ...(cond ? { context: "y" } : someProps) }')
+    ).not.toEqual([])
+    expect(sample('"a", { action: "x", context: item.folder }')).not.toEqual([])
+    expect(sample('"a", { action: "x", context: row.phone }')).not.toEqual([])
   })
 })
 
@@ -462,6 +508,45 @@ describe("pageview path redaction covers every route (DITTO-2772)", () => {
       .filter((route) => !route.includes(":"))
       .filter((route) => redactAnalyticsPath(route) !== route)
     expect(changed).toEqual([])
+  })
+
+  it("keeps every route word the app uses below a head", () => {
+    const read = (path: string) => readFileSync(resolve(path), "utf8")
+    const quoted = (text: string) =>
+      [...text.matchAll(/"([^"]+)"/g)].map((match) => match[1]!)
+    const home = read("src/hooks/useHomeScreen.ts")
+    const settings = home.slice(
+      home.indexOf("export const normalizeSettingsSurfaceTab")
+    )
+    const settingsBody = settings.slice(0, settings.indexOf("\n}\n"))
+    const files = read("src/components/files/filesState.ts")
+    const categories = files.slice(
+      files.indexOf("export type FileCategory ="),
+      files.indexOf("export type FileSort")
+    )
+    const words = new Set([
+      ...routes.flatMap((route) =>
+        route.split("/").filter((s) => s && !s.startsWith(":"))
+      ),
+      // Settings tabs and their legacy aliases (normalizeSettingsSurfaceTab).
+      ...[...settingsBody.matchAll(/case "([^"]+)":/g)].map((m) => m[1]!),
+      ...quoted(home.match(/export type MemoriesTab = ([^\n]+)/)![1]!),
+      ...quoted(categories),
+      ...[...read("src/lib/viewRoutes.ts").matchAll(/sub === "([^"]+)"/g)].map(
+        (m) => m[1]!
+      ),
+    ])
+    expect(words.size).toBeGreaterThan(80)
+    expect(
+      [...words].filter((word) => !ANALYTICS_PATH_WORDS.has(word))
+    ).toEqual([])
+  })
+
+  it("redacts a word no route uses", () => {
+    expect(redactAnalyticsPath("/files/quarterly-plan")).toBe("/files/:id")
+    expect(redactAnalyticsPath("/settings/my-secret-project")).toBe(
+      "/settings/:id"
+    )
   })
 
   it("knows every routed and shell path head", () => {

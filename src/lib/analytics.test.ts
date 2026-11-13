@@ -293,10 +293,8 @@ describe("redactAnalyticsPath", () => {
     ["/connect/claude", "/connect/claude"],
     ["/settings/mcp-keys", "/settings/mcp-keys"],
     ["/files/Quarterly%20Plan", "/files/:id"],
-    [
-      "/memories/about-you/extra/deeper/still",
-      "/memories/about-you/extra/deeper",
-    ],
+    ["/memories/about-you/extra/deeper/still", "/memories/about-you/:id/:id"],
+    ["/files/quarterly-plan", "/files/:id"],
     ["/someone-typed-this", "/:unknown"],
     ["/settings/x9", "/settings/:id"],
   ])("%s -> %s", async (input, expected) => {
