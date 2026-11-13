@@ -149,3 +149,18 @@ capture is attempted even on failure and records capture errors separately.
 
 Index-only Boat sync has no `.git`. Pass `BENCHMARK_SHA=<full commit>` when
 running the one-command matrix there. A normal checkout reads its own HEAD.
+
+
+## Calibration ledger
+
+The three-run 20k native cell at `28878219d` is retained as calibration,
+not the final baseline. The remaining matrix was interrupted after local review
+found simulator fixture inconsistencies and unnecessary full-subject allocation
+on count/prefix/overview paths. Those corrections precede the final baseline.
+A separate local 6x diagnostic at that revision captured allocation timeline,
+heap snapshot and trace, but timed out while a wheel event targeted a nested
+activity scroller. Its timings are diagnostic only. History and scroll probes
+now target the outer container's margin with real wheel events; they still
+require actual query growth and scroll movement. CPU and persister diagnostics
+are preserved on failing phases too. Legacy DITTO-2529 scenarios retain their
+original opt-out wire behavior.

@@ -21,6 +21,8 @@ describe("DITTO-2802 graph-scoped offline routes", () => {
         `/?scenario=${scenario}&graph=omniaura/ditto`
       )
       vi.resetModules()
+      const largeSpace = await import("./largeSpace")
+      const materialize = vi.spyOn(largeSpace, "largeSpaceSubjects")
       const { fetchDittoAPI } = await import("../mockFetchDittoAPI")
       const { fetchWithDittoHeaders } = await import("../mockFetch")
       const base = "/api/v4/users/sim-user-001/kg/subjects/top"
@@ -38,6 +40,7 @@ describe("DITTO-2802 graph-scoped offline routes", () => {
       expect(first.metadata.totalCount).toBe(count / 10)
       expect(second.results[0].id).not.toBe(first.results[0].id)
       expect(first.results[0].subjectText).toContain("Router latency")
+      expect(first.results[0].isKeySubject).toBe(false)
       const main = await (
         await fetchWithDittoHeaders(`${base}?limit=15`)
       ).json()
@@ -51,6 +54,24 @@ describe("DITTO-2802 graph-scoped offline routes", () => {
         "/api/v4/users/sim-user-001/kg/graph?kg=app_ditto_simulator&mode=overview",
         z.object({ clusters: z.array(z.object({ size: z.number() })) })
       )
+      const status = await fetchDittoAPI(
+        "/api/v4/users/sim-user-001/kg/atlas/status?kg=app_ditto_simulator",
+        z.object({ totalSubjects: z.number(), edgeCount: z.number() })
+      )
+      expect(status.ok).toEqual({
+        totalSubjects: count / 10,
+        edgeCount: 3 * (count / 10) - 130,
+      })
+      const prefix = await fetchDittoAPI(
+        "/api/v4/users/sim-user-001/memories/top-subjects?kg=app_ditto_simulator&memoryLimit=2.5&limit=1",
+        z.object({
+          memories: z.array(z.unknown()),
+          subjects: z.array(z.unknown()),
+        })
+      )
+      expect(prefix.ok?.memories).toHaveLength(2)
+      expect(prefix.ok?.subjects).toHaveLength(1)
+      expect(materialize).not.toHaveBeenCalled()
       expect(overview.ok?.clusters).toHaveLength(32)
       expect(
         overview.ok?.clusters.reduce((sum, cluster) => sum + cluster.size, 0)
@@ -60,6 +81,26 @@ describe("DITTO-2802 graph-scoped offline routes", () => {
         z.object({ memories: z.array(z.object({ pairId: z.string() })) })
       )
       expect(subject.ok?.memories).toHaveLength(10)
+      const {
+        editSimulatorSubject,
+        findSimulatorSubject,
+        simulatorPairDetails,
+      } = await import("../routes/memoryFixtures")
+      const edit = {
+        subjectText: "Edited synthetic workstream",
+        description: "Updated synthetic description",
+      }
+      expect(editSimulatorSubject(first.results[0].id, edit)).toMatchObject(
+        edit
+      )
+      expect(findSimulatorSubject(first.results[0].id)).toMatchObject(edit)
+      expect(
+        simulatorPairDetails(subject.ok!.memories[0].pairId).subjects
+      ).toContainEqual(expect.objectContaining(edit))
+      const reread = await (
+        await fetchWithDittoHeaders(`${base}?kg=app_ditto_simulator&limit=1`)
+      ).json()
+      expect(reread.results[0]).toMatchObject(edit)
     }
   )
 })

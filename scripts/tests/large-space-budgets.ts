@@ -146,6 +146,11 @@ export function evaluateLargeSpaceBudgets(phases: BudgetPhase[]) {
   ceiling("event_duration_p95_upper_ms", percentile(durations, 0.95), 100)
   ceiling("event_duration_max_upper_ms", maximum(durations), 200)
   for (const p of phases) {
+    if (
+      p.name !== "idle-10s" &&
+      !Number.isFinite(p.sampledTabRendererRssMaxBytes)
+    )
+      missing.push(`${p.name}: tab RSS not measured`)
     if (p.composer && p.landed < p.typed)
       failures.push(`${p.name}: lost ${p.typed - p.landed} typed characters`)
     if (p.moot) missing.push(`${p.name}: action did not exercise its target`)
@@ -185,20 +190,21 @@ export function evaluateLargeSpaceBudgets(phases: BudgetPhase[]) {
     : {}
   for (const surface of ["sidebar", "chat", "memory"]) {
     const values = trials[surface] ?? []
-    if (values.length !== 3 || values.some((t) => t.moved < 50))
+    const valid = values.filter((t) => t.moved >= 50)
+    if (values.length !== 3 || valid.length !== 3)
       missing.push(`${surface}: three real scroll trials`)
-    const fps = values.length ? Math.min(...values.map((t) => t.fps)) : null
+    const fps = valid.length ? Math.min(...valid.map((t) => t.fps)) : null
     metrics[`${surface}_fps_min`] = fps
     if (fps !== null && fps < 55)
       failures.push(`${surface}_fps_min: ${fps} < 55`)
     ceiling(
       `${surface}_frame_p95_ms`,
-      maximum(values.map((t) => t.p95FrameMs ?? undefined)),
+      maximum(valid.map((t) => t.p95FrameMs ?? undefined)),
       25
     )
     ceiling(
       `${surface}_frame_max_ms`,
-      maximum(values.map((t) => t.maxFrameMs ?? undefined)),
+      maximum(valid.map((t) => t.maxFrameMs ?? undefined)),
       100
     )
   }

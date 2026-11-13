@@ -437,6 +437,7 @@ async function phase(
   let outcome: { note: string; moot?: boolean } | undefined
   let input: Awaited<ReturnType<typeof typeFor>>
   let end: number
+  let topSelf: string[] | undefined
   try {
     // Keep real hardware-timestamped input arriving WHILE the action blocks.
     // Shift has no shortcut or text effect, so it cannot steal a scroll or
@@ -453,14 +454,16 @@ async function phase(
             actionKeyCount++
           })
           .catch(() => {})
-        await page.waitForTimeout(80)
+        await page.waitForTimeout(80).catch(() => {
+          actionDone = true
+        })
       }
     })()
     try {
       outcome = (await actionPromise) || undefined
     } finally {
       actionDone = true
-      await inputDuringAction
+      await inputDuringAction.catch(() => {})
     }
     if (fromNavigation) start = 0
     actionMs = (await pageNow(page)) - start
@@ -471,6 +474,19 @@ async function phase(
   } finally {
     sampling = false
     await sampler
+    if (PROFILE_DIR) {
+      await (async () => {
+        const { profile } = await cdp.send("Profiler.stop")
+        mkdirSync(PROFILE_DIR, { recursive: true })
+        writeFileSync(
+          join(PROFILE_DIR, `${SCENARIO}-${run}-${name}.cpuprofile`),
+          JSON.stringify(profile)
+        )
+        topSelf = summarizeProfile(profile as never)
+      })().catch((error) =>
+        console.error("CPU diagnostic capture failed", String(error))
+      )
+    }
   }
   const { typed, landed, composer } = input
   const metricsAfter = await cdp.send("Performance.getMetrics")
@@ -484,16 +500,6 @@ async function phase(
       ),
     { start, end }
   )
-  let topSelf: string[] | undefined
-  if (PROFILE_DIR) {
-    const { profile } = await cdp.send("Profiler.stop")
-    mkdirSync(PROFILE_DIR, { recursive: true })
-    writeFileSync(
-      join(PROFILE_DIR, `${SCENARIO}-${run}-${name}.cpuprofile`),
-      JSON.stringify(profile)
-    )
-    topSelf = summarizeProfile(profile as never)
-  }
   const tasks = probe.tasks.filter(([s, d]) => s + d > start && s < end)
   const keys = probe.keys.filter((k) => k.start >= start && k.start < end)
   const { processInfo } = await browserCDP.send("SystemInfo.getProcessInfo")
@@ -626,7 +632,7 @@ async function scrollTrials(page: Page, selector: string, direction: number) {
   const feed = page.locator(`[data-ls-scroll-probe="${scrollId}"]`)
   const trials = []
   for (let trial = 0; trial < 3; trial++) {
-    await feed.hover()
+    await feed.hover({ position: { x: 4, y: 4 } })
     const start = await pageNow(page)
     const before = await feed.evaluate((e) => ({
       top: e.scrollTop,
@@ -756,7 +762,10 @@ async function oneRun(
     simLatency: LATENCY,
     scenario: SCENARIO,
     graph: SPEC.alias,
-    simWire: "1",
+    simWire:
+      SCENARIO === "large-space-20k" || SCENARIO === "large-space-50k"
+        ? "1"
+        : "0",
     simBytesPerSecond: NETWORK === "slow3g" ? "50000" : "0",
   })
   const phases: Phase[] = []
@@ -864,7 +873,7 @@ async function oneRun(
         )
         for (let i = 0; i < 8; i++) {
           const before = await loaded()
-          await feed.hover({ timeout: 5_000 })
+          await feed.hover({ timeout: 5_000, position: { x: 4, y: 4 } })
           await page.mouse.wheel(0, -5_000_000)
           await page.waitForFunction(
             ({ session, before }) =>
@@ -1055,17 +1064,16 @@ async function oneRun(
       )
     }
     for (const p of phases) {
-      if (p.perProcessRssPeaks?.length && tabRendererPIDs.size)
-        p.sampledTabRendererRssMaxBytes = p.perProcessRssPeaks
-          .filter((row) => tabRendererPIDs.has(row.pid))
-          .reduce((n, row) => n + row.rssBytes, 0)
-    }
-    if (PROFILE_DIR || CAPTURE_DIR) {
-      const writes = await page.evaluate(() => window.__lsPersistWrites ?? [])
-      writeFileSync(
-        join(PROFILE_DIR ?? CAPTURE_DIR!, `${SCENARIO}-${run}.persist.json`),
-        JSON.stringify(writes, null, 2)
-      )
+      if (p.perProcessRssPeaks?.length && tabRendererPIDs.size) {
+        const rows = p.perProcessRssPeaks.filter((row) =>
+          tabRendererPIDs.has(row.pid)
+        )
+        if (rows.length)
+          p.sampledTabRendererRssMaxBytes = rows.reduce(
+            (n, row) => n + row.rssBytes,
+            0
+          )
+      }
     }
     const last = phases.at(-1)
     if (last) {
@@ -1089,6 +1097,11 @@ async function oneRun(
     }
     return phases
   } catch (error) {
+    const last = phases.at(-1)
+    if (last) {
+      last.rendererCrashCount = rendererCrashCount
+      last.crashControlPassed = crashControlPassed
+    }
     if (OUT) {
       writeFileSync(
         `${OUT}.failed-${run}.json`,
@@ -1110,6 +1123,19 @@ async function oneRun(
     }
     throw new IncompleteRun(String(error), phases)
   } finally {
+    if (PROFILE_DIR || CAPTURE_DIR) {
+      await (async () => {
+        const directory = PROFILE_DIR ?? CAPTURE_DIR!
+        mkdirSync(directory, { recursive: true })
+        const writes = await page.evaluate(() => window.__lsPersistWrites ?? [])
+        writeFileSync(
+          join(directory, `${SCENARIO}-${run}.persist.json`),
+          JSON.stringify(writes, null, 2)
+        )
+      })().catch((error) =>
+        console.error("Persist diagnostics unavailable", String(error))
+      )
+    }
     if (CAPTURE_DIR) {
       await (async () => {
         // Diagnostics are separate from acceptance: tracking and snapshotting alter

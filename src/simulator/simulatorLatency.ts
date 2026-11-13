@@ -135,6 +135,7 @@ export function beginSimulatorRequest(
     method: method.toUpperCase(),
     start: performance.now(),
   }
+  requestWireOptions.set(record, simulatorWireOptions())
   ;(window.__dittoSimRequests ??= []).push(record)
   return record
 }
@@ -146,7 +147,8 @@ export async function finishSimulatorRequest(
 ): Promise<void> {
   // The opt-in benchmark transport follows fetch cancellation. Keeping a
   // giant virtual response alive after scope changes would create a false leak.
-  const abortSignal = simulatorWireOptions().enabled ? signal : undefined
+  const options = simulatorWireOptions(record)
+  const abortSignal = options.enabled ? signal : undefined
   const markAbort = () => {
     if (record) {
       record.aborted = true
@@ -155,7 +157,7 @@ export async function finishSimulatorRequest(
     return abortSignal?.reason ?? new DOMException("Aborted", "AbortError")
   }
   if (abortSignal?.aborted) throw markAbort()
-  const bps = simulatorWireOptions().bytesPerSecond
+  const bps = options.bytesPerSecond
   const latency =
     simulatorLatencyMs() +
     (record ? simulatorSlowPathMs(record.path) : 0) +
@@ -189,7 +191,13 @@ export function discardSimulatorRequest(
  * This models per-request throughput; it is not a shared-link bandwidth model.
  * Kept separate from real CDP asset transfer and from schema validation.
  */
-export function simulatorWireOptions() {
+type WireOptions = { enabled: boolean; bytesPerSecond: number }
+const requestWireOptions = new WeakMap<SimulatorRequestRecord, WireOptions>()
+export function simulatorWireOptions(
+  record?: SimulatorRequestRecord
+): WireOptions {
+  const snapshot = record && requestWireOptions.get(record)
+  if (snapshot) return snapshot
   if (typeof window === "undefined")
     return { enabled: false, bytesPerSecond: 0 }
   const params = new URLSearchParams(window.location.search)
@@ -204,7 +212,7 @@ export function encodeSimulatorBody(
   record: SimulatorRequestRecord | undefined,
   body: unknown
 ): string | undefined {
-  if (!record || !simulatorWireOptions().enabled || body === undefined)
+  if (!record || !simulatorWireOptions(record).enabled || body === undefined)
     return undefined
   const start = performance.now()
   const text = JSON.stringify(body)
@@ -239,7 +247,7 @@ export function parseSimulatorResponseText(
   const record = responseRecords.get(response)
   const start = performance.now()
   const value: unknown = JSON.parse(text)
-  if (record && simulatorWireOptions().enabled)
+  if (record && simulatorWireOptions(record).enabled)
     record.jsonParseMs = performance.now() - start
   return value
 }

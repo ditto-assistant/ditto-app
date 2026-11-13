@@ -7,6 +7,7 @@ import {
   LARGE_SPACE_20K_SCENARIO,
   LARGE_SPACE_50K_SCENARIO,
   largeSpaceMemoryPage,
+  largeSpaceSubject,
   largeSpaceSubjects,
 } from "./scenarios/largeSpace"
 import { simulatorScenario as largeSpaceAccountScenario } from "./simulatorScenario"
@@ -47,6 +48,7 @@ import {
 import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
+import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
   beginSimulatorRequest,
@@ -98,10 +100,10 @@ import {
   recordSimulatorTypingPing,
   setSimulatorCardFields,
   setSimulatorSessionMemorySaving,
+  simulatorAgentActivityCompactions,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
-  simulatorAgentActivityCompactions,
   updateSimulatorSession,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
@@ -6244,22 +6246,39 @@ const handleSimulatorRequest = (
     ["app_ditto_simulator", "omniaura/ditto"].includes(
       largeGraphParams.get("kg") ?? largeGraphParams.get("graph") ?? ""
     )
-  const graphSubjects =
-    largeGraph &&
-    /\/(memories\/top-subjects|kg\/(graph|atlas\/status))(?:\?|$)/.test(path)
-      ? largeSpaceSubjects(
-          largeScenario as
-            | typeof LARGE_SPACE_20K_SCENARIO
-            | typeof LARGE_SPACE_50K_SCENARIO
-        )
-      : simulatorTopSubjects
+  const benchmarkScenario = largeScenario as
+    | typeof LARGE_SPACE_20K_SCENARIO
+    | typeof LARGE_SPACE_50K_SCENARIO
+  const graphSubjectCount = largeGraph
+    ? Math.ceil(
+        largeSpaceMemoryCount(LARGE_SPACE_SPECS[benchmarkScenario]) / 10
+      )
+    : simulatorTopSubjects.length
+  const graphSubjectAt = (index: number) =>
+    largeGraph
+      ? applySimulatorSubjectEdits(largeSpaceSubject(benchmarkScenario, index)!)
+      : simulatorTopSubjects[index]
+  // Count, prefix and overview responses never materialize the full corpus.
+  const graphSubjects = largeGraph
+    ? /\/kg\/graph(?:\?|$)/.test(path) &&
+      largeGraphParams.get("mode") !== "overview"
+      ? largeSpaceSubjects(benchmarkScenario).map(applySimulatorSubjectEdits)
+      : []
+    : simulatorTopSubjects
 
   if (/^\/api\/v4\/users\/[^/]+\/memories\/top-subjects(?:\?|$)/.test(path)) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
-    const limit = Math.max(Number(params.get("limit") ?? "7") || 7, 1)
-    const memoryLimit = Math.max(
-      Number(params.get("memoryLimit") ?? "20") || 20,
-      1
+    const limit = Math.min(
+      15,
+      Math.max(Math.floor(Number(params.get("limit") ?? "7")) || 7, 1)
+    )
+    const memoryLimit = Math.min(
+      100,
+      Math.max(Math.floor(Number(params.get("memoryLimit") ?? "20")) || 20, 1)
+    )
+    const subjects = Array.from(
+      { length: Math.min(limit, graphSubjectCount) },
+      (_, i) => graphSubjectAt(i)
     )
     const memories = largeGraph
       ? largeSpaceMemoryPage(
@@ -6273,7 +6292,7 @@ const handleSimulatorRequest = (
     const details = largeGraph
       ? Object.fromEntries(
           memories.map((memory, i) => {
-            const subject = graphSubjects[Math.floor(i / 10)]
+            const subject = graphSubjectAt(Math.floor(i / 10))
             return [
               memory.id,
               {
@@ -6303,7 +6322,7 @@ const handleSimulatorRequest = (
       body: {
         memories,
         details,
-        subjects: graphSubjects.slice(0, limit),
+        subjects,
         externalMemories: simulatorExternalMemories
           .slice(0, 1)
           .map((memory) => ({ ...memory, similarity: 0.72 })),
@@ -6320,8 +6339,13 @@ const handleSimulatorRequest = (
         graphStale: false,
         pendingCount: 0,
         pendingSubjects: [],
-        totalSubjects: graphSubjects.length,
-        edgeCount: Math.max(0, graphSubjects.length - 1),
+        totalSubjects: graphSubjectCount,
+        edgeCount: largeGraph
+          ? [1, 32, 97].reduce(
+              (sum, delta) => sum + Math.max(0, graphSubjectCount - delta),
+              0
+            )
+          : Math.max(0, graphSubjectCount - 1),
       },
     }
   }
@@ -6367,7 +6391,9 @@ const handleSimulatorRequest = (
           pairCount: s.pairCount,
         }))
     const sizeOf = (cid: number) =>
-      graphSubjects.filter((_, i) => clusterIdFor(i) === cid).length
+      largeGraph
+        ? Math.max(0, Math.ceil((graphSubjectCount - cid) / 32))
+        : graphSubjects.filter((_, i) => clusterIdFor(i) === cid).length
     // One confident cluster and one deliberately borderline (below the tentative
     // threshold) so the map exercises both the solid and "emerging" render paths.
     const clusters = largeGraph

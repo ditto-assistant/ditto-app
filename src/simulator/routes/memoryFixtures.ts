@@ -25,12 +25,12 @@ import {
 } from "../mockFetchDittoAPI"
 
 import {
+  LARGE_SPACE_20K_SCENARIO,
+  LARGE_SPACE_50K_SCENARIO,
   largeSpaceMemoryById,
   largeSpaceMemoryPage,
   largeSpaceSubject,
   largeSpaceSubjectForMemory,
-  LARGE_SPACE_20K_SCENARIO,
-  LARGE_SPACE_50K_SCENARIO,
 } from "../scenarios/largeSpace"
 import { simulatorScenario } from "../simulatorScenario"
 
@@ -53,15 +53,30 @@ const benchmarkScenario = () => {
     ? scenario
     : undefined
 }
+export function applySimulatorSubjectEdits<
+  T extends { id: string; title: string; description: string },
+>(node: T): T {
+  const edit = subjectEdits.get(node.id)
+  return edit
+    ? {
+        ...node,
+        title: edit.subjectText ?? node.title,
+        description: edit.description ?? node.description,
+      }
+    : node
+}
 const subjectRecord = (
   node: NonNullable<ReturnType<typeof largeSpaceSubject>>
-) => ({
-  id: node.id,
-  subjectText: node.title,
-  description: node.description,
-  pairCount: node.pairCount,
-  isKeySubject: false,
-})
+) => {
+  const edited = applySimulatorSubjectEdits(node)
+  return {
+    id: edited.id,
+    subjectText: edited.title,
+    description: edited.description,
+    pairCount: edited.pairCount,
+    isKeySubject: false,
+  }
+}
 
 // Subjects the context picker offers (Hiring, Market research, Customer
 // support) have no memory in the other fixtures, so they get their own.

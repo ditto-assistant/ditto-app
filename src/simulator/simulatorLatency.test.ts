@@ -61,8 +61,11 @@ describe("benchmark JSON wire model", () => {
     })
     expect(record.jsonParseMs).toBeGreaterThanOrEqual(0)
     setSearch("")
-    expect(encodeSimulatorBody(record, body)).toBeUndefined()
-    expect(decodeSimulatorBody(record, undefined, body)).toBe(body)
+    // The in-flight request keeps its original wire profile across navigation.
+    expect(encodeSimulatorBody(record, body)).toBe(encoded)
+    const uninstrumented = beginSimulatorRequest("/api/other", "GET")!
+    expect(encodeSimulatorBody(uninstrumented, body)).toBeUndefined()
+    expect(decodeSimulatorBody(uninstrumented, undefined, body)).toBe(body)
   })
 })
 
@@ -74,6 +77,7 @@ describe("benchmark transport fidelity", () => {
     const record = beginSimulatorRequest("/api/test", "GET")!
     const controller = new AbortController()
     const answer = finishSimulatorRequest(record, controller.signal)
+    setSearch("")
     controller.abort()
     await expect(answer).rejects.toMatchObject({ name: "AbortError" })
     expect(record.aborted).toBe(true)

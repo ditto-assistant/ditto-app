@@ -94,4 +94,27 @@ describe("large-space budget evaluator (synthetic test records, not measurements
     expect(result.metrics.idle_cpu_percent_one_core).toBeNull()
     expect(result.missing).toContain("ten space switches")
   })
+  it("does not turn immobile frame samples into a measured scroll failure", () => {
+    const phases = fixture()
+    const phase = phases.find((p) => p.name === "scroll-frames")!
+    const scroll = JSON.parse(phase.note!)
+    scroll.memory[0] = {
+      moved: 0,
+      fps: 1,
+      p95FrameMs: 10000,
+      maxFrameMs: 10000,
+    }
+    phase.note = JSON.stringify(scroll)
+    const result = evaluateLargeSpaceBudgets(phases)
+    expect(result.verdict).toBe("INCONCLUSIVE")
+    expect(result.missing).toContain("memory: three real scroll trials")
+    expect(result.metrics.memory_fps_min).toBe(60)
+  })
+  it("requires a tab RSS sample in every timed non-idle phase", () => {
+    const phases = fixture()
+    phases[0].sampledTabRendererRssMaxBytes = undefined
+    const result = evaluateLargeSpaceBudgets(phases)
+    expect(result.verdict).toBe("INCONCLUSIVE")
+    expect(result.missing).toContain("home: tab RSS not measured")
+  })
 })

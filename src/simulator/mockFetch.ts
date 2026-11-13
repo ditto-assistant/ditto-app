@@ -40,6 +40,7 @@ import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
 import { isNewUserScenario } from "./simulatorScenario"
 import { handleSimulatorRoutes } from "./routes"
+import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
 import { simulatorArtifactContentResponse } from "./routes/agentsArtifactContent"
 import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
 import { mockPromptSuggestions } from "./mockPromptSuggestions"
@@ -323,7 +324,7 @@ export async function fetchWithDittoHeadersForUser(
     )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
   if (
     record &&
-    simulatorWireOptions().enabled &&
+    simulatorWireOptions(record).enabled &&
     response.headers.get("content-type")?.includes("application/json")
   ) {
     // This path already uses a real Response; instrument its actual json()
@@ -514,13 +515,14 @@ async function answerSimulatorRequest(
       )
       const results = Array.from(
         { length: Math.min(limit, Math.max(0, totalCount - offset)) },
-        (_, i) => largeSpaceSubject(scenario, offset + i)!
+        (_, i) =>
+          applySimulatorSubjectEdits(largeSpaceSubject(scenario, offset + i)!)
       ).map((node) => ({
         id: node.id,
         subjectText: node.title,
         description: node.description,
         pairCount: node.pairCount,
-        isKeySubject: true,
+        isKeySubject: false,
       }))
       return simulatorRawResponse({
         results,
