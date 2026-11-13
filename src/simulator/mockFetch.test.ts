@@ -60,7 +60,7 @@ describe("simulator account-pinned fetch", () => {
     const headers = options.headers as Headers
     expect(url).toContain("/api/v5/users/captured-user/content")
     expect(headers.get("Authorization")).toBe("Bearer captured-token")
-    expect(headers.get("X-Email")).toBe("captured@example.com")
+    expect(headers.get("X-Email")).toBeNull()
   })
 
   it.each(["user:8673243716", "chat:5152192324", "channel:4449218883"])(

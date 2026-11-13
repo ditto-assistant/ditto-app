@@ -301,7 +301,7 @@ describe("useDittoQuery authenticated function URL (requiresAuth default)", () =
       "http://localhost:3400/api/v2/users/authhook-uid",
     ])
     expect(requestHeaders(0).get("Authorization")).toBe("Bearer token-abc")
-    expect(requestHeaders(0).get("X-Email")).toBe("user@test.com")
+    expect(requestHeaders(0).get("X-Email")).toBeNull()
     // Authenticated key still gets the useAuth uid appended.
     expect(cacheKeys()).toContainEqual(["user", "authhook-uid"])
   })

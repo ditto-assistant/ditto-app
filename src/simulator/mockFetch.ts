@@ -328,7 +328,6 @@ async function answerSimulatorRequest(
   headers.set("X-Platform", "web")
   if (user) {
     headers.set("Authorization", `Bearer ${await user.getIdToken()}`)
-    headers.set("X-Email", user.email ?? "")
   }
 
   let url: string

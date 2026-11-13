@@ -978,7 +978,6 @@ export function createChatSocketClient(
         "X-Device-ID": getDeviceID(),
         "X-App-Version": APP_VERSION,
         "X-Platform": getPlatformString(),
-        "X-Email": token.ok.email ?? "",
       }
       await fetchEventSource(
         `${getAPIBaseURL()}/api/v5/agents/chat/turns/${encodeURIComponent(turnID)}/events`,
