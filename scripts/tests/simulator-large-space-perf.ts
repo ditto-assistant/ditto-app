@@ -81,6 +81,11 @@ const SCENARIO = (process.env.LS_SCENARIO ??
   "large-space-subnet") as LargeSpaceScenario
 const SPEC = LARGE_SPACE_SPECS[SCENARIO]
 if (!SPEC) throw new Error(`Unknown LS_SCENARIO: ${SCENARIO}`)
+if (
+  process.env.BENCHMARK_SHA &&
+  !/^[0-9a-f]{40}$/.test(process.env.BENCHMARK_SHA)
+)
+  throw new Error("BENCHMARK_SHA must be a full commit SHA")
 const RUNS = Number(process.env.LS_RUNS ?? "3")
 // Zero runs would report nothing and exit 0, a gate that cannot fail.
 if (!Number.isInteger(RUNS) || RUNS < 1)
@@ -917,20 +922,18 @@ async function oneRun(
         await afterPaint(page)
         for (let i = 0; i < 8; i++) {
           const before = await loaded()
-          await feed.hover({ timeout: 5_000, position: { x: 4, y: 4 } })
-          await page.mouse.wheel(0, -5_000_000)
-          await page.waitForFunction(
-            ({ session, before }) =>
-              (window
-                .__dittoSimulator!.queryStates()
-                .find(
-                  (query) =>
-                    query.queryKey[0] === "conversations" &&
-                    query.queryKey[3] === session
-                )?.itemCount ?? 0) > before,
-            { session: sessionThread, before },
-            { timeout: HISTORY_TIMEOUT_MS }
-          )
+          const deadline = Date.now() + HISTORY_TIMEOUT_MS
+          // Newly rendered rows can grow after query data arrives. Continue a
+          // real scroll gesture until the next page lands, as a reader would.
+          while ((await loaded()) <= before) {
+            if (Date.now() >= deadline)
+              throw new Error(
+                `History pagination stalled after ${before} cached pairs`
+              )
+            await feed.hover({ timeout: 5000, position: { x: 4, y: 4 } })
+            await page.mouse.wheel(0, -5_000_000)
+            await page.waitForTimeout(200)
+          }
           await afterPaint(page)
         }
         const count = await loaded()
@@ -1258,6 +1261,24 @@ const median = (xs: number[]) => {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2
 }
 
+const hash = (url: URL) =>
+  createHash("sha256").update(readFileSync(url)).digest("hex")
+let sourceSHA = process.env.BENCHMARK_SHA
+if (!sourceSHA) {
+  try {
+    sourceSHA = execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim()
+  } catch {
+    sourceSHA = "unknown"
+  }
+}
+const measurementRevision = {
+  sourceSHA,
+  harnessSHA256: hash(new URL(import.meta.url)),
+  evaluatorSHA256: hash(new URL("./large-space-budgets.ts", import.meta.url)),
+}
+
 console.log("Launching dedicated browser")
 const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
@@ -1410,27 +1431,11 @@ if (budgetIncomplete)
     "Acceptance incomplete: inspect per-run budget missing fields and runtime errors; baseline requires exactly 3 attempts."
   )
 if (OUT) {
-  const hash = (url: URL) =>
-    createHash("sha256").update(readFileSync(url)).digest("hex")
-  let sourceSHA = process.env.BENCHMARK_SHA
-  if (!sourceSHA) {
-    try {
-      sourceSHA = execFileSync("git", ["rev-parse", "HEAD"], {
-        encoding: "utf8",
-      }).trim()
-    } catch {
-      sourceSHA = "unknown"
-    }
-  }
   writeFileSync(
     `${OUT}.config.json`,
     JSON.stringify(
       {
-        sourceSHA,
-        harnessSHA256: hash(new URL(import.meta.url)),
-        evaluatorSHA256: hash(
-          new URL("./large-space-budgets.ts", import.meta.url)
-        ),
+        ...measurementRevision,
         browserVersion,
         runtime: { bun: Bun.version, node: process.version },
         hardware: {
