@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose a first task",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start with a clear task, no apps needed",
+          "description": "If you haven’t connected any apps, your first suggestion is now “Plan tomorrow morning,” with a short line explaining the task. Optional app connections and setup links appear below, so you can start with the task or explore setup first."
+        }
+      ]
+    }
+  ]
+}
