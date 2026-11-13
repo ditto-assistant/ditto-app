@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Contribute to the Ditto network",
+      "features": [
+        {
+          "type": "new",
+          "title": "Try the Ditto Edge shadow test",
+          "description": "On desktop, eligible users can opt in to let Ditto hold and verify content for the network in the background while Ditto is open. The test can use up to 2 GB of storage and some bandwidth; it does not provide earnings or a wallet."
+        }
+      ]
+    }
+  ]
+}
