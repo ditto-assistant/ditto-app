@@ -6,6 +6,7 @@ import {
   onCleanup,
 } from "solid-js"
 import type { MCPServer } from "@/api/mcpServers"
+import { ACCOUNT_PLUGIN_SCOPE } from "@/api/plugins"
 import type { NativeCatalogApp } from "@/components/apps/AppCatalog"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
@@ -13,8 +14,10 @@ import {
   useMCPServersList,
   useStartMCPServerOAuth,
 } from "@/hooks/useMCPServers"
+import { usePluginList } from "@/hooks/usePlugins"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { bundleForApp, installForApp } from "@/lib/pluginSkills"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
@@ -36,6 +39,9 @@ export type OfficialMcpApps = {
   /** The entries are not known yet: the server list has not loaded. */
   isPending: Accessor<boolean>
   retry: () => void
+  /** The app whose bundled skills are being reviewed, if any. */
+  skillsReview: Accessor<OfficialMcpApp | undefined>
+  closeSkillsReview: () => void
 }
 
 /**
@@ -50,6 +56,10 @@ export function useOfficialMcpApps(): OfficialMcpApps {
   const createServer = useCreateMCPServer()
   const startOAuth = useStartMCPServerOAuth()
   const [busySlug, setBusySlug] = createSignal("")
+  // Skills a vendor bundles with its app (DITTO-1580). Optional: a failed or
+  // missing list only hides the offer; connecting never waits on it.
+  const plugins = usePluginList(() => ACCOUNT_PLUGIN_SCOPE)
+  const [skillsReview, setSkillsReview] = createSignal<OfficialMcpApp>()
   const stops = new Map<string, () => void>()
   onCleanup(() => {
     for (const stop of stops.values()) stop()
@@ -178,6 +188,8 @@ export function useOfficialMcpApps(): OfficialMcpApps {
     if (!loaded()) return []
     return OFFICIAL_MCP_APPS.map((app) => {
       const status = officialMcpAppStatus(findOfficialMcpServer(app, servers()))
+      const listed = queryData(plugins)
+      const bundle = bundleForApp(app.slug, listed?.bundles ?? [])
       return {
         slug: `mcp-${app.slug}`,
         logoKey: app.slug,
@@ -193,6 +205,13 @@ export function useOfficialMcpApps(): OfficialMcpApps {
         // opening the MCP settings list (DITTO-2357).
         onLinkConnect:
           status === "available" ? () => void connect(app) : undefined,
+        skills: bundle
+          ? {
+              vendor: app.name,
+              installed: !!installForApp(app.slug, listed?.installs ?? []),
+              onAdd: () => setSkillsReview(app),
+            }
+          : undefined,
       }
     })
   })
@@ -202,5 +221,7 @@ export function useOfficialMcpApps(): OfficialMcpApps {
     isError: () => serversQuery.isError,
     isPending: () => !loaded() && !serversQuery.isError,
     retry: () => void serversQuery.refetch(),
+    skillsReview,
+    closeSkillsReview: () => setSkillsReview(undefined),
   }
 }

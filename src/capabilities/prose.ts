@@ -113,6 +113,27 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "skills",
+    category: "chat",
+    summary:
+      "Install Markdown skills from Claude Code, Codex and Cursor plugin stores for your account or a team organization you manage. Paste a public GitHub marketplace, plugin or skills repository, review each skill, its licence and what is not imported, then install. Installs are pinned to the reviewed commit, never update on their own, and show a diff before any update applies. Scripts, hooks and local MCP servers are not imported yet.",
+    exampleQueries: [
+      "add skills from the Claude plugin marketplace",
+      "import a Codex plugin",
+      "install skills from a GitHub repository",
+      "update an installed plugin",
+      "turn off a plugin's skills",
+    ],
+    howTo: [
+      "Open Settings → Skills",
+      "Paste a GitHub repository such as owner/repo and choose Preview",
+      "Choose a plugin from the marketplace list and review its skills, licence and notices",
+      "Choose who it installs for, then Install",
+      "Use Check for updates on an installed plugin to review its diff before applying it",
+    ],
+    keywords: ["third-party skills", "openai plugins", "anthropic plugins"],
+  },
+  {
     tab: "keyboard",
     category: "account",
     summary:

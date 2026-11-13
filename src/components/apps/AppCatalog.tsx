@@ -165,6 +165,15 @@ export type NativeCatalogApp = {
   manageOnly?: boolean
   /** Ditto holds the credential, or none is needed: nothing to set up. */
   builtIn?: boolean
+  /**
+   * Skills the vendor publishes for this app (DITTO-1580). An offer next to
+   * the app, never a step in connecting it.
+   */
+  skills?: {
+    vendor: string
+    installed: boolean
+    onAdd: () => void
+  }
 }
 
 const VIEW_STORAGE_KEY = "apps:catalog-view"
@@ -2070,6 +2079,11 @@ export const AppCatalog: Component<{
                                   : undefined
                             }
                             onOpen={app.onManage}
+                            footer={
+                              app.skills ? (
+                                <AppSkillsOffer skills={app.skills} />
+                              ) : undefined
+                            }
                           />
                         </Show>
                       ))(entry.app)
@@ -2289,6 +2303,9 @@ const NativeCatalogAppRow: Component<{
           >
             {props.app.description}
           </p>
+          <Show when={props.app.skills}>
+            {(skills) => <AppSkillsOffer skills={skills()} />}
+          </Show>
         </div>
       </div>
       <Show when={props.app.onConnect || props.app.onManage}>
@@ -2329,6 +2346,52 @@ const NativeCatalogAppRow: Component<{
         </div>
       </Show>
     </article>
+  )
+}
+
+/**
+ * An official app's bundled skills (DITTO-1580): an offer beside the app,
+ * never part of connecting it. `relative z-10` keeps the button above a
+ * directory row's full-row target.
+ */
+function AppSkillsOffer(props: {
+  skills: NonNullable<NativeCatalogApp["skills"]>
+}) {
+  const t = useT()
+  return (
+    <span class="connection-skills-offer relative z-10 mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+      <Show
+        when={!props.skills.installed}
+        fallback={
+          <span>
+            {t(msg("{{vendor}} skills added"), {
+              vendor: props.skills.vendor,
+            })}
+          </span>
+        }
+      >
+        <span>
+          {t(msg("Includes skills from {{vendor}}"), {
+            vendor: props.skills.vendor,
+          })}
+        </span>
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          class="h-auto min-h-11 px-0 text-xs md:min-h-6"
+          aria-label={t(msg("Add {{vendor}} skills"), {
+            vendor: props.skills.vendor,
+          })}
+          onClick={(event: MouseEvent) => {
+            event.stopPropagation()
+            props.skills.onAdd()
+          }}
+        >
+          <T>Add skills</T>
+        </Button>
+      </Show>
+    </span>
   )
 }
 

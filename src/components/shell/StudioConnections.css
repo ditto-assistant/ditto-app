@@ -240,6 +240,15 @@
     gap: 10px;
   }
 }
+/* A row's second line (an official app's bundled skills) sits under its
+   summary, clear of the icon and the action column. */
+.studio-shell
+  .studio-catalog[data-directory]
+  .connection-row
+  > .settings-row-content {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
 .studio-shell .studio-catalog[data-directory] .connector-status-pills {
   display: flex;
   flex-wrap: wrap;

@@ -32,6 +32,7 @@ import { createStore, reconcile } from "solid-js"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
 import { useOfficialMcpApps } from "@/components/apps/useOfficialMcpApps"
+import { PluginBundleDialog } from "@/components/skills/PluginBundleDialog"
 import {
   GoogleWorkspaceBundleDialog,
   useGoogleWorkspaceBundle,
@@ -393,6 +394,15 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             : undefined
         }
       />
+
+      <Show when={officialMcp.skillsReview()}>
+        {(app) => (
+          <PluginBundleDialog
+            app={app()}
+            onClose={officialMcp.closeSkillsReview}
+          />
+        )}
+      </Show>
 
       <ChatAppDialog
         app={openChatApp()}

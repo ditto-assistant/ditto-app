@@ -166,6 +166,7 @@ describe("settingsNavItems", () => {
       ],
       Ditto: [
         "instructions",
+        "skills",
         "groups",
         "apps",
         "agents",
@@ -196,8 +197,8 @@ describe("settingsNavItems", () => {
     expect(SETTINGS_SECTION_ORDER).toEqual(["Personal", "Ditto", "More"])
     expect(actual).toEqual(expected)
     // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
-    expect(items.map((item) => item.id)).toHaveLength(29)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 29)
+    expect(items.map((item) => item.id)).toHaveLength(30)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 30)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -595,6 +596,7 @@ describe("settingsPages (DITTO-2597)", () => {
     ["Data controls", "Personal", ["passport", "import"]],
     ["Privacy & security", "Personal", ["security", "secrets", "storage"]],
     ["Instructions & style", "Ditto", ["instructions"]],
+    ["Skills", "Ditto", ["skills"]],
     ["Models", "Ditto", ["models"]],
     ["Spaces & sharing", "Ditto", ["groups"]],
     ["Automation", "Ditto", ["workflows", "ditto-code"]],
@@ -648,7 +650,7 @@ describe("settingsPages (DITTO-2597)", () => {
     ).toEqual(["Account", "Connectors"])
   })
 
-  it("lists the twelve pages in order under Personal, Assistant and More", () => {
+  it("lists the thirteen pages in order under Personal, Assistant and More", () => {
     const items = visibleSettingsTabItems(() => true)
     expect(items.map((item) => [item.label, item.section, item.tabs])).toEqual(
       PAGES

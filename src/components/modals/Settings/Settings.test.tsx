@@ -164,6 +164,10 @@ vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
   default: () => <div>Secrets settings content</div>,
 }))
 
+vi.mock("@/components/modals/Settings/SkillsTabContent", () => ({
+  default: () => <div>Skills settings content</div>,
+}))
+
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => {
     const loaded = mocks.appsPending
@@ -1102,7 +1106,7 @@ describe("Studio settings navigation", () => {
       "Model routing",
     ])
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
-    expect(within(navigation).getAllByRole("tab")).toHaveLength(12)
+    expect(within(navigation).getAllByRole("tab")).toHaveLength(13)
   })
 
   // Where your data and credentials live is Privacy & security, under
@@ -1193,15 +1197,22 @@ describe("Studio settings navigation", () => {
       ).toHaveFocus()
     )
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
+    expect(activeTab()).toBe("skills")
+    await waitFor(() =>
+      expect(
+        within(navigation).getByRole("tab", { name: "Skills" })
+      ).toHaveFocus()
+    )
+    await fireEvent.keyDown(navigation, { key: "ArrowDown" })
     expect(activeTab()).toBe("models")
     await waitFor(() =>
       expect(
         within(navigation).getByRole("tab", { name: "Models" })
       ).toHaveFocus()
     )
-    // Models → Instructions → Privacy & security → Data controls → Billing
-    // → Account.
-    for (let i = 0; i < 5; i++)
+    // Models → Skills → Instructions → Privacy & security → Data controls →
+    // Billing → Account.
+    for (let i = 0; i < 6; i++)
       await fireEvent.keyDown(navigation, { key: "ArrowUp" })
     expect(activeTab()).toBe("general")
     await fireEvent.keyDown(navigation, { key: "ArrowUp" })

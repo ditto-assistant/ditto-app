@@ -3,6 +3,7 @@ import { For } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
+import type { PluginList } from "@/api/plugins"
 import { useOfficialMcpApps } from "./useOfficialMcpApps"
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   requestSettings: vi.fn(),
   toastSuccess: vi.fn(),
+  plugins: undefined as PluginList | undefined,
 }))
 
 vi.mock("@/hooks/useMCPServers", () => ({
@@ -42,6 +44,20 @@ vi.mock("@/hooks/useMCPServers", () => ({
     mutate: mocks.startOAuth,
   }),
 }))
+vi.mock("@/hooks/usePlugins", () => ({
+  usePluginList: () => ({
+    get isSuccess() {
+      return mocks.plugins !== undefined
+    },
+    isRefetchError: false,
+    get isError() {
+      return mocks.plugins === undefined
+    },
+    get data() {
+      return mocks.plugins
+    },
+  }),
+}))
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
 }))
@@ -68,6 +84,9 @@ function Harness() {
   return (
     <>
       <output data-testid="list-error">{String(official.isError())}</output>
+      <output data-testid="skills-review">
+        {official.skillsReview()?.slug ?? ""}
+      </output>
       <button type="button" onClick={() => official.retry()}>
         Retry list
       </button>
@@ -89,6 +108,15 @@ function Harness() {
                 Link connect {app.name}
               </button>
             ) : null}
+            {app.skills ? (
+              <button
+                type="button"
+                data-installed={String(app.skills.installed)}
+                onClick={() => app.skills?.onAdd()}
+              >
+                Add {app.skills.vendor} skills
+              </button>
+            ) : null}
           </div>
         )}
       </For>
@@ -98,7 +126,18 @@ function Harness() {
 
 let popup: { closed: boolean; location: { href: string }; close: () => void }
 
+const netlifyBundle = {
+  app: "netlify",
+  appMcpUrl: "https://netlify-mcp.netlify.app/mcp",
+  repository: "https://github.com/netlify/context-and-tools",
+  commit: "905256ef236890a842be1ff1c5fd6bb07baa1890",
+  plugin: "netlify-skills",
+  reviewed: "DITTO-1580, 2026-11-12",
+  mcpUrls: ["https://mcp.netlify.com/mcp"],
+}
+
 beforeEach(() => {
+  mocks.plugins = undefined
   mocks.servers = []
   mocks.loaded = true
   mocks.refetchError = false
@@ -364,5 +403,70 @@ describe("useOfficialMcpApps", () => {
     render(() => <Harness />)
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     expect(localStorage.getItem("ditto.officialMcp.pendingRedirect")).toBeNull()
+  })
+
+  describe("bundled skills (DITTO-1580)", () => {
+    it("offers a vendor's skills only for an app with a reviewed bundle", () => {
+      mocks.plugins = { installs: [], bundles: [netlifyBundle] }
+      render(() => <Harness />)
+      const add = screen.getByRole("button", { name: "Add Netlify skills" })
+      expect(add.dataset.installed).toBe("false")
+      expect(
+        screen.queryByRole("button", { name: "Add Granola skills" })
+      ).toBeNull()
+    })
+
+    it("marks the offer installed once the bundle's install exists", () => {
+      mocks.plugins = {
+        bundles: [netlifyBundle],
+        installs: [
+          {
+            id: "install-1",
+            scope: "account",
+            name: "netlify-skills",
+            officialApp: "netlify",
+            license: "MIT",
+            skills: [],
+            enabled: true,
+            installedAt: "2026-11-12T10:00:00Z",
+            updatedAt: "2026-11-12T10:00:00Z",
+            pin: {
+              repository: netlifyBundle.repository,
+              commit: netlifyBundle.commit,
+              plugin: "netlify-skills",
+              pluginCommit: netlifyBundle.commit,
+            },
+          },
+        ],
+      }
+      render(() => <Harness />)
+      expect(
+        screen.getByRole("button", { name: "Add Netlify skills" }).dataset
+          .installed
+      ).toBe("true")
+    })
+
+    it("opens the review for the app and never starts a sign-in", async () => {
+      mocks.plugins = { installs: [], bundles: [netlifyBundle] }
+      render(() => <Harness />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Add Netlify skills" })
+      )
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("skills-review").textContent).toBe("netlify")
+      )
+      expect(mocks.createServer).not.toHaveBeenCalled()
+      expect(window.open).not.toHaveBeenCalled()
+    })
+
+    it("leaves connecting untouched when the plugin list fails", () => {
+      mocks.plugins = undefined
+      render(() => <Harness />)
+      expect(
+        screen.queryByRole("button", { name: "Add Netlify skills" })
+      ).toBeNull()
+      expect(screen.getByTestId("mcp-netlify").dataset.status).toBe("available")
+      expect(screen.getByTestId("list-error").textContent).toBe("false")
+    })
   })
 })

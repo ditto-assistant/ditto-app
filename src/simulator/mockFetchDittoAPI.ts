@@ -19,6 +19,7 @@ import type { HomeLinks } from "@/api/homeLinks"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import { handleMockChatAgents } from "./mockChatAgents"
 import { handleMockAgentSkills } from "./mockAgentSkills"
+import { handleMockPlugins } from "./mockPlugins"
 import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleMockRecipes } from "./mockRecipes"
@@ -2856,6 +2857,8 @@ const handleSimulatorRequest = (
   }
   const skills = handleMockAgentSkills(path, options)
   if (skills) return skills
+  const plugins = handleMockPlugins(path, options)
+  if (plugins) return plugins
   const agentModel = handleMockAgentModel(
     path,
     options,

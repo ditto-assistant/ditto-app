@@ -157,6 +157,8 @@ export const Shield = appIcon("lock")
 export const ShieldCheck = appIcon("lock")
 export const Slack = appIcon("chat")
 export const Skull = appIcon("info")
+// Settings → Skills: Markdown skills from plugin stores (DITTO-1580).
+export const SkillsSettings = appIcon("file-md")
 export const SlidersHorizontal = appIcon("sliders")
 export const Sparkles = appIcon("bolt")
 export const Square = appIcon("stop")

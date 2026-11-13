@@ -127,6 +127,9 @@ vi.mock("@/components/workflows/WorkflowsSurface", () => ({
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => null,
 }))
+vi.mock("@/components/modals/Settings/SkillsTabContent", () => ({
+  default: () => null,
+}))
 vi.mock("@/components/modals/Settings/ArchivedTabContent", () => ({
   default: () => null,
 }))

@@ -179,6 +179,12 @@ const TAB_DESTINATIONS: Record<
       "response style",
     ],
   },
+  skills: {
+    label: "Skills",
+    description:
+      "Install Markdown skills from Claude Code, Codex and Cursor plugin stores, and review updates.",
+    aliases: ["skills", "plugins", "plugin store", "plugin marketplace"],
+  },
   apps: {
     label: "Apps and services",
     description: "Connected apps such as Gmail, Slack, Telegram and Drive.",
