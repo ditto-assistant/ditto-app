@@ -27,8 +27,10 @@ export function readCrossToolIntent(uid: string): CrossToolIntent | null {
   try {
     const raw = localStorage.getItem(PREFIX + uid)
     if (!raw) return null
-    const saved = JSON.parse(raw) as { intent?: unknown; at?: unknown }
+    const saved = JSON.parse(raw) as { intent?: unknown; at?: unknown } | null
     if (
+      saved === null ||
+      typeof saved !== "object" ||
       !isCrossToolIntent(saved.intent) ||
       typeof saved.at !== "number" ||
       Date.now() - saved.at > TTL_MS

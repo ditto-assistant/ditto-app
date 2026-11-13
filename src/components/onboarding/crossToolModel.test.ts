@@ -157,5 +157,9 @@ describe("cross-tool setup model", () => {
       })
     )
     expect(readCrossToolIntent("uid-c")).toBeNull()
+    // A stored JSON null is cleaned up, not left to fail on every read.
+    localStorage.setItem("ditto.crossToolIntent.v1.uid-d", "null")
+    expect(readCrossToolIntent("uid-d")).toBeNull()
+    expect(localStorage.getItem("ditto.crossToolIntent.v1.uid-d")).toBeNull()
   })
 })

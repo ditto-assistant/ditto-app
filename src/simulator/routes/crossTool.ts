@@ -74,6 +74,7 @@ const view = () => {
   const counted = connections.filter(
     (c) =>
       c.retrievedAt &&
+      state.plan.tools.includes(c.tool) &&
       (intent !== "switch-ai" || c.tool === state.plan.tools[0])
   )
   const completed = !!intent && counted.length >= required(intent)

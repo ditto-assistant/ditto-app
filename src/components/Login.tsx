@@ -353,12 +353,15 @@ const LoginForm = (props: LoginFormProps) => {
   // An ad visitor's campaign tags ride inside the destination; analytics
   // counts sign-up views and completions per ad (DITTO-2748). Ids only.
   const campaign = campaignOfDestination(postLoginDestination)
-  if (campaign.utm_campaign) {
-    track("campaign_signup_view", {
-      ...campaign,
-      mode: location.pathname.startsWith("/signup") ? "signup" : "login",
-    })
-  }
+  // /login and /signup share this form, so a switch between them is a new view.
+  createEffect(
+    () => (location.pathname.startsWith("/signup") ? "signup" : "login"),
+    (mode) => {
+      if (campaign.utm_campaign) {
+        track("campaign_signup_view", { ...campaign, mode })
+      }
+    }
+  )
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -557,7 +560,7 @@ const LoginForm = (props: LoginFormProps) => {
       }
       await prepareProviderLink(user)
 
-      track("login", { method: "email" })
+      track("login", { method: "email", ...campaign })
       // The navigation will be handled by the createEffect hook
     } catch (error) {
       console.error("Error signing in:", error)

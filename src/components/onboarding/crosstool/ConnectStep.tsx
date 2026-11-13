@@ -73,8 +73,8 @@ export default function ConnectStep(props: {
     })
   const report = (reason: ConnectionFailureReason) => {
     setReported(reason)
-    const tool =
-      tools().find((item) => !isConnected(props.state, item)) ?? tools()[0]
+    // Only a tool still waiting can have failed to connect.
+    const tool = tools().find((item) => !isConnected(props.state, item))
     if (tool)
       reportCrossToolEvent(props.intent, {
         event: "connection_failed",

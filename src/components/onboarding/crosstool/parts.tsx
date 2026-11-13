@@ -75,13 +75,15 @@ export function CopyField(props: {
   const t = useT()
   const [copied, setCopied] = createSignal(false)
   const [failed, setFailed] = createSignal(false)
+  let copiedTimer: number | undefined
   const copy = async () => {
     const ok = await copyTextToClipboard(props.value)
     setFailed(!ok)
     if (!ok) return
     setCopied(true)
     props.onCopied?.()
-    window.setTimeout(() => setCopied(false), 1800)
+    window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => setCopied(false), 1800)
   }
   return (
     <div>

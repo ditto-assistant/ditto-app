@@ -75,10 +75,10 @@ export default function BriefStep(props: {
     const a = draft()
     const b = fromSaved()
     return (
-      a.project.trim() !== b.project ||
-      a.decision.trim() !== b.decision ||
-      a.nextStep.trim() !== b.nextStep ||
-      a.handoff.trim() !== b.handoff
+      a.project.trim() !== b.project.trim() ||
+      a.decision.trim() !== b.decision.trim() ||
+      a.nextStep.trim() !== b.nextStep.trim() ||
+      a.handoff.trim() !== b.handoff.trim()
     )
   }
   const complete = () =>
