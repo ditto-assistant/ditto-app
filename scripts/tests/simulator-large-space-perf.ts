@@ -958,11 +958,20 @@ async function oneRun(
           .click({ timeout: 10_000 })
           .then(() => true)
           .catch(() => false)
+        const menuItems = clicked
+          ? []
+          : await page
+              .getByRole("menuitem")
+              .allTextContents()
+              .catch(() => [])
         await page.waitForTimeout(800)
         await page.keyboard.press("Escape").catch(() => {})
         return clicked
           ? { note: "row clicked" }
-          : { note: "ROW NOT FOUND: inconclusive", moot: true }
+          : {
+              note: `ROW NOT FOUND: inconclusive; menu=${JSON.stringify(menuItems)}`,
+              moot: true,
+            }
       })
     )
     if (SCENARIO === "large-space-20k" || SCENARIO === "large-space-50k") {
@@ -977,21 +986,29 @@ async function oneRun(
               string,
               Awaited<ReturnType<typeof scrollTrials>>
             > = {}
-            // The Router drill has enough paged sessions to scroll the sidebar.
-            scrollResults.sidebar = await scrollTrials(
-              page,
-              ".studio-sidebar-scroll",
-              1
+            const scrollErrors: Record<string, string> = {}
+            const collectScroll = async (
+              surface: string,
+              action: () => Promise<Awaited<ReturnType<typeof scrollTrials>>>
+            ) => {
+              try {
+                scrollResults[surface] = await action()
+              } catch (error) {
+                scrollResults[surface] = []
+                scrollErrors[surface] = String(error)
+              }
+            }
+            // Missing surfaces remain inconclusive; retain independent metrics.
+            await collectScroll("sidebar", () =>
+              scrollTrials(page, ".studio-sidebar-scroll", 1)
             )
             await openThread(page, sessionThread)
             await page
               .locator("[data-turn-key]")
               .first()
               .waitFor({ timeout: 180_000 })
-            scrollResults.chat = await scrollTrials(
-              page,
-              ".messages-scroll-view",
-              -1
+            await collectScroll("chat", () =>
+              scrollTrials(page, ".messages-scroll-view", -1)
             )
             await page.evaluate(() =>
               window.__dittoSimulator!.openMemoriesSurface()
@@ -1017,15 +1034,15 @@ async function oneRun(
                 { timeout: 60_000 }
               )
             }
-            scrollResults.memory = await scrollTrials(
-              page,
-              ".memory-directory-scroll",
-              1
+            await collectScroll("memory", () =>
+              scrollTrials(page, ".memory-directory-scroll", 1)
             )
             return {
-              note: JSON.stringify(scrollResults),
-              moot: Object.values(scrollResults).some((trials) =>
-                trials.some((t) => t.moved < 50 || t.frames < 2)
+              note: JSON.stringify({ ...scrollResults, errors: scrollErrors }),
+              moot: Object.values(scrollResults).some(
+                (trials) =>
+                  trials.length !== 3 ||
+                  trials.some((t) => t.moved < 50 || t.frames < 2)
               ),
             }
           },
