@@ -51233,6 +51233,42 @@
     "Keep your email out of app requests": {
       "hash": "6de3bb29564e0b7d",
       "source": "Keep your email out of app requests"
+    },
+    "Ditto sends this model only to providers that don't train on your prompts. They may keep prompts for a limited time, for example to monitor abuse.": {
+      "hash": "92a8ccdf06104d56",
+      "source": "Ditto sends this model only to providers that don't train on your prompts. They may keep prompts for a limited time, for example to monitor abuse."
+    },
+    "Ditto sends this model only to providers that keep no copy of your prompts and don't train on them.": {
+      "hash": "235dd920a7937119",
+      "source": "Ditto sends this model only to providers that keep no copy of your prompts and don't train on them."
+    },
+    "Model details explain how Ditto protects prompts. Ditto's OpenRouter requests prohibit training on prompts, though providers may retain them for a limited time. For models with a Zero Data Retention badge, Ditto chooses providers that keep no prompt copies and don't train on them. When a model ID starts with a provider prefix, that provider's terms apply; when you use your or your organization's key, that account's privacy settings apply.": {
+      "hash": "ba3055439c5f72c0",
+      "source": "Model details explain how Ditto protects prompts. Ditto's OpenRouter requests prohibit training on prompts, though providers may retain them for a limited time. For models with a Zero Data Retention badge, Ditto chooses providers that keep no prompt copies and don't train on them. When a model ID starts with a provider prefix, that provider's terms apply; when you use your or your organization's key, that account's privacy settings apply."
+    },
+    "No provider for it meets Ditto's privacy protections at the moment. Choose a different model in Settings.": {
+      "hash": "e0113138e9ac95ea",
+      "source": "No provider for it meets Ditto's privacy protections at the moment. Choose a different model in Settings."
+    },
+    "Not used for training": {
+      "hash": "7bef50c4e361ac98",
+      "source": "Not used for training"
+    },
+    "See how your model handles prompts": {
+      "hash": "2be5708519200037",
+      "source": "See how your model handles prompts"
+    },
+    "This model isn't available privately right now": {
+      "hash": "4631b0c24c2d3b35",
+      "source": "This model isn't available privately right now"
+    },
+    "Understand model privacy": {
+      "hash": "185beea43d3e4728",
+      "source": "Understand model privacy"
+    },
+    "With your own or your organization's provider key, that account's privacy settings apply instead.": {
+      "hash": "38f3983ef4919554",
+      "source": "With your own or your organization's provider key, that account's privacy settings apply instead."
     }
   }
 }
