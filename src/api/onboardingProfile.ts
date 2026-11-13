@@ -63,6 +63,9 @@ export const OnboardingProfileSchema = z.object({
   role: z.string().default(""),
   roleDetail: z.string().default(""),
   acquisition: z.record(z.string(), z.string()).default({}),
+  /** The latest landing context a visit reported; `acquisition` is the first. */
+  lastTouch: z.record(z.string(), z.string()).default({}),
+  lastTouchAt: z.string().nullable().optional(),
   steps: z
     .record(z.string(), z.string())
     .default({})
@@ -109,6 +112,7 @@ export const EMPTY_ONBOARDING_PROFILE: OnboardingProfile = {
   role: "",
   roleDetail: "",
   acquisition: {},
+  lastTouch: {},
   steps: {},
   startedAt: null,
   completedAt: null,

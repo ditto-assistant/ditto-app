@@ -128,7 +128,10 @@ import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
 } from "@/lib/displayName"
-import { isGoogleDocsNotionDestination } from "@/lib/onboardingIntent"
+import {
+  campaignOfDestination,
+  isGoogleDocsNotionDestination,
+} from "@/lib/onboardingIntent"
 import type { JSX } from "@solidjs/web"
 import type { DittoDesktopBrowserSignInProvider } from "@/types/desktop"
 
@@ -347,6 +350,15 @@ const LoginForm = (props: LoginFormProps) => {
   // invites, device claims) keep their destination and are asked for the terms
   // there if needed.
   const redirectTo = (): string => postLoginDestination
+  // An ad visitor's campaign tags ride inside the destination; analytics
+  // counts sign-up views and completions per ad (DITTO-2748). Ids only.
+  const campaign = campaignOfDestination(postLoginDestination)
+  if (campaign.utm_campaign) {
+    track("campaign_signup_view", {
+      ...campaign,
+      mode: location.pathname.startsWith("/signup") ? "signup" : "login",
+    })
+  }
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -654,7 +666,7 @@ const LoginForm = (props: LoginFormProps) => {
     }
 
     const linkInProgress = await prepareProviderLink(user)
-    track(isNewUser ? "signup_completed" : "login", { method })
+    track(isNewUser ? "signup_completed" : "login", { method, ...campaign })
     // No Terms pop-up here: the welcome modal in the app asks for them.
     if (!linkInProgress) navigate(redirectTo())
   }
@@ -1836,7 +1848,7 @@ const LoginForm = (props: LoginFormProps) => {
       }
 
       // Track successful email signup
-      track("signup_completed", { method: "email" })
+      track("signup_completed", { method: "email", ...campaign })
 
       setCreatedAccountEmail(signupEmail)
       switchMode("signin")

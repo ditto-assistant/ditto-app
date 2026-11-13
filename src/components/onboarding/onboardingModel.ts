@@ -1,5 +1,10 @@
+import type { CrossToolIntent } from "@/api/crossTool"
 import type { OnboardingCredits, OnboardingRole } from "@/api/onboardingProfile"
 import { HANDLE_MAX_LENGTH, HANDLE_MIN_LENGTH } from "@/api/handle"
+import {
+  type CrossToolStepID,
+  crossToolStepIDs,
+} from "@/components/onboarding/crossToolModel"
 
 /**
  * The unified onboarding flow, as data.
@@ -19,6 +24,7 @@ export type OnboardingStepID =
   | "template"
   | "agent"
   | "notifications"
+  | CrossToolStepID
   | "done"
 
 export type OnboardingMode = "full" | "terms-only"
@@ -45,6 +51,10 @@ const STEP_META: Record<OnboardingStepID, Omit<OnboardingStepMeta, "id">> = {
   template: { label: "Your agent", required: false, counted: true },
   agent: { label: "Coding agent", required: false, counted: false },
   notifications: { label: "Notifications", required: false, counted: true },
+  "ct-tools": { label: "Your AI tools", required: false, counted: true },
+  "ct-brief": { label: "Project brief", required: false, counted: true },
+  "ct-connect": { label: "Connect", required: false, counted: true },
+  "ct-verify": { label: "Try it", required: false, counted: true },
   done: { label: "Finish", required: false, counted: false },
 }
 
@@ -55,19 +65,26 @@ export function buildOnboardingSteps(input: {
   native: boolean
   /** False under chat-first onboarding, which no longer asks for a role. */
   askRole?: boolean
+  /**
+   * A paid-ad visitor's promise (DITTO-2748): after the Terms they walk that
+   * ad's cross-tool setup instead of the general steps.
+   */
+  crossTool?: CrossToolIntent | null
 }): OnboardingStepMeta[] {
   const ids: OnboardingStepID[] =
     input.mode === "terms-only"
       ? ["terms"]
-      : [
-          "terms",
-          ...(input.askRole === false ? [] : (["role"] as const)),
-          "handle",
-          input.template ? "template" : "apps",
-          ...(input.codingAgent ? (["agent"] as const) : []),
-          ...(input.native ? (["notifications"] as const) : []),
-          "done",
-        ]
+      : input.crossTool && !input.template
+        ? ["terms", ...crossToolStepIDs(input.crossTool), "done"]
+        : [
+            "terms",
+            ...(input.askRole === false ? [] : (["role"] as const)),
+            "handle",
+            input.template ? "template" : "apps",
+            ...(input.codingAgent ? (["agent"] as const) : []),
+            ...(input.native ? (["notifications"] as const) : []),
+            "done",
+          ]
   return ids.map((id) => ({ id, ...STEP_META[id] }))
 }
 

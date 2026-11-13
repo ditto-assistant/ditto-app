@@ -55,6 +55,7 @@ type Profile = {
   role: string
   roleDetail: string
   acquisition: Record<string, string>
+  lastTouch: Record<string, string>
   steps: Record<string, "completed" | "skipped">
   startedAt: string | null
   completedAt: string | null
@@ -67,6 +68,7 @@ const freshProfile = (): Profile => ({
   role: "",
   roleDetail: "",
   acquisition: {},
+  lastTouch: {},
   steps: {},
   startedAt: null,
   completedAt: null,
@@ -79,6 +81,7 @@ const establishedProfile = (): Profile => ({
   role: "founder",
   roleDetail: "",
   acquisition: {},
+  lastTouch: {},
   steps: {
     terms: "completed",
     role: "completed",
@@ -157,16 +160,15 @@ export const onboardingProfileRoutes: SimulatorRoute[] = [
     if (typeof body.roleDetail === "string") {
       next.roleDetail = body.roleDetail.slice(0, 80)
     }
-    if (
-      body.acquisition &&
-      typeof body.acquisition === "object" &&
-      Object.keys(next.acquisition).length === 0
-    ) {
-      next.acquisition = Object.fromEntries(
+    if (body.acquisition && typeof body.acquisition === "object") {
+      const touch = Object.fromEntries(
         Object.entries(body.acquisition as Record<string, unknown>).filter(
           (entry): entry is [string, string] => typeof entry[1] === "string"
         )
       )
+      // First touch is kept; every visit with landing context is the last.
+      if (Object.keys(next.acquisition).length === 0) next.acquisition = touch
+      next.lastTouch = touch
     }
     if (body.steps && typeof body.steps === "object") {
       for (const [id, value] of Object.entries(
@@ -188,6 +190,12 @@ export const onboardingProfileRoutes: SimulatorRoute[] = [
     return reply(view())
   }),
 ]
+
+/** The cross-tool intent the simulated account arrived with, if any. */
+export function simulatorOnboardingIntent(): string {
+  const intent = profile.lastTouch.intent ?? profile.acquisition.intent ?? ""
+  return ["one-memory", "switch-ai", "tell-once"].includes(intent) ? intent : ""
+}
 
 /** Test-only: return to the scenario's starting record. */
 export function resetSimulatorOnboardingProfile(): void {

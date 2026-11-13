@@ -1,0 +1,161 @@
+import { afterEach, describe, expect, it } from "vitest"
+import { type CrossTool, CrossToolSchema } from "@/api/crossTool"
+import {
+  forgetCrossToolIntent,
+  readCrossToolIntent,
+  rememberCrossToolIntent,
+} from "@/lib/crossToolIntent"
+import {
+  crossToolIntentFrom,
+  crossToolStepIDs,
+  crossToolStepResolved,
+  plannedTools,
+  toolsToChoose,
+} from "./crossToolModel"
+import { buildOnboardingSteps } from "./onboardingModel"
+
+const state = (patch: Record<string, unknown>): CrossTool =>
+  CrossToolSchema.parse({ intent: "one-memory", ...patch })
+
+describe("cross-tool setup model", () => {
+  afterEach(() => localStorage.clear())
+
+  it("leads with the step each ad promised", () => {
+    expect(crossToolStepIDs("one-memory")).toEqual([
+      "ct-tools",
+      "ct-brief",
+      "ct-connect",
+      "ct-verify",
+    ])
+    expect(crossToolStepIDs("switch-ai")).toEqual([
+      "ct-tools",
+      "ct-brief",
+      "ct-connect",
+      "ct-verify",
+    ])
+    expect(crossToolStepIDs("tell-once")).toEqual([
+      "ct-brief",
+      "ct-tools",
+      "ct-connect",
+      "ct-verify",
+    ])
+    expect(toolsToChoose("one-memory")).toBe(2)
+    expect(toolsToChoose("switch-ai")).toBe(1)
+    expect(toolsToChoose("tell-once")).toBe(1)
+  })
+
+  it("replaces the general steps after the Terms", () => {
+    const ids = (
+      crossTool: Parameters<typeof buildOnboardingSteps>[0]["crossTool"]
+    ) =>
+      buildOnboardingSteps({
+        mode: "full",
+        template: false,
+        codingAgent: true,
+        native: true,
+        crossTool,
+      }).map((s) => s.id)
+    expect(ids("tell-once")).toEqual([
+      "terms",
+      "ct-brief",
+      "ct-tools",
+      "ct-connect",
+      "ct-verify",
+      "done",
+    ])
+    // No intent: the general flow is unchanged.
+    expect(ids(null)).toContain("handle")
+    expect(ids(null)).not.toContain("ct-brief")
+    // A template visit keeps its own flow.
+    expect(
+      buildOnboardingSteps({
+        mode: "full",
+        template: true,
+        codingAgent: false,
+        native: false,
+        crossTool: "tell-once",
+      }).map((s) => s.id)
+    ).toContain("template")
+    expect(
+      buildOnboardingSteps({
+        mode: "terms-only",
+        template: false,
+        codingAgent: false,
+        native: false,
+        crossTool: "tell-once",
+      }).map((s) => s.id)
+    ).toEqual(["terms"])
+  })
+
+  it("resumes from what the server observed, not from clicks", () => {
+    const empty = state({})
+    expect(crossToolStepResolved("ct-tools", empty, false)).toBe(false)
+    const planned = state({ plan: { tools: ["claude", "cursor", "gemini"] } })
+    // Only tools with a verified setup count as chosen.
+    expect(plannedTools(planned)).toEqual(["claude", "cursor"])
+    expect(crossToolStepResolved("ct-tools", planned, false)).toBe(true)
+    const oneConnected = state({
+      plan: { tools: ["claude", "cursor"] },
+      connections: [
+        { tool: "claude", name: "Claude", connectedAt: "2026-11-13T07:00:00Z" },
+        { tool: "cursor", name: "Cursor" },
+      ],
+    })
+    expect(crossToolStepResolved("ct-connect", oneConnected, false)).toBe(false)
+    // Retrieved by both, but only the server's outcome finishes verify.
+    const readNoOutcome = state({
+      plan: { tools: ["claude"] },
+      connections: [
+        {
+          tool: "claude",
+          connectedAt: "2026-11-13T07:00:00Z",
+          retrievedAt: "2026-11-13T07:01:00Z",
+        },
+      ],
+    })
+    expect(crossToolStepResolved("ct-verify", readNoOutcome, false)).toBe(false)
+    expect(
+      crossToolStepResolved(
+        "ct-verify",
+        state({ outcome: { completed: true, tools: ["claude"] } }),
+        false
+      )
+    ).toBe(true)
+    // An explicit skip resolves a step for resuming.
+    expect(crossToolStepResolved("ct-verify", empty, true)).toBe(true)
+    expect(crossToolStepResolved("ct-brief", undefined, false)).toBe(false)
+  })
+
+  it("takes the visit's own link first, then the server, then this browser", () => {
+    expect(
+      crossToolIntentFrom({ url: "switch-ai", lastTouch: "one-memory" })
+    ).toBe("switch-ai")
+    expect(
+      crossToolIntentFrom({ url: "pricing", lastTouch: "one-memory" })
+    ).toBe("one-memory")
+    expect(
+      crossToolIntentFrom({ firstTouch: "tell-once", local: "one-memory" })
+    ).toBe("tell-once")
+    expect(crossToolIntentFrom({ local: "one-memory" })).toBe("one-memory")
+    expect(
+      crossToolIntentFrom({ url: "xad-01", lastTouch: "", local: "<script>" })
+    ).toBeNull()
+  })
+
+  it("keeps this browser's note per account", () => {
+    rememberCrossToolIntent("uid-a", "tell-once")
+    expect(readCrossToolIntent("uid-a")).toBe("tell-once")
+    expect(readCrossToolIntent("uid-b")).toBeNull()
+    expect(readCrossToolIntent("")).toBeNull()
+    forgetCrossToolIntent("uid-a")
+    expect(readCrossToolIntent("uid-a")).toBeNull()
+    localStorage.setItem(
+      "ditto.crossToolIntent.v1.uid-c",
+      JSON.stringify({
+        intent: "tell-once",
+        at: Date.now() - 8 * 24 * 3600_000,
+      })
+    )
+    expect(readCrossToolIntent("uid-c")).toBeNull()
+  })
+})
