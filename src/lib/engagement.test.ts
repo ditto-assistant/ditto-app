@@ -420,4 +420,44 @@ describe("EngagementTracker", () => {
     await t.flush()
     expect(batches).toHaveLength(1)
   })
+
+  it("does not let a late answer for the old account pause the new one", async () => {
+    let uid = "alice"
+    let release: (v: boolean | "pause") => void = () => {}
+    const batches: { owner?: string }[] = []
+    const t = new EngagementTracker({
+      now: () => clock,
+      currentUser: () => uid,
+      send: (_events, _final, owner) => {
+        batches.push({ owner })
+        return owner === "alice"
+          ? new Promise((r) => (release = r))
+          : Promise.resolve(true)
+      },
+    })
+    t.recordCopy(PAIR)
+    const aliceFlush = t.flush()
+    uid = "bob"
+    t.recordCopy(PAIR)
+    release("pause") // alice is in no experiment; bob might be
+    await aliceFlush
+    expect(t.paused()).toBe(false)
+    expect(t.pending().events).toBe(1) // bob's copy survived
+  })
+
+  it("does not credit the old account's on-screen replies to the new one", () => {
+    let uid = "alice"
+    const t = new EngagementTracker({
+      now: () => clock,
+      currentUser: () => uid,
+    })
+    const el = document.createElement("div")
+    t.observeReading(el, PAIR)
+    show(el, 1)
+    t.noteActivity()
+    advance(2_000)
+    uid = "bob" // switched; the old row has not unmounted yet
+    advance(3_000)
+    expect(t.pending().readMs.get(PAIR) ?? 0).toBe(0)
+  })
 })

@@ -91,7 +91,11 @@ const sendBatch: SendBatch = async (events, final, owner) => {
     }
   )
   if (!result.err) return result.ok.collect === false ? "pause" : true
-  if (result.err.name === "AbortError") return true
+  // The expected account was not the active one when the request went out
+  // (a sign-out or switch mid-flush): nothing was sent. Retry; flush only
+  // requeues it into its own account's queue, so another account never
+  // inherits it.
+  if (result.err.name === "AbortError") return false
   // A backend without this endpoint answers its HTML fallback with a 200, or
   // a 404: either way it will refuse again, so stop sending for a while
   // instead of retrying every minute. So does any other 4xx but 429. Network
@@ -274,7 +278,9 @@ export class EngagementTracker {
     let ok = false
     try {
       const outcome = await this.send(batch, final, owner)
-      if (outcome === "pause") this.pause()
+      // A late answer for an account that is no longer active must not pause
+      // or clear the one that is.
+      if (outcome === "pause" && this.owner === owner) this.pause()
       ok = outcome !== false
     } catch {
       ok = false
@@ -297,8 +303,14 @@ export class EngagementTracker {
     const uid = this.currentUser()
     if (!uid) return null
     if (uid !== this.owner) {
-      this.queue = []
-      this.readMs.clear()
+      if (this.owner !== null) {
+        // A switch, not the first sign-in: nothing held belongs to the new
+        // account. Replies still on screen from the previous one must not
+        // become its read time; the observer re-adds whatever is visible.
+        this.queue = []
+        this.readMs.clear()
+        this.visible.clear()
+      }
       this.pausedUntil = 0
       this.owner = uid
     }
