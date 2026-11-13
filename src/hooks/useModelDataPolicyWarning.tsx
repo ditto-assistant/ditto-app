@@ -54,9 +54,10 @@ export function useModelDataPolicyWarning() {
                 {model.displayName} is not marked Zero Data Retention.
               </p>
               <p class="text-sm text-[var(--app-muted)]">
-                Its provider may retain prompts, review them, or use them for
-                model training according to its own data policy. Use it only for
-                content you are comfortable sharing with that provider.
+                Ditto sends it only to providers that don't train on your
+                prompts, but they may keep prompts for a limited time, for
+                example to monitor abuse. With your own OpenRouter key, your
+                OpenRouter privacy settings apply instead.
               </p>
             </div>
           </div>

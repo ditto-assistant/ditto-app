@@ -293,7 +293,7 @@ describe("ModelDetails", () => {
       screen.getByText(/keep no copy of your prompts and don't train on them/)
     ).toBeVisible()
     expect(
-      screen.getByText(/your OpenRouter privacy settings apply instead/)
+      screen.getByText(/that account.s privacy settings apply instead/)
     ).toBeVisible()
     cleanup()
     document.body.innerHTML = ""
@@ -319,7 +319,7 @@ describe("ModelDetails", () => {
       screen.getByText("Provider may retain or train on prompts")
     ).toBeVisible()
     expect(
-      screen.queryByText(/your OpenRouter privacy settings apply instead/)
+      screen.queryByText(/that account.s privacy settings apply instead/)
     ).not.toBeInTheDocument()
   })
 

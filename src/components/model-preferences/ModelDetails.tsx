@@ -206,7 +206,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                           </T>
                         )}{" "}
                         <T>
-                          With your own OpenRouter key, your OpenRouter privacy
+                          With your own provider key, that account's privacy
                           settings apply instead.
                         </T>
                       </p>
