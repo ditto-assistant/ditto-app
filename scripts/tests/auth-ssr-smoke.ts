@@ -59,6 +59,16 @@ const watched = [
   ),
   resolve("src/components/brand/DittoLogo.tsx"),
   resolve("src/lib/brand-icons.tsx"),
+  // The Terms + AI consent step shared with the app (DITTO-2792).
+  resolve("src/api/aiDataConsentPolicy.ts"),
+  resolve("src/api/termsOfServicePolicy.ts"),
+  resolve("src/components/AIDataConsentDetails.tsx"),
+  ...[
+    "ConsentDisclosure.tsx",
+    "consentStepCopy.tsx",
+    "recordConsent.ts",
+    "SignupEmailChoices.tsx",
+  ].map((name) => resolve(`src/components/onboarding/${name}`)),
   ...[
     "cn",
     "agentConnectionValue",
@@ -173,6 +183,18 @@ function json(
 // (its rollout is on). A case flips it to check the 30-day copy.
 let fixtureUntilRevoked = true
 
+// DITTO-2792: approvals for this client are refused with the backend consent
+// gate's consent_required / accept_terms until the acting account has agreed
+// to the current Terms and the AI processing notice (pkg/services/consentgate).
+const consentGatedClient = "consent-gated-client"
+const aiConsentKey = "ai-data-sharing-consent:2026-05-apple-ai-data-sharing"
+const fixtureConsent = new Map<string, { terms: boolean; ai: boolean }>()
+const consentOf = (actor: string) => {
+  if (!fixtureConsent.has(actor))
+    fixtureConsent.set(actor, { terms: false, ai: false })
+  return fixtureConsent.get(actor)!
+}
+
 const fixture = createServer(async (request, response) => {
   try {
     const url = new URL(request.url || "/", apiOrigin || "http://127.0.0.1")
@@ -240,6 +262,66 @@ const fixture = createServer(async (request, response) => {
       json(response, 200, { userID: target }, [
         `__session=${target}; Path=/; HttpOnly; SameSite=Lax`,
       ])
+      return
+    }
+    if (
+      url.pathname === "/api/v5/auth/session" &&
+      request.method === "DELETE"
+    ) {
+      const target = url.searchParams.get("userID") || ""
+      if (!roster.has(target)) {
+        json(response, 401, { code: "session_ended" })
+        return
+      }
+      json(response, 200, {}, [`__session=; Path=/; Max-Age=0`])
+      return
+    }
+    if (
+      url.pathname === "/api/v2/terms-of-service" &&
+      request.method === "GET"
+    ) {
+      json(response, 200, {
+        id: 7,
+        version: "2.0",
+        content:
+          "# Terms of Service\n\nYou keep **what you make**.\n\n<script>document.title = 'pwned'</script>",
+        published_at: "2026-05-17T00:00:00Z",
+      })
+      return
+    }
+    if (url.pathname === `/api/v2/users/${actor}/tos-status`) {
+      json(
+        response,
+        200,
+        consentOf(actor).terms
+          ? { has_accepted: true, ever_accepted: true, tos_version: "2.0" }
+          : { has_accepted: false, ever_accepted: false }
+      )
+      return
+    }
+    if (
+      url.pathname === "/api/v2/terms-of-service/accept" &&
+      request.method === "POST"
+    ) {
+      if (body.userID !== actor || body.ageAcknowledged !== true) {
+        json(response, 400, { code: "fixture_bad_terms_acceptance" })
+        return
+      }
+      consentOf(actor).terms = true
+      json(response, 200, { success: true })
+      return
+    }
+    if (url.pathname === "/api/v5/user-acknowledgements") {
+      if (request.method === "PUT") {
+        if (body.acknowledgementKey === aiConsentKey) consentOf(actor).ai = true
+        json(response, 200, body)
+        return
+      }
+      json(response, 200, {
+        acknowledgements: consentOf(actor).ai
+          ? [{ acknowledgementKey: aiConsentKey }]
+          : [],
+      })
       return
     }
     if (
@@ -356,6 +438,19 @@ const fixture = createServer(async (request, response) => {
         json(response, 500, {
           message: sentinel,
           detail: sentinel,
+          ref: "fixture-ref-2294",
+        })
+        return
+      }
+      if (
+        body.client_id === consentGatedClient &&
+        url.pathname.endsWith("/authorize") &&
+        !(consentOf(actor).terms && consentOf(actor).ai)
+      ) {
+        json(response, 403, {
+          message: sentinel,
+          code: "consent_required",
+          action: "accept_terms",
           ref: "fixture-ref-2294",
         })
         return
@@ -852,6 +947,164 @@ try {
         call?.body.authorization_never_expires === true &&
           !("authorization_duration_seconds" in (call?.body ?? {})),
         `a connection asks to last until revoked, with no duration (sent ${JSON.stringify({ never: call?.body.authorization_never_expires, seconds: call?.body.authorization_duration_seconds })})`
+      )
+    }
+  )
+
+  await runCase(
+    "consent_required shows the Terms step; agreeing completes the approval",
+    async () => {
+      fixtureConsent.delete("person-a")
+      const { page } = await open(oauthPath(undefined, consentGatedClient))
+      const [refused] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === "/auth/oauth/approve"
+        ),
+        page.getByRole("button", { name: "Continue", exact: true }).click(),
+      ])
+      check(
+        refused.status() === 200,
+        `refused approval renders the step: ${refused.status()}`
+      )
+      const firstAuthorize = latestCall("/api/v2/oauth/authorize")
+      check(
+        firstAuthorize?.body.client_id === consentGatedClient,
+        "the approval reached the backend and was refused"
+      )
+      const html = await page.content()
+      check(!html.includes(sentinel), "the backend's message is never rendered")
+      check(
+        (await page.getByTestId("auth-terms-consent").count()) === 1 &&
+          (await page.getByTestId("auth-oauth-consent").count()) === 0,
+        "the consent step replaces the approval form"
+      )
+      const text = await page.locator("body").innerText()
+      check(
+        /Meet Ditto/.test(text) &&
+          /consent to Ditto sending my messages, uploads, voice data/.test(
+            text
+          ) &&
+          /Continuing also confirms you're 18 or older\./.test(text) &&
+          !/could not be completed/.test(text),
+        "the step shows the app's consent copy, not the generic error"
+      )
+      await checkDarkPage(page, "/auth/oauth/approve (consent step)")
+
+      // The box is required: an unticked Continue posts nothing.
+      const before = mutationCalls().length
+      const box = page.getByRole("checkbox", {
+        name: "I agree to the Terms of Service and to AI processing, and I'm 18 or older.",
+      })
+      check(
+        !(await box.evaluate((element) =>
+          (element as HTMLInputElement).form!.checkValidity()
+        )),
+        "the form is invalid until the box is ticked"
+      )
+      await page.getByRole("button", { name: "Continue", exact: true }).click()
+      await delay(300)
+      check(mutationCalls().length === before, "nothing is recorded unticked")
+
+      // The full Terms open without JavaScript and render as text.
+      await page.getByText("Read the full Terms of Service").click()
+      const terms = page.getByTestId("auth-terms-text")
+      check(
+        (await terms.isVisible()) &&
+          /You keep what you make\./.test(await terms.innerText()) &&
+          (await terms.locator("script").count()) === 0 &&
+          (await page.title()) !== "pwned",
+        "the Terms render as text, never as script"
+      )
+      await page.screenshot({
+        path: `${output}/consent-step.png`,
+        fullPage: true,
+      })
+
+      let cspFormAction = false
+      page.on("console", (message) => {
+        if (message.text().includes("form-action")) cspFormAction = true
+      })
+      await box.check()
+      await Promise.all([
+        page.waitForURL(`${apiOrigin}/callback?**`),
+        page.getByRole("button", { name: "Continue", exact: true }).click(),
+      ])
+      check(!cspFormAction, "the retried approval may redirect to the callback")
+      const callback = new URL(page.url())
+      check(
+        callback.searchParams.get("code") === "fixture-authorization-code" &&
+          callback.searchParams.get("state") === "fixture-state",
+        "the original approval completes with its state"
+      )
+      const accepted = latestCall("/api/v2/terms-of-service/accept")
+      check(
+        accepted?.actor === "person-a" &&
+          accepted.body.tosID === 7 &&
+          accepted.body.ageAcknowledged === true &&
+          (accepted.body.emailChoices as { onboarding?: boolean })
+            ?.onboarding === true,
+        `the Terms are recorded as the app records them: ${JSON.stringify(accepted?.body)}`
+      )
+      const acknowledged = calls
+        .filter(
+          (call) =>
+            call.method === "PUT" &&
+            call.path === "/api/v5/user-acknowledgements"
+        )
+        .at(-1)
+      check(
+        acknowledged?.actor === "person-a" &&
+          acknowledged.body.acknowledgementKey === aiConsentKey,
+        "the AI processing consent is recorded"
+      )
+      const retried = latestCall("/api/v2/oauth/authorize")
+      check(
+        retried !== firstAuthorize &&
+          JSON.stringify(retried?.body) ===
+            JSON.stringify(firstAuthorize?.body),
+        "the same approval is made again, unchanged"
+      )
+    }
+  )
+
+  await runCase(
+    "the consent step's Decline signs this account out and approves nothing",
+    async () => {
+      fixtureConsent.delete("person-a")
+      const { page } = await open(oauthPath(undefined, consentGatedClient))
+      await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/oauth/approve"
+        ),
+        page.getByRole("button", { name: "Continue", exact: true }).click(),
+      ])
+      const before = mutationCalls().length
+      const [logout] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === "/auth/logout"
+        ),
+        page.getByRole("button", { name: "Decline and sign out" }).click(),
+      ])
+      check(logout.status() === 303, `decline signs out: ${logout.status()}`)
+      const after = mutationCalls().slice(before)
+      check(
+        after.some(
+          (call) =>
+            call.method === "DELETE" && call.path === "/api/v5/auth/session"
+        ) &&
+          !after.some((call) =>
+            [
+              "/api/v2/terms-of-service/accept",
+              "/api/v5/user-acknowledgements",
+              "/api/v2/oauth/authorize",
+            ].includes(call.path)
+          ),
+        `decline records no consent and approves nothing: ${after.map((call) => call.method + " " + call.path).join(", ")}`
       )
     }
   )
@@ -1507,7 +1760,7 @@ try {
   const report = {
     status:
       completed &&
-      cases.length === 18 &&
+      cases.length === 20 &&
       cases.every((entry) => entry.status === "pass")
         ? "pass"
         : "fail",

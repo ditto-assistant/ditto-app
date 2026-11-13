@@ -12,6 +12,7 @@ import {
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { getErrorMessage } from "@/types/errors"
+import { recordTermsAndAIConsent } from "./recordConsent"
 
 /**
  * How long saving consent may take before the person is told it failed. The
@@ -107,28 +108,29 @@ export function useAcceptTerms(options: {
       // gets through once the connection is fixed. If the old save lands
       // after all, the next press sees the Terms recorded and moves on.
       await withDeadline(
-        (async () => {
-          // A save that outlived the deadline can still land (a paused
-          // mutation resumes when the connection returns). Pressing Try again
-          // must then move on rather than re-post the Terms, which the
-          // backend refuses once they are recorded.
-          if (!hasAcceptedCurrentTOS(tosService.status, tos, user()?.uid)) {
+        // A save that outlived the deadline can still land (a paused
+        // mutation resumes when the connection returns). Pressing Try again
+        // must then move on rather than re-post the Terms, which the
+        // backend refuses once they are recorded.
+        recordTermsAndAIConsent({
+          termsAccepted: () =>
+            hasAcceptedCurrentTOS(tosService.status, tos, user()?.uid),
+          acceptTerms: async () => {
             const ok = await tosService.acceptTOS(
               tos.id,
               true,
               options.updateOnly() ? undefined : emailChoices
             )
-            if (!ok) throw new Error("Failed to record terms acceptance")
-            track("tos_accepted", {
-              new_account: options.updateOnly() ? "false" : "true",
-            })
-          }
-          if (!aiDataConsent.hasAccepted()) {
-            await aiDataConsent.acceptAIDataConsent("post_tos", {
-              passive: true,
-            })
-          }
-        })(),
+            if (ok)
+              track("tos_accepted", {
+                new_account: options.updateOnly() ? "false" : "true",
+              })
+            return ok
+          },
+          aiAccepted: () => aiDataConsent.hasAccepted(),
+          acceptAI: () =>
+            aiDataConsent.acceptAIDataConsent("post_tos", { passive: true }),
+        }),
         ACCEPT_TERMS_DEADLINE_MS
       )
       return true

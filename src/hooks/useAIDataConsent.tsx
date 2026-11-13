@@ -10,6 +10,7 @@ import {
 import {
   acceptAIDataConsent,
   AI_DATA_CONSENT_VERSION,
+  aiDataConsentMetadata,
   AIDataConsentStatus,
   aiDataConsentStatusFromAcknowledgements,
   AIDataConsentSurface,
@@ -96,17 +97,12 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
     mutationFn: (currentRequest) =>
       acceptAIDataConsent({
         version: AI_DATA_CONSENT_VERSION,
-        metadata: {
-          surface: currentRequest.surface,
-          passive: currentRequest.passive,
-          copyVersion: AI_DATA_CONSENT_VERSION,
-          // This marketplace consent exists to satisfy app-store privacy
-          // review requirements (Apple App Review and comparable Google Play
-          // disclosure expectations). It is separate from per-model data
-          // retention acknowledgements, which warn about provider storage or
-          // training policy after the user has already allowed AI processing.
-          requirement: "app_store_ai_data_sharing_consent",
-        },
+        // The app-store consent record (see aiDataConsentMetadata); the auth
+        // site writes the same one.
+        metadata: aiDataConsentMetadata(
+          currentRequest.surface,
+          currentRequest.passive
+        ),
       }),
     onSuccess: (data) => {
       const userId = user()?.uid

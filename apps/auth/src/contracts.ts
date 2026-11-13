@@ -34,6 +34,22 @@ export interface AuthFirebaseConfig {
   appId: string
 }
 
+/**
+ * The Terms + AI processing step, shown when the backend refused a decision
+ * because the account has not agreed to both yet (`consent_required`,
+ * DITTO-2792). Agreeing records consent and retries that same decision.
+ */
+export interface AuthConsentStep {
+  /** Records consent, then makes the original decision again. */
+  action: "/auth/oauth/accept-terms" | "/auth/consent/accept-terms"
+  /** The current Terms, or null when they could not be loaded. */
+  terms: { content: string } | null
+  /** A first acceptance, which may also choose signup emails. */
+  firstAcceptance: boolean
+  /** The original decision's own form fields, posted again unchanged. */
+  replay: Array<[string, string]>
+}
+
 /** Everything serialized into HTML must be safe for the person viewing it. */
 export interface AuthPageData {
   path: string
@@ -55,9 +71,12 @@ export interface AuthPageData {
     agentsFailed: boolean
   }
   appConsent?: ConsentRequest | null
+  consentStep?: AuthConsentStep
   result?: {
     kind: "approved" | "declined" | "link-incomplete"
     redirectURL?: string
     failedAccounts?: string[]
+    /** Linked accounts not added because they have not agreed to the Terms. */
+    consentAccounts?: string[]
   }
 }

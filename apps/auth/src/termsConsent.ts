@@ -1,0 +1,195 @@
+import { z } from "zod"
+import {
+  AI_DATA_CONSENT_VERSION,
+  aiDataConsentAcknowledgement,
+  aiDataConsentMetadata,
+  aiDataConsentStatusFromAcknowledgements,
+  hasAcceptedCurrentAIDataConsent,
+} from "@/api/aiDataConsentPolicy"
+import {
+  hasAcceptedCurrentTOS,
+  termsAcceptanceRequest,
+} from "@/api/termsOfServicePolicy"
+import { recordTermsAndAIConsent } from "@/components/onboarding/recordConsent"
+import { initialSignupEmailChoices } from "@/components/onboarding/SignupEmailChoices"
+import type { AuthConsentStep } from "./contracts"
+import { authAPI, type AuthAPIResult, type AuthRequestContext } from "./server"
+
+/**
+ * The backend's consent gate (pkg/services/consentgate, DITTO-2772) refuses
+ * an OAuth approval or an app's access request from an account that has not
+ * agreed to the current Terms and the AI processing notice, with errs code
+ * `consent_required` and action `accept_terms`. The auth site answers that
+ * with the app's own consent step (DITTO-2792).
+ */
+export const CONSENT_REQUIRED_CODE = "consent_required"
+export const ACCEPT_TERMS_ACTION = "accept_terms"
+
+export function consentRequired(
+  result: Pick<AuthAPIResult<unknown>, "status" | "code" | "action">
+): boolean {
+  return (
+    result.status === 403 &&
+    (result.code === CONSENT_REQUIRED_CODE ||
+      result.action === ACCEPT_TERMS_ACTION)
+  )
+}
+
+/** The step's own fields, which are never replayed into the decision. */
+const STEP_FIELDS = new Set([
+  "csrfToken",
+  "returnTo",
+  "actingUserID",
+  "userID",
+  "consent_agreed",
+  "email_updates",
+])
+
+/** The original decision's fields, so agreeing can make it again unchanged. */
+export function replayFields(form: FormData): Array<[string, string]> {
+  const fields: Array<[string, string]> = []
+  for (const [name, value] of form.entries())
+    if (typeof value === "string" && !STEP_FIELDS.has(name))
+      fields.push([name, value])
+  return fields
+}
+
+const termsSchema = z.object({
+  id: z.number(),
+  content: z.string(),
+  version: z.string(),
+})
+const statusSchema = z.object({
+  has_accepted: z.boolean(),
+  ever_accepted: z.boolean().optional(),
+  tos_version: z.string().optional(),
+})
+const acknowledgementsSchema = z.object({
+  acknowledgements: z.array(
+    z.object({
+      acknowledgementKey: z.string(),
+      metadata: z.record(z.string(), z.unknown()).optional(),
+      createdAt: z.string().optional(),
+      updatedAt: z.string().optional(),
+    })
+  ),
+})
+
+function readTerms(context: AuthRequestContext) {
+  return authAPI<unknown>(context, "/api/v2/terms-of-service")
+}
+
+function readTermsStatus(context: AuthRequestContext, userID: string) {
+  return authAPI<unknown>(
+    context,
+    `/api/v2/users/${encodeURIComponent(userID)}/tos-status`
+  )
+}
+
+/** What the consent step shows. A lookup that fails still shows the step. */
+export async function loadConsentStep(
+  context: AuthRequestContext,
+  userID: string,
+  form: FormData,
+  action: AuthConsentStep["action"]
+): Promise<AuthConsentStep> {
+  const [terms, status] = await Promise.all([
+    readTerms(context),
+    readTermsStatus(context, userID),
+  ])
+  const document = termsSchema.safeParse(terms.data)
+  const acceptance = statusSchema.safeParse(status.data)
+  return {
+    action,
+    terms: document.success ? { content: document.data.content } : null,
+    // Only a known first acceptance: the backend refuses signup email
+    // choices from an account that accepted an earlier version.
+    firstAcceptance:
+      acceptance.success && acceptance.data.ever_accepted === false,
+    replay: replayFields(form),
+  }
+}
+
+/**
+ * Record the account's agreement exactly as the app's useAcceptTerms does:
+ * the current Terms (with signup email choices on a first acceptance), then
+ * the AI processing acknowledgement, each only when not already on record.
+ * On failure, the refusal that stopped it, for its reference.
+ */
+export async function recordConsent(
+  context: AuthRequestContext,
+  userID: string,
+  emailUpdates: boolean
+): Promise<{ ok: true } | { ok: false; failure: AuthAPIResult<unknown> }> {
+  const [terms, status, acknowledgements] = await Promise.all([
+    readTerms(context),
+    readTermsStatus(context, userID),
+    authAPI<unknown>(context, "/api/v5/user-acknowledgements"),
+  ])
+  const document = termsSchema.safeParse(terms.data)
+  if (!document.success) return { ok: false, failure: terms }
+  const acceptance = statusSchema.safeParse(status.data)
+  if (!acceptance.success) return { ok: false, failure: status }
+  const acknowledged = acknowledgementsSchema.safeParse(acknowledgements.data)
+  if (!acknowledged.success) return { ok: false, failure: acknowledgements }
+
+  let failure: AuthAPIResult<unknown> | undefined
+  try {
+    await recordTermsAndAIConsent({
+      termsAccepted: () =>
+        hasAcceptedCurrentTOS(acceptance.data, document.data, undefined),
+      acceptTerms: async () => {
+        const result = await authAPI<{ success?: unknown }>(
+          context,
+          "/api/v2/terms-of-service/accept",
+          {
+            method: "POST",
+            body: termsAcceptanceRequest(
+              userID,
+              document.data.id,
+              true,
+              acceptance.data.ever_accepted === false
+                ? {
+                    ...initialSignupEmailChoices(),
+                    newsletter: emailUpdates,
+                    productUpdates: emailUpdates,
+                  }
+                : undefined
+            ),
+          }
+        )
+        if (result.data?.success === true) return true
+        failure = result
+        return false
+      },
+      aiAccepted: () =>
+        hasAcceptedCurrentAIDataConsent(
+          aiDataConsentStatusFromAcknowledgements(
+            acknowledged.data.acknowledgements
+          )
+        ),
+      acceptAI: async () => {
+        const result = await authAPI<unknown>(
+          context,
+          "/api/v5/user-acknowledgements",
+          {
+            method: "PUT",
+            body: aiDataConsentAcknowledgement(
+              {
+                version: AI_DATA_CONSENT_VERSION,
+                metadata: aiDataConsentMetadata("post_tos", true),
+              },
+              new Date().toISOString()
+            ),
+          }
+        )
+        if (result.status >= 200 && result.status < 300) return
+        failure = result
+        throw new Error("Failed to record AI processing consent")
+      },
+    })
+    return { ok: true }
+  } catch {
+    return { ok: false, failure: failure ?? { status: 500, data: null } }
+  }
+}

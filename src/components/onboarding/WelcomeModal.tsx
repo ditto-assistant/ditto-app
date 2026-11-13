@@ -8,7 +8,13 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import SignupEmailChoices, {
   initialSignupEmailChoices,
 } from "@/components/onboarding/SignupEmailChoices"
-import { Disclosure } from "@/components/onboarding/steps/TermsStep"
+import { Disclosure } from "@/components/onboarding/ConsentDisclosure"
+import {
+  ConsentAgreementLabel,
+  ConsentStatement,
+  ConsentStepLede,
+  ConsentStepTitle,
+} from "@/components/onboarding/consentStepCopy"
 import { useAcceptTerms } from "@/components/onboarding/useAcceptTerms"
 import { Button } from "@/components/ui/button"
 import {
@@ -206,7 +212,7 @@ export default function WelcomeModal(props: {
               tabIndex={-1}
               class="mt-3 text-2xl font-semibold tracking-tight focus:outline-none"
             >
-              <T>Meet Ditto</T>
+              <ConsentStepTitle />
             </DialogTitle>
             <DialogDescription class="max-w-sm text-center text-sm leading-6">
               <Show
@@ -218,10 +224,7 @@ export default function WelcomeModal(props: {
                   </T>
                 }
               >
-                <T>
-                  One assistant that remembers you and works in the apps you
-                  use. Agree below and Ditto will help you connect them.
-                </T>
+                <ConsentStepLede />
               </Show>
             </DialogDescription>
           </DialogHeader>
@@ -275,20 +278,7 @@ export default function WelcomeModal(props: {
               {/* What the box in the footer agrees to, in full. The box itself
                   sits in the footer so it is never below the fold
                   (DITTO-2164); this stays here, where there is room for it. */}
-              <div
-                id="welcome-consent-statement"
-                class="rounded-xl border border-border p-3.5 text-[13px] leading-5 text-muted-foreground"
-              >
-                <T>
-                  I agree to the Terms of Service and consent to Ditto sending
-                  my messages, uploads, voice data, and relevant app context to
-                  Ditto and selected AI providers to provide the service, as
-                  described here.
-                </T>
-                <span class="mt-1 block">
-                  <T>Continuing also confirms you're 18 or older.</T>
-                </span>
-              </div>
+              <ConsentStatement id="welcome-consent-statement" />
               <Disclosure
                 id="welcome-full-terms"
                 label={<T>Read the full Terms of Service</T>}
@@ -390,10 +380,7 @@ export default function WelcomeModal(props: {
                   class="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                 />
                 <span>
-                  <T>
-                    I agree to the Terms of Service and to AI processing, and
-                    I'm 18 or older.
-                  </T>
+                  <ConsentAgreementLabel />
                 </span>
               </label>
               <p class="flex flex-wrap gap-x-3 pl-8 text-xs leading-5 text-muted-foreground">
@@ -561,8 +548,8 @@ function ConsentStatus(props: {
               fallback={<T>Couldn't save your agreement.</T>}
             >
               <T>
-                Still couldn't save. Check your connection: a VPN or
-                firewall can block Ditto.
+                Still couldn't save. Check your connection: a VPN or firewall
+                can block Ditto.
               </T>
             </Show>{" "}
             {/* A 24px target; the negative margin keeps the line at 20px. */}

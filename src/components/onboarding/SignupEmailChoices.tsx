@@ -1,4 +1,4 @@
-import type { SignupEmailChoices as Choices } from "@/hooks/useTermsOfService"
+import type { SignupEmailChoices as Choices } from "@/api/termsOfServicePolicy"
 import { T } from "@/i18n"
 
 /**
@@ -17,8 +17,13 @@ export const initialSignupEmailChoices = (): Choices => ({
 
 export default function SignupEmailChoices(props: {
   value: Choices
-  onChange: (value: Choices) => void
+  onChange?: (value: Choices) => void
   disabled?: boolean
+  /**
+   * Posts the opt-in as `<name>=yes` from a native form, for the auth site's
+   * server-rendered consent step, which is never hydrated (DITTO-2792).
+   */
+  name?: string
 }) {
   return (
     <>
@@ -38,11 +43,13 @@ export default function SignupEmailChoices(props: {
         <label class="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm leading-6">
           <input
             type="checkbox"
+            name={props.name}
+            value={props.name ? "yes" : undefined}
             class="mt-1 h-4 w-4 shrink-0 accent-primary"
             checked={props.value.newsletter && props.value.productUpdates}
             onChange={(event) => {
               const checked = event.currentTarget.checked
-              props.onChange({
+              props.onChange?.({
                 ...props.value,
                 newsletter: checked,
                 productUpdates: checked,

@@ -4,6 +4,11 @@
 @source "../../../src/components/brand/DittoLogo.tsx";
 @source "../../../src/lib/brand-icons.tsx";
 @source "../../../src/components/agents/AgentConnectionForm.tsx";
+/* The app's Terms + AI processing step, shared with the welcome modal. */
+@source "../../../src/components/AIDataConsentDetails.tsx";
+@source "../../../src/components/onboarding/ConsentDisclosure.tsx";
+@source "../../../src/components/onboarding/consentStepCopy.tsx";
+@source "../../../src/components/onboarding/SignupEmailChoices.tsx";
 @import "../../../src/styles/variables.css";
 @import "../../../src/styles/brand-kit-themes.css";
 @import "../../../src/styles/brand-kit-fonts.css";
