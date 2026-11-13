@@ -8,6 +8,7 @@
  * list/create calls by the legacy `/api/v2/mcp/servers` block, which shares its
  * store with connectionsMcp.ts.
  */
+import { accountExportRoutes } from "./accountExports"
 import { appConnectionRoutes } from "./connectionsApps"
 import { nativeAppRoutes } from "./connectionsNativeApps"
 import { mcpServerRoutes } from "./connectionsMcp"
@@ -21,4 +22,5 @@ export const connectionRoutes: SimulatorRoute[] = [
   ...appConnectionRoutes,
   ...secretsRoutes,
   ...passportRoutes,
+  ...accountExportRoutes,
 ]
