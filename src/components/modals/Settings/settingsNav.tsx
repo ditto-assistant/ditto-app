@@ -23,6 +23,7 @@ import {
   Plug,
   ReceiptSettings,
   ShieldCheck,
+  SkillsSettings,
   UsageSettings,
   UserPlus,
   Users,
@@ -147,6 +148,15 @@ export const settingsPages = (): SettingsPage[] => [
     tabs: ["instructions"],
   },
   {
+    // Skills sit beside the instructions they extend (DITTO-1580): Markdown
+    // skills from Claude Code, Codex and Cursor plugin stores. A single
+    // agent's own skills stay in that agent's menu.
+    label: msg("Skills"),
+    icon: () => <SkillsSettings size={16} />,
+    section: "Ditto",
+    tabs: ["skills"],
+  },
+  {
     label: msg("Models"),
     icon: () => <Models size={16} />,
     section: "Ditto",
@@ -242,6 +252,29 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "headers",
       "lists",
       "emoji",
+    ],
+  },
+  {
+    id: "skills",
+    label: msg("Skills"),
+    pageTitle: msg("Skills"),
+    icon: <SkillsSettings size={16} />,
+    section: "Ditto",
+    aliases: [
+      "skills",
+      "skill",
+      "plugins",
+      "plugin",
+      "plugin store",
+      "plugin marketplace",
+      "marketplace",
+      "claude plugins",
+      "claude code plugins",
+      "codex plugins",
+      "cursor plugins",
+      "skill.md",
+      "agent skills",
+      "import skills",
     ],
   },
   {

@@ -34,6 +34,7 @@ import MergeSettingsGroups from "@/components/merge/MergeSettingsGroups"
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
+import SkillsTabContent from "@/components/modals/Settings/SkillsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import ConsolesTabContent from "@/components/modals/Settings/ConsolesTabContent"
@@ -237,6 +238,8 @@ function useSettingsContent(
             <InstructionExtensionsSection />
           </SettingsPage>
         )
+      case "skills":
+        return <SkillsTabContent />
       case "keyboard":
         return <KeyboardShortcutsTabContent />
       case "notifications":
@@ -608,6 +611,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "instructions"}>
                       {content.tabContent("instructions")}
+                    </Match>
+                    <Match when={activeTab() === "skills"}>
+                      {content.tabContent("skills")}
                     </Match>
                     <Match when={activeTab() === "keyboard"}>
                       {content.tabContent("keyboard")}

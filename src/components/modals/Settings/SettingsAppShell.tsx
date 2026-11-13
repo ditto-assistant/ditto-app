@@ -106,6 +106,11 @@ export const SettingsAppRow: Component<{
   statusInSummary?: boolean
   /** Inline control shown before the pill. Must carry `relative z-10`. */
   action?: JSX.Element
+  /**
+   * A second line under the summary, such as an app's bundled skills. Its
+   * controls must carry `relative z-10`, as `action`'s do.
+   */
+  footer?: JSX.Element
   onOpen?: () => void
   ariaLabel?: string
   ariaHaspopup?: JSX.HTMLAttributes<HTMLElement>["aria-haspopup"]
@@ -128,7 +133,9 @@ export const SettingsAppRow: Component<{
               availableLabel={props.availableLabel}
             />
           }
-        />
+        >
+          {props.footer}
+        </SettingsRow>
       }
     >
       {(onOpen) => (
@@ -176,7 +183,9 @@ export const SettingsAppRow: Component<{
           ariaHaspopup={props.ariaHaspopup ?? "dialog"}
           disabled={props.disabled}
           onActivate={() => onOpen()()}
-        />
+        >
+          {props.footer}
+        </SettingsActionRow>
       )}
     </Show>
   )

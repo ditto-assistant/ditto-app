@@ -9,6 +9,7 @@ import {
   ResponseValidationError,
 } from "@/types/errors"
 import { mergeRefusal } from "./mergeRefusal"
+import { pluginRefusal } from "./pluginRefusal"
 import { spaceTemplateRefusal } from "./spaceTemplateRefusal"
 
 /**
@@ -376,6 +377,9 @@ function classify(
   // a refused merge "not found" or "conflict" without saying what to do.
   const merge = mergeRefusal(code, t)
   if (merge) return merge
+  // Plugin-store imports: same reason, and GitHub's 502 is not Ditto's fault.
+  const plugin = pluginRefusal(code, t)
+  if (plugin) return plugin
 
   // Funds held by in-flight work are not spent: waiting releases them, and
   // telling the person to buy credits would be wrong (DITTO-1912).
