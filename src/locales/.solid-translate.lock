@@ -49749,6 +49749,974 @@
     "Start with a clear task, no apps needed": {
       "hash": "cea6f00f6ef793e6",
       "source": "Start with a clear task, no apps needed"
+    },
+    "(none)": {
+      "source": "(none)",
+      "hash": "552e423045fcbd94"
+    },
+    "{{count}} files left behind": {
+      "source": "{{count}} files left behind",
+      "hash": "daeb21b9a0dc1563"
+    },
+    "{{count}} of {{total}} skills import": {
+      "source": "{{count}} of {{total}} skills import",
+      "hash": "af72d0e6d146e4c2"
+    },
+    "{{count}} plugins": {
+      "source": "{{count}} plugins",
+      "hash": "2b54669b46676a2e"
+    },
+    "{{count}} reference files, loaded when needed": {
+      "source": "{{count}} reference files, loaded when needed",
+      "hash": "2fc66104c2268804"
+    },
+    "{{count}} servers would talk to a new host. Check that you trust them.": {
+      "source": "{{count}} servers would talk to a new host. Check that you trust them.",
+      "hash": "22c95eb9122df383"
+    },
+    "{{count}} skills": {
+      "source": "{{count}} skills",
+      "hash": "849075cabee9381f"
+    },
+    "{{count}} skills to import": {
+      "source": "{{count}} skills to import",
+      "hash": "7e43ef260ca57a1a"
+    },
+    "{{from}} to {{to}}": {
+      "source": "{{from}} to {{to}}",
+      "hash": "0470017c51dcd54d"
+    },
+    "{{name}} publishes skills that teach Ditto how to use its app. Review them before they install for your account. The app works with or without them.": {
+      "source": "{{name}} publishes skills that teach Ditto how to use its app. Review them before they install for your account. The app works with or without them.",
+      "hash": "fd08ad7532fc4123"
+    },
+    "{{vendor}} skills added": {
+      "source": "{{vendor}} skills added",
+      "hash": "aa6574f1ba405b2a"
+    },
+    "${{amount}} of usage · {{credits}}B credits": {
+      "source": "${{amount}} of usage · {{credits}}B credits",
+      "hash": "0ff476792d0c133c"
+    },
+    "1 file left behind": {
+      "source": "1 file left behind",
+      "hash": "ee100656d009e664"
+    },
+    "1 plugin": {
+      "source": "1 plugin",
+      "hash": "9d3df3bfe2c948d4"
+    },
+    "1 reference file, loaded when needed": {
+      "source": "1 reference file, loaded when needed",
+      "hash": "6bea39e501e2bc56"
+    },
+    "1 server would talk to a new host. Check that you trust it.": {
+      "source": "1 server would talk to a new host. Check that you trust it.",
+      "hash": "d07d635c97d596dd"
+    },
+    "1 skill": {
+      "source": "1 skill",
+      "hash": "623e78b5bca41393"
+    },
+    "1 skill to import": {
+      "source": "1 skill to import",
+      "hash": "aa92a67fe858d58e"
+    },
+    "A marketplace, a single plugin or a folder of SKILL.md files from Claude Code, Codex or Cursor. Public repositories only.": {
+      "source": "A marketplace, a single plugin or a folder of SKILL.md files from Claude Code, Codex or Cursor. Public repositories only.",
+      "hash": "8f9c796709137ca7"
+    },
+    "A newer version is available. Review what changes.": {
+      "source": "A newer version is available. Review what changes.",
+      "hash": "a3e5e9b8b32f7589"
+    },
+    "A one-time purchase from ${0}. It does not start a subscription or automatic refills.": {
+      "source": "A one-time purchase from ${0}. It does not start a subscription or automatic refills.",
+      "hash": "3bff1684c243e5d1"
+    },
+    "A one-time purchase. It does not start a subscription or automatic refills.": {
+      "source": "A one-time purchase. It does not start a subscription or automatic refills.",
+      "hash": "2150d03932067143"
+    },
+    "A plugin with this name is installed here. Check it for updates instead.": {
+      "source": "A plugin with this name is installed here. Check it for updates instead.",
+      "hash": "cd0c24466b41566c"
+    },
+    "Add {{vendor}} skills": {
+      "source": "Add {{vendor}} skills",
+      "hash": "57d0367a7173fb28"
+    },
+    "Add skills": {
+      "source": "Add skills",
+      "hash": "7e02e138e6a66a3c"
+    },
+    "Added": {
+      "source": "Added",
+      "hash": "6b02e0d363a4af1c"
+    },
+    "Added with the {0} app": {
+      "source": "Added with the {0} app",
+      "hash": "f2efd75d5c1f1129"
+    },
+    "After the {0} deposit, Ditto refills your credits automatically: when your balance drops below {1}, it charges your card {2} plus any tax and adds {3} of credits. Tax never adds credits but counts toward your monthly limit: a refill runs only if its full charge fits in what is left of the limit for this calendar month (UTC). You can change the limit or turn refills off in Plans & usage.": {
+      "source": "After the {0} deposit, Ditto refills your credits automatically: when your balance drops below {1}, it charges your card {2} plus any tax and adds {3} of credits. Tax never adds credits but counts toward your monthly limit: a refill runs only if its full charge fits in what is left of the limit for this calendar month (UTC). You can change the limit or turn refills off in Plans & usage.",
+      "hash": "342645b2aac67e2d"
+    },
+    "Agents in {{organization}}'s Spaces use these. Only its owners and admins can change them.": {
+      "source": "Agents in {{organization}}'s Spaces use these. Only its owners and admins can change them.",
+      "hash": "6789e54c8bdb7626"
+    },
+    "Agents in {{organization}}'s Spaces use these. Owners and admins manage them.": {
+      "source": "Agents in {{organization}}'s Spaces use these. Owners and admins manage them.",
+      "hash": "0406844e2d82723a"
+    },
+    "Agents in this organization's Spaces stop using its skills. You can install it again later.": {
+      "source": "Agents in this organization's Spaces stop using its skills. You can install it again later.",
+      "hash": "91ccfb9e85565df3"
+    },
+    "Already installed": {
+      "source": "Already installed",
+      "hash": "9616d80878133eea"
+    },
+    "Already installed for {{organization}}. Check it for updates in the list below.": {
+      "source": "Already installed for {{organization}}. Check it for updates in the list below.",
+      "hash": "f265872f84e87793"
+    },
+    "Already installed for your account. Check it for updates in Settings › Skills.": {
+      "source": "Already installed for your account. Check it for updates in Settings › Skills.",
+      "hash": "f9a93eb6f78eafaf"
+    },
+    "Already installed for your account. Check it for updates in the list below.": {
+      "source": "Already installed for your account. Check it for updates in the list below.",
+      "hash": "2df443a38f65c377"
+    },
+    "and {{count}} more": {
+      "source": "and {{count}} more",
+      "hash": "25a067fd69ff7625"
+    },
+    "App connectors": {
+      "source": "App connectors",
+      "hash": "74f93ef60e244302"
+    },
+    "Apply update": {
+      "source": "Apply update",
+      "hash": "315d3ecbc1e144f5"
+    },
+    "Back to the list": {
+      "source": "Back to the list",
+      "hash": "79b6c5ff87cfea33"
+    },
+    "Blocked": {
+      "source": "Blocked",
+      "hash": "18f2a0947f9d6523"
+    },
+    "Buy more credits": {
+      "source": "Buy more credits",
+      "hash": "eb1bc399c404d3d2"
+    },
+    "Can't be read": {
+      "source": "Can't be read",
+      "hash": "dc80019544fb4181"
+    },
+    "Can't be read: {{reason}}": {
+      "source": "Can't be read: {{reason}}",
+      "hash": "49f1dab58dafdff0"
+    },
+    "Category": {
+      "source": "Category",
+      "hash": "292c06f0045a45d0"
+    },
+    "Check {{name}} for updates": {
+      "source": "Check {{name}} for updates",
+      "hash": "d8a14ea2b1890491"
+    },
+    "Check for updates": {
+      "source": "Check for updates",
+      "hash": "f26f3275e735bdf6"
+    },
+    "Check the link, and that the repository is public.": {
+      "source": "Check the link, and that the repository is public.",
+      "hash": "dfd244c958288a7a"
+    },
+    "Check the repository link": {
+      "source": "Check the repository link",
+      "hash": "17de0ac5443c5f77"
+    },
+    "Checking for a newer version…": {
+      "source": "Checking for a newer version…",
+      "hash": "e90a2d577a3878b4"
+    },
+    "Choose a plugin to review": {
+      "source": "Choose a plugin to review",
+      "hash": "39a723d17a37d5f4"
+    },
+    "Choose to inspect": {
+      "source": "Choose to inspect",
+      "hash": "ca57c9d42d349feb"
+    },
+    "Could not confirm this workflow's status. Check it and try again.": {
+      "source": "Could not confirm this workflow's status. Check it and try again.",
+      "hash": "ea51ec6ac446c64a"
+    },
+    "Couldn't check {{name}} for updates": {
+      "source": "Couldn't check {{name}} for updates",
+      "hash": "c8dfa3ee4b542cc8"
+    },
+    "Couldn't check this workflow's status": {
+      "source": "Couldn't check this workflow's status",
+      "hash": "a4ff32efea7aaacd"
+    },
+    "Couldn't install {{name}}": {
+      "source": "Couldn't install {{name}}",
+      "hash": "d8d448a7a9ea8c54"
+    },
+    "Couldn't load {{name}}'s skills": {
+      "source": "Couldn't load {{name}}'s skills",
+      "hash": "852dea062f4da1b7"
+    },
+    "Couldn't read {{name}}": {
+      "source": "Couldn't read {{name}}",
+      "hash": "b755afa642e40562"
+    },
+    "Couldn't read that repository": {
+      "source": "Couldn't read that repository",
+      "hash": "1a288c18ec1a3797"
+    },
+    "Couldn't remove {{name}}": {
+      "source": "Couldn't remove {{name}}",
+      "hash": "84b47cc76fbea757"
+    },
+    "Couldn't save this workflow": {
+      "source": "Couldn't save this workflow",
+      "hash": "b2371150051bd8ce"
+    },
+    "Couldn't save your choice": {
+      "source": "Couldn't save your choice",
+      "hash": "8e4c4550f201f3c4"
+    },
+    "Couldn't turn off {{name}}": {
+      "source": "Couldn't turn off {{name}}",
+      "hash": "3a20584ff0e5fd56"
+    },
+    "Couldn't turn on {{name}}": {
+      "source": "Couldn't turn on {{name}}",
+      "hash": "b38d6adf3aa17871"
+    },
+    "Couldn't update {{name}}": {
+      "source": "Couldn't update {{name}}",
+      "hash": "afffaf6585743a97"
+    },
+    "Credit balance": {
+      "source": "Credit balance",
+      "hash": "c9a95c748d6c8396"
+    },
+    "Credits you can spend on usage, shown in dollars.": {
+      "source": "Credits you can spend on usage, shown in dollars.",
+      "hash": "85f0b29bd3f35517"
+    },
+    "Deposit: {0}.": {
+      "source": "Deposit: {0}.",
+      "hash": "193534c235173493"
+    },
+    "Ditto can't import from a repository this size.": {
+      "source": "Ditto can't import from a repository this size.",
+      "hash": "37a591e420db9c00"
+    },
+    "Ditto compares the installed version with the newest upstream commit. Nothing changes until you apply an update.": {
+      "source": "Ditto compares the installed version with the newest upstream commit. Nothing changes until you apply an update.",
+      "hash": "2a93c0b6f96a2411"
+    },
+    "Ditto decides when to use it; it isn't offered as a / command.": {
+      "source": "Ditto decides when to use it; it isn't offered as a / command.",
+      "hash": "b66ffa35cde997c8"
+    },
+    "Ditto found no plugin marketplace, plugin manifest or SKILL.md at that location. Try the repository's root.": {
+      "source": "Ditto found no plugin marketplace, plugin manifest or SKILL.md at that location. Try the repository's root.",
+      "hash": "84f687de90bea076"
+    },
+    "Ditto keeps these texts with the install.": {
+      "source": "Ditto keeps these texts with the install.",
+      "hash": "0f9bbbdd8756c6ad"
+    },
+    "Ditto reads public GitHub repositories. Enter owner/repo or a github.com link, then preview it again.": {
+      "source": "Ditto reads public GitHub repositories. Enter owner/repo or a github.com link, then preview it again.",
+      "hash": "eaa5c241ea85d1dd"
+    },
+    "Email sign-in links aren't available right now. Use a password or another sign-in method.": {
+      "source": "Email sign-in links aren't available right now. Use a password or another sign-in method.",
+      "hash": "cdcad1f7a0907344"
+    },
+    "Enter the email address where you received the sign-in link.": {
+      "source": "Enter the email address where you received the sign-in link.",
+      "hash": "1bafc981e257998c"
+    },
+    "Filter plugins": {
+      "source": "Filter plugins",
+      "hash": "c0be285601195f5b"
+    },
+    "Finish saving": {
+      "source": "Finish saving",
+      "hash": "4241288095e1de65"
+    },
+    "Flex is active on your account. Your credits stay in your balance if you later choose Plus or Pro.": {
+      "source": "Flex is active on your account. Your credits stay in your balance if you later choose Plus or Pro.",
+      "hash": "8bef68641841ebb5"
+    },
+    "Flex pay as you go": {
+      "source": "Flex pay as you go",
+      "hash": "5250bf3165c4afbf"
+    },
+    "Follow-up: {0}": {
+      "source": "Follow-up: {0}",
+      "hash": "56bccb4701c3c544"
+    },
+    "GitHub couldn't be read": {
+      "source": "GitHub couldn't be read",
+      "hash": "d656aa0f374a1671"
+    },
+    "GitHub repository": {
+      "source": "GitHub repository",
+      "hash": "505554929de39d80"
+    },
+    "Homepage": {
+      "source": "Homepage",
+      "hash": "9e3391e9bf072ad3"
+    },
+    "Hooks": {
+      "source": "Hooks",
+      "hash": "d412a062620ef57b"
+    },
+    "I authorize the {0} deposit and let Ditto save my card for {1} automatic refills when my balance drops below {2}, up to my monthly limit including tax.": {
+      "source": "I authorize the {0} deposit and let Ditto save my card for {1} automatic refills when my balance drops below {2}, up to my monthly limit including tax.",
+      "hash": "6ea0719ab12296fd"
+    },
+    "I reviewed these changes and want to install this version.": {
+      "source": "I reviewed these changes and want to install this version.",
+      "hash": "6e2c5bb05987fd1e"
+    },
+    "If a response stops before Ditto confirms that you applied or dismissed a workflow card, Ditto can recover the decision and show the run’s status, helping you avoid repeating an action or losing track of what happened.": {
+      "source": "If a response stops before Ditto confirms that you applied or dismissed a workflow card, Ditto can recover the decision and show the run’s status, helping you avoid repeating an action or losing track of what happened.",
+      "hash": "b30af47a7d2bdc55"
+    },
+    "Import skills from plugin stores": {
+      "source": "Import skills from plugin stores",
+      "hash": "57a2ee4ed21dfb18"
+    },
+    "Imports": {
+      "source": "Imports",
+      "hash": "7df60b64e7ef61e3"
+    },
+    "In {{repository}}. Choose to inspect": {
+      "source": "In {{repository}}. Choose to inspect",
+      "hash": "8bb2886290f39f5e"
+    },
+    "In Settings → Skills, browse supported marketplaces and repositories, review a plugin’s skills and details, then install the version you reviewed for your account or an organization you manage. Check for updates, review changes before applying them, or remove an installed plugin.": {
+      "source": "In Settings → Skills, browse supported marketplaces and repositories, review a plugin’s skills and details, then install the version you reviewed for your account or an organization you manage. Check for updates, review changes before applying them, or remove an installed plugin.",
+      "hash": "07030d7583f6469d"
+    },
+    "Includes {{amount}} of usage each month": {
+      "source": "Includes {{amount}} of usage each month",
+      "hash": "995f1df497bc4bf9"
+    },
+    "Includes skills from {{vendor}}": {
+      "source": "Includes skills from {{vendor}}",
+      "hash": "16c963ae4e165b25"
+    },
+    "Install {{skills}}": {
+      "source": "Install {{skills}}",
+      "hash": "cc235edc0e5d9bd6"
+    },
+    "Install for": {
+      "source": "Install for",
+      "hash": "83b1bc0429f4a499"
+    },
+    "Install new version": {
+      "source": "Install new version",
+      "hash": "65e5238dfadcb6f2"
+    },
+    "Installed {{name}}": {
+      "source": "Installed {{name}}",
+      "hash": "f0fc577f3754b01b"
+    },
+    "Installed {{name}} for your organization": {
+      "source": "Installed {{name}} for your organization",
+      "hash": "68851fad3721fe9f"
+    },
+    "Installed for {{organization}}": {
+      "source": "Installed for {{organization}}",
+      "hash": "b8d9af0cf608c72a"
+    },
+    "Installed for your account": {
+      "source": "Installed for your account",
+      "hash": "75042a0e05e07158"
+    },
+    "Installed plugins didn't load.": {
+      "source": "Installed plugins didn't load.",
+      "hash": "faf9d54e4299b806"
+    },
+    "Installing connects nothing. A remote server connects through Connectors or Custom tools (MCP), with its own sign-in. Local servers aren't supported yet.": {
+      "source": "Installing connects nothing. A remote server connects through Connectors or Custom tools (MCP), with its own sign-in. Local servers aren't supported yet.",
+      "hash": "ecdc182ea34310e4"
+    },
+    "Installs are pinned to commit {{commit}} and never update on their own. Check for updates shows what changed before anything applies.": {
+      "source": "Installs are pinned to commit {{commit}} and never update on their own. Check for updates shows what changed before anything applies.",
+      "hash": "1ed155636cf97cd9"
+    },
+    "It changes an MCP server host, adds code, or changes the publisher or licence.": {
+      "source": "It changes an MCP server host, adds code, or changes the publisher or licence.",
+      "hash": "8158cfeefd4c03cd"
+    },
+    "It changes something you approved when you installed this plugin, so review it as if you were installing it for the first time:": {
+      "source": "It changes something you approved when you installed this plugin, so review it as if you were installing it for the first time:",
+      "hash": "c430ff982677f1ae"
+    },
+    "Its skills need scripts Ditto can't run yet": {
+      "source": "Its skills need scripts Ditto can't run yet",
+      "hash": "33c0be616740d8c4"
+    },
+    "Keep workflow decisions on track": {
+      "source": "Keep workflow decisions on track",
+      "hash": "9bd1140ef5bce140"
+    },
+    "Language servers": {
+      "source": "Language servers",
+      "hash": "9b7e9458f2bd8235"
+    },
+    "Let agents use {{name}}": {
+      "source": "Let agents use {{name}}",
+      "hash": "f0e353aae7675e73"
+    },
+    "Licence": {
+      "source": "Licence",
+      "hash": "f3ec8e880a46c8a6"
+    },
+    "Licence and notices": {
+      "source": "Licence and notices",
+      "hash": "ded1846d98a10326"
+    },
+    "Licence not accepted": {
+      "source": "Licence not accepted",
+      "hash": "4fa4b468ff2bf624"
+    },
+    "Listed in": {
+      "source": "Listed in",
+      "hash": "029ffcb94d249a90"
+    },
+    "Listed in {0}": {
+      "source": "Listed in {0}",
+      "hash": "fae3707b28215d07"
+    },
+    "Loading installed plugins…": {
+      "source": "Loading installed plugins…",
+      "hash": "b7e3e25cc3046c43"
+    },
+    "Local MCP servers": {
+      "source": "Local MCP servers",
+      "hash": "2fd19ba10cd709df"
+    },
+    "Manifest problems": {
+      "source": "Manifest problems",
+      "hash": "96c156cf2d22928d"
+    },
+    "MCP servers it names": {
+      "source": "MCP servers it names",
+      "hash": "558ff84be695cfda"
+    },
+    "Monthly limit for automatic refills (USD)": {
+      "source": "Monthly limit for automatic refills (USD)",
+      "hash": "a4552d0ea4f6616d"
+    },
+    "Monthly plan credits are used first, then your credit balance. Use your existing credits without setting a spend limit or enabling auto-top-up. Purchase limits apply only to buying more credits.": {
+      "source": "Monthly plan credits are used first, then your credit balance. Use your existing credits without setting a spend limit or enabling auto-top-up. Purchase limits apply only to buying more credits.",
+      "hash": "918916375d364d7b"
+    },
+    "My account": {
+      "source": "My account",
+      "hash": "b53181a4d853c390"
+    },
+    "Name, category, author or licence": {
+      "source": "Name, category, author or licence",
+      "hash": "3886a9719f34c26b"
+    },
+    "Needs review": {
+      "source": "Needs review",
+      "hash": "07297fa94a997d0f"
+    },
+    "New host": {
+      "source": "New host",
+      "hash": "f74f4f9007603017"
+    },
+    "No licence": {
+      "source": "No licence",
+      "hash": "c6feefa80cdf8538"
+    },
+    "No plugins installed yet.": {
+      "source": "No plugins installed yet.",
+      "hash": "5c48dbc139948d98"
+    },
+    "No plugins match. Clear the filter to see them all.": {
+      "source": "No plugins match. Clear the filter to see them all.",
+      "hash": "869c6a0abceaeb5c"
+    },
+    "No skills Ditto can import yet": {
+      "source": "No skills Ditto can import yet",
+      "hash": "ffb48451b45c374e"
+    },
+    "No skills to import": {
+      "source": "No skills to import",
+      "hash": "b59db4dd0f0e1c92"
+    },
+    "No subscription or monthly fee.": {
+      "source": "No subscription or monthly fee.",
+      "hash": "273180e0af585431"
+    },
+    "No subscription or monthly fee. Your {0} deposit becomes {1} of usage credits.": {
+      "source": "No subscription or monthly fee. Your {0} deposit becomes {1} of usage credits.",
+      "hash": "8595946a3b08d240"
+    },
+    "None declared": {
+      "source": "None declared",
+      "hash": "648cb0dad5013ff0"
+    },
+    "Not imported": {
+      "source": "Not imported",
+      "hash": "a37f7e6bfe00fe20"
+    },
+    "Not yet supported": {
+      "source": "Not yet supported",
+      "hash": "512c274e1bb5c429"
+    },
+    "Nothing in this plugin can be imported yet. The reasons are listed below.": {
+      "source": "Nothing in this plugin can be imported yet. The reasons are listed below.",
+      "hash": "9dcde4a5658d6d98"
+    },
+    "Nothing to import there": {
+      "source": "Nothing to import there",
+      "hash": "77ba7610437181a8"
+    },
+    "one-time deposit": {
+      "source": "one-time deposit",
+      "hash": "b285d4a51960ffd9"
+    },
+    "Only plugins with skills to import": {
+      "source": "Only plugins with skills to import",
+      "hash": "746277ebdc5a1246"
+    },
+    "Only the commit moved: no skill text, MCP server, code, publisher or licence changes.": {
+      "source": "Only the commit moved: no skill text, MCP server, code, publisher or licence changes.",
+      "hash": "ff446ebd7cc19437"
+    },
+    "Open an agent's menu in the sidebar and choose Skills. Those skills stay with that agent.": {
+      "source": "Open an agent's menu in the sidebar and choose Skills. Those skills stay with that agent.",
+      "hash": "5c052a07ab357e1e"
+    },
+    "Optional Flex: pay as you go": {
+      "source": "Optional Flex: pay as you go",
+      "hash": "37b248ca0826b93f"
+    },
+    "Optional Flex: pay as you go after a {{amount}} deposit": {
+      "source": "Optional Flex: pay as you go after a {{amount}} deposit",
+      "hash": "ccbe7dfb67e9fb83"
+    },
+    "Or buy credits without a subscription": {
+      "source": "Or buy credits without a subscription",
+      "hash": "4b69705b73276fe5"
+    },
+    "Output styles": {
+      "source": "Output styles",
+      "hash": "e7f7319d1e9723ae"
+    },
+    "owner/repo or a github.com link": {
+      "source": "owner/repo or a github.com link",
+      "hash": "5b740c98a30a4bea"
+    },
+    "Payment fee held back: {0}.": {
+      "source": "Payment fee held back: {0}.",
+      "hash": "be674b1dc94df207"
+    },
+    "Plans & usage now uses the same Free, Flex, Plus, and Pro names and pricing language as the pricing page. It explains how Flex deposits become usage credits, when paid chat connections unlock, and how automatic refills work, including the monthly limit and tax. Credit purchases and balances are also described more clearly.": {
+      "source": "Plans & usage now uses the same Free, Flex, Plus, and Pro names and pricing language as the pricing page. It explains how Flex deposits become usage credits, when paid chat connections unlock, and how automatic refills work, including the monthly limit and tax. Credit purchases and balances are also described more clearly.",
+      "hash": "36d87aeed6afeae2"
+    },
+    "Plugin limit reached": {
+      "source": "Plugin limit reached",
+      "hash": "8fc6ddad06efbea9"
+    },
+    "Preview a repository above to choose skills to install.": {
+      "source": "Preview a repository above to choose skills to install.",
+      "hash": "89386b736060ea21"
+    },
+    "Preview the repository again and choose from its list.": {
+      "source": "Preview the repository again and choose from its list.",
+      "hash": "ba7073b7458a1c1c"
+    },
+    "Published for": {
+      "source": "Published for",
+      "hash": "c068322f93581d90"
+    },
+    "Publisher": {
+      "source": "Publisher",
+      "hash": "21378545892f1fe2"
+    },
+    "Reading the reviewed version…": {
+      "source": "Reading the reviewed version…",
+      "hash": "e4a83d890bf08f10"
+    },
+    "Recover workflow card decisions": {
+      "source": "Recover workflow card decisions",
+      "hash": "11dce195c6e64881"
+    },
+    "Refused": {
+      "source": "Refused",
+      "hash": "66b873543aebf01b"
+    },
+    "Remote MCP servers": {
+      "source": "Remote MCP servers",
+      "hash": "a95140bd1498ff10"
+    },
+    "Removed": {
+      "source": "Removed",
+      "hash": "4118fb4fed0ecec9"
+    },
+    "Removed {{name}}": {
+      "source": "Removed {{name}}",
+      "hash": "eb4d4699940c9150"
+    },
+    "Repository not found": {
+      "source": "Repository not found",
+      "hash": "ac7fa455a233c063"
+    },
+    "Retry dismissal": {
+      "source": "Retry dismissal",
+      "hash": "d17e7e35b7aca14e"
+    },
+    "Retry saving": {
+      "source": "Retry saving",
+      "hash": "3adee60b233635b8"
+    },
+    "Review {{name}}": {
+      "source": "Review {{name}}",
+      "hash": "72a85adbeab345ed"
+    },
+    "Review and install skills from GitHub": {
+      "source": "Review and install skills from GitHub",
+      "hash": "eced20a2f4fc2334"
+    },
+    "Review before installing": {
+      "source": "Review before installing",
+      "hash": "9a394c196120ef7e"
+    },
+    "Review the latest version before installing it.": {
+      "source": "Review the latest version before installing it.",
+      "hash": "334b69afdfdd6b29"
+    },
+    "Review this update as a new install": {
+      "source": "Review this update as a new install",
+      "hash": "d0bc3870bf449b30"
+    },
+    "Rules": {
+      "source": "Rules",
+      "hash": "4228aeb07c410ffc"
+    },
+    "Runs only when you type /{{command}}": {
+      "source": "Runs only when you type /{{command}}",
+      "hash": "77dd9364feaf3415"
+    },
+    "See clearer plan and refill details": {
+      "source": "See clearer plan and refill details",
+      "hash": "81cfb4dc88a0be2d"
+    },
+    "Set up separately": {
+      "source": "Set up separately",
+      "hash": "6f5a95bc13177c4e"
+    },
+    "Show {{count}} more": {
+      "source": "Show {{count}} more",
+      "hash": "d94a0e3b18cc208e"
+    },
+    "Show changes to {{name}}": {
+      "source": "Show changes to {{name}}",
+      "hash": "5c4122a07a4a315e"
+    },
+    "Show SKILL.md": {
+      "source": "Show SKILL.md",
+      "hash": "f69c97f2adaed19e"
+    },
+    "Showing {{shown}} of {{total}}": {
+      "source": "Showing {{shown}} of {{total}}",
+      "hash": "b4780203aeffa707"
+    },
+    "SKILL.md folders": {
+      "source": "SKILL.md folders",
+      "hash": "0cc68a3732ad5f59"
+    },
+    "Skills for one agent": {
+      "source": "Skills for one agent",
+      "hash": "93d3bfa8934f3b92"
+    },
+    "Skills from {{name}}": {
+      "source": "Skills from {{name}}",
+      "hash": "48c981f675f9dc14"
+    },
+    "Skills from plugin stores": {
+      "source": "Skills from plugin stores",
+      "hash": "68a60ed4e0cfdf13"
+    },
+    "Skills in {{name}}": {
+      "source": "Skills in {{name}}",
+      "hash": "b8232f2800908e78"
+    },
+    "Skills that install ({{count}})": {
+      "source": "Skills that install ({{count}})",
+      "hash": "52640ba218e1dba4"
+    },
+    "Slack, Telegram and other paid chat connections unlock once the deposit is paid.": {
+      "source": "Slack, Telegram and other paid chat connections unlock once the deposit is paid.",
+      "hash": "cc1c78e4586fdfbd"
+    },
+    "Start free, then pay as you go with Flex or choose a monthly plan. You review the price before paying.": {
+      "source": "Start free, then pay as you go with Flex or choose a monthly plan. You review the price before paying.",
+      "hash": "652f41b0fc1e76af"
+    },
+    "Starting Flex asks you to authorize automatic refills. You set a monthly limit, which includes tax, and can turn refills off later in Plans & usage.": {
+      "source": "Starting Flex asks you to authorize automatic refills. You set a monthly limit, which includes tax, and can turn refills off later in Plans & usage.",
+      "hash": "a2db1b63ccd4f24a"
+    },
+    "Stripe adds any tax on the checkout page.": {
+      "source": "Stripe adds any tax on the checkout page.",
+      "hash": "372c36947b779250"
+    },
+    "That email already signs in to another Ditto account.": {
+      "source": "That email already signs in to another Ditto account.",
+      "hash": "1a4178a4cb00d0fe"
+    },
+    "That link is for a different account. Sign out, then open it again.": {
+      "source": "That link is for a different account. Sign out, then open it again.",
+      "hash": "6aa56665d031875d"
+    },
+    "That plugin isn't listed there": {
+      "source": "That plugin isn't listed there",
+      "hash": "6af0c4fa931e46b6"
+    },
+    "That repository is too large": {
+      "source": "That repository is too large",
+      "hash": "8ed2539a3b4ac2f4"
+    },
+    "The deposit preview expired. Preview the deposit again.": {
+      "source": "The deposit preview expired. Preview the deposit again.",
+      "hash": "86cb6161b994e027"
+    },
+    "The installed version keeps working.": {
+      "source": "The installed version keeps working.",
+      "hash": "f0a5cffdd66c0773"
+    },
+    "The limit must be at least {0}, enough for one {1} refill plus tax.": {
+      "source": "The limit must be at least {0}, enough for one {1} refill plus tax.",
+      "hash": "e204c58e45fb7596"
+    },
+    "The plugin changed after you opened it. This is its current version; review it again before installing.": {
+      "source": "The plugin changed after you opened it. This is its current version; review it again before installing.",
+      "hash": "c5a1582e69b58312"
+    },
+    "The plugin changed since you reviewed it": {
+      "source": "The plugin changed since you reviewed it",
+      "hash": "0f37f8f5ae9bbb8f"
+    },
+    "The plugin changed upstream while you were reviewing. These are its latest changes.": {
+      "source": "The plugin changed upstream while you were reviewing. These are its latest changes.",
+      "hash": "dd9f8cab2a8ee491"
+    },
+    "The review lists why each part of this plugin was left out.": {
+      "source": "The review lists why each part of this plugin was left out.",
+      "hash": "df6bcd74affec4e1"
+    },
+    "This limit caps what auto-top-up charges your card each calendar month (UTC), tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.": {
+      "source": "This limit caps what auto-top-up charges your card each calendar month (UTC), tax included. A top-up runs only if its full charge fits in what is left. Spending credits already in your wallet is not limited.",
+      "hash": "bb3891d0c857acfb"
+    },
+    "This plugin changed upstream after you opened it. This is its latest version; review it again before installing.": {
+      "source": "This plugin changed upstream after you opened it. This is its latest version; review it again before installing.",
+      "hash": "b1f095f318bdc707"
+    },
+    "This sign-in link has expired or was already used. Send yourself a new one.": {
+      "source": "This sign-in link has expired or was already used. Send yourself a new one.",
+      "hash": "5af413fa54ec3810"
+    },
+    "This sign-in link has expired. Send yourself a new one.": {
+      "source": "This sign-in link has expired. Send yourself a new one.",
+      "hash": "06b26f3d3ab3b8dd"
+    },
+    "This update can't be installed": {
+      "source": "This update can't be installed",
+      "hash": "a6bc5a00fad3ddb3"
+    },
+    "This update counts as a new install": {
+      "source": "This update counts as a new install",
+      "hash": "1785a41dd025bf35"
+    },
+    "Total with tax: {0}.": {
+      "source": "Total with tax: {0}.",
+      "hash": "f7cc02fbcec5c25b"
+    },
+    "Try": {
+      "source": "Try",
+      "hash": "85d6c0718cfecca1"
+    },
+    "Try again in a minute.": {
+      "source": "Try again in a minute.",
+      "hash": "e07b8e3a65fe62a5"
+    },
+    "Understand plans and credits": {
+      "source": "Understand plans and credits",
+      "hash": "0e4ecd46d809673c"
+    },
+    "Up to 32 plugins can be installed here. Remove one first.": {
+      "source": "Up to 32 plugins can be installed here. Remove one first.",
+      "hash": "14a43ba13a0cce33"
+    },
+    "Up to date. This is the newest version upstream.": {
+      "source": "Up to date. This is the newest version upstream.",
+      "hash": "85e98eec5d800731"
+    },
+    "Updated {{name}}": {
+      "source": "Updated {{name}}",
+      "hash": "6a26e4912a06248f"
+    },
+    "Updates for {{name}}": {
+      "source": "Updates for {{name}}",
+      "hash": "e10a9c5371f352ce"
+    },
+    "Usage beyond what is included comes from your credit balance. Automatic refills stay off unless you turn them on.": {
+      "source": "Usage beyond what is included comes from your credit balance. Automatic refills stay off unless you turn them on.",
+      "hash": "2c99683f67247c79"
+    },
+    "Usage is paid with credits: {0} credits = $1 of usage, so amounts here are shown in dollars.": {
+      "source": "Usage is paid with credits: {0} credits = $1 of usage, so amounts here are shown in dollars.",
+      "hash": "22e1dc0621d8f43e"
+    },
+    "Use Markdown skills published for Claude Code, Codex and Cursor. Ditto shows every skill, its licence and what it leaves out before anything installs. Installs are pinned to the commit you review and never update on their own.": {
+      "source": "Use Markdown skills published for Claude Code, Codex and Cursor. Ditto shows every skill, its licence and what it leaves out before anything installs. Installs are pinned to the commit you review and never update on their own.",
+      "hash": "72e3d88586322aff"
+    },
+    "User settings": {
+      "source": "User settings",
+      "hash": "2b363e8753b8a54b"
+    },
+    "Write or import a single SKILL.md": {
+      "source": "Write or import a single SKILL.md",
+      "hash": "a896ae87f9577964"
+    },
+    "You get {0} of usage credits. This preview is valid until {1}.": {
+      "source": "You get {0} of usage credits. This preview is valid until {1}.",
+      "hash": "67a4158ee1128194"
+    },
+    "Your agents stop using its skills. You can install it again later.": {
+      "source": "Your agents stop using its skills. You can install it again later.",
+      "hash": "3ac8ac30e6fb6b0c"
+    },
+    "Your agents use these everywhere except an organization's Spaces, which use that organization's installs.": {
+      "source": "Your agents use these everywhere except an organization's Spaces, which use that organization's installs.",
+      "hash": "0ec23970556ae086"
+    },
+    "Your credit balance pays for usage. Free and Flex do not include monthly credits.": {
+      "source": "Your credit balance pays for usage. Free and Flex do not include monthly credits.",
+      "hash": "85d94f7781d62da3"
+    },
+    "Can't find it? Check your spam or junk folder.": {
+      "hash": "18ddc94a62210a79",
+      "source": "Can't find it? Check your spam or junk folder."
+    },
+    "Check your email": {
+      "hash": "7732287944e204a9",
+      "source": "Check your email"
+    },
+    "Confirm your email": {
+      "hash": "0d1fe19967e25e33",
+      "source": "Confirm your email"
+    },
+    "Create an account or sign in without a password": {
+      "hash": "3fbdd3d68c5f6051",
+      "source": "Create an account or sign in without a password"
+    },
+    "Email me a sign-in link": {
+      "hash": "91fbfebf41d86a8c",
+      "source": "Email me a sign-in link"
+    },
+    "Email me a sign-in link instead": {
+      "hash": "92d9938f711e33af",
+      "source": "Email me a sign-in link instead"
+    },
+    "Enter your email to finish signing in.": {
+      "hash": "3105dd664807a7e3",
+      "source": "Enter your email to finish signing in."
+    },
+    "Finishing sign-in from your email link.": {
+      "hash": "513fcac377209dd5",
+      "source": "Finishing sign-in from your email link."
+    },
+    "For your security, enter the email address where you received this sign-in link.": {
+      "hash": "771e5ba877bb7fb7",
+      "source": "For your security, enter the email address where you received this sign-in link."
+    },
+    "If you set a password but never confirmed this email, the link replaces that password. You can set a new one with \"Forgot your password?\".": {
+      "hash": "f1d8a4def8e13398",
+      "source": "If you set a password but never confirmed this email, the link replaces that password. You can set a new one with \"Forgot your password?\"."
+    },
+    "On the web, sign up with an emailed link to verify your address and sign in in one step, or request a link when signing in. You can still choose password signup; native, desktop, and installed web apps continue to use passwords.": {
+      "hash": "7935eddfceef0bd3",
+      "source": "On the web, sign up with an emailed link to verify your address and sign in in one step, or request a link when signing in. You can still choose password signup; native, desktop, and installed web apps continue to use passwords."
+    },
+    "Open the link we sent to finish signing in.": {
+      "hash": "cb710289195682ea",
+      "source": "Open the link we sent to finish signing in."
+    },
+    "Resend link": {
+      "hash": "25a200daeda8bad0",
+      "source": "Resend link"
+    },
+    "Resend link in {{time}}": {
+      "hash": "b9f36a018fa6b219",
+      "source": "Resend link in {{time}}"
+    },
+    "Sending link...": {
+      "hash": "d8743f8c61c7a318",
+      "source": "Sending link..."
+    },
+    "Sign in with an email link": {
+      "hash": "3d13a40b3f4ff7e1",
+      "source": "Sign in with an email link"
+    },
+    "Sign-in links don't work on this address yet. Open app.heyditto.ai to continue.": {
+      "hash": "5cb5dabe8bda7f9f",
+      "source": "Sign-in links don't work on this address yet. Open app.heyditto.ai to continue."
+    },
+    "Signing you in": {
+      "hash": "5bd41da830c61222",
+      "source": "Signing you in"
+    },
+    "Use a different email": {
+      "hash": "b7337027ef1f69f1",
+      "source": "Use a different email"
+    },
+    "Use a password instead": {
+      "hash": "cd40fe2dcba73a55",
+      "source": "Use a password instead"
+    },
+    "We couldn't send the sign-in link. Please try again.": {
+      "hash": "a7ee2eded9aadae2",
+      "source": "We couldn't send the sign-in link. Please try again."
+    },
+    "We couldn't sign you in with that link. Please try again.": {
+      "hash": "00fa0c16b4556d8e",
+      "source": "We couldn't sign you in with that link. Please try again."
+    },
+    "We sent a sign-in link to {0}. Open it on this device to finish. It also confirms your email.": {
+      "hash": "bdc6ec70887dfd9d",
+      "source": "We sent a sign-in link to {0}. Open it on this device to finish. It also confirms your email."
+    },
+    "You can now sign in with links sent to email.": {
+      "hash": "796789a089e85163",
+      "source": "You can now sign in with links sent to email."
     }
   }
 }
