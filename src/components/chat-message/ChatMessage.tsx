@@ -27,6 +27,7 @@ import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { msg, T, useT, Var } from "@/i18n"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { engagement } from "@/lib/engagement"
 import {
   HapticPattern,
   triggerGestureHaptic,
@@ -591,11 +592,34 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       const success = await copyTextToClipboard(textToCopy)
       if (!success) {
         toast.error(t(msg("Failed to copy to clipboard")))
+      } else if (isModelReply()) {
+        engagement.recordCopy(props.menuProps.id)
       }
       return success
     }
     return false
   }
+  // Reading time for default-model experiments (src/lib/engagement.ts): a
+  // finished reply with a saved id counts while it is on screen.
+  // A reply a model wrote for this chat — not a connected chat's transcript,
+  // an onboarding card or a live-mode summary.
+  const isModelReply = () =>
+    !props.isUser &&
+    !connectorSource() &&
+    !isOnboardingMessage() &&
+    !isRealtimeSummary()
+  const [rowElement, setRowElement] = createSignal<HTMLDivElement>()
+  createEffect(
+    () => ({
+      el: rowElement(),
+      pairId: props.menuProps.id,
+      track: isModelReply() && !isStreaming(),
+    }),
+    ({ el, pairId, track }) => {
+      if (!el || !track) return
+      return engagement.observeReading(el, pairId)
+    }
+  )
   // In the phone's action sheet the sheet has its own Copy row.
   const MessageUtility = (utility: { inSheet?: boolean }) => (
     <div
@@ -727,6 +751,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   : undefined
               }
               pairID={props.menuProps.id}
+              tracksEngagement={isModelReply()}
               kgID={props.kgID}
               hideActions={props.hideActions}
               isOptimistic={props.isOptimistic}
@@ -747,6 +772,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
+      ref={setRowElement}
       class={[
         cn(
           "chat-message-row flex flex-col w-full", // stack each message

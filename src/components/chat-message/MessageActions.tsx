@@ -32,6 +32,7 @@ import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { engagement } from "@/lib/engagement"
 import { restoreMathSource, withMath } from "@/lib/markdownMath"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
@@ -90,6 +91,8 @@ interface MessageActionsProps {
    */
   forwardSource?: string
   pairID: string
+  /** Copies count as engagement with a model's reply (src/lib/engagement.ts). */
+  tracksEngagement?: boolean
   /** Immutable canonical KG of the rendered source pair. */
   kgID?: string
   hideActions: {
@@ -353,6 +356,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
       toast.error(t(msg("Failed to copy to clipboard")))
       return
     }
+    if (props.tracksEngagement) engagement.recordCopy(props.pairID)
 
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)

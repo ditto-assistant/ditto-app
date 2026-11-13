@@ -6857,6 +6857,12 @@ const handleSimulatorRequest = (
     return { handled: true, status: 204 }
   }
 
+  // Engagement batches (src/lib/engagement.ts) leave every chat surface; the
+  // harnesses must not send them to a real backend.
+  if (path === "/api/v5/engagement/events" && method === "POST") {
+    return { handled: true, status: 200, body: { stored: 0, dropped: 0 } }
+  }
+
   // Cross-agent Files feed. The real endpoint replaced a client fan-out of one
   // request per agent (~1000 of them); the simulator must serve it or the
   // scroll/stability harnesses fall through to a real backend.

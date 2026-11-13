@@ -109,6 +109,11 @@ vi.mock("@/lib/analytics", () => ({
   track: trackMock,
 }))
 
+const { recordCopyMock } = vi.hoisted(() => ({ recordCopyMock: vi.fn() }))
+vi.mock("@/lib/engagement", () => ({
+  engagement: { recordCopy: recordCopyMock },
+}))
+
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   findKnowledgeGraphByAlias: () => undefined,
   useAccessibleKnowledgeGraphs: () => ({
@@ -634,6 +639,37 @@ describe("MessageActions - plain-text copy", () => {
     })
     expect(trackMock).toHaveBeenCalledWith("conversation", {
       action: "copy_unformatted",
+    })
+    // Not marked as a model reply (a transcript row): no engagement event.
+    expect(recordCopyMock).not.toHaveBeenCalled()
+  })
+
+  it("records a plain-text copy of a model reply as engagement", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        canCopyUnformatted
+        copyUnformattedSource="**Done.**"
+        tracksEngagement
+      />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    flush()
+    const copyPlainItem = await screen.findByRole("menuitem", {
+      name: "Copy unformatted",
+    })
+    fireEvent.pointerDown(copyPlainItem, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.pointerUp(copyPlainItem, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.click(copyPlainItem)
+    flush()
+    await waitFor(() => {
+      expect(recordCopyMock).toHaveBeenCalledWith(baseProps.pairID)
     })
   })
 
