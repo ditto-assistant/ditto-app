@@ -637,6 +637,23 @@ async function afterPaint(page: Page) {
   )
 }
 
+async function closeLauncher(page: Page) {
+  if (
+    await page
+      .locator(".launcher:visible")
+      .isVisible()
+      .catch(() => false)
+  ) {
+    await page
+      .getByRole("button", { name: /^Apps, code and tools/ })
+      .first()
+      .click()
+    await page
+      .locator(".launcher:visible")
+      .waitFor({ state: "hidden", timeout: 10000 })
+  }
+}
+
 async function readTrace(cdp: CDPSession): Promise<string> {
   const completed = new Promise<{ stream?: string }>((resolve) =>
     cdp.once("Tracing.tracingComplete", resolve)
@@ -883,7 +900,7 @@ async function oneRun(
             .first()
             .click()
           await page.getByRole("menu").waitFor({ state: "visible" })
-          await page.keyboard.press("Escape")
+          await closeLauncher(page)
           bootstrapEnd = Date.now()
         },
         true
@@ -993,10 +1010,9 @@ async function oneRun(
           .getByRole("button", { name: /^Apps, code and tools/ })
           .first()
           .click({ timeout: 10_000 })
-        const row = page.getByRole("menuitem", {
-          name: SPEC.endpoints[busiest].slug,
-          exact: true,
-        })
+        const row = page
+          .locator(".launcher:visible")
+          .getByText(SPEC.endpoints[busiest].slug, { exact: true })
         const clicked = await row
           .click({ timeout: 10_000 })
           .then(() => true)
@@ -1008,7 +1024,7 @@ async function oneRun(
               .allTextContents()
               .catch(() => [])
         await page.waitForTimeout(800)
-        await page.keyboard.press("Escape").catch(() => {})
+        await closeLauncher(page)
         return clicked
           ? { note: "row clicked" }
           : {
