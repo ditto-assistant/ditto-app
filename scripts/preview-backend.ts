@@ -74,13 +74,14 @@ export type DatabaseMode = "trimmed" | "full"
 /** Stale database markers are inert, including malformed or duplicate ones. */
 export function ignoredDatabaseMarkerNote(title: string): string | null {
   return /\[(?:db|database)[=:]/i.test(title)
-    ? "Database title markers are ignored. Named PR previews always use trimmed tester data; use migration rehearsal for full production data. Compatibility QA lanes remain full."
+    ? "Database title markers are ignored. Named PR previews always use trimmed tester data, and the summary reports the database each backend actually has; use migration rehearsal for full production data."
     : null
 }
 
 /** Human wording for summaries and the sticky test-account comment. */
 export function describeDatabaseMode(mode: string): string {
-  if (mode === "full") return "full production clone (compatibility lane only)"
+  if (mode === "full")
+    return "full production clone (real user data); it predates the DITTO-2772 trim, and only a redeploy under the tester-only coordinator replaces it"
   if (mode === "full-fallback")
     return "full production clone from a legacy coordinator fallback; reinstall the coordinator and recreate this preview"
   if (mode === "trimmed")
@@ -258,6 +259,25 @@ async function laneHealthPayload(
   const body = await response.text()
   if (!body.trim()) throw new Error(host + " is not serving a backend")
   return JSON.parse(body) as HealthPayload
+}
+
+/**
+ * The database scope a lane's last deploy recorded, from a read-only
+ * coordinator `status`. Never a guess: a failed or unreadable answer is
+ * "unknown", and it never fails the caller.
+ */
+export function laneDatabaseMode(
+  lane: number,
+  status: (request: Record<string, unknown>) => Record<string, unknown>
+): string {
+  try {
+    const scope = status({ action: "status", lane }).database_scope
+    return typeof scope === "string" && /^[a-z-]{1,32}$/.test(scope)
+      ? scope
+      : "unknown"
+  } catch {
+    return "unknown"
+  }
 }
 
 /** Probe a compatibility lane over HTTPS; no host SSH access required. */

@@ -156,4 +156,8 @@ test("workflow passes coordinator provenance to account comments, not title sele
     script,
     /full_database|process\.env\.DATABASE_MODE|parseDatabaseSelection/
   )
+  // DITTO-2772: the QA lane is trimmed, and one deployed before that is not,
+  // so its provenance is read from the coordinator, never hard-coded.
+  assert.doesNotMatch(script, /database_mode:\s*"(full|trimmed)"/)
+  assert.match(script, /laneDatabaseMode\(lane,/)
 })

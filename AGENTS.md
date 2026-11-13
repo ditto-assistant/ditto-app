@@ -188,17 +188,24 @@ client-side fallback is `INFERENCE_BASE_URL_FALLBACK` in
 ### Preview database contents
 
 Named `pr-N`, `be-N` and `br-N` previews always use a **trimmed** production
-snapshot: only allowlisted tester accounts (every `@omniaura.ai` user plus the
-addresses staff list in Backroom) and their data. `[db:full]` / `[database:full]`
+snapshot: only allowlisted tester accounts (every `@omniaura.ai` user, Backroom
+staff, and any other address staff list in Backroom as an explained exception
+that expires within 30 days) and their data. `[db:full]` / `[database:full]`
 and `DATABASE_MODE=full` no longer select full clones. Stale database title
-markers are ignored and noted in the summary and sticky account comment.
-For full production data, use the backend's **Migration rehearsal** workflow
+markers are ignored and noted in the summary and sticky account comment. For
+full production data, use the backend's **Migration rehearsal** workflow
 (`.github/workflows/migration-rehearsal.yml` / `previewctl rehearse`), which
 uses the newest certified production-replica snapshot without a preview login.
-Compatibility QA lanes (`staging-api`) intentionally retain their full clone;
-summary and comment provenance still report that fact. Trusted coordinator
-enforcement requires separately authorized infra `preview-controller.yml`
-reinstallation on prod-2 (ditto-preview-1); merging app code alone is not enforcement.
+
+**The QA lane (`staging-api`) may still hold a full production clone.**
+DITTO-2772 trims it like every preview, but only once the backend coordinator
+change is installed on preview-1 (infra `preview-controller.yml`) *and* the
+lane is then redeployed; until both have happened, treat its data as real user
+data. Do not infer the lane's state from this paragraph: the workflow reads
+the scope the lane's last deploy recorded (a read-only coordinator `status`),
+and the job summary and sticky account comment report it as `trimmed`, `full`
+or `unknown`; treat `unknown` like `full`. Merging app code alone is not
+enforcement.
 
 ### Preview test accounts
 
