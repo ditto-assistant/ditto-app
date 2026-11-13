@@ -579,8 +579,12 @@ export const ToolApprovalCard: Component<{
     return typeof text === "string" ? text.trim() : ""
   }
   const sendTelegram = () => {
-    const shown = telegramPresentation()?.text ?? ""
-    const typed = draft()
+    const presentation = telegramPresentation()
+    const shown = presentation?.text ?? ""
+    // A send that is no longer editable (the server says so on a refetch)
+    // sends its own text: a kept draft from before would only be refused.
+    // The draft stays stored; it is just not offered for this send.
+    const typed = presentation?.editable ? draft() : undefined
     // Only a real change travels; the server runs the draft otherwise.
     // Leading and trailing whitespace is not a change: every Telegram send
     // delivers strings.TrimSpace(text) (backend chatconnect.SendAgentMessage,

@@ -1143,6 +1143,53 @@ describe("ToolApprovalCard for a Telegram message", () => {
     await waitFor(() => expect(second).toHaveValue("Shared words"))
   })
 
+  it("sends its own text once a refetch says the send is no longer editable", async () => {
+    const edited = "Words typed while it was editable."
+    // The first send fails; the row re-read after it is still pending but no
+    // longer editable (review f_66e0e44b56ff).
+    api.approve.mockResolvedValueOnce({ ok: undefined, err: httpError(500) })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    api.get.mockResolvedValue(telegramRow("pending", {}, { editable: false }))
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByRole("alert")
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull())
+    // The card shows what will be sent: the server's text, not the draft.
+    expect(screen.getByText(draft)).toBeInTheDocument()
+    expect(screen.queryByText(edited)).toBeNull()
+
+    api.approve.mockResolvedValueOnce({
+      ok: telegramRow("applied", {
+        result: { status: "succeeded", is_from_self: true },
+      }),
+      err: undefined,
+    })
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent to Saved Messages")
+    expect(api.approve).toHaveBeenLastCalledWith("approval-1", {
+      always: false,
+      text: undefined,
+    })
+    expect(api.approve.mock.calls[1][1]).not.toHaveProperty("text", edited)
+  })
+
+  it("keeps the stored draft when the send stops being editable", async () => {
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "Kept for later" } })
+    flush()
+    cleanup()
+    api.get.mockResolvedValue(telegramRow("pending", {}, { editable: false }))
+    renderCards(telegramEnvelope())
+    await screen.findByText(draft)
+    expect(genUIDraftFor(draftKey("user-1"))?.reply).toBe("Kept for later")
+  })
+
   it("names the recipient and shows no internal ids, raw arguments or warning", async () => {
     const view = renderCards(telegramEnvelope())
     await waitFor(() => expect(sendButton()).toBeEnabled())

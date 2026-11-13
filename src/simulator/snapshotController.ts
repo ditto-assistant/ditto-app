@@ -36,7 +36,9 @@ export function installSimulatorSnapshotController(
   if (typeof window === "undefined") return
 
   const params = new URL(window.location.href).searchParams
-  installSimulatorFeedbackReview(params.get("feedback"), owner ?? undefined)
+  // Passed through as given: undefined (omitted) lets the review harness use
+  // getOwner(), and an explicit null is kept as "no owner".
+  installSimulatorFeedbackReview(params.get("feedback"), owner)
   const snapshot = params.get("snapshot")
   if (!snapshot) return
 

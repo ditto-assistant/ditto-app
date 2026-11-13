@@ -29,7 +29,7 @@ const cases = [
     "telegram-reply",
     "Telegram reply with a file",
     "permissions",
-    "Synthetic reply carrying one attachment; the text is a 1024-character caption.",
+    "Synthetic reply carrying one attachment; its text is the file's caption, capped at 1024 characters.",
   ],
   [
     "telegram-unknown",

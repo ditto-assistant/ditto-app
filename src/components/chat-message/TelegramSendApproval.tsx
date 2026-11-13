@@ -68,7 +68,12 @@ export const TelegramSendApproval: Component<{
 
   const serverText = () =>
     props.presentation()?.text ?? props.placeholderText() ?? ""
-  const value = () => props.draft() ?? serverText()
+  // A row the server no longer lets the person edit shows and sends its own
+  // text; a kept draft stays stored but is not what this card offers.
+  const value = () =>
+    props.presentation()?.editable === false
+      ? serverText()
+      : (props.draft() ?? serverText())
   const edited = () => {
     const draft = props.draft()
     return draft !== undefined && draft.trim() !== serverText().trim()
