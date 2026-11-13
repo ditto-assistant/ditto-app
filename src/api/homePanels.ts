@@ -155,6 +155,8 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
       /^(?:(?:please\s+)?(?:show(?:\s+me)?|find(?:\s+me)?|search\s+for|pull\s+up)\s+)?(?:my\s+|some\s+)?(?:photos?|pictures?|images?)\s+of\s+(.+?)[.!?]*$/i
     )?.[1]
   if (photoQuery && photoQuery.length <= 300) return photoResult(photoQuery)
+  // Conversation and the previous plan always reach both prompts. This flag
+  // only decides whether the previous answer's memory evidence is reused.
   let followup = referencesPreviousHomeView(input.instruction)
   // The visible reply often lives in cards, not the short message above them.
   const messages = input.messages.slice(-8).map((message, index, all) =>
@@ -469,7 +471,6 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
   const prompt = buildHomePanelsPrompt({
     ...input,
     messages,
-    includeConversation: followup,
     now: now.toISOString(),
     retrievalStatus,
     answerIntent,

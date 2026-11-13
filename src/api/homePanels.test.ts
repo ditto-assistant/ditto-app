@@ -1669,3 +1669,115 @@ it("advertises only dataset references when repairing data-only presentation", a
     allowedDatasetIds: ["source_1"],
   })
 })
+
+describe("Home session follow-ups", () => {
+  const history = [
+    { id: "u", role: "user" as const, content: "What's on my calendar today?" },
+    { id: "a", role: "assistant" as const, content: "Two meetings today." },
+  ]
+  const previous: HomePanelsResult = {
+    message: "Two meetings today.",
+    filter: null,
+    panels: [
+      {
+        id: "today",
+        title: "Today",
+        layout: "brief",
+        body: "Standup and review.",
+        sourceIds: [],
+      },
+    ],
+    datasets: [],
+    requests: [],
+  }
+
+  it("sends the conversation and previous plan for a follow-up without trigger words", async () => {
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          context: "provided",
+          message: "",
+          reads: [],
+        })
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          message: "Tomorrow looks lighter.",
+          filter: null,
+          panels: [
+            {
+              id: "tomorrow",
+              title: "Tomorrow",
+              layout: "brief",
+              body: "One meeting.",
+              sourceIds: [],
+            },
+          ],
+        })
+      )
+    await requestHomePanels({
+      ...base(),
+      previousPlan: previous,
+      messages: history,
+      instruction: "and tomorrow?",
+    })
+    const readPrompt = JSON.parse(mocks.infer.mock.calls[0][0].prompt)
+    expect(readPrompt.conversation).toHaveLength(2)
+    expect(readPrompt.conversation[0]).toEqual({
+      role: "user",
+      content: history[0].content,
+    })
+    const cardPrompt = JSON.parse(mocks.infer.mock.calls[1][0].prompt)
+    expect(cardPrompt.conversation).toHaveLength(2)
+    expect(cardPrompt.conversation[0].content).toBe(history[0].content)
+    expect(cardPrompt.previousPlan).toMatchObject({
+      message: previous.message,
+      panels: [{ id: "today" }],
+    })
+  })
+
+  it("still drops the previous plan when a follow-up fetches fresh data", async () => {
+    mocks.infer
+      .mockResolvedValueOnce(planning())
+      .mockResolvedValueOnce(JSON.stringify(dataPlan))
+    await requestHomePanels({
+      ...base(),
+      previousPlan: previous,
+      messages: history,
+      instruction: "and tomorrow?",
+    })
+    const cardPrompt = JSON.parse(mocks.infer.mock.calls[1][0].prompt)
+    expect(cardPrompt.previousPlan).toBeNull()
+    expect(cardPrompt.conversation).toHaveLength(2)
+    expect(cardPrompt.dataOnly).toBe(true)
+  })
+
+  it("sends no conversation or previous plan on a first question", async () => {
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          context: "provided",
+          message: "",
+          reads: [],
+        })
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          message: previous.message,
+          filter: null,
+          panels: previous.panels,
+        })
+      )
+    await requestHomePanels({ ...base(), instruction: "What's on today?" })
+    expect(
+      JSON.parse(mocks.infer.mock.calls[0][0].prompt).conversation
+    ).toEqual([])
+    const cardPrompt = JSON.parse(mocks.infer.mock.calls[1][0].prompt)
+    expect(cardPrompt.conversation).toEqual([])
+    expect(cardPrompt.previousPlan).toBeNull()
+  })
+})
