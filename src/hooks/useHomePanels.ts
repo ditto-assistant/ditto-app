@@ -23,6 +23,7 @@ import {
 } from "@/lib/homePanels"
 import {
   clearHomeSession,
+  HOME_TURN_LIMIT,
   homeSessionKey,
   type HomeSessionRecipes,
   pruneHomeSessions,
@@ -30,6 +31,27 @@ import {
   type RestoredHomeSession,
   writeHomeSession,
 } from "@/lib/homeSession"
+
+/**
+ * One question asked on Home and what came back (DITTO-2801). The thread keeps
+ * the last HOME_TURN_LIMIT of them; only answered (`done`) turns are saved.
+ */
+export interface HomeTurn {
+  id: string
+  question: string
+  /** The cards Ditto chose. Null until the turn is answered. */
+  result: HomePanelsResult | null
+  status: "pending" | "done" | "error" | "stopped"
+}
+
+/** The latest answered turn's result: what a follow-up refines. */
+function latestResult(turns: readonly HomeTurn[]): HomePanelsResult | null {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = turns[index]
+    if (turn.status === "done" && turn.result) return turn.result
+  }
+  return null
+}
 
 /** How long a failure waits before forgetting its question (see pendingClear). */
 const FAILURE_SETTLE_MS = 1_500
@@ -40,20 +62,24 @@ interface HomeState {
   progress: HomeQueryProgress | null
   error: string | null
   messages: HomeMessage[]
-  result: HomePanelsResult | null
+  /** The thread, oldest first. */
+  turns: HomeTurn[]
   /** Brought back from storage (a reload or a return to Home), not asked now. */
   restored: boolean
   /** A question a reload cut off. The composer offers it again; never re-sent. */
   interrupted: string | null
-  /** A restored answer's evidence recipes, kept until a new answer replaces it. */
-  recipes: HomeSessionRecipes | null
+  /**
+   * Restored turns' evidence recipes, by turn id. Kept while the turn is in
+   * the thread so a write before its evidence returns cannot erase them.
+   */
+  recipes: Record<string, HomeSessionRecipes>
 }
 
 /**
- * Plans Home views from read-only sources. The conversation and answer are
- * kept on this device (src/lib/homeSession.ts) so a reload or a return to Home
- * shows them again (DITTO-2146); the evidence behind them is fetched again,
- * never stored.
+ * Plans Home views from read-only sources. The thread of questions and answers
+ * is kept on this device (src/lib/homeSession.ts) so a reload or a return to
+ * Home shows it again (DITTO-2146); the evidence behind each answer is fetched
+ * again, never stored.
  */
 export function useHomePanels(options: {
   scopeKey: Accessor<string>
@@ -66,6 +92,9 @@ export function useHomePanels(options: {
   progress: Accessor<HomeQueryProgress | null>
   error: Accessor<string | null>
   messages: Accessor<HomeMessage[]>
+  /** Every turn in the thread, oldest first. */
+  turns: Accessor<HomeTurn[]>
+  /** The latest answered turn's result. */
   result: Accessor<HomePanelsResult | null>
   restored: Accessor<boolean>
   interrupted: Accessor<string | null>
@@ -121,7 +150,7 @@ export function useHomePanels(options: {
     const saved = readHomeSession(sessionScope()!, {
       backend: getAPIBaseURL(),
     })
-    if (!saved || (!saved.result && !saved.interrupted)) return null
+    if (!saved || (!saved.turns.length && !saved.interrupted)) return null
     return {
       saved,
       state: {
@@ -130,16 +159,45 @@ export function useHomePanels(options: {
         progress: null,
         error: saved.interrupted ? interruptedMessage() : null,
         messages: saved.messages,
-        result: saved.result,
+        turns: saved.turns.map((turn) => ({
+          id: turn.id,
+          question: turn.question,
+          result: turn.result,
+          status: "done",
+        })),
         restored: true,
         interrupted: saved.interrupted,
-        recipes: {
-          dataRecipes: saved.dataRecipes,
-          memoryRecipe: saved.memoryRecipe,
-        },
+        recipes: Object.fromEntries(
+          saved.turns.map((turn) => [
+            turn.id,
+            {
+              dataRecipes: turn.dataRecipes,
+              memoryRecipe: turn.memoryRecipe,
+            },
+          ])
+        ),
       },
     }
   }
+
+  /** What the store keeps of a state: its answered turns and their recipes. */
+  const sessionInput = (state: HomeState, pending: string | null) => ({
+    backend: getAPIBaseURL(),
+    messages: state.messages,
+    turns: state.turns.flatMap((turn) =>
+      turn.status === "done" && turn.result
+        ? [
+            {
+              id: turn.id,
+              question: turn.question,
+              result: turn.result,
+              recipes: state.recipes[turn.id] ?? null,
+            },
+          ]
+        : []
+    ),
+    pending,
+  })
 
   const persist = (state: HomeState | null, pending: string | null = null) => {
     const scope = sessionScope()
@@ -148,13 +206,7 @@ export function useHomePanels(options: {
       clearHomeSession(scope)
       return
     }
-    writeHomeSession(scope, {
-      backend: getAPIBaseURL(),
-      messages: state.messages,
-      result: state.result,
-      pending,
-      recipes: state.recipes,
-    })
+    writeHomeSession(scope, sessionInput(state, pending))
   }
 
   const initial = restoreState()
@@ -202,65 +254,75 @@ export function useHomePanels(options: {
     })
   }
 
-  /** Fetch again the evidence a restored answer showed. Read-only. */
+  /** Fetch again the evidence restored answers showed. Read-only. */
   const refreshEvidence = (saved: RestoredHomeSession, forIdentity: string) => {
     restoreController?.abort()
     restoreController = null
-    const result = saved.result
     const user = options.user()
-    if (!result || !user?.uid) return
-    if (!saved.dataRecipes.length && !saved.memoryRecipe) return
+    if (!user?.uid) return
+    const owed = saved.turns.filter(
+      (turn) => turn.dataRecipes.length || turn.memoryRecipe
+    )
+    if (!owed.length) return
     const controller = new AbortController()
     restoreController = controller
     const graphId = options.graphId?.() ?? ""
     const backendURL = getAPIBaseURL()
-    const stillShowing = () =>
-      !disposed &&
-      !controller.signal.aborted &&
-      identity() === forIdentity &&
-      state()?.result === result
-    void (async () => {
-      const [datasets, memorySearch] = await Promise.all([
-        Promise.all(
-          saved.dataRecipes.map(async (entry) => {
-            try {
-              const data = await requestHomeData({
+    const live = () =>
+      !disposed && !controller.signal.aborted && identity() === forIdentity
+    for (const turn of owed) {
+      const restored = turn.result
+      void (async () => {
+        const [datasets, memorySearch] = await Promise.all([
+          Promise.all(
+            turn.dataRecipes.map(async (entry) => {
+              try {
+                const data = await requestHomeData({
+                  user,
+                  graphId,
+                  request: entry.request,
+                  signal: controller.signal,
+                  backendURL,
+                })
+                return [{ ...data, id: entry.sourceId }]
+              } catch {
+                return []
+              }
+            })
+          ).then((rows) => rows.flat()),
+          turn.memoryRecipe
+            ? searchHomeMemories({
                 user,
                 graphId,
-                request: entry.request,
-                signal: controller.signal,
+                ...turn.memoryRecipe,
                 backendURL,
-              })
-              return [{ ...data, id: entry.sourceId }]
-            } catch {
-              return []
-            }
-          })
-        ).then((rows) => rows.flat()),
-        saved.memoryRecipe
-          ? searchHomeMemories({
-              user,
-              graphId,
-              ...saved.memoryRecipe,
-              backendURL,
-              signal: controller.signal,
-            }).catch(() => undefined)
-          : Promise.resolve(undefined),
-      ])
-      if (!stillShowing()) return
-      setState((value) =>
-        value && value.result === result
-          ? {
-              ...value,
-              result: {
-                ...result,
-                datasets,
-                ...(memorySearch ? { memorySearch } : {}),
-              },
-            }
-          : value
-      )
-    })()
+                signal: controller.signal,
+              }).catch(() => undefined)
+            : Promise.resolve(undefined),
+        ])
+        if (!live()) return
+        // Only the turn still showing this restored answer takes the evidence.
+        setState((value) =>
+          value && value.identity === forIdentity
+            ? {
+                ...value,
+                turns: value.turns.map((entry) =>
+                  entry.id === turn.id && entry.result === restored
+                    ? {
+                        ...entry,
+                        result: {
+                          ...restored,
+                          datasets,
+                          ...(memorySearch ? { memorySearch } : {}),
+                        },
+                      }
+                    : entry
+                ),
+              }
+            : value
+        )
+      })()
+    }
   }
   if (initial) refreshEvidence(initial.saved, initial.state.identity)
 
@@ -277,7 +339,18 @@ export function useHomePanels(options: {
     activeController?.abort()
     activeController = null
     setState((value) =>
-      value ? { ...value, busy: false, progress: null } : null
+      value
+        ? {
+            ...value,
+            busy: false,
+            progress: null,
+            turns: value.turns.map((turn) =>
+              turn.status === "pending"
+                ? { ...turn, status: "stopped" as const }
+                : turn
+            ),
+          }
+        : null
     )
     request.reset()
     // A stopped question is not an interrupted one: keep what was shown.
@@ -327,9 +400,8 @@ export function useHomePanels(options: {
     const capturedIdentity = identity()
     const previous = current()
     // This question's own pending marker replaces whatever was waiting.
+    // Restored evidence keeps loading: earlier turns stay on screen.
     settlePendingClear(false)
-    restoreController?.abort()
-    restoreController = null
     const initial: HomeState = previous
       ? { ...previous, restored: false, interrupted: null }
       : {
@@ -338,10 +410,10 @@ export function useHomePanels(options: {
           progress: null,
           error: null,
           messages: [],
-          result: null,
+          turns: [],
           restored: false,
           interrupted: null,
-          recipes: null,
+          recipes: {},
         }
     if (!user?.uid || instruction.length > 4_000) {
       setState({
@@ -376,23 +448,46 @@ export function useHomePanels(options: {
       identity() === capturedIdentity &&
       options.user()?.uid === principal &&
       getAPIBaseURL() === backendURL
+    const turnId = crypto.randomUUID()
+    const previousPlan = latestResult(initial.turns)
     setState({
       ...initial,
+      turns: [
+        ...initial.turns,
+        {
+          id: turnId,
+          question: instruction,
+          result: null,
+          status: "pending" as const,
+        },
+      ].slice(-HOME_TURN_LIMIT),
       busy: true,
       error: null,
       progress: { phase: "planning" },
     })
     // Written before the request: a reload while Ditto answers keeps the
-    // previous answer and offers this question again instead of losing both.
+    // earlier answers and offers this question again instead of losing both.
     persist(initial, instruction)
     // Paint busy state before Query's mutation transition begins.
     flush()
+    /** Settle this question's turn in the latest state, keeping other turns. */
+    const settle = (
+      change: (value: HomeState) => HomeState
+    ): HomeState | null => {
+      let next: HomeState | null = null
+      setState((value) => {
+        if (!value || value.identity !== capturedIdentity) return value
+        next = change(value)
+        return next
+      })
+      return next
+    }
     try {
       const plan = await request.mutate({
         user,
         sources: snapshot.data,
         instruction,
-        previousPlan: initial.result,
+        previousPlan,
         messages: initial.messages.slice(-8),
         signal: controller.signal,
         onProgress: (progress) => {
@@ -405,23 +500,37 @@ export function useHomePanels(options: {
           Intl.DateTimeFormat().resolvedOptions().timeZone,
       })
       if (!isCurrent()) return null
-      const answered: HomeState = {
-        identity: capturedIdentity,
-        busy: false,
-        progress: null,
-        error: null,
-        result: plan,
-        restored: false,
-        interrupted: null,
-        recipes: null,
-        messages: [
-          ...initial.messages.slice(-6),
-          { id: crypto.randomUUID(), role: "user", content: instruction },
-          { id: crypto.randomUUID(), role: "assistant", content: plan.message },
-        ],
-      }
-      setState(answered)
-      persist(answered)
+      const answered = settle((value) => {
+        const turns = value.turns.map((turn) =>
+          turn.id === turnId
+            ? { ...turn, result: plan, status: "done" as const }
+            : turn
+        )
+        const ids = new Set(turns.map((turn) => turn.id))
+        return {
+          ...value,
+          busy: false,
+          progress: null,
+          error: null,
+          restored: false,
+          interrupted: null,
+          turns,
+          // Recipes only matter for restored turns still in the thread.
+          recipes: Object.fromEntries(
+            Object.entries(value.recipes).filter(([id]) => ids.has(id))
+          ),
+          messages: [
+            ...initial.messages.slice(-6),
+            { id: crypto.randomUUID(), role: "user", content: instruction },
+            {
+              id: crypto.randomUUID(),
+              role: "assistant",
+              content: plan.message,
+            },
+          ],
+        }
+      })
+      if (answered) persist(answered)
       return plan
     } catch (cause) {
       if (!isCurrent()) return null
@@ -431,13 +540,14 @@ export function useHomePanels(options: {
         leaving ||
         (cause instanceof DOMException && cause.name === "AbortError")
       ) {
-        setState({
-          ...initial,
+        settle((value) => ({
+          ...value,
           busy: false,
           progress: null,
           error: interruptedMessage(),
           interrupted: instruction,
-        })
+          turns: value.turns.filter((turn) => turn.id !== turnId),
+        }))
         return null
       }
       const error =
@@ -446,21 +556,23 @@ export function useHomePanels(options: {
           : toUserFacingError(cause, t, {
               operation: t(msg("Couldn't arrange Home")),
             }).message
-      setState({ ...initial, error, busy: false, progress: null })
-      // Failed, not interrupted: keep the earlier answer and drop the marker,
-      // once it is clear the page is staying (see pendingClear).
+      const failed =
+        settle((value) => ({
+          ...value,
+          error,
+          busy: false,
+          progress: null,
+          turns: value.turns.map((turn) =>
+            turn.id === turnId ? { ...turn, status: "error" as const } : turn
+          ),
+        })) ?? initial
+      // Failed, not interrupted: keep the earlier answers and drop the
+      // marker, once it is clear the page is staying (see pendingClear).
       const scope = sessionScope()
-      const backend = getAPIBaseURL()
       if (scope) {
         settlePendingClear(false)
-        const run = () =>
-          writeHomeSession(scope, {
-            backend,
-            messages: initial.messages,
-            result: initial.result,
-            pending: null,
-            recipes: initial.recipes,
-          })
+        const input = sessionInput(failed, null)
+        const run = () => writeHomeSession(scope, input)
         pendingClear = {
           run,
           timer: setTimeout(() => settlePendingClear(true), FAILURE_SETTLE_MS),
@@ -480,7 +592,8 @@ export function useHomePanels(options: {
     progress: () => current()?.progress ?? null,
     error: () => current()?.error ?? null,
     messages: () => current()?.messages ?? [],
-    result: () => current()?.result ?? null,
+    turns: () => current()?.turns ?? [],
+    result: () => latestResult(current()?.turns ?? []),
     restored: () => current()?.restored ?? false,
     interrupted: () => current()?.interrupted ?? null,
     submit,

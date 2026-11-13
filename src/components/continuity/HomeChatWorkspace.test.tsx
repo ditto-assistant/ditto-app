@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { HomeTurn } from "@/hooks/useHomePanels"
 import type { HomePanelsResult } from "@/lib/homePanels"
 import { HomeChatWorkspace } from "./HomeChatWorkspace"
 
@@ -20,14 +21,20 @@ const mocks = vi.hoisted(() => ({
   hidden: vi.fn(),
   focus: vi.fn(),
   reset: vi.fn(),
+  answer: "One conversation to return to.",
   restored: null as null | {
     result: HomePanelsResult | null
     question: string | null
     interrupted: string | null
+    turns?: HomeTurn[]
   },
 }))
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
   default: () => <span aria-hidden="true" />,
+}))
+// jsdom has no CSS.supports; the field's height is not under test here.
+vi.mock("@/hooks/useAutoResizeTextarea", () => ({
+  useAutoResizeTextarea: () => {},
 }))
 vi.mock("@/components/live/LiveModeDock", () => ({
   LiveModeButton: () => <button type="button" aria-label="Start live mode" />,
@@ -47,14 +54,29 @@ vi.mock("@/hooks/useHomePanels", async () => {
   return {
     useHomePanels: () => {
       const restored = mocks.restored
-      const [result, setResult] = createSignal<HomePanelsResult | null>(
-        restored?.result ?? null
+      const [turns, setTurns] = createSignal<HomeTurn[]>(
+        restored?.turns ??
+          (restored?.result
+            ? [
+                {
+                  id: "restored",
+                  question: restored.question ?? "",
+                  result: restored.result,
+                  status: "done",
+                },
+              ]
+            : [])
       )
+      const result = () =>
+        [...turns()].reverse().find((turn) => turn.status === "done")?.result ??
+        null
       const [error, setError] = createSignal<string | null>(null)
       return {
         result,
+        turns,
         error,
         busy: () => false,
+        progress: () => null,
         messages: () =>
           restored?.question
             ? [{ id: "q", role: "user" as const, content: restored.question }]
@@ -64,17 +86,24 @@ vi.mock("@/hooks/useHomePanels", async () => {
         stop: vi.fn(),
         reset: () => {
           mocks.reset()
-          setResult(null)
+          setTurns([])
+          setError(null)
         },
-        submit: async () => {
+        submit: async (question: string) => {
+          const id = `turn-${turns().length + 1}`
           if (mocks.fail) {
             setError("Home could not respond. Try again.")
+            setTurns([
+              ...turns(),
+              { id, question, result: null, status: "error" },
+            ])
             return null
           }
+          setError(null)
           const plan: HomePanelsResult = {
             datasets: [],
             requests: [],
-            message: "One conversation to return to.",
+            message: mocks.answer,
             filter: { sourceIds: ["conversation:c1"] },
             panels: [
               {
@@ -133,7 +162,7 @@ vi.mock("@/hooks/useHomePanels", async () => {
               memories: [],
             }
           }
-          setResult(plan)
+          setTurns([...turns(), { id, question, result: plan, status: "done" }])
           return plan
         },
       }
@@ -194,6 +223,7 @@ beforeEach(() => {
   mocks.fail = false
   mocks.memory = false
   mocks.photo = false
+  mocks.answer = "One conversation to return to."
   mocks.restored = null
 })
 afterEach(cleanup)
@@ -209,13 +239,18 @@ describe("Home conversation UI", () => {
     )
     expect(mocks.filter).toHaveBeenLastCalledWith(null)
   })
-  it("keeps the same composer through focus view and returns Home with an empty prompt", async () => {
+  it("keeps the same composer through the dock and returns Home with an empty prompt", async () => {
     mount()
     const input = screen.getByRole("textbox")
+    const composer = screen.getByRole("region", { name: "Chat with your Home" })
+    expect(composer).toHaveAttribute("data-home-composer", "centered")
     input.focus()
     await send()
     expect(screen.getByRole("textbox")).toBe(input)
-    expect(input).toHaveValue("Show my plans")
+    expect(composer).toHaveAttribute("data-home-composer", "docked")
+    // Cleared for the follow-up, and still where the keyboard is.
+    expect(input).toHaveValue("")
+    expect(input).toHaveFocus()
     expect(mocks.focus).toHaveBeenLastCalledWith(true)
     await fireEvent.click(screen.getByRole("button", { name: "Back to Home" }))
     expect(screen.getByRole("textbox")).toBe(input)
@@ -225,7 +260,34 @@ describe("Home conversation UI", () => {
     expect(
       screen.queryByRole("region", { name: "Home response" })
     ).not.toBeInTheDocument()
+    expect(composer).toHaveAttribute("data-home-composer", "centered")
     await waitFor(() => expect(input).toHaveFocus())
+  })
+  it("asks a follow-up as a second turn and keeps the first one", async () => {
+    mount()
+    await send()
+    mocks.answer = "A second, shorter answer."
+    const input = screen.getByRole("textbox")
+    await fireEvent.input(input, { target: { value: "Make it shorter" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() =>
+      expect(screen.getByText("A second, shorter answer.")).toBeInTheDocument()
+    )
+    const thread = screen.getByRole("region", { name: "Home conversation" })
+    const turns = thread.querySelectorAll("[data-home-turn]")
+    expect(turns).toHaveLength(2)
+    expect(turns[0]).toHaveTextContent("Show my plans")
+    expect(turns[0]).toHaveTextContent("One conversation to return to.")
+    expect(turns[1]).toHaveTextContent("Make it shorter")
+    expect(turns[1]).toHaveTextContent("A second, shorter answer.")
+    expect(input).toHaveValue("")
+    expect(
+      screen.getAllByRole("region", { name: "Home response" })
+    ).toHaveLength(2)
+    // The coordinator's slot sits right after the latest turn.
+    expect(thread.querySelector("ol + [data-home-thread-actions]")).not.toBe(
+      null
+    )
   })
   it("returns Home with Escape without replacing the input", async () => {
     mount()
@@ -253,7 +315,7 @@ describe("Home conversation UI", () => {
     mount()
     await send()
     await fireEvent.click(
-      screen.getByRole("button", { name: "Clear Home response and filters" })
+      screen.getByRole("button", { name: "Show everything" })
     )
     await waitFor(() =>
       expect(
@@ -296,6 +358,7 @@ describe("Home conversation UI", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent("Try again")
     )
+    // The failed question goes back in the box so it can be sent again.
     expect(screen.getByRole("textbox")).toHaveValue("Make a brief")
   })
   it("saves section visibility and restores it on reload", async () => {
@@ -374,16 +437,20 @@ describe("Home after a reload (DITTO-2146)", () => {
     ],
   }
 
-  it("opens on the restored answer with its question in the box", async () => {
+  it("opens docked on the restored answer, its question in the thread", async () => {
     mocks.restored = {
       result: answer,
       question: "QA usability 1608 ping, reply PONG1608",
       interrupted: null,
     }
     mount()
-    expect(screen.getByRole("textbox")).toHaveValue(
-      "QA usability 1608 ping, reply PONG1608"
-    )
+    expect(screen.getByRole("textbox")).toHaveValue("")
+    expect(
+      screen.getByRole("region", { name: "Chat with your Home" })
+    ).toHaveAttribute("data-home-composer", "docked")
+    expect(
+      screen.getByText("QA usability 1608 ping, reply PONG1608")
+    ).toBeInTheDocument()
     expect(
       screen.getByRole("region", { name: "Home response" })
     ).toBeInTheDocument()
@@ -391,6 +458,38 @@ describe("Home after a reload (DITTO-2146)", () => {
     expect(
       screen.getByRole("button", { name: "Back to Home" })
     ).toBeInTheDocument()
+    expect(mocks.focus).toHaveBeenCalledWith(true)
+  })
+
+  it("restores every saved turn of the thread in order", () => {
+    mocks.restored = {
+      result: null,
+      question: null,
+      interrupted: null,
+      turns: [
+        {
+          id: "t1",
+          question: "What needs my attention?",
+          result: { ...answer, message: "First", panels: [] },
+          status: "done",
+        },
+        {
+          id: "t2",
+          question: "Only the urgent ones",
+          result: answer,
+          status: "done",
+        },
+      ],
+    }
+    mount()
+    const turns = screen
+      .getByRole("region", { name: "Home conversation" })
+      .querySelectorAll("[data-home-turn]")
+    expect(
+      Array.from(turns, (turn) => turn.getAttribute("data-home-turn"))
+    ).toEqual(["t1", "t2"])
+    expect(turns[0]).toHaveTextContent("What needs my attention?")
+    expect(turns[1]).toHaveTextContent("Only the urgent ones")
     expect(mocks.focus).toHaveBeenCalledWith(true)
   })
 
@@ -403,6 +502,10 @@ describe("Home after a reload (DITTO-2146)", () => {
     mount()
     expect(screen.getByRole("textbox")).toHaveValue("Make me a catch-up brief")
     expect(screen.queryByRole("region", { name: "Home response" })).toBeNull()
+    // Nothing was answered, so Home stays centered around the question.
+    expect(
+      screen.getByRole("region", { name: "Chat with your Home" })
+    ).toHaveAttribute("data-home-composer", "centered")
   })
 
   it("forgets the restored answer on Show everything, so a reload cannot refilter", async () => {
