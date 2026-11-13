@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import { modelDataPolicy, routedWithDittoPrivacy } from "./modelDataPolicy"
 
 interface ModelDetailsProps {
   model: LLMModel | ImageModel | null
@@ -42,6 +43,10 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
       ? props.model
       : undefined
   const isLLMModel = () => !!llmModel()
+  const dataPolicy = () => {
+    const model = llmModel()
+    return model ? modelDataPolicy(model) : "unknown"
+  }
   const inputDescription = () => {
     const model = llmModel()
     if (!model) return ""
@@ -159,27 +164,53 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                     <div class="flex items-center gap-2">
                       <Show
                         when={
-                          (model() as LLMModel).zeroDataRetentionSupported ===
-                          true
+                          dataPolicy() === "zero-retention" ||
+                          dataPolicy() === "no-training"
                         }
                         fallback={
-                          <CircleAlert class="h-4 w-4 text-amber-500" />
+                          <CircleAlert
+                            class="h-4 w-4 text-amber-500"
+                            aria-hidden="true"
+                          />
                         }
                       >
-                        <ShieldCheck class="h-4 w-4 text-primary" />
+                        <ShieldCheck
+                          class="h-4 w-4 text-primary"
+                          aria-hidden="true"
+                        />
                       </Show>
                       <span>
-                        {(model() as LLMModel).zeroDataRetentionSupported ===
-                        true ? (
+                        {dataPolicy() === "zero-retention" ? (
                           <T>Zero Data Retention</T>
-                        ) : (model() as LLMModel).zeroDataRetentionSupported ===
-                          false ? (
+                        ) : dataPolicy() === "no-training" ? (
+                          <T>Not used for training</T>
+                        ) : dataPolicy() === "provider-terms" ? (
                           <T>Provider may retain or train on prompts</T>
                         ) : (
                           <T>Data policy unavailable</T>
                         )}
                       </span>
                     </div>
+                    <Show when={routedWithDittoPrivacy(model() as LLMModel)}>
+                      <p class="text-muted-foreground">
+                        {dataPolicy() === "zero-retention" ? (
+                          <T>
+                            Ditto sends this model only to providers that keep
+                            no copy of your prompts and don't train on them.
+                          </T>
+                        ) : (
+                          <T>
+                            Ditto sends this model only to providers that don't
+                            train on your prompts. They may keep prompts for a
+                            limited time, for example to monitor abuse.
+                          </T>
+                        )}{" "}
+                        <T>
+                          With your own OpenRouter key, your OpenRouter privacy
+                          settings apply instead.
+                        </T>
+                      </p>
+                    </Show>
                   </div>
                 </div>
               </Show>
