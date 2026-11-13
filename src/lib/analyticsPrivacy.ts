@@ -30,6 +30,7 @@ export const ANALYTICS_PROP_KEYS = [
   "entry",
   "error_code",
   "error_type",
+  // Cross-tool / ad intent: a CROSS_TOOL_INTENTS value or "other".
   "intent",
   "locale",
   "locked",
@@ -116,13 +117,13 @@ export function isSafeAnalyticsEventName(name: string): boolean {
 const CAMPAIGN_TAG = /^[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$/
 
 /**
- * Keys whose values come from campaignOfDestination: `utm_*` (UTM_TOKEN, up
- * to 120) and the onboarding `intent` (IDENTIFIER, up to 80).
+ * Keys whose values are paid-campaign tags (campaignOfDestination, UTM_TOKEN
+ * up to 120). `intent` is not one: callers send a CROSS_TOOL_INTENTS value or
+ * "other", so it keeps the ordinary label rule.
  */
 const CAMPAIGN_KEYS: ReadonlySet<string> = new Set([
   "utm_campaign",
   "utm_content",
-  "intent",
 ])
 
 /** Whether a campaign value may be sent. */
