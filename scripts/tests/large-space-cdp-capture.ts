@@ -96,7 +96,10 @@ function send(
   })
 }
 const errors: Record<string, string> = {}
-const attempt = async (name: string, action: () => Promise<unknown>) => {
+const attempt = async <T>(
+  name: string,
+  action: () => Promise<T>
+): Promise<T | undefined> => {
   try {
     return await action()
   } catch (error) {

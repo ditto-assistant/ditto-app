@@ -13,6 +13,7 @@ export interface BudgetPhase {
   heapAtEndBytes?: number
   sampledBrowserRssMaxBytes?: number
   sampledTabRendererRssMaxBytes?: number
+  tabRendererHwmBytes?: number
   taskTimeMs?: number
   allRequests?: SimulatorRequestRecord[]
   requests?: SimulatorRequestRecord[]
@@ -78,6 +79,12 @@ export function evaluateLargeSpaceBudgets(phases: BudgetPhase[]) {
   ceiling(
     "sampled_tab_renderer_rss_peak_mib",
     peakRss === null ? null : peakRss / MIB,
+    512
+  )
+  const kernelRss = maximum(phases.map((p) => p.tabRendererHwmBytes))
+  ceiling(
+    "kernel_tab_renderer_rss_hwm_mib",
+    kernelRss === null ? null : kernelRss / MIB,
     512
   )
   const home = phases.find((p) => p.name === "home")

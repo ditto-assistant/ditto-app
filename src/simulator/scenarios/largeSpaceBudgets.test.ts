@@ -57,6 +57,7 @@ function fixture() {
       jsonParseMs: 1,
     },
   ]
+  idle.tabRendererHwmBytes = 400 * 2 ** 20
   idle.bootstrapScriptBytes = 100
   idle.rendererCrashCount = 0
   idle.crashControlPassed = true
@@ -77,6 +78,7 @@ describe("large-space budget evaluator (synthetic test records, not measurements
     const idle = phases.at(-1)!
     idle.taskTimeMs = 200
     idle.rendererCrashCount = 1
+    idle.tabRendererHwmBytes = 600 * 2 ** 20
     idle.allRequests![0].bodyBytes = 513 * 1024
     const result = evaluateLargeSpaceBudgets(phases)
     expect(result.verdict).toBe("FAIL")

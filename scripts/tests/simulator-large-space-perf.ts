@@ -339,6 +339,7 @@ interface Phase {
   taskTimeMs?: number
   sampledBrowserRssMaxBytes?: number
   sampledTabRendererRssMaxBytes?: number
+  tabRendererHwmBytes?: number
   perProcessRssPeaks?: { pid: number; rssBytes: number }[]
   peakRssProcesses?: {
     pid: number
@@ -779,6 +780,15 @@ async function oneRun(
   await context.addInitScript(installProbe)
   if (PROFILE_DIR || CAPTURE_DIR)
     await context.addInitScript(installPersistProbe)
+  let watchdogExpired = false
+  const watchdog = setTimeout(
+    () => {
+      watchdogExpired = true
+      console.error(`RUN #${run}: 20-minute watchdog closing its context`)
+      void context.close().catch(() => {})
+    },
+    20 * 60 * 1000
+  )
   const page = await context.newPage()
   const cdp = await context.newCDPSession(page)
   let rendererCrashCount = 0
@@ -1190,6 +1200,18 @@ async function oneRun(
     }
     annotateRss()
     const last = phases.at(-1)
+    if (last && process.platform === "linux" && tabRendererPIDs.size) {
+      // Kernel lifetime high-water marks cover spikes while CDP is blocked.
+      // Summing frame-process peaks is conservative if peaks did not coincide.
+      const peaks = [...tabRendererPIDs].map((pid) => {
+        const status = readFileSync(`/proc/${pid}/status`, "utf8")
+        const value = status.match(/^VmHWM:\s+(\d+) kB$/m)
+        if (!value)
+          throw new Error(`Renderer ${pid} RSS high-water mark unavailable`)
+        return Number(value[1]) * 1024
+      })
+      last.tabRendererHwmBytes = peaks.reduce((sum, bytes) => sum + bytes, 0)
+    }
     if (last) {
       last.allRequests = await page.evaluate(
         () => window.__dittoSimRequests ?? []
@@ -1242,6 +1264,7 @@ async function oneRun(
             phases,
             rendererCrashCount,
             failureState,
+            watchdogExpired,
             error: String(error),
           },
           null,
@@ -1256,8 +1279,14 @@ async function oneRun(
         .screenshot({ path: `${OUT}.failed-${run}.png` })
         .catch(() => {})
     }
-    throw new IncompleteRun(String(error), phases)
+    throw new IncompleteRun(
+      watchdogExpired
+        ? `20-minute watchdog expired: ${String(error)}`
+        : String(error),
+      phases
+    )
   } finally {
+    clearTimeout(watchdog)
     if (PROFILE_DIR || CAPTURE_DIR) {
       await (async () => {
         const directory = PROFILE_DIR ?? CAPTURE_DIR!

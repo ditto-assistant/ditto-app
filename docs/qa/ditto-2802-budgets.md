@@ -164,3 +164,23 @@ now target the outer container's margin with real wheel events; they still
 require actual query growth and scroll movement. CPU and persister diagnostics
 are preserved on failing phases too. Legacy DITTO-2529 scenarios retain their
 original opt-out wire behavior.
+
+
+Final baseline calibration adds a 20-minute per-attempt watchdog, records source
+and harness/evaluator hashes before launch, and uses Linux `/proc/<pid>/status`
+VmHWM for the RSS ceiling. That kernel high-water mark catches resident peaks
+while the main thread blocks CDP sampling; frame-process peaks are summed
+conservatively. Other platforms retain sampled RSS as diagnostics and cannot
+pass that hard ceiling without an equivalent high-water instrument. The JS
+heap peak remains explicitly sampled, with its lower-bound limitation.
+History paging continues real wheel gestures while new rows change height,
+then samples after paint. Independent surfaces retain their own missing/failure
+status. No incomplete or diagnostic run becomes an acceptance pass.
+
+For a wedged synthetic page, `LS_DEBUG_CDP=1` exposes only a loopback debugging
+port and records independent process RSS to `<LS_OUT>.rss.jsonl`. Use
+`scripts/tests/large-space-cdp-capture.ts` against that port to stream CPU,
+heap and trace artifacts. `LS_CDP_TERMINATE=1` deliberately terminates execution
+in that one synthetic page after CPU/state capture; this is recorded and never
+counted as successful usability or acceptance. No kernel profiling permissions
+or host settings are changed.
