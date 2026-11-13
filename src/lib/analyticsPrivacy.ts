@@ -227,7 +227,8 @@ const PATH_PARAM_SLOTS: Readonly<
 }
 
 /**
- * Every word a route below its head may contain: FullApp's static routes,
+ * Every word a route below its head may contain: the static routes of the
+ * app's route tables (FullApp, OnboardingApp),
  * Settings tabs and their legacy aliases, Memories tabs, Files categories and
  * the shell's sub-routes. Any other segment is sent as `:id`, so a crafted
  * `/files/<some words>` link cannot carry text out. `analytics.privacy.test.ts`
@@ -259,6 +260,8 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "consent",
   "consoles",
   "danger",
+  "desktop-google",
+  "desktop-sign-in",
   "dev",
   "developer",
   "device",
