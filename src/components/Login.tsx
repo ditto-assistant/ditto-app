@@ -2094,7 +2094,6 @@ const LoginForm = (props: LoginFormProps) => {
                     ? "signup_open_inbox"
                     : "login_open_inbox"
                 }
-                existingAccount={emailLinkSentFor() === "signin"}
                 onUseDifferentEmail={() => {
                   // The address and names typed for the old one stay behind
                   // otherwise, on a computer that may be shared.

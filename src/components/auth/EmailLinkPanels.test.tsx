@@ -136,19 +136,21 @@ describe("EmailLinkSent", () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it("warns a sign-in that the link replaces an unconfirmed password", () => {
-    render(() => (
-      <EmailLinkSent
-        email="pat@gmail.com"
-        onResend={async () => 60}
-        onUseDifferentEmail={() => {}}
-        inboxEvent="login_open_inbox"
-        existingAccount
-      />
-    ))
-    expect(
-      screen.getByText(/the link replaces that password/)
-    ).toBeInTheDocument()
+  it.each(["signup_open_inbox", "login_open_inbox"])(
+    "warns that the link replaces an unconfirmed password (%s)",
+    (inboxEvent) => {
+      renderSent(async () => 60, inboxEvent)
+      expect(
+        screen.getByText(/the link replaces that password/)
+      ).toBeVisible()
+    }
+  )
+
+  it("keeps the warning out of the status line screen readers announce", () => {
+    renderSent(async () => 60)
+    expect(screen.getByRole("status")).not.toHaveTextContent(
+      /replaces that password/
+    )
   })
 
   it("stays available when the resend sent nothing", async () => {
