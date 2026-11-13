@@ -242,4 +242,22 @@ describe("ConsentGate", () => {
     expect(await screen.findByTestId("consent-step")).toBeInTheDocument()
     expect(screen.queryByText("OAuth consent")).toBeNull()
   })
+  it("keeps the consent step up while the status refetches", async () => {
+    // The step's own Terms hook refetches on mount; an unaccepted status reads
+    // as unknown meanwhile. Falling back to the loader unmounted the step and
+    // its next mount refetched again: a loop on the PR preview.
+    state.setUser(signedIn())
+    state.setTermsAccepted(false)
+    state.setAIAccepted(false)
+    renderGate()
+    const step = await screen.findByTestId("consent-step")
+    state.setTermsAccepted(null)
+    state.setAIAccepted(null)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByTestId("consent-step")).toBe(step)
+    state.setTermsAccepted(false)
+    state.setAIAccepted(false)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.getByTestId("consent-step")).toBe(step)
+  })
 })

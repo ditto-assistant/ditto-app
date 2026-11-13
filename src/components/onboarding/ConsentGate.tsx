@@ -54,12 +54,17 @@ export default function ConsentGate(props: {
   // briefly unknown must not unmount a page mid-flow (a half-typed key name,
   // an OAuth approval); a different account is decided afresh.
   let openFor: string | null = null
+  // The account this gate has decided for. Once decided, an unknown status
+  // never sends it back to the loader: the consent step's own Terms hook
+  // refetches on mount (refetchOnMount "always"), an unaccepted status reads
+  // as unknown while it refetches, and going back to "wait" unmounted the
+  // step, whose next mount refetched again. On the PR preview that looped
+  // every ~400 ms with the page stuck on a loader. Like OnboardingGate, the
+  // gate decides once per account and only moves forward (to "open").
+  let decidedFor: string | null = null
 
-  // Decides only in an effect, like OnboardingGate. Reading the consent
-  // queries during render suspends the route's Loading boundary, which
-  // remounts this gate, and every mount refetches the Terms status
-  // (refetchOnMount "always"): the page sat on a loader refetching forever
-  // (seen on the PR preview).
+  // Decides in an effect, like OnboardingGate, so no query read can suspend
+  // the route's Loading boundary.
   createEffect(
     () => {
       const current = user()
@@ -83,13 +88,19 @@ export default function ConsentGate(props: {
       return { next, uid, signedIn, skipped: !!props.skip }
     },
     ({ next, uid, signedIn, skipped }) => {
-      // Only an open the consent decision produced is remembered: a skipped
-      // page that later talks to this app's own backend must be decided.
-      if (!skipped && uid && openFor === uid) {
+      // A skipped page is remembered as nothing: once it talks to this app's
+      // own backend it must be decided from scratch.
+      if (skipped) {
+        setDecision(next)
+        return
+      }
+      if (uid && openFor === uid) {
         setDecision("open")
         return
       }
-      if (!skipped && next === "open" && signedIn && uid) openFor = uid
+      if (next === "open" && signedIn && uid) openFor = uid
+      if (next === "wait" && uid && decidedFor === uid) return
+      decidedFor = next === "wait" ? null : uid
       setDecision(next)
     }
   )
