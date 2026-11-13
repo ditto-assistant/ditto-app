@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up Ditto with your AI tools",
+      "features": [
+        {
+          "type": "new",
+          "title": "Continue setup from an X campaign",
+          "description": "If you sign up from a supported X campaign, choose the AI tools you use, save a short project brief to your Ditto memories, and connect each tool to try it with your project. Ditto adds the brief to your memories only when you choose Save, and you can edit or delete it later. Ditto remembers your setup progress so you can come back and finish later."
+        }
+      ]
+    }
+  ]
+}
