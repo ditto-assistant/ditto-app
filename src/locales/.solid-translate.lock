@@ -51209,6 +51209,18 @@
     "Usage analytics now focus on product signals instead of personal details. Events no longer include identifiers, free text, or full page URLs.": {
       "hash": "a8ca77f5f9ce84a9",
       "source": "Usage analytics now focus on product signals instead of personal details. Events no longer include identifiers, free text, or full page URLs."
+    },
+    "Connect with consent": {
+      "hash": "7ca8c359fc9ce656",
+      "source": "Connect with consent"
+    },
+    "Review consent before connecting apps or creating keys": {
+      "hash": "67e611a27caa69e0",
+      "source": "Review consent before connecting apps or creating keys"
+    },
+    "When you connect an app or create an MCP key, Ditto checks that you’ve accepted the Terms and AI processing notice. If either is missing, Ditto will prompt you to review and accept it before you continue.": {
+      "hash": "5922fa762a27d06b",
+      "source": "When you connect an app or create an MCP key, Ditto checks that you’ve accepted the Terms and AI processing notice. If either is missing, Ditto will prompt you to review and accept it before you continue."
     }
   }
 }

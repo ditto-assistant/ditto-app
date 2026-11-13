@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect with consent",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review consent before connecting apps or creating keys",
+          "description": "When you connect an app or create an MCP key, Ditto checks that you’ve accepted the Terms and AI processing notice. If either is missing, Ditto will prompt you to review and accept it before you continue."
+        }
+      ]
+    }
+  ]
+}
