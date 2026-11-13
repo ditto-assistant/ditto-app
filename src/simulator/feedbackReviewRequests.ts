@@ -6,6 +6,10 @@ import {
   whatsAppApprovalReviewResponse,
 } from "./whatsAppApprovalReviewRequests"
 import {
+  clearTelegramApprovalReview,
+  telegramApprovalReviewResponse,
+} from "./telegramApprovalReviewRequests"
+import {
   clearGroupMeApprovalReview,
   groupMeApprovalReviewResponse,
 } from "./groupMeApprovalReviewRequests"
@@ -24,6 +28,7 @@ const pending = new Set<() => void>()
 export function clearFeedbackReviewRequests(): void {
   clearWhatsAppApprovalReview()
   clearGroupMeApprovalReview()
+  clearTelegramApprovalReview()
   current = undefined
   for (const finish of pending) finish()
   pending.clear()
@@ -98,10 +103,13 @@ function questionRun(id: string, mode: ReviewQuestionMode, completed = false) {
 
 export async function feedbackReviewResponse(
   path: string,
-  method: string
+  method: string,
+  body?: unknown
 ): Promise<ReviewResponse | undefined> {
   const whatsapp = await whatsAppApprovalReviewResponse(path, method)
   if (whatsapp) return whatsapp
+  const telegram = await telegramApprovalReviewResponse(path, method, body)
+  if (telegram) return telegram
   const groupMe = await groupMeApprovalReviewResponse(path, method)
   if (groupMe) return groupMe
   const match = path.match(

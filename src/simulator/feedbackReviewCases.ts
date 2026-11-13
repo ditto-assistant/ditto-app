@@ -14,6 +14,48 @@ const cases = [
     "Synthetic uncertain receipt; never claims delivery or resends.",
   ],
   [
+    "telegram-approval",
+    "Telegram draft to Saved Messages",
+    "permissions",
+    "Synthetic editable Telegram draft; Send echoes the edited text with a confirmed receipt.",
+  ],
+  [
+    "telegram-contact",
+    "Telegram draft to a contact",
+    "permissions",
+    "Synthetic editable Telegram draft to a named sample contact.",
+  ],
+  [
+    "telegram-reply",
+    "Telegram reply with a file",
+    "permissions",
+    "Synthetic reply carrying one attachment; its text is the file's caption, capped at 1024 characters.",
+  ],
+  [
+    "telegram-unknown",
+    "Telegram draft, recipient not confirmed",
+    "permissions",
+    "Synthetic draft whose destination the server could not name; Send stays off.",
+  ],
+  [
+    "telegram-long-name",
+    "Telegram draft to a long-named chat",
+    "permissions",
+    "Synthetic draft to a chat whose long name wraps instead of truncating.",
+  ],
+  [
+    "telegram-review-changed",
+    "Telegram edit refused, draft kept",
+    "permissions",
+    "Synthetic: Send with an edit answers 409 approval_edit_review_changed; the row stays pending and nothing is sent.",
+  ],
+  [
+    "telegram-uncertain",
+    "Telegram delivery uncertain",
+    "permissions",
+    "Synthetic uncertain Telegram receipt; never claims the message was sent.",
+  ],
+  [
     "groupme-delivered",
     "GroupMe send delivered",
     "permissions",
@@ -382,22 +424,24 @@ export const feedbackReviewCases = cases.map(([id, label, group, caption]) => ({
   source:
     id === "card-receipt"
       ? "src/components/files/cardSurfaceState.ts"
-      : id === "dialog-feedback-flag"
-        ? "src/components/chat-message/FeedbackFlagDialog.tsx"
-        : id === "dialog-personality-info"
-          ? "src/components/PersonalityInfoDialog.tsx"
-          : id === "dialog-ai-consent-error"
-            ? "src/components/AIDataConsentDialog.tsx"
-            : group === "permissions"
-              ? "src/components/NativeNotificationPermissionPrompt.tsx"
-              : group === "workflows"
-                ? "src/components/workflows/NotificationRunQuestion.tsx"
-                : id.startsWith("live-consent")
-                  ? "src/components/LiveModeApprovalDialog.tsx"
-                  : group === "approvals"
-                    ? "src/components/notifications/NotificationsPanel.tsx"
-                    : group === "updates"
-                      ? "src/components/UpdateNotification.tsx"
-                      : "src/simulator/feedbackReview.ts",
+      : id.startsWith("telegram-")
+        ? "src/components/chat-message/TelegramSendApproval.tsx"
+        : id === "dialog-feedback-flag"
+          ? "src/components/chat-message/FeedbackFlagDialog.tsx"
+          : id === "dialog-personality-info"
+            ? "src/components/PersonalityInfoDialog.tsx"
+            : id === "dialog-ai-consent-error"
+              ? "src/components/AIDataConsentDialog.tsx"
+              : group === "permissions"
+                ? "src/components/NativeNotificationPermissionPrompt.tsx"
+                : group === "workflows"
+                  ? "src/components/workflows/NotificationRunQuestion.tsx"
+                  : id.startsWith("live-consent")
+                    ? "src/components/LiveModeApprovalDialog.tsx"
+                    : group === "approvals"
+                      ? "src/components/notifications/NotificationsPanel.tsx"
+                      : group === "updates"
+                        ? "src/components/UpdateNotification.tsx"
+                        : "src/simulator/feedbackReview.ts",
 }))
 export const feedbackReviewStates = feedbackReviewCases.map((state) => state.id)
