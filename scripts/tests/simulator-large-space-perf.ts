@@ -63,6 +63,8 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type CDPSession, chromium, type Page } from "playwright"
 
+import { evaluateLargeSpaceBudgets } from "./large-space-budgets"
+
 import {
   LARGE_SPACE_SPECS,
   type LargeSpaceScenario,
@@ -105,7 +107,8 @@ if (!Number.isFinite(PHASE_MS) || PHASE_MS < 1000)
 if (!Number.isFinite(MAX_TASK) || MAX_TASK <= 0)
   throw new Error("LS_MAX_TASK_MS must be positive")
 /** Phases the gate applies to: everything after the cold load. */
-const gated = (phase: string) => phase !== "home"
+const gated = (phase: string) =>
+  !["home", "idle-10s", "scroll-frames"].includes(phase)
 const PROFILE_DIR = process.env.LS_PROFILE_DIR
 const OUT = process.env.LS_OUT
 const COMPOSER =
@@ -130,6 +133,8 @@ const smallChat = `sim-${SPEC.key}-chat-${Math.max(
 )}-main`
 
 let browserPID = 0
+let tabRendererPIDs = new Set<number>()
+let lastRssProcesses: { pid: number; parent: number; rssBytes: number }[] = []
 /** Conservative sum for this dedicated browser tree, including browser/GPU.
  * RSS includes shared pages more than once; report this as a sampled ceiling.
  */
@@ -149,48 +154,118 @@ function browserRssBytes(): number {
         changed = true
       }
   }
-  return rows
+  lastRssProcesses = rows
     .filter(([pid]) => owned.has(pid))
-    .reduce((sum, [, , rss]) => sum + rss * 1024, 0)
+    .map(([pid, parent, rss]) => ({ pid, parent, rssBytes: rss * 1024 }))
+  return lastRssProcesses.reduce((sum, process) => sum + process.rssBytes, 0)
 }
 
 interface Probe {
   tasks: [number, number][]
   keys: { start: number; delay: number; duration: number }[]
   frames: number[]
+  events: { name: string; start: number; delay: number; duration: number }[]
+  countedEvents: { name: string; start: number }[]
   frameHandle: number
 }
 declare global {
   interface Window {
     __lsProbe?: Probe
+    __lsPersistWrites?: {
+      start: number
+      durationMs: number
+      chars: number
+      queryCount: number
+      roots: Record<string, number>
+    }[]
   }
 }
 
 function installProbe() {
-  const probe: Probe = { tasks: [], keys: [], frames: [], frameHandle: 0 }
+  const probe: Probe = {
+    tasks: [],
+    keys: [],
+    frames: [],
+    events: [],
+    countedEvents: [],
+    frameHandle: 0,
+  }
   const frame = (at: number) => {
     probe.frames.push(at)
     probe.frameHandle = requestAnimationFrame(frame)
   }
   probe.frameHandle = requestAnimationFrame(frame)
+  for (const name of ["keydown", "click"])
+    document.addEventListener(
+      name,
+      (event) => {
+        if (event.isTrusted)
+          probe.countedEvents.push({ name, start: event.timeStamp })
+      },
+      { capture: true }
+    )
   window.__lsProbe = probe
   new PerformanceObserver((list) => {
     for (const e of list.getEntries())
       probe.tasks.push([e.startTime, e.duration])
   }).observe({ type: "longtask", buffered: true })
   new PerformanceObserver((list) => {
-    for (const e of list.getEntries() as PerformanceEventTiming[])
+    for (const e of list.getEntries() as PerformanceEventTiming[]) {
       if (e.name === "keydown")
         probe.keys.push({
           start: e.startTime,
           delay: e.processingStart - e.startTime,
           duration: e.duration,
         })
+      if (e.name === "keydown" || e.name === "click")
+        probe.events.push({
+          name: e.name,
+          start: e.startTime,
+          delay: e.processingStart - e.startTime,
+          duration: e.duration,
+        })
+    }
   }).observe({
     type: "event",
     durationThreshold: 16,
     buffered: true,
   } as PerformanceObserverInit)
+}
+
+/** Diagnostic only: time the native persister serialization without walking
+ * or copying its memory bodies. Never installed in acceptance runs. */
+function installPersistProbe() {
+  window.__lsPersistWrites = []
+  JSON.stringify = new Proxy(JSON.stringify, {
+    apply(target, thisArg, args) {
+      const start = performance.now()
+      const result = Reflect.apply(target, thisArg, args) as string | undefined
+      const value = args[0]
+      if (
+        result !== undefined &&
+        value &&
+        typeof value === "object" &&
+        Object.hasOwn(value, "clientState") &&
+        Array.isArray(value.clientState?.queries)
+      ) {
+        const queries = value.clientState.queries
+        const roots: Record<string, number> = {}
+        for (const query of queries)
+          if (Array.isArray(query.queryKey)) {
+            const root = String(query.queryKey[0])
+            roots[root] = (roots[root] ?? 0) + 1
+          }
+        window.__lsPersistWrites!.push({
+          start,
+          durationMs: performance.now() - start,
+          chars: result.length,
+          queryCount: queries.length,
+          roots,
+        })
+      }
+      return result
+    },
+  })
 }
 
 interface Phase {
@@ -214,12 +289,32 @@ interface Phase {
   /** Renderer CPU task time / wall time. Not host-wide CPU. */
   taskTimeMs?: number
   sampledBrowserRssMaxBytes?: number
+  sampledTabRendererRssMaxBytes?: number
+  perProcessRssPeaks?: { pid: number; rssBytes: number }[]
+  peakRssProcesses?: {
+    pid: number
+    parent: number
+    rssBytes: number
+    type?: string
+  }[]
   longTaskCount?: number
   actionMs?: number
   requests?: import("../../src/simulator/simulatorLatency").SimulatorRequestRecord[]
   allRequests?: import("../../src/simulator/simulatorLatency").SimulatorRequestRecord[]
   keySamples?: Probe["keys"]
   actionKeyCount?: number
+  bootstrapScriptBytes?: number
+  rendererCrashCount?: number
+  crashControlPassed?: boolean
+  networkResources?: {
+    url: string
+    type: string
+    start: number
+    encodedBytes?: number
+    contentEncoding?: string
+  }[]
+  interactionSamples?: Probe["events"]
+  countedEvents?: Probe["countedEvents"]
 }
 
 /** Wall-clock now in the page's performance timeline, read from Node. */
@@ -298,6 +393,7 @@ async function phase(
   fromNavigation = false,
   noInput = false
 ): Promise<Phase> {
+  console.log(`PHASE ${run} ${name} start`)
   if (PROFILE_DIR) {
     await cdp.send("Profiler.enable")
     await cdp.send("Profiler.start")
@@ -310,12 +406,25 @@ async function phase(
   const metricsBefore = await cdp.send("Performance.getMetrics")
   const heaps: number[] = []
   const rss: number[] = []
+  let peakRssProcesses: typeof lastRssProcesses = []
+  let peakRss = 0
+  const perProcessRssPeaks = new Map<number, number>()
   let actionMs = 0
   let actionKeyCount = 0
   let sampling = true
   const sampler = (async () => {
-    while (sampling && !noInput) {
-      rss.push(browserRssBytes())
+    while (sampling && name !== "idle-10s") {
+      const sampleRss = browserRssBytes()
+      rss.push(sampleRss)
+      for (const p of lastRssProcesses)
+        perProcessRssPeaks.set(
+          p.pid,
+          Math.max(perProcessRssPeaks.get(p.pid) ?? 0, p.rssBytes)
+        )
+      if (sampleRss > peakRss) {
+        peakRss = sampleRss
+        peakRssProcesses = lastRssProcesses
+      }
       // A navigation can destroy the old execution context. Keep missing
       // samples visible via the count rather than turning them into zeroes.
       const usage = await cdp
@@ -387,11 +496,27 @@ async function phase(
   }
   const tasks = probe.tasks.filter(([s, d]) => s + d > start && s < end)
   const keys = probe.keys.filter((k) => k.start >= start && k.start < end)
+  const { processInfo } = await browserCDP.send("SystemInfo.getProcessInfo")
+  const processTypes = new Map(processInfo.map((p) => [p.id, p.type]))
   return {
     name,
+    perProcessRssPeaks: [...perProcessRssPeaks].map(([pid, rssBytes]) => ({
+      pid,
+      rssBytes,
+    })),
+    peakRssProcesses: peakRssProcesses.map((p) => ({
+      ...p,
+      type: processTypes.get(p.pid),
+    })),
     actionMs,
     actionKeyCount,
     keySamples: keys,
+    interactionSamples: probe.events.filter(
+      (e) => e.start >= start && e.start < end
+    ),
+    countedEvents: probe.countedEvents.filter(
+      (e) => e.start >= start && e.start < end
+    ),
     sampledBrowserRssMaxBytes: rss.length
       ? Math.max(...rss)
       : browserRssBytes(),
@@ -429,9 +554,76 @@ const openThread = (page: Page, id: string) =>
     id
   )
 
+async function readTrace(cdp: CDPSession): Promise<string> {
+  const completed = new Promise<{ stream?: string }>((resolve) =>
+    cdp.once("Tracing.tracingComplete", resolve)
+  )
+  await cdp.send("Tracing.end")
+  const { stream } = await completed
+  if (!stream) throw new Error("Trace stream missing")
+  let text = ""
+  while (true) {
+    const part = await cdp.send("IO.read", { handle: stream })
+    text += part.base64Encoded
+      ? Buffer.from(part.data, "base64").toString()
+      : part.data
+    if (part.eof) break
+  }
+  await cdp.send("IO.close", { handle: stream })
+  return text
+}
+async function identifyTabRenderers(page: Page) {
+  await browserCDP.send("Tracing.start", {
+    categories: "devtools.timeline",
+    transferMode: "ReturnAsStream",
+  })
+  for (const frame of page.frames())
+    await frame.evaluate(() => console.timeStamp("DITTO2802-RENDERER"))
+  const trace = JSON.parse(await readTrace(browserCDP)) as {
+    traceEvents: Array<{
+      name: string
+      pid: number
+      args?: { data?: { message?: string } }
+    }>
+  }
+  const pids = new Set(
+    trace.traceEvents
+      .filter(
+        (e) =>
+          e.name === "TimeStamp" &&
+          e.args?.data?.message === "DITTO2802-RENDERER"
+      )
+      .map((e) => e.pid)
+  )
+  const { processInfo } = await browserCDP.send("SystemInfo.getProcessInfo")
+  if (
+    !pids.size ||
+    [...pids].some(
+      (pid) => !processInfo.some((p) => p.id === pid && p.type === "renderer")
+    )
+  )
+    throw new Error("Tab renderer PID control failed")
+  return pids
+}
+
 async function scrollTrials(page: Page, selector: string, direction: number) {
-  const feed = page.locator(`${selector}:visible`).first()
-  await feed.waitFor({ state: "visible", timeout: 30_000 })
+  const nominal = page.locator(`${selector}:visible`).first()
+  await nominal.waitFor({ state: "visible", timeout: 30_000 })
+  const scrollId = `ls-scroll-${selector.replace(/[^a-z]/gi, "")}`
+  await nominal.evaluate((element, id) => {
+    let node: Element | null = element
+    while (
+      node &&
+      (node.scrollHeight - node.clientHeight < 50 ||
+        !/(auto|scroll)/.test(getComputedStyle(node).overflowY))
+    )
+      node = node.parentElement
+    const target = node ?? document.scrollingElement
+    if (!target || target.scrollHeight - target.clientHeight < 50)
+      throw new Error("Surface has no scrollable range")
+    target.setAttribute("data-ls-scroll-probe", id)
+  }, scrollId)
+  const feed = page.locator(`[data-ls-scroll-probe="${scrollId}"]`)
   const trials = []
   for (let trial = 0; trial < 3; trial++) {
     await feed.hover()
@@ -470,6 +662,15 @@ async function scrollTrials(page: Page, selector: string, direction: number) {
   return trials
 }
 
+class IncompleteRun extends Error {
+  constructor(
+    message: string,
+    readonly phases: Phase[]
+  ) {
+    super(message)
+  }
+}
+
 async function oneRun(
   browser: Awaited<ReturnType<typeof chromium.launch>>,
   run: number
@@ -478,8 +679,45 @@ async function oneRun(
     viewport: { width: 1440, height: 900 },
   })
   await context.addInitScript(installProbe)
+  if (PROFILE_DIR || CAPTURE_DIR)
+    await context.addInitScript(installPersistProbe)
   const page = await context.newPage()
   const cdp = await context.newCDPSession(page)
+  let rendererCrashCount = 0
+  page.on("crash", () => {
+    rendererCrashCount++
+  })
+  let bootstrapEnd = Infinity
+  const resources = new Map<
+    string,
+    {
+      url: string
+      type: string
+      start: number
+      encodedBytes?: number
+      contentEncoding?: string
+    }
+  >()
+  cdp.on("Network.requestWillBeSent", (event) => {
+    resources.set(event.requestId, {
+      url: event.request.url,
+      type: event.type ?? "Other",
+      start: Date.now(),
+    })
+  })
+  cdp.on("Network.responseReceived", (event) => {
+    const resource = resources.get(event.requestId)
+    if (resource)
+      resource.contentEncoding = String(
+        event.response.headers["content-encoding"] ??
+          event.response.headers["Content-Encoding"] ??
+          "none"
+      )
+  })
+  cdp.on("Network.loadingFinished", (event) => {
+    const resource = resources.get(event.requestId)
+    if (resource) resource.encodedBytes = event.encodedDataLength
+  })
   await cdp.send("Performance.enable")
   if (CPU > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU })
   await cdp.send("Network.enable")
@@ -546,10 +784,12 @@ async function oneRun(
             .click()
           await page.getByRole("menu").waitFor({ state: "visible" })
           await page.keyboard.press("Escape")
+          bootstrapEnd = Date.now()
         },
         true
       )
     )
+    tabRendererPIDs = CAPTURE_DIR ? new Set() : await identifyTabRenderers(page)
     const controlStart = await page.evaluate(() => {
       const start = performance.now()
       document.addEventListener(
@@ -598,13 +838,53 @@ async function oneRun(
     phases.push(
       await phase(page, cdp, "scroll", run, async () => {
         const feed = page.locator(".messages-scroll-view").first()
+        const loaded = () =>
+          page.evaluate(
+            (session) =>
+              window
+                .__dittoSimulator!.queryStates()
+                .find(
+                  (query) =>
+                    query.queryKey[0] === "conversations" &&
+                    query.queryKey[3] === session
+                )?.itemCount ?? 0,
+            sessionThread
+          )
+        await page.waitForFunction(
+          (session) =>
+            (window
+              .__dittoSimulator!.queryStates()
+              .find(
+                (query) =>
+                  query.queryKey[0] === "conversations" &&
+                  query.queryKey[3] === session
+              )?.itemCount ?? 0) >= 5,
+          sessionThread,
+          { timeout: 240_000 }
+        )
         for (let i = 0; i < 8; i++) {
-          await feed.hover({ timeout: 5_000 }).catch(() => {})
+          const before = await loaded()
+          await feed.hover({ timeout: 5_000 })
           await page.mouse.wheel(0, -5_000_000)
-          await page.waitForTimeout(400)
+          await page.waitForFunction(
+            ({ session, before }) =>
+              (window
+                .__dittoSimulator!.queryStates()
+                .find(
+                  (query) =>
+                    query.queryKey[0] === "conversations" &&
+                    query.queryKey[3] === session
+                )?.itemCount ?? 0) > before,
+            { session: sessionThread, before },
+            { timeout: 240_000 }
+          )
         }
+        const count = await loaded()
         const turns = await page.locator("[data-turn-key]").count()
-        return { note: `${turns} turns rendered`, moot: turns === 0 }
+        return {
+          note: `${count} cached pairs; ${turns} turns rendered`,
+          moot: count < 45 || turns === 0,
+        }
       })
     )
     phases.push(
@@ -629,45 +909,73 @@ async function oneRun(
       })
     )
     if (SCENARIO === "large-space-20k" || SCENARIO === "large-space-50k") {
-      const scrollResults: Record<
-        string,
-        Awaited<ReturnType<typeof scrollTrials>>
-      > = {}
-      // The Router drill has enough paged sessions to scroll the sidebar.
-      scrollResults.sidebar = await scrollTrials(
-        page,
-        ".studio-sidebar-scroll",
-        1
+      phases.push(
+        await phase(
+          page,
+          cdp,
+          "scroll-frames",
+          run,
+          async () => {
+            const scrollResults: Record<
+              string,
+              Awaited<ReturnType<typeof scrollTrials>>
+            > = {}
+            // The Router drill has enough paged sessions to scroll the sidebar.
+            scrollResults.sidebar = await scrollTrials(
+              page,
+              ".studio-sidebar-scroll",
+              1
+            )
+            await openThread(page, sessionThread)
+            await page
+              .locator("[data-turn-key]")
+              .first()
+              .waitFor({ timeout: 180_000 })
+            scrollResults.chat = await scrollTrials(
+              page,
+              ".messages-scroll-view",
+              -1
+            )
+            await page.evaluate(() =>
+              window.__dittoSimulator!.openMemoriesSurface()
+            )
+            await page
+              .getByRole("button", { name: "Back to memories", exact: true })
+              .click({ timeout: 30_000 })
+            // The list has an explicit Load more control; hydrate 45 rows before
+            // measuring, rather than reporting 60fps for an immobile first page.
+            for (let load = 0; load < 2; load++) {
+              const before = await page
+                .locator(".memory-subject-row:visible")
+                .count()
+              await page
+                .getByRole("button", { name: "Load more", exact: true })
+                .click({ timeout: 30_000 })
+              await page.waitForFunction(
+                (count) =>
+                  [...document.querySelectorAll(".memory-subject-row")].filter(
+                    (e) => e.getBoundingClientRect().height > 0
+                  ).length > count,
+                before,
+                { timeout: 60_000 }
+              )
+            }
+            scrollResults.memory = await scrollTrials(
+              page,
+              ".memory-directory-scroll",
+              1
+            )
+            return {
+              note: JSON.stringify(scrollResults),
+              moot: Object.values(scrollResults).some((trials) =>
+                trials.some((t) => t.moved < 50 || t.frames < 2)
+              ),
+            }
+          },
+          false,
+          true
+        )
       )
-      await openThread(page, sessionThread)
-      await page
-        .locator("[data-turn-key]")
-        .first()
-        .waitFor({ timeout: 180_000 })
-      scrollResults.chat = await scrollTrials(page, ".messages-scroll-view", -1)
-      await page.evaluate(() => window.__dittoSimulator!.openMemoriesSurface())
-      await page
-        .getByRole("button", { name: "Back to memories", exact: true })
-        .click({ timeout: 30_000 })
-      scrollResults.memory = await scrollTrials(
-        page,
-        ".memory-directory-scroll",
-        1
-      )
-      phases.push({
-        name: "scroll-frames",
-        longestTask: NaN,
-        blockingMs: NaN,
-        maxKeyWait: NaN,
-        typed: 0,
-        landed: 0,
-        composer: false,
-        wallMs: 0,
-        note: JSON.stringify(scrollResults),
-        moot: Object.values(scrollResults).some((trials) =>
-          trials.some((t) => t.moved < 50 || t.frames < 2)
-        ),
-      })
       await page.evaluate(() => {
         window.__dittoSimulator!.selectDittosGraph("omniaura/ditto")
         window.__dittoSimulator!.openMainThread()
@@ -685,7 +993,7 @@ async function oneRun(
               window.__dittoSimulator!.selectDittosGraph("main")
             )
             await page
-              .getByRole("button", { name: /^Memory: Main/ })
+              .getByRole("button", { name: /^Memory: (Personal Space|Main)/ })
               .waitFor({ state: "visible", timeout: 30_000 })
             await page.evaluate(() =>
               window.__dittoSimulator!.selectDittosGraph("omniaura/ditto")
@@ -709,6 +1017,17 @@ async function oneRun(
           })
         )
       }
+      // Fixed quieting period; the idle window must begin after active fetches
+      // finish, rather than measuring an in-flight history response as idle.
+      await page.waitForFunction(
+        () =>
+          window
+            .__dittoSimulator!.queryStates()
+            .every((query) => query.fetchStatus !== "fetching"),
+        undefined,
+        { timeout: 240_000 }
+      )
+      await page.waitForTimeout(5_000)
       await cdp.send("HeapProfiler.collectGarbage")
       const retainedAfter = (await cdp.send("Runtime.getHeapUsage")).usedSize
       await page.evaluate(() =>
@@ -735,18 +1054,52 @@ async function oneRun(
         )
       )
     }
+    for (const p of phases) {
+      if (p.perProcessRssPeaks?.length && tabRendererPIDs.size)
+        p.sampledTabRendererRssMaxBytes = p.perProcessRssPeaks
+          .filter((row) => tabRendererPIDs.has(row.pid))
+          .reduce((n, row) => n + row.rssBytes, 0)
+    }
+    if (PROFILE_DIR || CAPTURE_DIR) {
+      const writes = await page.evaluate(() => window.__lsPersistWrites ?? [])
+      writeFileSync(
+        join(PROFILE_DIR ?? CAPTURE_DIR!, `${SCENARIO}-${run}.persist.json`),
+        JSON.stringify(writes, null, 2)
+      )
+    }
     const last = phases.at(-1)
-    if (last)
+    if (last) {
       last.allRequests = await page.evaluate(
         () => window.__dittoSimRequests ?? []
       )
+      last.networkResources = [...resources.values()]
+      const bootstrapScripts = last.networkResources.filter(
+        (r) => r.type === "Script" && r.start <= bootstrapEnd
+      )
+      if (
+        bootstrapScripts.length &&
+        bootstrapScripts.every((r) => r.encodedBytes !== undefined)
+      )
+        last.bootstrapScriptBytes = bootstrapScripts.reduce(
+          (n, r) => n + r.encodedBytes!,
+          0
+        )
+      last.rendererCrashCount = rendererCrashCount
+      last.crashControlPassed = crashControlPassed
+    }
     return phases
   } catch (error) {
     if (OUT) {
       writeFileSync(
         `${OUT}.failed-${run}.json`,
         JSON.stringify(
-          { scenario: SCENARIO, run, phases, error: String(error) },
+          {
+            scenario: SCENARIO,
+            run,
+            phases,
+            rendererCrashCount,
+            error: String(error),
+          },
           null,
           2
         )
@@ -755,7 +1108,7 @@ async function oneRun(
         .screenshot({ path: `${OUT}.failed-${run}.png` })
         .catch(() => {})
     }
-    throw error
+    throw new IncompleteRun(String(error), phases)
   } finally {
     if (CAPTURE_DIR) {
       await (async () => {
@@ -828,17 +1181,46 @@ const median = (xs: number[]) => {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2
 }
 
-const browserServer = await chromium.launchServer({
+console.log("Launching dedicated browser")
+const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
 })
-browserPID = browserServer.process().pid ?? 0
+const browserCDP = await browser.newBrowserCDPSession()
+const { processInfo } = await browserCDP.send("SystemInfo.getProcessInfo")
+browserPID = processInfo.find((process) => process.type === "browser")?.id ?? 0
 if (!browserPID) throw new Error("Browser process PID unavailable for RSS")
-const browser = await chromium.connect(browserServer.wsEndpoint())
-const all: { run: number; phases: Phase[] }[] = []
+console.log("Browser ready")
+const crashTestPage = await browser.newPage()
+const crashTestCDP = await crashTestPage.context().newCDPSession(crashTestPage)
+let crashControlPassed = false
+const crashSeen = new Promise<void>((resolve) =>
+  crashTestPage.once("crash", () => {
+    crashControlPassed = true
+    resolve()
+  })
+)
+await Promise.race([crashTestCDP.send("Page.crash").catch(() => {}), crashSeen])
+await Promise.race([
+  crashSeen,
+  new Promise((resolve) => setTimeout(resolve, 5000)),
+])
+await crashTestPage.close().catch(() => {})
+if (!crashControlPassed) {
+  await browser.close()
+  throw new Error("Isolated renderer crash positive control failed")
+}
+const all: { run: number; phases: Phase[]; error?: string }[] = []
 try {
   for (let run = 1; run <= RUNS; run++) {
-    const phases = await oneRun(browser, run)
-    all.push({ run, phases })
+    let phases: Phase[]
+    try {
+      phases = await oneRun(browser, run)
+      all.push({ run, phases })
+    } catch (error) {
+      phases = error instanceof IncompleteRun ? error.phases : []
+      all.push({ run, phases, error: String(error) })
+      console.error(`RUN #${run} INCOMPLETE: ${String(error)}`)
+    }
     for (const p of phases) {
       console.log(
         `#${run} ${p.name.padEnd(8)} longestTask=${fmt(p.longestTask)} blockingMs=${fmt(p.blockingMs)} maxKeyWait=${p.typed > 0 ? fmt(p.maxKeyWait) : "not-measured"} keys=${p.composer ? `${p.landed}/${p.typed}` : `shift×${p.typed}`} wall=${p.wallMs}${p.note ? ` (${p.note})` : ""}${p.moot ? " INCONCLUSIVE" : ""}`
@@ -859,7 +1241,6 @@ try {
   throw error
 } finally {
   await browser.close()
-  await browserServer.close()
 }
 
 console.log(
@@ -879,8 +1260,9 @@ const keysKept = (ps: Phase[]) => {
 let failed = 0
 let inconclusive = 0
 const inputNotMeasured: string[] = []
-for (const name of all[0]?.phases.map((p) => p.name) ?? []) {
-  const ps = all.map((r) => r.phases.find((p) => p.name === name)!)
+for (const name of new Set(all.flatMap((r) => r.phases.map((p) => p.name)))) {
+  const ps = all.flatMap((r) => r.phases.filter((p) => p.name === name))
+  inconclusive += all.length - ps.length
   const measured = ps.filter((p) => !p.moot)
   const moot = ps.length - measured.length
   const typedRuns = measured.filter((p) => p.typed > 0)
@@ -931,6 +1313,15 @@ if (OUT) {
     )
   )
 }
+const budgetResults =
+  SCENARIO === "large-space-20k" || SCENARIO === "large-space-50k"
+    ? all.map((r) => ({ run: r.run, ...evaluateLargeSpaceBudgets(r.phases) }))
+    : []
+if (OUT && budgetResults.length)
+  writeFileSync(`${OUT}.budgets.json`, JSON.stringify(budgetResults, null, 2))
+for (const result of budgetResults)
+  console.log(`BUDGET #${result.run}: ${JSON.stringify(result)}`)
+failed += budgetResults.reduce((n, r) => n + r.failures.length, 0)
 if (inputNotMeasured.length)
   console.log(
     `input latency NOT MEASURED (inconclusive) in: ${inputNotMeasured.join(", ")}`
@@ -942,8 +1333,12 @@ if (inputNotMeasured.length)
 // a bounded 20k/50k run is INCONCLUSIVE even if its measured phases pass.
 const extendedBudgetPending =
   SCENARIO === "large-space-20k" || SCENARIO === "large-space-50k"
-let result = extendedBudgetPending || CAPTURE_DIR ? "INCONCLUSIVE" : "PASS"
-let exitCode = extendedBudgetPending || CAPTURE_DIR ? 2 : 0
+const budgetIncomplete =
+  budgetResults.some((result) => result.missing.length > 0) ||
+  all.some((run) => run.error) ||
+  (extendedBudgetPending && RUNS !== 3)
+let result = budgetIncomplete || CAPTURE_DIR ? "INCONCLUSIVE" : "PASS"
+let exitCode = budgetIncomplete || CAPTURE_DIR ? 2 : 0
 if (failed > 0) {
   result = "FAIL"
   exitCode = 1
@@ -951,9 +1346,9 @@ if (failed > 0) {
   result = "INCONCLUSIVE"
   exitCode = 2
 }
-if (extendedBudgetPending)
+if (budgetIncomplete)
   console.log(
-    "DITTO-2802 acceptance INCONCLUSIVE: RSS, FPS, TTI, payload/parse and idle CPU budgets not yet instrumented."
+    "Acceptance incomplete: inspect per-run budget missing fields and runtime errors; baseline requires exactly 3 attempts."
   )
 console.log(
   `RESULT: ${result} (over bound: ${failed}; moot runs: ${inconclusive}; input not measured: ${inputNotMeasured.length ? inputNotMeasured.join(", ") : "none"}). Simulator evidence only, not production or device acceptance.`

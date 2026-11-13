@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 mkdir -p .tmp/ditto-2802
 run_dir=$(mktemp -d .tmp/ditto-2802/baseline.XXXXXX)
 SIMULATOR_SOLID_BUILD=production bun run build:simulator
-SIMULATOR_HOST=127.0.0.1 SIMULATOR_PORT=0 SIMULATOR_READY_FILE="$PWD/$run_dir/ready" \
+SIMULATOR_GZIP=1 SIMULATOR_HOST=127.0.0.1 SIMULATOR_PORT=0 SIMULATOR_READY_FILE="$PWD/$run_dir/ready" \
   bun scripts/tests/start-simulator-preview.ts >"$run_dir/server.log" 2>&1 &
 server_pid=$!
 trap 'kill "$server_pid" 2>/dev/null || true' EXIT

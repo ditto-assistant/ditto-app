@@ -1,8 +1,8 @@
 import {
   benchmarkSpaceForPath,
+  LARGE_SPACE_SPECS,
   largeSpaceMemoryCount,
   largeSpaceSubject,
-  LARGE_SPACE_SPECS,
 } from "./scenarios/largeSpace"
 /**
  * Simulator-mode replacement for @/lib/fetch.
@@ -17,9 +17,10 @@ import {
 } from "./mockAgentSettings"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
+  associateSimulatorResponse,
   beginSimulatorRequest,
-  simulatorWireOptions,
   finishSimulatorRequest,
+  simulatorWireOptions,
 } from "./simulatorLatency"
 import {
   SIMULATOR_EMAIL,
@@ -336,7 +337,8 @@ export async function fetchWithDittoHeadersForUser(
       return body
     }
   }
-  await finishSimulatorRequest(record)
+  associateSimulatorResponse(response, record)
+  await finishSimulatorRequest(record, options.signal)
   return response
 }
 

@@ -1,7 +1,7 @@
 import {
   benchmarkSpaceForPath,
-  largeSpaceMemoryCount,
   LARGE_SPACE_SPECS,
+  largeSpaceMemoryCount,
 } from "./scenarios/largeSpace"
 import {
   LARGE_SPACE_20K_SCENARIO,
@@ -50,10 +50,11 @@ import type { Memory } from "@/types/memory"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
   beginSimulatorRequest,
-  encodeSimulatorBody,
   decodeSimulatorBody,
   discardSimulatorRequest,
+  encodeSimulatorBody,
   finishSimulatorRequest,
+  parseSimulatorResponseText,
 } from "./simulatorLatency"
 import { handlePattern } from "@/api/handle"
 import type { InstructionView } from "@/api/instructionExtensions"
@@ -100,8 +101,8 @@ import {
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
-  updateSimulatorSession,
   simulatorAgentActivityCompactions,
+  updateSimulatorSession,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
@@ -7970,7 +7971,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         await delay(simulatorResponse.delayMs)
       }
       const encoded = encodeSimulatorBody(record, simulatorResponse.body)
-      await finishSimulatorRequest(record)
+      await finishSimulatorRequest(record, options.signal)
       const decoded = decodeSimulatorBody(
         record,
         encoded,
@@ -8066,7 +8067,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     if (response.status === 204 || contentLength === "0" || !text) {
       return { ok: undefined as z.infer<TSchema> }
     }
-    const rawData: unknown = JSON.parse(text)
+    const rawData: unknown = parseSimulatorResponseText(response, text)
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
       console.error(

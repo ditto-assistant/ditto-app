@@ -65,3 +65,33 @@ describe("benchmark JSON wire model", () => {
     expect(decodeSimulatorBody(record, undefined, body)).toBe(body)
   })
 })
+
+describe("benchmark transport fidelity", () => {
+  it("cancels delayed bodies when the real fetch signal aborts", async () => {
+    const { beginSimulatorRequest, finishSimulatorRequest } =
+      await import("./simulatorLatency")
+    setSearch("?simWire=1&simLatency=10000")
+    const record = beginSimulatorRequest("/api/test", "GET")!
+    const controller = new AbortController()
+    const answer = finishSimulatorRequest(record, controller.signal)
+    controller.abort()
+    await expect(answer).rejects.toMatchObject({ name: "AbortError" })
+    expect(record.aborted).toBe(true)
+    expect(record.end).toBeGreaterThanOrEqual(record.start)
+  })
+  it("records native text-path JSON parsing against the original response", async () => {
+    const {
+      beginSimulatorRequest,
+      associateSimulatorResponse,
+      parseSimulatorResponseText,
+    } = await import("./simulatorLatency")
+    setSearch("?simWire=1")
+    const record = beginSimulatorRequest("/api/test", "GET")!
+    const response = new Response('{"items":[]}')
+    associateSimulatorResponse(response, record)
+    expect(parseSimulatorResponseText(response, await response.text())).toEqual(
+      { items: [] }
+    )
+    expect(record.jsonParseMs).toBeGreaterThanOrEqual(0)
+  })
+})

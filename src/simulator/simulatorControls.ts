@@ -96,6 +96,8 @@ type SimulatorQueryState = {
   status: string
   fetchStatus: string
   hasData: boolean
+  /** Loaded infinite-query rows, without copying their bodies. */
+  itemCount?: number
   observerCount: number
   dataUpdatedAt: number
 }
@@ -1646,6 +1648,19 @@ export function installSimulatorControls(
           status: query.state.status,
           fetchStatus: query.state.fetchStatus,
           hasData: query.state.data !== undefined,
+          itemCount: (() => {
+            const data = query.state.data as
+              | { pages?: { items?: unknown[] }[] }
+              | undefined
+            return Array.isArray(data?.pages)
+              ? data.pages.reduce(
+                  (count, page) =>
+                    count +
+                    (Array.isArray(page?.items) ? page.items.length : 0),
+                  0
+                )
+              : undefined
+          })(),
           observerCount: query.getObserversCount(),
           dataUpdatedAt: query.state.dataUpdatedAt,
         })),

@@ -1,8 +1,11 @@
 #!/usr/bin/env -S node --experimental-strip-types
-import { writeFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import type { AddressInfo } from "node:net"
 
-import { createServer, preview } from "vite"
+import { resolve, sep } from "node:path"
+import { promisify } from "node:util"
+import { gzip } from "node:zlib"
+import { createServer, type Plugin, preview } from "vite"
 
 const host = process.env.SIMULATOR_HOST ?? "127.0.0.1"
 const requestedPort = Number.parseInt(process.env.SIMULATOR_PORT ?? "0", 10)
@@ -31,10 +34,61 @@ const mode = process.env.SIMULATOR_BUILD_MODE ?? "production"
 if (mode !== "production" && mode !== "development") {
   throw new Error(`Invalid SIMULATOR_BUILD_MODE: ${mode}`)
 }
+// Opt-in CDN-like compression for network benchmarks. A compressed-byte budget
+// cannot be evaluated against Vite preview's default uncompressed asset serving.
+const outDir = process.env.SIMULATOR_OUT_DIR ?? "build"
+const assetRoot = resolve(outDir)
+const compress = promisify(gzip)
+const compressed = new Map<string, Promise<Buffer>>()
+const gzipPlugin: Plugin = {
+  name: "simulator-benchmark-gzip",
+  configurePreviewServer(server) {
+    if (process.env.SIMULATOR_GZIP !== "1") return
+    server.middlewares.use((request, response, next) => {
+      if (
+        request.method !== "GET" ||
+        !request.headers["accept-encoding"]?.includes("gzip")
+      )
+        return next()
+      const pathname = new URL(request.url ?? "/", "http://simulator.local")
+        .pathname
+      if (!/\.(js|css)$/.test(pathname)) return next()
+      const path = resolve(assetRoot, `.${pathname}`)
+      if (!path.startsWith(assetRoot + sep)) return next()
+      let body = compressed.get(path)
+      if (!body) {
+        body = readFile(path).then((bytes) => compress(bytes))
+        compressed.set(path, body)
+      }
+      void body.then(
+        (bytes) => {
+          response.setHeader(
+            "Content-Type",
+            path.endsWith(".js")
+              ? "text/javascript; charset=utf-8"
+              : "text/css; charset=utf-8"
+          )
+          response.setHeader("Content-Encoding", "gzip")
+          response.setHeader("Vary", "Accept-Encoding")
+          response.setHeader("Content-Length", bytes.byteLength)
+          response.end(bytes)
+        },
+        () => {
+          compressed.delete(path)
+          next()
+        }
+      )
+    })
+  },
+}
 const server =
   mode === "development"
     ? await createServer({ mode: "simulator", server: serverOptions })
-    : await preview({ preview: serverOptions })
+    : await preview({
+        preview: serverOptions,
+        build: { outDir },
+        plugins: [gzipPlugin],
+      })
 if ("listen" in server) await server.listen()
 
 const address = server.httpServer?.address()

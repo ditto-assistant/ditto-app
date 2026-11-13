@@ -23,6 +23,7 @@ export type SimulatorRequestRecord = {
   method: string
   start: number
   end?: number
+  aborted?: boolean
   /** Decoded logical JSON bytes, not actual wire transfer. Opt-in simWire=1. */
   bodyBytes?: number
   serializeMs?: number
@@ -140,15 +141,37 @@ export function beginSimulatorRequest(
 
 /** Hold a mocked answer for the configured latency, then mark it ended. */
 export async function finishSimulatorRequest(
-  record: SimulatorRequestRecord | undefined
+  record: SimulatorRequestRecord | undefined,
+  signal?: AbortSignal | null
 ): Promise<void> {
+  // The opt-in benchmark transport follows fetch cancellation. Keeping a
+  // giant virtual response alive after scope changes would create a false leak.
+  const abortSignal = simulatorWireOptions().enabled ? signal : undefined
+  const markAbort = () => {
+    if (record) {
+      record.aborted = true
+      record.end = performance.now()
+    }
+    return abortSignal?.reason ?? new DOMException("Aborted", "AbortError")
+  }
+  if (abortSignal?.aborted) throw markAbort()
   const bps = simulatorWireOptions().bytesPerSecond
   const latency =
     simulatorLatencyMs() +
     (record ? simulatorSlowPathMs(record.path) : 0) +
     (bps > 0 && record?.bodyBytes ? (record.bodyBytes / bps) * 1000 : 0)
   if (latency > 0)
-    await new Promise<void>((resolve) => setTimeout(resolve, latency))
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer)
+        reject(markAbort())
+      }
+      const timer = setTimeout(() => {
+        abortSignal?.removeEventListener("abort", onAbort)
+        resolve()
+      }, latency)
+      abortSignal?.addEventListener("abort", onAbort, { once: true })
+    })
   if (record) record.end = performance.now()
 }
 
@@ -200,4 +223,23 @@ export function decodeSimulatorBody(
   const body: unknown = JSON.parse(text)
   if (record) record.jsonParseMs = performance.now() - start
   return body
+}
+
+const responseRecords = new WeakMap<Response, SimulatorRequestRecord>()
+export function associateSimulatorResponse(
+  response: Response,
+  record: SimulatorRequestRecord | undefined
+) {
+  if (record) responseRecords.set(response, record)
+}
+export function parseSimulatorResponseText(
+  response: Response,
+  text: string
+): unknown {
+  const record = responseRecords.get(response)
+  const start = performance.now()
+  const value: unknown = JSON.parse(text)
+  if (record && simulatorWireOptions().enabled)
+    record.jsonParseMs = performance.now() - start
+  return value
 }

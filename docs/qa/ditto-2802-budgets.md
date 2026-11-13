@@ -1,6 +1,6 @@
 # DITTO-2802: offline large-space performance
 
-Status: Phase 0 scaffolding; no baseline collected and no root cause established.
+Status: Phase 0 calibration; no fixed-sample baseline collected and no root cause established.
 This document declares the budgets before any performance fix. Do not substitute
 DITTO-2529's historical numbers for a current baseline.
 
@@ -36,35 +36,38 @@ report all raw samples, median and range. Gate every run, not just medians.
 - Throttled: CPU 4x **and** 6x, CDP latency 400 ms, download/upload
   50,000 bytes/s (400 kbit/s); simulator latency 1,500 ms per mocked API
   answer. CDP affects actual asset requests. It does **not** throttle in-process
-  API bodies. Mock latency is independent, not evidence of bandwidth throttling
-  or real network transfer. Simulated API bandwidth/serialization remains to
-  be instrumented before acceptance.
+  API bodies. `simWire=1` performs real JSON encode/decode; per-request virtual
+  transfer adds decoded body bytes / 50,000 bytes/s. This deliberately models
+  uncompressed API bodies, not a shared link or actual wire bytes. AbortSignal
+  cancels delayed bodies. Actual JS/CSS assets use gzip on the preview server.
 - Viewport 1440x900. Production Solid simulator build. No real off-origin HTTP
   allowed by the probe. Aborted off-origin attempts are logged in diagnostics.
 
 Same hard ceilings at 20k and 50k, including the throttled profiles:
 
-| Metric                                                          | Budget                                                | Current instrument / remaining work                                                                                 |
-| --------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| JS heap peak / settled                                          | <=256 MiB / <=160 MiB                                 | 250 ms CDP samples added; sampled peak is a lower bound, not a proven true peak; settled/GC protocol pending        |
-| Dedicated single-tab browser process-tree RSS peak              | <=512 MiB                                             | Pending; includes browser/GPU overhead, conservative tab ceiling                                                    |
-| OOM / renderer crash / lost inputs                              | 0                                                     | Navigation failure is incomplete; explicit crash/input-count assertions pending                                     |
-| Cold load max long task / TBT / count >50 ms                    | <=100 ms / <=250 ms / <=10                            | Existing long-task observer; cold Home currently reported, not gated                                                |
-| Space switch max long task / TBT / count >50 ms                 | <=100 ms / <=100 ms / <=2                             | Explicit space-switch measurement pending                                                                           |
-| Interaction input delay p95 / max                               | <=50 ms / <=100 ms                                    | Existing thresholded keydown Event Timing; fixed input counts, clicks/switches and censored-sample handling pending |
-| Interaction event duration p95 / max                            | <=100 ms / <=200 ms                                   | Capture exists; aggregation pending; this is a lab proxy, not field INP                                             |
-| Cold navigation to composer **and sidebar demonstrated usable** | <=30 s                                                | Existing composer wait is not full TTI; sidebar proof and resource waterfall pending                                |
-| Warm-shell space switch to usable                               | <=3 s                                                 | Pending; separate document/cold asset cost from data switch                                                         |
-| Scroll chat / memory / sidebar                                  | >=55 FPS; p95 frame <=25 ms; max gap <=100 ms         | Fixed 3x5 s real-wheel scrolls per surface pending; require actual scroll range/motion                              |
-| Idle renderer CPU after settle                                  | <=1% of one core over 10 s; 0 unexpected polls        | CDP TaskDuration per phase added; dedicated idle window pending                                                     |
-| API decoded body / asset bootstrap transfer                     | <=512 KiB per API page; <=1 MiB initial compressed JS | Pending; logical mock bytes must never be labelled actual transfer                                                  |
-| Main-thread JSON parse per response                             | <=10 ms p95; <=25 ms max                              | Pending; direct schema parsing in mock must be distinguished from production JSON.parse                             |
-| Retained heap growth after 10 away/back switches                | <=10 MiB                                              | Pending, same GC protocol at each end                                                                               |
+| Metric | Budget | Instrument |
+| --- | --- | --- |
+| JS heap peak / settled | <=256 MiB / <=160 MiB | 250 ms CDP samples (peak is a sampled lower bound); settled after fixed 5 s quieting, GC, then 10 s idle |
+| Tab renderer RSS peak | <=512 MiB | Trace marker maps this tab's frame renderer PIDs to OS RSS; browser/GPU process-tree totals retained separately |
+| OOM / renderer crash / lost inputs | 0 | Page crash listener, isolated crash positive control, delivered/retained text count; timeouts remain incomplete |
+| Cold load max long task / TBT / count >50 ms | <=100 ms / <=250 ms / <=10 | Buffered PerformanceObserver, navigation through composer and launcher usability |
+| Space switch max long task / TBT / count >50 ms | <=100 ms / <=100 ms / <=2 | Ten Personal Space → ditto cycles |
+| Input delay p95 / max | <=50 ms / <=100 ms | Trusted keydown/click census + Event Timing; omitted sub-16 ms events conservatively bounded at 16 ms |
+| Event duration p95 / max | <=100 ms / <=200 ms | Lab proxy, not field INP; reported durations use an 8 ms rounding upper bound |
+| Cold navigation to composer and sidebar usable | <=30 s | Composer accepts/retains text and launcher opens |
+| Warm-shell space switch to usable | <=3 s | Same text/launcher proof on every cycle |
+| Chat / memory / sidebar scroll | >=55 FPS; p95 frame <=25 ms; max gap <=100 ms | Three trials each, 50 real wheel events at 100 ms spacing; measured scroll range/motion required |
+| Idle renderer CPU | <=1% of one core over 10 s; 0 new API polls | CDP TaskDuration delta; probe rAF and heap sampling stopped |
+| API decoded body / bootstrap JS transfer | <=512 KiB per response / <=1 MiB gzip JS | Mock UTF-8 bytes and CDP actual loadingFinished bytes reported separately |
+| JSON parse per response | <=10 ms p95 / <=25 ms max | Real JSON.parse or native Response.json; schema validation separate; missing decoder coverage is inconclusive |
+| Retained growth after ten switches | <=10 MiB | Same GC protocol before/after |
 
-No budget may pass with missing measurements. The 20k/50k probe therefore
-returns **INCONCLUSIVE (exit 2)** even when the old DITTO-2529 task/input gate
-passes. A measured failure remains exit 1. Diagnostic runs are always
-inconclusive for acceptance because profiling changes the workload.
+No budget passes with missing measurements. Measured failure is exit 1,
+missing evidence is exit 2, and a complete fixed-three-run passing cell is
+exit 0. One-run calibration and diagnostic captures cannot pass acceptance.
+All three attempts run, including after a failed attempt; partial phase JSON
+and a screenshot are preserved on failure. Separate diagnostic instrumentation
+changes timing and is never included in acceptance numbers.
 
 ## One command to build and collect the initial matrix
 
@@ -80,11 +83,14 @@ its own server. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` if using an already
 installed Chrome. Dependency installation uses the repository lockfile and
 must happen on authorized compute before running this command.
 
-The command is **initial measurement scaffolding**, not the finished acceptance
-harness. It reuses `scripts/tests/simulator-large-space-perf.ts` and walks Home,
-small chat, busiest endpoint, longest session, eight history pages and Agents
-pane. It does not yet visit every memory/sidebar scrolling surface or execute
-a real space switch. Complete the instruments above before declaring success.
+The command reuses `scripts/tests/simulator-large-space-perf.ts`: Home, small
+chat, busiest endpoint, longest session, eight older pages (at least 45 cached
+pairs, including the giant turns), Router launcher drill, three scroll trials
+per surface, ten space switches and a settled idle window. History waits for
+actual query item counts rather than DOM counts, so virtualization is permitted
+and slow large pages cannot be skipped. The memory list loads 45 subject rows
+before scrolling. Each timed action receives real Shift events while it runs,
+then six seconds of regular composer typing (or Shift without a composer).
 
 For separate allocation/heap/trace diagnostics (not comparable acceptance data):
 
@@ -132,12 +138,13 @@ This is not a shared-link bandwidth model or actual transferred network bytes.
 CDP independently throttles actual assets. The raw-response path measures its
 native Response.json decoder. Default simulator behavior remains unchanged.
 
-Added instruments (not yet validated as acceptance): sampled dedicated-browser
-process-tree RSS; three scroll trials of 50 real wheel events at 100 ms spacing
-on each surface; ten Main/ditto away/back switches; same-protocol GC before/after
-retained-heap measurements; a 10-second idle window with the probe's own rAF and
-heap sampling stopped. Missing/immobile scroll surfaces remain inconclusive.
-Failures preserve partial phase results and screenshots. Optional diagnostic
+Calibration controls verify Event Timing and long-task collection with an
+isolated 100 ms key handler, renderer crash detection with a separate empty
+page, and renderer PID attribution with trace timestamps. These run outside
+measurement phases. The evaluator has positive, regression and missing-data
+unit controls. Diagnostics additionally time native whole-query-cache JSON
+serialization and save its query-root counts, without copying memory bodies;
+that proxy is never installed in acceptance runs. Optional allocation/heap/trace
 capture is attempted even on failure and records capture errors separately.
 
 Index-only Boat sync has no `.git`. Pass `BENCHMARK_SHA=<full commit>` when

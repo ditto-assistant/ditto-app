@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest"
+import {
+  type BudgetPhase,
+  evaluateLargeSpaceBudgets,
+} from "../../../scripts/tests/large-space-budgets"
+
+const phase = (name: string): BudgetPhase => ({
+  name,
+  longestTask: 0,
+  blockingMs: 0,
+  longTaskCount: 0,
+  wallMs: 10000,
+  actionMs: 100,
+  sampledHeapPeakBytes: 100 * 2 ** 20,
+  heapAtEndBytes: 100 * 2 ** 20,
+  sampledBrowserRssMaxBytes: 1400 * 2 ** 20,
+  sampledTabRendererRssMaxBytes: 400 * 2 ** 20,
+  taskTimeMs: 0,
+  typed: 1,
+  landed: 1,
+  composer: true,
+  countedEvents: [{}],
+  interactionSamples: [],
+})
+function fixture() {
+  const phases = [
+    phase("home"),
+    ...["chat", "endpoint", "session", "scroll", "pane"].map(phase),
+    ...Array.from({ length: 10 }, (_, i) => phase(`switch-${i + 1}`)),
+  ]
+  const scroll = phase("scroll-frames")
+  scroll.note = JSON.stringify(
+    Object.fromEntries(
+      ["sidebar", "chat", "memory"].map((name) => [
+        name,
+        Array.from({ length: 3 }, () => ({
+          moved: 100,
+          fps: 60,
+          p95FrameMs: 17,
+          maxFrameMs: 20,
+        })),
+      ])
+    )
+  )
+  phases.push(scroll)
+  const idle = phase("idle-10s")
+  idle.actionMs = 10000
+  idle.requests = []
+  idle.note = JSON.stringify({ retainedGrowthBytes: 0 })
+  idle.allRequests = [
+    {
+      path: "/api/test",
+      method: "GET",
+      start: 0,
+      end: 10,
+      bodyBytes: 100,
+      jsonParseMs: 1,
+    },
+  ]
+  idle.bootstrapScriptBytes = 100
+  idle.rendererCrashCount = 0
+  idle.crashControlPassed = true
+  phases.push(idle)
+  return phases
+}
+
+describe("large-space budget evaluator (synthetic test records, not measurements)", () => {
+  it("passes a complete within-budget record, including censored fast input", () => {
+    const result = evaluateLargeSpaceBudgets(fixture())
+    expect(result.verdict).toBe("PASS")
+    expect(result.metrics.input_delay_p95_upper_ms).toBe(16)
+  })
+  it("fails measured CPU, heap, payload, crash and input regressions", () => {
+    const phases = fixture()
+    phases[0].sampledHeapPeakBytes = 257 * 2 ** 20
+    phases[0].landed = 0
+    const idle = phases.at(-1)!
+    idle.taskTimeMs = 200
+    idle.rendererCrashCount = 1
+    idle.allRequests![0].bodyBytes = 513 * 1024
+    const result = evaluateLargeSpaceBudgets(phases)
+    expect(result.verdict).toBe("FAIL")
+    expect(result.failures.length).toBeGreaterThanOrEqual(5)
+  })
+  it("never converts missing instruments or a short sample set into zeroes", () => {
+    const phases = fixture()
+    phases.pop()
+    phases.splice(
+      phases.findIndex((phase) => phase.name.startsWith("switch-")),
+      1
+    )
+    const result = evaluateLargeSpaceBudgets(phases)
+    expect(result.verdict).toBe("INCONCLUSIVE")
+    expect(result.metrics.idle_cpu_percent_one_core).toBeNull()
+    expect(result.missing).toContain("ten space switches")
+  })
+})
