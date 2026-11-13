@@ -3,6 +3,7 @@ import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
   createEffect,
+  getOwner,
   lazy,
   Loading,
   onSettled,
@@ -65,7 +66,9 @@ import type { JSX } from "@solidjs/web"
 const DesktopComputerController = lazy(
   () => import("@/desktop/DesktopComputerController")
 )
-const DesktopMusicController = lazy(() => import("@/desktop/DesktopMusicController"))
+const DesktopMusicController = lazy(
+  () => import("@/desktop/DesktopMusicController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
@@ -645,8 +648,15 @@ const FullApp = () => {
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
-                              <Show when={window.dittoDesktop?.capabilities?.omnisynthRelayLink}>
-                                <Loading fallback={null}><DesktopMusicController /></Loading>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.capabilities
+                                    ?.omnisynthRelayLink
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopMusicController />
+                                </Loading>
                               </Show>
                               <Show when={window.dittoDesktop?.computerLive}>
                                 <Loading fallback={null}>
@@ -683,8 +693,11 @@ export default FullApp
 
 function SimulatorSnapshotController() {
   const threads = useThreads()
+  // Simulator review views mount under this owner, inside the app's
+  // providers; Solid 2 forbids creating roots under the onSettled owner.
+  const owner = getOwner()
 
-  onSettled(() => installSimulatorHooks(threads, queryClient))
+  onSettled(() => installSimulatorHooks(threads, queryClient, owner))
 
   return null
 }

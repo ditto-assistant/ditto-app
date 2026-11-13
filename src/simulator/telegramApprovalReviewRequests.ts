@@ -1,0 +1,137 @@
+/** Stateful local responses for the real approval card's Telegram view
+ * (DITTO-2469). Synthetic only: no provider is called and no ids are real.
+ * Approve echoes the edited text the way the server does: trimmed, checked
+ * against the limit, and the only thing that changes. */
+import type { ToolApproval } from "@/api/chatToolApprovals"
+
+export type TelegramReviewVariant = "self" | "contact" | "uncertain" | "reply"
+
+let revision = 0
+let current: { row: ToolApproval; variant: TelegramReviewVariant } | undefined
+
+export function clearTelegramApprovalReview() {
+  current = undefined
+}
+
+const DRAFT =
+  "Reminder: pick up the dry cleaning before 6, and bring the blue folder to Thursday's meeting."
+
+export function prepareTelegramApprovalReview(
+  variant: TelegramReviewVariant = "self"
+) {
+  const id = `review-telegram-${variant}-${++revision}`
+  const self = variant === "self" || variant === "uncertain"
+  current = {
+    variant,
+    row: {
+      id,
+      status: "pending",
+      toolName: "telegram_send_message",
+      toolTitle: "Send Telegram message",
+      summary: "",
+      // Deliberately synthetic: the card must not show these.
+      arguments: {
+        connection_id: "00000000-0000-4000-8000-000000000001",
+        account_binding: "0".repeat(64),
+        session_id: "tg:sample",
+        operation_id: "00000000-0000-4000-8000-000000000002",
+        text: DRAFT,
+        ...(variant === "reply" ? { reply_to_message_id: "41" } : {}),
+      },
+      presentation: {
+        kind: "connected_send",
+        provider: "telegram",
+        recipient: self ? "Saved Messages" : "Sample Contact",
+        recipientIsSelf: self,
+        text: DRAFT,
+        attachments: variant === "reply" ? 1 : 0,
+        isReply: variant === "reply",
+        editable: true,
+        maxLength: variant === "reply" ? 1024 : 4096,
+      },
+    },
+  }
+  return id
+}
+
+function sentText(raw: unknown): string | undefined {
+  let body = raw
+  if (typeof raw === "string") {
+    try {
+      body = JSON.parse(raw)
+    } catch {
+      return undefined
+    }
+  }
+  if (!body || typeof body !== "object" || !("text" in body)) return undefined
+  return typeof body.text === "string" ? body.text : undefined
+}
+
+export async function telegramApprovalReviewResponse(
+  path: string,
+  method: string,
+  body?: unknown
+) {
+  const match = path.match(
+    /^\/api\/v5\/tool-approvals\/(review-telegram-[^/?]+)(?:\/(approve|reject))?(?:\?|$)/
+  )
+  if (!match || !current || current.row.id !== match[1]) return undefined
+  const scope = current
+  if (method === "POST" && match[2]) {
+    if (scope.row.status !== "pending")
+      return {
+        handled: true as const,
+        status: 409,
+        body: { error: "Sample decision already recorded" },
+      }
+    if (match[2] === "reject") {
+      scope.row = {
+        ...scope.row,
+        status: "rejected",
+        presentation: scope.row.presentation && {
+          ...scope.row.presentation,
+          editable: false,
+        },
+      }
+      return { handled: true as const, status: 200, body: scope.row }
+    }
+    const presentation = scope.row.presentation
+    let text = presentation?.text ?? ""
+    const edited = sentText(body)
+    if (edited !== undefined) {
+      text = edited.trim()
+      if (!text || [...text].length > (presentation?.maxLength ?? 4096))
+        return {
+          handled: true as const,
+          status: 400,
+          body: { error: "Sample message can't be sent as written" },
+        }
+    }
+    scope.row = { ...scope.row, status: "applying" }
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    if (current !== scope)
+      return {
+        handled: true as const,
+        status: 404,
+        body: { error: "Sample review ended" },
+      }
+    const confirmed = scope.variant !== "uncertain"
+    scope.row = {
+      ...scope.row,
+      status: "applied",
+      arguments: { ...scope.row.arguments, text },
+      presentation: presentation && { ...presentation, text, editable: false },
+      result: {
+        status: confirmed ? "succeeded" : "uncertain",
+        is_from_self: confirmed,
+        ...(edited !== undefined
+          ? { sent_text: text, edited_by_person: true }
+          : {}),
+      },
+    }
+    return { handled: true as const, status: 200, body: scope.row }
+  }
+  if (method === "GET" && !match[2])
+    return { handled: true as const, status: 200, body: scope.row }
+  return undefined
+}

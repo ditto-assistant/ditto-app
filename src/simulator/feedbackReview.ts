@@ -1,7 +1,14 @@
 /** Visual fixtures only: every sample uses production drawer components and
  * service APIs, while its actions stay inside this simulator session. */
-import { createComponent, createSignal, getOwner, runWithOwner } from "solid-js"
-import { render } from "@solidjs/web"
+import {
+  createComponent,
+  createRoot,
+  createSignal,
+  flush,
+  getOwner,
+  runWithOwner,
+} from "solid-js"
+import { insert } from "@solidjs/web"
 import {
   prepareWhatsAppApprovalReview,
   WhatsAppApprovalReview,
@@ -10,6 +17,10 @@ import {
   GroupMeApprovalReview,
   prepareGroupMeApprovalReview,
 } from "./GroupMeApprovalReview"
+import {
+  prepareTelegramApprovalReview,
+  TelegramApprovalReview,
+} from "./TelegramApprovalReview"
 import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import FeedbackFlagDialog from "@/components/chat-message/FeedbackFlagDialog"
@@ -127,8 +138,20 @@ export function installSimulatorFeedbackReview(
   const mountView = (view: () => JSX.Element): void => {
     const mount = document.createElement("div")
     mount.dataset.feedbackReviewMount = "true"
-    document.body.append(mount)
-    const dispose = runWithOwner(owner, () => render(view, mount))
+    // Inside the app's render root, whose delegated event listeners are what
+    // make the view's buttons and fields work; the review sections are fixed.
+    ;(document.getElementById("root") ?? document.body).append(mount)
+    // Mount under the app's owner for its providers, but flush outside it:
+    // a flush inside an owned scope makes every effect it runs an owned
+    // write, which Solid 2 refuses. (render() would do both, and registers
+    // its own container for event delegation; the app root already is one.)
+    const dispose = runWithOwner(owner, () =>
+      createRoot((release) => {
+        insert(mount, view)
+        return release
+      })
+    )
+    flush()
     disposeView = () => {
       dispose()
       mount.remove()
@@ -305,6 +328,22 @@ export function installSimulatorFeedbackReview(
       case "whatsapp-uncertain": {
         const id = prepareWhatsAppApprovalReview(name === "whatsapp-uncertain")
         mountView(() => createComponent(WhatsAppApprovalReview, { id }))
+        break
+      }
+      case "telegram-approval":
+      case "telegram-contact":
+      case "telegram-reply":
+      case "telegram-uncertain": {
+        const id = prepareTelegramApprovalReview(
+          name === "telegram-contact"
+            ? "contact"
+            : name === "telegram-reply"
+              ? "reply"
+              : name === "telegram-uncertain"
+                ? "uncertain"
+                : "self"
+        )
+        mountView(() => createComponent(TelegramApprovalReview, { id }))
         break
       }
       case "groupme-delivered":
