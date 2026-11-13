@@ -51269,6 +51269,146 @@
     "With your own or your organization's provider key, that account's privacy settings apply instead.": {
       "hash": "38f3983ef4919554",
       "source": "With your own or your organization's provider key, that account's privacy settings apply instead."
+    },
+    "{{count}} files attached": {
+      "hash": "65c6260f13d68d19",
+      "source": "{{count}} files attached"
+    },
+    "1 file attached": {
+      "hash": "19ae0c17349447c5",
+      "source": "1 file attached"
+    },
+    "An edited message is sent once. Send it without Always allow.": {
+      "hash": "35650c5aeeedf13a",
+      "source": "An edited message is sent once. Send it without Always allow."
+    },
+    "Click the message to edit it.": {
+      "hash": "885255f55d96ec1e",
+      "source": "Click the message to edit it."
+    },
+    "Couldn't load this draft.": {
+      "hash": "800d9f33a785064a",
+      "source": "Couldn't load this draft."
+    },
+    "Couldn't reach Ditto. Your draft is kept — try again.": {
+      "hash": "f492b7dafc7be807",
+      "source": "Couldn't reach Ditto. Your draft is kept — try again."
+    },
+    "Couldn't send this message. Nothing new was sent to Telegram.": {
+      "hash": "067f2d18079990fe",
+      "source": "Couldn't send this message. Nothing new was sent to Telegram."
+    },
+    "Delivery not confirmed": {
+      "hash": "521724ca574ab055",
+      "source": "Delivery not confirmed"
+    },
+    "Discarding…": {
+      "hash": "7f7832a97adf2fe6",
+      "source": "Discarding…"
+    },
+    "Ditto couldn't accept this answer. Check the request and try again.": {
+      "hash": "7310062ef4f74b3c",
+      "source": "Ditto couldn't accept this answer. Check the request and try again."
+    },
+    "Ditto couldn't confirm which Telegram chat this goes to, so it can't be sent yet. Check that Telegram is still connected.": {
+      "hash": "abd2cec61a542d35",
+      "source": "Ditto couldn't confirm which Telegram chat this goes to, so it can't be sent yet. Check that Telegram is still connected."
+    },
+    "Don't send": {
+      "hash": "11feeff6baecd5a9",
+      "source": "Don't send"
+    },
+    "Draft · Telegram message": {
+      "hash": "ffaf9300f3fae632",
+      "source": "Draft · Telegram message"
+    },
+    "Edit a Telegram draft in its approval card": {
+      "hash": "9fa66d143a5b0c98",
+      "source": "Edit a Telegram draft in its approval card"
+    },
+    "Edited": {
+      "hash": "7117f0807129493f",
+      "source": "Edited"
+    },
+    "Loading the draft…": {
+      "hash": "136e7a75d4da6860",
+      "source": "Loading the draft…"
+    },
+    "Message to send": {
+      "hash": "7767e634422f40a3",
+      "source": "Message to send"
+    },
+    "Not sent. Nothing went to Telegram.": {
+      "hash": "e13a4940ae4dba2b",
+      "source": "Not sent. Nothing went to Telegram."
+    },
+    "Nothing was sent. Ask Ditto for a new draft of this message.": {
+      "hash": "bb067adb5ad4f235",
+      "source": "Nothing was sent. Ask Ditto for a new draft of this message."
+    },
+    "Only the account owner can send this message.": {
+      "hash": "460fd79a74182b3c",
+      "source": "Only the account owner can send this message."
+    },
+    "Recipient not confirmed": {
+      "hash": "35a478484d41cbc0",
+      "source": "Recipient not confirmed"
+    },
+    "Reply to an earlier message": {
+      "hash": "4f1685c822ee06cd",
+      "source": "Reply to an earlier message"
+    },
+    "Review Telegram messages before sending": {
+      "hash": "22eccaabff589d27",
+      "source": "Review Telegram messages before sending"
+    },
+    "Saved Messages": {
+      "hash": "a362751a1feec8f8",
+      "source": "Saved Messages"
+    },
+    "Sent to {{recipient}}": {
+      "hash": "199154f5fcefe90d",
+      "source": "Sent to {{recipient}}"
+    },
+    "Tap the message to edit it.": {
+      "hash": "f59cf25c479cd3e9",
+      "source": "Tap the message to edit it."
+    },
+    "Telegram didn't confirm delivery. Check the chat before sending again.": {
+      "hash": "a06d12e0ce430e33",
+      "source": "Telegram didn't confirm delivery. Check the chat before sending again."
+    },
+    "This draft expired. Nothing was sent.": {
+      "hash": "1c989cf5693c462b",
+      "source": "This draft expired. Nothing was sent."
+    },
+    "This message can't be changed here. Send it as it is, or choose Don't send.": {
+      "hash": "1c05b08ea62f0c3c",
+      "source": "This message can't be changed here. Send it as it is, or choose Don't send."
+    },
+    "This message is too long to send. Shorten it and try again.": {
+      "hash": "ce884b60bfc75ce7",
+      "source": "This message is too long to send. Shorten it and try again."
+    },
+    "Too long for Telegram. Shorten it to send.": {
+      "hash": "798b92d5dec440b1",
+      "source": "Too long for Telegram. Shorten it to send."
+    },
+    "Undo changes": {
+      "hash": "ba06242948bf1c24",
+      "source": "Undo changes"
+    },
+    "When Ditto asks you to approve a Telegram message, you can edit the draft right in the card before sending it. Your edits stay with the approval if you refresh or come back later, and sending is available only after Ditto confirms the recipient.": {
+      "hash": "1de203088b45c03d",
+      "source": "When Ditto asks you to approve a Telegram message, you can edit the draft right in the card before sending it. Your edits stay with the approval if you refresh or come back later, and sending is available only after Ditto confirms the recipient."
+    },
+    "Write a message to send, or choose Don't send.": {
+      "hash": "902d4bfcab11b19a",
+      "source": "Write a message to send, or choose Don't send."
+    },
+    "Write a message to send.": {
+      "hash": "ee78a848aa9ba575",
+      "source": "Write a message to send."
     }
   }
 }
