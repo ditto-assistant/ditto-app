@@ -16,19 +16,20 @@ function walk(dir: string, out: Map<string, Set<string>>): void {
   let entries
   try {
     entries = readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
+  } catch (error) {
+    // A missing root is fine; any other read failure must not pass silently.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+    throw error
   }
+  // Folders count too: `Foo/` and `foo/` (or `Foo/` and `foo.ts`) are one
+  // path on a case-insensitive filesystem.
   const byFolded = new Map<string, Set<string>>()
   for (const entry of entries) {
     if (entry.name === "node_modules" || entry.name.startsWith(".")) continue
-    const full = join(dir, entry.name)
-    if (entry.isDirectory()) {
-      walk(full, out)
-      continue
-    }
-    if (!MODULE_EXT.test(entry.name)) continue
-    const stem = entry.name.replace(MODULE_EXT, "")
+    const isDir = entry.isDirectory()
+    if (isDir) walk(join(dir, entry.name), out)
+    else if (!MODULE_EXT.test(entry.name)) continue
+    const stem = isDir ? entry.name : entry.name.replace(MODULE_EXT, "")
     const folded = stem.toLowerCase()
     const stems = byFolded.get(folded) ?? new Set<string>()
     stems.add(stem)
