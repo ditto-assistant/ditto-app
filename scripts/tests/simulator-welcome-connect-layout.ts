@@ -251,7 +251,9 @@ async function measureAt(page: Page, surface: Surface, viewport: Viewport) {
     local.push(`coverage: expected 5 connect tiles, saw ${snapshot.tiles}`)
   // The first task, More apps and Use Ditto in ChatGPT or Claude.
   if (snapshot.chips < 3)
-    local.push(`coverage: expected 3 starter and setup chips, saw ${snapshot.chips}`)
+    local.push(
+      `coverage: expected 3 starter and setup chips, saw ${snapshot.chips}`
+    )
 
   const feed = await page.evaluate((js) => {
     const scroller = (0, eval)(js) as HTMLElement | null

@@ -1,12 +1,5 @@
 import { queryData } from "@/lib/queryData"
-import {
-  createMemo,
-  createUniqueId,
-  For,
-  lazy,
-  Loading,
-  Show,
-} from "solid-js"
+import { createMemo, createUniqueId, For, lazy, Loading, Show } from "solid-js"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
@@ -241,9 +234,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                       // Named by the task alone; the detail line is read as
                       // its description rather than run into the name.
                       aria-label={starter.detail ? starter.label : undefined}
-                      aria-describedby={
-                        starter.detail ? detailID : undefined
-                      }
+                      aria-describedby={starter.detail ? detailID : undefined}
                       onClick={() => {
                         // User supplies the subject; nothing is sent until they submit.
                         if (compose.message().trim()) return
@@ -256,9 +247,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                         size={16}
                       />
                       <span class="chat-starter-text">
-                        <span class="chat-starter-label">
-                          {starter.label}
-                        </span>
+                        <span class="chat-starter-label">{starter.label}</span>
                         <Show when={starter.detail}>
                           {(detail) => (
                             <span id={detailID} class="chat-starter-detail">
