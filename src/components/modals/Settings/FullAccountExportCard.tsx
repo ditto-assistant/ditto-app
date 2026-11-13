@@ -189,7 +189,7 @@ export default function FullAccountExportCard() {
                 >
                   <T>
                     Your account holds more than one export can carry right now,
-                    so it stopped before it was built. Nothing in your account
+                    so there's nothing to download. Nothing in your account
                     changed.
                   </T>
                 </Show>
