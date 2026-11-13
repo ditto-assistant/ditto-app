@@ -28,6 +28,11 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError } from "@/lib/errors"
+import {
+  clearGenUIDraft,
+  genUIDraftFor,
+  saveGenUIDraft,
+} from "@/lib/genUIDrafts"
 import { requestRetryReply } from "@/lib/retryReply"
 import { toast } from "@/lib/toast"
 import { getErrorStatus } from "@/types/errors"
@@ -219,11 +224,33 @@ export const ToolApprovalCard: Component<{
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
   const [retrying, setRetrying] = createSignal(false)
-  // The person's wording for an editable send, undefined while untouched. It
-  // lives here rather than in the Telegram view so a refetch, a failed send or
-  // a remount of that view keeps what they typed; it resets only when the
-  // card shows a different approval or account.
-  const [draft, setDraft] = createSignal<string | undefined>()
+  // The person's wording for an editable send, undefined while untouched.
+  // It is kept in the session draft store (genUIDrafts, the same store Gen UI
+  // forms use) under the account AND the approval, written synchronously on
+  // every keystroke: a refetch, a failed send, a remount or a reload of the
+  // tab brings the same words back, an emptied message stays empty (`""` is
+  // an edit, not "untouched"), and another account signed in on this tab
+  // never sees it. Reading it through the key makes a change of account or
+  // approval switch drafts in one step. Without a signed-in account there is
+  // nowhere safe to keep it, so it lives only in this card.
+  const draftKey = () => {
+    const uid = auth.user()?.uid
+    return uid ? `tool-approval:${uid}:${approvalId()}` : ""
+  }
+  const [localDraft, setLocalDraft] = createSignal<string | undefined>()
+  const draft = (): string | undefined => {
+    const key = draftKey()
+    return key ? genUIDraftFor(key)?.reply : localDraft()
+  }
+  const setDraft = (value: string | undefined) => {
+    const key = draftKey()
+    if (!key) {
+      setLocalDraft(value)
+      return
+    }
+    if (value === undefined) clearGenUIDraft(key)
+    else saveGenUIDraft(key, { reply: value })
+  }
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
 
@@ -242,7 +269,7 @@ export const ToolApprovalCard: Component<{
       setResponseRef(undefined)
       setRetrying(false)
       setAlwaysAllowed(false)
-      setDraft(undefined)
+      setLocalDraft(undefined)
     }
   )
   onCleanup(() => {
@@ -476,6 +503,17 @@ export const ToolApprovalCard: Component<{
     setDecidedHere(true)
     setDeciding(null)
   }
+
+  // A decided approval has nothing left to edit. Its draft is dropped only
+  // once the row says so (sent, not sent, expired or failed), never on a
+  // pending refetch or a request that did not land.
+  createEffect(
+    () => [TERMINAL_STATES.has(state()), draftKey()] as const,
+    ([terminal, key]) => {
+      if (terminal && key && genUIDraftFor(key) !== undefined)
+        clearGenUIDraft(key)
+    }
+  )
 
   // The buttons disappear once a decision lands; keep keyboard and screen
   // reader users on the outcome instead of dropping focus to the page.

@@ -73,6 +73,29 @@ async function assertCalm(page: Page, label: string): Promise<void> {
   )
 }
 
+// WCAG contrast of the message hint against the card's own background.
+function contrastOfHint(cardEl: Element): number {
+  const hint = cardEl.querySelector<HTMLElement>(
+    '[id^="telegram-message-hint-"]'
+  )
+  if (!hint) return 0
+  const parse = (value: string) => {
+    const probe = document.createElement("canvas").getContext("2d")!
+    probe.fillStyle = value
+    probe.fillRect(0, 0, 1, 1)
+    const [r, g, b] = probe.getImageData(0, 0, 1, 1).data
+    return [r, g, b].map((channel) => {
+      const c = channel / 255
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+  }
+  const luminance = ([r, g, b]: number[]) =>
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+  const fg = luminance(parse(getComputedStyle(hint).color))
+  const bg = luminance(parse(getComputedStyle(cardEl).backgroundColor))
+  return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+}
+
 const evidence: Record<string, unknown>[] = []
 const browser = await chromium.launch({ headless: true })
 try {
@@ -101,24 +124,29 @@ try {
         snapshot: "chat",
         snapshotTheme: theme,
       }).toString()
+      const ready = async () => {
+        await page.waitForFunction(
+          () =>
+            !!window.__dittoFeedbackReview &&
+            !!document.getElementById("main-content")
+        )
+        // Screenshots show the app, not the simulator's devtools overlays
+        // (same teardown as simulator-notifications.ts).
+        await page.evaluate(() => {
+          const pulse = window.__SOLID_PULSE__
+          for (const feature of ["dom", "flash", "queryOverlay"] as const)
+            pulse?.controller.setFeature(feature, false)
+          pulse?.overlay?.unmount()
+          ;(
+            window as typeof window & {
+              __SOLID_GRAB__?: { destroy: () => void }
+            }
+          ).__SOLID_GRAB__?.destroy()
+        })
+        await page.waitForTimeout(700)
+      }
       await page.goto(url.href, { waitUntil: "domcontentloaded" })
-      await page.waitForFunction(
-        () =>
-          !!window.__dittoFeedbackReview &&
-          !!document.getElementById("main-content")
-      )
-      // Screenshots show the app, not the simulator's devtools overlays
-      // (same teardown as simulator-notifications.ts).
-      await page.evaluate(() => {
-        const pulse = window.__SOLID_PULSE__
-        for (const feature of ["dom", "flash", "queryOverlay"] as const)
-          pulse?.controller.setFeature(feature, false)
-        pulse?.overlay?.unmount()
-        ;(
-          window as typeof window & { __SOLID_GRAB__?: { destroy: () => void } }
-        ).__SOLID_GRAB__?.destroy()
-      })
-      await page.waitForTimeout(700)
+      await ready()
       const shot = (name: string) =>
         card(page).screenshot({
           path: join(output, `${device}-${theme}-${name}.png`),
@@ -142,11 +170,30 @@ try {
       )
       const edited = "Edited in the simulator — exact text, sent once."
       await box.fill(edited)
-      // A background refetch must not throw the person's words away.
-      await page.evaluate(() => window.dispatchEvent(new Event("focus")))
-      await page.waitForTimeout(300)
-      assert.equal(await box.inputValue(), edited, "draft survives a refetch")
       await shot("self-edited")
+      // The hint under the message is muted text; measure it, don't eyeball it.
+      const contrast = await card(page).evaluate(contrastOfHint)
+      assert(
+        contrast >= 4.5,
+        `${device}/${theme}: hint contrast ${contrast.toFixed(2)} < 4.5`
+      )
+      // A reload brings the same approval back with the person's words: the
+      // sample id restarts at -1 on a fresh page, exactly like the real card
+      // re-reading one approval id.
+      const idBefore = await card(page).getAttribute("data-tool-approval")
+      await page.reload({ waitUntil: "domcontentloaded" })
+      await ready()
+      await show(page, "telegram-approval")
+      assert.equal(
+        await card(page).getAttribute("data-tool-approval"),
+        idBefore,
+        "same approval after reload"
+      )
+      assert.equal(
+        await card(page).locator("textarea").inputValue(),
+        edited,
+        "the edit survives a reload"
+      )
       await card(page).locator("[data-telegram-send]").click()
       await card(page)
         .locator('[data-telegram-outcome="applied"]')
@@ -170,6 +217,49 @@ try {
           reply.includes("1 file attached")
       )
       await shot("reply-pending")
+
+      // An unnamed destination is never send-ready. Check again really reads
+      // the row again, and the person's words survive that refetch.
+      await show(page, "telegram-unknown")
+      await assertCalm(page, `${device}/${theme}/unknown`)
+      assert(
+        await card(page).locator("[data-telegram-send]").isDisabled(),
+        "no Send without a named recipient"
+      )
+      assert(
+        (await card(page).innerText()).includes(
+          "couldn't confirm which Telegram chat"
+        )
+      )
+      await card(page).locator("textarea").fill("Kept across a refetch")
+      const readsBefore = await page.evaluate(
+        () => window.__dittoTelegramReviewReads?.() ?? -1
+      )
+      await card(page).getByRole("button", { name: "Check again" }).click()
+      await page.waitForFunction(
+        (before) => (window.__dittoTelegramReviewReads?.() ?? -1) > before,
+        readsBefore
+      )
+      assert.equal(
+        await card(page).locator("textarea").inputValue(),
+        "Kept across a refetch",
+        "draft survives a real refetch"
+      )
+      assert(await card(page).locator("[data-telegram-send]").isDisabled())
+      await shot("unknown-pending")
+
+      // A long chat name wraps in full instead of truncating.
+      await show(page, "telegram-long-name")
+      const title = card(page).locator("[data-tool-approval-title]")
+      assert(
+        (await title.innerText()).includes("Saturday Morning Watering Rota"),
+        "the whole name is readable"
+      )
+      assert(
+        await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        "the name is not clipped"
+      )
+      await shot("long-name-pending")
 
       // Empty text cannot be sent; an uncertain receipt never reads as sent.
       await show(page, "telegram-uncertain")

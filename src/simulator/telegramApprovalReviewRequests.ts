@@ -4,14 +4,32 @@
  * against the limit, and the only thing that changes. */
 import type { ToolApproval } from "@/api/chatToolApprovals"
 
-export type TelegramReviewVariant = "self" | "contact" | "uncertain" | "reply"
+export type TelegramReviewVariant =
+  | "self"
+  | "contact"
+  | "uncertain"
+  | "reply"
+  | "unknown"
+  | "long-name"
 
 let revision = 0
 let current: { row: ToolApproval; variant: TelegramReviewVariant } | undefined
+// Server reads of the sample row, so a check can prove a refetch happened
+// rather than assume one did.
+let reads = 0
 
 export function clearTelegramApprovalReview() {
   current = undefined
+  reads = 0
 }
+
+/** How many times the card has read the current sample row. */
+export function telegramApprovalReviewReads(): number {
+  return reads
+}
+
+const LONG_NAME =
+  "Northside Community Garden Volunteers — Saturday Morning Watering Rota (Spring)"
 
 const DRAFT =
   "Reminder: pick up the dry cleaning before 6, and bring the blue folder to Thursday's meeting."
@@ -41,7 +59,15 @@ export function prepareTelegramApprovalReview(
       presentation: {
         kind: "connected_send",
         provider: "telegram",
-        recipient: self ? "Saved Messages" : "Sample Contact",
+        // "unknown": the server could not name the destination.
+        recipient:
+          variant === "unknown"
+            ? ""
+            : variant === "long-name"
+              ? LONG_NAME
+              : self
+                ? "Saved Messages"
+                : "Sample Contact",
         recipientIsSelf: self,
         text: DRAFT,
         attachments: variant === "reply" ? 1 : 0,
@@ -131,7 +157,9 @@ export async function telegramApprovalReviewResponse(
     }
     return { handled: true as const, status: 200, body: scope.row }
   }
-  if (method === "GET" && !match[2])
+  if (method === "GET" && !match[2]) {
+    reads += 1
     return { handled: true as const, status: 200, body: scope.row }
+  }
   return undefined
 }

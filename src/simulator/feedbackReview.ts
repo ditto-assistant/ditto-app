@@ -333,16 +333,18 @@ export function installSimulatorFeedbackReview(
       case "telegram-approval":
       case "telegram-contact":
       case "telegram-reply":
+      case "telegram-unknown":
+      case "telegram-long-name":
       case "telegram-uncertain": {
-        const id = prepareTelegramApprovalReview(
-          name === "telegram-contact"
-            ? "contact"
-            : name === "telegram-reply"
-              ? "reply"
-              : name === "telegram-uncertain"
-                ? "uncertain"
-                : "self"
-        )
+        const variants = {
+          "telegram-approval": "self",
+          "telegram-contact": "contact",
+          "telegram-reply": "reply",
+          "telegram-unknown": "unknown",
+          "telegram-long-name": "long-name",
+          "telegram-uncertain": "uncertain",
+        } as const
+        const id = prepareTelegramApprovalReview(variants[name])
         mountView(() => createComponent(TelegramApprovalReview, { id }))
         break
       }

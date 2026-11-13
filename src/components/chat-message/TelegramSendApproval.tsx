@@ -89,16 +89,25 @@ export const TelegramSendApproval: Component<{
     props.state() === "expired"
   const busy = () =>
     props.state() === "approving" || props.state() === "rejecting"
+  // Send needs a destination the server could name, or prove is the
+  // person's own Saved Messages. An unnamed chat is never send-ready: a wrong
+  // chat is the one mistake this card exists to prevent.
+  const recipientKnown = () => {
+    const p = props.presentation()
+    return !!p?.recipientIsSelf || !!p?.recipient?.trim()
+  }
+  const recipientMissing = () => !!props.presentation() && !recipientKnown()
   const canSend = () =>
     props.state() === "pending" &&
     !empty() &&
     !tooLong() &&
-    !!props.presentation()
+    !!props.presentation() &&
+    recipientKnown()
 
   const recipient = () => {
     const p = props.presentation()
     if (p?.recipientIsSelf) return t(msg("Saved Messages"))
-    return p?.recipient?.trim() || t(msg("Telegram chat"))
+    return p?.recipient?.trim() || t(msg("Recipient not confirmed"))
   }
   const sent = () =>
     props.state() === "applied" && telegramSendConfirmed(props.result())
@@ -148,7 +157,7 @@ export const TelegramSendApproval: Component<{
         <ConnectorLogo provider="telegram" size={28} class="shrink-0" />
         <div class="min-w-0 flex-1">
           <h3
-            class="truncate font-medium leading-tight"
+            class="font-medium leading-tight [overflow-wrap:anywhere]"
             data-tool-approval-title
           >
             {recipient()}
@@ -241,7 +250,7 @@ export const TelegramSendApproval: Component<{
             aria-describedby={hintId}
             aria-invalid={empty() || tooLong() ? "true" : undefined}
             spellcheck
-            class="block max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-transparent bg-muted/40 px-3 py-2 text-[15px] leading-snug text-foreground caret-foreground transition-colors hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            class="block max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-[15px] leading-snug text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
             data-telegram-message
           />
         </Show>
@@ -269,7 +278,14 @@ export const TelegramSendApproval: Component<{
                         <Show
                           when={edited()}
                           fallback={
-                            <T>You can edit the message before sending.</T>
+                            <>
+                              <span class="pointer-coarse:hidden">
+                                <T>Click the message to edit it.</T>
+                              </span>
+                              <span class="hidden pointer-coarse:inline">
+                                <T>Tap the message to edit it.</T>
+                              </span>
+                            </>
                           }
                         >
                           <span class="inline-flex items-center gap-1">
@@ -307,6 +323,28 @@ export const TelegramSendApproval: Component<{
           </div>
         </Show>
       </div>
+
+      <Show when={recipientMissing() && props.state() === "pending"}>
+        <div
+          class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground"
+          data-telegram-recipient-missing
+        >
+          <p class="min-w-0 flex-1">
+            <T>
+              Ditto couldn't confirm which Telegram chat this goes to, so it
+              can't be sent yet. Check that Telegram is still connected.
+            </T>
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            class="min-h-11 sm:min-h-9"
+            onClick={() => props.onReload()}
+          >
+            <T>Check again</T>
+          </Button>
+        </div>
+      </Show>
 
       <Show when={props.decisionError() && props.state() === "pending"}>
         <p class="mt-2 text-xs text-destructive" role="alert">

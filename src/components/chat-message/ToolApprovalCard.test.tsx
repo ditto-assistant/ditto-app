@@ -10,6 +10,7 @@ import {
 import { createSignal, For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
+import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { DittoHTTPError } from "@/types/errors"
 import {
   parseToolApprovalProposal,
@@ -817,11 +818,135 @@ describe("ToolApprovalCard for a Telegram message", () => {
   beforeEach(() => {
     api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(telegramRow("pending"))
+    clearAllGenUIDrafts()
+    sessionStorage.clear()
   })
 
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    clearAllGenUIDrafts()
+    sessionStorage.clear()
+  })
+
+  const draftKey = (uid: string) => `tool-approval:${uid}:approval-1`
+
+  it("keeps the person's words across a remount and a reload of the tab", async () => {
+    const edited = "Said my own way."
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    // Written synchronously, under this account and this approval only.
+    expect(sessionStorage.getItem("ditto:gen-ui-drafts:v1")).toContain(
+      JSON.stringify(draftKey("user-1"))
+    )
+
+    // The whole card goes away and comes back for the same approval.
+    cleanup()
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(message()).toHaveValue(edited))
+
+    // A reload starts the module again from session storage.
+    cleanup()
+    vi.resetModules()
+    const reloaded = await import("@/lib/genUIDrafts")
+    expect(reloaded.genUIDraftFor(draftKey("user-1"))?.reply).toBe(edited)
+  })
+
+  it("keeps an emptied message empty instead of refilling the draft", async () => {
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "" } })
+    flush()
+    cleanup()
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(message()).toHaveValue(""))
+    expect(sendButton()).toBeDisabled()
+  })
+
+  it("never shows one account's edit to another account on this tab", async () => {
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "Only for user one" } })
+    flush()
+    cleanup()
+
+    api.user = () => ({ uid: "user-2" })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    expect(message()).toHaveValue(draft)
+    expect(genUIDraftFor(draftKey("user-2"))).toBeUndefined()
+    expect(genUIDraftFor(draftKey("user-1"))?.reply).toBe("Only for user one")
+  })
+
+  it("forgets the edit once the message is decided, not before", async () => {
+    const edited = "Final words."
+    api.approve.mockResolvedValue({ ok: undefined, err: httpError(500) })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByRole("alert")
+    // A request that did not land is not a decision.
+    expect(genUIDraftFor(draftKey("user-1"))?.reply).toBe(edited)
+
+    api.approve.mockResolvedValue({
+      ok: telegramRow(
+        "applied",
+        { result: { status: "succeeded", is_from_self: true } },
+        { text: edited, editable: false }
+      ),
+      err: undefined,
+    })
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent to Saved Messages")
+    await waitFor(() =>
+      expect(genUIDraftFor(draftKey("user-1"))).toBeUndefined()
+    )
+  })
+
+  it("does not offer Send until the recipient is named, and Check again re-reads it", async () => {
+    api.get.mockResolvedValue(
+      telegramRow("pending", {}, { recipient: "", recipientIsSelf: false })
+    )
+    renderCards(telegramEnvelope())
+    await screen.findByText(/couldn't confirm which Telegram chat/)
+    expect(
+      screen.getByRole("heading", { name: "Recipient not confirmed" })
+    ).toBeVisible()
+    expect(sendButton()).toBeDisabled()
+    fireEvent.input(message(), { target: { value: "Still mine" } })
+    flush()
+
+    // The destination is named on the next read; the edit is kept.
+    api.get.mockResolvedValue(
+      telegramRow(
+        "pending",
+        {},
+        { recipient: "Sample Contact", recipientIsSelf: false }
+      )
+    )
+    const reads = api.get.mock.calls.length
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }))
+    await waitFor(() => expect(api.get.mock.calls.length).toBe(reads + 1))
+    await screen.findByRole("heading", { name: "Sample Contact" })
+    expect(message()).toHaveValue("Still mine")
+    expect(sendButton()).toBeEnabled()
+  })
+
+  it("shows a long chat name in full rather than truncating it", async () => {
+    const long =
+      "Northside Community Garden Volunteers — Saturday Morning Watering Rota (Spring)"
+    api.get.mockResolvedValue(
+      telegramRow("pending", {}, { recipient: long, recipientIsSelf: false })
+    )
+    renderCards(telegramEnvelope())
+    const heading = await screen.findByRole("heading", { name: long })
+    expect(heading.className).not.toMatch(/\btruncate\b/)
   })
 
   it("names the recipient and shows no internal ids, raw arguments or warning", async () => {

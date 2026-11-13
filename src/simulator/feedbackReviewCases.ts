@@ -32,6 +32,18 @@ const cases = [
     "Synthetic reply carrying one attachment; the text is a 1024-character caption.",
   ],
   [
+    "telegram-unknown",
+    "Telegram draft, recipient not confirmed",
+    "permissions",
+    "Synthetic draft whose destination the server could not name; Send stays off.",
+  ],
+  [
+    "telegram-long-name",
+    "Telegram draft to a long-named chat",
+    "permissions",
+    "Synthetic draft to a chat whose long name wraps instead of truncating.",
+  ],
+  [
     "telegram-uncertain",
     "Telegram delivery uncertain",
     "permissions",
