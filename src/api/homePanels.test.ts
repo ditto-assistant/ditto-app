@@ -1754,6 +1754,62 @@ describe("Home session follow-ups", () => {
     expect(cardPrompt.dataOnly).toBe(true)
   })
 
+  it("gives the grounding review the user's prior statements on a follow-up without trigger words", async () => {
+    const evidence = {
+      id: "memory:plans",
+      kind: "memory" as const,
+      title: "Plans",
+      excerpt: "Dentist on Friday",
+    }
+    mocks.infer
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          version: 1,
+          focus: "sources",
+          context: "personal",
+          searchQuery: "plans tomorrow",
+        })
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          message: "Tomorrow you fly to Denver.",
+          filter: null,
+          panels: [
+            {
+              id: "tomorrow",
+              title: "Tomorrow",
+              layout: "brief",
+              body: "You said you fly to Denver.",
+              sourceIds: [evidence.id],
+            },
+          ],
+        })
+      )
+    mocks.search.mockResolvedValueOnce({
+      query: "plans tomorrow",
+      memories: [],
+      sources: [evidence],
+    })
+    const statement = "I fly to Denver tomorrow morning."
+    await requestHomePanels({
+      ...base(),
+      previousPlan: previous,
+      messages: [
+        { id: "u1", role: "user", content: statement },
+        { id: "a1", role: "assistant", content: "Noted." },
+      ],
+      instruction: "and tomorrow?",
+    })
+    const review = mocks.infer.mock.calls.find(([call]) =>
+      call.systemPrompt.includes("GROUNDING REVIEW:")
+    )
+    expect(review).toBeDefined()
+    const reviewPrompt = JSON.parse(review![0].prompt)
+    expect(reviewPrompt.userStatements).toEqual([
+      { id: "u1", role: "user", content: statement },
+    ])
+  })
+
   it("sends no conversation or previous plan on a first question", async () => {
     mocks.infer
       .mockResolvedValueOnce(

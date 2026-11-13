@@ -155,8 +155,9 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
       /^(?:(?:please\s+)?(?:show(?:\s+me)?|find(?:\s+me)?|search\s+for|pull\s+up)\s+)?(?:my\s+|some\s+)?(?:photos?|pictures?|images?)\s+of\s+(.+?)[.!?]*$/i
     )?.[1]
   if (photoQuery && photoQuery.length <= 300) return photoResult(photoQuery)
-  // Conversation and the previous plan always reach both prompts. This flag
-  // only decides whether the previous answer's memory evidence is reused.
+  // Conversation, the previous plan and the user's prior statements always
+  // reach the prompts. This flag only decides whether the previous answer's
+  // memory evidence and photo search are reused.
   let followup = referencesPreviousHomeView(input.instruction)
   // The visible reply often lives in cards, not the short message above them.
   const messages = input.messages.slice(-8).map((message, index, all) =>
@@ -582,9 +583,11 @@ async function runHomeQuery(input: HomeQueryInput): Promise<HomePanelsResult> {
               now: now.toISOString(),
               question: input.instruction,
               sources,
-              userStatements: followup
-                ? messages.filter((message) => message.role === "user")
-                : [],
+              // The user's own words in this Home session are user-provided
+              // facts; they travel whenever the card writer saw the conversation.
+              userStatements: messages.filter(
+                (message) => message.role === "user"
+              ),
               draft: plan,
             })
           )
