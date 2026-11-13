@@ -117,6 +117,40 @@ describe("EmailLinkSent", () => {
     consoleError.mockRestore()
   })
 
+  it("does not restart the countdown when a resend settles after unmount", async () => {
+    let settle!: (cooldown: number) => void
+    const onResend = vi.fn(
+      () => new Promise<number | null>((resolve) => (settle = resolve))
+    )
+    const { unmount } = renderSent(onResend)
+    vi.advanceTimersByTime(60_000)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Resend link" }))
+    await vi.waitFor(() => expect(onResend).toHaveBeenCalledOnce())
+
+    unmount()
+    settle(300)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("warns a sign-in that the link replaces an unconfirmed password", () => {
+    render(() => (
+      <EmailLinkSent
+        email="pat@gmail.com"
+        onResend={async () => 60}
+        onUseDifferentEmail={() => {}}
+        inboxEvent="login_open_inbox"
+        existingAccount
+      />
+    ))
+    expect(
+      screen.getByText(/the link replaces that password/)
+    ).toBeInTheDocument()
+  })
+
   it("stays available when the resend sent nothing", async () => {
     const onResend = vi.fn(async () => null)
     renderSent(onResend)

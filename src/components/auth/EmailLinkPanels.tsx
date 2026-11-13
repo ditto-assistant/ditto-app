@@ -1,5 +1,5 @@
 import { ExternalLink, MailCheck } from "lucide-solid"
-import { createSignal, For, onCleanup } from "solid-js"
+import { createSignal, For, onCleanup, Show } from "solid-js"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
@@ -66,18 +66,30 @@ export function EmailLinkSent(props: {
   onUseDifferentEmail: () => void
   /** Analytics event for an inbox shortcut, named for the flow that sent it. */
   inboxEvent: string
+  /**
+   * The link went to someone who may already have a password. Opening it
+   * removes a password set on an address that was never confirmed (Firebase's
+   * anti-takeover rule), so say so before they lose it unawares.
+   */
+  existingAccount?: boolean
   busy?: boolean
 }) {
   const t = useT()
   const countdown = createCountdown(EMAIL_LINK_RESEND_COOLDOWN_S)
   const [resending, setResending] = createSignal(false)
+  // A resend can settle after this panel is gone; restarting the countdown
+  // then would start a timer nothing is left to clear.
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
 
   const resend = async () => {
     if (resending() || countdown.remaining() > 0) return
     setResending(true)
     try {
       const cooldown = await props.onResend()
-      if (cooldown !== null) countdown.start(cooldown)
+      if (cooldown !== null && !disposed) countdown.start(cooldown)
     } catch (error) {
       // The caller reports its own failures; this only keeps a rejection
       // from escaping the click handler.
@@ -129,6 +141,15 @@ export function EmailLinkSent(props: {
       <p class="text-xs leading-5 text-muted-foreground">
         <T>Can't find it? Check your spam or junk folder.</T>
       </p>
+      <Show when={props.existingAccount}>
+        <p class="text-xs leading-5 text-muted-foreground">
+          <T>
+            If you set a password but never confirmed this email, the link
+            replaces that password. You can set a new one with "Forgot your
+            password?".
+          </T>
+        </p>
+      </Show>
       <Button
         type="button"
         variant="outline"

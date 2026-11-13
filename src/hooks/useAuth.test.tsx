@@ -680,6 +680,12 @@ describe("AuthProvider signOut", () => {
       "https://staging-api-4.heyditto.ai"
     )
     localStorage.setItem("transient-chat-state", "remove-me")
+    // A sent sign-in link's address and names (DITTO-2680) must not outlive
+    // the session on a shared computer.
+    localStorage.setItem(
+      "ditto.emailLinkSignIn.v1",
+      JSON.stringify({ email: "pat@example.com", at: Date.now() })
+    )
 
     render(() => (
       <AuthProvider>
@@ -692,6 +698,7 @@ describe("AuthProvider signOut", () => {
     await waitFor(() => {
       expect(localStorage.getItem("transient-chat-state")).toBeNull()
     })
+    expect(localStorage.getItem("ditto.emailLinkSignIn.v1")).toBeNull()
     expect(localStorage.getItem("hasSeenTOS")).toBe("true")
     expect(localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)).toBe(
       "https://staging-api-4.heyditto.ai"
