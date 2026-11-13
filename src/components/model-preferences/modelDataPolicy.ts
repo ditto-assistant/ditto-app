@@ -13,6 +13,17 @@ import type { LLMModel } from "@/api/services"
  * - `provider-terms`: a provider picked by prefix (gm/, chutes/, engy/,
  *   instant/, google-ai/) serves it under its own terms.
  * - `unknown`: a prefix-picked provider with no data policy metadata.
+ *
+ * Sources, checked 2026-11-13; re-check when a vendor changes its terms:
+ * - OpenRouter `data_collection` / `zdr`:
+ *   https://openrouter.ai/docs/guides/routing/provider-selection and
+ *   https://openrouter.ai/docs/guides/features/zdr
+ * - OpenAI API data usage (no training by default, abuse-monitoring
+ *   retention): https://developers.openai.com/api/docs/guides/your-data
+ * - Anthropic commercial API (no training on API data):
+ *   https://www.anthropic.com/legal/commercial-terms and
+ *   https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training
+ * - Backend routing: ditto-assistant/backend#4560 (DITTO-2772).
  */
 export type ModelDataPolicy =
   | "zero-retention"
