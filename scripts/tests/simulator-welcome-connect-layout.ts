@@ -20,7 +20,9 @@
  * pointer over it, and every tile, "More apps" and every starter chip must at
  * some point be fully visible — inside the viewport, above the composer, not
  * clipped by any ancestor with non-visible overflow, and the topmost element
- * at its centre. It fails closed: a missing greeting, scroller, composer,
+ * at its centre. The app-free first task must be the primary starter, with
+ * the setup disclosure and both setup links below it and not drawn like it
+ * (DITTO-2223). It fails closed: a missing greeting, scroller, composer,
  * tile or chip, the wrong surface, or a wheel that did not move an
  * overflowing scroller is a failure, never a skipped row.
  *
@@ -322,6 +324,46 @@ async function measureAt(page: Page, surface: Surface, viewport: Viewport) {
       )
   if (!snapshot.slackMark)
     local.push("slack-mark: Slack tile does not draw the bundled Slack logo")
+  // Hierarchy (DITTO-2223): the app-free task is the one primary action and
+  // optional setup sits below it, drawn as quiet text actions. Positions are
+  // compared to each other, so the scroll offset does not matter.
+  const order = await page.evaluate(() => {
+    const task = document.querySelector<HTMLElement>(
+      ".thread-zero .chat-starters [data-primary-starter]"
+    )
+    const links = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".thread-zero .thread-zero-optional-links button"
+      )
+    )
+    const summary = document.querySelector<HTMLElement>(
+      ".thread-zero [data-chat-onboarding-apps] > summary"
+    )
+    if (!task) return { problems: ["no primary task starter"] }
+    const taskRect = task.getBoundingClientRect()
+    const taskBg = getComputedStyle(task).backgroundColor
+    const problems: string[] = []
+    if (links.length !== 2)
+      problems.push(`expected 2 setup links, saw ${links.length}`)
+    for (const el of [summary, ...links]) {
+      if (!el) {
+        problems.push("optional setup disclosure missing")
+        continue
+      }
+      const label = (el.textContent ?? "").trim()
+      if (el.getBoundingClientRect().top < taskRect.bottom - 0.5)
+        problems.push(`"${label}" is not below the first task`)
+    }
+    for (const link of links) {
+      const bg = getComputedStyle(link).backgroundColor
+      if (bg === taskBg)
+        problems.push(
+          `"${(link.textContent ?? "").trim()}" is drawn like the first task`
+        )
+    }
+    return { problems }
+  })
+  for (const problem of order.problems) local.push(`hierarchy: ${problem}`)
   await page.screenshot({
     path: `${OUT}/${surface}-${viewport.width}x${viewport.height}.png`,
   })
