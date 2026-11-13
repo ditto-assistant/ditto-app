@@ -83,6 +83,8 @@ export type SimulatorScenario =
   | "connector-heavy-account"
   | "large-space-subnet"
   | "large-space-ditto"
+  | "large-space-20k"
+  | "large-space-50k"
   | "wide-csv"
   | "long-links"
 
@@ -100,6 +102,8 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "connector-heavy-account",
   "large-space-subnet",
   "large-space-ditto",
+  "large-space-20k",
+  "large-space-50k",
   "wide-csv",
   "long-links",
 ]

@@ -1,4 +1,11 @@
 import {
+  LARGE_SPACE_20K_SCENARIO,
+  LARGE_SPACE_50K_SCENARIO,
+  largeSpaceMemoryPage,
+  largeSpaceSubjects,
+} from "./scenarios/largeSpace"
+import { simulatorScenario as largeSpaceAccountScenario } from "./simulatorScenario"
+import {
   CATALOG_SEARCH_MISS,
   catalogSearchRank,
 } from "@/components/apps/catalogPresentation"
@@ -6215,6 +6222,24 @@ const handleSimulatorRequest = (
     }
   }
 
+  const largeScenario = largeSpaceAccountScenario()
+  const largeGraphParams = new URLSearchParams(path.split("?")[1] ?? "")
+  const largeGraph =
+    (largeScenario === LARGE_SPACE_20K_SCENARIO ||
+      largeScenario === LARGE_SPACE_50K_SCENARIO) &&
+    ["app_ditto_simulator", "omniaura/ditto"].includes(
+      largeGraphParams.get("kg") ?? largeGraphParams.get("graph") ?? ""
+    )
+  const graphSubjects =
+    largeGraph &&
+    /\/(memories\/top-subjects|kg\/(graph|atlas\/status))(?:\?|$)/.test(path)
+      ? largeSpaceSubjects(
+          largeScenario as
+            | typeof LARGE_SPACE_20K_SCENARIO
+            | typeof LARGE_SPACE_50K_SCENARIO
+        )
+      : simulatorTopSubjects
+
   if (/^\/api\/v4\/users\/[^/]+\/memories\/top-subjects(?:\?|$)/.test(path)) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     const limit = Math.max(Number(params.get("limit") ?? "7") || 7, 1)
@@ -6222,13 +6247,49 @@ const handleSimulatorRequest = (
       Number(params.get("memoryLimit") ?? "20") || 20,
       1
     )
+    const memories = largeGraph
+      ? largeSpaceMemoryPage(
+          largeScenario as
+            | typeof LARGE_SPACE_20K_SCENARIO
+            | typeof LARGE_SPACE_50K_SCENARIO,
+          0,
+          memoryLimit
+        ).items
+      : simulatorTopSubjectMemories.slice(0, memoryLimit)
+    const details = largeGraph
+      ? Object.fromEntries(
+          memories.map((memory, i) => {
+            const subject = graphSubjects[Math.floor(i / 10)]
+            return [
+              memory.id,
+              {
+                id: memory.id,
+                firestorePairId: memory.id,
+                title: `Router task ${i + 1}`,
+                description:
+                  "Synthetic Router history, with tool trace and links.",
+                timestamp: memory.timestamp,
+                subjects: subject
+                  ? [
+                      {
+                        ...subject,
+                        subjectText: subject.title,
+                        isKeySubject: false,
+                      },
+                    ]
+                  : [],
+              },
+            ]
+          })
+        )
+      : simulatorTopSubjectDetails
     return {
       handled: true,
       status: 200,
       body: {
-        memories: simulatorTopSubjectMemories.slice(0, memoryLimit),
-        details: simulatorTopSubjectDetails,
-        subjects: simulatorTopSubjects.slice(0, limit),
+        memories,
+        details,
+        subjects: graphSubjects.slice(0, limit),
         externalMemories: simulatorExternalMemories
           .slice(0, 1)
           .map((memory) => ({ ...memory, similarity: 0.72 })),
@@ -6245,8 +6306,8 @@ const handleSimulatorRequest = (
         graphStale: false,
         pendingCount: 0,
         pendingSubjects: [],
-        totalSubjects: simulatorTopSubjects.length,
-        edgeCount: Math.max(0, simulatorTopSubjects.length - 1),
+        totalSubjects: graphSubjects.length,
+        edgeCount: Math.max(0, graphSubjects.length - 1),
       },
     }
   }
@@ -6258,7 +6319,7 @@ const handleSimulatorRequest = (
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
     const clusterIdFor = (i: number) => (i % 3 === 2 ? 1 : 0)
-    const nodes = simulatorTopSubjects.map((s, i) => ({
+    const nodes = graphSubjects.map((s, i) => ({
       id: s.id,
       title: s.title,
       description: s.description,
@@ -6270,8 +6331,8 @@ const handleSimulatorRequest = (
         ChatGPT: s.pairCount >> 1,
       },
     }))
-    const root = simulatorTopSubjects[0]?.id
-    const edges = simulatorTopSubjects.slice(1).map((s, i) => ({
+    const root = graphSubjects[0]?.id
+    const edges = graphSubjects.slice(1).map((s, i) => ({
       src: root,
       dst: s.id,
       type: i % 2 === 0 ? "cooccur" : "semantic",
@@ -6279,7 +6340,7 @@ const handleSimulatorRequest = (
       pairCount: s.pairCount,
     }))
     const sizeOf = (cid: number) =>
-      simulatorTopSubjects.filter((_, i) => clusterIdFor(i) === cid).length
+      graphSubjects.filter((_, i) => clusterIdFor(i) === cid).length
     // One confident cluster and one deliberately borderline (below the tentative
     // threshold) so the map exercises both the solid and "emerging" render paths.
     const clusters = [

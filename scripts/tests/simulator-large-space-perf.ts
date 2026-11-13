@@ -13,6 +13,12 @@
  *   LS_PROFILE_DIR=dir               also write a CPU profile per phase and
  *                                    print the top self-time functions
  *   LS_OUT=path.json                 raw records
+ *   LS_NETWORK=native|slow3g         CDP assets: 400ms, 50,000 bytes/s
+ *   LS_CAPTURE_DIR=dir               separate heap/timeline/trace diagnostics
+ *
+ * DITTO-2802 adds large-space-20k / large-space-50k. See
+ * docs/qa/ditto-2802-budgets.md: their broader acceptance contract remains
+ * INCONCLUSIVE until every metric there is implemented and measured.
  *
  * A run walks the path the freeze was reported on, in the space:
  *   home      open the app on Home in the space (?graph=<alias>)
@@ -78,8 +84,25 @@ if (!Number.isInteger(RUNS) || RUNS < 1)
   )
 const CPU = Number(process.env.LS_CPU ?? "4")
 const LATENCY = process.env.SIM_LATENCY ?? "300"
+const NETWORK = process.env.LS_NETWORK ?? "native"
+if (!["native", "slow3g"].includes(NETWORK))
+  throw new Error("LS_NETWORK must be native or slow3g")
+const CAPTURE_DIR = process.env.LS_CAPTURE_DIR
+if (CAPTURE_DIR) mkdirSync(CAPTURE_DIR, { recursive: true })
 const PHASE_MS = Number(process.env.LS_PHASE_MS ?? "6000")
 const MAX_TASK = Number(process.env.LS_MAX_TASK_MS ?? "1000")
+if (!Number.isFinite(CPU) || CPU < 1 || CPU > 6)
+  throw new Error("LS_CPU must be between 1 and 6")
+if (
+  !Number.isFinite(Number(LATENCY)) ||
+  Number(LATENCY) < 0 ||
+  Number(LATENCY) > 10_000
+)
+  throw new Error("SIM_LATENCY must be between 0 and 10000")
+if (!Number.isFinite(PHASE_MS) || PHASE_MS < 1000)
+  throw new Error("LS_PHASE_MS must be at least 1000")
+if (!Number.isFinite(MAX_TASK) || MAX_TASK <= 0)
+  throw new Error("LS_MAX_TASK_MS must be positive")
 /** Phases the gate applies to: everything after the cold load. */
 const gated = (phase: string) => phase !== "home"
 const PROFILE_DIR = process.env.LS_PROFILE_DIR
@@ -152,6 +175,11 @@ interface Phase {
   /** The action could not do its job, so this run measured nothing useful. */
   moot?: boolean
   topSelf?: string[]
+  sampledHeapPeakBytes?: number
+  heapAtEndBytes?: number
+  heapSampleCount?: number
+  /** Renderer CPU task time / wall time. Not host-wide CPU. */
+  taskTimeMs?: number
 }
 
 /** Wall-clock now in the page's performance timeline, read from Node. */
@@ -238,10 +266,36 @@ async function phase(
   // read in the page it left.
   let start = await pageNow(page)
   const wall = Date.now()
-  const outcome = (await action()) || undefined
-  if (fromNavigation) start = 0
-  const { typed, landed, composer } = await typeFor(page, PHASE_MS)
-  const end = await pageNow(page)
+  const metricsBefore = await cdp.send("Performance.getMetrics")
+  const heaps: number[] = []
+  let sampling = true
+  const sampler = (async () => {
+    while (sampling) {
+      // A navigation can destroy the old execution context. Keep missing
+      // samples visible via the count rather than turning them into zeroes.
+      const usage = await cdp
+        .send("Runtime.getHeapUsage")
+        .catch(() => undefined)
+      if (usage) heaps.push(usage.usedSize)
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+  })()
+  let outcome: { note: string; moot?: boolean } | undefined
+  let input: Awaited<ReturnType<typeof typeFor>>
+  let end: number
+  try {
+    outcome = (await action()) || undefined
+    if (fromNavigation) start = 0
+    input = await typeFor(page, PHASE_MS)
+    end = await pageNow(page)
+  } finally {
+    sampling = false
+    await sampler
+  }
+  const { typed, landed, composer } = input
+  const metricsAfter = await cdp.send("Performance.getMetrics")
+  const value = (metrics: typeof metricsAfter, name: string) =>
+    metrics.metrics.find((m) => m.name === name)?.value ?? NaN
   const probe = (await page.evaluate(() => window.__lsProbe))!
   let topSelf: string[] | undefined
   if (PROFILE_DIR) {
@@ -257,6 +311,13 @@ async function phase(
   const keys = probe.keys.filter((k) => k.start >= start && k.start < end)
   return {
     name,
+    sampledHeapPeakBytes: heaps.length ? Math.max(...heaps) : NaN,
+    heapAtEndBytes: value(metricsAfter, "JSHeapUsedSize"),
+    heapSampleCount: heaps.length,
+    taskTimeMs:
+      (value(metricsAfter, "TaskDuration") -
+        value(metricsBefore, "TaskDuration")) *
+      1000,
     longestTask: Math.max(0, ...tasks.map(([, d]) => d)),
     blockingMs: tasks.reduce((sum, [, d]) => sum + Math.max(0, d - 50), 0),
     // No typing means no key wait was measured, not a zero wait.
@@ -292,7 +353,40 @@ async function oneRun(
   await context.addInitScript(installProbe)
   const page = await context.newPage()
   const cdp = await context.newCDPSession(page)
+  await cdp.send("Performance.enable")
   if (CPU > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU })
+  await cdp.send("Network.enable")
+  await cdp.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: NETWORK === "slow3g" ? 400 : 0,
+    downloadThroughput: NETWORK === "slow3g" ? 50_000 : -1,
+    uploadThroughput: NETWORK === "slow3g" ? 50_000 : -1,
+    connectionType: NETWORK === "slow3g" ? "cellular3g" : "none",
+  })
+  // API mocks are in-process. This blocks all real off-origin network, so a
+  // missing mock cannot quietly reach an API, auth service or telemetry host.
+  const externalRequests: string[] = []
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      ["http:", "https:"].includes(url.protocol) &&
+      url.origin !== new URL(BASE).origin
+    ) {
+      externalRequests.push(url.origin + url.pathname)
+      await route.abort("blockedbyclient")
+    } else await route.continue()
+  })
+  if (CAPTURE_DIR) {
+    await cdp.send("HeapProfiler.enable")
+    await cdp.send("HeapProfiler.startTrackingHeapObjects", {
+      trackAllocations: true,
+    })
+    await cdp.send("Tracing.start", {
+      categories:
+        "devtools.timeline,v8,disabled-by-default-v8.cpu_profiler,disabled-by-default-v8.gc",
+      transferMode: "ReturnAsStream",
+    })
+  }
   const query = new URLSearchParams({
     simLatency: LATENCY,
     scenario: SCENARIO,
@@ -364,6 +458,52 @@ async function oneRun(
         : { note: "ROW NOT FOUND: inconclusive", moot: true }
     })
   )
+  if (CAPTURE_DIR) {
+    // Diagnostics are separate from acceptance: tracking and snapshotting alter
+    // allocation/CPU behavior. Never compare these timings with a normal run.
+    const snapshot: string[] = []
+    const onChunk = ({ chunk }: { chunk: string }) => snapshot.push(chunk)
+    cdp.on("HeapProfiler.addHeapSnapshotChunk", onChunk)
+    await cdp.send("HeapProfiler.stopTrackingHeapObjects", {
+      reportProgress: false,
+    })
+    cdp.off("HeapProfiler.addHeapSnapshotChunk", onChunk)
+    writeFileSync(
+      join(CAPTURE_DIR, `${SCENARIO}-${run}.heaptimeline`),
+      snapshot.join("")
+    )
+    const chunks: string[] = []
+    cdp.on(
+      "HeapProfiler.addHeapSnapshotChunk",
+      ({ chunk }: { chunk: string }) => chunks.push(chunk)
+    )
+    await cdp.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false })
+    writeFileSync(
+      join(CAPTURE_DIR, `${SCENARIO}-${run}.heapsnapshot`),
+      chunks.join("")
+    )
+    const completed = new Promise<{ stream?: string }>((resolve) =>
+      cdp.once("Tracing.tracingComplete", resolve)
+    )
+    await cdp.send("Tracing.end")
+    const { stream } = await completed
+    if (!stream) throw new Error("Trace did not return a stream")
+    let trace = ""
+    while (true) {
+      const data = await cdp.send("IO.read", { handle: stream })
+      trace += data.base64Encoded
+        ? Buffer.from(data.data, "base64").toString()
+        : data.data
+      if (data.eof) break
+    }
+    await cdp.send("IO.close", { handle: stream })
+    writeFileSync(join(CAPTURE_DIR, `${SCENARIO}-${run}.trace.json`), trace)
+    const requests = await page.evaluate(() => window.__dittoSimRequests ?? [])
+    writeFileSync(
+      join(CAPTURE_DIR, `${SCENARIO}-${run}.requests.json`),
+      JSON.stringify({ externalRequests, requests }, null, 2)
+    )
+  }
   await context.close()
   return phases
 }
@@ -376,7 +516,9 @@ const median = (xs: number[]) => {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2
 }
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+})
 const all: { run: number; phases: Phase[] }[] = []
 try {
   for (let run = 1; run <= RUNS; run++) {
@@ -389,12 +531,23 @@ try {
       for (const line of p.topSelf ?? []) console.log(`      ${line}`)
     }
   }
+} catch (error) {
+  if (OUT)
+    writeFileSync(
+      OUT,
+      JSON.stringify(
+        { status: "INCOMPLETE", completedRuns: all, error: String(error) },
+        null,
+        2
+      )
+    )
+  throw error
 } finally {
   await browser.close()
 }
 
 console.log(
-  `\nconfig: scenario=${SCENARIO} graph=${SPEC.alias} cpu=${CPU}x simLatency=${LATENCY} runs=${RUNS} phase=${PHASE_MS}ms bound=${MAX_TASK}ms`
+  `\nconfig: scenario=${SCENARIO} graph=${SPEC.alias} cpu=${CPU}x network=${NETWORK} diagnostics=${!!CAPTURE_DIR} simLatency=${LATENCY} runs=${RUNS} phase=${PHASE_MS}ms bound=${MAX_TASK}ms`
 )
 console.log(
   "| phase | longest task | blocking time | longest key wait | keys kept | runs over bound |"
@@ -440,15 +593,41 @@ for (const name of all[0]?.phases.map((p) => p.name) ?? []) {
   )
 }
 console.log("(ms, medians across measured runs)")
-if (OUT) writeFileSync(OUT, JSON.stringify(all, null, 2))
+if (OUT) {
+  writeFileSync(OUT, JSON.stringify(all, null, 2))
+  writeFileSync(
+    `${OUT}.config.json`,
+    JSON.stringify(
+      {
+        scenario: SCENARIO,
+        graph: SPEC.alias,
+        cpu: CPU,
+        network: NETWORK,
+        simulatorLatency: Number(LATENCY),
+        runs: RUNS,
+        phaseMs: PHASE_MS,
+        diagnostic: !!CAPTURE_DIR,
+        acceptance:
+          "INCONCLUSIVE: extended DITTO-2802 budgets not yet instrumented",
+      },
+      null,
+      2
+    )
+  )
+}
 if (inputNotMeasured.length)
   console.log(
     `input latency NOT MEASURED (inconclusive) in: ${inputNotMeasured.join(", ")}`
   )
 // A measured run over the bound fails; otherwise anything not measured
 // (a moot run, a phase with no key pressed) is inconclusive, never a pass.
-let result = "PASS"
-let exitCode = 0
+// The old task/input gate is insufficient for the DITTO-2802 acceptance
+// contract. Until RSS, scrolling, payload, parse and TTI checks are implemented,
+// a bounded 20k/50k run is INCONCLUSIVE even if its measured phases pass.
+const extendedBudgetPending =
+  SCENARIO === "large-space-20k" || SCENARIO === "large-space-50k"
+let result = extendedBudgetPending || CAPTURE_DIR ? "INCONCLUSIVE" : "PASS"
+let exitCode = extendedBudgetPending || CAPTURE_DIR ? 2 : 0
 if (failed > 0) {
   result = "FAIL"
   exitCode = 1
@@ -456,6 +635,10 @@ if (failed > 0) {
   result = "INCONCLUSIVE"
   exitCode = 2
 }
+if (extendedBudgetPending)
+  console.log(
+    "DITTO-2802 acceptance INCONCLUSIVE: RSS, FPS, TTI, payload/parse and idle CPU budgets not yet instrumented."
+  )
 console.log(
   `RESULT: ${result} (over bound: ${failed}; moot runs: ${inconclusive}; input not measured: ${inputNotMeasured.length ? inputNotMeasured.join(", ") : "none"}). Simulator evidence only, not production or device acceptance.`
 )

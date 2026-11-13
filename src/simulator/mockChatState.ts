@@ -26,8 +26,7 @@ import {
   heavyTelegramMessages,
 } from "./scenarios/heavyAccount"
 import {
-  LARGE_SPACE_DITTO_SCENARIO,
-  LARGE_SPACE_SUBNET_SCENARIO,
+  isLargeSpaceScenario,
   largeSpaceFixture,
   largeSpaceHistoryPage,
 } from "./scenarios/largeSpace"
@@ -3199,8 +3198,7 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
 if (
   simulatorScenario() === HEAVY_ACCOUNT_SCENARIO ||
   simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO ||
-  simulatorScenario() === LARGE_SPACE_SUBNET_SCENARIO ||
-  simulatorScenario() === LARGE_SPACE_DITTO_SCENARIO
+  isLargeSpaceScenario(simulatorScenario())
 ) {
   const heavy =
     simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO
@@ -3227,10 +3225,7 @@ if (
 // Ditto Router data (scenarios/largeSpace.ts). Turns are built per page.
 {
   const scenario = simulatorScenario()
-  if (
-    scenario === LARGE_SPACE_SUBNET_SCENARIO ||
-    scenario === LARGE_SPACE_DITTO_SCENARIO
-  ) {
+  if (isLargeSpaceScenario(scenario)) {
     const space = largeSpaceFixture(scenario)
     simulatorChatAgentRows.push(...space.agents)
     simulatorSessions.push(...space.sessions)

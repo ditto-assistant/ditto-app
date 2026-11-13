@@ -34,9 +34,16 @@ import type { SimulatorChatAgentRow } from "../mockChatState"
 
 export const LARGE_SPACE_SUBNET_SCENARIO = "large-space-subnet"
 export const LARGE_SPACE_DITTO_SCENARIO = "large-space-ditto"
+export const LARGE_SPACE_20K_SCENARIO = "large-space-20k"
+export const LARGE_SPACE_50K_SCENARIO = "large-space-50k"
+export const LARGE_SPACE_SEED = 2802
+export const LARGE_SPACE_CLOCK = Date.UTC(2026, 10, 13, 16)
+
 export type LargeSpaceScenario =
   | typeof LARGE_SPACE_SUBNET_SCENARIO
   | typeof LARGE_SPACE_DITTO_SCENARIO
+  | typeof LARGE_SPACE_20K_SCENARIO
+  | typeof LARGE_SPACE_50K_SCENARIO
 
 const HOUR_MS = 60 * 60 * 1000
 /** Time between two turns of a Router session. */
@@ -53,7 +60,7 @@ type EndpointSpec = {
   unread: number
 }
 
-type SpaceSpec = {
+export type SpaceSpec = {
   kgID: string
   alias: string
   key: string
@@ -69,7 +76,10 @@ const smallSessions = (count: number, seed: number): number[] =>
     (_, i) => [7, 2, 12, 3, 5, 1, 9, 4][(i + seed) % 8]
   )
 
-export const LARGE_SPACE_SPECS: Record<LargeSpaceScenario, SpaceSpec> = {
+const originalSpecs: Record<
+  typeof LARGE_SPACE_SUBNET_SCENARIO | typeof LARGE_SPACE_DITTO_SCENARIO,
+  SpaceSpec
+> = {
   [LARGE_SPACE_SUBNET_SCENARIO]: {
     kgID: "app_subnet_simulator",
     alias: "omniaura/ditto/subnet",
@@ -170,11 +180,80 @@ export const LARGE_SPACE_SPECS: Record<LargeSpaceScenario, SpaceSpec> = {
   },
 }
 
+/** Exact corpus size, with the prior Ditto distribution scaled using seeded weights.
+ * Includes ordinary chat memories; endpoint main threads contain no turns.
+ * Only session descriptors are allocated here, never all the memory bodies.
+ */
+export function seededLargeSpaceSpec(
+  count: 20_000 | 50_000,
+  seed = LARGE_SPACE_SEED
+): SpaceSpec {
+  if (count !== 20_000 && count !== 50_000)
+    throw new Error("Expected 20,000 or 50,000 memories")
+  if (!Number.isSafeInteger(seed)) throw new Error("Expected an integer seed")
+  let state = seed >>> 0
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 0x1_0000_0000
+  }
+  const base = originalSpecs[LARGE_SPACE_DITTO_SCENARIO]
+  const chats = base.chats.map((chat) => ({ ...chat }))
+  const chatCount = chats.reduce(
+    (sum, chat) => sum + chat.threads * chat.turns,
+    0
+  )
+  const weights = base.endpoints.flatMap((endpoint) =>
+    endpoint.sessions.map((turns) => turns * (0.9 + random() * 0.2))
+  )
+  const totalWeight = weights.reduce((a, b) => a + b, 0)
+  const remaining = count - chatCount - weights.length
+  const allocations = weights.map(
+    (weight) => 1 + Math.floor((remaining * weight) / totalWeight)
+  )
+  // Floor remainders go to the longest session, preserving the long tail.
+  const longest = weights.indexOf(Math.max(...weights))
+  allocations[longest] +=
+    count - chatCount - allocations.reduce((a, b) => a + b, 0)
+  let offset = 0
+  const endpoints = base.endpoints.map((endpoint) => {
+    const sessions = allocations.slice(
+      offset,
+      offset + endpoint.sessions.length
+    )
+    offset += endpoint.sessions.length
+    return { ...endpoint, sessions, giants: undefined } as EndpointSpec
+  })
+  // Giant turns must be reachable in a bounded probe, not hidden at turn 7,000.
+  endpoints[1].giants = {
+    0: [
+      [6, 2100],
+      [31, 12_000],
+    ],
+  }
+  return { ...base, key: `ditto-${count}-${seed}`, endpoints, chats }
+}
+
+export const LARGE_SPACE_SPECS: Record<LargeSpaceScenario, SpaceSpec> = {
+  ...originalSpecs,
+  [LARGE_SPACE_20K_SCENARIO]: seededLargeSpaceSpec(20_000),
+  [LARGE_SPACE_50K_SCENARIO]: seededLargeSpaceSpec(50_000),
+}
+
+export const isLargeSpaceScenario = (
+  value: string
+): value is LargeSpaceScenario => Object.hasOwn(LARGE_SPACE_SPECS, value)
+
+export const largeSpaceMemoryCount = (spec: SpaceSpec) =>
+  spec.endpoints.reduce(
+    (sum, endpoint) => sum + endpoint.sessions.reduce((a, b) => a + b, 0),
+    0
+  ) + spec.chats.reduce((sum, chat) => sum + chat.threads * chat.turns, 0)
+
 const hex = (n: number) => n.toString(16).padStart(12, "0").slice(-12)
 const endpointAgentId = (space: SpaceSpec, e: number) =>
   `external:inference-sim-${space.key}-${e}`
 export const largeSpaceSessionId = (space: SpaceSpec, e: number, s: number) =>
-  `external:inference-${hex(0x5e55_0000_0000 + (space.key === "subnet" ? 0 : 0x1_0000_0000) + e * 0x10000 + s)}`
+  `external:inference-${hex(0x5e55_0000_0000 + (space.key === "subnet" ? 0 : space.key.startsWith("ditto-50000") ? 0x3_0000_0000 : space.key.startsWith("ditto-20000") ? 0x2_0000_0000 : 0x1_0000_0000) + e * 0x10000 + s)}`
 
 /** Deterministic parts per ordinary turn: p50 25, p90 45, p99 250. */
 const partsFor = (turn: number): number => {
@@ -198,7 +277,10 @@ const lazySessions = new Map<string, LazySession>()
 /** Agents and threads for a large-space scenario. */
 export function largeSpaceFixture(
   scenario: LargeSpaceScenario,
-  now = Date.now()
+  now = scenario === LARGE_SPACE_20K_SCENARIO ||
+  scenario === LARGE_SPACE_50K_SCENARIO
+    ? LARGE_SPACE_CLOCK
+    : Date.now()
 ): {
   agents: SimulatorChatAgentRow[]
   sessions: Session[]
@@ -362,7 +444,12 @@ function routerTurn(session: LazySession, rank: number): Memory {
       {
         type: "tool_result",
         content: "",
-        toolCallResponse: { id, output: RESULT_BODY },
+        toolCallResponse: {
+          id,
+          output: session.spec.key.startsWith("ditto-")
+            ? `${key} step ${i}: ${RESULT_BODY}\nSee https://example.invalid/tasks/${key}#step-${i}`
+            : RESULT_BODY,
+        },
       } as ContentV2
     )
   }
@@ -438,4 +525,115 @@ export function largeSpaceHistoryPage(
         : routerTurn(session, i + 1)
     )
   return { items, nextCursor: end < total ? String(end) : "" }
+}
+
+/** Stable corpus order (newest first within each session): endpoint/session order, then ordinary chats.
+ * Does not retain generated bodies in the simulator's own stores.
+ */
+export function largeSpaceMemoryPage(
+  scenario: LargeSpaceScenario,
+  cursor: number,
+  limit: number
+) {
+  if (
+    !Number.isSafeInteger(cursor) ||
+    cursor < 0 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1
+  )
+    throw new Error("Invalid large-space page")
+  const spec = LARGE_SPACE_SPECS[scenario]
+  const ids: Array<{ id: string; count: number }> = []
+  spec.endpoints.forEach((endpoint, e) =>
+    endpoint.sessions.forEach((count, s) =>
+      ids.push({ id: largeSpaceSessionId(spec, e, s), count })
+    )
+  )
+  spec.chats.forEach((chat, c) => {
+    for (let t = 0; t < chat.threads; t++)
+      ids.push({
+        id: `sim-${spec.key}-chat-${c + 1}-${t === 0 ? "main" : `t${t}`}`,
+        count: chat.turns,
+      })
+  })
+  const items: Memory[] = []
+  let offset = 0
+  for (const session of ids) {
+    const from = Math.max(0, cursor - offset)
+    const take = Math.min(session.count - from, limit - items.length)
+    if (take > 0) {
+      const page = largeSpaceHistoryPage(session.id, [], from, take)
+      if (!page)
+        throw new Error(
+          "Register the large-space fixture before reading its corpus"
+        )
+      items.push(...page.items)
+    }
+    offset += session.count
+    if (items.length === limit) break
+  }
+  const end = cursor + items.length
+  return {
+    items,
+    nextCursor: end < largeSpaceMemoryCount(spec) ? String(end) : "",
+  }
+}
+
+export function largeSpaceMemoryById(id: string): Memory | undefined {
+  for (const session of lazySessions.values()) {
+    const prefix =
+      session.endpoint < 0
+        ? `sim-ls-pair-${session.spec.key}-chat-${session.index}-`
+        : `sim-ls-pair-${session.spec.key}-${session.endpoint}-${session.index}-`
+    if (!id.startsWith(prefix)) continue
+    const rank = Number(id.slice(prefix.length))
+    if (!Number.isSafeInteger(rank) || rank < 1 || rank > session.turns)
+      return undefined
+    return session.endpoint < 0
+      ? chatTurn(session, rank)
+      : routerTurn(session, rank)
+  }
+}
+
+/** Disjoint subject buckets cover every memory, including the last partial bucket. */
+export function largeSpaceSubjects(scenario: LargeSpaceScenario) {
+  const total = largeSpaceMemoryCount(LARGE_SPACE_SPECS[scenario])
+  return Array.from(
+    { length: Math.ceil(total / 10) },
+    (_, i) => largeSpaceSubject(scenario, i)!
+  )
+}
+
+export function largeSpaceSubject(scenario: LargeSpaceScenario, index: number) {
+  const total = largeSpaceMemoryCount(LARGE_SPACE_SPECS[scenario])
+  if (!Number.isSafeInteger(index) || index < 0 || index * 10 >= total)
+    return undefined
+  return {
+    id: `sim-ls-subject-${index}`,
+    title: `${["Router latency", "Cache policy", "Release planning", "Memory retrieval", "Tool tracing"][index % 5]} ${index + 1}`,
+    description: `Synthetic workstream ${index + 1}. https://example.invalid/workstreams/${index}`,
+    pairCount: Math.min(10, total - index * 10),
+  }
+}
+
+export function largeSpaceSubjectForMemory(
+  scenario: LargeSpaceScenario,
+  id: string
+) {
+  const spec = LARGE_SPACE_SPECS[scenario]
+  let offset = 0
+  for (const session of lazySessions.values()) {
+    if (session.spec !== spec) continue
+    const prefix =
+      session.endpoint < 0
+        ? `sim-ls-pair-${spec.key}-chat-${session.index}-`
+        : `sim-ls-pair-${spec.key}-${session.endpoint}-${session.index}-`
+    if (id.startsWith(prefix)) {
+      const rank = Number(id.slice(prefix.length))
+      if (Number.isSafeInteger(rank) && rank > 0 && rank <= session.turns)
+        return largeSpaceSubject(scenario, Math.floor((offset + rank - 1) / 10))
+      return undefined
+    }
+    offset += session.turns
+  }
 }

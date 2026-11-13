@@ -24,6 +24,16 @@ import {
   simulatorTopSubjectMemories,
 } from "../mockFetchDittoAPI"
 
+import {
+  largeSpaceMemoryById,
+  largeSpaceMemoryPage,
+  largeSpaceSubject,
+  largeSpaceSubjectForMemory,
+  LARGE_SPACE_20K_SCENARIO,
+  LARGE_SPACE_50K_SCENARIO,
+} from "../scenarios/largeSpace"
+import { simulatorScenario } from "../simulatorScenario"
+
 export type SimulatorMemoryRecord = Omit<Memory, "timestamp"> & {
   timestamp: Date | string
 }
@@ -35,6 +45,23 @@ export type SimulatorSubjectRecord = {
   pairCount: number
   isKeySubject: boolean
 }
+
+const benchmarkScenario = () => {
+  const scenario = simulatorScenario()
+  return scenario === LARGE_SPACE_20K_SCENARIO ||
+    scenario === LARGE_SPACE_50K_SCENARIO
+    ? scenario
+    : undefined
+}
+const subjectRecord = (
+  node: NonNullable<ReturnType<typeof largeSpaceSubject>>
+) => ({
+  id: node.id,
+  subjectText: node.title,
+  description: node.description,
+  pairCount: node.pairCount,
+  isKeySubject: false,
+})
 
 // Subjects the context picker offers (Hiring, Market research, Customer
 // support) have no memory in the other fixtures, so they get their own.
@@ -172,6 +199,7 @@ export function findSimulatorMemory(
 ): SimulatorMemoryRecord | null {
   if (deletedPairIDs.has(pairID)) return null
   return (
+    largeSpaceMemoryById(pairID) ??
     knownMemories().find((memory) => memory.id === pairID) ??
     synthesizeMemory(pairID)
   )
@@ -248,6 +276,14 @@ function subjectCatalog(): Map<string, SimulatorSubjectRecord> {
 export function findSimulatorSubject(
   subjectID: string
 ): SimulatorSubjectRecord {
+  const scenario = benchmarkScenario()
+  if (scenario && /^sim-ls-subject-\d+$/.test(subjectID)) {
+    const node = largeSpaceSubject(
+      scenario,
+      Number(subjectID.slice("sim-ls-subject-".length))
+    )
+    if (node) return subjectRecord(node)
+  }
   const known = subjectCatalog().get(subjectID)
   if (known) return known
   const edit = subjectEdits.get(subjectID)
@@ -291,6 +327,15 @@ export function editSimulatorSubject(
 }
 
 export function simulatorPairIDsForSubject(subjectID: string): string[] {
+  const scenario = benchmarkScenario()
+  if (scenario && /^sim-ls-subject-\d+$/.test(subjectID)) {
+    const index = Number(subjectID.slice("sim-ls-subject-".length))
+    const subject = largeSpaceSubject(scenario, index)
+    if (subject)
+      return largeSpaceMemoryPage(scenario, index * 10, subject.pairCount)
+        .items.map((memory) => memory.id)
+        .filter((id) => !deletedPairIDs.has(id))
+  }
   const ids: string[] = []
   for (const [pairID, detail] of Object.entries(pairDetailsByID())) {
     if (detail.subjects.some((subject) => subject.id === subjectID))
@@ -301,6 +346,11 @@ export function simulatorPairIDsForSubject(subjectID: string): string[] {
 }
 
 function subjectsForPair(pairID: string): SimulatorSubjectRecord[] {
+  const scenario = benchmarkScenario()
+  const largeSubject = scenario
+    ? largeSpaceSubjectForMemory(scenario, pairID)
+    : undefined
+  if (largeSubject) return [subjectRecord(largeSubject)]
   const catalog = subjectCatalog()
   const ids = new Set<string>()
   for (const subject of pairDetailsByID()[pairID]?.subjects ?? [])
