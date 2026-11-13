@@ -1,7 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import ConsentGate from "./ConsentGate"
+import { TestRouter } from "@/test/renderWithRouter"
+import ConsentGate, { LinkedAPIConsentGate } from "./ConsentGate"
 
 type TestUser = { uid: string; emailVerified: boolean; providerData: [] }
 
@@ -190,5 +197,34 @@ describe("ConsentGate", () => {
       </ConsentGate>
     ))
     expect(screen.getByText("OAuth consent")).toBeInTheDocument()
+  })
+  it("reads a linked API base from the router location, not window.location", async () => {
+    state.setUser(signedIn())
+    state.setTermsAccepted(false)
+    state.setAIAccepted(false)
+    // The browser URL still names the route being left.
+    window.history.replaceState({}, "", "/settings")
+    const Page = () => (
+      <LinkedAPIConsentGate>
+        <p>OAuth consent</p>
+      </LinkedAPIConsentGate>
+    )
+    render(() => (
+      <TestRouter
+        routes={[{ path: "/oauth/consent", component: Page }]}
+        url="/oauth/consent?client_id=x&_api_base=https%3A%2F%2Fstaging-api.heyditto.ai"
+      />
+    ))
+    expect(await screen.findByText("OAuth consent")).toBeInTheDocument()
+    cleanup()
+
+    render(() => (
+      <TestRouter
+        routes={[{ path: "/oauth/consent", component: Page }]}
+        url="/oauth/consent?client_id=x"
+      />
+    ))
+    expect(await screen.findByTestId("consent-step")).toBeInTheDocument()
+    expect(screen.queryByText("OAuth consent")).toBeNull()
   })
 })

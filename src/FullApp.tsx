@@ -28,8 +28,9 @@ import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
-import ConsentGate from "@/components/onboarding/ConsentGate"
-import { linkNamesOtherAPIBase } from "@/components/onboarding/consentGateDecision"
+import ConsentGate, {
+  LinkedAPIConsentGate,
+} from "@/components/onboarding/ConsentGate"
 import {
   ImageViewerProvider,
   MediaViewerModalScope,
@@ -425,11 +426,9 @@ const FullAppRouter = createRouter({
           component: () => (
             <Loading fallback={<PageLoader />}>
               <Layout class="oauth-consent-layout">
-                <ConsentGate
-                  skip={linkNamesOtherAPIBase(window.location.search)}
-                >
+                <LinkedAPIConsentGate>
                   <OAuthConsent />
-                </ConsentGate>
+                </LinkedAPIConsentGate>
               </Layout>
             </Loading>
           ),

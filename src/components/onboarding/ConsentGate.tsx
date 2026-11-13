@@ -7,6 +7,7 @@ import {
   Match,
   Switch,
 } from "solid-js"
+import { useLocation } from "@solidjs/router"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
@@ -16,7 +17,7 @@ import {
 } from "@/hooks/useTermsOfService"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import type { JSX } from "@solidjs/web"
-import { decideConsentGate } from "./consentGateDecision"
+import { decideConsentGate, linkNamesOtherAPIBase } from "./consentGateDecision"
 
 // Only an account that still owes consent ever opens it.
 const WelcomeModal = lazy(() => import("./WelcomeModal"))
@@ -95,5 +96,20 @@ export default function ConsentGate(props: {
         </Loading>
       </Match>
     </Switch>
+  )
+}
+
+/**
+ * ConsentGate for a page whose link may name another backend (the OAuth
+ * consent page's trusted `_api_base`), which it then leaves alone. The query
+ * comes from the router's location: during a client-side navigation
+ * `window.location` still describes the route being left.
+ */
+export function LinkedAPIConsentGate(props: { children: JSX.Element }) {
+  const location = useLocation()
+  return (
+    <ConsentGate skip={linkNamesOtherAPIBase(location.search)}>
+      {props.children}
+    </ConsentGate>
   )
 }
