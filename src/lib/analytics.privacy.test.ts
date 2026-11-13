@@ -86,6 +86,11 @@ const ALLOWED_EVENT_NAMES: Readonly<Record<string, string>> = {
 const ALLOWED_SPREADS: ReadonlySet<string> = new Set([
   // WorkflowEvent is a closed union of literal actions and enums.
   "src/lib/workflowEvents.ts::props",
+  // CrossToolClientEvent props: SetupTool, ConnectionFailureReason and setup
+  // step enums (src/api/crossTool.ts); no ids.
+  "src/hooks/useCrossTool.ts::props",
+  // campaignOfDestination returns only utm_campaign, utm_content and intent.
+  "src/components/Login.tsx::campaign",
 ])
 
 function listSourceFiles(dir: string, out: string[] = []): string[] {
