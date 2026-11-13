@@ -13,13 +13,17 @@ export function analyticsErrorType(error: unknown): string {
   return /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(error.name) ? error.name : "Error"
 }
 
-/** A coarse size band, so an exact byte count cannot match a stored file. */
-export function analyticsSizeBucket(bytes: number): string {
-  const mb = 1024 * 1024
-  if (!Number.isFinite(bytes) || bytes < 0) return "unknown"
+/**
+ * A coarse size band in decimal megabytes, so an exact byte count cannot
+ * match a stored file. `undefined` (size not known) is "unknown".
+ */
+export function analyticsSizeBucket(bytes: number | undefined): string {
+  const mb = 1_000_000
+  if (bytes === undefined || !Number.isFinite(bytes) || bytes < 0)
+    return "unknown"
   if (bytes < mb) return "lt_1mb"
   if (bytes < 10 * mb) return "1_10mb"
   if (bytes < 100 * mb) return "10_100mb"
-  if (bytes < 1024 * mb) return "100mb_1gb"
+  if (bytes < 1000 * mb) return "100mb_1gb"
   return "gte_1gb"
 }

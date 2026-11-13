@@ -266,7 +266,7 @@ export function ExportPassportCard() {
         action: "export_downloaded",
         memories: est?.memories ?? 0,
         size_bucket: analyticsSizeBucket(
-          polled.ok.output_bytes || est?.approx_bytes || 0
+          polled.ok.output_bytes ?? est?.approx_bytes
         ),
       })
       toast.success(t(msg("Passport downloaded.")))

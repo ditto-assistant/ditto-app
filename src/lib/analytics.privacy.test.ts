@@ -472,24 +472,39 @@ describe("analytics privacy guard (DITTO-2772)", () => {
   })
 })
 
-/** Every `path:` string in FullApp's route table. */
-function fullAppRoutePaths(): string[] {
+/**
+ * Every `path:` in FullApp's route table. Each one must be a string literal
+ * or an array of them; anything else (a template, a variable) makes the
+ * coverage tests below fail rather than skip that route.
+ */
+function fullAppRoutePaths(): {
+  paths: string[]
+  declared: number
+  parsed: number
+} {
   const src = readFileSync(resolve("src/FullApp.tsx"), "utf8")
   const paths: string[] = []
-  for (const match of src.matchAll(/path:\s*(\[[^\]]*\]|"[^"]*")/g)) {
-    for (const quoted of match[1]!.matchAll(/"([^"]*)"/g)) {
+  let parsed = 0
+  const literal =
+    /path:\s*(\[\s*(?:(["'])[^"'`$]*\2\s*,?\s*)+\]|(["'])[^"'`$]*\3)/g
+  for (const match of src.matchAll(literal)) {
+    parsed++
+    for (const quoted of match[1]!.matchAll(/["']([^"']*)["']/g)) {
       paths.push(quoted[1]!)
     }
   }
-  return paths
+  return { paths, declared: [...src.matchAll(/\bpath:/g)].length, parsed }
 }
 
 describe("pageview path redaction covers every route (DITTO-2772)", () => {
-  const routes = fullAppRoutePaths().filter((p) => p !== "/" && p !== "*")
+  const table = fullAppRoutePaths()
+  const routes = table.paths.filter((p) => p !== "/" && p !== "*")
 
-  it("reads the route table", () => {
+  it("reads every path in the route table", () => {
     expect(routes.length).toBeGreaterThan(20)
     expect(routes).toContain("/companies/join/:token")
+    // A template literal or variable path would be skipped silently.
+    expect(table.parsed).toBe(table.declared)
   })
 
   it("redacts every route parameter", () => {

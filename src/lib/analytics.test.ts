@@ -264,6 +264,31 @@ describe("sanitizeAnalyticsProps", () => {
     })
   })
 
+  it("keeps small, negative and fractional numbers, drops id-sized ones", async () => {
+    const { sanitizeAnalyticsProps, sanitizeAnalyticsPayload } =
+      await import("./analytics")
+    const first = sanitizeAnalyticsProps({
+      count: -1,
+      duration: 1 / 3,
+      attempt: 99_999_999,
+      delayMs: 123_456_789,
+    })
+    expect(first).toEqual({
+      count: "-1",
+      duration: "0.3333",
+      attempt: "99999999",
+    })
+    // The transformRequest pass sees those values as strings and keeps them.
+    expect(
+      sanitizeAnalyticsPayload({
+        n: "x",
+        u: "https://assistant.heyditto.ai/",
+        d: "assistant.heyditto.ai",
+        p: first,
+      })?.p
+    ).toEqual(first)
+  })
+
   it("drops non-finite numbers and non-scalar values", async () => {
     const { sanitizeAnalyticsProps } = await import("./analytics")
     expect(
@@ -375,12 +400,14 @@ describe("analyticsErrorType", () => {
 describe("analyticsSizeBucket", () => {
   it.each([
     [512, "lt_1mb"],
+    [1_000_000, "1_10mb"],
+    [undefined, "unknown"],
     [5 * 1024 * 1024, "1_10mb"],
     [50 * 1024 * 1024, "10_100mb"],
     [500 * 1024 * 1024, "100mb_1gb"],
     [5 * 1024 * 1024 * 1024, "gte_1gb"],
     [Number.NaN, "unknown"],
-  ])("%d bytes -> %s", async (bytes, bucket) => {
+  ])("%s bytes -> %s", async (bytes, bucket) => {
     const { analyticsSizeBucket } = await import("./analyticsLabels")
     expect(analyticsSizeBucket(bytes)).toBe(bucket)
   })
