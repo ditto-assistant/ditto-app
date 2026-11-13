@@ -82,6 +82,11 @@ export const FLAG_MEMORY_FACTS = "memory_facts"
 // off; with it off Settings → Spaces & sharing and the Space switcher show
 // nothing of it, and the frontend fails closed while flags are unresolved.
 export const FLAG_SPACE_TEMPLATES = "space_templates"
+// Ditto Edge (SN-481): the desktop-only "Contribute to the Ditto network
+// (shadow test)" switch in Settings → Ditto Code. Ships off for everyone and is
+// granted per tester from Backroom. The node stays off until the person turns
+// it on, and a node that is on always shows its switch, flag or not.
+export const FLAG_DITTO_EDGE = "ditto_edge"
 
 // Backend capability (DITTO-2489): a consent that asks for no expiry gets
 // none. While false (the rollout is off, or an older backend) the connection

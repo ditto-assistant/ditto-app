@@ -4,6 +4,7 @@ import { BROWSER_SIGN_IN_PROVIDERS } from "./browserSignInProviders"
 import { capabilitiesBridge } from "./capabilitiesPreload"
 import { identityBridge } from "./identity/preload"
 import { computerLivePreload } from "./preloadComputerLive"
+import { edgeNodePreload } from "./preloadEdgeNode"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -59,6 +60,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     },
   },
   computerLive: computerLivePreload,
+  edgeNode: edgeNodePreload,
   auth: {
     browserSignInProviders: Object.keys(BROWSER_SIGN_IN_PROVIDERS),
     browserSignIn: (options: { provider: string; pairingCode: string }) =>
