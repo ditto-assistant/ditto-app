@@ -28,6 +28,9 @@ import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
+import ConsentGate, {
+  LinkedAPIConsentGate,
+} from "@/components/onboarding/ConsentGate"
 import {
   ImageViewerProvider,
   MediaViewerModalScope,
@@ -321,7 +324,9 @@ const FullAppRouter = createRouter({
                                         not Create account (main's default). */}
               <AuthenticatedRoute signedOutPath="/login">
                 <Layout class="device-auth-layout">
-                  <DeviceAuth />
+                  <ConsentGate>
+                    <DeviceAuth />
+                  </ConsentGate>
                 </Layout>
               </AuthenticatedRoute>
             </Loading>
@@ -340,6 +345,14 @@ const FullAppRouter = createRouter({
             </Loading>
           ),
         },
+
+        /* The /google, /github, /slack and /discord callbacks stay outside
+           ConsentGate (DITTO-2772): each relays the provider's one-time code
+           to the window that started the flow (or, on native, finishes a flow
+           started inside the app), so the account already passed the app's
+           own consent gate, and the backend gates the code exchange. A gate
+           here could remount the relay after an inline sign-in and replay a
+           spent code. */
 
         {
           path: "/google/callback",
@@ -382,7 +395,9 @@ const FullAppRouter = createRouter({
           component: () => (
             <Loading fallback={<PageLoader />}>
               <AuthenticatedRoute>
-                <SlackLinkScreen />
+                <ConsentGate>
+                  <SlackLinkScreen />
+                </ConsentGate>
               </AuthenticatedRoute>
             </Loading>
           ),
@@ -393,7 +408,9 @@ const FullAppRouter = createRouter({
           component: () => (
             <Loading fallback={<PageLoader />}>
               <AuthenticatedRoute>
-                <ConnectorOAuthCallback />
+                <ConsentGate>
+                  <ConnectorOAuthCallback />
+                </ConsentGate>
               </AuthenticatedRoute>
             </Loading>
           ),
@@ -404,7 +421,9 @@ const FullAppRouter = createRouter({
           component: () => (
             <Loading fallback={<PageLoader />}>
               <AuthenticatedRoute>
-                <DiscordLinkScreen />
+                <ConsentGate>
+                  <DiscordLinkScreen />
+                </ConsentGate>
               </AuthenticatedRoute>
             </Loading>
           ),
@@ -415,7 +434,9 @@ const FullAppRouter = createRouter({
           component: () => (
             <Loading fallback={<PageLoader />}>
               <Layout class="oauth-consent-layout">
-                <OAuthConsent />
+                <LinkedAPIConsentGate>
+                  <OAuthConsent />
+                </LinkedAPIConsentGate>
               </Layout>
             </Loading>
           ),
@@ -425,7 +446,9 @@ const FullAppRouter = createRouter({
           path: "/mcp",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <MCPSettings />
+              <ConsentGate>
+                <MCPSettings />
+              </ConsentGate>
             </Loading>
           ),
         },
@@ -434,7 +457,9 @@ const FullAppRouter = createRouter({
           path: "/mcp/newkey",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <MCPSettings autoOpenCreate />
+              <ConsentGate>
+                <MCPSettings autoOpenCreate />
+              </ConsentGate>
             </Loading>
           ),
         },
@@ -445,7 +470,9 @@ const FullAppRouter = createRouter({
             <Loading fallback={<PageLoader />}>
               <AuthenticatedRoute>
                 <Layout class="device-auth-layout">
-                  <AgentClaim />
+                  <ConsentGate>
+                    <AgentClaim />
+                  </ConsentGate>
                 </Layout>
               </AuthenticatedRoute>
             </Loading>
@@ -525,7 +552,9 @@ const FullAppRouter = createRouter({
             <Loading fallback={<PageLoader />}>
               <AuthenticatedRoute>
                 <Layout class="device-auth-layout">
-                  <KgKeyClaim />
+                  <ConsentGate>
+                    <KgKeyClaim />
+                  </ConsentGate>
                 </Layout>
               </AuthenticatedRoute>
             </Loading>
@@ -537,7 +566,9 @@ const FullAppRouter = createRouter({
           component: () => (
             <Loading fallback={<PageLoader />}>
               <Layout class="oauth-consent-layout">
-                <AppConsent />
+                <ConsentGate>
+                  <AppConsent />
+                </ConsentGate>
               </Layout>
             </Loading>
           ),
@@ -547,7 +578,9 @@ const FullAppRouter = createRouter({
           path: "/connect/openclaw",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <OpenClawConnect />
+              <ConsentGate>
+                <OpenClawConnect />
+              </ConsentGate>
             </Loading>
           ),
         },
@@ -556,7 +589,9 @@ const FullAppRouter = createRouter({
           path: "/connect/hermes",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <HermesConnect />
+              <ConsentGate>
+                <HermesConnect />
+              </ConsentGate>
             </Loading>
           ),
         },
@@ -565,7 +600,9 @@ const FullAppRouter = createRouter({
           path: "/connect/claude",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <ClaudeConnect />
+              <ConsentGate>
+                <ClaudeConnect />
+              </ConsentGate>
             </Loading>
           ),
         },
