@@ -675,6 +675,33 @@ describe("Home thread turns (DITTO-2801)", () => {
     expect(h.hook().result()).toEqual(result())
   })
 
+  it("replaces a failed turn when its question is sent again", async () => {
+    mocks.request
+      .mockResolvedValueOnce(JSON.stringify(plan()))
+      .mockResolvedValueOnce('{"message":')
+      .mockResolvedValueOnce('{"message":')
+      .mockResolvedValueOnce(
+        JSON.stringify({ ...plan(), message: "Changed context." })
+      )
+    const h = mount()
+    await h.hook().submit("Show launch")
+    await h.hook().submit("Change it")
+    await waitFor(() => expect(h.hook().error()).not.toBeNull())
+    await h.hook().submit("Change it")
+    await waitFor(() =>
+      expect(h.hook().result()?.message).toBe("Changed context.")
+    )
+    expect(
+      h
+        .hook()
+        .turns()
+        .map((turn) => [turn.question, turn.status])
+    ).toEqual([
+      ["Show launch", "done"],
+      ["Change it", "done"],
+    ])
+  })
+
   it("keeps at most six turns", async () => {
     mocks.request.mockResolvedValue(JSON.stringify(plan()))
     const h = mount()

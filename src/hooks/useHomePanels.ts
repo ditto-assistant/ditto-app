@@ -453,7 +453,11 @@ export function useHomePanels(options: {
     setState({
       ...initial,
       turns: [
-        ...initial.turns,
+        // A failed question went back into the box; sending it again replaces
+        // that turn instead of stacking a second copy of the same failure.
+        ...(initial.turns.at(-1)?.status === "error"
+          ? initial.turns.slice(0, -1)
+          : initial.turns),
         {
           id: turnId,
           question: instruction,
