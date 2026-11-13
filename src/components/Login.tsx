@@ -145,6 +145,9 @@ type BrowserSignInOutcome =
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
 const VERIFICATION_MESSAGES = {
+  DELIVERY_FAILED: msg(
+    "Your account was created, but we couldn't send the verification email. Use Resend email to try again."
+  ),
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
   VERIFICATION_SENT: msg(
     "A verification email has been sent to your email address. Please verify your email and then sign in."
@@ -1821,7 +1824,23 @@ const LoginForm = (props: LoginFormProps) => {
       )
       const user = userCredential.user
 
-      await sendVerificationEmail(user)
+      let verificationSent = false
+      try {
+        await sendVerificationEmail(user)
+        verificationSent = true
+      } catch (emailError) {
+        if (
+          emailError instanceof FirebaseError &&
+          emailError.code === "auth/too-many-requests"
+        ) {
+          startVerificationResendCooldown(
+            typeof emailError.customData?.retryAfterSeconds === "number"
+              ? emailError.customData.retryAfterSeconds * 1000
+              : EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS,
+            t(msg("Try again later"))
+          )
+        }
+      }
 
       // Call the function to save user data to backend
       const createUserResult = await createUser({
@@ -1844,7 +1863,9 @@ const LoginForm = (props: LoginFormProps) => {
       setRetypePassword("")
       setFirstName("")
       setLastName("")
-      setVerificationMessage("")
+      setVerificationMessage(
+        verificationSent ? "" : VERIFICATION_MESSAGES.DELIVERY_FAILED
+      )
     } catch (error) {
       console.error("Error creating account:", error)
       track("signup_failed", { method: "email" })
@@ -1950,7 +1971,14 @@ const LoginForm = (props: LoginFormProps) => {
               ) : pendingLink() ? (
                 <T>Choose the method you already use for this account.</T>
               ) : createdAccountEmail() ? (
-                <T>Check your inbox and verify your email before signing in.</T>
+                verificationMessage() ===
+                VERIFICATION_MESSAGES.DELIVERY_FAILED ? (
+                  t(VERIFICATION_MESSAGES.DELIVERY_FAILED)
+                ) : (
+                  <T>
+                    Check your inbox and verify your email before signing in.
+                  </T>
+                )
               ) : isPasswordReset() ? (
                 <T>Enter your email and we will send a reset link.</T>
               ) : joinCompanyName() ? (
@@ -2272,14 +2300,27 @@ const LoginForm = (props: LoginFormProps) => {
                     <T>Account created</T>
                   </h2>
                   <p class="text-sm leading-6 text-muted-foreground">
-                    <T>Check</T>{" "}
-                    <span class="font-medium text-foreground">
-                      {createdAccountEmail()}
-                    </span>{" "}
-                    <T>
-                      for a verification link. It can take a minute to arrive.
-                      Verify your email before signing in to Ditto.
-                    </T>
+                    <Show
+                      when={
+                        verificationMessage() ===
+                        VERIFICATION_MESSAGES.DELIVERY_FAILED
+                      }
+                      fallback={
+                        <>
+                          <T>Check</T>{" "}
+                          <span class="font-medium text-foreground">
+                            {createdAccountEmail()}
+                          </span>{" "}
+                          <T>
+                            for a verification link. It can take a minute to
+                            arrive. Verify your email before signing in to
+                            Ditto.
+                          </T>
+                        </>
+                      }
+                    >
+                      {t(VERIFICATION_MESSAGES.DELIVERY_FAILED)}
+                    </Show>
                   </p>
                 </div>
                 <nav

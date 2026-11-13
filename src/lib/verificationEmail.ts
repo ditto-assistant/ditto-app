@@ -20,11 +20,16 @@ export async function sendBrandedVerificationEmail(user: User): Promise<void> {
       : response.status === 401
         ? "auth/user-token-expired"
         : "auth/network-request-failed"
-  const retryAfterSeconds = Math.min(
-    86400,
-    Math.max(60, Number(response.headers.get("Retry-After")) || 60)
-  )
+  const header = response.headers.get("Retry-After")
+  const seconds = header && /^\d+$/.test(header) ? Number(header) : undefined
+  const retryData =
+    response.status === 429 &&
+    typeof seconds === "number" &&
+    Number.isFinite(seconds) &&
+    seconds > 0
+      ? { retryAfterSeconds: Math.min(86400, seconds) }
+      : {}
   throw new FirebaseError(code, "The verification email could not be sent.", {
-    retryAfterSeconds,
+    ...retryData,
   })
 }

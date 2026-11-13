@@ -11,6 +11,32 @@ vi.mock("@/lib/apiBase", () => ({
 afterEach(() => vi.unstubAllGlobals())
 
 describe("branded verification email", () => {
+  it.each([null, "", "not-a-number", "-1", "Infinity"])(
+    "leaves invalid retry timing unset (%s)",
+    async (value) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async () =>
+            new Response(null, {
+              status: 429,
+              headers: value === null ? {} : { "Retry-After": value },
+            })
+        )
+      )
+      try {
+        await sendBrandedVerificationEmail({
+          getIdToken: async () => "account-a",
+        } as User)
+        expect.unreachable()
+      } catch (error) {
+        expect(error).toBeInstanceOf(FirebaseError)
+        expect(
+          (error as FirebaseError).customData?.retryAfterSeconds
+        ).toBeUndefined()
+      }
+    }
+  )
   it("returns a FirebaseError with the server's daily cooldown", async () => {
     vi.stubGlobal(
       "fetch",
