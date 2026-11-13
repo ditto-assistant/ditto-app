@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Improve analytics privacy",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep personal details out of usage analytics",
+          "description": "Usage analytics now focus on product signals instead of personal details. Events no longer include identifiers, free text, or full page URLs."
+        }
+      ]
+    }
+  ]
+}

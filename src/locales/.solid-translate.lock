@@ -51197,6 +51197,18 @@
     "Your setup is saved for later": {
       "hash": "44c19ca2c04e6031",
       "source": "Your setup is saved for later"
+    },
+    "Improve analytics privacy": {
+      "hash": "23f3004f2c496f58",
+      "source": "Improve analytics privacy"
+    },
+    "Keep personal details out of usage analytics": {
+      "hash": "bc1f0454c0cf8b2e",
+      "source": "Keep personal details out of usage analytics"
+    },
+    "Usage analytics now focus on product signals instead of personal details. Events no longer include identifiers, free text, or full page URLs.": {
+      "hash": "a8ca77f5f9ce84a9",
+      "source": "Usage analytics now focus on product signals instead of personal details. Events no longer include identifiers, free text, or full page URLs."
     }
   }
 }
