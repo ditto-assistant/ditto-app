@@ -38,6 +38,12 @@ export const MIN_READ_MS = 1_000
 export const IDLE_MS = 120_000
 /** Server-side batch limit. */
 export const MAX_BATCH = 100
+/**
+ * After the server says it keeps nothing for this user (they are in no
+ * experiment) or cannot take events at all, stop collecting for this long.
+ * Users outside an experiment then cost about one request per half hour.
+ */
+export const PAUSE_MS = 30 * 60_000
 /** Events kept while offline; beyond this the oldest are dropped. */
 export const MAX_QUEUE = 500
 const TICK_MS = 1_000
@@ -50,16 +56,21 @@ const STALE_SEND_MS = 30_000
 const EngagementResponseSchema = z.object({
   stored: z.number(),
   dropped: z.number(),
+  // false: the user is in no running experiment and nothing is kept. Absent
+  // on backends from before the field, which keep everything they accept.
+  collect: z.boolean().optional(),
 })
 
 /**
- * Sends one batch. Resolves true when the batch is done with — accepted, or
- * refused for good — and false when it should be retried.
+ * Sends one batch. Resolves true when the batch is done with, false when it
+ * should be retried, and "pause" when it is done with and nothing should be
+ * collected for a while (PAUSE_MS): the server keeps nothing for this user,
+ * or cannot take events at all.
  */
 export type SendBatch = (
   events: EngagementEvent[],
   final: boolean
-) => Promise<boolean>
+) => Promise<boolean | "pause">
 
 const sendBatch: SendBatch = async (events, final) => {
   const result = await fetchDittoAPI(
@@ -69,15 +80,17 @@ const sendBatch: SendBatch = async (events, final) => {
     // is far above a full batch.
     { method: "POST", body: { events }, keepalive: final }
   )
-  if (!result.err) return true
+  if (!result.err) return result.ok.collect === false ? "pause" : true
   // A backend without this endpoint answers its HTML fallback with a 200, or
-  // a 404: either way it will refuse again, so drop the batch instead of
-  // retrying it every minute. So does any other 4xx but 429. Network
+  // a 404: either way it will refuse again, so stop sending for a while
+  // instead of retrying every minute. So does any other 4xx but 429. Network
   // failures, 5xx and 429 are worth another try.
-  if (result.err instanceof ResponseValidationError) return true
+  if (result.err instanceof ResponseValidationError) return "pause"
   const status =
     result.err instanceof DittoHTTPError ? result.err.status : undefined
   return status !== undefined && status >= 400 && status < 500 && status !== 429
+    ? "pause"
+    : false
 }
 
 function newID(): string {
@@ -117,6 +130,8 @@ export class EngagementTracker {
   private lastTick = 0
   private lastActivity = 0
   private lastFlush = Number.NEGATIVE_INFINITY
+  /** Nothing is collected before this time (see PAUSE_MS). */
+  private pausedUntil = 0
   /** The batch being sent, until its request settles. */
   private inFlight: EngagementEvent[] | null = null
   private inFlightSince = 0
@@ -131,7 +146,7 @@ export class EngagementTracker {
 
   /** Records that a reply was copied. */
   recordCopy(pairId: string | null | undefined, surface = "chat") {
-    if (!trackablePairID(pairId)) return
+    if (!trackablePairID(pairId) || this.paused()) return
     this.listen()
     this.enqueue({
       id: newID(),
@@ -230,7 +245,9 @@ export class EngagementTracker {
     this.inFlightSince = now
     let ok = false
     try {
-      ok = await this.send(batch, final)
+      const outcome = await this.send(batch, final)
+      if (outcome === "pause") this.pause()
+      ok = outcome !== false
     } catch {
       ok = false
     }
@@ -239,6 +256,18 @@ export class EngagementTracker {
     if (this.queue.length > 0 || this.readMs.size > 0) {
       this.scheduleFlush(FLUSH_INTERVAL_MS)
     }
+  }
+
+  /** Whether collection is paused (see PAUSE_MS). */
+  paused(): boolean {
+    return this.now() < this.pausedUntil
+  }
+
+  /** Stops collecting for PAUSE_MS and drops what is held: none of it would be kept. */
+  private pause() {
+    this.pausedUntil = this.now() + PAUSE_MS
+    this.queue = []
+    this.readMs.clear()
   }
 
   /** Pending events and read time, for tests. */
@@ -314,7 +343,7 @@ export class EngagementTracker {
     const elapsed = Math.min(now - this.lastTick, MAX_TICK_MS)
     this.lastTick = now
     if (elapsed <= 0 || this.visible.size === 0) return
-    if (!visible || now - this.lastActivity > IDLE_MS) return
+    if (!visible || now - this.lastActivity > IDLE_MS || this.paused()) return
     const counted = new Set<string>()
     for (const { pairId, surface } of this.visible.values()) {
       // One reply rendered twice (a split view) is read once.

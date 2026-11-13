@@ -5,6 +5,7 @@ import {
   FLUSH_INTERVAL_MS,
   IDLE_MS,
   MIN_FLUSH_SPACING_MS,
+  PAUSE_MS,
   type EngagementEvent,
 } from "./engagement"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
@@ -336,6 +337,8 @@ describe("EngagementTracker", () => {
       t.recordCopy(PAIR)
       await t.flush()
       expect([status, t.pending().events]).toEqual([status, kept])
+      // Refused for good: stop sending for a while rather than every minute.
+      expect([status, t.paused()]).toEqual([status, kept === 0])
     }
     // A backend without the endpoint serves its HTML fallback with a 200.
     fetchDittoAPIMock.mockResolvedValueOnce({
@@ -351,10 +354,35 @@ describe("EngagementTracker", () => {
     t.recordCopy(PAIR)
     await t.flush()
     expect(t.pending().events).toBe(0)
+    expect(t.paused()).toBe(false)
     expect(fetchDittoAPIMock).toHaveBeenLastCalledWith(
       "/api/v5/engagement/events",
       expect.anything(),
       expect.objectContaining({ method: "POST", keepalive: false })
     )
+  })
+
+  it("stops collecting for a while when the server keeps nothing for this user", async () => {
+    // Not in any running experiment: the server stores nothing and says so.
+    fetchDittoAPIMock.mockResolvedValueOnce({
+      ok: { stored: 0, dropped: 1, collect: false },
+    })
+    const t = new EngagementTracker({ now: () => clock })
+    const el = document.createElement("div")
+    t.observeReading(el, PAIR)
+    show(el, 1)
+    t.noteActivity()
+    t.recordCopy(PAIR)
+    await t.flush()
+    expect(t.paused()).toBe(true)
+    // Nothing is queued or timed while paused, so nothing is sent.
+    t.recordCopy(PAIR)
+    advance(5_000)
+    expect(t.pending().events).toBe(0)
+    expect(t.pending().readMs.size).toBe(0)
+    // After the pause it collects again.
+    clock += PAUSE_MS
+    t.recordCopy(PAIR)
+    expect(t.pending().events).toBe(1)
   })
 })
