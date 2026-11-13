@@ -916,7 +916,12 @@ export function HomeChatWorkspace(props: {
       .map((turn) => ({
         question: turn.question,
         answer: [
-          turn.result!.message,
+          // The view hides a message that repeats a card body; so does this.
+          turn.result!.panels.some(
+            (panel) => panel.body === turn.result!.message
+          )
+            ? ""
+            : turn.result!.message,
           ...turn.result!.panels.map((panel) =>
             [panel.title, panel.body].filter(Boolean).join("\n")
           ),

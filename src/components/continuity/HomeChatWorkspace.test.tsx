@@ -44,7 +44,11 @@ vi.mock("./HomeContinueInChat", () => ({
   HomeContinueInChat: (props: {
     turns: { question: string; answer: string }[]
   }) => (
-    <button type="button" data-handoff-turns={props.turns.length}>
+    <button
+      type="button"
+      data-handoff-turns={props.turns.length}
+      data-handoff-answer={props.turns.at(-1)?.answer}
+    >
       Continue with an agent
     </button>
   ),
@@ -473,6 +477,18 @@ describe("Home after a reload (DITTO-2146)", () => {
       screen.getByRole("button", { name: "Back to Home" })
     ).toBeInTheDocument()
     expect(mocks.focus).toHaveBeenCalledWith(true)
+  })
+
+  it("hands the agent a card-only answer once, not twice", () => {
+    mocks.restored = {
+      result: answer,
+      question: "QA usability 1608 ping, reply PONG1608",
+      interrupted: null,
+    }
+    mount()
+    const handoff = document.querySelector("[data-handoff-answer]")
+    // The message repeats the card body, so only the card is handed over.
+    expect(handoff).toHaveAttribute("data-handoff-answer", "Ditto\nPONG1608")
   })
 
   it("restores every saved turn of the thread in order", () => {
