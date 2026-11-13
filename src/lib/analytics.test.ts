@@ -196,6 +196,11 @@ describe("track", () => {
 
   it("refuses an event name that is not a label", async () => {
     const { track } = await loadAnalytics("production")
+    track("3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60")
+    expect(tracker.track).not.toHaveBeenCalledWith(
+      "3f2c9a1e-5b7d-4c11-9e2a-1b2c3d4e5f60",
+      expect.anything()
+    )
     track("person@example.com")
     expect(tracker.track).not.toHaveBeenCalledWith(
       "person@example.com",

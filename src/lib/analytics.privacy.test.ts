@@ -69,6 +69,19 @@ const ALLOWED_VALUES: Readonly<Record<string, string>> = {
     "official MCP catalog slug",
 }
 
+/**
+ * Event names that are not literals. Each must be a product constant passed
+ * down, never data. Keyed `file::expression`.
+ */
+const ALLOWED_EVENT_NAMES: Readonly<Record<string, string>> = {
+  "src/screens/connect/ConnectShell.tsx::props.trackEvent":
+    "per-brand constant (connect_openclaw, …)",
+  "src/screens/connect/ConnectShell.tsx::props.brand.trackEvent":
+    "per-brand constant (connect_openclaw, …)",
+  "src/components/auth/EmailLinkPanels.tsx::props.inboxEvent":
+    "fixed event name chosen by Login.tsx",
+}
+
 /** Spreads of a variable into props; each source must be a closed type. */
 const ALLOWED_SPREADS: ReadonlySet<string> = new Set([
   // WorkflowEvent is a closed union of literal actions and enums.
@@ -166,6 +179,16 @@ function splitTopLevel(text: string): string[] {
       i = skipTemplate(text, i)
       continue
     }
+    if (c === "/" && text[i + 1] === "/") {
+      const newline = text.indexOf("\n", i)
+      i = newline === -1 ? text.length : newline
+      continue
+    }
+    if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2)
+      i = end === -1 ? text.length : end + 2
+      continue
+    }
     if (c === "(" || c === "[" || c === "{") depth++
     else if (c === ")" || c === "]" || c === "}") depth--
     else if (c === "," && depth === 0) {
@@ -250,7 +273,12 @@ interface PropEntry {
 
 function objectEntries(literal: string): PropEntry[] {
   const body = literal.trim().replace(/^\{/, "").replace(/\}$/, "")
-  return splitTopLevel(body).map((entry) => {
+  return splitTopLevel(body).map((raw) => {
+    // A comment beside an entry is not part of it.
+    const entry = raw
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "")
+      .trim()
     if (entry.startsWith("...")) {
       return { key: null, value: entry.slice(3).trim(), spread: true }
     }
@@ -394,9 +422,27 @@ function checkEntries(file: string, entries: PropEntry[]): string[] {
   return problems
 }
 
+/**
+ * An event name must be a literal, or a condition choosing between literals:
+ * a name built from data (`track(chatId)`) would send that data.
+ */
+function eventNameProblem(file: string, expr: string): string | null {
+  const name = expr.trim()
+  if (ALLOWED_EVENT_NAMES[`${file}::${name}`]) return null
+  const { code, literals } = splitLiterals(name)
+  if (literals.some((literal) => literal.includes("@"))) {
+    return `event name contains "@": ${name}`
+  }
+  if (/\$\{/.test(name)) return `event name is built from data: ${name}`
+  const branches = valueBranches(code).replace(/""|[():\s]/g, "")
+  return branches === "" ? null : `event name is not a literal: ${name}`
+}
+
 function violationsFor(call: TrackCall): string[] {
   const args = splitTopLevel(call.text)
   if (args.length > 2) return ["track() takes an event name and props only"]
+  const nameProblem = args[0] ? eventNameProblem(call.file, args[0]) : null
+  if (nameProblem) return [nameProblem]
   const props = args[1]
   if (!props) return []
   if (!props.startsWith("{")) {
@@ -458,6 +504,18 @@ describe("analytics privacy guard (DITTO-2772)", () => {
     // A ternary's condition may read an id; only its branches are sent.
     expect(
       sample('"conversation", { action: isBookmarked(pairId) ? "a" : "b" }')
+    ).toEqual([])
+    // Event names are literals, or a condition choosing between them.
+    expect(sample('chatId, { action: "view" }')).not.toEqual([])
+    expect(sample("`open_${threadId}`")).not.toEqual([])
+    expect(
+      sample(
+        'mode === "meeting" ? "Meeting Mode Started" : "Live Mode Started"'
+      )
+    ).toEqual([])
+    // A comma in a comment beside a prop is not a separator.
+    expect(
+      sample('"a", {\n  // why: chosen, not derived\n  action: "x",\n}')
     ).toEqual([])
     // A negation sends a boolean, not the id it tests.
     expect(sample('"apps", { action: "x", set: !!kgID }')).toEqual([])

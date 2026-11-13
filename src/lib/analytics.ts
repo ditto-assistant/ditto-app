@@ -31,6 +31,7 @@
 import type { PlausibleEventOptions } from "@plausible-analytics/tracker"
 import {
   type AnalyticsProps,
+  isSafeAnalyticsEventName,
   redactAnalyticsUrl,
   sanitizeAnalyticsPayload,
   sanitizeAnalyticsProps,
@@ -65,9 +66,6 @@ const getAnalyticsDomain = (): string | null => {
 }
 
 export const ANALYTICS_DOMAIN = getAnalyticsDomain()
-
-/** Event names are product-defined; refuse anything that is not a label. */
-const SAFE_EVENT_NAME = /^[A-Za-z0-9][A-Za-z0-9 _:.-]{0,63}$/
 
 type Emit = (eventName: string, options: PlausibleEventOptions) => void
 
@@ -176,6 +174,9 @@ const initPlausible = () => {
       }
     })
     .catch(() => {
+      // A blocked or failed load is final: drop what is queued and anything
+      // later, rather than queueing events that can never be sent.
+      emitToTracker = () => {}
       pending.length = 0
     })
 }
@@ -193,7 +194,7 @@ if (typeof window !== "undefined") {
 export const track = (eventName: string, props?: AnalyticsProps): void => {
   if (!ANALYTICS_DOMAIN || typeof window === "undefined") return
   try {
-    if (!SAFE_EVENT_NAME.test(eventName)) return
+    if (!isSafeAnalyticsEventName(eventName)) return
     const clean = sanitizeAnalyticsProps(props)
     emit(eventName, {
       url: redactAnalyticsUrl(window.location.href),

@@ -94,6 +94,14 @@ function looksLikeIdentifier(value: string): boolean {
   return false
 }
 
+/** Event names are product-defined labels; anything id-like is refused. */
+const SAFE_EVENT_NAME = /^[A-Za-z0-9][A-Za-z0-9 _:.-]{0,63}$/
+
+/** Whether an event name may be sent. */
+export function isSafeAnalyticsEventName(name: string): boolean {
+  return SAFE_EVENT_NAME.test(name) && !looksLikeIdentifier(name)
+}
+
 /** Whether a string may be sent as a prop value or a campaign tag. */
 export function isSafeAnalyticsString(value: string): boolean {
   return (
@@ -410,7 +418,7 @@ export function sanitizeAnalyticsPayload(
   payload: PlausibleRequestPayload
 ): PlausibleRequestPayload | null {
   const u = redactAnalyticsUrl(payload.u)
-  if (!u) return null
+  if (!u || !isSafeAnalyticsEventName(payload.n)) return null
   const { p, ...rest } = payload
   const props = sanitizeAnalyticsProps(p)
   return {
