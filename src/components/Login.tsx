@@ -12,7 +12,6 @@ import {
   linkWithPopup,
   OAuthCredential,
   OAuthProvider,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithCredential,
   signInWithCustomToken,
@@ -69,6 +68,7 @@ import { deviceFunnelIntent, deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
+import { sendBrandedVerificationEmail } from "@/lib/verificationEmail"
 import {
   SiApple,
   SiGithub,
@@ -410,9 +410,7 @@ const LoginForm = (props: LoginFormProps) => {
   })
 
   const sendVerificationEmail = async (targetUser: User) => {
-    await withActionCodeSettingsFallback((settings) =>
-      sendEmailVerification(targetUser, settings)
-    )
+    await sendBrandedVerificationEmail(targetUser)
     startVerificationResendCooldown()
   }
 
@@ -1714,7 +1712,7 @@ const LoginForm = (props: LoginFormProps) => {
 
       const errorMessages: Record<string, string> = {
         "auth/too-many-requests": msg(
-          "Firebase is rate-limiting verification emails for this account. Please wait a few minutes before trying again."
+          "Too many verification emails have been requested. Please try again later."
         ),
         "auth/user-token-expired": msg(
           "Session expired. Please sign in again."
@@ -1723,7 +1721,9 @@ const LoginForm = (props: LoginFormProps) => {
 
       if (error.code === "auth/too-many-requests") {
         startVerificationResendCooldown(
-          EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS,
+          typeof error.customData?.retryAfterSeconds === "number"
+            ? error.customData.retryAfterSeconds * 1000
+            : EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS,
           t(msg("Try again later"))
         )
       }

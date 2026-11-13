@@ -16,6 +16,11 @@ import Login from "@/components/Login"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { toast } from "@/lib/toast"
 
+vi.mock("@/lib/verificationEmail", () => ({
+  sendBrandedVerificationEmail: (...args: unknown[]) =>
+    mocks.sendEmailVerification(...args),
+}))
+
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
   resolve(repoRoot, "src/components/shell/auth.css"),
@@ -906,10 +911,7 @@ describe("Login", () => {
       screen.queryByRole("dialog", { name: "Terms of Service" })
     ).not.toBeInTheDocument()
     expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
-    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(mocks.authUser, {
-      url: `${window.location.origin}/login`,
-      handleCodeInApp: false,
-    })
+    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(mocks.authUser)
     expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith(
       expect.anything(),
       "new@example.com",
