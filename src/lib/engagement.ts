@@ -14,6 +14,7 @@
  */
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 
@@ -69,18 +70,28 @@ const EngagementResponseSchema = z.object({
  */
 export type SendBatch = (
   events: EngagementEvent[],
-  final: boolean
+  final: boolean,
+  owner?: string
 ) => Promise<boolean | "pause">
 
-const sendBatch: SendBatch = async (events, final) => {
+const sendBatch: SendBatch = async (events, final, owner) => {
   const result = await fetchDittoAPI(
     "/api/v5/engagement/events",
     EngagementResponseSchema,
     // keepalive lets the final batch outlive the page; its body limit (64KB)
     // is far above a full batch.
-    { method: "POST", body: { events }, keepalive: final }
+    // expectedUserID: events belong to the account that produced them; if
+    // another account is active by now the request is dropped, never sent
+    // under the wrong token.
+    {
+      method: "POST",
+      body: { events },
+      keepalive: final,
+      expectedUserID: owner,
+    }
   )
   if (!result.err) return result.ok.collect === false ? "pause" : true
+  if (result.err.name === "AbortError") return true
   // A backend without this endpoint answers its HTML fallback with a 200, or
   // a 404: either way it will refuse again, so stop sending for a while
   // instead of retrying every minute. So does any other 4xx but 429. Network
@@ -88,7 +99,12 @@ const sendBatch: SendBatch = async (events, final) => {
   if (result.err instanceof ResponseValidationError) return "pause"
   const status =
     result.err instanceof DittoHTTPError ? result.err.status : undefined
-  return status !== undefined && status >= 400 && status < 500 && status !== 429
+  // 401 is a token that needs refreshing, not a refusal: try again.
+  return status !== undefined &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 401 &&
+    status !== 429
     ? "pause"
     : false
 }
@@ -112,6 +128,8 @@ export function trackablePairID(pairId: string | null | undefined): boolean {
 export interface EngagementTrackerOptions {
   send?: SendBatch
   now?: () => number
+  /** The signed-in account's uid, or null; tests pass their own. */
+  currentUser?: () => string | null
 }
 
 /**
@@ -138,15 +156,21 @@ export class EngagementTracker {
   private listening = false
   private readonly send: SendBatch
   private readonly now: () => number
+  private readonly currentUser: () => string | null
+  /** The account everything held belongs to. */
+  private owner: string | null = null
+  private inFlightOwner: string | undefined
 
   constructor(options: EngagementTrackerOptions = {}) {
     this.send = options.send ?? sendBatch
     this.now = options.now ?? (() => Date.now())
+    this.currentUser =
+      options.currentUser ?? (() => getActiveAuth().currentUser?.uid ?? null)
   }
 
   /** Records that a reply was copied. */
   recordCopy(pairId: string | null | undefined, surface = "chat") {
-    if (!trackablePairID(pairId) || this.paused()) return
+    if (!trackablePairID(pairId) || !this.claim() || this.paused()) return
     this.listen()
     this.enqueue({
       id: newID(),
@@ -200,6 +224,8 @@ export class EngagementTracker {
    */
   async flush(final = false): Promise<void> {
     this.settle()
+    // Signed out: hold what there is (it is dropped if someone else signs in).
+    if (!this.claim()) return
     const now = this.now()
     // A regular flush waits for the one in flight. The final one cannot: the
     // page may be gone before it settles, so it re-sends that batch with
@@ -207,7 +233,7 @@ export class EngagementTracker {
     if (this.inFlight && now - this.inFlightSince > STALE_SEND_MS) {
       // A request that never settled (a hung connection) must not block every
       // later batch. Put its events back; ids make a late success harmless.
-      this.requeue(this.inFlight)
+      if (this.inFlightOwner === this.owner) this.requeue(this.inFlight)
       this.inFlight = null
     }
     if (this.inFlight && !final) {
@@ -236,26 +262,47 @@ export class EngagementTracker {
     if (final && this.inFlight) {
       // Its own keepalive request: folded into the final batch it could
       // crowd out events that have no other way to leave.
-      void this.send(this.inFlight, true).catch(() => false)
+      void this.send(this.inFlight, true, this.inFlightOwner).catch(() => false)
     }
     if (this.queue.length === 0) return
     const batch = this.queue.splice(0, MAX_BATCH)
     this.lastFlush = now
+    const owner = this.owner ?? undefined
     this.inFlight = batch
+    this.inFlightOwner = owner
     this.inFlightSince = now
     let ok = false
     try {
-      const outcome = await this.send(batch, final)
+      const outcome = await this.send(batch, final, owner)
       if (outcome === "pause") this.pause()
       ok = outcome !== false
     } catch {
       ok = false
     }
     if (this.inFlight === batch) this.inFlight = null
-    if (!ok) this.requeue(batch)
+    // Only into the queue of the account that produced it.
+    if (!ok && this.owner === owner) this.requeue(batch)
     if (this.queue.length > 0 || this.readMs.size > 0) {
       this.scheduleFlush(FLUSH_INTERVAL_MS)
     }
+  }
+
+  /**
+   * The signed-in uid, after making it the owner of everything held. When the
+   * account changed (the in-app switcher need not reload the page), what was
+   * held for the previous one is dropped: it must not leave under the new
+   * account's token. Null when nobody is signed in: collect nothing.
+   */
+  private claim(): string | null {
+    const uid = this.currentUser()
+    if (!uid) return null
+    if (uid !== this.owner) {
+      this.queue = []
+      this.readMs.clear()
+      this.pausedUntil = 0
+      this.owner = uid
+    }
+    return uid
   }
 
   /** Whether collection is paused (see PAUSE_MS). */
@@ -344,6 +391,7 @@ export class EngagementTracker {
     this.lastTick = now
     if (elapsed <= 0 || this.visible.size === 0) return
     if (!visible || now - this.lastActivity > IDLE_MS || this.paused()) return
+    if (!this.claim()) return
     const counted = new Set<string>()
     for (const { pairId, surface } of this.visible.values()) {
       // One reply rendered twice (a split view) is read once.

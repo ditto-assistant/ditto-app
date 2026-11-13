@@ -14,6 +14,9 @@ const { fetchDittoAPIMock } = vi.hoisted(() => ({
   fetchDittoAPIMock: vi.fn(),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI: fetchDittoAPIMock }))
+vi.mock("@/lib/firebase", () => ({
+  getActiveAuth: () => ({ currentUser: { uid: "u1" } }),
+}))
 
 type Entry = {
   target: Element
@@ -327,6 +330,7 @@ describe("EngagementTracker", () => {
     for (const [status, kept] of [
       [404, 0],
       [400, 0],
+      [401, 1], // an expired token: retry, do not pause
       [429, 1],
       [503, 1],
     ] as const) {
@@ -358,7 +362,11 @@ describe("EngagementTracker", () => {
     expect(fetchDittoAPIMock).toHaveBeenLastCalledWith(
       "/api/v5/engagement/events",
       expect.anything(),
-      expect.objectContaining({ method: "POST", keepalive: false })
+      expect.objectContaining({
+        method: "POST",
+        keepalive: false,
+        expectedUserID: "u1",
+      })
     )
   })
 
@@ -384,5 +392,32 @@ describe("EngagementTracker", () => {
     clock += PAUSE_MS
     t.recordCopy(PAIR)
     expect(t.pending().events).toBe(1)
+  })
+
+  it("never sends one account's events under another account", async () => {
+    let uid: string | null = "alice"
+    const batches: { events: EngagementEvent[]; owner?: string }[] = []
+    const t = new EngagementTracker({
+      now: () => clock,
+      currentUser: () => uid,
+      send: async (events, _final, owner) => {
+        batches.push({ events, owner })
+        return true
+      },
+    })
+    t.recordCopy(PAIR)
+    t.recordCopy(PAIR)
+    uid = "bob" // the in-app switcher, no reload
+    t.recordCopy(PAIR)
+    await t.flush()
+    expect(batches).toHaveLength(1)
+    expect(batches[0].owner).toBe("bob")
+    expect(batches[0].events).toHaveLength(1)
+    // Signed out: nothing is collected or sent.
+    uid = null
+    t.recordCopy(PAIR)
+    advance(MIN_FLUSH_SPACING_MS)
+    await t.flush()
+    expect(batches).toHaveLength(1)
   })
 })
