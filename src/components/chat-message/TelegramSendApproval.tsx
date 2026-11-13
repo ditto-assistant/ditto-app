@@ -131,16 +131,57 @@ export const TelegramSendApproval: Component<{
     }
   }
 
-  // Grow with the message so the whole draft is visible while editing.
+  // The field grows with the message so the whole draft is visible, and
+  // re-fits when its width changes (a rotated phone, a resized window, a
+  // sidebar opening). Engines with CSS `field-sizing: content` do all of
+  // that themselves, border included, the same way the app's other
+  // auto-growing fields do (useAutoResizeTextarea, ui/textarea). Elsewhere
+  // it is measured here: under border-box the height must include the
+  // border, or a short note gains a needless scrollbar. max-h-[60vh] still
+  // caps a long message, which then scrolls inside the field.
+  const sizedByCss =
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    CSS.supports("field-sizing", "content")
   const resize = () => {
-    if (!textarea) return
+    if (sizedByCss || !textarea) return
+    const style = getComputedStyle(textarea)
+    const border =
+      (Number.parseFloat(style.borderTopWidth) || 0) +
+      (Number.parseFloat(style.borderBottomWidth) || 0)
     textarea.style.height = "auto"
-    textarea.style.height = `${textarea.scrollHeight}px`
+    textarea.style.height = `${textarea.scrollHeight + border}px`
   }
+  // Solid 2's split effect: the first function tracks, the second applies.
+  // Any change to the text (typing, Undo, a restored draft, a refetch)
+  // re-measures.
   createEffect(
     () => [value(), canEdit()] as const,
     () => {
       queueMicrotask(resize)
+    }
+  )
+  // Width changes re-measure too. Only the width is compared, so the height
+  // this writes cannot trigger it again.
+  createEffect(
+    () => canEdit(),
+    (editing) => {
+      if (
+        !editing ||
+        sizedByCss ||
+        !textarea ||
+        typeof ResizeObserver === "undefined"
+      )
+        return
+      let width = -1
+      const observer = new ResizeObserver((entries) => {
+        const next = entries[0]?.contentRect.width
+        if (next === undefined || Math.abs(next - width) < 0.5) return
+        width = next
+        resize()
+      })
+      observer.observe(textarea)
+      return () => observer.disconnect()
     }
   )
 
@@ -250,7 +291,7 @@ export const TelegramSendApproval: Component<{
             aria-describedby={hintId}
             aria-invalid={empty() || tooLong() ? "true" : undefined}
             spellcheck
-            class="block max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-[15px] leading-snug text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            class="block field-sizing-content max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-[15px] leading-snug text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
             data-telegram-message
           />
         </Show>

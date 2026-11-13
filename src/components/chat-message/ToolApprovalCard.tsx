@@ -549,6 +549,11 @@ export const ToolApprovalCard: Component<{
     const shown = telegramPresentation()?.text ?? ""
     const typed = draft()
     // Only a real change travels; the server runs the draft otherwise.
+    // Leading and trailing whitespace is not a change: every Telegram send
+    // delivers strings.TrimSpace(text) (backend chatconnect.SendAgentMessage,
+    // edited or not), and the approve endpoint trims an edit the same way,
+    // so an edit that only adds or removes outer whitespace would deliver
+    // exactly the draft's text either way.
     void decide(
       "approve",
       typed !== undefined && typed.trim() !== shown.trim() ? typed : undefined

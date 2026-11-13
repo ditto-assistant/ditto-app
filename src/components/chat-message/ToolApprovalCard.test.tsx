@@ -949,6 +949,97 @@ describe("ToolApprovalCard for a Telegram message", () => {
     expect(heading.className).not.toMatch(/\btruncate\b/)
   })
 
+  describe("fitting the message to its width", () => {
+    let scrollHeight = 0
+    let observed: ((entries: { contentRect: { width: number } }[]) => void)[] =
+      []
+    const realCSS = globalThis.CSS
+    const realObserver = globalThis.ResizeObserver
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    beforeEach(() => {
+      scrollHeight = 40
+      observed = []
+      vi.spyOn(
+        HTMLTextAreaElement.prototype,
+        "scrollHeight",
+        "get"
+      ).mockImplementation(() => scrollHeight)
+      globalThis.ResizeObserver = class {
+        constructor(
+          callback: (entries: { contentRect: { width: number } }[]) => void
+        ) {
+          observed.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      } as unknown as typeof ResizeObserver
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      globalThis.ResizeObserver = realObserver
+      globalThis.CSS = realCSS
+    })
+
+    const widthChanges = (width: number) => {
+      for (const callback of observed) callback([{ contentRect: { width } }])
+    }
+
+    it("re-measures, border included, when the width changes", async () => {
+      renderCards(telegramEnvelope())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      const field = message()
+      field.style.borderTopWidth = "1px"
+      field.style.borderBottomWidth = "1px"
+      await waitFor(() => expect(observed.length).toBeGreaterThan(0))
+
+      scrollHeight = 60
+      widthChanges(320)
+      expect(field.style.height).toBe("62px")
+      // A height-only change (our own write) is not a new width.
+      scrollHeight = 100
+      widthChanges(320)
+      expect(field.style.height).toBe("62px")
+      // Narrower: the same text wraps onto more lines.
+      widthChanges(200)
+      expect(field.style.height).toBe("102px")
+      expect(message()).toHaveValue(draft)
+    })
+
+    it("re-measures when Undo or a restored draft changes the text", async () => {
+      renderCards(telegramEnvelope())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      scrollHeight = 120
+      fireEvent.input(message(), {
+        target: { value: "A much longer edit\nover\nseveral\nlines" },
+      })
+      flush()
+      await tick()
+      expect(message().style.height).toBe("120px")
+      scrollHeight = 44
+      fireEvent.keyDown(message(), { key: "Escape" })
+      flush()
+      await tick()
+      expect(message()).toHaveValue(draft)
+      expect(message().style.height).toBe("44px")
+    })
+
+    it("leaves sizing to CSS where field-sizing is supported", async () => {
+      globalThis.CSS = { supports: () => true } as unknown as typeof CSS
+      renderCards(telegramEnvelope())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.input(message(), { target: { value: "Short" } })
+      flush()
+      await tick()
+      widthChanges(200)
+      expect(message().style.height).toBe("")
+      expect(message().className).toContain("field-sizing-content")
+      expect(observed).toHaveLength(0)
+    })
+  })
+
   it("names the recipient and shows no internal ids, raw arguments or warning", async () => {
     const view = renderCards(telegramEnvelope())
     await waitFor(() => expect(sendButton()).toBeEnabled())

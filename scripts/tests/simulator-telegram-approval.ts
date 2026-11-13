@@ -283,6 +283,97 @@ try {
       await page.close()
     }
   }
+
+  // One mounted card across a window resize (desktop → phone → desktop):
+  // the message field must re-measure for its new width, never clip a line
+  // or scroll a short note, and still cap a long message at 60vh.
+  {
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 720 },
+      reducedMotion: "reduce",
+    })
+    const errors: string[] = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    await page.addInitScript(() => {
+      localStorage.clear()
+      sessionStorage.clear()
+      localStorage.setItem(
+        "ditto-simulator-email",
+        "telegram-review@omniaura.ai"
+      )
+    })
+    const url = new URL(origin)
+    url.search = new URLSearchParams({
+      snapshot: "chat",
+      snapshotTheme: "light",
+    }).toString()
+    await page.goto(url.href, { waitUntil: "domcontentloaded" })
+    await page.waitForFunction(
+      () =>
+        !!window.__dittoFeedbackReview &&
+        !!document.getElementById("main-content")
+    )
+    await page.waitForTimeout(700)
+    await show(page, "telegram-approval")
+    const box = card(page).locator("textarea")
+    const original = await box.inputValue()
+    // Mark this exact element: a remount would lose the mark.
+    await box.evaluate((el) => (el.dataset.widthProbe = "mounted"))
+    const measure = () =>
+      box.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        height: el.getBoundingClientRect().height,
+        probe: el.dataset.widthProbe,
+        cap: window.innerHeight * 0.6,
+      }))
+    const assertFits = async (label: string) => {
+      await page.waitForTimeout(400)
+      const m = await measure()
+      assert.equal(m.probe, "mounted", `${label}: same mounted field`)
+      assert(
+        m.scrollHeight <= m.clientHeight + 1,
+        `${label}: short message clipped or scrolling (scrollHeight ${m.scrollHeight} > clientHeight ${m.clientHeight})`
+      )
+      assert.equal(await box.inputValue(), original, `${label}: text unchanged`)
+      return m
+    }
+    const desktop = await assertFits("desktop")
+    await page.setViewportSize({ width: 390, height: 844 })
+    const phone = await assertFits("phone after narrowing")
+    assert(
+      phone.height > desktop.height,
+      "the field grew for the narrower width"
+    )
+    await card(page).screenshot({ path: join(output, "resize-phone.png") })
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const back = await assertFits("desktop after widening")
+    assert(
+      back.height < phone.height,
+      "the field shrank back for the wider width"
+    )
+
+    // A long message (well within 4096) caps at 60vh and scrolls inside.
+    await box.fill(
+      Array.from(
+        { length: 60 },
+        (_, i) => `Line ${i + 1} of a long note.`
+      ).join("\n")
+    )
+    await page.waitForTimeout(400)
+    const long = await measure()
+    assert(
+      long.height <= long.cap + 2,
+      `long message exceeds 60vh (${long.height} > ${long.cap})`
+    )
+    assert(
+      long.scrollHeight > long.clientHeight,
+      "long message scrolls inside the field"
+    )
+    assert.deepEqual(errors, [], "resize: page errors")
+    evidence.push({ resize: { desktop, phone, back, long }, ok: true })
+    await page.close()
+  }
 } finally {
   await browser.close()
   await writeFile(
