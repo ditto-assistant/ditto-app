@@ -187,18 +187,24 @@ client-side fallback is `INFERENCE_BASE_URL_FALLBACK` in
 
 ### Preview database contents
 
-Named `pr-N`, `be-N` and `br-N` previews always use a **trimmed** production
-snapshot: only allowlisted tester accounts (every `@omniaura.ai` user plus the
-addresses staff list in Backroom) and their data. `[db:full]` / `[database:full]`
-and `DATABASE_MODE=full` no longer select full clones. Stale database title
-markers are ignored and noted in the summary and sticky account comment.
-For full production data, use the backend's **Migration rehearsal** workflow
-(`.github/workflows/migration-rehearsal.yml` / `previewctl rehearse`), which
-uses the newest certified production-replica snapshot without a preview login.
-Compatibility QA lanes (`staging-api`) intentionally retain their full clone;
-summary and comment provenance still report that fact. Trusted coordinator
-enforcement requires separately authorized infra `preview-controller.yml`
-reinstallation on prod-2 (ditto-preview-1); merging app code alone is not enforcement.
+Named `pr-N`, `be-N` and `br-N` previews and the QA lane (`staging-api`) all
+use a **trimmed** production snapshot: only allowlisted tester accounts (every
+`@omniaura.ai` user, Backroom staff, and any non-staff address staff list in
+Backroom as an explained exception that expires within 30 days) and their
+data. `[db:full]` / `[database:full]` and `DATABASE_MODE=full` no longer select
+full clones. Stale database title markers are ignored and noted in the summary
+and sticky account comment. For full production data, use the backend's
+**Migration rehearsal** workflow (`.github/workflows/migration-rehearsal.yml` /
+`previewctl rehearse`), which uses the newest certified production-replica
+snapshot without a preview login and reports only counts and identifiers.
+
+The QA lane was trimmed by DITTO-2772. A lane deployed before that keeps its
+full clone until its next redeploy, so the workflow reads the scope the lane's
+last deploy recorded (a read-only coordinator `status`) and the summary and
+sticky comment report it as `trimmed`, `full` or `unknown` rather than
+assuming. Trusted coordinator enforcement requires separately authorized infra
+`preview-controller.yml` reinstallation on prod-2 (ditto-preview-1); merging
+app code alone is not enforcement.
 
 ### Preview test accounts
 

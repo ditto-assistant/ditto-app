@@ -44,6 +44,7 @@ import {
   describeDatabaseMode,
   ignoredDatabaseMarkerNote,
   isValidBackendBranch,
+  laneDatabaseMode,
   parseBackendSelection,
   previewAPIURL,
   type PreviewKind,
@@ -186,7 +187,10 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
   return previewHostTransport(request)
 }
 
-function previewHostTransport(request: Record<string, unknown>): Manifest {
+function previewHostTransport(
+  request: Record<string, unknown>,
+  timeoutMs = 3_600_000
+): Manifest {
   if (!process.env.DITTOBOX_SSH_KEY)
     throw new Error("DITTOBOX_SSH_KEY is required")
   const temp = mkdtempSync(join(tmpdir(), "ditto-preview-"))
@@ -221,7 +225,7 @@ function previewHostTransport(request: Record<string, unknown>): Manifest {
         // Stream the coordinator's progress as it happens; buffering it hid an
         // hour of template work until the timeout dumped it all at once.
         stdio: ["pipe", "pipe", "inherit"],
-        timeout: 3_600_000,
+        timeout: timeoutMs,
         maxBuffer: 16 * 1024 * 1024,
       }
     )
@@ -229,7 +233,9 @@ function previewHostTransport(request: Record<string, unknown>): Manifest {
       (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
     )
       throw new Error(
-        "Preview host operation exceeded 60 minutes; the coordinator keeps running on the host and logs to /opt/ditto/preview/state/logs/<preview>.log"
+        "Preview host operation exceeded " +
+          Math.round(timeoutMs / 60_000) +
+          " minutes; the coordinator keeps running on the host and logs to /opt/ditto/preview/state/logs/<preview>.log"
       )
     if (result.status !== 0) throw new Error("Preview host operation failed")
     return JSON.parse(result.stdout) as Manifest
@@ -565,6 +571,13 @@ if (action === "deploy" && selection.kind === "alias") {
     process.exit(0)
   }
   const laneName = "staging-" + lane
+  // What the lane's last deploy recorded: trimmed since DITTO-2772, a full
+  // production clone if it predates that. Read it (read-only `status`, bounded
+  // so a lane deploy holding the lock cannot stall this build) rather than
+  // assume either; any failure reports "unknown".
+  const laneMode = laneDatabaseMode(lane, (request) =>
+    previewHostTransport(request, 60_000)
+  )
   const label =
     (selection.value === laneName
       ? laneName
@@ -577,15 +590,16 @@ if (action === "deploy" && selection.kind === "alias") {
     backend_label: label,
     backend_sha: health.commit ?? "",
     mint: "true",
-    // Compatibility lanes always carry the full production clone.
-    database_mode: "full",
+    database_mode: laneMode,
   })
   summarize(
     "Backend: " +
       label +
       " at " +
       aliasAPIURL(selection.value) +
-      " (compatibility lanes always use the full production clone)"
+      " (database: " +
+      describeDatabaseMode(laneMode) +
+      ")"
   )
   process.exit(0)
 }
