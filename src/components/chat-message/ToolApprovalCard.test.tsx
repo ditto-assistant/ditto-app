@@ -338,6 +338,27 @@ describe("ToolApprovalCard", () => {
     expect(approveButtons()[0]).toBeEnabled()
   })
 
+  it("keeps generic copy for an unrelated conflict and a non-message 400", async () => {
+    api.approve.mockResolvedValueOnce({ ok: undefined, err: httpError(409) })
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This request was already decided or has expired."
+    )
+    api.approve.mockResolvedValueOnce({ ok: undefined, err: httpError(400) })
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Ditto couldn't accept this answer. Check the request and try again."
+      )
+    )
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/sent as written/i)
+  })
+
   it("is read-only for a viewer who cannot decide the row", async () => {
     api.get.mockRejectedValue(httpError(404))
     renderCards()
@@ -1040,6 +1061,88 @@ describe("ToolApprovalCard for a Telegram message", () => {
     })
   })
 
+  const coded = (status: number, code: string) =>
+    new DittoHTTPError(status, `HTTP ${status}`, { payload: { status, code } })
+
+  it("explains a refused edit, keeps the words, and stays ready to retry", async () => {
+    const edited = "My own wording."
+    api.approve.mockResolvedValue({
+      ok: undefined,
+      err: coded(409, "approval_edit_review_changed"),
+    })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: edited } })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(
+      "Nothing was sent. Ask Ditto for a new draft of this message."
+    )
+    expect(alert).not.toHaveTextContent(/already decided/i)
+    // The row is re-read and is still pending: the card stays open.
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(1))
+    expect(message()).toHaveValue(edited)
+    expect(sendButton()).toBeEnabled()
+    expect(screen.queryByText(/^Sent to/)).toBeNull()
+  })
+
+  it.each([
+    [
+      "approval_edit_empty",
+      400,
+      "Write a message to send, or choose Don't send.",
+    ],
+    [
+      "approval_edit_too_long",
+      400,
+      "This message is too long to send. Shorten it and try again.",
+    ],
+    [
+      "approval_edit_not_allowed",
+      400,
+      "This message can't be changed here. Send it as it is, or choose Don't send.",
+    ],
+  ])("says what to do for %s", async (code, status, copy) => {
+    api.approve.mockResolvedValue({ ok: undefined, err: coded(status, code) })
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "Edited" } })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy)
+    expect(message()).toHaveValue("Edited")
+  })
+
+  it("gives each card showing the same approval its own field ids", async () => {
+    renderCards(telegramEnvelope(), 2)
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("textbox", { name: /message to send/i })
+      ).toHaveLength(2)
+    )
+    const fields = screen.getAllByRole("textbox", { name: /message to send/i })
+    const [first, second] = fields
+    expect(first.id).not.toBe(second.id)
+    for (const field of fields) {
+      const label = document.querySelector(`label[for="${field.id}"]`)
+      expect(label).not.toBeNull()
+      expect(label?.parentElement?.contains(field)).toBe(true)
+      const hintId = field.getAttribute("aria-describedby")
+      expect(hintId).toBeTruthy()
+      expect(document.querySelectorAll(`[id="${hintId}"]`)).toHaveLength(1)
+    }
+    expect(first.getAttribute("aria-describedby")).not.toBe(
+      second.getAttribute("aria-describedby")
+    )
+    // The draft is still shared by account and approval.
+    fireEvent.input(first, { target: { value: "Shared words" } })
+    flush()
+    await waitFor(() => expect(second).toHaveValue("Shared words"))
+  })
+
   it("names the recipient and shows no internal ids, raw arguments or warning", async () => {
     const view = renderCards(telegramEnvelope())
     await waitFor(() => expect(sendButton()).toBeEnabled())
@@ -1149,7 +1252,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     flush()
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "Couldn't reach Ditto. Nothing was changed — try again."
+        "Couldn't reach Ditto. Your draft is kept — try again."
       )
     )
     // The failure re-read the row (a fresh object with the agent's draft).

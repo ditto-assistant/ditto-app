@@ -35,7 +35,7 @@ import {
 } from "@/lib/genUIDrafts"
 import { requestRetryReply } from "@/lib/retryReply"
 import { toast } from "@/lib/toast"
-import { getErrorStatus } from "@/types/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { TelegramSendApproval } from "./TelegramSendApproval"
 
 /**
@@ -436,16 +436,49 @@ export const ToolApprovalCard: Component<{
     }
   }
 
+  // Copy comes from the backend's machine code for the edit refusals this
+  // card can cause (an allowlist; never the wire text), then from the
+  // status. A refused edit leaves the row pending and the draft kept.
   const decisionErrorText = (error: unknown): string => {
+    switch (getErrorCode(error)) {
+      case "approval_edit_review_changed":
+        return t(
+          msg("Nothing was sent. Ask Ditto for a new draft of this message.")
+        )
+      case "approval_edit_empty":
+        return t(msg("Write a message to send, or choose Don't send."))
+      case "approval_edit_too_long":
+        return t(
+          msg("This message is too long to send. Shorten it and try again.")
+        )
+      case "approval_edit_not_allowed":
+        return t(
+          msg(
+            "This message can't be changed here. Send it as it is, or choose Don't send."
+          )
+        )
+      case "approval_edit_always":
+        return t(
+          msg("An edited message is sent once. Send it without Always allow.")
+        )
+    }
     switch (getErrorStatus(error)) {
       case 400:
-        return t(msg("This can't be sent as written. Check it and try again."))
+        return t(
+          msg(
+            "Ditto couldn't accept this answer. Check the request and try again."
+          )
+        )
       case 404:
         return t(msg("You can't decide this request."))
       case 409:
         return t(msg("This request was already decided or has expired."))
       default:
-        return t(msg("Couldn't reach Ditto. Nothing was changed — try again."))
+        // A lost response may still have reached Ditto, so the Telegram card
+        // promises only what it knows: the person's words are still here.
+        return isTelegramSend()
+          ? t(msg("Couldn't reach Ditto. Your draft is kept — try again."))
+          : t(msg("Couldn't reach Ditto. Nothing was changed — try again."))
     }
   }
 

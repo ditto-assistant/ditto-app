@@ -335,6 +335,7 @@ export function installSimulatorFeedbackReview(
       case "telegram-reply":
       case "telegram-unknown":
       case "telegram-long-name":
+      case "telegram-review-changed":
       case "telegram-uncertain": {
         const variants = {
           "telegram-approval": "self",
@@ -342,6 +343,7 @@ export function installSimulatorFeedbackReview(
           "telegram-reply": "reply",
           "telegram-unknown": "unknown",
           "telegram-long-name": "long-name",
+          "telegram-review-changed": "review-changed",
           "telegram-uncertain": "uncertain",
         } as const
         const id = prepareTelegramApprovalReview(variants[name])

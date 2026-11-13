@@ -11,6 +11,7 @@ export type TelegramReviewVariant =
   | "reply"
   | "unknown"
   | "long-name"
+  | "review-changed"
 
 let revision = 0
 let current: { row: ToolApproval; variant: TelegramReviewVariant } | undefined
@@ -124,6 +125,17 @@ export async function telegramApprovalReviewResponse(
     const presentation = scope.row.presentation
     let text = presentation?.text ?? ""
     const edited = sentText(body)
+    // "review-changed": the server refuses the edited text with its known
+    // code and leaves the row pending. Nothing is sent or settled.
+    if (scope.variant === "review-changed" && edited !== undefined)
+      return {
+        handled: true as const,
+        status: 409,
+        body: {
+          error: "Sample: this draft changed since it was reviewed",
+          code: "approval_edit_review_changed",
+        },
+      }
     if (edited !== undefined) {
       text = edited.trim()
       if (!text || [...text].length > (presentation?.maxLength ?? 4096))

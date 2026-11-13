@@ -44,6 +44,12 @@ const cases = [
     "Synthetic draft to a chat whose long name wraps instead of truncating.",
   ],
   [
+    "telegram-review-changed",
+    "Telegram edit refused, draft kept",
+    "permissions",
+    "Synthetic: Send with an edit answers 409 approval_edit_review_changed; the row stays pending and nothing is sent.",
+  ],
+  [
     "telegram-uncertain",
     "Telegram delivery uncertain",
     "permissions",

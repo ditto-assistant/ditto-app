@@ -1,5 +1,5 @@
 import { Check, CornerUpLeft, Info, Loader2, Paperclip, X } from "lucide-solid"
-import { createEffect, createMemo, Show } from "solid-js"
+import { createEffect, createMemo, createUniqueId, Show } from "solid-js"
 import type { Accessor, Component } from "solid-js"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -185,8 +185,13 @@ export const TelegramSendApproval: Component<{
     }
   )
 
-  const messageId = `telegram-message-${props.approvalId}`
-  const hintId = `telegram-message-hint-${props.approvalId}`
+  // Per card instance, not per approval: the same approval can be on screen
+  // in two cards (two threads, a modal copy), and each label and hint must
+  // point at its own field. The draft itself stays shared by account and
+  // approval in ToolApprovalCard.
+  const instanceId = createUniqueId()
+  const messageId = `telegram-message-${instanceId}`
+  const hintId = `telegram-message-hint-${instanceId}`
 
   return (
     <div

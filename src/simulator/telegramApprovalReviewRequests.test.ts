@@ -63,3 +63,20 @@ describe("Telegram approval review fixture", () => {
     })
   })
 })
+
+describe("Telegram review-changed fixture", () => {
+  it("refuses an edit with the known code and keeps the row pending", async () => {
+    const id = prepareTelegramApprovalReview("review-changed")
+    const path = `/api/v5/tool-approvals/${id}`
+    expect(
+      await response(path + "/approve", "POST", { text: "Mine" })
+    ).toMatchObject({
+      status: 409,
+      body: { code: "approval_edit_review_changed" },
+    })
+    expect((await response(path, "GET"))?.body).toMatchObject({
+      status: "pending",
+      presentation: { editable: true },
+    })
+  })
+})

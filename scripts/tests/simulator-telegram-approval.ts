@@ -374,6 +374,73 @@ try {
     evidence.push({ resize: { desktop, phone, back, long }, ok: true })
     await page.close()
   }
+
+  // A refused edit (409 approval_edit_review_changed) leaves the row pending:
+  // the card says nothing was sent and to ask for a new draft, keeps the
+  // person's words, and never shows a sent receipt or "already decided".
+  {
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 900 },
+      reducedMotion: "reduce",
+    })
+    const errors: string[] = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    await page.addInitScript(() => {
+      localStorage.clear()
+      sessionStorage.clear()
+      localStorage.setItem(
+        "ditto-simulator-email",
+        "telegram-review@omniaura.ai"
+      )
+    })
+    const url = new URL(origin)
+    url.search = new URLSearchParams({
+      snapshot: "chat",
+      snapshotTheme: "light",
+    }).toString()
+    await page.goto(url.href, { waitUntil: "domcontentloaded" })
+    await page.waitForFunction(
+      () =>
+        !!window.__dittoFeedbackReview &&
+        !!document.getElementById("main-content")
+    )
+    await page.waitForTimeout(700)
+    await show(page, "telegram-review-changed")
+    const edit = "My own wording that the server refuses."
+    await card(page).locator("textarea").fill(edit)
+    await card(page).locator("[data-telegram-send]").click()
+    const alert = card(page).getByRole("alert")
+    await alert.waitFor({ state: "visible", timeout: 5000 })
+    const alertText = await alert.innerText()
+    assert(
+      alertText.includes("Nothing was sent. Ask Ditto for a new draft"),
+      `refused edit copy: ${alertText}`
+    )
+    assert(
+      !alertText.includes("already decided"),
+      "a pending refusal is not 'already decided'"
+    )
+    assert.equal(
+      await card(page).locator("textarea").inputValue(),
+      edit,
+      "the edit is kept"
+    )
+    assert.equal(
+      await card(page).locator("[data-telegram-outcome]").count(),
+      0,
+      "no outcome: still pending"
+    )
+    assert(
+      !(await card(page).innerText()).includes("Sent to"),
+      "no sent receipt"
+    )
+    await card(page).screenshot({
+      path: join(output, "review-changed-refused.png"),
+    })
+    assert.deepEqual(errors, [], "review-changed: page errors")
+    evidence.push({ reviewChanged: { alert: alertText }, ok: true })
+    await page.close()
+  }
 } finally {
   await browser.close()
   await writeFile(
