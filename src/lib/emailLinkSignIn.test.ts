@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Auth } from "firebase/auth"
 
 const mocks = vi.hoisted(() => ({
-  state: { isNativePlatform: false },
+  state: { isNativePlatform: false, isPWA: false },
   sendSignInLinkToEmail: vi.fn(
     async (_auth: unknown, _email: string, _settings: unknown) => {}
   ),
@@ -23,6 +23,10 @@ const mocks = vi.hoisted(() => ({
     email,
     link,
   })),
+}))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => ({ isPWA: mocks.state.isPWA }),
 }))
 
 vi.mock("@capacitor/core", () => ({
@@ -46,6 +50,7 @@ import {
   emailLinkActionCodeSettings,
   emailLinkSignInAvailable,
   mapEmailLinkError,
+  mapEmailLinkSendError,
   readPendingEmailLink,
   sendEmailSignInLink,
   stripEmailLinkParams,
@@ -81,6 +86,7 @@ function fakeUser(email: string, providerIds: string[]) {
 
 beforeEach(() => {
   mocks.state.isNativePlatform = false
+  mocks.state.isPWA = false
   vi.clearAllMocks()
   localStorage.clear()
   setOrigin("https://app.heyditto.ai")
@@ -104,6 +110,11 @@ describe("emailLinkSignInAvailable", () => {
 
   it("is not offered in native shells, where the system browser would take the session", () => {
     mocks.state.isNativePlatform = true
+    expect(emailLinkSignInAvailable()).toBe(false)
+  })
+
+  it("is not offered in an installed web app, whose storage Mail's links never reach on iOS", () => {
+    mocks.state.isPWA = true
     expect(emailLinkSignInAvailable()).toBe(false)
   })
 
@@ -214,6 +225,8 @@ describe("readPendingEmailLink", () => {
   it("ignores malformed storage", () => {
     localStorage.setItem("ditto.emailLinkSignIn.v1", "{not json")
     expect(readPendingEmailLink()).toBeNull()
+    // Removed, so the next read does not parse it again.
+    expect(localStorage.getItem("ditto.emailLinkSignIn.v1")).toBeNull()
     localStorage.setItem("ditto.emailLinkSignIn.v1", JSON.stringify({ at: 1 }))
     expect(readPendingEmailLink()).toBeNull()
   })
@@ -328,6 +341,27 @@ describe("completeEmailLinkSignIn", () => {
     ).rejects.toMatchObject({ code: "auth/invalid-action-code" })
     expect(readPendingEmailLink()?.email).toBe("jane@example.com")
     clearPendingEmailLink()
+  })
+})
+
+describe("mapEmailLinkSendError", () => {
+  it("asks for a valid address instead of the completion copy", () => {
+    expect(
+      mapEmailLinkSendError(
+        Object.assign(new Error(), { code: "auth/invalid-email" })
+      )
+    ).toBe("Please enter a valid email address.")
+  })
+
+  it("falls back to the shared copy, then to the send message", () => {
+    expect(
+      mapEmailLinkSendError(
+        Object.assign(new Error(), { code: "auth/too-many-requests" })
+      )
+    ).toContain("Too many attempts")
+    expect(mapEmailLinkSendError(new Error("raw detail"))).toBe(
+      "We couldn't send the sign-in link. Please try again."
+    )
   })
 })
 
