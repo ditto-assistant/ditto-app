@@ -9,6 +9,8 @@ import {
   hasAcceptedCurrentTOS,
   useTermsOfService,
 } from "@/hooks/useTermsOfService"
+import { isCrossToolIntent } from "@/api/crossTool"
+import { readCrossToolIntent } from "@/lib/crossToolIntent"
 import { effectiveOnboardingProfile } from "@/lib/onboardingLocalState"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -103,7 +105,12 @@ export default function OnboardingGate() {
           ? // Unknown history: never force setup on an account we cannot see.
             1
           : null
+      const recorded = profile.profile()
       return decideOnboardingGate({
+        crossTool:
+          isCrossToolIntent(recorded.lastTouch.intent) ||
+          isCrossToolIntent(recorded.acquisition.intent) ||
+          !!readCrossToolIntent(uid),
         tosKnown,
         tosAccepted: skipTOS || hasAcceptedCurrentTOS(tos.status, tos.tos, uid),
         profileSettled: profile.settled(),
@@ -118,6 +125,8 @@ export default function OnboardingGate() {
       decided = true
       if (decision.kind === "onboarding") {
         setWelcome({ needsTerms: decision.needsTerms, chat: chatOnboarding() })
+      } else if (decision.kind === "cross-tool") {
+        navigate("/onboarding", { replace: true })
       } else if (decision.kind === "terms") {
         navigate(
           `/onboarding?return=${encodeURIComponent(decision.returnTo)}`,

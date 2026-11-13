@@ -78,4 +78,28 @@ describe("decideOnboardingGate", () => {
       }).kind
     ).toBe("wait")
   })
+  it("resumes an unfinished paid-ad setup on /onboarding, from home only", () => {
+    const crossTool = { ...base, crossTool: true }
+    expect(decideOnboardingGate(crossTool)).toEqual({ kind: "cross-tool" })
+    // Before the Terms too: /onboarding collects them first.
+    expect(decideOnboardingGate({ ...crossTool, tosAccepted: false })).toEqual({
+      kind: "cross-tool",
+    })
+    // History does not stop it: the person started this setup from an ad.
+    expect(
+      decideOnboardingGate({ ...crossTool, conversationCount: 3 })
+    ).toEqual({
+      kind: "cross-tool",
+    })
+    // Finished or skipped setups, and deep links, are left alone.
+    expect(decideOnboardingGate({ ...crossTool, finished: true }).kind).toBe(
+      "stay"
+    )
+    expect(decideOnboardingGate({ ...crossTool, path: "/settings" }).kind).toBe(
+      "stay"
+    )
+    expect(
+      decideOnboardingGate({ ...crossTool, profileSettled: false }).kind
+    ).toBe("wait")
+  })
 })

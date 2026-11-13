@@ -9,7 +9,6 @@ import {
   Match,
   Show,
   Switch,
-  untrack,
 } from "solid-js"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import type {
@@ -27,6 +26,17 @@ import HandleStep from "@/components/onboarding/steps/HandleStep"
 import NotificationsStep from "@/components/onboarding/steps/NotificationsStep"
 import RoleStep from "@/components/onboarding/steps/RoleStep"
 import TermsStep from "@/components/onboarding/steps/TermsStep"
+import BriefStep from "@/components/onboarding/crosstool/BriefStep"
+import ConnectStep from "@/components/onboarding/crosstool/ConnectStep"
+import CrossToolDone from "@/components/onboarding/crosstool/CrossToolDone"
+import CrossToolSample from "@/components/onboarding/crosstool/CrossToolSample"
+import ToolsStep from "@/components/onboarding/crosstool/ToolsStep"
+import VerifyStep from "@/components/onboarding/crosstool/VerifyStep"
+import {
+  crossToolIntentFrom,
+  type CrossToolStepID,
+  crossToolStepResolved,
+} from "@/components/onboarding/crossToolModel"
 import {
   buildOnboardingSteps,
   type OnboardingStepID,
@@ -37,6 +47,7 @@ import {
 } from "@/components/onboarding/onboardingModel"
 import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { reportCrossToolEvent, useCrossTool } from "@/hooks/useCrossTool"
 import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
 import { useOnboardingJourney } from "@/hooks/useOnboarding"
 import {
@@ -54,6 +65,11 @@ import {
   onboardingLocalRevision,
 } from "@/lib/onboardingLocalState"
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
+import {
+  forgetCrossToolIntent,
+  readCrossToolIntent,
+  rememberCrossToolIntent,
+} from "@/lib/crossToolIntent"
 import { clearOnboardingReturn } from "@/lib/onboardingReturn"
 import { isNativePlatform } from "@/lib/platform"
 import { isWebPushSupported } from "@/lib/webPush"
@@ -207,6 +223,34 @@ export default function OnboardingScreen() {
       ...urlAcquisition,
     })
 
+  // A paid-ad visitor's promise (DITTO-2748): this visit's landing link, else
+  // what the server recorded, else this browser's note from before the Terms.
+  const crossTool = createMemo(() =>
+    mode() === "full" && !templateMode()
+      ? crossToolIntentFrom({
+          url: urlAcquisition.intent,
+          lastTouch: profileQuery.profile().lastTouch.intent,
+          firstTouch: profileQuery.profile().acquisition.intent,
+          local: readCrossToolIntent(uid()) ?? undefined,
+        })
+      : null
+  )
+  createEffect(
+    () => ({ uid: uid(), intent: crossTool() }),
+    ({ uid, intent }) => {
+      if (uid && intent) rememberCrossToolIntent(uid, intent)
+    }
+  )
+  const crossToolStep = (id: OnboardingStepID | null): id is CrossToolStepID =>
+    !!id && id.startsWith("ct-")
+  const crossToolQuery = useCrossTool({
+    enabled: () => !!crossTool() && tosAccepted(),
+    // Connections and readbacks happen in another tool; watch for them.
+    poll: () => crossToolStep(current()),
+  })
+  const crossToolState = () => crossToolQuery.state()
+  const [sample, setSample] = createSignal(false)
+
   const steps = createMemo(() =>
     buildOnboardingSteps({
       mode: mode(),
@@ -215,6 +259,7 @@ export default function OnboardingScreen() {
       // Device notifications: the native apps or an installed web app.
       native: isNativePlatform() || isWebPushSupported(),
       askRole: askRole(),
+      crossTool: crossTool(),
     })
   )
 
@@ -231,6 +276,15 @@ export default function OnboardingScreen() {
         return templateReady() || resolution("template") !== undefined
       case "done":
         return false
+      case "ct-tools":
+      case "ct-brief":
+      case "ct-connect":
+      case "ct-verify":
+        return crossToolStepResolved(
+          id,
+          crossToolState(),
+          resolution(id) === "skipped"
+        )
       default:
         return resolution(id) !== undefined
     }
@@ -245,6 +299,11 @@ export default function OnboardingScreen() {
         return !!handle()
       case "template":
         return templateReady()
+      case "ct-tools":
+      case "ct-brief":
+      case "ct-connect":
+      case "ct-verify":
+        return crossToolStepResolved(id, crossToolState(), false)
       default:
         return resolution(id) === "completed"
     }
@@ -255,7 +314,13 @@ export default function OnboardingScreen() {
     !tos.statusLoading &&
     !tos.tosLoading &&
     !userQuery.isPending &&
-    flagsSettled()
+    flagsSettled() &&
+    // A cross-tool setup resumes at its first unanswered step, which only
+    // the server knows (a brief, a live connection, a readback).
+    (!crossTool() ||
+      !tosAccepted() ||
+      crossToolQuery.query.isSuccess ||
+      crossToolQuery.query.isError)
 
   const [finishing, setFinishing] = createSignal(false)
   const [connectedApps, setConnectedApps] = createSignal(0)
@@ -292,16 +357,51 @@ export default function OnboardingScreen() {
     }
   )
 
-  // Record first-touch acquisition for an account that consented earlier.
+  // Record this visit's landing context for an account that consented
+  // earlier. The server keeps the first touch and dates this one as the last,
+  // so a returning account that came back through an ad is counted as such.
   let acquisitionSent = false
+  // Settles once this visit's landing context has reached the server: the
+  // cross-tool plan is checked against it.
+  let touchWrite: Promise<unknown> = Promise.resolve()
   createEffect(
     () => ready() && tosAccepted(),
     (accepted) => {
       if (acquisitionSent || !accepted) return
       if (Object.keys(urlAcquisition).length === 0) return
       acquisitionSent = true
-      if (Object.keys(untrack(effective).acquisition).length > 0) return
-      patch.mutate({ acquisition: urlAcquisition })
+      touchWrite = patch
+        .mutate({ acquisition: urlAcquisition })
+        .catch(() => undefined)
+    }
+  )
+
+  // Arriving from an ad reopens a finished setup, so leaving midway and
+  // opening the app later resumes it (the gate sends unfinished cross-tool
+  // accounts back here).
+  let crossToolReopened = false
+  createEffect(
+    () =>
+      ready() &&
+      tosAccepted() &&
+      !!urlAcquisition.intent &&
+      crossTool() === urlAcquisition.intent &&
+      effective().finished,
+    (reopen) => {
+      if (crossToolReopened || !reopen) return
+      crossToolReopened = true
+      patch.mutate({ completed: false, dismissed: false })
+    }
+  )
+
+  // One setup_started per account and intent; the server ignores repeats.
+  let crossToolStarted = false
+  createEffect(
+    () => (crossToolStep(current()) ? crossTool() : null),
+    (intent) => {
+      if (crossToolStarted || !intent) return
+      crossToolStarted = true
+      reportCrossToolEvent(intent, { event: "setup_started" })
     }
   )
 
@@ -375,9 +475,28 @@ export default function OnboardingScreen() {
     ])
     leave(path)
   }
-  const finish = () =>
+  const finish = () => {
+    forgetCrossToolIntent(uid())
     void saveThenLeave({ completed: true, steps: { done: "completed" } }, "/")
-  const skipSetup = () => void saveThenLeave({ dismissed: true }, "/")
+  }
+  const skipSetup = () => {
+    forgetCrossToolIntent(uid())
+    void saveThenLeave({ dismissed: true }, "/")
+  }
+  // "Finish later" in the cross-tool setup: what is saved stays, the remaining
+  // steps are recorded as skipped, and the close says nothing was connected.
+  const finishCrossToolLater = () => {
+    const intent = crossTool()
+    if (intent) reportCrossToolEvent(intent, { event: "connection_skipped" })
+    setSample(false)
+    patch.mutate({ steps: { "ct-connect": "skipped", "ct-verify": "skipped" } })
+    setCurrent("done")
+  }
+  const showSample = () => {
+    const intent = crossTool()
+    if (intent) reportCrossToolEvent(intent, { event: "sample_viewed" })
+    setSample(true)
+  }
 
   const onTermsAccepted = () => {
     if (mode() === "terms-only") {
@@ -388,7 +507,9 @@ export default function OnboardingScreen() {
     // Separate write: a landing parameter the server refuses must never cost
     // the record that the terms were accepted.
     if (Object.keys(urlAcquisition).length) {
-      patch.mutate({ acquisition: urlAcquisition })
+      touchWrite = patch
+        .mutate({ acquisition: urlAcquisition })
+        .catch(() => undefined)
     }
     acquisitionSent = true
     goNext()
@@ -682,6 +803,72 @@ export default function OnboardingScreen() {
                 <Show when={current()} fallback={<StepSkeleton />}>
                   {(step) => (
                     <Switch>
+                      <Match when={sample() && crossTool()}>
+                        <CrossToolSample
+                          eyebrow={eyebrow()}
+                          onConnect={() => {
+                            setSample(false)
+                            setCurrent("ct-connect")
+                          }}
+                          onLater={finishCrossToolLater}
+                        />
+                      </Match>
+                      <Match when={step() === "ct-tools" && crossTool()}>
+                        {(intent) => (
+                          <ToolsStep
+                            eyebrow={eyebrow()}
+                            intent={intent()}
+                            state={crossToolState()}
+                            beforeSave={() => touchWrite}
+                            onDone={() => answer("ct-tools", "completed")}
+                          />
+                        )}
+                      </Match>
+                      <Match when={step() === "ct-brief" && crossTool()}>
+                        {(intent) => (
+                          <BriefStep
+                            eyebrow={eyebrow()}
+                            uid={uid()}
+                            intent={intent()}
+                            state={crossToolState()}
+                            onDone={() => answer("ct-brief", "completed")}
+                          />
+                        )}
+                      </Match>
+                      <Match when={step() === "ct-connect" && crossTool()}>
+                        {(intent) => (
+                          <ConnectStep
+                            eyebrow={eyebrow()}
+                            intent={intent()}
+                            state={crossToolState()}
+                            onDone={() => answer("ct-connect", "completed")}
+                            onChangeTools={() => setCurrent("ct-tools")}
+                            onSample={showSample}
+                            onSkip={finishCrossToolLater}
+                          />
+                        )}
+                      </Match>
+                      <Match when={step() === "ct-verify" && crossTool()}>
+                        {(intent) => (
+                          <VerifyStep
+                            eyebrow={eyebrow()}
+                            intent={intent()}
+                            state={crossToolState()}
+                            onDone={() => answer("ct-verify", "completed")}
+                            onSample={showSample}
+                            onSkip={finishCrossToolLater}
+                          />
+                        )}
+                      </Match>
+                      <Match when={step() === "done" && crossTool()}>
+                        <CrossToolDone
+                          eyebrow={eyebrow()}
+                          state={crossToolState()}
+                          sample={crossToolState()?.sampleViewed ?? false}
+                          finishing={finishing()}
+                          onFinish={finish}
+                        />
+                      </Match>
                       <Match when={step() === "terms"}>
                         <TermsStep
                           eyebrow={eyebrow()}

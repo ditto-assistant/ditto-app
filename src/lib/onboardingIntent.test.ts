@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  campaignOfDestination,
   isGoogleDocsNotionDestination,
   onboardingDestination,
   onboardingSignupPath,
@@ -62,5 +63,29 @@ describe("onboarding intent handoff", () => {
         "//evil.example/onboarding?template=google-docs-notion"
       )
     ).toBe(false)
+  })
+})
+
+describe("campaignOfDestination", () => {
+  it("reads only allowlisted campaign tags from an onboarding destination", () => {
+    expect(
+      campaignOfDestination(
+        "/onboarding?intent=tell-once&landing=home-xad-05&utm_source=x&utm_medium=paid_social&utm_campaign=nov26_static&utm_content=xad-05"
+      )
+    ).toEqual({
+      utm_campaign: "nov26_static",
+      utm_content: "xad-05",
+      intent: "tell-once",
+    })
+    expect(campaignOfDestination("/onboarding?landing=home")).toEqual({})
+    expect(
+      campaignOfDestination("/settings?utm_campaign=nov26_static")
+    ).toEqual({})
+    expect(
+      campaignOfDestination("https://evil.example/onboarding?utm_campaign=x")
+    ).toEqual({})
+    expect(
+      campaignOfDestination("/onboarding?utm_campaign=%3Cscript%3E")
+    ).toEqual({})
   })
 })

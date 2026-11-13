@@ -80,3 +80,31 @@ export function isGoogleDocsNotionDestination(destination: string): boolean {
     return false
   }
 }
+
+/**
+ * The ad campaign a sign-up is headed for, for aggregate analytics only:
+ * the allowlisted `utm_campaign`, `utm_content` and `intent` inside a
+ * `/onboarding?...` destination (DITTO-2748). Empty for any other destination.
+ */
+export function campaignOfDestination(
+  destination: string
+): Record<string, string> {
+  try {
+    const url = new URL(destination, "https://app.heyditto.ai")
+    if (
+      url.origin !== "https://app.heyditto.ai" ||
+      url.pathname !== "/onboarding"
+    )
+      return {}
+    const acquisition = parseOnboardingAcquisition(url.searchParams)
+    if (!acquisition.utm_campaign) return {}
+    const out: Record<string, string> = {
+      utm_campaign: acquisition.utm_campaign,
+    }
+    if (acquisition.utm_content) out.utm_content = acquisition.utm_content
+    if (acquisition.intent) out.intent = acquisition.intent
+    return out
+  } catch {
+    return {}
+  }
+}
