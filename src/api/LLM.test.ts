@@ -499,7 +499,6 @@ describe("prompt", () => {
       "X-Device-ID": "test-device-id",
       "X-App-Version": "1.0.0-test",
       "X-Platform": "web",
-      "X-Email": "test@example.com",
     })
   })
 

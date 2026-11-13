@@ -671,7 +671,6 @@ export async function prompt(opts: {
       "X-Device-ID": requestContext.deviceID,
       "X-App-Version": requestContext.appVersion,
       "X-Platform": platform,
-      "X-Email": tok.ok.email ?? "",
     }
     if (useAndroidObfuscatedStreaming) {
       headers["X-Ditto-Android-Streaming-Moderation"] =

@@ -247,7 +247,9 @@ describe("fetchWithDittoHeaders", () => {
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("Authorization")).toBe("Bearer token-abc")
-      expect(callHeaders.get("X-Email")).toBe("auth@test.com")
+      // DITTO-2772: the backend identifies the account from the token; the
+      // address is never sent as a header (it was logged on every request).
+      expect(callHeaders.get("X-Email")).toBeNull()
     })
 
     it("should not include auth headers when user is not logged in", async () => {
@@ -260,7 +262,7 @@ describe("fetchWithDittoHeaders", () => {
       expect(callHeaders.get("X-Email")).toBeNull()
     })
 
-    it("should set empty X-Email when user has no email", async () => {
+    it("should not send X-Email when user has no email", async () => {
       auth.currentUser = {
         uid: "user-no-email",
         email: null,
@@ -270,7 +272,8 @@ describe("fetchWithDittoHeaders", () => {
       await fetchWithDittoHeaders("https://api.heyditto.ai/data")
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
-      expect(callHeaders.get("X-Email")).toBe("")
+      expect(callHeaders.get("Authorization")).toBe("Bearer token-xyz")
+      expect(callHeaders.get("X-Email")).toBeNull()
     })
 
     it.each([
@@ -351,7 +354,7 @@ describe("fetchWithDittoHeaders", () => {
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("Authorization")).toBe("Bearer token-func")
-      expect(callHeaders.get("X-Email")).toBe("func@test.com")
+      expect(callHeaders.get("X-Email")).toBeNull()
     })
 
     it("should return 401 response when user is not logged in and URL is a builder", async () => {

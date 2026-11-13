@@ -95,7 +95,6 @@ export async function fetchWithDittoHeadersForUser(
     await admitPrincipal(user.uid, options.signal)
     const token = await abortable(options.signal, () => user.getIdToken())
     headers.set("Authorization", `Bearer ${token}`)
-    headers.set("X-Email", user.email ?? "")
     url = `${getAPIBaseURL()}${urlOrBuilder(user.uid)}`
     credentialed = true
   } else {
@@ -106,7 +105,6 @@ export async function fetchWithDittoHeadersForUser(
       await admitPrincipal(user.uid, options.signal)
       const token = await abortable(options.signal, () => user.getIdToken())
       headers.set("Authorization", `Bearer ${token}`)
-      headers.set("X-Email", user.email ?? "")
       credentialed = true
     }
   }
