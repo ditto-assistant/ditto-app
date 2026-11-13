@@ -108,6 +108,21 @@ export function isSafeAnalyticsEventName(name: string): boolean {
   return SAFE_EVENT_NAME.test(name) && !looksLikeIdentifier(name)
 }
 
+/**
+ * A paid-campaign tag, as campaignOfDestination and landing-astro accept it
+ * (UTM_TOKEN in onboardingIntent.ts): up to 120 characters, letters, digits
+ * and `_ . -` and space. Only `utm_*` values use this longer allowance.
+ */
+const CAMPAIGN_TAG = /^[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$/
+
+/** Whether a `utm_*` value may be sent. */
+export function isSafeCampaignTag(value: string): boolean {
+  return (
+    isSafeAnalyticsString(value) ||
+    (CAMPAIGN_TAG.test(value) && !looksLikeIdentifier(value))
+  )
+}
+
 /** Whether a string may be sent as a prop value or a campaign tag. */
 export function isSafeAnalyticsString(value: string): boolean {
   return (
@@ -154,8 +169,10 @@ export function sanitizeAnalyticsProps(
     } else if (typeof value === "string") {
       // The transformRequest pass sees numbers already stringified, so a
       // canonical number string passes here as it did as a number.
-      if (!isSafeAnalyticsString(value) && !CANONICAL_NUMBER.test(value))
-        continue
+      const safe = key.startsWith("utm_")
+        ? isSafeCampaignTag(value)
+        : isSafeAnalyticsString(value) || CANONICAL_NUMBER.test(value)
+      if (!safe) continue
       clean[key] = value
     } else {
       continue
@@ -398,7 +415,7 @@ export function redactAnalyticsUrl(raw: string): string {
     clean.pathname = redactAnalyticsPath(url.pathname)
     for (const key of CAMPAIGN_PARAMS) {
       const value = url.searchParams.get(key)
-      if (value && isSafeAnalyticsString(value)) {
+      if (value && isSafeCampaignTag(value)) {
         clean.searchParams.set(key, value)
       }
     }

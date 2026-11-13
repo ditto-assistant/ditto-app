@@ -309,6 +309,27 @@ describe("sanitizeAnalyticsProps", () => {
     ).toEqual(first)
   })
 
+  it("keeps campaign tags up to 120 characters, only for utm_ keys", async () => {
+    const { sanitizeAnalyticsProps, redactAnalyticsUrl } =
+      await import("./analytics")
+    // 100 characters of words, as a long paid-campaign name looks.
+    const tag =
+      "spring launch one memory switch ai tell once variant b with longer copy for the q4 retargeting test"
+    expect(sanitizeAnalyticsProps({ utm_campaign: tag, context: tag })).toEqual(
+      { utm_campaign: tag }
+    )
+    expect(
+      sanitizeAnalyticsProps({ utm_content: "a".repeat(10) + "@x.co" })
+    ).toBeUndefined()
+    expect(
+      redactAnalyticsUrl(
+        `https://app.heyditto.ai/signup?utm_campaign=${encodeURIComponent(tag)}`
+      )
+    ).toBe(
+      `https://app.heyditto.ai/signup?utm_campaign=${encodeURIComponent(tag).replace(/%20/g, "+")}`
+    )
+  })
+
   it("drops non-finite numbers and non-scalar values", async () => {
     const { sanitizeAnalyticsProps } = await import("./analytics")
     expect(
