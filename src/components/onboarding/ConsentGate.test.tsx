@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TestRouter } from "@/test/renderWithRouter"
 import ConsentGate, { LinkedAPIConsentGate } from "./ConsentGate"
 
@@ -114,6 +114,7 @@ const renderGate = () =>
 
 describe("ConsentGate", () => {
   beforeEach(() => resetState())
+  afterEach(() => cleanup())
 
   it("shows the consent step instead of the page until both consents are recorded", async () => {
     state.setUser(signedIn())

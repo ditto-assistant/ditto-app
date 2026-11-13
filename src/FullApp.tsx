@@ -566,7 +566,9 @@ const FullAppRouter = createRouter({
           component: () => (
             <Loading fallback={<PageLoader />}>
               <Layout class="oauth-consent-layout">
-                <AppConsent />
+                <ConsentGate>
+                  <AppConsent />
+                </ConsentGate>
               </Layout>
             </Loading>
           ),
