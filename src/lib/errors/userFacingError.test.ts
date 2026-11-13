@@ -207,6 +207,25 @@ describe("toUserFacingError", () => {
     expect(plain.title).toBe("This Space is archived")
   })
 
+  // DITTO-2772: a model with no provider meeting Ditto's privacy requirements
+  // points at the model picker, never at OpenRouter's settings page.
+  it("sends a privacy-unavailable model to Settings without provider text", () => {
+    const [res, body] = response(422, {
+      status: 422,
+      message: RAW,
+      code: "model_privacy_unavailable",
+      action: "update_settings",
+      ref: "privacy-ref",
+    })
+    const ue = toUserFacingError(parseDittoErrorResponse(res, body))
+    expect(ue.title).toBe("This model isn't available privately right now")
+    expect(ue.message).toContain("Choose a different model")
+    expect(ue.message).not.toContain("openrouter")
+    expect(ue.action).toBe("update_settings")
+    expect(ue.retryable).toBe(false)
+    expect(ue.reportable).toBe(false)
+  })
+
   it("tells a held wallet to wait and an empty one to add credits", () => {
     const reserved = toUserFacingError({
       type: "error",

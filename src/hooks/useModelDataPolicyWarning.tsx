@@ -1,5 +1,6 @@
 import { CircleAlert } from "lucide-solid"
 import { LLMModel } from "@/api/services"
+import { routedWithDittoPrivacy } from "@/components/model-preferences/modelDataPolicy"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useSaveUserAcknowledgement,
@@ -8,6 +9,17 @@ import {
 
 export function modelDataPolicyAcknowledgementKey(model: LLMModel) {
   return `model-data-policy:${model.openrouterName || model.name}`
+}
+
+/**
+ * The warning's explanation. Ditto's no-training routing (DITTO-2772) covers
+ * only models it sends itself; a provider picked by prefix keeps its own
+ * terms, so it keeps the original caution.
+ */
+export function dataPolicyWarningDetail(model: LLMModel) {
+  return routedWithDittoPrivacy(model)
+    ? "Ditto sends it only to providers that don't train on your prompts, but they may keep prompts for a limited time, for example to monitor abuse. With your own or your organization's OpenRouter key, that account's privacy settings apply instead."
+    : "Its provider may retain prompts, review them, or use them for model training according to its own data policy. Use it only for content you are comfortable sharing with that provider."
 }
 
 export function shouldWarnForModelDataPolicy(model: LLMModel) {
@@ -54,9 +66,7 @@ export function useModelDataPolicyWarning() {
                 {model.displayName} is not marked Zero Data Retention.
               </p>
               <p class="text-sm text-[var(--app-muted)]">
-                Its provider may retain prompts, review them, or use them for
-                model training according to its own data policy. Use it only for
-                content you are comfortable sharing with that provider.
+                {dataPolicyWarningDetail(model)}
               </p>
             </div>
           </div>

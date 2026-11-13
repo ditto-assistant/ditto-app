@@ -10,6 +10,9 @@ function settingsTabForCode(code: string | undefined): SettingsSurfaceTab {
       return "general"
     case "orchestration_unavailable":
     case "orchestration_stopped":
+    // No provider for the chosen model meets Ditto's privacy requirements
+    // (DITTO-2772); the fix is another model.
+    case "model_privacy_unavailable":
       return "models"
     // Archived Spaces are restored from Spaces & sharing.
     case "space_archived":

@@ -424,6 +424,22 @@ function classify(
       reportable: false,
     }
   }
+  // DITTO-2772: no provider for the chosen model currently meets Ditto's
+  // privacy requirements (no training, plus zero retention for ZDR models).
+  // Ditto never retries without them, so the fix is another model.
+  if (code === "model_privacy_unavailable") {
+    return {
+      title: t(msg("This model isn't available privately right now")),
+      message: t(
+        msg(
+          "No provider for it meets Ditto's privacy protections at the moment. Choose a different model in Settings."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "provider_base_url_lookup_unavailable") {
     return {
       title: t(msg("Couldn't check the provider URL")),
