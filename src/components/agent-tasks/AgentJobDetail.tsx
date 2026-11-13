@@ -36,7 +36,7 @@ import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
 import { AgentJobArtifacts } from "./AgentJobArtifacts"
 import { JobTranscript } from "./JobTranscript"
-import { jobTokenUsage } from "./jobTranscript"
+import { jobTokenUsage } from "./jobTranscriptModel"
 import { harnessLabel } from "@/lib/harness"
 import { usageCostLabel } from "@/components/chat-message/TokenUsageDisplay"
 

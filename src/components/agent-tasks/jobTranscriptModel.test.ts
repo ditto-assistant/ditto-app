@@ -7,7 +7,7 @@ import {
   jobTokenUsage,
   jobTranscript,
   mergeJobEvents,
-} from "./jobTranscript"
+} from "./jobTranscriptModel"
 import { startupStepIndex } from "./JobStartupProgress"
 
 function event(
