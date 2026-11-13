@@ -50785,6 +50785,18 @@
     "Waiting for the shadow test to open. Ditto checks again on its own.": {
       "hash": "6db657c406c1ba9e",
       "source": "Waiting for the shadow test to open. Ditto checks again on its own."
+    },
+    "For users included in an active model experiment, Ditto can use reply copies and reading time to evaluate the experiment. Ditto batches these signals and pauses collection when the experiment does not need them.": {
+      "hash": "607b82d0d8ff9a8e",
+      "source": "For users included in an active model experiment, Ditto can use reply copies and reading time to evaluate the experiment. Ditto batches these signals and pauses collection when the experiment does not need them."
+    },
+    "Help evaluate replies": {
+      "hash": "a377839b9a3af858",
+      "source": "Help evaluate replies"
+    },
+    "Improve model experiments": {
+      "hash": "690ef3eb6d8ec1be",
+      "source": "Improve model experiments"
     }
   }
 }

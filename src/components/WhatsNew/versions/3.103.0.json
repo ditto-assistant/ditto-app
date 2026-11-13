@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Improve model experiments",
+      "features": [
+        {
+          "type": "new",
+          "title": "Help evaluate replies",
+          "description": "For users included in an active model experiment, Ditto can use reply copies and reading time to evaluate the experiment. Ditto batches these signals and pauses collection when the experiment does not need them."
+        }
+      ]
+    }
+  ]
+}
