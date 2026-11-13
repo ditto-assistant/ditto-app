@@ -35,11 +35,14 @@ const FORBIDDEN_VALUE: ReadonlyArray<[RegExp, string]> = [
   [/\.(message|stack)\b/, "error message/stack"],
   [/\bgetErrorMessage\b/, "error message"],
   [
-    /\.(id|uid|alias|topic|path|name|title|slug|projectDir|folder|project|phone|address|url|token)\b/,
+    /\.(id|uid|alias|topic|path|name|username|handle|title|slug|projectDir|folder|project|phone|address|url|token)\b/i,
     "object field",
   ],
   [/\b[a-z]\w*(Id|ID|Ids|Path|Dir|Name|Email|Token)\b/, "id/name identifier"],
-  [/\b(id|uid|path|name|alias|topic|token|title)\b/, "id/name identifier"],
+  [
+    /\b(id|uid|path|name|username|handle|alias|topic|token|title)\b/i,
+    "id/name identifier",
+  ],
 ]
 
 /**
@@ -469,6 +472,10 @@ describe("analytics privacy guard (DITTO-2772)", () => {
     ).not.toEqual([])
     expect(sample('"a", { action: "x", context: item.folder }')).not.toEqual([])
     expect(sample('"a", { action: "x", context: row.phone }')).not.toEqual([])
+    expect(sample('"a", { action: "x", context: user.username }')).not.toEqual(
+      []
+    )
+    expect(sample('"a", { action: "x", context: ID }')).not.toEqual([])
   })
 })
 

@@ -23,6 +23,7 @@ vi.mock("@plausible-analytics/tracker", async () => {
 })
 
 const ORIGINAL_PUSH_STATE = window.history.pushState
+const ORIGINAL_REPLACE_STATE = window.history.replaceState
 
 async function loadAnalytics(mode: string, path = "/") {
   vi.stubEnv("MODE", mode)
@@ -44,11 +45,13 @@ beforeEach(() => {
   tracker.track.mockReset()
   tracker.gate = null
   window.history.pushState = ORIGINAL_PUSH_STATE
+  window.history.replaceState = ORIGINAL_REPLACE_STATE
 })
 
 afterEach(() => {
   vi.unstubAllEnvs()
   window.history.pushState = ORIGINAL_PUSH_STATE
+  window.history.replaceState = ORIGINAL_REPLACE_STATE
   window.history.replaceState(null, "", "/")
 })
 
@@ -66,7 +69,9 @@ describe("tracker setup", () => {
     )
   })
 
-  it.each(["development", "test", "simulator"])(
+  // Native apps build with `vite build --mode capacitor` (cap:build*), so
+  // they never load the tracker or send an event.
+  it.each(["development", "test", "simulator", "capacitor"])(
     "does not load the tracker in %s",
     async (mode) => {
       const { track } = await loadAnalytics(mode)
@@ -124,6 +129,16 @@ describe("pageviews", () => {
     expect(sent("pageview").map((o) => o.url)).toEqual([
       `${window.location.origin}/`,
       `${window.location.origin}/chat/:id`,
+      `${window.location.origin}/settings/apps`,
+    ])
+  })
+
+  it("counts a redirect that replaces the path, not a query-only replace", async () => {
+    await loadAnalytics("production", "/settings")
+    window.history.replaceState(null, "", "/settings/apps")
+    window.history.replaceState(null, "", "/settings/apps?tab=1")
+    expect(sent("pageview").map((o) => o.url)).toEqual([
+      `${window.location.origin}/settings`,
       `${window.location.origin}/settings/apps`,
     ])
   })

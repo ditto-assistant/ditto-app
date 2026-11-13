@@ -11,10 +11,15 @@ function graphFileTitle(graph: AccessibleKnowledgeGraph): string {
   return graph.name?.trim() || graph.alias.replace(/^@/, "")
 }
 
-/** Which kind of Space was opened, never which one (its alias is an id). */
+/**
+ * Which kind of Space was opened, never which one (its alias is an id). Same
+ * order as the row's own description: a company's first, then by write access.
+ */
 function graphAnalyticsKind(graph: AccessibleKnowledgeGraph): string {
+  if (graph.companyID) return "company_space"
   if (graph.isMain) return "main"
-  return graph.canWrite ? "space" : "shared_space"
+  if (graph.owned) return "space"
+  return graph.canWrite ? "shared_space_editor" : "shared_space"
 }
 
 const FolderShareIcon: Component = () => (

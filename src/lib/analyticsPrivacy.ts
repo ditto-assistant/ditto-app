@@ -369,7 +369,9 @@ const CAMPAIGN_PARAMS = [
  * The URL Plausible receives: origin, redacted path, and safe `utm_*` tags
  * only. No other query parameter (`ref` referral codes, OAuth `code`/`state`,
  * Stripe `session_id`, `graph` ids), no hash, no credentials. Returns "" for
- * anything that is not an http(s) URL.
+ * anything that is not an http(s) URL. Native builds (`capacitor://localhost`)
+ * never reach this: they build with `--mode capacitor`, for which
+ * `@/lib/analytics` loads no tracker, and Plausible ignores `localhost` too.
  */
 export function redactAnalyticsUrl(raw: string): string {
   try {

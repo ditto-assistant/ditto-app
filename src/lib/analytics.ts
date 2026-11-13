@@ -111,11 +111,21 @@ function installPageviewCapture(): void {
   captureWindow[CAPTURE_KEY]?.uninstall()
   const history = window.history
   const pushState = history.pushState
+  const replaceState = history.replaceState
   const capturedPushState = function (
     this: History,
     ...args: Parameters<History["pushState"]>
   ) {
     pushState.apply(this, args)
+    recordPageview()
+  }
+  // Redirects (`navigate(path, { replace: true })`) change the path without
+  // a push; recordPageview ignores replaces that keep the same path.
+  const capturedReplaceState = function (
+    this: History,
+    ...args: Parameters<History["replaceState"]>
+  ) {
+    replaceState.apply(this, args)
     recordPageview()
   }
   const onPageshow = (event: PageTransitionEvent) => {
@@ -124,11 +134,14 @@ function installPageviewCapture(): void {
     recordPageview()
   }
   history.pushState = capturedPushState
+  history.replaceState = capturedReplaceState
   window.addEventListener("popstate", recordPageview)
   window.addEventListener("pageshow", onPageshow)
   captureWindow[CAPTURE_KEY] = {
     uninstall: () => {
       if (history.pushState === capturedPushState) history.pushState = pushState
+      if (history.replaceState === capturedReplaceState)
+        history.replaceState = replaceState
       window.removeEventListener("popstate", recordPageview)
       window.removeEventListener("pageshow", onPageshow)
     },
