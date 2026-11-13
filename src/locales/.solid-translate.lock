@@ -51221,6 +51221,18 @@
     "When you connect an app or create an MCP key, Ditto checks that you’ve accepted the Terms and AI processing notice. If either is missing, Ditto will prompt you to review and accept it before you continue.": {
       "hash": "5922fa762a27d06b",
       "source": "When you connect an app or create an MCP key, Ditto checks that you’ve accepted the Terms and AI processing notice. If either is missing, Ditto will prompt you to review and accept it before you continue."
+    },
+    "Ditto no longer sends your email address alongside authenticated requests. Ditto identifies your account through your sign-in credentials instead.": {
+      "hash": "3656bb840c5f64ad",
+      "source": "Ditto no longer sends your email address alongside authenticated requests. Ditto identifies your account through your sign-in credentials instead."
+    },
+    "Improve request privacy": {
+      "hash": "a5cf22eaa8f8623a",
+      "source": "Improve request privacy"
+    },
+    "Keep your email out of app requests": {
+      "hash": "6de3bb29564e0b7d",
+      "source": "Keep your email out of app requests"
     }
   }
 }
