@@ -181,7 +181,18 @@ export default function FullAccountExportCard() {
             <SettingsRow
               title={<T>Your last export didn't finish</T>}
               description={
-                <T>Nothing was sent. You can ask for a new one now.</T>
+                <Show
+                  when={latest()?.failureCode === "too_large"}
+                  fallback={
+                    <T>Nothing was sent. You can ask for a new one now.</T>
+                  }
+                >
+                  <T>
+                    Your account holds more than one export can carry right now,
+                    so it stopped before it was built. Nothing in your account
+                    changed.
+                  </T>
+                </Show>
               }
               icon={<AlertTriangle class="h-4 w-4" aria-hidden="true" />}
               iconStyle="bare"

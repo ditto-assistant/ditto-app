@@ -90,6 +90,12 @@ it("maps every state the backend can report", () => {
   expect(
     AccountExportSchema.parse({ ...base, status: "queued_elsewhere" }).status
   ).toBe("building")
+  expect(
+    accountExportRefusalMessage({ code: "account_export_account_deleting" }, t)
+  ).toContain("being deleted")
+  expect(accountExportRefusalMessage({ code: "something_else" }, t)).toBe(
+    undefined
+  )
   expect(maskEmail("person@example.com")).toBe("p•••@example.com")
   expect(maskEmail("")).toBe("")
 })

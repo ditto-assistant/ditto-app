@@ -29,6 +29,10 @@ export function accountExportRefusalMessage(
       )
     case "account_export_session_required":
       return t(msg("Sign in to the Ditto app to export your data."))
+    case "account_export_account_deleting":
+      return t(
+        msg("Your account is being deleted, so a new export can't be made.")
+      )
     case "account_export_unavailable":
       return t(msg("Full exports aren't available right now. Try again later."))
     case "account_export_not_found":
