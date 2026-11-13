@@ -21,9 +21,9 @@ for (const url of [root, base]) {
 }
 const directory = process.env.LS_OUT_DIR ?? ".tmp/ditto-2802/cdp"
 mkdirSync(directory, { recursive: true })
-const targets: unknown = await fetch(new URL("/json/list", root)).then((r) =>
-  r.json()
-)
+const targets: unknown = await fetch(new URL("/json/list", root), {
+  signal: AbortSignal.timeout(10000),
+}).then((r) => r.json())
 if (!Array.isArray(targets)) throw new Error("Invalid browser target list")
 const target = targets.find((value) => {
   if (
@@ -43,15 +43,35 @@ const target = targets.find((value) => {
 })
 if (!target || typeof target.webSocketDebuggerUrl !== "string")
   throw new Error("No matching synthetic simulator target")
-const socket = new WebSocket(target.webSocketDebuggerUrl)
+const debuggerURL = new URL(target.webSocketDebuggerUrl)
+if (debuggerURL.protocol !== "ws:" || debuggerURL.host !== root.host)
+  throw new Error("Debugger must belong to the selected loopback browser")
+const socket = new WebSocket(debuggerURL)
 await new Promise<void>((resolve, reject) => {
-  socket.addEventListener("open", () => resolve(), { once: true })
+  const timer = setTimeout(() => {
+    try {
+      socket.close()
+    } catch {
+      /* handshake has not completed */
+    }
+    reject(new Error("CDP connection timed out"))
+  }, 10000)
   socket.addEventListener(
-    "error",
-    () => reject(new Error("CDP connection failed")),
+    "open",
+    () => {
+      clearTimeout(timer)
+      resolve()
+    },
     { once: true }
   )
+  const failed = () => {
+    clearTimeout(timer)
+    reject(new Error("CDP connection failed"))
+  }
+  socket.addEventListener("error", failed, { once: true })
+  socket.addEventListener("close", failed, { once: true })
 })
+
 let sequence = 0
 const pending = new Map<
   number,
@@ -96,6 +116,7 @@ function send(
   })
 }
 const errors: Record<string, string> = {}
+let executionTerminated = false
 const attempt = async <T>(
   name: string,
   action: () => Promise<T>
@@ -137,9 +158,10 @@ try {
   )
   if (process.env.LS_CDP_TERMINATE === "1") {
     // Explicit diagnostic escape hatch for our wedged synthetic page only.
-    await attempt("terminate", () =>
-      send("Runtime.terminateExecution", {}, 5000)
-    )
+    await attempt("terminate", async () => {
+      await send("Runtime.terminateExecution", {}, 5000)
+      executionTerminated = true
+    })
   }
   await attempt("snapshot", async () => {
     await send("HeapProfiler.enable")
@@ -186,7 +208,8 @@ try {
         heap,
         state,
         errors,
-        terminated: process.env.LS_CDP_TERMINATE === "1",
+        terminationRequested: process.env.LS_CDP_TERMINATE === "1",
+        executionTerminated,
       },
       null,
       2
