@@ -207,3 +207,8 @@ non-text probes now use Pause, a non-modifier, while regular composer trials
 still type text. The deliberate blocking-key positive control must detect Pause
 in Event Timing before any run proceeds. Artifact JSON paths also register
 their construction-time byte counts without buffering a response clone.
+
+Failed actions retain their sampled heap/process RSS and kernel high-water
+evidence as an incomplete phase. Unobserved timing/input fields remain missing;
+the attempt cannot pass. Per-context renderer IDs are reset before navigation
+so an early failure cannot inherit a previous context's renderer metrics.

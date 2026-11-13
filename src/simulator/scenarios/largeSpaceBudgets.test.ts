@@ -121,4 +121,22 @@ describe("large-space budget evaluator (synthetic test records, not measurements
     expect(result.verdict).toBe("INCONCLUSIVE")
     expect(result.missing).toContain("home: tab RSS not measured")
   })
+  it("keeps measured memory failures when an action is incomplete", () => {
+    const phases = fixture()
+    const failed = phases.find((p) => p.name === "scroll")!
+    failed.moot = true
+    failed.longestTask = NaN
+    failed.blockingMs = NaN
+    failed.sampledHeapPeakBytes = 300 * 2 ** 20
+    failed.sampledTabRendererRssMaxBytes = 600 * 2 ** 20
+    failed.composer = false
+    failed.typed = 0
+    const result = evaluateLargeSpaceBudgets(phases)
+    expect(result.verdict).toBe("FAIL")
+    expect(result.metrics.sampled_heap_peak_mib).toBe(300)
+    expect(result.metrics.sampled_tab_renderer_rss_peak_mib).toBe(600)
+    expect(result.missing).toContain(
+      "scroll: action did not exercise its target"
+    )
+  })
 })

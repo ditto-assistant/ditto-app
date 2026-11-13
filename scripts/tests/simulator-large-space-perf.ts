@@ -390,6 +390,26 @@ interface Phase {
   countedEvents?: Probe["countedEvents"]
 }
 
+class FailedPhase extends Error {
+  constructor(
+    error: unknown,
+    readonly phase: Phase
+  ) {
+    super(String(error), { cause: error })
+  }
+}
+
+function rendererHighWaterBytes(): number | undefined {
+  if (process.platform !== "linux" || !tabRendererPIDs.size) return undefined
+  return [...tabRendererPIDs].reduce((sum, pid) => {
+    const status = readFileSync(`/proc/${pid}/status`, "utf8")
+    const value = status.match(/^VmHWM:\s+(\d+) kB$/m)
+    if (!value)
+      throw new Error(`Renderer ${pid} RSS high-water mark unavailable`)
+    return sum + Number(value[1]) * 1024
+  }, 0)
+}
+
 /** Wall-clock now in the page's performance timeline, read from Node. */
 async function pageNow(page: Page): Promise<number> {
   // evaluate waits for the main thread; that delay is itself the evidence,
@@ -516,6 +536,28 @@ async function phase(
   let input: Awaited<ReturnType<typeof typeFor>>
   let end: number
   let topSelf: string[] | undefined
+  const incomplete = (error: unknown) =>
+    new FailedPhase(error, {
+      name,
+      longestTask: NaN,
+      blockingMs: NaN,
+      maxKeyWait: NaN,
+      typed: 0,
+      landed: 0,
+      composer: false,
+      wallMs: Date.now() - wall,
+      note: `INCOMPLETE: ${String(error)}`,
+      moot: true,
+      sampledHeapPeakBytes: heaps.length ? Math.max(...heaps) : NaN,
+      heapSampleCount: heaps.length,
+      sampledBrowserRssMaxBytes: rss.length ? Math.max(...rss) : undefined,
+      perProcessRssPeaks: [...perProcessRssPeaks].map(([pid, rssBytes]) => ({
+        pid,
+        rssBytes,
+      })),
+      peakRssProcesses,
+      actionKeyCount,
+    })
   try {
     // Keep real hardware-timestamped input arriving WHILE the action blocks.
     // Pause is a non-modifier with no app shortcut or text effect; it cannot redirect a scroll or
@@ -549,6 +591,10 @@ async function phase(
       ? { typed: 0, landed: 0, composer: false }
       : await typeFor(page, PHASE_MS)
     end = await pageNow(page)
+  } catch (error) {
+    sampling = false
+    await sampler
+    throw incomplete(error)
   } finally {
     sampling = false
     await sampler
@@ -566,7 +612,7 @@ async function phase(
       )
     }
   }
-  if (samplerError) throw samplerError
+  if (samplerError) throw incomplete(samplerError)
   const { typed, landed, composer } = input
   const cpuAfter = name === "idle-10s" ? rendererCpuSample() : undefined
   const metricsAfter = await cdp.send("Performance.getMetrics")
@@ -804,6 +850,7 @@ async function oneRun(
   browser: Awaited<ReturnType<typeof chromium.launch>>,
   run: number
 ) {
+  tabRendererPIDs = new Set()
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
   })
@@ -1230,17 +1277,10 @@ async function oneRun(
     }
     annotateRss()
     const last = phases.at(-1)
-    if (last && process.platform === "linux" && tabRendererPIDs.size) {
+    if (last) {
       // Kernel lifetime high-water marks cover spikes while CDP is blocked.
       // Summing frame-process peaks is conservative if peaks did not coincide.
-      const peaks = [...tabRendererPIDs].map((pid) => {
-        const status = readFileSync(`/proc/${pid}/status`, "utf8")
-        const value = status.match(/^VmHWM:\s+(\d+) kB$/m)
-        if (!value)
-          throw new Error(`Renderer ${pid} RSS high-water mark unavailable`)
-        return Number(value[1]) * 1024
-      })
-      last.tabRendererHwmBytes = peaks.reduce((sum, bytes) => sum + bytes, 0)
+      last.tabRendererHwmBytes = rendererHighWaterBytes()
     }
     if (last) {
       last.allRequests = await page.evaluate(
@@ -1263,7 +1303,17 @@ async function oneRun(
     }
     return phases
   } catch (error) {
+    if (error instanceof FailedPhase) phases.push(error.phase)
     annotateRss()
+    try {
+      const last = phases.at(-1)
+      if (last) last.tabRendererHwmBytes = rendererHighWaterBytes()
+    } catch (memoryError) {
+      console.error(
+        "Failed-run RSS high-water unavailable",
+        String(memoryError)
+      )
+    }
     const failureState = await page
       .evaluate(() => ({
         queries: window.__dittoSimulator?.queryStates(),
