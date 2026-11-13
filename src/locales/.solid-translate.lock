@@ -50717,6 +50717,74 @@
     "You can now sign in with links sent to email.": {
       "hash": "796789a089e85163",
       "source": "You can now sign in with links sent to email."
+    },
+    "{n} objects": {
+      "hash": "36ede2e730eea7e2",
+      "source": "{n} objects"
+    },
+    "1 object": {
+      "hash": "30967fda77579291",
+      "source": "1 object"
+    },
+    "Can't reach Ditto right now. It retries on its own.": {
+      "hash": "4f1c3f26022092fb",
+      "source": "Can't reach Ditto right now. It retries on its own."
+    },
+    "Connecting to Ditto": {
+      "hash": "66b5f572c6d13e82",
+      "source": "Connecting to Ditto"
+    },
+    "Contribute to the Ditto network": {
+      "hash": "0f8e27b796aea821",
+      "source": "Contribute to the Ditto network"
+    },
+    "Contribute to the Ditto network (shadow test)": {
+      "hash": "374f5878cd9bfe34",
+      "source": "Contribute to the Ditto network (shadow test)"
+    },
+    "Couldn't change this setting. Try again.": {
+      "hash": "3de018d396c36483",
+      "source": "Couldn't change this setting. Try again."
+    },
+    "Couldn't load this setting. Reopen Settings to try again.": {
+      "hash": "05874a3578d075ca",
+      "source": "Couldn't load this setting. Reopen Settings to try again."
+    },
+    "Ditto Edge": {
+      "hash": "3ce4d64673f923ac",
+      "source": "Ditto Edge"
+    },
+    "Holding {{size}} of {{quota}}": {
+      "hash": "b994a66f59471f08",
+      "source": "Holding {{size}} of {{quota}}"
+    },
+    "Last check-in {{time}}.": {
+      "hash": "f0fd48c477db7e96",
+      "source": "Last check-in {{time}}."
+    },
+    "Node ID": {
+      "hash": "692e6be1a71a5e8d",
+      "source": "Node ID"
+    },
+    "On desktop, eligible users can opt in to let Ditto hold and verify content for the network in the background while Ditto is open. The test can use up to 2 GB of storage and some bandwidth; it does not provide earnings or a wallet.": {
+      "hash": "d6d628a36789e831",
+      "source": "On desktop, eligible users can opt in to let Ditto hold and verify content for the network in the background while Ditto is open. The test can use up to 2 GB of storage and some bandwidth; it does not provide earnings or a wallet."
+    },
+    "Shadow test: no earnings yet": {
+      "hash": "ecc0eadcb0922480",
+      "source": "Shadow test: no earnings yet"
+    },
+    "Try the Ditto Edge shadow test": {
+      "hash": "482b4a3ba54e9506",
+      "source": "Try the Ditto Edge shadow test"
+    },
+    "Uses up to 2 GB of storage and some background bandwidth, and runs whenever Ditto is open.": {
+      "hash": "b2fac5d2fad67fac",
+      "source": "Uses up to 2 GB of storage and some background bandwidth, and runs whenever Ditto is open."
+    },
+    "Waiting for the shadow test to open. Ditto checks again on its own.": {
+      "hash": "6db657c406c1ba9e",
+      "source": "Waiting for the shadow test to open. Ditto checks again on its own."
     }
   }
 }
