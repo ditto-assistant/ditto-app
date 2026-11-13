@@ -56,6 +56,10 @@ const BRAND_IMAGES: Record<string, string> = {
   // `mcp-highlevel` is its Connectors entry and chat discovery slug.
   highlevel: "/assets/integrations/highlevel-mark.svg",
   "mcp-highlevel": "/assets/integrations/highlevel-mark.svg",
+  // Leadpoet's own favicon mark (see public/assets/integrations/README.md).
+  // `mcp-leadpoet` is its Connectors entry.
+  leadpoet: "/assets/integrations/leadpoet-mark.svg",
+  "mcp-leadpoet": "/assets/integrations/leadpoet-mark.svg",
 }
 
 /**

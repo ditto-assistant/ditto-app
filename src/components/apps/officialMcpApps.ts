@@ -77,6 +77,18 @@ export const OFFICIAL_MCP_APPS: readonly OfficialMcpApp[] = [
     categories: ["CRM", "Marketing"],
     url: "https://services.leadconnectorhq.com/mcp/v2",
   },
+  {
+    // DITTO-1974. Checked 2026-11-12: answers 401 with resource_metadata for
+    // resource https://leadpoet.com/mcp; the authorization server (same
+    // host) advertises /oauth/register, S256 and the refresh_token grant.
+    // Leadpoet's own consent page chooses read only or read and edit, and
+    // whether sending is allowed. The backend holds every Leadpoet tool not
+    // declared read-only for the person's approval (pkg/mcp/leadpoet).
+    slug: "leadpoet",
+    name: "Leadpoet",
+    categories: ["Sales", "CRM"],
+    url: "https://leadpoet.com/mcp",
+  },
 ]
 
 /**

@@ -87,6 +87,12 @@ export function useOfficialMcpApps(): OfficialMcpApps {
             "Work with your HighLevel contacts, opportunities, calendars and more. Sign in with HighLevel and choose which sub-accounts Ditto can use. Ditto asks before running any HighLevel action."
           )
         )
+      case "leadpoet":
+        return t(
+          msg(
+            "Find B2B leads, run email and LinkedIn outreach and manage your sales pipeline. Signs in with your Leadpoet account. Ditto asks before anything that sends, spends credits or changes records."
+          )
+        )
       default:
         return ""
     }

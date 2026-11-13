@@ -38,6 +38,7 @@ describe("official MCP apps", () => {
     ["netlify", "Netlify", "https://netlify-mcp.netlify.app/mcp"],
     ["wispr-flow", "Wispr Flow", "https://api.wisprflow.ai/connect/mcp"],
     ["highlevel", "HighLevel", "https://services.leadconnectorhq.com/mcp/v2"],
+    ["leadpoet", "Leadpoet", "https://leadpoet.com/mcp"],
   ])("lists %s's official server", (slug, name, url) => {
     const app = OFFICIAL_MCP_APPS.find((each) => each.slug === slug)
     expect(app).toMatchObject({ name, url })

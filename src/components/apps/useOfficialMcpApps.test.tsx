@@ -140,6 +140,7 @@ describe("useOfficialMcpApps", () => {
       "mcp-highlevel",
       "https://services.leadconnectorhq.com/mcp/v2",
     ],
+    ["Leadpoet", "mcp-leadpoet", "https://leadpoet.com/mcp"],
   ])(
     "offers %s and connects it through its own OAuth server",
     async (name, testId, url) => {
@@ -186,6 +187,11 @@ describe("useOfficialMcpApps", () => {
   it("brands HighLevel with its own logo key", () => {
     render(() => <Harness />)
     expect(screen.getByTestId("mcp-highlevel").dataset.logo).toBe("highlevel")
+  })
+
+  it("brands Leadpoet with its own logo key", () => {
+    render(() => <Harness />)
+    expect(screen.getByTestId("mcp-leadpoet").dataset.logo).toBe("leadpoet")
   })
 
   it("gives a connected app no link connect action", () => {
