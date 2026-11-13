@@ -30,6 +30,8 @@ export const ANALYTICS_PROP_KEYS = [
   "entry",
   "error_code",
   "error_type",
+  // Cross-tool / ad intent: a CROSS_TOOL_INTENTS value or "other".
+  "intent",
   "locale",
   "locked",
   "memories",
@@ -49,8 +51,13 @@ export const ANALYTICS_PROP_KEYS = [
   "set",
   "size_bucket",
   "source",
+  "step",
   "tab",
+  "tool",
   "type",
+  // Paid-campaign labels (campaignOfDestination, DITTO-2748): which ad, not who.
+  "utm_campaign",
+  "utm_content",
   "vendor",
   "verdict",
   "via",
@@ -102,6 +109,31 @@ export function isSafeAnalyticsEventName(name: string): boolean {
   return SAFE_EVENT_NAME.test(name) && !looksLikeIdentifier(name)
 }
 
+/**
+ * A paid-campaign tag, as campaignOfDestination and landing-astro accept it
+ * (UTM_TOKEN in onboardingIntent.ts): up to 120 characters, letters, digits
+ * and `_ . -` and space. Only `utm_*` values use this longer allowance.
+ */
+const CAMPAIGN_TAG = /^[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$/
+
+/**
+ * Keys whose values are paid-campaign tags (campaignOfDestination, UTM_TOKEN
+ * up to 120). `intent` is not one: callers send a CROSS_TOOL_INTENTS value or
+ * "other", so it keeps the ordinary label rule.
+ */
+const CAMPAIGN_KEYS: ReadonlySet<string> = new Set([
+  "utm_campaign",
+  "utm_content",
+])
+
+/** Whether a campaign value may be sent. */
+export function isSafeCampaignTag(value: string): boolean {
+  return (
+    isSafeAnalyticsString(value) ||
+    (CAMPAIGN_TAG.test(value) && !looksLikeIdentifier(value))
+  )
+}
+
 /** Whether a string may be sent as a prop value or a campaign tag. */
 export function isSafeAnalyticsString(value: string): boolean {
   return (
@@ -148,8 +180,10 @@ export function sanitizeAnalyticsProps(
     } else if (typeof value === "string") {
       // The transformRequest pass sees numbers already stringified, so a
       // canonical number string passes here as it did as a number.
-      if (!isSafeAnalyticsString(value) && !CANONICAL_NUMBER.test(value))
-        continue
+      const safe = CAMPAIGN_KEYS.has(key)
+        ? isSafeCampaignTag(value)
+        : isSafeAnalyticsString(value) || CANONICAL_NUMBER.test(value)
+      if (!safe) continue
       clean[key] = value
     } else {
       continue
@@ -227,7 +261,8 @@ const PATH_PARAM_SLOTS: Readonly<
 }
 
 /**
- * Every word a route below its head may contain: FullApp's static routes,
+ * Every word a route below its head may contain: the static routes of the
+ * app's route tables (FullApp, OnboardingApp),
  * Settings tabs and their legacy aliases, Memories tabs, Files categories and
  * the shell's sub-routes. Any other segment is sent as `:id`, so a crafted
  * `/files/<some words>` link cannot carry text out. `analytics.privacy.test.ts`
@@ -259,6 +294,8 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "consent",
   "consoles",
   "danger",
+  "desktop-google",
+  "desktop-sign-in",
   "dev",
   "developer",
   "device",
@@ -389,7 +426,7 @@ export function redactAnalyticsUrl(raw: string): string {
     clean.pathname = redactAnalyticsPath(url.pathname)
     for (const key of CAMPAIGN_PARAMS) {
       const value = url.searchParams.get(key)
-      if (value && isSafeAnalyticsString(value)) {
+      if (value && isSafeCampaignTag(value)) {
         clean.searchParams.set(key, value)
       }
     }

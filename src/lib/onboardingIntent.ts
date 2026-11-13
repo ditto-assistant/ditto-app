@@ -1,3 +1,4 @@
+import { isCrossToolIntent } from "@/api/crossTool"
 import type { Acquisition } from "@/api/onboarding"
 
 const IDENTIFIER = /^[a-z0-9][a-z0-9_-]{0,79}$/
@@ -102,7 +103,13 @@ export function campaignOfDestination(
       utm_campaign: acquisition.utm_campaign,
     }
     if (acquisition.utm_content) out.utm_content = acquisition.utm_content
-    if (acquisition.intent) out.intent = acquisition.intent
+    // Analytics gets the ad's intent only when it is one the app knows; a
+    // crafted link's slug is reported as "other", never as its text.
+    if (acquisition.intent) {
+      out.intent = isCrossToolIntent(acquisition.intent)
+        ? acquisition.intent
+        : "other"
+    }
     return out
   } catch {
     return {}

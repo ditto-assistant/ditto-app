@@ -86,6 +86,11 @@ const ALLOWED_EVENT_NAMES: Readonly<Record<string, string>> = {
 const ALLOWED_SPREADS: ReadonlySet<string> = new Set([
   // WorkflowEvent is a closed union of literal actions and enums.
   "src/lib/workflowEvents.ts::props",
+  // CrossToolClientEvent props: SetupTool, ConnectionFailureReason and setup
+  // step enums (src/api/crossTool.ts); no ids.
+  "src/hooks/useCrossTool.ts::props",
+  // campaignOfDestination returns only utm_campaign, utm_content and intent.
+  "src/components/Login.tsx::campaign",
 ])
 
 function listSourceFiles(dir: string, out: string[] = []): string[] {
@@ -537,8 +542,11 @@ describe("analytics privacy guard (DITTO-2772)", () => {
   })
 })
 
+/** The app's route tables; App.tsx mounts one or the other. */
+const APP_ROUTE_TABLES = ["src/FullApp.tsx", "src/OnboardingApp.tsx"]
+
 /**
- * Every `path:` in FullApp's route table. Each one must be a string literal
+ * Every `path:` in the app's route tables. Each one must be a string literal
  * or an array of them; anything else (a template, a variable) makes the
  * coverage tests below fail rather than skip that route.
  */
@@ -547,27 +555,38 @@ function fullAppRoutePaths(): {
   declared: number
   parsed: number
 } {
-  const src = readFileSync(resolve("src/FullApp.tsx"), "utf8")
   const paths: string[] = []
   let parsed = 0
+  let declared = 0
   const literal =
     /path:\s*(\[\s*(?:(["'])[^"'`$]*\2\s*,?\s*)+\]|(["'])[^"'`$]*\3)/g
-  for (const match of src.matchAll(literal)) {
-    parsed++
-    for (const quoted of match[1]!.matchAll(/["']([^"']*)["']/g)) {
-      paths.push(quoted[1]!)
+  for (const table of APP_ROUTE_TABLES) {
+    const src = readFileSync(resolve(table), "utf8")
+    declared += [...src.matchAll(/\bpath:/g)].length
+    for (const match of src.matchAll(literal)) {
+      parsed++
+      for (const quoted of match[1]!.matchAll(/["']([^"']*)["']/g)) {
+        paths.push(quoted[1]!)
+      }
     }
   }
-  return { paths, declared: [...src.matchAll(/\bpath:/g)].length, parsed }
+  return { paths, declared, parsed }
 }
 
 describe("pageview path redaction covers every route (DITTO-2772)", () => {
   const table = fullAppRoutePaths()
   const routes = table.paths.filter((p) => p !== "/" && p !== "*")
 
-  it("reads every path in the route table", () => {
+  it("reads every path in the route tables", () => {
     expect(routes.length).toBeGreaterThan(20)
     expect(routes).toContain("/companies/join/:token")
+    expect(routes).toContain("/oauth/desktop-sign-in")
+    // A router outside APP_ROUTE_TABLES would escape these checks.
+    const routers = listSourceFiles(SRC)
+      .map((full) => relative(resolve("."), full))
+      .filter((file) => !/^src\/(simulator|catalog)\//.test(file))
+      .filter((file) => /\bcreateRouter\(/.test(readFileSync(file, "utf8")))
+    expect(routers.sort()).toEqual([...APP_ROUTE_TABLES].sort())
     // A template literal or variable path would be skipped silently.
     expect(table.parsed).toBe(table.declared)
   })

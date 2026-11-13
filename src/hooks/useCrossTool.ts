@@ -4,6 +4,7 @@ import {
   CROSS_TOOL_PATH,
   type CrossTool,
   type CrossToolClientEvent,
+  type CrossToolIntent,
   CrossToolSchema,
   deleteCrossToolBrief,
   type LeavingTool,
@@ -73,7 +74,7 @@ export function useCrossToolMutations() {
  * block setup. Props are ids and codes only.
  */
 export function reportCrossToolEvent(
-  intent: string,
+  intent: CrossToolIntent,
   event: CrossToolClientEvent
 ) {
   const props = "props" in event ? (event.props ?? {}) : {}

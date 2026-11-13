@@ -77,6 +77,12 @@ describe("campaignOfDestination", () => {
       utm_content: "xad-05",
       intent: "tell-once",
     })
+    // An intent the app does not know is reported as "other", not its text.
+    expect(
+      campaignOfDestination(
+        "/onboarding?intent=jane-smith-divorce-lawyer&utm_campaign=nov26_static"
+      )
+    ).toEqual({ utm_campaign: "nov26_static", intent: "other" })
     expect(campaignOfDestination("/onboarding?landing=home")).toEqual({})
     expect(
       campaignOfDestination("/settings?utm_campaign=nov26_static")
