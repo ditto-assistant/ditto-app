@@ -15,6 +15,7 @@ export interface BudgetPhase {
   sampledTabRendererRssMaxBytes?: number
   tabRendererHwmBytes?: number
   taskTimeMs?: number
+  rendererCpuPercentOneCore?: number
   allRequests?: SimulatorRequestRecord[]
   requests?: SimulatorRequestRecord[]
   interactionSamples?: EventSample[]
@@ -116,13 +117,7 @@ export function evaluateLargeSpaceBudgets(phases: BudgetPhase[]) {
     idle?.heapAtEndBytes === undefined ? null : idle.heapAtEndBytes / MIB,
     160
   )
-  ceiling(
-    "idle_cpu_percent_one_core",
-    idle?.actionMs && idle.taskTimeMs !== undefined
-      ? (100 * idle.taskTimeMs) / idle.actionMs
-      : null,
-    1
-  )
+  ceiling("idle_cpu_percent_one_core", idle?.rendererCpuPercentOneCore, 1)
   ceiling("idle_new_api_requests", idle?.requests?.length, 0)
   const retained = idle?.note
     ? (JSON.parse(idle.note) as { retainedGrowthBytes?: number })

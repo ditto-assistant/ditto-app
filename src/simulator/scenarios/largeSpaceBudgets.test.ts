@@ -16,6 +16,7 @@ const phase = (name: string): BudgetPhase => ({
   sampledBrowserRssMaxBytes: 1400 * 2 ** 20,
   sampledTabRendererRssMaxBytes: 400 * 2 ** 20,
   taskTimeMs: 0,
+  rendererCpuPercentOneCore: 0,
   typed: 1,
   landed: 1,
   composer: true,
@@ -77,6 +78,7 @@ describe("large-space budget evaluator (synthetic test records, not measurements
     phases[0].landed = 0
     const idle = phases.at(-1)!
     idle.taskTimeMs = 200
+    idle.rendererCpuPercentOneCore = 2
     idle.rendererCrashCount = 1
     idle.tabRendererHwmBytes = 600 * 2 ** 20
     idle.allRequests![0].bodyBytes = 513 * 1024

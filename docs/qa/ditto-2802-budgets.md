@@ -57,7 +57,7 @@ Same hard ceilings at 20k and 50k, including the throttled profiles:
 | Cold navigation to composer and sidebar usable | <=30 s | Composer accepts/retains text and launcher opens |
 | Warm-shell space switch to usable | <=3 s | Same text/launcher proof on every cycle |
 | Chat / memory / sidebar scroll | >=55 FPS; p95 frame <=25 ms; max gap <=100 ms | Three trials each, 50 real wheel events at 100 ms spacing; measured scroll range/motion required |
-| Idle renderer CPU | <=1% of one core over 10 s; 0 new API polls | CDP TaskDuration delta; probe rAF and heap sampling stopped |
+| Idle renderer CPU | <=1% of one core over 10 s; 0 new API polls | Linux renderer process utime+stime ticks over monotonic wall time; probe rAF and heap sampling stopped |
 | API decoded body / bootstrap JS transfer | <=512 KiB per response / <=1 MiB gzip JS | Mock UTF-8 bytes and CDP actual loadingFinished bytes reported separately |
 | JSON parse per response | <=10 ms p95 / <=25 ms max | Real JSON.parse or native Response.json; schema validation separate; missing decoder coverage is inconclusive |
 | Retained growth after ten switches | <=10 MiB | Same GC protocol before/after |
@@ -184,3 +184,8 @@ heap and trace artifacts. `LS_CDP_TERMINATE=1` deliberately terminates execution
 in that one synthetic page after CPU/state capture; this is recorded and never
 counted as successful usability or acceptance. No kernel profiling permissions
 or host settings are changed.
+
+Idle CPU uses Linux renderer process CPU ticks (all threads) divided by measured
+monotonic wall time, normalized to one core. CDP TaskDuration remains a separate
+main-thread busy-time diagnostic: under CPU throttling it must not be labelled
+actual CPU consumption. Missing platform CPU counters cannot pass the idle gate.

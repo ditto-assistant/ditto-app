@@ -171,6 +171,28 @@ function browserRssBytes(): number {
   return lastRssProcesses.reduce((sum, process) => sum + process.rssBytes, 0)
 }
 
+let clockTicksPerSecond: number | undefined
+function rendererCpuSample() {
+  if (process.platform !== "linux" || !tabRendererPIDs.size) return undefined
+  clockTicksPerSecond ??= Number(
+    execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).trim()
+  )
+  if (!Number.isFinite(clockTicksPerSecond) || clockTicksPerSecond <= 0)
+    throw new Error("Kernel CPU clock rate unavailable")
+  const ticks = [...tabRendererPIDs].reduce((sum, pid) => {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8")
+    const fields = stat
+      .slice(stat.lastIndexOf(")") + 2)
+      .trim()
+      .split(/\s+/)
+    const value = Number(fields[11]) + Number(fields[12])
+    if (!Number.isFinite(value))
+      throw new Error("Kernel renderer CPU sample unavailable")
+    return sum + value
+  }, 0)
+  return { ticks, at: performance.now(), hz: clockTicksPerSecond }
+}
+
 interface Probe {
   tasks: [number, number][]
   keys: { start: number; delay: number; duration: number }[]
@@ -337,6 +359,7 @@ interface Phase {
   heapSampleCount?: number
   /** Renderer CPU task time / wall time. Not host-wide CPU. */
   taskTimeMs?: number
+  rendererCpuPercentOneCore?: number
   sampledBrowserRssMaxBytes?: number
   sampledTabRendererRssMaxBytes?: number
   tabRendererHwmBytes?: number
@@ -454,6 +477,7 @@ async function phase(
   let start = await pageNow(page)
   const wall = Date.now()
   const metricsBefore = await cdp.send("Performance.getMetrics")
+  const cpuBefore = name === "idle-10s" ? rendererCpuSample() : undefined
   const heaps: number[] = []
   const rss: number[] = []
   let peakRssProcesses: typeof lastRssProcesses = []
@@ -544,6 +568,7 @@ async function phase(
   }
   if (samplerError) throw samplerError
   const { typed, landed, composer } = input
+  const cpuAfter = name === "idle-10s" ? rendererCpuSample() : undefined
   const metricsAfter = await cdp.send("Performance.getMetrics")
   const value = (metrics: typeof metricsAfter, name: string) =>
     metrics.metrics.find((m) => m.name === name)?.value ?? NaN
@@ -561,6 +586,11 @@ async function phase(
   const processTypes = new Map(processInfo.map((p) => [p.id, p.type]))
   return {
     name,
+    rendererCpuPercentOneCore:
+      cpuBefore && cpuAfter
+        ? (100 * ((cpuAfter.ticks - cpuBefore.ticks) / cpuBefore.hz)) /
+          ((cpuAfter.at - cpuBefore.at) / 1000)
+        : undefined,
     perProcessRssPeaks: [...perProcessRssPeaks].map(([pid, rssBytes]) => ({
       pid,
       rssBytes,
