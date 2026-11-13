@@ -1291,7 +1291,7 @@ function databaseModeNote(mode: string | undefined): string | null {
   if (mode === "full-fallback")
     return "Database: full production clone from a legacy coordinator fallback — not a trimmed preview. Reinstall the trusted coordinator and recreate this preview before QA."
   if (mode === "full")
-    return "Database: full production clone on the QA lane. It predates the DITTO-2772 trim; only a redeploy under the tester-only coordinator replaces it with tester data."
+    return "Database: full production clone (real user data). It predates the DITTO-2772 trim; only a redeploy under the tester-only coordinator replaces it with tester data."
   if (mode !== "trimmed")
     return "Database: unknown coordinator provenance (" + mode + ")."
   return (

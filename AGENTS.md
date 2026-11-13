@@ -204,7 +204,8 @@ lane is then redeployed; until both have happened, treat its data as real user
 data. Do not infer the lane's state from this paragraph: the workflow reads
 the scope the lane's last deploy recorded (a read-only coordinator `status`),
 and the job summary and sticky account comment report it as `trimmed`, `full`
-or `unknown`. Merging app code alone is not enforcement.
+or `unknown`; treat `unknown` like `full`. Merging app code alone is not
+enforcement.
 
 ### Preview test accounts
 

@@ -81,7 +81,7 @@ export function ignoredDatabaseMarkerNote(title: string): string | null {
 /** Human wording for summaries and the sticky test-account comment. */
 export function describeDatabaseMode(mode: string): string {
   if (mode === "full")
-    return "full production clone; this QA lane database predates the DITTO-2772 trim, and only a redeploy under the tester-only coordinator replaces it"
+    return "full production clone (real user data); it predates the DITTO-2772 trim, and only a redeploy under the tester-only coordinator replaces it"
   if (mode === "full-fallback")
     return "full production clone from a legacy coordinator fallback; reinstall the coordinator and recreate this preview"
   if (mode === "trimmed")
