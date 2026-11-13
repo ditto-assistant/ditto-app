@@ -3,7 +3,9 @@ import { lazy, Loading, onSettled } from "solid-js"
 import { markAppBooted } from "@/lib/updateService"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import Layout from "@/components/ui/Layout"
+import ConsentGate from "@/components/onboarding/ConsentGate"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
+import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 
 const Login = lazy(() => import("@/components/Login"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
@@ -59,6 +61,12 @@ export const HardReloadFallback = () => {
  * /connect/*. Includes /login so the auth round-trip stays inside this
  * minimal shell — users come back to their entry route after sign-in
  * without ever loading the full app shell.
+ *
+ * Every route that can mint an MCP key or link a connector sits behind
+ * ConsentGate: this shell never passes HomeScreen's OnboardingGate, so it
+ * collects the Terms and AI processing consent itself (DITTO-2772). The
+ * desktop sign-in handoff does not: it never signs this browser in, and the
+ * desktop app it hands the credential to runs the full app and its gate.
  */
 const OnboardingRouter = createRouter({
   routes: [
@@ -66,7 +74,9 @@ const OnboardingRouter = createRouter({
       path: "/mcp",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <MCPSettings />
+          <ConsentGate>
+            <MCPSettings />
+          </ConsentGate>
         </Loading>
       ),
     },
@@ -75,7 +85,9 @@ const OnboardingRouter = createRouter({
       path: "/mcp/newkey",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <MCPSettings autoOpenCreate />
+          <ConsentGate>
+            <MCPSettings autoOpenCreate />
+          </ConsentGate>
         </Loading>
       ),
     },
@@ -84,7 +96,9 @@ const OnboardingRouter = createRouter({
       path: "/connect/openclaw",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <OpenClawConnect />
+          <ConsentGate>
+            <OpenClawConnect />
+          </ConsentGate>
         </Loading>
       ),
     },
@@ -93,7 +107,9 @@ const OnboardingRouter = createRouter({
       path: "/connect/hermes",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <HermesConnect />
+          <ConsentGate>
+            <HermesConnect />
+          </ConsentGate>
         </Loading>
       ),
     },
@@ -102,7 +118,9 @@ const OnboardingRouter = createRouter({
       path: "/connect/claude",
       component: () => (
         <Loading fallback={<PageLoader />}>
-          <ClaudeConnect />
+          <ConsentGate>
+            <ClaudeConnect />
+          </ConsentGate>
         </Loading>
       ),
     },
@@ -122,7 +140,9 @@ const OnboardingRouter = createRouter({
       component: () => (
         <Loading fallback={<PageLoader />}>
           <AuthenticatedRoute>
-            <SlackLinkScreen />
+            <ConsentGate>
+              <SlackLinkScreen />
+            </ConsentGate>
           </AuthenticatedRoute>
         </Loading>
       ),
@@ -139,7 +159,9 @@ const OnboardingRouter = createRouter({
       component: () => (
         <Loading fallback={<PageLoader />}>
           <AuthenticatedRoute>
-            <ConnectorOAuthCallback />
+            <ConsentGate>
+              <ConnectorOAuthCallback />
+            </ConsentGate>
           </AuthenticatedRoute>
         </Loading>
       ),
@@ -154,7 +176,9 @@ const OnboardingRouter = createRouter({
       component: () => (
         <Loading fallback={<PageLoader />}>
           <AuthenticatedRoute>
-            <DiscordLinkScreen />
+            <ConsentGate>
+              <DiscordLinkScreen />
+            </ConsentGate>
           </AuthenticatedRoute>
         </Loading>
       ),
@@ -194,7 +218,13 @@ const OnboardingApp = () => {
   // otherwise the update service's boot watchdog would treat an /mcp or
   // /connect session as a build that failed to start.
   onSettled(markAppBooted)
-  return <OnboardingRouter />
+  // The consent step under ConsentGate records AI consent through this
+  // provider; FullApp mounts its own.
+  return (
+    <AIDataConsentProvider>
+      <OnboardingRouter />
+    </AIDataConsentProvider>
+  )
 }
 
 export default OnboardingApp
