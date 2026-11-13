@@ -74,14 +74,14 @@ export type DatabaseMode = "trimmed" | "full"
 /** Stale database markers are inert, including malformed or duplicate ones. */
 export function ignoredDatabaseMarkerNote(title: string): string | null {
   return /\[(?:db|database)[=:]/i.test(title)
-    ? "Database title markers are ignored. Previews and the QA lane use trimmed tester data; use migration rehearsal for full production data."
+    ? "Database title markers are ignored. Named PR previews always use trimmed tester data, and the summary reports the database each backend actually has; use migration rehearsal for full production data."
     : null
 }
 
 /** Human wording for summaries and the sticky test-account comment. */
 export function describeDatabaseMode(mode: string): string {
   if (mode === "full")
-    return "full production clone left from before the QA lane was trimmed (DITTO-2772); its next redeploy replaces it with tester data"
+    return "full production clone; this QA lane database predates the DITTO-2772 trim, and only a redeploy under the tester-only coordinator replaces it"
   if (mode === "full-fallback")
     return "full production clone from a legacy coordinator fallback; reinstall the coordinator and recreate this preview"
   if (mode === "trimmed")

@@ -34,7 +34,7 @@ describe("removed database title markers", () => {
   })
   it("describes trimmed databases and a leftover full QA lane without offering an opt-in", () => {
     expect(describeDatabaseMode("full")).toMatch(
-      /before the QA lane was trimmed.*next redeploy/
+      /predates the DITTO-2772 trim.*only a redeploy under the tester-only coordinator/
     )
     expect(describeDatabaseMode("trimmed")).toMatch(/migration rehearsal/)
     expect(describeDatabaseMode("trimmed")).not.toContain("[db:full]")
