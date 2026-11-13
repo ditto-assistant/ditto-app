@@ -1,6 +1,5 @@
 import {
   createEffect,
-  createMemo,
   createSignal,
   lazy,
   Loading,
@@ -17,7 +16,11 @@ import {
 } from "@/hooks/useTermsOfService"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import type { JSX } from "@solidjs/web"
-import { decideConsentGate, linkNamesOtherAPIBase } from "./consentGateDecision"
+import {
+  type ConsentGateDecision,
+  decideConsentGate,
+  linkNamesOtherAPIBase,
+} from "./consentGateDecision"
 
 // Only an account that still owes consent ever opens it.
 const WelcomeModal = lazy(() => import("./WelcomeModal"))
@@ -46,35 +49,46 @@ export default function ConsentGate(props: {
   const { user, isLoading } = useAuth()
   const tos = useTermsOfService()
   const ai = useAIDataConsent()
+  const [decision, setDecision] = createSignal<ConsentGateDecision>("wait")
   // The account this gate already let through. A status refetch that is
   // briefly unknown must not unmount a page mid-flow (a half-typed key name,
   // an OAuth approval); a different account is decided afresh.
-  const [openFor, setOpenFor] = createSignal<string | null>(null)
+  let openFor: string | null = null
 
-  const decision = createMemo(() => {
-    if (props.skip) return "open" as const
-    const current = user()
-    const uid = current?.uid
-    if (uid && openFor() === uid) return "open" as const
-    return decideConsentGate({
-      authLoading: isLoading(),
-      signedIn: canAccessAuthenticatedRoutes(current),
-      termsKnown: !!tos.status && !!tos.tos,
-      termsAccepted: hasAcceptedCurrentTOS(tos.status, tos.tos, uid),
-      termsError: !!tos.error,
-      aiKnown: !ai.isLoading(),
-      aiAccepted: ai.hasAccepted(),
-    })
-  })
-
+  // Decides only in an effect, like OnboardingGate. Reading the consent
+  // queries during render suspends the route's Loading boundary, which
+  // remounts this gate, and every mount refetches the Terms status
+  // (refetchOnMount "always"): the page sat on a loader refetching forever
+  // (seen on the PR preview).
   createEffect(
-    () => ({
-      decision: decision(),
-      uid: user()?.uid ?? null,
-      signedIn: canAccessAuthenticatedRoutes(user()),
-    }),
-    ({ decision, uid, signedIn }) => {
-      if (decision === "open" && signedIn && uid) setOpenFor(uid)
+    () => {
+      const current = user()
+      const uid = current?.uid ?? null
+      const signedIn = canAccessAuthenticatedRoutes(current)
+      const next: ConsentGateDecision = props.skip
+        ? "open"
+        : decideConsentGate({
+            authLoading: isLoading(),
+            signedIn,
+            termsKnown: !!tos.status && !!tos.tos,
+            termsAccepted: hasAcceptedCurrentTOS(
+              tos.status,
+              tos.tos,
+              uid ?? undefined
+            ),
+            termsError: !!tos.error,
+            aiKnown: !ai.isLoading(),
+            aiAccepted: ai.hasAccepted(),
+          })
+      return { next, uid, signedIn }
+    },
+    ({ next, uid, signedIn }) => {
+      if (uid && openFor === uid) {
+        setDecision("open")
+        return
+      }
+      if (next === "open" && signedIn && uid) openFor = uid
+      setDecision(next)
     }
   )
 
@@ -89,8 +103,8 @@ export default function ConsentGate(props: {
             needsTerms
             chat
             onDone={() => {
-              const uid = user()?.uid
-              if (uid) setOpenFor(uid)
+              openFor = user()?.uid ?? null
+              setDecision("open")
             }}
           />
         </Loading>

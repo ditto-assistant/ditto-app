@@ -149,19 +149,19 @@ describe("ConsentGate", () => {
     expect(screen.queryByTestId("consent-step")).toBeNull()
   })
 
-  it("opens straight away for a consented account", () => {
+  it("opens straight away for a consented account", async () => {
     state.setUser(signedIn())
     state.setTermsAccepted(true)
     state.setAIAccepted(true)
     renderGate()
-    expect(screen.getByText("Create MCP key")).toBeInTheDocument()
+    expect(await screen.findByText("Create MCP key")).toBeInTheDocument()
   })
 
   it("lets a signed-out visitor through to the page's own sign-in, then gates them", async () => {
     state.setTermsAccepted(false)
     state.setAIAccepted(false)
     renderGate()
-    expect(screen.getByText("Create MCP key")).toBeInTheDocument()
+    expect(await screen.findByText("Create MCP key")).toBeInTheDocument()
 
     state.setUser(signedIn())
     expect(await screen.findByTestId("consent-step")).toBeInTheDocument()
@@ -173,7 +173,7 @@ describe("ConsentGate", () => {
     state.setTermsAccepted(true)
     state.setAIAccepted(true)
     renderGate()
-    expect(screen.getByText("Create MCP key")).toBeInTheDocument()
+    expect(await screen.findByText("Create MCP key")).toBeInTheDocument()
 
     // A refetch makes the status briefly unknown.
     state.setTermsAccepted(null)
@@ -187,7 +187,7 @@ describe("ConsentGate", () => {
     expect(screen.queryByText("Create MCP key")).toBeNull()
   })
 
-  it("leaves a page that talks to another backend alone", () => {
+  it("leaves a page that talks to another backend alone", async () => {
     state.setUser(signedIn())
     state.setTermsAccepted(false)
     state.setAIAccepted(false)
@@ -196,7 +196,7 @@ describe("ConsentGate", () => {
         <p>OAuth consent</p>
       </ConsentGate>
     ))
-    expect(screen.getByText("OAuth consent")).toBeInTheDocument()
+    expect(await screen.findByText("OAuth consent")).toBeInTheDocument()
   })
   it("reads a linked API base from the router location, not window.location", async () => {
     state.setUser(signedIn())
