@@ -346,13 +346,19 @@ const FullAppRouter = createRouter({
           ),
         },
 
+        /* The /google, /github, /slack and /discord callbacks stay outside
+           ConsentGate (DITTO-2772): each relays the provider's one-time code
+           to the window that started the flow (or, on native, finishes a flow
+           started inside the app), so the account already passed the app's
+           own consent gate, and the backend gates the code exchange. A gate
+           here could remount the relay after an inline sign-in and replay a
+           spent code. */
+
         {
           path: "/google/callback",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <ConsentGate>
-                <GoogleOAuthCallback />
-              </ConsentGate>
+              <GoogleOAuthCallback />
             </Loading>
           ),
         },
@@ -361,9 +367,7 @@ const FullAppRouter = createRouter({
           path: "/github/callback",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <ConsentGate>
-                <GitHubOAuthCallback />
-              </ConsentGate>
+              <GitHubOAuthCallback />
             </Loading>
           ),
         },
@@ -372,9 +376,7 @@ const FullAppRouter = createRouter({
           path: "/slack/callback",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <ConsentGate>
-                <SlackOAuthCallback />
-              </ConsentGate>
+              <SlackOAuthCallback />
             </Loading>
           ),
         },
@@ -383,9 +385,7 @@ const FullAppRouter = createRouter({
           path: "/discord/callback",
           component: () => (
             <Loading fallback={<PageLoader />}>
-              <ConsentGate>
-                <DiscordOAuthCallback />
-              </ConsentGate>
+              <DiscordOAuthCallback />
             </Loading>
           ),
         },
