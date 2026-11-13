@@ -58,8 +58,10 @@
  * SIMULATOR_SOLID_BUILD=production for numbers and use LS_PROFILE_DIR on a
  * build without minification for attribution (see the doc above).
  */
+import { createHash } from "node:crypto"
+import { cpus, totalmem } from "node:os"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type CDPSession, chromium, type Page } from "playwright"
 
@@ -93,6 +95,9 @@ if (!["native", "slow3g"].includes(NETWORK))
 const CAPTURE_DIR = process.env.LS_CAPTURE_DIR
 if (CAPTURE_DIR) mkdirSync(CAPTURE_DIR, { recursive: true })
 const PHASE_MS = Number(process.env.LS_PHASE_MS ?? "6000")
+const HISTORY_TIMEOUT_MS = Number(process.env.LS_HISTORY_TIMEOUT_MS ?? "240000")
+if (!Number.isFinite(HISTORY_TIMEOUT_MS) || HISTORY_TIMEOUT_MS < 1000)
+  throw new Error("LS_HISTORY_TIMEOUT_MS must be at least 1000")
 const MAX_TASK = Number(process.env.LS_MAX_TASK_MS ?? "1000")
 if (!Number.isFinite(CPU) || CPU < 1 || CPU > 6)
   throw new Error("LS_CPU must be between 1 and 6")
@@ -412,6 +417,7 @@ async function phase(
   let actionMs = 0
   let actionKeyCount = 0
   let sampling = true
+  let samplerError: unknown
   const sampler = (async () => {
     while (sampling && name !== "idle-10s") {
       const sampleRss = browserRssBytes()
@@ -433,7 +439,10 @@ async function phase(
       if (usage) heaps.push(usage.usedSize)
       await new Promise((resolve) => setTimeout(resolve, 250))
     }
-  })()
+  })().catch((error) => {
+    samplerError = error
+    console.error("RSS/heap sampler failed", String(error))
+  })
   let outcome: { note: string; moot?: boolean } | undefined
   let input: Awaited<ReturnType<typeof typeFor>>
   let end: number
@@ -488,6 +497,7 @@ async function phase(
       )
     }
   }
+  if (samplerError) throw samplerError
   const { typed, landed, composer } = input
   const metricsAfter = await cdp.send("Performance.getMetrics")
   const value = (metrics: typeof metricsAfter, name: string) =>
@@ -559,6 +569,25 @@ const openThread = (page: Page, id: string) =>
       ).__dittoSimulator.openThread(threadId),
     id
   )
+
+/** Query data can lead Solid's rendered rows. Observe after paint before
+ * the next user gesture, so a wheel cannot target the previous page's range. */
+async function afterPaint(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          const channel = new MessageChannel()
+          channel.port1.onmessage = () => {
+            channel.port1.close()
+            channel.port2.close()
+            resolve()
+          }
+          channel.port2.postMessage(null)
+        })
+      })
+  )
+}
 
 async function readTrace(cdp: CDPSession): Promise<string> {
   const completed = new Promise<{ stream?: string }>((resolve) =>
@@ -769,6 +798,20 @@ async function oneRun(
     simBytesPerSecond: NETWORK === "slow3g" ? "50000" : "0",
   })
   const phases: Phase[] = []
+  const annotateRss = () => {
+    for (const p of phases) {
+      if (p.perProcessRssPeaks?.length && tabRendererPIDs.size) {
+        const rows = p.perProcessRssPeaks.filter((row) =>
+          tabRendererPIDs.has(row.pid)
+        )
+        if (rows.length)
+          p.sampledTabRendererRssMaxBytes = rows.reduce(
+            (n, row) => n + row.rssBytes,
+            0
+          )
+      }
+    }
+  }
   try {
     phases.push(
       await phase(
@@ -869,8 +912,9 @@ async function oneRun(
                   query.queryKey[3] === session
               )?.itemCount ?? 0) >= 5,
           sessionThread,
-          { timeout: 240_000 }
+          { timeout: HISTORY_TIMEOUT_MS }
         )
+        await afterPaint(page)
         for (let i = 0; i < 8; i++) {
           const before = await loaded()
           await feed.hover({ timeout: 5_000, position: { x: 4, y: 4 } })
@@ -885,8 +929,9 @@ async function oneRun(
                     query.queryKey[3] === session
                 )?.itemCount ?? 0) > before,
             { session: sessionThread, before },
-            { timeout: 240_000 }
+            { timeout: HISTORY_TIMEOUT_MS }
           )
+          await afterPaint(page)
         }
         const count = await loaded()
         const turns = await page.locator("[data-turn-key]").count()
@@ -1063,18 +1108,7 @@ async function oneRun(
         )
       )
     }
-    for (const p of phases) {
-      if (p.perProcessRssPeaks?.length && tabRendererPIDs.size) {
-        const rows = p.perProcessRssPeaks.filter((row) =>
-          tabRendererPIDs.has(row.pid)
-        )
-        if (rows.length)
-          p.sampledTabRendererRssMaxBytes = rows.reduce(
-            (n, row) => n + row.rssBytes,
-            0
-          )
-      }
-    }
+    annotateRss()
     const last = phases.at(-1)
     if (last) {
       last.allRequests = await page.evaluate(
@@ -1097,10 +1131,26 @@ async function oneRun(
     }
     return phases
   } catch (error) {
+    annotateRss()
+    const failureState = await page
+      .evaluate(() => ({
+        queries: window.__dittoSimulator?.queryStates(),
+        requests: window.__dittoSimRequests,
+        scroll: [
+          ...document.querySelectorAll<HTMLElement>(".messages-scroll-view"),
+        ].map((element) => ({
+          top: element.scrollTop,
+          height: element.clientHeight,
+          range: element.scrollHeight - element.clientHeight,
+          turns: element.querySelectorAll("[data-turn-key]").length,
+        })),
+      }))
+      .catch(() => undefined)
     const last = phases.at(-1)
     if (last) {
       last.rendererCrashCount = rendererCrashCount
       last.crashControlPassed = crashControlPassed
+      last.allRequests = failureState?.requests
     }
     if (OUT) {
       writeFileSync(
@@ -1111,6 +1161,7 @@ async function oneRun(
             run,
             phases,
             rendererCrashCount,
+            failureState,
             error: String(error),
           },
           null,
@@ -1215,7 +1266,8 @@ const browserCDP = await browser.newBrowserCDPSession()
 const { processInfo } = await browserCDP.send("SystemInfo.getProcessInfo")
 browserPID = processInfo.find((process) => process.type === "browser")?.id ?? 0
 if (!browserPID) throw new Error("Browser process PID unavailable for RSS")
-console.log("Browser ready")
+const browserVersion = browser.version()
+console.log(`Browser ready: ${browserVersion}`)
 const crashTestPage = await browser.newPage()
 const crashTestCDP = await crashTestPage.context().newCDPSession(crashTestPage)
 let crashControlPassed = false
@@ -1319,25 +1371,6 @@ for (const name of new Set(all.flatMap((r) => r.phases.map((p) => p.name)))) {
 console.log("(ms, medians across measured runs)")
 if (OUT) {
   writeFileSync(OUT, JSON.stringify(all, null, 2))
-  writeFileSync(
-    `${OUT}.config.json`,
-    JSON.stringify(
-      {
-        scenario: SCENARIO,
-        graph: SPEC.alias,
-        cpu: CPU,
-        network: NETWORK,
-        simulatorLatency: Number(LATENCY),
-        runs: RUNS,
-        phaseMs: PHASE_MS,
-        diagnostic: !!CAPTURE_DIR,
-        acceptance:
-          "INCONCLUSIVE: extended DITTO-2802 budgets not yet instrumented",
-      },
-      null,
-      2
-    )
-  )
 }
 const budgetResults =
   SCENARIO === "large-space-20k" || SCENARIO === "large-space-50k"
@@ -1354,17 +1387,17 @@ if (inputNotMeasured.length)
   )
 // A measured run over the bound fails; otherwise anything not measured
 // (a moot run, a phase with no key pressed) is inconclusive, never a pass.
-// The old task/input gate is insufficient for the DITTO-2802 acceptance
-// contract. Until RSS, scrolling, payload, parse and TTI checks are implemented,
-// a bounded 20k/50k run is INCONCLUSIVE even if its measured phases pass.
-const extendedBudgetPending =
+// A calibrated protocol and complete instruments are both required.
+const extendedBudget =
   SCENARIO === "large-space-20k" || SCENARIO === "large-space-50k"
 const budgetIncomplete =
   budgetResults.some((result) => result.missing.length > 0) ||
   all.some((run) => run.error) ||
-  (extendedBudgetPending && RUNS !== 3)
-let result = budgetIncomplete || CAPTURE_DIR ? "INCONCLUSIVE" : "PASS"
-let exitCode = budgetIncomplete || CAPTURE_DIR ? 2 : 0
+  (extendedBudget &&
+    (RUNS !== 3 || PHASE_MS !== 6000 || HISTORY_TIMEOUT_MS !== 240000))
+const diagnostic = !!(CAPTURE_DIR || PROFILE_DIR)
+let result = budgetIncomplete || diagnostic ? "INCONCLUSIVE" : "PASS"
+let exitCode = budgetIncomplete || diagnostic ? 2 : 0
 if (failed > 0) {
   result = "FAIL"
   exitCode = 1
@@ -1376,6 +1409,53 @@ if (budgetIncomplete)
   console.log(
     "Acceptance incomplete: inspect per-run budget missing fields and runtime errors; baseline requires exactly 3 attempts."
   )
+if (OUT) {
+  const hash = (url: URL) =>
+    createHash("sha256").update(readFileSync(url)).digest("hex")
+  let sourceSHA = process.env.BENCHMARK_SHA
+  if (!sourceSHA) {
+    try {
+      sourceSHA = execFileSync("git", ["rev-parse", "HEAD"], {
+        encoding: "utf8",
+      }).trim()
+    } catch {
+      sourceSHA = "unknown"
+    }
+  }
+  writeFileSync(
+    `${OUT}.config.json`,
+    JSON.stringify(
+      {
+        sourceSHA,
+        harnessSHA256: hash(new URL(import.meta.url)),
+        evaluatorSHA256: hash(
+          new URL("./large-space-budgets.ts", import.meta.url)
+        ),
+        browserVersion,
+        runtime: { bun: Bun.version, node: process.version },
+        hardware: {
+          platform: process.platform,
+          arch: process.arch,
+          cpu: cpus()[0]?.model,
+          cores: cpus().length,
+          totalMemoryBytes: totalmem(),
+        },
+        scenario: SCENARIO,
+        graph: SPEC.alias,
+        cpu: CPU,
+        network: NETWORK,
+        simulatorLatency: Number(LATENCY),
+        runs: RUNS,
+        phaseMs: PHASE_MS,
+        diagnostic,
+        acceptance: result,
+        acceptanceEligible: !diagnostic && !budgetIncomplete,
+      },
+      null,
+      2
+    )
+  )
+}
 console.log(
   `RESULT: ${result} (over bound: ${failed}; moot runs: ${inconclusive}; input not measured: ${inputNotMeasured.length ? inputNotMeasured.join(", ") : "none"}). Simulator evidence only, not production or device acceptance.`
 )

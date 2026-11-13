@@ -39,7 +39,7 @@ for scenario in large-space-20k large-space-50k; do
       LS_OUT="$run_dir/$scenario-$cpu.json" \
       bun scripts/tests/simulator-large-space-perf.ts >"$run_dir/$scenario-$cpu.log" 2>&1 || status=$?
     cat "$run_dir/$scenario-$cpu.log"
-    if [[ "$status" == 1 ]] && rg -q '^RESULT: FAIL' "$run_dir/$scenario-$cpu.log"; then exit_code=1
+    if [[ "$status" == 1 ]] && grep -q '^RESULT: FAIL' "$run_dir/$scenario-$cpu.log"; then exit_code=1
     elif [[ "$status" != 0 && "$exit_code" == 0 ]]; then exit_code=2; fi
   done
 done
