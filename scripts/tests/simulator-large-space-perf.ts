@@ -253,6 +253,17 @@ function installProbe() {
 
 /** Diagnostic only: time the native persister serialization without walking
  * or copying its memory bodies. Never installed in acceptance runs. */
+type PersistDirectoryAgent = {
+  id: string
+  name: string
+  kind: string
+  metadata?: { inference?: { endpointId?: string } }
+}
+type PersistProbeQuery = {
+  queryKey: unknown[]
+  state: { data?: { pages?: { agents?: PersistDirectoryAgent[] }[] } }
+}
+
 function installPersistProbe() {
   window.__lsPersistWrites = []
   JSON.stringify = new Proxy(JSON.stringify, {
@@ -268,7 +279,7 @@ function installPersistProbe() {
         Object.hasOwn(value, "clientState") &&
         Array.isArray(value.clientState?.queries)
       ) {
-        const queries = value.clientState.queries
+        const queries = value.clientState.queries as PersistProbeQuery[]
         const roots: Record<string, number> = {}
         for (const query of queries)
           if (Array.isArray(query.queryKey)) {
@@ -287,29 +298,13 @@ function installPersistProbe() {
             .map((query) => ({
               key: query.queryKey,
               agents: (query.state.data?.pages ?? [])
-                .flatMap(
-                  (page: {
-                    agents?: {
-                      id: string
-                      name: string
-                      kind: string
-                      metadata?: { inference?: { endpointId?: string } }
-                    }[]
-                  }) => page.agents ?? []
-                )
-                .map(
-                  (agent: {
-                    id: string
-                    name: string
-                    kind: string
-                    metadata?: { inference?: { endpointId?: string } }
-                  }) => ({
-                    id: agent.id,
-                    name: agent.name,
-                    kind: agent.kind,
-                    endpointId: agent.metadata?.inference?.endpointId,
-                  })
-                ),
+                .flatMap((page) => page.agents ?? [])
+                .map((agent) => ({
+                  id: agent.id,
+                  name: agent.name,
+                  kind: agent.kind,
+                  endpointId: agent.metadata?.inference?.endpointId,
+                })),
             })),
           chars: result.length,
           queryCount: queries.length,
@@ -640,7 +635,8 @@ async function afterPaint(page: Page) {
 async function closeLauncher(page: Page) {
   if (
     await page
-      .locator(".launcher:visible")
+      .locator(".launcher__label:visible")
+      .first()
       .isVisible()
       .catch(() => false)
   ) {
@@ -649,7 +645,8 @@ async function closeLauncher(page: Page) {
       .first()
       .click()
     await page
-      .locator(".launcher:visible")
+      .locator(".launcher__label:visible")
+      .first()
       .waitFor({ state: "hidden", timeout: 10000 })
   }
 }
@@ -1011,8 +1008,9 @@ async function oneRun(
           .first()
           .click({ timeout: 10_000 })
         const row = page
-          .locator(".launcher:visible")
-          .getByText(SPEC.endpoints[busiest].slug, { exact: true })
+          .locator(".launcher__label:visible")
+          .filter({ hasText: SPEC.endpoints[busiest].slug })
+          .first()
         const clicked = await row
           .click({ timeout: 10_000 })
           .then(() => true)
@@ -1143,7 +1141,7 @@ async function oneRun(
               .getByRole("button", { name: /^Apps, code and tools/ })
               .first()
               .click()
-            await page.keyboard.press("Escape")
+            await closeLauncher(page)
             return {
               note: "Main → ditto; composer accepted text and launcher opened",
             }

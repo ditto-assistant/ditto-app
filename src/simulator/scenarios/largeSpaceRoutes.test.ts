@@ -95,7 +95,7 @@ describe("DITTO-2802 graph-scoped offline routes", () => {
       )
       expect(findSimulatorSubject(first.results[0].id)).toMatchObject(edit)
       expect(
-        simulatorPairDetails(subject.ok!.memories[0].pairId).subjects
+        simulatorPairDetails(subject.ok!.memories[0].pairId)?.subjects
       ).toContainEqual(expect.objectContaining(edit))
       const reread = await (
         await fetchWithDittoHeaders(`${base}?kg=app_ditto_simulator&limit=1`)
