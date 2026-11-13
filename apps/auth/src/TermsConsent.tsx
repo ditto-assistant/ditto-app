@@ -47,6 +47,12 @@ export default function TermsConsent(props: { page: AuthPageData }) {
         <ConsentPublicError page={props.page} />
         <form method="post" action={step().action} class="space-y-4">
           <ConsentRequestFields page={props.page} />
+          {/* Agreement is recorded only for the Terms shown here. */}
+          <Show when={step().terms}>
+            {(terms) => (
+              <input type="hidden" name="terms_id" value={String(terms().id)} />
+            )}
+          </Show>
           <For each={step().replay}>
             {(entry) => (
               <input type="hidden" name={entry[0]} value={entry[1]} />

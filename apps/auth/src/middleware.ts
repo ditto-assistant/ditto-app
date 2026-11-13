@@ -42,6 +42,12 @@ function field(form: FormData, key: string): string | null {
 const consentNotChecked = msg(
   "Tick the box above to agree to the Terms, then press the button again."
 )
+const consentTermsChanged = msg(
+  "The Terms of Service changed since this page opened. Review them, then agree again."
+)
+const consentTermsMissing = msg(
+  "The Terms of Service couldn't load. Check your connection and try again."
+)
 const consentNotSaved = msg(
   "We couldn't save your agreement. Try again. If it keeps failing, check your connection: a VPN or firewall can block Ditto."
 )
@@ -327,18 +333,26 @@ export default async function authMiddleware(
     const agree = async (action: AuthConsentStep["action"]) => {
       if (field(form, "consent_agreed") !== "yes")
         return consentStep(action, 400, publicError(consentNotChecked))
+      const shownTerms = field(form, "terms_id")
       const recorded = await recordConsent(
         acting,
         actingUserID,
-        field(form, "email_updates") === "yes"
+        field(form, "email_updates") === "yes",
+        shownTerms
       )
-      if (!recorded.ok)
+      if (recorded.ok) return null
+      // Agreement covers only the Terms the step showed.
+      if (recorded.termsChanged)
         return consentStep(
           action,
-          recorded.failure.status === 429 ? 429 : 503,
-          publicError(consentNotSaved, recorded.failure)
+          409,
+          publicError(shownTerms ? consentTermsChanged : consentTermsMissing)
         )
-      return null
+      return consentStep(
+        action,
+        recorded.failure.status === 429 ? 429 : 503,
+        publicError(consentNotSaved, recorded.failure)
+      )
     }
 
     if (url.pathname.startsWith("/auth/oauth/")) {

@@ -101,7 +101,12 @@ function blockToken(token: Token): JSX.Element {
         </For>
       )
       return list.ordered ? (
-        <ol class="list-decimal space-y-1 pl-5">{items}</ol>
+        <ol
+          class="list-decimal space-y-1 pl-5"
+          start={typeof list.start === "number" ? list.start : undefined}
+        >
+          {items}
+        </ol>
       ) : (
         <ul class="list-disc space-y-1 pl-5">{items}</ul>
       )

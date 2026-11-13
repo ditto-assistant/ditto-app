@@ -21,6 +21,10 @@ type Call = { method: string; path: string; origin: string; body: unknown }
 let calls: Call[]
 let consent: { terms: boolean; ai: boolean; everAccepted: boolean }
 let failTermsAccept: boolean
+/** The current Terms document; a case publishes a new one mid-flow. */
+let termsDocument: { id: number; version: string }
+/** Status responses that omit the accepted version (older backends). */
+let unversionedStatus: boolean
 let gateCode: string
 
 const oauthParams = {
@@ -121,8 +125,7 @@ async function backend(input: RequestInfo | URL, init?: RequestInit) {
   if (path === "/api/v5/features") return reply(200, { features: {} })
   if (path === "/api/v2/terms-of-service")
     return reply(200, {
-      id: 7,
-      version: "2.0",
+      ...termsDocument,
       content: "# Terms of Service\n\nYou keep what you make.",
       published_at: "2026-05-17T00:00:00Z",
     })
@@ -130,7 +133,13 @@ async function backend(input: RequestInfo | URL, init?: RequestInit) {
     return reply(
       200,
       consent.terms
-        ? { has_accepted: true, ever_accepted: true, tos_version: "2.0" }
+        ? {
+            has_accepted: true,
+            ever_accepted: true,
+            ...(unversionedStatus
+              ? {}
+              : { tos_version: termsDocument.version }),
+          }
         : { has_accepted: false, ever_accepted: consent.everAccepted }
     )
   if (path === "/api/v2/terms-of-service/accept") {
@@ -220,9 +229,11 @@ const oauthDecision: Array<[string, string]> = [
 
 /** What the rendered consent step posts back, as the browser would. */
 function agreement(page: AuthPageData, extra: Array<[string, string]> = []) {
+  const shown = page.consentStep!.terms
   return [
     ...session,
     ["returnTo", page.returnTo] as [string, string],
+    ...(shown ? [["terms_id", String(shown.id)] as [string, string]] : []),
     ...page.consentStep!.replay,
     ...extra,
   ]
@@ -239,6 +250,8 @@ describe("consent_required on the auth surface (DITTO-2792)", () => {
     calls = []
     consent = { terms: false, ai: false, everAccepted: false }
     failTermsAccept = false
+    termsDocument = { id: 7, version: "2.0" }
+    unversionedStatus = false
     gateCode = "consent_required"
   })
   afterEach(() => {
@@ -409,6 +422,79 @@ describe("consent_required on the auth surface (DITTO-2792)", () => {
     })
     expect(JSON.stringify(failed.page)).not.toContain(SENTINEL)
     expect(authorizeCalls()).toHaveLength(0)
+  })
+
+  it("records nothing for Terms the step did not show", async () => {
+    const first = await post("/auth/oauth/approve", [
+      ...session,
+      ["returnTo", consentPath],
+      ...oauthDecision,
+    ])
+    expect(first.page!.consentStep!.terms?.id).toBe(7)
+    // New Terms are published while the person reads the old ones.
+    termsDocument = { id: 8, version: "2.1" }
+    calls = []
+    const changed = await post(
+      "/auth/oauth/accept-terms",
+      agreement(first.page!, [["consent_agreed", "yes"]])
+    )
+    expect(changed.response.status).toBe(409)
+    expect(changed.page!.error?.message).toBe(
+      "The Terms of Service changed since this page opened. Review them, then agree again."
+    )
+    // The step is shown again, now with the current Terms.
+    expect(changed.page!.consentStep!.terms?.id).toBe(8)
+    expect(
+      calls.filter(
+        (call) =>
+          call.method !== "GET" && call.path !== "/api/v5/auth/session/switch"
+      )
+    ).toEqual([])
+
+    // Agreeing to the Terms now shown records them and completes.
+    const agreed = await post(
+      "/auth/oauth/accept-terms",
+      agreement(changed.page!, [["consent_agreed", "yes"]])
+    )
+    expect(agreed.response.status).toBe(303)
+
+    // A step whose Terms never loaded cannot record agreement either.
+    consent = { terms: false, ai: false, everAccepted: false }
+    const blind = await post("/auth/oauth/accept-terms", [
+      ...session,
+      ["returnTo", consentPath],
+      ...oauthDecision,
+      ["consent_agreed", "yes"],
+    ])
+    expect(blind.response.status).toBe(409)
+    expect(blind.page!.error?.message).toBe(
+      "The Terms of Service couldn't load. Check your connection and try again."
+    )
+  })
+
+  it("does not re-post Terms a status reports accepted without a version", async () => {
+    consent = { terms: true, ai: false, everAccepted: true }
+    unversionedStatus = true
+    const first = await post("/auth/oauth/approve", [
+      ...session,
+      ["returnTo", consentPath],
+      ...oauthDecision,
+    ])
+    expect(first.page!.consentStep).toBeDefined()
+    calls = []
+    const agreed = await post(
+      "/auth/oauth/accept-terms",
+      agreement(first.page!, [["consent_agreed", "yes"]])
+    )
+    expect(agreed.response.status).toBe(303)
+    const writes = calls
+      .filter((call) => call.method !== "GET")
+      .map((call) => `${call.method} ${call.path}`)
+    expect(writes).toEqual([
+      "POST /api/v5/auth/session/switch",
+      "PUT /api/v5/user-acknowledgements",
+      "POST /api/v2/oauth/authorize",
+    ])
   })
 
   it("recognises the refusal by its action as well as its code", async () => {

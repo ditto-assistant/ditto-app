@@ -48,8 +48,10 @@ function page(overrides: Partial<AuthPageData> = {}): AuthPageData {
     consentStep: {
       action: "/auth/oauth/accept-terms",
       terms: {
+        id: 7,
         content:
           "# Terms of Service\n\nYou keep **your** content & data.\n\n" +
+          "2. Second point\n3. Third point\n\n" +
           "<script>window.__pwned = true</script>\n\n" +
           "[Contact](mailto:legal@example.test) or [this](javascript:alert(1)).",
       },
@@ -100,6 +102,8 @@ describe("Terms + AI consent step on the auth surface (DITTO-2792)", () => {
     expect(data.getAll("agent_ids")).toEqual(["main"])
     expect(data.get("connection_name")).toBe('Claude "work"')
     expect(data.get("session_cooldown_seconds")).toBe("600")
+    // Agreement names the Terms document it was shown.
+    expect(data.get("terms_id")).toBe("7")
 
     const box = screen.getByRole("checkbox", {
       name: "I agree to the Terms of Service and to AI processing, and I'm 18 or older.",
@@ -134,6 +138,8 @@ describe("Terms + AI consent step on the auth surface (DITTO-2792)", () => {
       within(terms).getByRole("link", { name: "Contact" })
     ).toHaveAttribute("href", "mailto:legal@example.test")
     expect(within(terms).queryByRole("link", { name: "this" })).toBeNull()
+    // An ordered list keeps the number the Markdown starts it at.
+    expect(terms.querySelector("ol")).toHaveAttribute("start", "2")
     expect(terms).toHaveTextContent("this")
   })
 

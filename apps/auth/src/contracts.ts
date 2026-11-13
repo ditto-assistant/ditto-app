@@ -43,7 +43,7 @@ export interface AuthConsentStep {
   /** Records consent, then makes the original decision again. */
   action: "/auth/oauth/accept-terms" | "/auth/consent/accept-terms"
   /** The current Terms, or null when they could not be loaded. */
-  terms: { content: string } | null
+  terms: { id: number; content: string } | null
   /** A first acceptance, which may also choose signup emails. */
   firstAcceptance: boolean
   /** The original decision's own form fields, posted again unchanged. */

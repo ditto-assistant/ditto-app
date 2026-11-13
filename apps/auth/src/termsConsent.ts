@@ -43,6 +43,7 @@ const STEP_FIELDS = new Set([
   "userID",
   "consent_agreed",
   "email_updates",
+  "terms_id",
 ])
 
 /** The original decision's fields, so agreeing can make it again unchanged. */
@@ -101,7 +102,9 @@ export async function loadConsentStep(
   const acceptance = statusSchema.safeParse(status.data)
   return {
     action,
-    terms: document.success ? { content: document.data.content } : null,
+    terms: document.success
+      ? { id: document.data.id, content: document.data.content }
+      : null,
     // Only a known first acceptance: the backend refuses signup email
     // choices from an account that accepted an earlier version.
     firstAcceptance:
@@ -114,13 +117,22 @@ export async function loadConsentStep(
  * Record the account's agreement exactly as the app's useAcceptTerms does:
  * the current Terms (with signup email choices on a first acceptance), then
  * the AI processing acknowledgement, each only when not already on record.
- * On failure, the refusal that stopped it, for its reference.
+ *
+ * `shownTermsID` is the Terms document the step showed. Agreement is recorded
+ * only for that document: when it never loaded, or the current Terms changed
+ * since, nothing is recorded and the step is shown again (`termsChanged`).
+ * On any other failure, the refusal that stopped it, for its reference.
  */
 export async function recordConsent(
   context: AuthRequestContext,
   userID: string,
-  emailUpdates: boolean
-): Promise<{ ok: true } | { ok: false; failure: AuthAPIResult<unknown> }> {
+  emailUpdates: boolean,
+  shownTermsID: string | null
+): Promise<
+  | { ok: true }
+  | { ok: false; termsChanged: true }
+  | { ok: false; termsChanged?: false; failure: AuthAPIResult<unknown> }
+> {
   const [terms, status, acknowledgements] = await Promise.all([
     readTerms(context),
     readTermsStatus(context, userID),
@@ -128,6 +140,8 @@ export async function recordConsent(
   ])
   const document = termsSchema.safeParse(terms.data)
   if (!document.success) return { ok: false, failure: terms }
+  if (shownTermsID !== String(document.data.id))
+    return { ok: false, termsChanged: true }
   const acceptance = statusSchema.safeParse(status.data)
   if (!acceptance.success) return { ok: false, failure: status }
   const acknowledged = acknowledgementsSchema.safeParse(acknowledgements.data)
@@ -136,8 +150,12 @@ export async function recordConsent(
   let failure: AuthAPIResult<unknown> | undefined
   try {
     await recordTermsAndAIConsent({
+      // `has_accepted` is the current Terms (backend CheckUserTOSStatus);
+      // a status without its version is not re-posted, which the backend
+      // would refuse. The retried decision re-checks consent either way.
       termsAccepted: () =>
-        hasAcceptedCurrentTOS(acceptance.data, document.data, undefined),
+        hasAcceptedCurrentTOS(acceptance.data, document.data, undefined) ||
+        (acceptance.data.has_accepted && !acceptance.data.tos_version),
       acceptTerms: async () => {
         const result = await authAPI<{ success?: unknown }>(
           context,
