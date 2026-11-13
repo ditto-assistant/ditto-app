@@ -15,6 +15,7 @@ import { installLegacyImport } from "./legacyImport"
 import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
+import { registerEdgeNode } from "./edgeNode"
 import {
   type BrowserSignInHandle,
   isBrowserSignInProvider,
@@ -286,6 +287,14 @@ registerDesktopCapabilities({
 })
 
 registerComputerLive({
+  desktopMainDir,
+  nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+registerEdgeNode({
   desktopMainDir,
   nativeRequire,
   trustedSender,

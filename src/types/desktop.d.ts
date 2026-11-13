@@ -59,6 +59,7 @@ export interface DittoDesktopAPI {
   legacyImport?: DittoDesktopLegacyImportAPI
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
+  edgeNode?: DittoDesktopEdgeNodeAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -292,6 +293,35 @@ export interface DittoDesktopComputerLiveAPI {
   ): Promise<DesktopComputerLiveResult<boolean>>
   liveClientContext(message: unknown): void
   onEvent(callback: (event: DesktopComputerLiveEvent) => void): () => void
+}
+
+export type DesktopEdgeNodeResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+/**
+ * The Ditto Edge shadow node on this computer (desktop/preloadEdgeNode.ts).
+ * `waiting_for_lane` means Ditto has not opened the shadow test yet.
+ */
+export interface DesktopEdgeNodeStatus {
+  enabled: boolean
+  state: "off" | "waiting_for_lane" | "running" | "error"
+  nodeId: string | null
+  heldObjects: number
+  heldBytes: number
+  quotaBytes: number
+  /** Epoch milliseconds of the last poll Platform answered. */
+  lastPollAt: number | null
+  /** Epoch milliseconds of the next poll or retry. */
+  nextAttemptAt: number | null
+}
+
+export interface DittoDesktopEdgeNodeAPI {
+  status(): Promise<DesktopEdgeNodeResult<DesktopEdgeNodeStatus>>
+  setEnabled(
+    enabled: boolean
+  ): Promise<DesktopEdgeNodeResult<DesktopEdgeNodeStatus>>
+  onStatus(callback: (status: DesktopEdgeNodeStatus) => void): () => void
 }
 
 declare global {
