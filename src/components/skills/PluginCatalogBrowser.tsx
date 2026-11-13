@@ -89,8 +89,10 @@ function EntryRow(props: {
  */
 export function PluginCatalogBrowser(props: {
   catalog: PluginCatalog
-  /** The entry whose preview is loading. */
-  loadingEntry?: string
+  /** The entry whose preview is loading, by reference: names can repeat. */
+  loadingEntry?: PluginEntry
+  /** Another preview is loading (an entry or a new source): rows wait. */
+  busy?: boolean
   onChoose: (entry: PluginEntry) => void
 }) {
   const t = useT()
@@ -219,8 +221,8 @@ export function PluginCatalogBrowser(props: {
             {(entry) => (
               <EntryRow
                 entry={entry}
-                loading={props.loadingEntry === entry.name}
-                disabled={!!props.loadingEntry}
+                loading={props.loadingEntry === entry}
+                disabled={!!props.busy || !!props.loadingEntry}
                 onChoose={() => props.onChoose(entry)}
               />
             )}

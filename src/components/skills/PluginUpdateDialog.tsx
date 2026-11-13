@@ -322,16 +322,22 @@ export function PluginUpdateDialog(props: {
   const name = () => props.installed.name
   let checks = 0
 
-  const runCheck = async () => {
+  // `movedAgain` is the reason for this check: the notice describes only the
+  // result it was asked for, never a later retry's.
+  const runCheck = async (movedAgain = false) => {
     const id = ++checks
     setError(null)
+    setMovedAgain(false)
     setReinstallConfirmed(false)
     try {
       const result = await check.mutate({
         id: props.installed.id,
         scope: props.scope,
       })
-      if (id === checks) setUpdate(result)
+      if (id === checks) {
+        setUpdate(result)
+        setMovedAgain(movedAgain)
+      }
     } catch (err) {
       if (id !== checks) return
       setUpdate(undefined)
@@ -365,8 +371,7 @@ export function PluginUpdateDialog(props: {
       // The upstream moved again, or the change now counts as a new install:
       // show the diff as it is now rather than applying an older one.
       if (code === "plugin_changed" || code === "plugin_reinstall_required") {
-        setMovedAgain(true)
-        await runCheck()
+        await runCheck(true)
         return
       }
       setError(

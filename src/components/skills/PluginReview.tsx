@@ -434,12 +434,15 @@ export function PluginReview(props: {
   const targetLabelId = createUniqueId()
   const importable = createMemo(() => reviewParts(props.plugin).importable)
   const title = () => props.plugin.displayName || props.plugin.name
-  const [target, setTarget] = createSignal(ACCOUNT_TARGET)
+  const [chosenTarget, setTarget] = createSignal(ACCOUNT_TARGET)
   // An official app's bundle installs for the person's own account.
   const organizations = () =>
     props.install.kind === "officialApp" ? [] : props.organizations
   const organization = () =>
-    organizations().find((company) => company.id === target())
+    organizations().find((company) => company.id === chosenTarget())
+  // An organization that left the list (a role change, a refetch) falls back
+  // to the account, so the selected option is always where the install goes.
+  const target = () => organization()?.id ?? ACCOUNT_TARGET
   const scope = (): PluginScope => {
     const company = organization()
     return company
@@ -453,8 +456,13 @@ export function PluginReview(props: {
     ) ?? false
   const install = useInstallPlugin()
   const [error, setError] = createSignal<UserFacingError | null>(null)
+  // Wait for the chosen scope's list: until it loads, "already installed"
+  // cannot be known.
   const canInstall = () =>
-    importable().length > 0 && !alreadyInstalled() && !install.isPending
+    importable().length > 0 &&
+    !installs.isPending &&
+    !alreadyInstalled() &&
+    !install.isPending
 
   const submit = async () => {
     if (!canInstall()) return
@@ -538,11 +546,18 @@ export function PluginReview(props: {
                   ),
                   { organization: organization()!.name }
                 )
-              : t(
-                  msg(
-                    "Already installed for your account. Check it for updates in the list below."
+              : props.install.kind === "officialApp"
+                ? // An app's dialog has no list below it.
+                  t(
+                    msg(
+                      "Already installed for your account. Check it for updates in Settings › Skills."
+                    )
                   )
-                )}
+                : t(
+                    msg(
+                      "Already installed for your account. Check it for updates in the list below."
+                    )
+                  )}
           </p>
         </Show>
         <Show when={error()}>

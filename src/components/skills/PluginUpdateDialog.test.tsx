@@ -245,4 +245,45 @@ describe("PluginUpdateDialog", () => {
       )
     ).toBeInTheDocument()
   })
+
+  it("drops the moved-upstream notice when a retry answers a different check", async () => {
+    mocks.check
+      .mockResolvedValueOnce(
+        PluginUpdateSchema.parse({ status: "available", latest, diff: diff() })
+      )
+      .mockRejectedValueOnce(
+        new DittoBackendError({
+          status: 502,
+          code: "plugin_source_unavailable",
+          message: "upstream body",
+          action: "retry",
+        })
+      )
+      .mockResolvedValueOnce(PluginUpdateSchema.parse({ status: "current" }))
+    mocks.apply.mockRejectedValue(
+      new DittoBackendError({
+        status: 409,
+        code: "plugin_changed",
+        message: "the plugin changed upstream since it was previewed",
+      })
+    )
+    show()
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Apply update" })
+    )
+    expect(
+      await screen.findByText("Couldn't check release-notes for updates")
+    ).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(
+      await screen.findByText(
+        "Up to date. This is the newest version upstream."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        "The plugin changed upstream while you were reviewing. These are its latest changes."
+      )
+    ).toBeNull()
+  })
 })

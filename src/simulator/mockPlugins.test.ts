@@ -68,12 +68,13 @@ describe("simulator plugin store", () => {
         pluginCommit: preview.plugin?.source.commit,
       })
     }
-    expect(
-      call("/api/v5/plugins/preview", "POST", {
-        source: "northwind-labs/agent-plugins",
-        plugin: "nope",
-      }).body
-    ).toMatchObject({ code: "plugin_unknown" })
+    for (const plugin of ["nope", "constructor", "__proto__", "toString"])
+      expect(
+        call("/api/v5/plugins/preview", "POST", {
+          source: "northwind-labs/agent-plugins",
+          plugin,
+        }).body
+      ).toMatchObject({ code: "plugin_unknown" })
   })
 
   it("answers a single plugin, and a missing repository, as the backend does", () => {

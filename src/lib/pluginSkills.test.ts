@@ -290,6 +290,9 @@ describe("sources and links", () => {
     expect(
       sourceUrl({ repository: "https://gitlab.com/x/y", commit: "1" })
     ).toBe(undefined)
+    // A link the browser would resolve outside the reviewed tree is not drawn.
+    for (const path of ["../../../evil/repo", "plugins/../..", "./x", "a/."])
+      expect(sourceUrl({ ...source, path })).toBe(undefined)
   })
 
   it("only links http(s) URLs from a manifest", () => {
@@ -330,6 +333,15 @@ describe("sources and links", () => {
       catalog: {
         repository: "https://github.com/anthropics/claude-plugins-official",
       },
+    })
+    // A trailing slash does not make one repository two.
+    const sameRepository = {
+      ...install,
+      pin: { ...install.pin, repository: `${install.pin.repository}/` },
+      plugin: { source: { repository: install.pin.repository, commit: "b" } },
+    } as InstalledPlugin
+    expect(installSources(sameRepository)).toEqual({
+      source: { repository: install.pin.repository, commit: "b" },
     })
   })
 })

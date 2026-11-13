@@ -731,7 +731,10 @@ function preview(body: Record<string, unknown>): MockResult {
   const chosen = String(body.plugin ?? "")
   if (!chosen)
     return { handled: true, status: 200, delayMs: 300, body: { catalog } }
-  const load = MARKETPLACE_PLUGINS[chosen]
+  // Own keys only: "constructor" or "__proto__" is not a listed plugin.
+  const load = Object.hasOwn(MARKETPLACE_PLUGINS, chosen)
+    ? MARKETPLACE_PLUGINS[chosen]
+    : undefined
   if (!load) return refusal(400, "plugin_unknown", "not listed")
   const plugin = load()
   return {

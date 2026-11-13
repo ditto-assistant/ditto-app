@@ -35,16 +35,17 @@ export function sourceLabel(source: PluginSource): string {
 
 /**
  * The GitHub tree at exactly the reviewed commit. Only GitHub repositories
- * get a link: the importer reads nothing else.
+ * get a link: the importer reads nothing else. A path with "." or ".."
+ * segments gets none, because the browser would resolve it to somewhere
+ * other than the label shows.
  */
 export function sourceUrl(source: PluginSource): string | undefined {
   if (!source.repository.startsWith(GITHUB)) return undefined
   const base = source.repository.replace(/\/+$/, "")
-  const path = (source.path ?? "")
-    .split("/")
-    .filter(Boolean)
-    .map(encodeURIComponent)
-    .join("/")
+  const segments = (source.path ?? "").split("/").filter(Boolean)
+  if (segments.some((segment) => segment === "." || segment === ".."))
+    return undefined
+  const path = segments.map(encodeURIComponent).join("/")
   return `${base}/tree/${encodeURIComponent(source.commit)}${path ? `/${path}` : ""}`
 }
 
@@ -81,7 +82,8 @@ export function installSources(installed: InstalledPlugin): {
   const catalog = pinCatalogSource(installed.pin)
   const source = installed.plugin?.source
   if (!source) return { source: catalog }
-  return source.repository === catalog.repository
+  return repositoryName(source.repository) ===
+    repositoryName(catalog.repository)
     ? { source }
     : { source, catalog }
 }

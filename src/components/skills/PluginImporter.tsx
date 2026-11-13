@@ -63,21 +63,29 @@ export function PluginImporter(props: {
     source: string
   }>()
   const [reviewing, setReviewing] = createSignal<Reviewing>()
-  const [loadingEntry, setLoadingEntry] = createSignal("")
+  // The catalog entry being read, by reference: a marketplace can repeat a
+  // name, and only the row that was chosen shows as loading.
+  const [loadingEntry, setLoadingEntry] = createSignal<PluginEntry>()
   const [error, setError] = createSignal<UserFacingError | null>(null)
   const [changed, setChanged] = createSignal(false)
   let resultHeading: HTMLElement | undefined
   let reviewHeading: HTMLElement | undefined
+  let sourceInput: HTMLInputElement | undefined
   // Only the latest request may land: a slow answer to an earlier paste must
   // not replace a newer one.
   let latest = 0
   let lastRequest: Request | undefined
+  let lastEntry: PluginEntry | undefined
 
-  const run = async (request: Request, options: { changed?: boolean } = {}) => {
+  const run = async (
+    request: Request,
+    options: { changed?: boolean; entry?: PluginEntry } = {}
+  ) => {
     const id = ++latest
     lastRequest = request
+    lastEntry = options.entry
     setError(null)
-    setLoadingEntry(request.plugin ?? "")
+    setLoadingEntry(options.entry)
     try {
       const result = await preview.mutate(request)
       if (id !== latest) return
@@ -107,7 +115,7 @@ export function PluginImporter(props: {
         })
       )
     } finally {
-      if (id === latest) setLoadingEntry("")
+      if (id === latest) setLoadingEntry(undefined)
     }
   }
 
@@ -115,7 +123,8 @@ export function PluginImporter(props: {
     const trimmed = value.trim()
     if (!trimmed || preview.isPending) return
     setSource(trimmed)
-    setCatalog(undefined)
+    // The catalog on screen stays until a new preview replaces it, so a
+    // failed paste does not cost the list being browsed.
     setReviewing(undefined)
     void run({ source: trimmed })
   }
@@ -123,7 +132,7 @@ export function PluginImporter(props: {
   const choose = (entry: PluginEntry) => {
     const listed = catalog()
     if (!listed || preview.isPending) return
-    void run({ source: listed.source, plugin: entry.name })
+    void run({ source: listed.source, plugin: entry.name }, { entry })
   }
 
   const back = () => {
@@ -142,7 +151,10 @@ export function PluginImporter(props: {
     )
     setReviewing(undefined)
     setChanged(false)
+    // The review that held focus is gone: back to the list it came from, or
+    // to the field for a source that was a single plugin.
     if (catalog()) focusSoon(() => resultHeading)
+    else focusSoon(() => sourceInput)
     props.onInstalled?.(install, scope)
   }
 
@@ -160,6 +172,9 @@ export function PluginImporter(props: {
         </label>
         <div class="flex min-w-0 flex-wrap gap-2">
           <Input
+            ref={(element) => {
+              sourceInput = element
+            }}
             id={inputId}
             name="plugin-source"
             class="min-h-11 min-w-0 flex-1 basis-64 md:min-h-9"
@@ -215,7 +230,7 @@ export function PluginImporter(props: {
           <InlineError
             error={current()}
             onRetry={() => {
-              if (lastRequest) void run(lastRequest)
+              if (lastRequest) void run(lastRequest, { entry: lastEntry })
             }}
           />
         )}
@@ -235,7 +250,8 @@ export function PluginImporter(props: {
             </h3>
             <PluginCatalogBrowser
               catalog={listed().preview.catalog}
-              loadingEntry={loadingEntry() || undefined}
+              loadingEntry={loadingEntry()}
+              busy={preview.isPending}
               onChoose={choose}
             />
           </div>
