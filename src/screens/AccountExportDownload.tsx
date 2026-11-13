@@ -25,6 +25,10 @@ const CATEGORY_LABELS: Record<string, string> = {
   graphs: msg("Memory spaces: memories, subjects, links and facts"),
   threads: msg("Chats"),
   todos: msg("To-dos"),
+  files: msg("Your files: uploads, attachments, artifacts and images"),
+  connectors: msg("Connected chat apps: messages and contacts"),
+  automations: msg("Automations, recipes and workflows"),
+  router: msg("Ditto Router endpoints and traces"),
   feedback: msg("Feedback you sent"),
   billing: msg("Billing receipts"),
 }
