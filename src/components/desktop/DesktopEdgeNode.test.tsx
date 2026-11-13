@@ -195,8 +195,13 @@ describe("DesktopEdgeNode", () => {
     )
     const toggle = screen.getByRole("switch", { name: LABEL })
     expect(toggle.hasAttribute("disabled")).toBe(true)
+    // Unknown is not off: no state is claimed until a status arrives.
+    expect(screen.getByTestId("desktop-edge-node-status").textContent).toBe("")
     push(nodeStatus())
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
     await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false))
+    expect(screen.getByTestId("desktop-edge-node-status").textContent).toBe(
+      "Off"
+    )
   })
 })

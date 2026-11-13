@@ -213,8 +213,13 @@ function createEdgeNodeHost({
         MAX_RETRY_SECONDS
       )
       if (edge.isLaneOff(error)) {
-        // The shadow test has not opened yet; this is not a failure.
+        // The shadow test is closed; this is not a failure. Revocations cannot
+        // reach this node meanwhile, so it holds nothing: the key and the
+        // opt-in stay. (A lane-off poll already dropped it; an enroll did not.)
         state = "waiting_for_lane"
+        await current.node.dropCache().catch((cause) => {
+          logError("Ditto Edge could not clear its cache", cause)
+        })
       } else {
         state = "error"
         if (

@@ -976,6 +976,19 @@ const isLaneOff = (error) =>
   error.status === 503 &&
   error.errorCode === ERROR_CODE_LANE_OFF
 
+/**
+ * Errors that end a step: no network, refused auth, the lane being off, or
+ * anything that is not a refusal at all. Any other refusal is about one
+ * object or one answer: Platform re-sends a pending challenge, and the next
+ * poll lists the object again.
+ */
+const endsStep = (error) =>
+  !(error instanceof TransportError) ||
+  error.status === 0 ||
+  error.status === 401 ||
+  error.status === 403 ||
+  isLaneOff(error)
+
 const MAX_JSON_BYTES = 4 * MIB
 const MAX_ERROR_BYTES = 2048
 const MAX_LEAVE_BYTES = 4096
@@ -1011,7 +1024,7 @@ function platformOrigin(apiUrl) {
  * Reads at most `limit` bytes of a body. Past the limit it either refuses the
  * response or, with `truncate`, keeps the first `limit` bytes and stops.
  */
-async function readBody(response, limit, { truncate = false } = {}) {
+async function readBody(response, limit, { truncate = false, onChunk } = {}) {
   const declared = Number(response.headers.get("content-length") ?? 0)
   if (!truncate && declared > limit) {
     await response.body?.cancel().catch(() => {})
@@ -1029,6 +1042,7 @@ async function readBody(response, limit, { truncate = false } = {}) {
         finished = true
         break
       }
+      onChunk?.()
       const chunk = Buffer.from(
         value.buffer,
         value.byteOffset,
@@ -1105,41 +1119,60 @@ class HttpTransport {
       "User-Agent": USER_AGENT,
     }
     if (method === "POST") headers["Content-Type"] = "application/json"
-    const signals = [AbortSignal.timeout(this.timeoutMs)]
+    // An idle timeout, like the reference's per-socket-operation timeout: it
+    // restarts when the headers arrive and on every body chunk, so a slow but
+    // steady fill finishes, and only a stalled exchange is abandoned.
+    const idle = new AbortController()
+    let timer
+    const touch = () => {
+      clearTimeout(timer)
+      timer = setTimeout(
+        () => idle.abort(new Error(`no data for ${this.timeoutMs} ms`)),
+        this.timeoutMs
+      )
+    }
+    const signals = [idle.signal]
     if (this.signal) signals.push(this.signal)
-    let response
+    touch()
     try {
-      response = await this.fetch(this.origin + requestPath, {
-        method,
-        headers,
-        body: method === "POST" ? payload : undefined,
-        redirect: "error",
-        signal: AbortSignal.any(signals),
-      })
-    } catch (error) {
-      throw new TransportError(
-        0,
-        error instanceof Error ? error.message : String(error)
-      )
-    }
-    if (!response.ok) {
-      const detail = await readBody(response, MAX_ERROR_BYTES, {
-        truncate: true,
-      }).catch(() => Buffer.alloc(0))
-      throw new TransportError(
-        response.status,
-        detail.toString("utf8"),
-        envelopeCode(detail)
-      )
-    }
-    try {
-      return await readBody(response, limit, { truncate })
-    } catch (error) {
-      if (error instanceof TransportError) throw error
-      throw new TransportError(
-        0,
-        error instanceof Error ? error.message : String(error)
-      )
+      let response
+      try {
+        response = await this.fetch(this.origin + requestPath, {
+          method,
+          headers,
+          body: method === "POST" ? payload : undefined,
+          redirect: "error",
+          signal: AbortSignal.any(signals),
+        })
+      } catch (error) {
+        throw new TransportError(
+          0,
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+      touch()
+      if (!response.ok) {
+        const detail = await readBody(response, MAX_ERROR_BYTES, {
+          truncate: true,
+          onChunk: touch,
+        }).catch(() => Buffer.alloc(0))
+        throw new TransportError(
+          response.status,
+          detail.toString("utf8"),
+          envelopeCode(detail)
+        )
+      }
+      try {
+        return await readBody(response, limit, { truncate, onChunk: touch })
+      } catch (error) {
+        if (error instanceof TransportError) throw error
+        throw new TransportError(
+          0,
+          error instanceof Error ? error.message : String(error)
+        )
+      }
+    } finally {
+      clearTimeout(timer)
     }
   }
 
@@ -1261,12 +1294,22 @@ class EdgeNode {
       answered: 0,
       refused: 0,
       rejectedFills: 0,
+      /** Answers Platform did not take. It re-sends them until their deadline. */
+      failedAnswers: 0,
       nextPollSeconds: 30,
     }
-    const response = await this.transport.poll({
-      protocol: PROTOCOL,
-      free_bytes: await this.freeBytes(),
-    })
+    let response
+    try {
+      response = await this.transport.poll({
+        protocol: PROTOCOL,
+        free_bytes: await this.freeBytes(),
+      })
+    } catch (error) {
+      // The operator's kill switch. Revocations cannot reach this node while
+      // the lane is off, so it holds nothing until it reopens.
+      if (isLaneOff(error)) await this.dropCache()
+      throw error
+    }
     this.limits = response.limits
     report.nextPollSeconds = response.next_poll_seconds
 
@@ -1279,7 +1322,12 @@ class EdgeNode {
       const answer = await this.answerFor(challenge)
       report.answered += 1
       if (answer.outcome === "refused") report.refused += 1
-      await this.transport.answer(challenge.challenge_id, answer)
+      try {
+        await this.transport.answer(challenge.challenge_id, answer)
+      } catch (error) {
+        if (endsStep(error)) throw error
+        report.failedAnswers += 1
+      }
     }
 
     // The reference re-reads free quota before every fill. Inside this loop
@@ -1299,13 +1347,20 @@ class EdgeNode {
       }
       this.leases.set(assignment.digest, assignment.lease_expires_at)
       if (!(await this.store.has(assignment.digest))) {
-        if (await this.#fill(assignment, budget))
-          report.filled.push(assignment.digest)
+        let filled
+        try {
+          filled = await this.#fill(assignment, budget)
+        } catch (error) {
+          if (endsStep(error)) throw error
+          filled = false // one object Platform cannot serve now
+        }
+        if (filled) report.filled.push(assignment.digest)
         else report.rejectedFills += 1
       }
     }
 
-    const now = this.clock()
+    // Leases are Platform's, so they expire by Platform's clock.
+    const now = response.server_time
     for (const digest of await this.store.digests()) {
       if (listed.has(digest)) continue
       if ((this.leases.get(digest) ?? 0) <= now) {
@@ -1333,6 +1388,14 @@ class EdgeNode {
       for (const digest of heldPart) this.acked.add(digest)
     }
     return report
+  }
+
+  /** Deletes every cached object; the key and the opt-in stay. */
+  async dropCache() {
+    for (const digest of await this.store.digests())
+      await this.store.delete(digest)
+    this.leases.clear()
+    this.acked.clear()
   }
 
   async #revoke(digest) {
@@ -1460,6 +1523,7 @@ module.exports = {
   TransportError,
   ERROR_CODE_LANE_OFF,
   isLaneOff,
+  endsStep,
   platformOrigin,
   HttpTransport,
   EdgeNode,

@@ -1690,3 +1690,162 @@ test("nothing the host logs or reports carries the device key seed", async (t) =
       .includes(seed)
   )
 })
+
+const LEASED = { size_bytes: 8, media_type: "text/plain" }
+
+test("an unlisted object expires by Platform's clock, not the node's", async () => {
+  const kept = object("kept-by-platform-time", 8)
+  const transport = stubTransport([
+    pollFixture({
+      server_time: 1_000,
+      assignments: [
+        { digest: kept.digest, ...LEASED, lease_expires_at: 1_900 },
+      ],
+    }),
+    pollFixture({ server_time: 1_030 }),
+  ])
+  transport.objects.set(kept.digest, kept.data)
+  const store = new MemoryStore()
+  // This node's clock runs far ahead of Platform's.
+  const node = new edge.EdgeNode({
+    transport,
+    store,
+    config: { quotaBytes: edge.GIB },
+    clock: () => 100_000,
+  })
+  await node.step()
+  await node.step()
+  assert.equal(await store.has(kept.digest), true, "its lease is live on Platform")
+})
+
+test("one object Platform cannot serve does not stop the step", async () => {
+  const [broken, fine] = [object("unservable", 8), object("servable", 8)]
+  const transport = stubTransport([
+    pollFixture({
+      assignments: [broken, fine].map(({ digest }) => ({
+        digest,
+        ...LEASED,
+        lease_expires_at: 9e9,
+      })),
+    }),
+  ])
+  transport.objects.set(fine.digest, fine.data)
+  const fill = transport.fill
+  transport.fill = async (digest) => {
+    if (digest === broken.digest)
+      throw new edge.TransportError(503, "object storage is unavailable", 6008)
+    return fill(digest)
+  }
+  const node = new edge.EdgeNode({
+    transport,
+    store: new MemoryStore(),
+    config: { quotaBytes: edge.GIB },
+  })
+  const report = await node.step()
+  assert.equal(report.rejectedFills, 1)
+  assert.deepEqual(report.filled, [fine.digest])
+  assert.deepEqual(transport.calls.acks.flatMap((ack) => ack.held), [fine.digest])
+})
+
+test("a failed answer is counted and the step goes on; refused auth ends it", async () => {
+  const held = object("challenged", 64)
+  const challenge = {
+    challenge_id: "c".repeat(32),
+    kind: "possession",
+    digest: held.digest,
+    nonce_hex: "ab".repeat(16),
+    offset: 0,
+    length: 16,
+    deadline_at: 9e9,
+  }
+  const assignment = { digest: held.digest, size_bytes: 64, media_type: "text/plain", lease_expires_at: 9e9 }
+  const transport = stubTransport([
+    pollFixture({ assignments: [assignment] }),
+    pollFixture({ assignments: [assignment], challenges: [challenge] }),
+    pollFixture({ assignments: [assignment], challenges: [challenge] }),
+  ])
+  transport.objects.set(held.digest, held.data)
+  const node = new edge.EdgeNode({
+    transport,
+    store: new MemoryStore(),
+    config: { quotaBytes: edge.GIB },
+  })
+  await node.step()
+  transport.answer = async () => {
+    throw new edge.TransportError(503, "object storage is unavailable", 6008)
+  }
+  const report = await node.step()
+  assert.equal(report.failedAnswers, 1)
+  transport.answer = async () => {
+    throw new edge.TransportError(401, "unknown node")
+  }
+  await assert.rejects(node.step(), (error) => error.status === 401)
+})
+
+test("a poll refused because the lane is off drops the cache", async () => {
+  const held = object("held-then-lane-off", 8)
+  const transport = stubTransport([
+    pollFixture({
+      assignments: [{ digest: held.digest, ...LEASED, lease_expires_at: 9e9 }],
+    }),
+  ])
+  transport.objects.set(held.digest, held.data)
+  const store = new MemoryStore()
+  const node = new edge.EdgeNode({
+    transport,
+    store,
+    config: { quotaBytes: edge.GIB },
+  })
+  await node.step()
+  assert.equal(await store.has(held.digest), true)
+  transport.poll = async () => {
+    throw new edge.TransportError(503, "the edge lane is off", edge.ERROR_CODE_LANE_OFF)
+  }
+  await assert.rejects(node.step(), (error) => edge.isLaneOff(error))
+  assert.deepEqual([...(await store.digests())], [])
+})
+
+test("an enroll refused because the lane is off clears the cache and keeps the key and the opt-in", async (t) => {
+  const context = await hostHarness(t, { lane: "off" })
+  const stale = object("cached-before-the-lane-closed", 8)
+  const store = await edge.DirectoryStore.open(context.objectsDir)
+  await store.put(stale.digest, stale.data)
+  await context.host.handle("set-enabled", true)
+  const status = await context.fire()
+  assert.equal(status.state, "waiting_for_lane")
+  assert.equal(await store.has(stale.digest), false)
+  assert.equal(fs.existsSync(context.keyFile), true)
+  assert.deepEqual(context.settings(), { enabled: true })
+})
+
+test("a slow but steady download finishes; only a stalled one times out", async (t) => {
+  const key = edge.DeviceKey.generate()
+  const data = Buffer.alloc(64 * 1024, 7)
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { "Content-Type": "application/octet-stream" })
+    const chunks = 8
+    const stall = request.url.endsWith("f".repeat(64))
+    let sent = 0
+    const next = () => {
+      if (sent === chunks) return response.end()
+      response.write(data.subarray((sent * data.length) / chunks, ((sent + 1) * data.length) / chunks))
+      sent += 1
+      setTimeout(next, stall && sent === 4 ? 1_000 : 60)
+    }
+    next()
+  })
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const transport = new edge.HttpTransport({
+    apiUrl: `http://127.0.0.1:${server.address().port}`,
+    key,
+    timeoutMs: 200,
+  })
+  // Eight chunks 60 ms apart: about 480 ms in all, never 200 ms without data.
+  const steady = await transport.fill("e".repeat(64), data.length)
+  assert.equal(steady.length, data.length)
+  await assert.rejects(
+    transport.fill("f".repeat(64), data.length),
+    (error) => error instanceof edge.TransportError && error.status === 0
+  )
+})

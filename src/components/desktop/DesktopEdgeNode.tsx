@@ -87,7 +87,15 @@ export default function DesktopEdgeNode() {
             role="status"
             data-testid="desktop-edge-node-status"
           >
-            <Show when={status()?.enabled} fallback={<T>Off</T>}>
+            <Show
+              when={status()?.enabled}
+              fallback={
+                // Unknown is not off: say nothing until the setting is read.
+                <Show when={status()}>
+                  <T>Off</T>
+                </Show>
+              }
+            >
               <Show when={status()?.state === "waiting_for_lane"}>
                 <T>
                   Waiting for the shadow test to open. Ditto checks again on its
