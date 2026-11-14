@@ -267,7 +267,9 @@ export const RecipientField: Component<{
             <input
               ref={(el: HTMLInputElement) => (input = el)}
               id={inputId}
-              type="email"
+              // Text, not email: a name is typed here to find a contact,
+              // and an email field would strip what the person typed.
+              type="text"
               inputmode="email"
               autocomplete="off"
               autocapitalize="off"

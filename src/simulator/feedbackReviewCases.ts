@@ -56,6 +56,102 @@ const cases = [
     "Synthetic uncertain Telegram receipt; never claims the message was sent.",
   ],
   [
+    "send-whatsapp",
+    "WhatsApp draft to a contact",
+    "permissions",
+    "Synthetic editable WhatsApp message; no routing ids shown.",
+  ],
+  [
+    "send-slack-self",
+    "Slack message to yourself",
+    "permissions",
+    "Synthetic personal Slack DM to self, held to Slack's byte limit.",
+  ],
+  [
+    "send-gmail",
+    "Gmail email, editable",
+    "permissions",
+    "Synthetic Gmail email: To/Cc/Bcc with sample contact suggestions, subject and body.",
+  ],
+  [
+    "send-gmail-html",
+    "Gmail formatted email",
+    "permissions",
+    "Synthetic HTML email edited in place without losing formatting.",
+  ],
+  [
+    "send-gmail-html-images",
+    "Gmail email with images",
+    "permissions",
+    "Synthetic HTML email with an image; body read-only, sent as drafted.",
+  ],
+  [
+    "send-gmail-sender-unknown",
+    "Gmail sender not confirmed",
+    "permissions",
+    "Synthetic email whose sending account is unknown; read-only with a reason.",
+  ],
+  [
+    "send-gmail-contacts-off",
+    "Gmail, contacts not set up",
+    "permissions",
+    "Synthetic: contact suggestions not connected; typing an address still works.",
+  ],
+  [
+    "send-gmail-contacts-failing",
+    "Gmail, contacts failing",
+    "permissions",
+    "Synthetic: contact suggestions fail; typing an address still works.",
+  ],
+  [
+    "send-gmail-uncertain",
+    "Gmail send not confirmed",
+    "permissions",
+    "Synthetic send with no Gmail receipt; never claims it was sent.",
+  ],
+  [
+    "send-gmail-sender-changed",
+    "Gmail sender changed",
+    "permissions",
+    "Synthetic refusal: the sending account changed; nothing sent, changes kept.",
+  ],
+  [
+    "send-outlook",
+    "Outlook email, editable",
+    "permissions",
+    "Synthetic connected Outlook email; Outlook's 202 is shown as accepted, not delivered.",
+  ],
+  [
+    "send-outlook-reply",
+    "Outlook reply",
+    "permissions",
+    "Synthetic Outlook reply: fixed recipient, Cc/Bcc and body editable, two attachments.",
+  ],
+  [
+    "send-outlook-draft",
+    "Outlook saved draft",
+    "permissions",
+    "Synthetic Outlook send-draft; read-only with a reason.",
+  ],
+  [
+    "send-gmail-reply",
+    "Gmail reply in thread",
+    "permissions",
+    "Synthetic connected Gmail thread reply with a formatted body and an attachment.",
+  ],
+  [
+    "send-slack-channel",
+    "Slack channel message",
+    "permissions",
+    "Synthetic connected Slack message to a named channel; Send, not Approve.",
+  ],
+  [
+    "send-slack-blocks",
+    "Slack message with blocks",
+    "permissions",
+    "Synthetic Slack message with block formatting; read-only, sent as drafted.",
+  ],
+  [
     "groupme-delivered",
     "GroupMe send delivered",
     "permissions",
@@ -426,22 +522,26 @@ export const feedbackReviewCases = cases.map(([id, label, group, caption]) => ({
       ? "src/components/files/cardSurfaceState.ts"
       : id.startsWith("telegram-")
         ? "src/components/chat-message/TelegramSendApproval.tsx"
-        : id === "dialog-feedback-flag"
-          ? "src/components/chat-message/FeedbackFlagDialog.tsx"
-          : id === "dialog-personality-info"
-            ? "src/components/PersonalityInfoDialog.tsx"
-            : id === "dialog-ai-consent-error"
-              ? "src/components/AIDataConsentDialog.tsx"
-              : group === "permissions"
-                ? "src/components/NativeNotificationPermissionPrompt.tsx"
-                : group === "workflows"
-                  ? "src/components/workflows/NotificationRunQuestion.tsx"
-                  : id.startsWith("live-consent")
-                    ? "src/components/LiveModeApprovalDialog.tsx"
-                    : group === "approvals"
-                      ? "src/components/notifications/NotificationsPanel.tsx"
-                      : group === "updates"
-                        ? "src/components/UpdateNotification.tsx"
-                        : "src/simulator/feedbackReview.ts",
+        : id.startsWith("send-gmail") || id.startsWith("send-outlook")
+          ? "src/components/chat-message/EmailSendApproval.tsx"
+          : id.startsWith("send-")
+            ? "src/components/chat-message/TelegramSendApproval.tsx"
+            : id === "dialog-feedback-flag"
+              ? "src/components/chat-message/FeedbackFlagDialog.tsx"
+              : id === "dialog-personality-info"
+                ? "src/components/PersonalityInfoDialog.tsx"
+                : id === "dialog-ai-consent-error"
+                  ? "src/components/AIDataConsentDialog.tsx"
+                  : group === "permissions"
+                    ? "src/components/NativeNotificationPermissionPrompt.tsx"
+                    : group === "workflows"
+                      ? "src/components/workflows/NotificationRunQuestion.tsx"
+                      : id.startsWith("live-consent")
+                        ? "src/components/LiveModeApprovalDialog.tsx"
+                        : group === "approvals"
+                          ? "src/components/notifications/NotificationsPanel.tsx"
+                          : group === "updates"
+                            ? "src/components/UpdateNotification.tsx"
+                            : "src/simulator/feedbackReview.ts",
 }))
 export const feedbackReviewStates = feedbackReviewCases.map((state) => state.id)

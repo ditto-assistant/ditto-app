@@ -1,0 +1,318 @@
+#!/usr/bin/env bun
+/**
+ * Synthetic WhatsApp, Slack, Gmail and Outlook approval card review
+ * (DITTO-2469), at a phone and a desktop width in both themes. It drives the
+ * real ToolApprovalCard and ComposioActionApprovalCard through the
+ * simulator's sample rows (src/simulator/connectedSendReviewRequests.ts):
+ * nothing reaches a provider or any backend.
+ *
+ *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-connected-send-approval.ts
+ *
+ * Asserts: no internal id, raw argument or alarm framing on any card; the
+ * recipient field adds a typed address, a keyboard-chosen suggestion and
+ * refuses a pasted header line; only the newest suggestion answer shows;
+ * the edited email is what the sample server records as sent, from the
+ * shown sender; an HTML body is edited in place; drafts survive a reload;
+ * Outlook's acceptance and an unconfirmed Gmail send never read as
+ * delivered; and the card fits a phone width. Screenshots land in
+ * CONNECTED_SEND_SCREENSHOT_DIR.
+ */
+import { strict as assert } from "node:assert"
+import { mkdir, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { chromium, type Page } from "playwright"
+import type { FeedbackReviewState } from "../../src/simulator/feedbackReview"
+
+const origin = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
+const output =
+  process.env.CONNECTED_SEND_SCREENSHOT_DIR ??
+  "/tmp/ditto-connected-send-review"
+await mkdir(output, { recursive: true })
+
+const FORBIDDEN = [
+  "00000000-0000-4000",
+  "sample:session",
+  "0".repeat(16),
+  "ca_sample_pinned",
+  "Connection Id",
+  "Account Binding",
+  "Operation Id",
+  "Session Id",
+  "Review exact arguments",
+  "Approval required",
+  "Confirmation required",
+  "Nothing happens unless you tap Approve",
+]
+
+const card = (page: Page) => page.locator("[data-tool-approval]").first()
+
+async function show(page: Page, state: FeedbackReviewState): Promise<void> {
+  await page.evaluate(() => window.__dittoFeedbackReview!.clear())
+  await page.waitForTimeout(250)
+  await page.evaluate(
+    (name) => window.__dittoFeedbackReview!.show(name, { duration: 600_000 }),
+    state
+  )
+  await card(page).waitFor({ state: "visible" })
+  await card(page)
+    .locator("[data-tool-approval-title]")
+    .waitFor({ state: "visible" })
+  await page.waitForTimeout(300)
+}
+
+async function assertCalm(page: Page, label: string): Promise<void> {
+  const text = await card(page).innerText()
+  for (const needle of FORBIDDEN)
+    assert(!text.includes(needle), `${label}: shows "${needle}"`)
+  const destructive = await card(page).evaluate(
+    (el) =>
+      [...el.querySelectorAll("*")].filter((node) =>
+        [...node.classList].some((token) =>
+          /^(text|bg|border)-destructive/.test(token)
+        )
+      ).length
+  )
+  assert.equal(destructive, 0, `${label}: destructive styling on a draft`)
+  const overflow = await card(page).evaluate(
+    (el) => el.scrollWidth - el.clientWidth
+  )
+  assert(overflow <= 1, `${label}: card overflows its width by ${overflow}px`)
+}
+
+const evidence: Record<string, unknown>[] = []
+const browser = await chromium.launch({ headless: true })
+try {
+  for (const viewport of [
+    { width: 1280, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    for (const theme of ["light", "dark"] as const) {
+      const device = viewport.width < 500 ? "phone" : "desktop"
+      const page = await browser.newPage({
+        viewport,
+        hasTouch: device === "phone",
+        reducedMotion: "reduce",
+      })
+      const errors: string[] = []
+      page.on("pageerror", (error) => errors.push(error.message))
+      await page.addInitScript(() => {
+        localStorage.clear()
+        localStorage.setItem(
+          "ditto-simulator-email",
+          "connected-send-review@omniaura.ai"
+        )
+      })
+      const url = new URL(origin)
+      url.search = new URLSearchParams({
+        snapshot: "chat",
+        snapshotTheme: theme,
+      }).toString()
+      const ready = async () => {
+        await page.waitForFunction(
+          () =>
+            !!window.__dittoFeedbackReview &&
+            !!document.getElementById("main-content")
+        )
+        await page.evaluate(() => {
+          const pulse = window.__SOLID_PULSE__
+          for (const feature of ["dom", "flash", "queryOverlay"] as const)
+            pulse?.controller.setFeature(feature, false)
+          pulse?.overlay?.unmount()
+          ;(
+            window as typeof window & {
+              __SOLID_GRAB__?: { destroy: () => void }
+            }
+          ).__SOLID_GRAB__?.destroy()
+        })
+        await page.waitForTimeout(700)
+      }
+      await page.goto(url.href, { waitUntil: "domcontentloaded" })
+      await ready()
+      const tag = `${device}/${theme}`
+      const shot = (name: string) =>
+        card(page).screenshot({
+          path: join(output, `${device}-${theme}-${name}.png`),
+        })
+
+      // Every sample is calm and fits.
+      for (const state of [
+        "send-whatsapp",
+        "send-slack-self",
+        "send-slack-channel",
+        "send-slack-blocks",
+        "send-gmail",
+        "send-gmail-html",
+        "send-gmail-html-images",
+        "send-gmail-sender-unknown",
+        "send-gmail-reply",
+        "send-outlook",
+        "send-outlook-reply",
+        "send-outlook-draft",
+      ] as const) {
+        await show(page, state)
+        await assertCalm(page, `${tag}/${state}`)
+        await shot(`${state}-pending`)
+      }
+
+      // Gmail: chips, keyboard suggestion, typed address, refused header.
+      await show(page, "send-gmail")
+      const cc = card(page).getByRole("combobox", { name: /add to cc/i })
+      await cc.click()
+      // "an" answers slowly (900 ms); "bo l" is asked once "an" is already
+      // in flight and answers first. Only the newer answer may show.
+      await cc.pressSequentially("an", { delay: 30 })
+      await page.waitForTimeout(400)
+      await cc.fill("bo l")
+      await card(page)
+        .locator('[data-contact-suggestion="bo@example.net"]')
+        .waitFor({ state: "visible", timeout: 5000 })
+      await page.waitForTimeout(1200)
+      assert.equal(
+        await card(page)
+          .locator('[data-contact-suggestion="ana.ruiz@example.com"]')
+          .count(),
+        0,
+        `${tag}: an older suggestion answer replaced a newer one`
+      )
+      await shot("gmail-suggestions")
+      await cc.press("ArrowDown")
+      await cc.press("Enter")
+      await card(page)
+        .locator('[data-recipient="bo@example.net"]')
+        .waitFor({ state: "visible" })
+      const bcc = card(page).getByRole("combobox", { name: /add to bcc/i })
+      await bcc.fill("me@example.com")
+      await bcc.press("Enter")
+      await bcc.evaluate((el, text) => {
+        const data = new DataTransfer()
+        data.setData("text", text)
+        el.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: data, bubbles: true })
+        )
+      }, "x@example.com\r\nBcc: y@evil.example")
+      await page.waitForTimeout(200)
+      assert.equal(
+        await card(page).locator('[data-recipient*="evil"]').count(),
+        0,
+        `${tag}: a pasted header line became a recipient`
+      )
+      await card(page).locator("[data-email-subject]").fill("Thursday, 6pm")
+      await shot("gmail-edited")
+      // The changes survive a reload of the tab.
+      const id = await card(page).getAttribute("data-tool-approval")
+      await page.reload({ waitUntil: "domcontentloaded" })
+      await ready()
+      await show(page, "send-gmail")
+      assert.equal(await card(page).getAttribute("data-tool-approval"), id)
+      assert.equal(
+        await card(page).locator("[data-email-subject]").inputValue(),
+        "Thursday, 6pm",
+        `${tag}: the subject edit survives a reload`
+      )
+      assert.equal(
+        await card(page).locator('[data-recipient="bo@example.net"]').count(),
+        1
+      )
+      await card(page).locator("[data-email-send]").click()
+      await card(page)
+        .locator('[data-email-outcome="applied"]')
+        .waitFor({ state: "visible", timeout: 5000 })
+      assert(
+        (await card(page).innerText()).includes("Sent from you@example.com"),
+        `${tag}: confirmed send names the sender`
+      )
+      await shot("gmail-sent")
+
+      // HTML: edited in place, formatting kept.
+      await show(page, "send-gmail-html")
+      const body = card(page).locator('[data-email-body-format="html"]')
+      await body.click()
+      await page.keyboard.press("End")
+      await page.keyboard.type(" Edited.")
+      assert.equal(await body.locator("strong").count(), 1)
+      assert.equal(await body.locator("li").count(), 2)
+      await shot("gmail-html-edited")
+
+      // Contacts off or failing: typing an address still works.
+      for (const state of [
+        "send-gmail-contacts-off",
+        "send-gmail-contacts-failing",
+      ] as const) {
+        await show(page, state)
+        const field = card(page).getByRole("combobox", { name: /add to cc/i })
+        await field.fill("ana")
+        await page.waitForTimeout(700)
+        assert(
+          /Type the address/.test(await card(page).innerText()),
+          `${tag}/${state}: says to type the address`
+        )
+        await field.fill("ana@example.com")
+        await field.press("Enter")
+        await card(page)
+          .locator('[data-recipient="ana@example.com"]')
+          .waitFor({ state: "visible" })
+      }
+
+      // Outlook: accepted is not delivered; an uncertain Gmail send is not sent.
+      await show(page, "send-outlook")
+      await card(page).locator("[data-email-send]").click()
+      await card(page)
+        .locator('[data-email-outcome="applied"]')
+        .waitFor({ state: "visible", timeout: 5000 })
+      const accepted = await card(page).innerText()
+      assert(accepted.includes("Outlook accepted this email"), `${tag}: 202`)
+      assert(!accepted.includes("Sent from"), `${tag}: 202 is not delivery`)
+      await show(page, "send-gmail-uncertain")
+      await card(page).locator("[data-email-send]").click()
+      await card(page)
+        .locator('[data-email-outcome="applied"]')
+        .waitFor({ state: "visible", timeout: 5000 })
+      assert(
+        (await card(page).innerText()).includes("didn't confirm this email"),
+        `${tag}: uncertain`
+      )
+
+      // A refused sender keeps the changes and sends nothing.
+      await show(page, "send-gmail-sender-changed")
+      await card(page).locator("[data-email-subject]").fill("Mine")
+      await card(page).locator("[data-email-send]").click()
+      await card(page)
+        .getByText(/account this email sends from changed/)
+        .waitFor({ state: "visible", timeout: 5000 })
+      assert.equal(
+        await card(page).locator("[data-email-subject]").inputValue(),
+        "Mine"
+      )
+
+      // Slack channel: Send, not Approve; the edited text is what was sent.
+      await show(page, "send-slack-channel")
+      assert.equal(
+        await card(page)
+          .getByRole("button", { name: /approve/i })
+          .count(),
+        0
+      )
+      await card(page).locator("textarea").fill("Launch moved to 11am.")
+      await card(page).locator("[data-telegram-send]").click()
+      await card(page)
+        .locator('[data-telegram-outcome="applied"]')
+        .waitFor({ state: "visible", timeout: 5000 })
+      const slack = await card(page).innerText()
+      assert(slack.includes("Sent to #launch-room") && slack.includes("11am"))
+
+      assert.deepEqual(errors, [], `${tag}: page errors`)
+      evidence.push({ device, theme, viewport, ok: true })
+      await page.close()
+    }
+  }
+} finally {
+  await browser.close()
+}
+
+await writeFile(
+  join(output, "evidence.json"),
+  JSON.stringify({ origin, evidence }, null, 2)
+)
+console.log(
+  `connected send approval review: ${evidence.length} passes, screenshots in ${output}`
+)
