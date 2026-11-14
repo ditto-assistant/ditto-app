@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
+import { notifyError } from "@/lib/errors"
 import {
   disconnectGoogleAccount,
   GoogleAccountUpdate,
@@ -78,8 +79,14 @@ export function useDisconnectGoogleAccount() {
       }
       toast.success(t(msg("Google account disconnected")))
     },
-    onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to disconnect account")))
+    // The copy comes from the error's code and carries its reference; the
+    // raw response body never reaches the person (DITTO-2816).
+    onError: (error: Error, accountId: string) => {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't disconnect {{name}}"), { name: "Google" }),
+        where: "Apps › Disconnect",
+        id: `google-disconnect:${accountId}`,
+      })
     },
   }))
 }
@@ -94,6 +101,16 @@ export function useDisconnectAllGoogleAccounts() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
+  // Same contract as a single disconnect: the first refusal's reference, never
+  // its raw response body (DITTO-2816).
+  const notifyDisconnectAllFailed = (error: unknown) =>
+    notifyError(error, t, {
+      operation: t(
+        msg("Couldn't disconnect your old Google Workspace connections")
+      ),
+      where: "Apps › Disconnect",
+      id: "google-disconnect-all",
+    })
 
   return useMutation(() => ({
     mutationFn: async (accountIds: string[]) => {
@@ -103,14 +120,19 @@ export function useDisconnectAllGoogleAccounts() {
       const results = await Promise.allSettled(
         accountIds.map((accountId) => disconnectGoogleAccount(uid, accountId))
       )
+      const firstFailure = results.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === "rejected"
+      )
       return {
         uid,
         total: results.length,
         disconnected: results.filter((result) => result.status === "fulfilled")
           .length,
+        error: firstFailure?.reason as unknown,
       }
     },
-    onSuccess: ({ uid, total, disconnected }) => {
+    onSuccess: ({ uid, total, disconnected, error }) => {
       void queryClient.invalidateQueries({
         queryKey: ["google-status", uid],
       })
@@ -120,9 +142,7 @@ export function useDisconnectAllGoogleAccounts() {
         return
       }
       if (disconnected === 0) {
-        toast.error(
-          t(msg("Couldn't disconnect your old Google Workspace connections"))
-        )
+        notifyDisconnectAllFailed(error)
         return
       }
       toast.warning(
@@ -134,12 +154,7 @@ export function useDisconnectAllGoogleAccounts() {
         )
       )
     },
-    onError: (error: Error) => {
-      toast.error(
-        error.message ||
-          t(msg("Couldn't disconnect your old Google Workspace connections"))
-      )
-    },
+    onError: (error: Error) => notifyDisconnectAllFailed(error),
   }))
 }
 

@@ -13,6 +13,12 @@ import {
 import { createSignal, createStore } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toast } from "@/lib/toast"
+import {
+  getNotification,
+  resetNotificationsForTest,
+} from "@/components/notifications/notificationList"
+import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
+import { DittoBackendError } from "@/types/errors"
 import AppCatalog from "./AppCatalog"
 import type { ComposioApp } from "@/api/composio"
 import type { NativeApp } from "@/api/nativeApps"
@@ -1039,6 +1045,44 @@ describe("AppCatalog", () => {
       })
     )
     open.mockRestore()
+  })
+
+  // DITTO-2816: a refused disconnect said only "Couldn't disconnect Gmail."
+  // with no reference or Send feedback.
+  it("shows a refused disconnect with its reference, not the raw text", async () => {
+    resetNotificationsForTest()
+    resetErrorInboxForTest()
+    mocks.disconnect.mockRejectedValue(
+      new DittoBackendError({
+        status: 502,
+        message: "composio 10.0.4.17 connected_accounts DELETE: EOF",
+        ref: "req-composio-2816",
+      })
+    )
+    const toastError = vi.spyOn(toast, "error")
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Disconnect/ }))
+    flush()
+    const confirmation = mocks.confirm.mock.calls.at(-1)?.[0]
+    confirmation.onConfirm()
+
+    await waitFor(() =>
+      expect(getNotification("err:composio-disconnect:ca-1")?.error?.ref).toBe(
+        "req-composio-2816"
+      )
+    )
+    const entry = getNotification("err:composio-disconnect:ca-1")
+    expect(entry?.title).toMatch(/^Couldn't disconnect Gmail/)
+    expect(`${entry?.title} ${entry?.body}`).not.toMatch(
+      /10\.0\.4\.17|EOF|HTTP \d/
+    )
+    for (const call of toastError.mock.calls) {
+      expect(JSON.stringify(call)).not.toMatch(/10\.0\.4\.17|EOF/)
+    }
+    toastError.mockRestore()
   })
 
   it.each([false, true])(

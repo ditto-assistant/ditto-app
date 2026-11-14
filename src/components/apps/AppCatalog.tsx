@@ -1352,10 +1352,16 @@ export const AppCatalog: Component<{
                 account: privateConnectionName(connection, app.name),
               })
             ),
-          () =>
-            toast.error(
-              t(msg("Couldn't disconnect {{name}}."), { name: app.name })
-            )
+          (error: unknown) =>
+            // Same contract as chat connectors: a reference and Send
+            // feedback, one notification per connection (DITTO-2816).
+            notifyError(error, t, {
+              operation: t(msg("Couldn't disconnect {{name}}"), {
+                name: app.name,
+              }),
+              where: "Apps › Disconnect",
+              id: `composio-disconnect:${connection.id}`,
+            })
         ),
     })
   }
