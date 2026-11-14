@@ -10,6 +10,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -38,7 +40,14 @@ import {
 } from "./genUIProtocol"
 import { GenUIField, genUIOptionLabel } from "./GenUIFields"
 import { GenUISettingControl } from "./GenUISettingControl"
-import { GenUIBillingControl } from "./GenUIBillingControl"
+
+// DITTO-2802: the billing cards (plans, top-ups, store purchases) load only
+// when a card actually carries a billing control.
+const GenUIBillingControl = lazy(() =>
+  import("./GenUIBillingControl").then((module) => ({
+    default: module.GenUIBillingControl,
+  }))
+)
 
 const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
   <span
@@ -635,7 +644,11 @@ export const GenUICard: Component<{
       </Show>
 
       <Show when={props.value.billingControl}>
-        {(control) => <GenUIBillingControl control={control()} />}
+        {(control) => (
+          <Loading fallback={null}>
+            <GenUIBillingControl control={control()} />
+          </Loading>
+        )}
       </Show>
       <Show when={!props.value.billingControl && props.value.settingControl}>
         {(control) => <GenUISettingControl control={control()} />}

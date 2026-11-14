@@ -4,7 +4,7 @@ import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
-import { createEffect, createSignal, For, Loading, Show } from "solid-js"
+import { createEffect, createSignal, For, lazy, Loading, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
@@ -39,8 +39,15 @@ import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
 import Launcher from "./Launcher"
-import { FilesSidebarDirectory } from "../files/FilesSurface"
 import "./StudioSidebar.css"
+
+// DITTO-2802: the Files module (and the document editor behind it) loads
+// when the Files panel opens, not with the shell.
+const FilesSidebarDirectory = lazy(() =>
+  import("../files/FilesSurface").then((module) => ({
+    default: module.FilesSidebarDirectory,
+  }))
+)
 
 /**
  * The left pane (DITTO-1753): Ditto agents and nothing else. Library, Code

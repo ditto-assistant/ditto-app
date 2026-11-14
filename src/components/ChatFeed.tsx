@@ -11,6 +11,7 @@ import {
   createRenderEffect,
   createSignal,
   For,
+  lazy,
   Loading,
   Match,
   onCleanup,
@@ -19,6 +20,24 @@ import {
   untrack,
 } from "solid-js"
 import { Portal } from "@solidjs/web"
+
+// DITTO-2802: surfaces that are not on screen until the reader opens them
+// stay out of the boot bundle (Files alone pulls in the TipTap document
+// editor). Each renders inside its own <Loading> in the surface <Switch>.
+const FilesSurface = lazy(() => import("@/components/files/FilesSurface"))
+const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
+const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
+const StudioEntrySurface = lazy(
+  () => import("@/components/shell/StudioEntrySurface")
+)
+const TemporaryChatSurface = lazy(
+  () => import("@/components/shell/TemporaryChatSurface")
+)
+const AgentTasksSurface = lazy(() =>
+  import("@/components/agent-tasks/AgentTasksSurface").then((module) => ({
+    default: module.AgentTasksSurface,
+  }))
+)
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
@@ -89,7 +108,6 @@ import {
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { codeStartViewActive } from "@/components/code/codeModeState"
 import { CodeTaskBar } from "@/components/code/CodeTaskBar"
 import {
@@ -215,15 +233,10 @@ import {
   AgentTasksSkeleton,
   MemoriesSkeleton,
 } from "./skeletons/SurfaceSkeletons"
-import FriendsSurface from "@/components/shell/FriendsSurface"
-import FilesSurface from "@/components/files/FilesSurface"
-import StudioEntrySurface from "@/components/shell/StudioEntrySurface"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
-import AccountSurface from "@/components/shell/AccountSurface"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { ThreadEmptyState } from "@/components/shell/HomeSurface"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
-import TemporaryChatSurface from "@/components/shell/TemporaryChatSurface"
 import ConnectorChatSurface, {
   ConnectorChatSkeleton,
 } from "@/components/shell/ConnectorChatSurface"
