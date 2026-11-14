@@ -10,6 +10,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { isCrossToolIntent } from "@/api/crossTool"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import type {
   OnboardingProfilePatch,
@@ -68,6 +69,7 @@ import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
 import {
   forgetCrossToolIntent,
   readCrossToolIntent,
+  readCrossToolLanding,
   rememberCrossToolIntent,
 } from "@/lib/crossToolIntent"
 import { clearOnboardingReturn } from "@/lib/onboardingReturn"
@@ -161,10 +163,11 @@ export default function OnboardingScreen() {
 
   // The landing context this visit carries. It is sent once, as first touch:
   // the server ignores it if the account already has one.
+  const urlLanding = parseOnboardingAcquisition(
+    new URLSearchParams(window.location.search)
+  )
   const urlAcquisition = (() => {
-    const parsed = parseOnboardingAcquisition(
-      new URLSearchParams(window.location.search)
-    ) as Record<string, string>
+    const parsed = urlLanding as Record<string, string>
     const referrer = referrerHost()
     return referrer ? { ...parsed, referrer } : parsed
   })()
@@ -238,9 +241,29 @@ export default function OnboardingScreen() {
   createEffect(
     () => ({ uid: uid(), intent: crossTool() }),
     ({ uid, intent }) => {
-      if (uid && intent) rememberCrossToolIntent(uid, intent)
+      if (!uid || !intent) return
+      rememberCrossToolIntent(
+        uid,
+        intent,
+        urlAcquisition.intent === intent ? urlLanding : undefined
+      )
     }
   )
+  // The landing context to record for this visit. A noted ad intent the
+  // server has never recorded (the account left before the Terms and came
+  // back without the ad's link) is sent with it: the server only knows the
+  // setup from a landing context, and refuses its tool plan otherwise.
+  const landingContext = (): Record<string, string> => {
+    if (isCrossToolIntent(urlAcquisition.intent)) return urlAcquisition
+    const recorded = profileQuery.profile()
+    if (
+      isCrossToolIntent(recorded.lastTouch.intent) ||
+      isCrossToolIntent(recorded.acquisition.intent)
+    )
+      return urlAcquisition
+    const noted = readCrossToolLanding(uid())
+    return noted ? { ...urlAcquisition, ...noted } : urlAcquisition
+  }
   const crossToolStep = (id: OnboardingStepID | null): id is CrossToolStepID =>
     !!id && id.startsWith("ct-")
   const crossToolQuery = useCrossTool({
@@ -368,11 +391,10 @@ export default function OnboardingScreen() {
     () => ready() && tosAccepted(),
     (accepted) => {
       if (acquisitionSent || !accepted) return
-      if (Object.keys(urlAcquisition).length === 0) return
+      const landing = landingContext()
+      if (Object.keys(landing).length === 0) return
       acquisitionSent = true
-      touchWrite = patch
-        .mutate({ acquisition: urlAcquisition })
-        .catch(() => undefined)
+      touchWrite = patch.mutate({ acquisition: landing }).catch(() => undefined)
     }
   )
 
@@ -506,10 +528,9 @@ export default function OnboardingScreen() {
     patch.mutate({ steps: { terms: "completed" } })
     // Separate write: a landing parameter the server refuses must never cost
     // the record that the terms were accepted.
-    if (Object.keys(urlAcquisition).length) {
-      touchWrite = patch
-        .mutate({ acquisition: urlAcquisition })
-        .catch(() => undefined)
+    const landing = landingContext()
+    if (Object.keys(landing).length) {
+      touchWrite = patch.mutate({ acquisition: landing }).catch(() => undefined)
     }
     acquisitionSent = true
     goNext()
