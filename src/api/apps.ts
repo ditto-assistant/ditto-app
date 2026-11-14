@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 
 const GoogleAccountSchema = z.object({
   id: z.string(),
@@ -105,8 +106,8 @@ export async function disconnectGoogleAccount(
     { method: "DELETE" }
   )
   if (!res.ok) {
-    const text = await res.text()
-    throw new Error(text || `Failed to disconnect account: ${res.status}`)
+    // A typed error keeps the backend's code and reference for notifyError.
+    throw parseDittoErrorResponse(res, await res.text())
   }
 }
 
