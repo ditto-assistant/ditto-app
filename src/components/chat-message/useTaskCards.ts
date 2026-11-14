@@ -28,6 +28,7 @@ import { getAgentJobArtifacts, listAgentJobEvents } from "@/api/agentJobs"
 import { jobDetailCard } from "@/a2ui/providers/jobDetail"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAgentJobsList } from "@/hooks/useAgentJobs"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { useAuth } from "@/hooks/useAuth"
 
 /** "2m ago" / "3h ago" / "5d ago" — coarse on purpose. */
@@ -58,10 +59,12 @@ export function useTaskCards() {
   onCleanup(
     client.getQueryCache().subscribe(({ query }) => {
       const key = query.queryKey
+      if (key[0] !== "agent-jobs" || key[1] !== "all") return
+      // The graph scope can be resolving mid-switch; see untrackedSettled.
+      const kgID = untrackedSettled(activeKgID)
       if (
-        key[0] === "agent-jobs" &&
-        key[1] === "all" &&
-        key[2] === untrack(activeKgID) &&
+        kgID !== undefined &&
+        key[2] === kgID &&
         key[3] === untrack(() => user()?.uid)
       ) {
         setCacheVersion((v) => v + 1)

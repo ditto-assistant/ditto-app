@@ -1,5 +1,8 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
+import { useAuth } from "@/hooks/useAuth"
 import { queryData } from "@/lib/queryData"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
@@ -95,6 +98,27 @@ export function activeGraphTargetMatches(
 
 export function useActiveGraphState(): Accessor<ActiveGraphState> {
   const accessible = useAccessibleKnowledgeGraphs()
+  const queryClient = useQueryClient()
+  const { user } = useAuth()
+  // The access list comes from the query CACHE, never from `accessible.data`
+  // (DITTO-2802). solid-query v6 serves `.data` from a projection that waits
+  // on any refetch in flight, and `untrack` does not opt out of that wait in
+  // Solid 2. So every access poll (every 15 s while a company graph is
+  // visible) and every invalidation left this state pending, and with it
+  // every graph-scoped key in the app. A space switch inside that window
+  // never landed. The cache keeps the last answer through a refetch, and the
+  // revision re-reads it when a new one lands. `accessible` still owns the
+  // observer (fetching, polling, refetch on mount) and the status reads.
+  const accessKey = () => ["accessibleKnowledgeGraphs", user()?.uid]
+  const accessRevision = useQueryCacheRevision(accessKey)
+  const accessibleList = (): AccessibleKnowledgeGraph[] => {
+    accessRevision()
+    return (
+      queryClient.getQueryData<{ knowledgeGraphs: AccessibleKnowledgeGraph[] }>(
+        accessKey()
+      )?.knowledgeGraphs ?? []
+    )
+  }
   const alias = activeGraphAlias
   const shouldResolveRedirect = () => {
     const requested = alias()
@@ -105,10 +129,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
     ) {
       return false
     }
-    return !findKnowledgeGraphByAlias(
-      untrackedQueryData(accessible)?.knowledgeGraphs ?? [],
-      requested
-    )
+    return !findKnowledgeGraphByAlias(accessibleList(), requested)
   }
   const redirected = useResolvedAccessibleKnowledgeGraphAlias(
     alias,
@@ -140,7 +161,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
   const storageKgMatch = () => {
     const requested = alias()
     if (accessible.isPending) return undefined
-    const list = untrackedQueryData(accessible)?.knowledgeGraphs ?? []
+    const list = accessibleList()
     if (findKnowledgeGraphByAlias(list, requested)) return undefined
     return findKnowledgeGraphByStorageKgID(list, requested)
   }
@@ -177,14 +198,12 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
           ready: false,
         }
       }
-      // Read the access list untracked (DITTO-2142). This memo runs inside every
-      // space switch, and the switch mounts readers that refetch an access list
-      // older than ACCESS_REMOUNT_FRESH_MS. A tracked `.data` read of that
-      // refetching query went pending under the switch's navigation and never
-      // settled: the URL changed, the app stayed on the old space and every
-      // later switch was ignored until a reload. `dataUpdatedAt`/`status`/
-      // `fetchStatus` still recompute this when the refetched answer lands.
-      const list = untrackedQueryData(accessible)?.knowledgeGraphs ?? []
+      // Not `accessible.data` (DITTO-2142, DITTO-2802): this memo runs inside
+      // every space switch, and the switch mounts readers that refetch an
+      // access list older than ACCESS_REMOUNT_FRESH_MS. A `.data` read of that
+      // refetching query, tracked or not, went pending under the switch and
+      // never settled: the URL changed and the app stayed on the old space.
+      const list = accessibleList()
       let match = findKnowledgeGraphByAlias(list, requestedAlias)
       if (!match && shouldResolveRedirect()) {
         if (redirected.isPending) {

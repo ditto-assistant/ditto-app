@@ -24,6 +24,7 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
 
 /**
  * Agents per directory page. The first page stays small: it is what the pane
@@ -407,7 +408,9 @@ export function useChatAgentDirectory(
     client.getQueryCache().subscribe((event) =>
       untrack(() => {
         if (event.type !== "updated" && event.type !== "removed") return
-        if (event.query.queryHash !== keyHash()) return
+        // The graph scope can be resolving mid-switch; see untrackedSettled.
+        const hash = untrackedSettled(keyHash)
+        if (hash === undefined || event.query.queryHash !== hash) return
         if (event.type === "updated" && !DATA_ACTIONS.has(event.action.type))
           return
         setRevision((value) => value + 1)

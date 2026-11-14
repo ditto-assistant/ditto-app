@@ -1,5 +1,37 @@
 import { hashKey, type QueryKey, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createSignal, onCleanup, untrack } from "solid-js"
+import {
+  type Accessor,
+  createSignal,
+  NotReadyError,
+  onCleanup,
+  untrack,
+} from "solid-js"
+
+/**
+ * Reads reactive state from a query-cache listener, or any other callback
+ * query-core runs synchronously inside its own state transitions. Returns
+ * `undefined` while the value is still resolving.
+ *
+ * `untrack` is not an opt-out from Solid 2 async reads: reading a value that
+ * is pending throws `NotReadyError`. Thrown from a cache listener, it escapes
+ * `Query.#dispatch`, so the `Query.fetch` that emitted the event rejects
+ * after marking the query `fetching` but before creating its retryer. The
+ * query is left fetching with no promise, and solid-query's data projection,
+ * finding a fetch with nothing to wait on, starts another one on every
+ * recompute, each of which dispatches into the same throwing listener. That
+ * loop is the DITTO-2802 space-switch stall: switching while the access list
+ * refetched leaves every key derived from the active graph pending, and the
+ * switch never lands (a synchronous loop that exhausts the renderer at
+ * native speed; a wedge waiting on mocked latency under CPU throttling).
+ */
+export function untrackedSettled<T>(read: Accessor<T>): T | undefined {
+  try {
+    return untrack(read)
+  } catch (error) {
+    if (error instanceof NotReadyError) return undefined
+    throw error
+  }
+}
 
 /**
  * A Solid Query result's data, read from a tracked scope WITHOUT registering
@@ -81,7 +113,16 @@ export function useQueryCacheRevision(
     ) {
       return
     }
-    if (hashKey(event.query.queryKey) !== hashKey(untrack(queryKey))) return
+    // A key that is still resolving names no entry yet. The consumer reads
+    // the key in its own tracked scope and re-runs when it settles, so
+    // skipping this event loses nothing.
+    const key = untrackedSettled(queryKey)
+    if (
+      key === undefined ||
+      event.query.queryKey[0] !== key[0] ||
+      hashKey(event.query.queryKey) !== hashKey(key)
+    )
+      return
     // NOT synchronously. The cache event fires before solid-query's own
     // subscriber has adopted the new result: that happens in a microtask
     // (`refetch()` on the resource) and lands in the result store one more
