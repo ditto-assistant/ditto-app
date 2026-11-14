@@ -911,6 +911,8 @@ const simulatorFeatureFlagSeedKeys = [
   // Telegram/Discord sim threads exercise the live composer; Slack still shows
   // the read-only bar via its connection's capabilities.canSend=false.
   "chat_connectors_send",
+  // Home → "Left on read" card, answered by routes/owedReplies.ts.
+  "owed_replies",
   "slack",
   "discord",
   "whatsapp",

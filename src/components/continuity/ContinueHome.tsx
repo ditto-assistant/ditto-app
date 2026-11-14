@@ -63,6 +63,8 @@ import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 // The month card loads after Home's resume content and never holds it up:
 // its own chunk, its own boundary, queries that never suspend.
 const MonthCard = lazy(() => import("@/components/home/MonthCard"))
+// "Left on read": the same isolation as the month card.
+const OwedRepliesCard = lazy(() => import("@/components/home/OwedRepliesCard"))
 
 const palettes = [
   {
@@ -644,6 +646,26 @@ export function ContinueHomeContent() {
               {t(msg("Try again"))}
             </button>
           </div>
+        </Show>
+
+        {/* Personal Main only: connected chats belong to the person, not a
+            shared space. Leads the dashboard because a person waiting on a
+            reply is the most time-sensitive thing Home can show. */}
+        <Show
+          when={
+            home.graph().ready && !home.graph().kgID && sourceFilter() === null
+          }
+        >
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] owed replies card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <OwedRepliesCard class="mb-9" />
+            </Loading>
+          </Errored>
         </Show>
 
         <div

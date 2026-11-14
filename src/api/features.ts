@@ -20,6 +20,10 @@ export const FLAG_CHAT_CONNECTORS = "chat_connectors"
 // composer shows its "Sending not enabled" state until rollout flips it.
 export const FLAG_CHAT_CONNECTORS_SEND = "chat_connectors_send"
 export const FLAG_TELEGRAM = "telegram"
+// Gates "Left on read": the Home card listing connected-chat questions and
+// requests still waiting on the user, with drafts in their voice. Composes
+// with chat_connectors (the read grant over those threads). Ships off.
+export const FLAG_OWED_REPLIES = "owed_replies"
 // Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
 // agent jobs. Off = Ditto Code only (the always-available default).
 export const FLAG_MULTI_HARNESS = "multi_harness"
