@@ -6,6 +6,7 @@ import {
 } from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { serializePersistedClient } from "@/lib/queryPersistence"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
@@ -17,7 +18,9 @@ const TWENTY_FOUR_HOURS_MS = 1000 * 60 * 60 * 24
 // without a bump → stuck skeleton screen surviving hard refresh). The self-healing
 // boundary below is the backstop; this is the deterministic per-deploy fix.
 // v6 discards legacy snapshots that could include plaintext mutation variables.
-const CACHE_BUSTER = "v6"
+// v7 discards snapshots holding whole conversation histories: from v7 a
+// restored feed is at most its head page (src/lib/queryPersistence.ts).
+const CACHE_BUSTER = "v7"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -191,12 +194,15 @@ export const queryClient = new QueryClient({
  * Built-in 1-second throttling prevents excessive writes.
  * Gracefully degrades to no-op if IndexedDB is unavailable.
  * Defers initial access to allow Firebase auth to initialize first.
+ * Each write holds conversation head pages only, within fixed size bounds
+ * (serializePersistedClient).
  *
  * @public - Used by App.tsx for query persistence
  */
 export const persister = createAsyncStoragePersister({
   storage: indexedDBStorage,
   key: QUERY_CACHE_KEY,
+  serialize: serializePersistedClient,
 })
 
 /**
