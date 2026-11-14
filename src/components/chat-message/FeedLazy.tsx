@@ -1107,9 +1107,11 @@ export function FeedExpandedSide(props: {
 }) {
   const t = useT()
   const restart = useRestartOnChange()
+  // A retry is a new read: the attempt is part of the key.
+  const [attempt, setAttempt] = createSignal(0)
   const page = createLazyRead(
-    () => ({ address: props.address, side: props.side }),
-    (key) => `${addressKey(key.address)}\0${key.side}`,
+    () => ({ address: props.address, side: props.side, attempt: attempt() }),
+    (key) => `${addressKey(key.address)}\0${key.side}\0${key.attempt}`,
     (key, signal) =>
       fetchFeedParts(key.address, { side: key.side, limit: 48 }, signal),
     (error, key) => restart(error, key.address)
@@ -1122,7 +1124,7 @@ export function FeedExpandedSide(props: {
         </p>
       </Show>
       <Show when={page.error()}>
-        <ReadFailed />
+        <ReadFailed onRetry={() => setAttempt((n) => n + 1)} />
       </Show>
       <Show when={page.value()}>
         {(loaded) => (

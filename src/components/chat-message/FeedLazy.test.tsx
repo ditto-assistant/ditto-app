@@ -96,7 +96,11 @@ import {
 } from "@/simulator/conversationFeed"
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import RecalledMemories from "./RecalledMemories"
-import { FeedInferenceActivity, FeedPartDetail } from "./FeedLazy"
+import {
+  FeedExpandedSide,
+  FeedInferenceActivity,
+  FeedPartDetail,
+} from "./FeedLazy"
 import { projectFeedInferenceTurns } from "@/lib/inferenceTrace"
 import { resetFeedReloads } from "./feedChanged"
 
@@ -565,6 +569,48 @@ describe("failure states", () => {
       expect(
         screen.queryByRole("button", { name: "Show more activity" })
       ).toBeNull()
+    } finally {
+      sim.api.fetchDittoAPIOrThrow = real
+    }
+  })
+
+  it("a failed expanded-side read can be retried in place", async () => {
+    const turn = await feedTurn([
+      text("Asked the model for a title"),
+      text("Title"),
+    ])
+    const real = sim.api.fetchDittoAPIOrThrow!
+    let failures = 1
+    sim.api.fetchDittoAPIOrThrow = ((...args: never[]) => {
+      const [url] = args as unknown as [(uid: string) => string]
+      if (/\/parts\?.*limit=48/.test(url("u")) && failures-- > 0)
+        return Promise.reject(new Error("network blip"))
+      return real(...args)
+    }) as never
+    try {
+      render(() => (
+        <QueryClientProvider client={client()}>
+          <FeedExpandedSide
+            address={{
+              pairId: turn.id,
+              graph: turn.feed!.graph,
+              session: turn.feed!.session,
+              revision: turn.feed!.revision,
+            }}
+            side="output"
+            renderParts={(parts) => (
+              <p data-testid="expanded-parts">{parts.length}</p>
+            )}
+          />
+        </QueryClientProvider>
+      ))
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }))
+      expect(
+        (await screen.findByTestId("expanded-parts")).textContent
+      ).not.toBe("0")
+      expect(
+        lazyReads().filter((url) => /\/parts\?.*limit=48/.test(url))
+      ).toHaveLength(2)
     } finally {
       sim.api.fetchDittoAPIOrThrow = real
     }

@@ -323,6 +323,33 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     return texts.join("")
   }
 
+  // The whole text of a cut message, read when its actions menu opens (not on
+  // render: nothing loads until someone asks for it). A new revision is a new
+  // text, so the read is dropped and taken again on the next open.
+  const [wholeText, setWholeText] = createSignal<string | undefined>()
+  let wholeTextRead: Promise<void> | undefined
+  createEffect(
+    () => feedAddress()?.revision,
+    () => {
+      setWholeText(undefined)
+      wholeTextRead = undefined
+    }
+  )
+  const readWholeTextForActions = () => {
+    if (!messageTextIsCut() || wholeTextRead) return
+    const read = getFullMessageText().then(
+      (text) => {
+        if (wholeTextRead === read) setWholeText(text)
+      },
+      () => {
+        if (wholeTextRead === read) wholeTextRead = undefined
+      }
+    )
+    wholeTextRead = read
+  }
+  /** The message text the actions act on: the whole text, or none yet. */
+  const actionText = () => (messageTextIsCut() ? wholeText() : getMessageText())
+
   const hasOnlyEditableText = createMemo(
     () =>
       getMessageText().trim().length > 0 &&
@@ -364,12 +391,23 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       } else {
         compose.beginMessageEdit(props.menuProps.id, text)
       }
-      compose.focusMainInput()
     }
     // Only a cut feed text waits on the network; everything else is at hand.
-    if (!messageTextIsCut()) return begin(getMessageText())
-    void getFullMessageText().then(begin, () =>
-      toast.error(t(msg("Couldn't load the whole message to edit it.")))
+    if (!messageTextIsCut()) {
+      begin(getMessageText())
+      compose.focusMainInput()
+      return
+    }
+    void getFullMessageText().then(
+      (text) => {
+        // The read can resolve after another edit began; an edit already open
+        // is not this one's to take focus from.
+        if (compose.editingMessage()) return
+        begin(text)
+        if (compose.editingMessage()?.pairID === props.menuProps.id)
+          compose.focusMainInput()
+      },
+      () => toast.error(t(msg("Couldn't load the whole message to edit it.")))
     )
   }
 
@@ -805,27 +843,25 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   : undefined
               }
               // These take the text as it is now. While a feed text is cut
-              // they would act on a prefix, so they wait for Copy, which
-              // reads the whole text first.
+              // they would act on a prefix, so they use the whole text, read
+              // when the actions menu opens.
               canCopyUnformatted={
-                hasCopyableRenderedMarkdown() && !messageTextIsCut()
+                hasCopyableRenderedMarkdown() && actionText() !== undefined
               }
-              copyUnformattedSource={getMessageText()}
+              copyUnformattedSource={actionText() ?? ""}
               saveResponseSource={
-                !connectorSource() &&
-                hasCopyableRenderedMarkdown() &&
-                !messageTextIsCut()
-                  ? getMessageText()
+                !connectorSource() && hasCopyableRenderedMarkdown()
+                  ? actionText()
                   : undefined
               }
               forwardSource={
                 props.canForwardToAgent &&
                 !connectorSource() &&
-                !isAndroidExplicitContentHidden() &&
-                !messageTextIsCut()
-                  ? getMessageText()
+                !isAndroidExplicitContentHidden()
+                  ? actionText()
                   : undefined
               }
+              onMenuOpen={readWholeTextForActions}
               pairID={props.menuProps.id}
               tracksEngagement={isModelReply()}
               kgID={props.kgID}

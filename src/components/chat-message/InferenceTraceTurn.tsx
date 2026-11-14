@@ -98,10 +98,11 @@ export default function InferenceTraceTurn(props: {
   const request = () => object(document().request)
   const messages = () =>
     Array.isArray(request().messages) ? (request().messages as unknown[]) : []
+  // A feed turn's summary counts the calls it did not send; without one,
+  // count the calls it did.
   const tools = () =>
-    props.feed
-      ? (props.feed.activity?.toolCallCount ?? 0)
-      : props.output.filter((p) => p.type === "tool_call").length
+    props.feed?.activity?.toolCallCount ??
+    props.output.filter((p) => p.type === "tool_call").length
   const answerStart = createMemo(() => {
     let index = props.output.length
     while (index > 0 && props.output[index - 1].type === "text") index--
