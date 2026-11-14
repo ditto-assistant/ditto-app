@@ -262,7 +262,10 @@ export default function OnboardingScreen() {
     )
       return urlAcquisition
     const noted = readCrossToolLanding(uid())
-    return noted ? { ...urlAcquisition, ...noted } : urlAcquisition
+    // Only for the setup this visit is actually showing; this visit's own
+    // landing values win, and the noted intent is what the server needs.
+    if (!noted?.intent || noted.intent !== crossTool()) return urlAcquisition
+    return { ...noted, ...urlAcquisition, intent: noted.intent }
   }
   const crossToolStep = (id: OnboardingStepID | null): id is CrossToolStepID =>
     !!id && id.startsWith("ct-")
