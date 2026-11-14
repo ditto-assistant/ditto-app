@@ -51409,6 +51409,86 @@
     "Write a message to send.": {
       "hash": "ee78a848aa9ba575",
       "source": "Write a message to send."
+    },
+    "(Earlier exchanges were left out.)": {
+      "hash": "927cab77fd2ea5f5",
+      "source": "(Earlier exchanges were left out.)"
+    },
+    "Ask a follow-up": {
+      "hash": "281428aba1d85c26",
+      "source": "Ask a follow-up"
+    },
+    "Ask Ditto anything — answers appear as cards": {
+      "hash": "6a604eab270689eb",
+      "source": "Ask Ditto anything — answers appear as cards"
+    },
+    "Ask follow-up questions in a Home conversation": {
+      "hash": "3d569cf6ab2359a9",
+      "source": "Ask follow-up questions in a Home conversation"
+    },
+    "Bring your Home conversation into a new chat with Ditto or one of your chat agents. Review and edit the conversation draft before sending it.": {
+      "hash": "abe2821c8dae0692",
+      "source": "Bring your Home conversation into a new chat with Ditto or one of your chat agents. Review and edit the conversation draft before sending it."
+    },
+    "Chat with Ditto from Home": {
+      "hash": "2006b5a0f457efeb",
+      "source": "Chat with Ditto from Home"
+    },
+    "Continue in a new chat with": {
+      "hash": "748de5e9809882a2",
+      "source": "Continue in a new chat with"
+    },
+    "Continue with an agent": {
+      "hash": "f36434645a05a585",
+      "source": "Continue with an agent"
+    },
+    "Continuing from my Home dashboard. Here is what I asked there and what it showed:": {
+      "hash": "b6b21ddd2595c1fc",
+      "source": "Continuing from my Home dashboard. Here is what I asked there and what it showed:"
+    },
+    "Ditto answered: {{answer}}": {
+      "hash": "48c09cdbc603a4e9",
+      "source": "Ditto answered: {{answer}}"
+    },
+    "Ditto couldn't answer this one.": {
+      "hash": "3b06cba55577a43f",
+      "source": "Ditto couldn't answer this one."
+    },
+    "Home conversation": {
+      "hash": "a35e2d85d0a936a6",
+      "source": "Home conversation"
+    },
+    "Home showed:": {
+      "hash": "6c647196cec0c598",
+      "source": "Home showed:"
+    },
+    "I asked:": {
+      "hash": "77caea7234a983d3",
+      "source": "I asked:"
+    },
+    "New chat with {{agent}}": {
+      "hash": "6ab48e1f64e50f9b",
+      "source": "New chat with {{agent}}"
+    },
+    "Next, I'd like you to:": {
+      "hash": "8dc82c98072ae3d0",
+      "source": "Next, I'd like you to:"
+    },
+    "Opened a new chat with {{agent}}. Review it, then send.": {
+      "hash": "e3def0520ce28491",
+      "source": "Opened a new chat with {{agent}}. Review it, then send."
+    },
+    "Opens a full chat with this conversation ready to send": {
+      "hash": "b7018d5f3d91018f",
+      "source": "Opens a full chat with this conversation ready to send"
+    },
+    "Start chatting from the Home dashboard, then ask follow-up questions without losing the thread. Your conversation stays together as you chat, with answers shown in visual cards when the available information supports them.": {
+      "hash": "ba59991d352cb7f0",
+      "source": "Start chatting from the Home dashboard, then ask follow-up questions without losing the thread. Your conversation stays together as you chat, with answers shown in visual cards when the available information supports them."
+    },
+    "Stopped. Ask again whenever you're ready.": {
+      "hash": "cd8352c3d9557389",
+      "source": "Stopped. Ask again whenever you're ready."
     }
   }
 }
