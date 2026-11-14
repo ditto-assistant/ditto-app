@@ -579,6 +579,11 @@ function ShareDialog(props: {
       setPreview({ url: URL.createObjectURL(blob), blob })
     } catch (error) {
       console.warn("[roast] share card render failed", error)
+      // Never leave a card drawn for the other snippet setting shareable.
+      if (seq === renderSeq) {
+        release()
+        setPreview(undefined)
+      }
     } finally {
       if (seq === renderSeq) setBusy(false)
     }
