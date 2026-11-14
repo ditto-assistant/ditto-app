@@ -148,6 +148,49 @@ describe("untrackedQueryData against a QueryClient", () => {
     await waitFor(() => expect(result()).toEqual(["A1", "A2"]))
   })
 
+  // DITTO-2802: query-core notifies every cache listener synchronously
+  // between marking a query `fetching` and creating its retryer. A listener
+  // that throws there (a pending key read throws NotReadyError even under
+  // untrack) aborts that fetch, leaving the query fetching with no promise;
+  // solid-query then refetches it on every recompute, which was the
+  // space-switch stall. The unrelated query must still fetch normally.
+  it("useQueryCacheRevision with a still-resolving key never fails another query's fetch", async () => {
+    let release!: (value: number) => void
+    const unrelatedOptions = {
+      queryKey: ["unrelated"],
+      queryFn: () => new Promise<number>((resolve) => (release = resolve)),
+    }
+    // Built before the listener exists, so only the fetch's own dispatch
+    // (the one that runs before the retryer is created) reaches it.
+    const unrelated = queryClient
+      .getQueryCache()
+      .build(queryClient, unrelatedOptions)
+    let resolveScope!: (value: string) => void
+    const { result } = renderHook(
+      () => {
+        const scope = createMemo(
+          () => new Promise<string>((resolve) => (resolveScope = resolve))
+        )
+        return useQueryCacheRevision(() => ["thread", scope()])
+      },
+      { wrapper }
+    )
+    const fetched = queryClient.fetchQuery(unrelatedOptions)
+    expect(unrelated.state.fetchStatus).toBe("fetching")
+    // The fetch got as far as its retryer: there is a promise to wait on.
+    expect(unrelated.promise).toBeDefined()
+    release(1)
+    await expect(fetched).resolves.toBe(1)
+    expect(unrelated.state.status).toBe("success")
+
+    // Once the key settles, the listener matches it again.
+    resolveScope("A")
+    await waitFor(() => {
+      queryClient.setQueryData(["thread", "A"], ["A1"])
+      expect(result()).toBeGreaterThan(0)
+    })
+  })
+
   it("useQueryCacheRevision ignores other keys and stops on cleanup", async () => {
     const { result, cleanup } = renderHook(
       () => useQueryCacheRevision(() => ["thread", "A"]),
