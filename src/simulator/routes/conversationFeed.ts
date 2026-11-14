@@ -158,9 +158,12 @@ function feedV5Disabled(): boolean {
   }
 }
 
+/** The router's own answer for a route this backend does not have. */
+const missingRoute = () => reply("404 page not found", 404)
+
 export const conversationFeedRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/users/:userID/conversations", ({ query }) => {
-    if (feedV5Disabled()) return reply("404 page not found", 404)
+    if (feedV5Disabled()) return missingRoute()
     const limit = intParam(
       query,
       "limit",
@@ -208,6 +211,7 @@ export const conversationFeedRoutes: SimulatorRoute[] = [
     "GET",
     "/api/v5/users/:userID/conversations/:pairID/parts",
     ({ params, query }) => {
+      if (feedV5Disabled()) return missingRoute()
       const side = sideParam(query)
       const limit = intParam(
         query,
@@ -235,6 +239,7 @@ export const conversationFeedRoutes: SimulatorRoute[] = [
     "GET",
     "/api/v5/users/:userID/conversations/:pairID/parts/:index",
     ({ params, query }) => {
+      if (feedV5Disabled()) return missingRoute()
       const side = sideParam(query)
       const index = /^\d+$/.test(params.index ?? "") ? Number(params.index) : -1
       const offset = intParam(query, "offset", 0, 0, 2 ** 31 - 1)
@@ -255,6 +260,7 @@ export const conversationFeedRoutes: SimulatorRoute[] = [
     "GET",
     "/api/v5/users/:userID/conversations/:pairID/recall",
     ({ params, query }) => {
+      if (feedV5Disabled()) return missingRoute()
       const pair = pairFor(params, query, true)
       if ("failure" in pair) return pair.failure
       return recallFor(pair.memory)
@@ -264,6 +270,7 @@ export const conversationFeedRoutes: SimulatorRoute[] = [
     "GET",
     "/api/v5/users/:userID/conversations/:pairID/activity",
     ({ params, query }) => {
+      if (feedV5Disabled()) return missingRoute()
       const limit = intParam(
         query,
         "limit",

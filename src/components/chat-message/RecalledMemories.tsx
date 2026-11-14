@@ -197,7 +197,7 @@ export default function RecalledMemories(props: {
                 data-testid="recalled-memories-list"
               >
                 <ul class="max-h-80 overflow-y-auto">
-                  <Show when={recalled().loading}>
+                  <Show when={recalled().loading || remote.error()}>
                     <li
                       class="px-2.5 py-2 text-xs text-muted-foreground"
                       role="status"

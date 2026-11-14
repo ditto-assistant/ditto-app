@@ -235,6 +235,13 @@ export function projectInferenceTurns(
  * superseded pair may arrive on a later page, so this runs over the whole
  * timeline whenever it changes.
  */
+export type FeedInferencePresentation = {
+  hidePrompt: boolean
+  skipOutput: number
+  /** Another turn's output contains this one's: show none of it. */
+  superseded?: boolean
+}
+
 export function projectFeedInferenceTurns(
   messages: {
     id: string
@@ -245,8 +252,8 @@ export function projectFeedInferenceTurns(
       inference?: { hidePrompt?: boolean; supersedesOutputOf?: string }
     }
   }[]
-): Map<string, { hidePrompt: boolean; skipOutput: number }> {
-  const result = projectInferenceTurns(
+): Map<string, FeedInferencePresentation> {
+  const result: Map<string, FeedInferencePresentation> = projectInferenceTurns(
     messages.filter((message) => !message.feed)
   )
   const byId = new Map(messages.map((message) => [message.id, message]))
@@ -255,6 +262,7 @@ export function projectFeedInferenceTurns(
     const inference = message.feed.inference
     const own = result.get(message.id)
     result.set(message.id, {
+      ...own,
       hidePrompt: !!inference?.hidePrompt,
       skipOutput: own?.skipOutput ?? 0,
     })
@@ -262,7 +270,12 @@ export function projectFeedInferenceTurns(
     const older = superseded ? byId.get(superseded) : undefined
     if (!older) continue
     const prior = result.get(older.id) ?? { hidePrompt: false, skipOutput: 0 }
-    result.set(older.id, { ...prior, skipOutput: older.output?.length ?? 0 })
+    // `superseded` holds even when the feed sent none of its output.
+    result.set(older.id, {
+      ...prior,
+      skipOutput: older.output?.length ?? 0,
+      superseded: true,
+    })
   }
   return result
 }

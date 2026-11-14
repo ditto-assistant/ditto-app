@@ -162,6 +162,7 @@ import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
+  type FeedInferencePresentation,
   parseInferenceContext,
   projectFeedInferenceTurns,
 } from "@/lib/inferenceTrace"
@@ -2552,7 +2553,7 @@ interface MessageRowProps {
    */
   auditDialogOpen?: boolean
   onAuditDialogOpenChange?: (open: boolean) => void
-  inferencePresentation?: { hidePrompt: boolean; skipOutput: number }
+  inferencePresentation?: FeedInferencePresentation
   message: Memory
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
@@ -2712,7 +2713,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // and so none of the activity the feed summarized for it either.
   const traceFeed = () => {
     const feed = props.message.feed
-    if (!feed || !props.inferencePresentation?.skipOutput) return feed
+    const presentation = props.inferencePresentation
+    if (!feed || !(presentation?.skipOutput || presentation?.superseded))
+      return feed
     return {
       ...feed,
       activity: undefined,

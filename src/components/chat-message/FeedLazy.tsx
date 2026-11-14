@@ -93,7 +93,21 @@ function usePartChunks(
   )
   const [chunks, setChunks] = createSignal<string[]>([])
   const [nextOffset, setNextOffset] = createSignal<number | undefined>()
-  const [requested, setRequested] = createSignal<number | undefined>()
+  // A load attempt: the offset, and a nonce so retrying the same offset
+  // after a failure is a new read rather than the same (settled) key.
+  const [requested, setRequested] = createSignal<
+    { offset: number; attempt: number } | undefined
+  >()
+  let attempts = 0
+  // A new revision is new content: nothing read at the old one carries over.
+  createEffect(
+    () => addressKey(address()),
+    () => {
+      setChunks([])
+      setRequested(undefined)
+      setNextOffset(undefined)
+    }
+  )
   createEffect(first.value, (read) => {
     setChunks([])
     setRequested(undefined)
@@ -101,13 +115,13 @@ function usePartChunks(
   })
   const more = createLazyRead(
     () => {
-      const offset = requested()
-      return offset === undefined
+      const at = requested()
+      return at === undefined
         ? undefined
-        : { address: address(), index: index(), side: side(), offset }
+        : { address: address(), index: index(), side: side(), ...at }
     },
     (key) =>
-      `${addressKey(key.address)}\0${key.side}\0${key.index}\0${key.offset}`,
+      `${addressKey(key.address)}\0${key.side}\0${key.index}\0${key.offset}\0${key.attempt}`,
     (key, signal) =>
       fetchFeedPart(
         key.address,
@@ -119,6 +133,12 @@ function usePartChunks(
   )
   createEffect(more.value, (read) => {
     if (!read) return
+    // Only the chunk that continues what is shown, at the shown revision.
+    if (
+      read.revision !== untrack(address).revision ||
+      read.body.offset !== untrack(nextOffset)
+    )
+      return
     setChunks((list) => [...list, partReadBody(read)])
     setNextOffset(read.body.nextOffset)
     setRequested(undefined)
@@ -140,7 +160,7 @@ function usePartChunks(
     },
     loadMore: () => {
       const offset = untrack(nextOffset)
-      if (offset !== undefined) setRequested(offset)
+      if (offset !== undefined) setRequested({ offset, attempt: ++attempts })
     },
   }
 }
@@ -396,6 +416,11 @@ function ActivityPage(props: {
       changed(untrack(() => props.address))
   })
   const [next, setNext] = createSignal<string | undefined>()
+  // A cursor belongs to its revision and filter: a new key starts over.
+  createEffect(
+    () => `${addressKey(props.address)}\0${props.query ?? ""}\0${props.cursor}`,
+    () => setNext(undefined)
+  )
   const rows = createMemo(() =>
     (page.value()?.items ?? []).filter(
       (entry) => !props.skip.has(entry.outputIndex)
@@ -772,26 +797,55 @@ export function FeedTextTail(props: {
   const restart = useRestartOnChange()
   const [marker, setMarker] = createSignal<HTMLElement>()
   const seen = createSeen(marker)
-  const [offset, setOffset] = createSignal<number | undefined>()
+  // The chunk asked for: its offset, and a nonce so a retry is a new read.
+  const [request, setRequest] = createSignal<
+    { at: number; attempt: number } | undefined
+  >()
+  let attempts = 0
+  const ask = (at: number) => setRequest({ at, attempt: ++attempts })
+  const shown = () => props.part.truncated?.shownBytes ?? 0
   const [loaded, setLoaded] = createSignal<string[]>([])
   const [autoLeft, setAutoLeft] = createSignal(AUTO_TEXT_CHUNKS)
+  const [remaining, setRemaining] = createSignal<number | undefined>()
   createEffect(seen, (isSeen) => {
-    if (isSeen && untrack(offset) === undefined && untrack(loaded).length === 0)
-      setOffset(props.part.truncated?.shownBytes)
+    if (
+      isSeen &&
+      untrack(request) === undefined &&
+      untrack(loaded).length === 0
+    )
+      ask(shown())
   })
+  // A new revision is a new text: start again from its prefix.
+  let revision = untrack(() => props.address.revision)
+  createEffect(
+    () => props.address.revision,
+    (next) => {
+      if (next === revision) return
+      revision = next
+      setLoaded([])
+      setRemaining(undefined)
+      setAutoLeft(AUTO_TEXT_CHUNKS)
+      props.onText("")
+      // The read is keyed by revision, so a request already at the prefix
+      // re-reads by itself; asking again would only restart it.
+      if (!untrack(seen)) setRequest(undefined)
+      else if (untrack(request)?.at !== shown()) ask(shown())
+    }
+  )
   const read = createLazyRead(
     () => {
-      const at = offset()
+      const at = request()
       return at === undefined || props.part.index === undefined
         ? undefined
         : {
             address: props.address,
             index: props.part.index,
             side: props.side,
-            at,
+            ...at,
           }
     },
-    (key) => `${addressKey(key.address)}\0${key.side}\0${key.index}\0${key.at}`,
+    (key) =>
+      `${addressKey(key.address)}\0${key.side}\0${key.index}\0${key.at}\0${key.attempt}`,
     (key, signal) =>
       fetchFeedPart(
         key.address,
@@ -801,9 +855,14 @@ export function FeedTextTail(props: {
       ),
     (error, key) => restart(error, key.address)
   )
-  const [remaining, setRemaining] = createSignal<number | undefined>()
   createEffect(read.value, (chunk) => {
     if (!chunk) return
+    // Only the chunk that was asked for, at the revision on screen.
+    if (
+      chunk.revision !== untrack(() => props.address.revision) ||
+      chunk.body.offset !== untrack(request)?.at
+    )
+      return
     const next = [...untrack(loaded), partReadBody(chunk)]
     setLoaded(next)
     props.onText(next.join(""))
@@ -813,7 +872,7 @@ export function FeedTextTail(props: {
     )
     if (nextOffset !== undefined && untrack(autoLeft) > 1) {
       setAutoLeft((n) => n - 1)
-      setOffset(nextOffset)
+      ask(nextOffset)
     }
   })
   const done = () => loaded().length > 0 && remaining() === undefined
@@ -829,7 +888,7 @@ export function FeedTextTail(props: {
         </span>
       </Show>
       <Show when={read.error()}>
-        <ReadFailed />
+        <ReadFailed onRetry={() => ask(untrack(request)?.at ?? shown())} />
       </Show>
       <Show when={!read.loading() && (remaining() ?? 0) > 0}>
         <LoadMoreButton
@@ -837,7 +896,7 @@ export function FeedTextTail(props: {
           loading={read.loading()}
           onClick={() => {
             const total = props.part.truncated?.totalBytes ?? 0
-            setOffset(total - (remaining() ?? 0))
+            ask(total - (remaining() ?? 0))
           }}
         />
       </Show>
@@ -865,22 +924,48 @@ export function FeedDeferredPart(props: {
   const restart = useRestartOnChange()
   const [box, setBox] = createSignal<HTMLElement>()
   const seen = createSeen(box, "200px")
-  const [offset, setOffset] = createSignal<number | undefined>()
+  // The chunk asked for, with a nonce so a retry is a new read.
+  const [request, setRequest] = createSignal<
+    { at: number; attempt: number } | undefined
+  >()
+  let attempts = 0
+  const ask = (at: number) => setRequest({ at, attempt: ++attempts })
   const [chunks, setChunks] = createSignal<string[]>([])
   const [full, setFull] = createSignal<ContentV2 | undefined>()
   const [tooLarge, setTooLarge] = createSignal(false)
   let first: FeedPartRead | undefined
+  createEffect(seen, (isSeen) => {
+    if (isSeen && untrack(request) === undefined) ask(0)
+  })
+  // A new revision is a new part: assemble it from its first byte again.
+  let revision = untrack(() => props.address.revision)
+  createEffect(
+    () => props.address.revision,
+    (next) => {
+      if (next === revision) return
+      revision = next
+      first = undefined
+      setChunks([])
+      setFull(undefined)
+      setTooLarge(false)
+      if (!untrack(seen)) setRequest(undefined)
+      else if (untrack(request)?.at !== 0) ask(0)
+    }
+  )
   const read = createLazyRead(
-    () =>
-      seen() && props.part.index !== undefined && !full() && !tooLarge()
+    () => {
+      const at = request()
+      return at && props.part.index !== undefined && !full() && !tooLarge()
         ? {
             address: props.address,
             index: props.part.index,
             side: props.side,
-            at: offset() ?? 0,
+            ...at,
           }
-        : undefined,
-    (key) => `${addressKey(key.address)}\0${key.side}\0${key.index}\0${key.at}`,
+        : undefined
+    },
+    (key) =>
+      `${addressKey(key.address)}\0${key.side}\0${key.index}\0${key.at}\0${key.attempt}`,
     (key, signal) =>
       fetchFeedPart(
         key.address,
@@ -892,13 +977,19 @@ export function FeedDeferredPart(props: {
   )
   createEffect(read.value, (chunk) => {
     if (!chunk) return
+    // Only the chunk asked for, at the revision on screen.
+    if (
+      chunk.revision !== untrack(() => props.address.revision) ||
+      chunk.body.offset !== untrack(request)?.at
+    )
+      return
     first ??= chunk
     const list = [...untrack(chunks), partReadBody(chunk)]
     setChunks(list)
     if (chunk.body.nextOffset === undefined)
       setFull(withBody(first, list.join("")))
     else if (list.length >= DEFERRED_MAX_CHUNKS) setTooLarge(true)
-    else setOffset(chunk.body.nextOffset)
+    else ask(chunk.body.nextOffset)
   })
   const label = () =>
     props.part.type === "tool_result" || props.part.type === "tool_result_image"
@@ -925,7 +1016,7 @@ export function FeedDeferredPart(props: {
             )}
           >
             <Show when={read.error()} fallback={label()}>
-              <ReadFailed />
+              <ReadFailed onRetry={() => ask(untrack(request)?.at ?? 0)} />
             </Show>
           </Show>
         </div>

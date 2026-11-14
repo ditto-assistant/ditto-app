@@ -17,6 +17,7 @@
  */
 import { z } from "zod"
 import { MemorySchema } from "@/api/memories"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import type { ContentV2, Memory } from "@/types/memory"
@@ -70,13 +71,17 @@ const V2ResponseSchema = z.object({
   nextCursor: z.string().optional().default(""),
 })
 
-let feedV5Unavailable = false
+// Backends (API base URLs) that answered the v5 route with the router's own
+// 404. The backend is chosen per app, not per account, so one answer covers
+// every account on it; a switch to another backend asks v5 again.
+const feedV5Missing = new Set<string>()
+const feedV5Unavailable = () => feedV5Missing.has(getAPIBaseURL())
 
 /** Test seam: forget that the v5 route was missing. */
 export function resetConversationFeedAvailability() {
-  feedV5Unavailable = false
+  feedV5Missing.clear()
 }
-export const conversationFeedV5Unavailable = () => feedV5Unavailable
+export const conversationFeedV5Unavailable = feedV5Unavailable
 
 /** A 404 from the router itself, not a contract error from the feed. */
 export function isMissingRoute(error: unknown): boolean {
@@ -100,7 +105,7 @@ export async function fetchConversationHistoryPage(options: {
   if (sessionID !== "main") params.set("session_id", sessionID)
   if (options.excludeConnectorBatches)
     params.set("excludeConnectorBatches", "true")
-  if (!feedV5Unavailable) {
+  if (!feedV5Unavailable()) {
     const v5 = new URLSearchParams(params)
     if (graphID) v5.set("graph", graphID)
     try {
@@ -116,7 +121,7 @@ export async function fetchConversationHistoryPage(options: {
       }
     } catch (error) {
       if (!isMissingRoute(error)) throw error
-      feedV5Unavailable = true
+      feedV5Missing.add(getAPIBaseURL())
     }
   }
   if (graphID) params.set("kg", graphID)
@@ -368,5 +373,8 @@ export async function fetchFullPartText(
       throw new Error("Conversation part read did not advance")
     offset = read.body.nextOffset
   }
+  // Never hand Copy or Edit a prefix as if it were the whole text.
+  if (offset !== undefined)
+    throw new Error("Conversation part read did not finish")
   return text
 }

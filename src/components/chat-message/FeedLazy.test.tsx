@@ -95,6 +95,7 @@ import {
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import RecalledMemories from "./RecalledMemories"
 import { FeedPartDetail } from "./FeedLazy"
+import { projectFeedInferenceTurns } from "@/lib/inferenceTrace"
 import { resetFeedReloads } from "./feedChanged"
 
 Object.assign(sim.api, simulatorFetchDittoAPI)
@@ -552,6 +553,103 @@ describe("409 restart", () => {
     expect(lazyReads()).toEqual([])
     expect(lazyReadStats.aborted).toBe(0)
     expect(screen.getByTestId("feed-part-detail").textContent).toContain("ok 1")
+  })
+})
+
+describe("a new revision starts lazy content again", () => {
+  it("a cut answer's tail restarts from its prefix, never shown twice", async () => {
+    const answer = `${"paragraph of the answer. ".repeat(1500)}THE END`
+    const pair = addSimulatorPartsConversation(
+      session,
+      [text("Go")],
+      [text(answer)]
+    )
+    const queryClient = mountFeed(pair.id)
+    await screen.findByTestId("feed-text-tail")
+    scrollIntoView('[data-testid="feed-text-tail"]')
+    await waitFor(() => expect(document.body.textContent).toContain("THE END"))
+    bumpSimulatorPairRevision(pair.id)
+    sim.reads.length = 0
+    await queryClient.invalidateQueries({ queryKey: ["conversations"] })
+    await waitFor(() =>
+      expect(screen.getByTestId("revision").textContent).toBe("2")
+    )
+    await waitFor(() =>
+      expect(lazyReads().some((url) => /revision=2/.test(url))).toBe(true)
+    )
+    await waitFor(() => expect(document.body.textContent).toContain("THE END"))
+    await settle()
+    expect(document.body.textContent!.split("THE END")).toHaveLength(2)
+    const tails = lazyReads()
+    expect(tails).toHaveLength(1)
+    expect(tails[0]).toMatch(/\/parts\/0\?.*revision=2.*offset=\d+/)
+  })
+
+  it("a failed chunk can be retried at the same offset", async () => {
+    const args = JSON.stringify({ blob: "a".repeat(300_000) })
+    const turn = await feedTurn([
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "big", name: "Write", args },
+      },
+      result("big", "ok"),
+      text("Done"),
+    ])
+    const real = sim.api.fetchDittoAPIOrThrow!
+    let failures = 1
+    sim.api.fetchDittoAPIOrThrow = ((...args: never[]) => {
+      const [url] = args as unknown as [(uid: string) => string]
+      if (/offset=/.test(url("u")) && failures-- > 0)
+        return Promise.reject(new Error("network blip"))
+      return real(...args)
+    }) as never
+    try {
+      render(() => (
+        <QueryClientProvider client={client()}>
+          <FeedPartDetail
+            address={{
+              pairId: turn.id,
+              graph: "",
+              session,
+              revision: turn.feed!.revision,
+            }}
+            index={0}
+            renderParts={() => null}
+          />
+        </QueryClientProvider>
+      ))
+      const more = await screen.findByRole("button", { name: /Load more/ })
+      fireEvent.click(more)
+      await waitFor(() => expect(lazyReadStats.settled).toBe(2))
+      expect(screen.getByText("Couldn't load this.")).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: /Load more/ }))
+      // The whole 300 KB argument: 19 sections of 16,000 characters.
+      await waitFor(() =>
+        expect(document.body.textContent).toContain("Text section 1 of 19")
+      )
+      expect(
+        screen.queryByRole("button", { name: /Load more|Loading/ })
+      ).toBeNull()
+      expect(lazyReads().filter((url) => /offset=/.test(url))).toHaveLength(2)
+    } finally {
+      sim.api.fetchDittoAPIOrThrow = real
+    }
+  })
+
+  it("a superseded feed turn is hidden even when the feed sent none of its output", () => {
+    const presentation = projectFeedInferenceTurns([
+      { id: "old", output: [], feed: {} },
+      {
+        id: "new",
+        output: [],
+        feed: { inference: { supersedesOutputOf: "old" } },
+      },
+    ])
+    expect(presentation.get("old")).toMatchObject({
+      superseded: true,
+      skipOutput: 0,
+    })
   })
 })
 
