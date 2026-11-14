@@ -389,7 +389,10 @@ function ActivityPage(props: {
   // new revision re-keys this read (no loop: an unchanged feed re-keys nothing).
   const changed = useFeedChanged()
   createEffect(page.value, (loaded) => {
-    if (loaded?.revision && loaded.revision !== untrack(() => props.address.revision))
+    if (
+      loaded?.revision &&
+      loaded.revision !== untrack(() => props.address.revision)
+    )
       changed(untrack(() => props.address))
   })
   const [next, setNext] = createSignal<string | undefined>()
