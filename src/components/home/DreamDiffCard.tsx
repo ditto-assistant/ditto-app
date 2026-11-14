@@ -41,6 +41,8 @@ export default function DreamDiffCard(props: { graphId?: string }) {
   const enabled = useFeature(FLAG_DREAM_DIFF)
   const [open, setOpen] = createSignal(false)
   const [running, setRunning] = createSignal(false)
+  // A run that found nothing says so; otherwise the tap looks ignored.
+  const [clean, setClean] = createSignal(false)
 
   const key = () => ["dream-diff", props.graphId ?? ""]
   const query = useDittoQuery({
@@ -71,6 +73,8 @@ export default function DreamDiffCard(props: { graphId?: string }) {
       if (res.changeset?.items.length) {
         setChangeset(res.changeset)
         setOpen(true)
+      } else {
+        setClean(true)
       }
     } catch (error) {
       notifyError(error, t, {
@@ -149,19 +153,25 @@ export default function DreamDiffCard(props: { graphId?: string }) {
               </span>
               <div class="min-w-0">
                 <p class="text-sm font-semibold">{t(msg("Night shift"))}</p>
-                <p class="text-sm text-muted-foreground">
-                  {t(
-                    msg(
-                      "Ditto looks for duplicates, contradictions and stale facts. Nothing changes until you approve it."
-                    )
-                  )}
+                <p class="text-sm text-muted-foreground" aria-live="polite">
+                  {clean()
+                    ? t(
+                        msg(
+                          "All tidy. Ditto found no duplicates, contradictions or stale facts to suggest this time."
+                        )
+                      )
+                    : t(
+                        msg(
+                          "Ditto looks for duplicates, contradictions and stale facts. Nothing changes until you approve it."
+                        )
+                      )}
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => void run()}
-              disabled={running()}
+              disabled={running() || clean()}
               class={`inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold transition-colors hover:bg-muted disabled:opacity-60 ${focus}`}
             >
               <Moon
@@ -171,7 +181,9 @@ export default function DreamDiffCard(props: { graphId?: string }) {
               />
               {running()
                 ? t(msg("Reading your memories"))
-                : t(msg("Tidy my memory"))}
+                : clean()
+                  ? t(msg("Checked"))
+                  : t(msg("Tidy my memory"))}
             </button>
           </section>
         }
