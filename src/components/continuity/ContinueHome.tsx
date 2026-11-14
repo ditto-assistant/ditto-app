@@ -63,6 +63,7 @@ import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 // The month card loads after Home's resume content and never holds it up:
 // its own chunk, its own boundary, queries that never suspend.
 const MonthCard = lazy(() => import("@/components/home/MonthCard"))
+const RehearsalCard = lazy(() => import("@/components/rehearse/RehearsalCard"))
 
 const palettes = [
   {
@@ -1097,6 +1098,25 @@ export function ContinueHomeContent() {
           >
             <Loading fallback={null}>
               <MonthCard />
+            </Loading>
+          </Errored>
+        </Show>
+
+        {/* Rehearsal Room reads the person's own connected chats, so it
+            lives on personal Main. Its own chunk and error boundary. */}
+        <Show
+          when={
+            home.graph().ready && !home.graph().kgID && sourceFilter() === null
+          }
+        >
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] rehearsal card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <RehearsalCard />
             </Loading>
           </Errored>
         </Show>

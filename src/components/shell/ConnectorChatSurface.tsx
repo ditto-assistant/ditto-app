@@ -24,6 +24,8 @@ import {
   createUniqueId,
   flush,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   onSettled,
@@ -52,6 +54,7 @@ import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { createJumpLatestPress } from "@/lib/chat/jumpLatestPress"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
+import { REHEARSAL_FLAG } from "@/api/rehearse"
 import {
   AudioLines,
   Check,
@@ -60,6 +63,7 @@ import {
   EllipsisVertical,
   ExternalLink,
   FileText,
+  FlaskConical,
   Image as ImageIcon,
   Loader2,
   Play,
@@ -388,6 +392,11 @@ export const ConnectorChatSkeleton: Component = () => (
       </div>
     </div>
   </div>
+)
+
+/** Rehearsal Room: its own chunk, loaded the first time Rehearse is pressed. */
+const RehearsalSheet = lazy(
+  () => import("@/components/rehearse/RehearsalSheet")
 )
 
 interface ConnectorChatSurfaceProps {
@@ -2605,6 +2614,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const camera = useComposerCamera((file) => attachFiles([file]))
   const connectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const sendFlagEnabled = useFeature(FLAG_CHAT_CONNECTORS_SEND)
+  // Rehearse tests the draft on a model of this chat's person; it never sends.
+  const rehearsalEnabled = useFeature(REHEARSAL_FLAG)
+  const [rehearsing, setRehearsing] = createSignal(false)
 
   // Composer draft, declared ahead of the hooks and the stream because the
   // failed-send restores below and the live `@ditto` prefix detection both
@@ -5649,6 +5661,28 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                   }}
                 />
               </div>
+              <Show
+                when={
+                  rehearsalEnabled() &&
+                  !editing() &&
+                  props.session.memorySaving !== false &&
+                  draft().trim().length > 0
+                }
+              >
+                <button
+                  type="button"
+                  class="connector-composer-rehearse"
+                  onClick={() => setRehearsing(true)}
+                  aria-label={t(msg("Rehearse this message with Ditto"))}
+                  title={t(msg("Rehearse before sending"))}
+                  data-testid="connector-rehearse"
+                >
+                  <FlaskConical size={16} aria-hidden="true" />
+                  <span class="connector-composer-rehearse-label">
+                    {t(msg("Rehearse"))}
+                  </span>
+                </button>
+              </Show>
               <button
                 type="button"
                 class="connector-composer-send"
@@ -5673,6 +5707,29 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           </Show>
         </div>
       </div>
+      <Show when={rehearsing()}>
+        <Loading fallback={null}>
+          <RehearsalSheet
+            open={rehearsing()}
+            onClose={() => {
+              setRehearsing(false)
+              fieldRef?.focus()
+            }}
+            contact={{
+              sessionId: props.session.id,
+              name: chatLabel(),
+              provider: platform(),
+            }}
+            draft={draft()}
+            inChat
+            onUseDraft={(text) => {
+              bumpComposerRevision()
+              setDraft(text)
+              if (fieldRef) autoGrow(fieldRef)
+            }}
+          />
+        </Loading>
+      </Show>
       <Show when={recoveryOpen()}>
         <ConnectorRecoveryDialog
           provider={props.session.metadata?.provider ?? ""}

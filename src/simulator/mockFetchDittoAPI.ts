@@ -927,6 +927,9 @@ const simulatorFeatureFlagSeedKeys = [
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
   ...WORKFLOW_FLAGS,
+  // Rehearsal Room: the Home card and the connector composer Rehearse button,
+  // answered by routes/rehearse.ts.
+  "rehearsal_room",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =

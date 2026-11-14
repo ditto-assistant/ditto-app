@@ -14,6 +14,7 @@ import { memoryFactRoutes } from "./memoryFacts"
 import { crossToolRoutes } from "./crossTool"
 import { onboardingProfileRoutes } from "./onboarding"
 import { orchestrationRoutes } from "./orchestration"
+import { rehearseRoutes } from "./rehearse"
 import { createRouter } from "./router"
 import { workspaceRoutes } from "./workspace"
 
@@ -31,4 +32,5 @@ export const handleSimulatorRoutes = createRouter([
   ...onboardingProfileRoutes,
   ...crossToolRoutes,
   ...orchestrationRoutes,
+  ...rehearseRoutes,
 ])

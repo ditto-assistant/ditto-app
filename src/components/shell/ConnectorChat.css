@@ -1515,6 +1515,54 @@ button.connector-attachment-state {
   cursor: pointer;
 }
 
+/* Rehearsal Room entry: a quiet pill beside send, shown only once there is a
+   draft to test. It never sends. */
+.connector-composer-rehearse {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--app-composer-control);
+  min-height: var(--app-composer-control);
+  padding: 0 12px;
+  border-radius: var(--app-radius-pill, 999px);
+  border: 1px dashed var(--app-line);
+  background: transparent;
+  color: var(--app-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    color var(--app-motion-fast, 120ms) ease,
+    background-color var(--app-motion-fast, 120ms) ease;
+}
+
+.connector-composer-rehearse:hover {
+  background: var(--app-control-hover);
+  color: var(--app-ink);
+}
+
+.connector-composer-rehearse:focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring);
+}
+
+@media (max-width: 480px) {
+  .connector-composer-rehearse {
+    width: var(--app-composer-control);
+    padding: 0;
+    justify-content: center;
+  }
+  .connector-composer-rehearse-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
 .connector-composer-attach > svg {
   width: 24px;
   height: 24px;
