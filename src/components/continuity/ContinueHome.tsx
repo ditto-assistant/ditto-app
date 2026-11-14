@@ -63,6 +63,8 @@ import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 // The month card loads after Home's resume content and never holds it up:
 // its own chunk, its own boundary, queries that never suspend.
 const MonthCard = lazy(() => import("@/components/home/MonthCard"))
+// Rewind's Home door: its own chunk too, and it fetches nothing itself.
+const RewindCard = lazy(() => import("@/components/home/RewindCard"))
 
 const palettes = [
   {
@@ -1080,6 +1082,19 @@ export function ContinueHomeContent() {
             </Show>
           </Show>
         </section>
+
+        <Show when={home.graph().ready && sourceFilter() === null}>
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] rewind card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <RewindCard />
+            </Loading>
+          </Errored>
+        </Show>
 
         {/* Personal Main only: credit spend is the person's, not a shared
             space's. Hidden while a Home question filters the sources. */}

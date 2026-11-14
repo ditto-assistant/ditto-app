@@ -15,6 +15,7 @@ import { crossToolRoutes } from "./crossTool"
 import { onboardingProfileRoutes } from "./onboarding"
 import { orchestrationRoutes } from "./orchestration"
 import { createRouter } from "./router"
+import { rewindRoutes } from "./rewind"
 import { workspaceRoutes } from "./workspace"
 
 export const handleSimulatorRoutes = createRouter([
@@ -22,6 +23,7 @@ export const handleSimulatorRoutes = createRouter([
   ...memoryFactRoutes,
   ...documentAssistantRoutes,
   ...homeDataRoutes,
+  ...rewindRoutes,
   ...agentRoutes,
   ...billingRoutes,
   // Before workspaceRoutes: /graphs/:id/merge sits under its graph paths.

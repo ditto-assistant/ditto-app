@@ -83,11 +83,11 @@ import {
   recordSimulatorTypingPing,
   setSimulatorCardFields,
   setSimulatorSessionMemorySaving,
+  simulatorAgentActivityCompactions,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
   updateSimulatorSession,
-  simulatorAgentActivityCompactions,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
@@ -1027,6 +1027,8 @@ const resolvedSimulatorFeatures = () => ({
     : {}),
   ...simulatorCodeRouterFeatures(),
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
+  // Rewind (GET /api/v5/rewind, routes/rewind.ts).
+  memory_rewind: true,
   ...simulatorFlagOverrides(),
 })
 

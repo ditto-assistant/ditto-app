@@ -19,6 +19,8 @@ export type MainSurface =
   | "archived"
   | "agent-tasks"
   | "memories"
+  /** Rewind, the yearly story (full-screen over the shell). */
+  | "rewind"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
@@ -115,6 +117,7 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFriends = () => setMainSurface("friends")
+const requestRewind = () => setMainSurface("rewind")
 const requestStudio = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
@@ -569,6 +572,7 @@ export {
   requestFileSuggestionReview,
   clearFileSuggestionReviewRequest,
   requestFriends,
+  requestRewind,
   requestStudio,
   requestHome,
   requestMainAgent,

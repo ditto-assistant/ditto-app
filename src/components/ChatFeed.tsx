@@ -10,7 +10,9 @@ import {
   createMemo,
   createRenderEffect,
   createSignal,
+  Errored,
   For,
+  lazy,
   Loading,
   Match,
   onCleanup,
@@ -288,6 +290,8 @@ interface ChatFeedProps {
   sendMessage: JSX.Element
   composerSupportsCompactionDrawer: boolean
 }
+
+const RewindSurface = lazy(() => import("@/components/rewind/RewindSurface"))
 
 const ConnectorDittoContextBar: Component<{
   session: Session
@@ -1464,6 +1468,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showFiles = createMemo(() => mainSurface() === "files")
   const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
+  const showRewind = createMemo(() => mainSurface() === "rewind")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
@@ -1711,6 +1716,21 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             <Loading fallback={<SurfaceSkeleton />}>
               <FriendsSurface />
             </Loading>
+          </Match>
+
+          {/* Rewind portals a full-screen story over the shell, in its own
+              chunk; the shell, composer and drafts stay mounted under it. */}
+          <Match when={showRewind()}>
+            <Errored
+              fallback={(error) => {
+                console.warn("[rewind] unavailable", error())
+                return null
+              }}
+            >
+              <Loading fallback={null}>
+                <RewindSurface />
+              </Loading>
+            </Errored>
           </Match>
 
           <Match when={showTemporary()}>

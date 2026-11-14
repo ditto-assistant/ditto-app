@@ -22,6 +22,7 @@ import {
   requestMainAgent,
   requestMemories,
   requestNewChat,
+  requestRewind,
   requestSettings,
   requestStudio,
   requestTemporaryChats,
@@ -109,6 +110,7 @@ export interface SurfaceCoordinator {
   openFiles: (options?: RequestFilesOptions) => void
   openStudio: () => void
   openFriends: () => void
+  openRewind: () => void
   openFriendSearch: () => void
   closeFriendSearch: () => void
   openFriend: (friendshipId: number) => void
@@ -250,6 +252,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestFriends()
   }
 
+  const openRewind = (): void => {
+    leaveCardSurface()
+    requestRewind()
+  }
+
   const openFriendSearch = (): void => {
     {
       leaveCardSurface()
@@ -364,6 +371,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "friends":
         openFriends()
         break
+      case "rewind":
+        openRewind()
+        break
       case "temporary":
         openTemporaryChats()
         break
@@ -424,6 +434,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openFiles: guarded(openFiles),
     openStudio: guarded(openStudio),
     openFriends: guarded(openFriends),
+    openRewind: guarded(openRewind),
     openFriendSearch: guarded(openFriendSearch),
     closeFriendSearch,
     openFriend: guarded(openFriend),
