@@ -1,0 +1,50 @@
+/* Your Week in Chords: one hue per day tone. Everything else uses the app's
+   semantic tokens; these exist because a tone is data, not chrome. */
+:root {
+  --week-calm: oklch(58% 0.11 232);
+  --week-joyful: oklch(66% 0.14 70);
+  --week-tense: oklch(52% 0.15 300);
+  --week-chaotic: oklch(58% 0.17 32);
+  --week-rest: color-mix(in oklch, var(--muted-foreground) 45%, transparent);
+}
+
+.dark {
+  --week-calm: oklch(76% 0.1 228);
+  --week-joyful: oklch(82% 0.13 80);
+  --week-tense: oklch(74% 0.13 300);
+  --week-chaotic: oklch(74% 0.15 32);
+}
+
+.week-note {
+  transition:
+    opacity 220ms ease-out,
+    transform 220ms ease-out,
+    background-color 220ms ease-out;
+}
+
+.week-column {
+  transition:
+    background-color 260ms ease-out,
+    border-color 260ms ease-out,
+    box-shadow 260ms ease-out;
+}
+
+.week-column[data-active="true"] {
+  box-shadow:
+    0 0 0 1px var(--week-tone),
+    0 10px 32px -14px var(--week-tone);
+}
+
+.week-column[data-active="true"] .week-note[data-lit="true"] {
+  transform: scale(1.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .week-note,
+  .week-column {
+    transition: none;
+  }
+  .week-column[data-active="true"] .week-note[data-lit="true"] {
+    transform: none;
+  }
+}

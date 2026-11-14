@@ -26,6 +26,7 @@ import {
   requestSettings,
   requestStudio,
   requestTemporaryChats,
+  requestWeek,
   returnFromSettings,
   setFilesMemoryView,
   setFilesRouteState,
@@ -110,6 +111,7 @@ export interface SurfaceCoordinator {
   openFiles: (options?: RequestFilesOptions) => void
   openStudio: () => void
   openFriends: () => void
+  openWeek: () => void
   openFriendSearch: () => void
   closeFriendSearch: () => void
   openFriend: (friendshipId: number) => void
@@ -258,6 +260,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestRoast()
   }
 
+  const openWeek = (): void => {
+    leaveCardSurface()
+    requestWeek()
+  }
+
   const openFriendSearch = (): void => {
     {
       leaveCardSurface()
@@ -372,6 +379,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "friends":
         openFriends()
         break
+      case "week":
+        openWeek()
+        break
       case "temporary":
         openTemporaryChats()
         break
@@ -435,6 +445,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openFiles: guarded(openFiles),
     openStudio: guarded(openStudio),
     openFriends: guarded(openFriends),
+    openWeek: guarded(openWeek),
     openFriendSearch: guarded(openFriendSearch),
     closeFriendSearch,
     openFriend: guarded(openFriend),

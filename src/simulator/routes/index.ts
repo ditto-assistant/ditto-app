@@ -17,6 +17,7 @@ import { onboardingProfileRoutes } from "./onboarding"
 import { orchestrationRoutes } from "./orchestration"
 import { roastRoutes } from "./roast"
 import { createRouter } from "./router"
+import { weekChordsRoutes } from "./weekChords"
 import { workspaceRoutes } from "./workspace"
 
 export const handleSimulatorRoutes = createRouter([
@@ -25,6 +26,7 @@ export const handleSimulatorRoutes = createRouter([
   ...documentAssistantRoutes,
   ...homeDataRoutes,
   ...dreamDiffRoutes,
+  ...weekChordsRoutes,
   ...agentRoutes,
   ...billingRoutes,
   // Before workspaceRoutes: /graphs/:id/merge sits under its graph paths.

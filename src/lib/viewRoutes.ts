@@ -27,6 +27,7 @@ import {
  *   /chat                chat surface, main thread
  *   /chat/:threadId      chat surface, specific thread
  *   /friends             friends
+ *   /week                your week in chords
  *   /browser             persistent remote browser
  *   /files               files
  *   /studio              Studio internal preview (when enabled)
@@ -98,6 +99,7 @@ export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
   "chats",
   "files",
   "friends",
+  "week",
   "studio",
   "browser",
   "search",
@@ -200,6 +202,13 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
     case "friends":
       return {
         surface: "friends",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
+    case "week":
+      return {
+        surface: "week",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -366,6 +375,8 @@ export function buildViewPath(args: {
         : "/files"
     case "friends":
       return "/friends"
+    case "week":
+      return "/week"
     case "studio":
       return studioPreviewEnabled ? "/studio" : "/"
     case "browser":

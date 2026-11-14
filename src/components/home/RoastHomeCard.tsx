@@ -21,11 +21,11 @@ export default function RoastHomeCard() {
   return (
     <Show when={enabled()}>
       <section
-        class="mt-9"
+        class="mt-9 flex flex-col"
         aria-labelledby="home-roast-title"
         data-testid="home-roast"
       >
-        <div class="relative overflow-hidden rounded-[22px] border border-border/70 bg-card/50 p-5">
+        <div class="relative flex-1 overflow-hidden rounded-[22px] border border-border/70 bg-card/50 p-5">
           {/* A torn receipt edge along the top: the card's one ornament. */}
           <div
             class="pointer-events-none absolute inset-x-0 top-0 h-2 opacity-70"

@@ -65,6 +65,11 @@
  * wider than the screen (see scenarios/longHomeLinks.ts and
  * scripts/tests/simulator-home-links-layout.ts, DITTO-2557).
  *
+ * `?scenario=week-chaotic` is Maya's account with a scattered week for
+ * "Your Week in Chords" (/week): several chaotic days, so the progression
+ * ends on an unresolved sus chord instead of resolving home (see
+ * routes/weekChords.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -86,6 +91,7 @@ export type SimulatorScenario =
   | "wide-csv"
   | "long-links"
   | "dream-diff-empty"
+  | "week-chaotic"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -104,6 +110,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "wide-csv",
   "long-links",
   "dream-diff-empty",
+  "week-chaotic",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

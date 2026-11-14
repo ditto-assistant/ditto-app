@@ -929,6 +929,8 @@ const simulatorFeatureFlagSeedKeys = [
   ...WORKFLOW_FLAGS,
   // Home: Dream Diff, the reviewable memory changeset.
   "dream_diff",
+  // Your Week in Chords: Home card and /week.
+  "week_chords",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
