@@ -384,6 +384,14 @@ function ActivityPage(props: {
       ),
     (error, key) => restart(error, key.address)
   )
+  // `/activity` takes no revision, so a first page can describe a newer turn
+  // than the summary on screen. Reload the feed so the two agree again; the
+  // new revision re-keys this read (no loop: an unchanged feed re-keys nothing).
+  const changed = useFeedChanged()
+  createEffect(page.value, (loaded) => {
+    if (loaded?.revision && loaded.revision !== untrack(() => props.address.revision))
+      changed(untrack(() => props.address))
+  })
   const [next, setNext] = createSignal<string | undefined>()
   const rows = createMemo(() =>
     (page.value()?.items ?? []).filter(
