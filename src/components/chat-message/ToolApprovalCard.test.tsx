@@ -886,6 +886,28 @@ describe("ToolApprovalCard for a Telegram message", () => {
     expect(sendButton()).toBeDisabled()
   })
 
+  it("offers Ditto's draft back after an emptied or over-long edit, even after a reload", async () => {
+    api.get.mockResolvedValue(telegramRow("pending", {}, { maxLength: 40 }))
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    fireEvent.input(message(), { target: { value: "x".repeat(41) } })
+    flush()
+    expect(screen.getByRole("button", { name: "Undo changes" })).toBeVisible()
+
+    fireEvent.input(message(), { target: { value: "" } })
+    flush()
+    // The emptied edit is what a reload brings back, where the browser's own
+    // undo has nothing left: the visible way back must still be there.
+    cleanup()
+    renderCards(telegramEnvelope())
+    await waitFor(() => expect(message()).toHaveValue(""))
+    expect(screen.getByText("Write a message to send.")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Undo changes" }))
+    flush()
+    expect(message()).toHaveValue(draft)
+    expect(sendButton()).toBeEnabled()
+  })
+
   it("never shows one account's edit to another account on this tab", async () => {
     renderCards(telegramEnvelope())
     await waitFor(() => expect(sendButton()).toBeEnabled())

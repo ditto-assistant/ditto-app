@@ -320,47 +320,53 @@ export const TelegramSendApproval: Component<{
                   </Show>
                 }
               >
-                <Show
-                  when={empty()}
-                  fallback={
-                    <Show
-                      when={tooLong()}
-                      fallback={
-                        <Show
-                          when={edited()}
-                          fallback={
-                            <>
-                              <span class="pointer-coarse:hidden">
-                                <T>Click the message to edit it.</T>
-                              </span>
-                              <span class="hidden pointer-coarse:inline">
-                                <T>Tap the message to edit it.</T>
-                              </span>
-                            </>
-                          }
-                        >
-                          <span class="inline-flex items-center gap-1">
+                <span class="inline-flex flex-wrap items-center gap-x-1">
+                  <Show
+                    when={empty()}
+                    fallback={
+                      <Show
+                        when={tooLong()}
+                        fallback={
+                          <Show
+                            when={edited()}
+                            fallback={
+                              <>
+                                <span class="pointer-coarse:hidden">
+                                  <T>Click the message to edit it.</T>
+                                </span>
+                                <span class="hidden pointer-coarse:inline">
+                                  <T>Tap the message to edit it.</T>
+                                </span>
+                              </>
+                            }
+                          >
                             <T>Edited</T>
-                            <span aria-hidden="true">·</span>
-                            <button
-                              type="button"
-                              class="inline-flex min-h-11 items-center rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6"
-                              onClick={() => props.setDraft(undefined)}
-                            >
-                              <T>Undo changes</T>
-                            </button>
-                          </span>
-                        </Show>
-                      }
+                          </Show>
+                        }
+                      >
+                        <span class="text-destructive">
+                          <T>Too long for Telegram. Shorten it to send.</T>
+                        </span>
+                      </Show>
+                    }
+                  >
+                    <T>Write a message to send.</T>
+                  </Show>
+                  {/* Offered for every edit, an emptied or over-long one
+                      included: those are exactly when Ditto's draft is the
+                      way back, and an emptied edit survives a reload, after
+                      which the browser's own undo has nothing to restore. */}
+                  <Show when={edited()}>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      class="inline-flex min-h-11 items-center rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6"
+                      onClick={() => props.setDraft(undefined)}
                     >
-                      <span class="text-destructive">
-                        <T>Too long for Telegram. Shorten it to send.</T>
-                      </span>
-                    </Show>
-                  }
-                >
-                  <T>Write a message to send.</T>
-                </Show>
+                      <T>Undo changes</T>
+                    </button>
+                  </Show>
+                </span>
               </Show>
             </span>
             <Show when={canEdit() && showCount()}>
