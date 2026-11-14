@@ -25,7 +25,7 @@ import {
   validAuthPost,
 } from "./server"
 import type { AuthRequestContext } from "./server"
-import { consentRequired, loadConsentStep, recordConsent } from "./termsConsent"
+import { consentRequired, loadConsentStep, recordConsent } from "./consentStep"
 
 interface AuthEvent {
   request: Request
