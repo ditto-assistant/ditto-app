@@ -249,6 +249,32 @@ describe("personal home", () => {
     ).toBe(dashboard)
   })
 
+  it("lays Home out as a thread while the chat is docked", async () => {
+    mocks.chatEnabled = true
+    render(() => <ContinueHomeContent />)
+    const home = screen.getByRole("region", { name: "Your home" })
+    expect(home).toHaveAttribute("data-home-view", "dashboard")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Focus question" })
+    )
+    expect(home).toHaveAttribute("data-home-view", "thread")
+    expect(home.className).toContain("min-h-full")
+    await fireEvent.click(screen.getByRole("button", { name: "Return Home" }))
+    expect(home).toHaveAttribute("data-home-view", "dashboard")
+  })
+
+  it("keeps a full chat one quiet click away when Home has its own composer", async () => {
+    mocks.chatEnabled = true
+    render(() => <ContinueHomeContent />)
+    expect(
+      screen.queryByRole("button", { name: "Chat with Ditto" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open a full chat" })
+    )
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+  })
+
   it("steps the links module aside while an answer filters Home", async () => {
     mocks.chatEnabled = true
     mocks.links = [
