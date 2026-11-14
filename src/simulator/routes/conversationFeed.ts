@@ -161,6 +161,43 @@ function feedV5Disabled(): boolean {
 /** The router's own answer for a route this backend does not have. */
 const missingRoute = () => reply("404 page not found", 404)
 
+/**
+ * The backend's connector-private filter (memory_runtime_queries.sql,
+ * `exclude_connector_batches`): imported connector transcripts (`source`
+ * `chat:*`) are context, not private agent turns, unless the turn is
+ * explicitly `connector_private`. The simulator's memories carry no device id,
+ * so only the source half of that rule applies. The filter runs before
+ * pagination and the cursor counts filtered rows, so no row is skipped or
+ * repeated across pages.
+ */
+const isConnectorBatch = (memory: Memory): boolean =>
+  memory.source !== "connector_private" &&
+  (memory.source ?? "").startsWith("chat:")
+
+function connectorPrivateWindow(
+  sessionID: string,
+  offset: number,
+  want: number
+): { items: Memory[]; nextCursor: string } {
+  const kept: Memory[] = []
+  let raw = 0
+  let more = true
+  while (more && kept.length < offset + want) {
+    const page = listSimulatorConversations(
+      sessionID,
+      new URLSearchParams({ limit: "50", cursor: String(raw) })
+    )
+    for (const memory of page.items)
+      if (!isConnectorBatch(memory)) kept.push(memory)
+    raw += page.items.length
+    more = page.items.length > 0 && !!page.nextCursor
+  }
+  return {
+    items: kept.slice(offset, offset + want),
+    nextCursor: more ? "more" : "",
+  }
+}
+
 export const conversationFeedRoutes: SimulatorRoute[] = [
   route("GET", "/api/v5/users/:userID/conversations", ({ query }) => {
     if (feedV5Disabled()) return missingRoute()
@@ -193,10 +230,16 @@ export const conversationFeedRoutes: SimulatorRoute[] = [
     const sessionID = session || "main"
     // One extra row: the server compares Router snapshots across the page
     // boundary, and it tells us whether more pages exist.
-    const window = listSimulatorConversations(
-      sessionID,
-      new URLSearchParams({ limit: String(limit + 1), cursor: String(offset) })
-    )
+    const window =
+      exclude === "true"
+        ? connectorPrivateWindow(sessionID, offset, limit + 1)
+        : listSimulatorConversations(
+            sessionID,
+            new URLSearchParams({
+              limit: String(limit + 1),
+              cursor: String(offset),
+            })
+          )
     // A cursor past the end is unknown to this thread.
     if (offset > 0 && window.items.length === 0) return feedInvalid()
     const items = window.items.slice(0, limit)

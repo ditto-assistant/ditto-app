@@ -3968,8 +3968,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 const value = item()
                 return props.feed &&
                   value.type === "part" &&
-                  value.part.truncated &&
-                  value.part.index !== undefined
+                  value.part.truncated
                   ? value.part
                   : undefined
               }
@@ -3996,7 +3995,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                             part={part()}
                             side={props.feed!.side}
                             onText={(text) => {
-                              const index = part().index!
+                              const index = part().index
+                              if (index === undefined) return
                               setTextTails((tails) => ({
                                 ...tails,
                                 [index]: text,

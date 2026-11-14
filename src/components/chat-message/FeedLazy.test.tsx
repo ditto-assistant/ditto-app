@@ -489,6 +489,50 @@ const feedReads = () =>
   )
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
 
+describe("failure states", () => {
+  it("a failed activity page can be retried in place", async () => {
+    const turn = await feedTurn([...work(30), text("Done")])
+    const real = sim.api.fetchDittoAPIOrThrow!
+    let failures = 1
+    sim.api.fetchDittoAPIOrThrow = ((...args: never[]) => {
+      const [url] = args as unknown as [(uid: string) => string]
+      if (/\/activity\?/.test(url("u")) && failures-- > 0)
+        return Promise.reject(new Error("network blip"))
+      return real(...args)
+    }) as never
+    try {
+      renderTurn(turn)
+      fireEvent.click(
+        (await screen.findByTestId("feed-details")).querySelector("button")!
+      )
+      const retry = await screen.findByRole("button", { name: "Retry" })
+      expect(screen.queryAllByTestId("feed-activity-row")).toHaveLength(0)
+      fireEvent.click(retry)
+      await waitFor(() =>
+        expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(20)
+      )
+      expect(
+        lazyReads().filter((url) => /\/activity\?/.test(url))
+      ).toHaveLength(2)
+    } finally {
+      sim.api.fetchDittoAPIOrThrow = real
+    }
+  })
+
+  it("a cut text without an index says the rest can't be loaded", async () => {
+    const answer = `${"paragraph of the answer. ".repeat(1500)}THE END`
+    const turn = await feedTurn([text(answer)])
+    const part = turn.output![0]!
+    expect(part.truncated).toBeDefined()
+    delete part.index
+    renderTurn(turn)
+    expect(await screen.findByText("This item can't be loaded.")).toBeTruthy()
+    scrollIntoView('[data-testid="feed-text-tail"]')
+    await settle()
+    expect(lazyReads()).toEqual([])
+  })
+})
+
 describe("409 restart", () => {
   it("a changed turn reloads the thread's feed once and the read restarts at the new revision", async () => {
     const pair = addSimulatorPartsConversation(

@@ -417,15 +417,18 @@ function ActivityPage(props: {
 }) {
   const t = useT()
   const restart = useRestartOnChange()
+  // A retry is a new read: the attempt is part of the key, as in usePartChunks.
+  const [attempt, setAttempt] = createSignal(0)
   const page = createLazyRead(
     () => ({
       address: props.address,
       cursor: props.cursor,
       limit: props.limit,
       query: props.query ?? "",
+      attempt: attempt(),
     }),
     (key) =>
-      `${addressKey(key.address)}\0${key.cursor}\0${key.limit}\0${key.query}`,
+      `${addressKey(key.address)}\0${key.cursor}\0${key.limit}\0${key.query}\0${key.attempt}`,
     (key, signal) =>
       fetchFeedActivity(
         key.address,
@@ -464,7 +467,7 @@ function ActivityPage(props: {
         </p>
       </Show>
       <Show when={page.error()}>
-        <ReadFailed />
+        <ReadFailed onRetry={() => setAttempt((n) => n + 1)} />
       </Show>
       {/* Keyed by the part's index: a reread page (a new revision) keeps the
           open row, and its detail re-keys once instead of remounting. */}
@@ -917,6 +920,11 @@ export function FeedTextTail(props: {
       data-testid="feed-text-tail"
       data-feed-tail-done={done() ? "true" : "false"}
     >
+      {/* Without an index there is no part to read the rest from: say so
+          rather than leave a cut reply looking whole. */}
+      <Show when={props.part.index === undefined}>
+        <Unreadable />
+      </Show>
       <Show when={read.loading()}>
         <span class="block text-xs text-muted-foreground" role="status">
           {t(msg("Loading the rest…"))}

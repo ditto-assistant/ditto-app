@@ -21,7 +21,10 @@ import {
   utf8Length,
 } from "./conversationFeed"
 import { handleSimulatorRoutes } from "./routes"
-import { listSimulatorConversations } from "./mockChatState"
+import {
+  addSimulatorConversation,
+  listSimulatorConversations,
+} from "./mockChatState"
 import {
   LARGE_SPACE_20K_SCENARIO,
   LARGE_SPACE_SPECS,
@@ -466,5 +469,54 @@ describe("routes: cursors, revisions and errors", () => {
     const revision = (fresh.body.items as { revision: string }[])[0]!.revision
     expect(revision).not.toBe(item.revision)
     expect(route(`${base}/parts/1?revision=${revision}`).status).toBe(200)
+  })
+})
+
+describe("connector-private feed", () => {
+  it("drops imported connector batches before paging, like the backend filter", () => {
+    const session = "external:feed-test-connector-private"
+    const make = (id: string, source?: string) => {
+      const saved = addSimulatorConversation(
+        session,
+        [{ type: "text", content: id }],
+        `reply ${id}`,
+        id
+      )
+      saved.source = source
+    }
+    // Stored newest first, so add oldest first.
+    make("cp-1")
+    make("cp-batch-1", "chat:telegram:group")
+    make("cp-2", "connector_private")
+    make("cp-batch-2", "chat:slack:channel")
+    make("cp-3")
+    const read = (cursor: string, exclude: boolean) =>
+      route(
+        `/api/v5/users/u/conversations?limit=1&session_id=${encodeURIComponent(session)}` +
+          (exclude ? "&excludeConnectorBatches=true" : "") +
+          (cursor ? `&cursor=${cursor}` : "")
+      )
+    const walk = (exclude: boolean) => {
+      const ids: string[] = []
+      let cursor = ""
+      for (let guard = 0; guard < 10; guard++) {
+        const page = read(cursor, exclude)
+        expect(page.status).toBe(200)
+        ids.push(
+          ...(page.body.items as { id: string }[]).map((item) => item.id)
+        )
+        cursor = (page.body.nextCursor as string | undefined) ?? ""
+        if (!cursor) break
+      }
+      return ids
+    }
+    expect(walk(true)).toEqual(["cp-3", "cp-2", "cp-1"])
+    expect(walk(false)).toEqual([
+      "cp-3",
+      "cp-batch-2",
+      "cp-2",
+      "cp-batch-1",
+      "cp-1",
+    ])
   })
 })
