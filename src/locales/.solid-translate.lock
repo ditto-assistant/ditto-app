@@ -51617,6 +51617,18 @@
     "Your account has accepted. Your agent can continue; you can close this page.": {
       "hash": "f90b080a11d27f57",
       "source": "Your account has accepted. Your agent can continue; you can close this page."
+    },
+    "Continue campaign setup": {
+      "hash": "1729659d853001f2",
+      "source": "Continue campaign setup"
+    },
+    "Finish setup without reopening the ad link": {
+      "hash": "234e74b94a987ebf",
+      "source": "Finish setup without reopening the ad link"
+    },
+    "If you return to a tool setup started from an ad and accept Terms without the original link, Ditto can use the saved campaign details to continue setting up your tools.": {
+      "hash": "e451b76a462a256c",
+      "source": "If you return to a tool setup started from an ad and accept Terms without the original link, Ditto can use the saved campaign details to continue setting up your tools."
     }
   }
 }
