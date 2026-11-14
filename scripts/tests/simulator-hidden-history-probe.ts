@@ -12,8 +12,8 @@
  * leave-<surface>    An older page is in flight when the reader leaves for
  *                    Memories, Settings or the cards. That request is
  *                    aborted, no further page starts while away, the pages
- *                    already loaded stay, and back on the chat the next page
- *                    asks for the same cursor the aborted one did.
+ *                    already loaded stay, and back on the chat that page is
+ *                    asked for again, unprompted, with the same cursor.
  *
  * Requests are the simulator's own records (`simWire=1`, so a mocked request
  * follows its AbortSignal and records `aborted`). Every case asserts the
@@ -91,7 +91,8 @@ const cachedPairs = (page: Page, session: string) =>
       ).__dittoSimulator
         .queryStates()
         .find(
-          (query) => query.queryKey[0] === "conversations" && query.queryKey[3] === id
+          (query) =>
+            query.queryKey[0] === "conversations" && query.queryKey[3] === id
         )?.itemCount ?? 0,
     session
   )
@@ -165,7 +166,8 @@ async function seedAndOpen(page: Page, rows: unknown[], title: string) {
     session
   )
   await page.waitForFunction(
-    () => document.querySelectorAll(".message-pair[data-message-id]").length > 0,
+    () =>
+      document.querySelectorAll(".message-pair[data-message-id]").length > 0,
     undefined,
     { timeout: 60_000 }
   )
@@ -360,6 +362,7 @@ async function leaveMidPage(
     const leftRequest = all[inFlightIndex]
     const startedAway = olderPages(all.slice(leftAt), session)
     const pairsAway = await cachedPairs(page, session)
+    const returnAt = (await requests(page)).length
     if (surface === "cards") await closeCards(page)
     else
       await page.evaluate(
@@ -378,14 +381,21 @@ async function leaveMidPage(
       { timeout: 30_000 }
     )
     const rowsBack = (await feedGeometry(page))?.rows ?? 0
-    const backAt = (await requests(page)).length
-    const backDeadline = Date.now() + 20_000
+    // The page the reader asked for is asked for again on return, with no
+    // gesture: a reader parked at the oldest row has no scroll left to ask.
+    const resumeDeadline = Date.now() + 4000
     let next: SimRequest | undefined
+    while (!next && Date.now() < resumeDeadline) {
+      await page.waitForTimeout(150)
+      next = olderPages((await requests(page)).slice(returnAt), session)[0]
+    }
+    const resumedWithoutGesture = !!next
+    const backDeadline = Date.now() + 20_000
     while (!next && Date.now() < backDeadline) {
       await feed.hover({ position: { x: 8, y: 8 } })
       await page.mouse.wheel(0, -5_000_000)
       await page.waitForTimeout(150)
-      next = olderPages((await requests(page)).slice(backAt), session)[0]
+      next = olderPages((await requests(page)).slice(returnAt), session)[0]
     }
     const sameCursor = !!next && cursorOf(next) === cursorOf(inFlight)
     return {
@@ -395,7 +405,9 @@ async function leaveMidPage(
         startedAway.length === 0 &&
         pairsAway === pairsBefore &&
         rowsBack > 0 &&
+        resumedWithoutGesture &&
         sameCursor,
+      resumedWithoutGesture,
       inFlightAborted: leftRequest?.aborted === true,
       inFlightCompletedAway:
         leftRequest?.end !== undefined && leftRequest.aborted !== true,

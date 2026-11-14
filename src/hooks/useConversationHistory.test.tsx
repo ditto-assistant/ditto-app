@@ -2280,7 +2280,10 @@ describe("cached conversation startup", () => {
         (old: { pages: { items: unknown[] }[]; pageParams: unknown[] }) => ({
           ...old,
           pages: [
-            { ...old.pages[0], items: [pair("arrived"), ...old.pages[0].items] },
+            {
+              ...old.pages[0],
+              items: [pair("arrived"), ...old.pages[0].items],
+            },
             ...old.pages.slice(1),
           ],
         })

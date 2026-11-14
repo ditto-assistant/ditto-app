@@ -1521,10 +1521,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   }
   // Leaving stops the older page this feed asked for: its rows would land
   // where nobody reads them. A head refresh is left alone, and the pages
-  // already held stay (the cancel reverts to the cache as it stands).
+  // already held stay (the cancel reverts to the cache as it stands). The
+  // reader did ask for that page, so it is asked for again on their return;
+  // a reader parked at the oldest row has no scroll left to ask with.
+  let resumeOlderPage: string | undefined
   createEffect(transcriptShown, (shown, wasShown) => {
-    if (!shown && wasShown && autoLoadPending.has(feedKey()))
+    if (
+      !shown &&
+      wasShown &&
+      autoLoadPending.has(feedKey()) &&
       conversationHistory.cancelOlderPageFetch()
+    )
+      resumeOlderPage = feedKey()
   })
 
   // A refresh can temporarily make an automatic page request a no-op.
@@ -1536,9 +1544,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     ([scope, shown, fetching]) => {
       if (!shown || fetching) return
       requestAnimationFrame(() => {
-        if (
-          feedKey() === scope &&
-          feedScroll?.element.isConnected &&
+        if (feedKey() !== scope || !feedScroll?.element.isConnected) return
+        if (resumeOlderPage === scope) {
+          resumeOlderPage = undefined
+          void fetchApproachingOlderMessages()
+        } else if (
           feedScroll.metrics().maxScroll === 0 &&
           feedScroll.element.querySelector(".message-pair[data-message-id]")
         )
@@ -1572,6 +1582,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       setReserveLatestTurn(false)
       autoLoadFailed.clear()
       underfillRounds.clear()
+      resumeOlderPage = undefined
     },
     { defer: true }
   )
