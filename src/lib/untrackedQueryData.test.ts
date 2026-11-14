@@ -1,6 +1,6 @@
-import { createMemo, createRoot, createSignal, flush } from "solid-js"
+import { createMemo, createRoot, createSignal, flush, untrack } from "solid-js"
 import { describe, expect, it } from "vitest"
-import { untrackedQueryData } from "./untrackedQueryData"
+import { untrackedQueryData, untrackedSettled } from "./untrackedQueryData"
 
 /**
  * Behavioural oracle rather than a source assertion: make reading `data` touch
@@ -114,5 +114,32 @@ describe("untrackedQueryData", () => {
         fetchStatus: "idle",
       })
     ).toBeUndefined()
+  })
+})
+
+describe("untrackedSettled", () => {
+  it("returns undefined for a pending value instead of throwing NotReadyError", async () => {
+    let resolve!: (value: string) => void
+    await createRoot(async (dispose) => {
+      const scope = createMemo(
+        () => new Promise<string>((done) => (resolve = done))
+      )
+      // The raw read is what a cache listener used to do.
+      expect(() => untrack(scope)).toThrow()
+      expect(untrackedSettled(scope)).toBeUndefined()
+      resolve("A")
+      await Promise.resolve()
+      flush()
+      expect(untrackedSettled(scope)).toBe("A")
+      dispose()
+    })
+  })
+
+  it("rethrows errors that are not a pending read", () => {
+    expect(() =>
+      untrackedSettled(() => {
+        throw new Error("real failure")
+      })
+    ).toThrow("real failure")
   })
 })

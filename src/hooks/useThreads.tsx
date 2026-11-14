@@ -47,6 +47,7 @@ import {
 } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { notifyError } from "@/lib/errors"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/firebaseConfig"
@@ -1455,16 +1456,15 @@ export function useThreadSearch(
     queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== "updated" && event.type !== "removed") return
       if (event.type === "updated" && event.action.type === "fetch") return
-      if (
-        JSON.stringify(event.query.queryKey) ===
-        JSON.stringify(
-          searchSessionsKey(
-            activeKgID() ?? "",
-            user()?.uid ?? "",
-            searchQuery().toLowerCase()
-          )
+      // The graph scope can be resolving mid-switch; see untrackedSettled.
+      const key = untrackedSettled(() =>
+        searchSessionsKey(
+          activeKgID() ?? "",
+          user()?.uid ?? "",
+          searchQuery().toLowerCase()
         )
       )
+      if (key && JSON.stringify(event.query.queryKey) === JSON.stringify(key))
         setRevision((value) => value + 1)
     })
   )
