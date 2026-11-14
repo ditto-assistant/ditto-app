@@ -52193,6 +52193,18 @@
     "When you copy or edit a long message, Ditto loads its full text first instead of using an incomplete preview.": {
       "hash": "7cbdc8e57de0621a",
       "source": "When you copy or edit a long message, Ditto loads its full text first instead of using an incomplete preview."
+    },
+    "Open chats and agents in the selected space": {
+      "hash": "689cd7361e3b3cb1",
+      "source": "Open chats and agents in the selected space"
+    },
+    "Switch between spaces reliably": {
+      "hash": "9823b08cf6e86d11",
+      "source": "Switch between spaces reliably"
+    },
+    "When you switch spaces several times, Ditto now opens chats and agents from the space you selected instead of carrying over a view from the previous one.": {
+      "hash": "fb7d4f392a5ce09f",
+      "source": "When you switch spaces several times, Ditto now opens chats and agents from the space you selected instead of carrying over a view from the previous one."
     }
   }
 }
