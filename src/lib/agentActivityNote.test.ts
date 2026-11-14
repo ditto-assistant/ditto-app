@@ -76,6 +76,39 @@ describe("agentActivityNoteKind", () => {
     ).toBeNull()
   })
 
+  it("judges a bounded-feed turn by its summary, or by its parts without one", () => {
+    const unanswered = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "t1", name: "ask_user", args: "{}" },
+      },
+    ] as Memory["output"]
+    const feed = (activity?: { pendingToolCallCount: number }) =>
+      ({ revision: "1", activity }) as unknown as Memory["feed"]
+    // The summary counts a pending call the feed did not send.
+    expect(
+      agentActivityNoteKind(
+        pair({
+          messageOrigin: "mcp",
+          output: [{ type: "text", content: "hi" }],
+          feed: feed({ pendingToolCallCount: 1 }),
+        }),
+        saved
+      )
+    ).toBeNull()
+    // No summary: a pending call it did send keeps the turn inline.
+    expect(
+      agentActivityNoteKind(
+        pair({ messageOrigin: "mcp", output: unanswered, feed: feed() }),
+        saved
+      )
+    ).toBeNull()
+    expect(
+      agentActivityNoteKind(pair({ messageOrigin: "mcp", feed: feed() }), saved)
+    ).toBe("exchange")
+  })
+
   it("folds an agent-saved memory into a saved note", () => {
     expect(
       agentActivityNoteKind(

@@ -42,7 +42,7 @@ import {
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
-import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { fetchConversationHistoryPage } from "@/api/conversationFeed"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
@@ -1698,16 +1698,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (visited.has(cursor))
         throw new Error("Conversation pagination did not advance")
       visited.add(cursor)
-      const params = new URLSearchParams({ limit: "5" })
-      if (cursor) params.set("cursor", cursor)
-      if (sessionID !== "main") params.set("session_id", sessionID)
-      if (graphID) params.set("kg", graphID)
-      if (excludeConnectorBatches) params.set("excludeConnectorBatches", "true")
-      const page = await fetchDittoAPIOrThrow(
-        () => `/api/v2/users/${uid}/conversations?${params}`,
-        ConversationResponseSchema,
-        { signal }
-      )
+      // The bounded v5 feed, falling back to v2 on a backend without it.
+      const page = await fetchConversationHistoryPage({
+        uid,
+        graphID,
+        sessionID,
+        cursor,
+        excludeConnectorBatches,
+        signal,
+      })
       signal?.throwIfAborted()
       for (const item of page.items) {
         if (!seen.has(item.id)) {

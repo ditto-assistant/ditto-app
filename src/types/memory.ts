@@ -7,6 +7,10 @@ import type { MessageContext } from "@/types/messageContext"
 import type { TokenUsage } from "@/api/LLM"
 import type { PairMetadata } from "@/api/workflowSuggestions"
 import { StoredContentType } from "@/types/content"
+import type {
+  FeedPartMarkers,
+  FeedSummary,
+} from "@/api/conversationFeedSummary"
 
 // ============================================================================
 // Content Types (shared across memories API)
@@ -61,6 +65,15 @@ export interface ContentV2 {
   // (gen_ui) card. Stamped by the backend at save time — see backend#2224 —
   // so the sent bubble's link back to its card survives reloads.
   a2ui?: A2UIPairProvenance
+  // Bounded v5 feed markers (DITTO-2802): the part's index in the stored
+  // array, and whether its body was cut (`truncated`) or left out
+  // (`deferred`). Absent on v2 history and on streamed parts.
+  index?: FeedPartMarkers["index"]
+  truncated?: FeedPartMarkers["truncated"]
+  deferred?: FeedPartMarkers["deferred"]
+  // On a kept tool result whose call the feed left out: that call's name.
+  callName?: FeedPartMarkers["callName"]
+  callIndex?: FeedPartMarkers["callIndex"]
 }
 
 // Which generated card a user turn answered. cardTitle/actionLabel are
@@ -172,4 +185,8 @@ export interface Memory {
   vector_distance?: number
   depth?: number
   children?: Memory[]
+  // Present only on a turn read from the bounded v5 feed (DITTO-2802): what
+  // it left out (counts, activity summary, revision) and where to read it.
+  // A turn without it carries every part, as v2 history and live streams do.
+  feed?: FeedSummary
 }

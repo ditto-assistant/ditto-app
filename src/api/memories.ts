@@ -6,6 +6,7 @@ import { formatTimestamp } from "@/lib/time"
 import type { ContentV2, Memory } from "@/types/memory"
 import type { StoredContentType } from "@/types/content"
 import { PairMetadataSchema } from "@/api/workflowSuggestions"
+import { MemoryFeedSummarySchema } from "@/api/conversationFeedSummary"
 
 // Re-export types for backwards compatibility
 export type { Memory } from "@/types/memory"
@@ -277,6 +278,9 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   feedbackComment: z.string().optional(),
   hasImages: z.boolean().optional(),
   imageUrls: z.array(z.string()).optional(),
+  // Set by the v5 feed reader (feedItemToMemory), kept on re-parse so a
+  // restored row still knows what it left out.
+  feed: MemoryFeedSummarySchema.optional().catch(undefined),
 })
 
 const MemoriesResponseSchema = z.object({

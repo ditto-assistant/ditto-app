@@ -27,6 +27,7 @@ import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { msg, T, useT, Var } from "@/i18n"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { type FeedSummary, fetchFullPartText } from "@/api/conversationFeed"
 import { engagement } from "@/lib/engagement"
 import {
   HapticPattern,
@@ -211,6 +212,11 @@ interface ChatMessageProps {
    * bubble's alignment on every layout): the end-of-turn workflow suggestion.
    */
   afterReply?: JSX.Element
+  /**
+   * This turn came from the bounded v5 feed (DITTO-2802): its parts are only
+   * those shown by default, and the summary says where to read the rest.
+   */
+  feed?: FeedSummary
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -269,6 +275,84 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     return props.content ?? ""
   }
 
+  // A bounded-feed turn's lazy reads go to this pair, at this revision.
+  const feedAddress = createMemo(() =>
+    props.feed
+      ? {
+          pairId: props.menuProps.id,
+          graph: props.feed.graph,
+          session: props.feed.session,
+          revision: props.feed.revision,
+        }
+      : undefined
+  )
+  const feedFor = (side: "input" | "output") => {
+    const address = feedAddress()
+    return address && props.feed
+      ? { address, summary: props.feed, side }
+      : undefined
+  }
+  // Copy and Edit need every byte. A feed text over 16 KiB arrives cut
+  // (`truncated`); read the rest first, on demand.
+  const messageTextParts = () => {
+    const side =
+      props.inputParts && props.inputParts.length > 0
+        ? ("input" as const)
+        : ("output" as const)
+    const parts =
+      (side === "input" ? props.inputParts : props.outputParts)?.filter(
+        (part) => part.type === "text"
+      ) ?? []
+    return { side, parts }
+  }
+  /** Whether Copy/Edit must read more than the feed sent. */
+  const messageTextIsCut = () =>
+    !!feedAddress() &&
+    messageTextParts().parts.some((part) => part.truncated || part.deferred)
+  const getFullMessageText = async (): Promise<string> => {
+    const address = feedAddress()
+    const { side, parts } = messageTextParts()
+    if (!address || !messageTextIsCut()) return getMessageText()
+    const texts = await Promise.all(
+      parts.map((part) =>
+        part.truncated || part.deferred
+          ? fetchFullPartText(address, part, side)
+          : Promise.resolve(part.content)
+      )
+    )
+    return texts.join("")
+  }
+
+  // The whole text of a cut message, read when its actions menu opens (not on
+  // render: nothing loads until someone asks for it). A new revision is a new
+  // text, so the read is dropped and taken again on the next open.
+  const [wholeText, setWholeText] = createSignal<string | undefined>()
+  let wholeTextRead: Promise<void> | undefined
+  createEffect(
+    () => feedAddress()?.revision,
+    () => {
+      setWholeText(undefined)
+      wholeTextRead = undefined
+    }
+  )
+  const readWholeTextForActions = () => {
+    if (!messageTextIsCut() || wholeTextRead) return
+    const read = getFullMessageText().then(
+      (text) => {
+        if (wholeTextRead === read) setWholeText(text)
+      },
+      () => {
+        if (wholeTextRead !== read) return
+        // Cleared, so reopening the menu reads again.
+        wholeTextRead = undefined
+        toast.error(t(msg("Couldn't load the whole message.")))
+      }
+    )
+    wholeTextRead = read
+  }
+  /** The message text the actions act on: the whole text, or none yet. */
+  const actionText = () => (messageTextIsCut() ? wholeText() : getMessageText())
+
   const hasOnlyEditableText = createMemo(
     () =>
       getMessageText().trim().length > 0 &&
@@ -304,13 +388,30 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // until Submit, so Cancel has no server or cache side effects.
   const onEdit = () => {
     if (!canEdit()) return
-    const text = getMessageText()
-    if (props.kgID !== undefined) {
-      compose.beginMessageEdit(props.menuProps.id, text, props.kgID)
-    } else {
-      compose.beginMessageEdit(props.menuProps.id, text)
+    const begin = (text: string) => {
+      if (props.kgID !== undefined) {
+        compose.beginMessageEdit(props.menuProps.id, text, props.kgID)
+      } else {
+        compose.beginMessageEdit(props.menuProps.id, text)
+      }
     }
-    compose.focusMainInput()
+    // Only a cut feed text waits on the network; everything else is at hand.
+    if (!messageTextIsCut()) {
+      begin(getMessageText())
+      compose.focusMainInput()
+      return
+    }
+    void getFullMessageText().then(
+      (text) => {
+        // The read can resolve after another edit began; an edit already open
+        // is not this one's to take focus from.
+        if (compose.editingMessage()) return
+        begin(text)
+        if (compose.editingMessage()?.pairID === props.menuProps.id)
+          compose.focusMainInput()
+      },
+      () => toast.error(t(msg("Couldn't load the whole message to edit it.")))
+    )
   }
 
   // Memoize hasContent: avoids re-evaluating array length checks on every
@@ -583,7 +684,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     triggerHaptic(HapticPattern.Light)
     if (isAndroidExplicitContentHidden()) return false
 
-    const textToCopy = getMessageText()
+    let textToCopy = getMessageText()
+    if (messageTextIsCut()) {
+      try {
+        textToCopy = await getFullMessageText()
+      } catch {
+        toast.error(t(msg("Couldn't load the whole message to copy it.")))
+        return false
+      }
+    }
 
     // Copy to clipboard - inline feedback handled by the caller.
     // copyTextToClipboard falls back to execCommand on mobile
@@ -736,20 +845,26 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   ? (responseModel() ?? undefined)
                   : undefined
               }
-              canCopyUnformatted={hasCopyableRenderedMarkdown()}
-              copyUnformattedSource={getMessageText()}
+              // These take the text as it is now. While a feed text is cut
+              // they would act on a prefix, so they use the whole text, read
+              // when the actions menu opens.
+              canCopyUnformatted={
+                hasCopyableRenderedMarkdown() && actionText() !== undefined
+              }
+              copyUnformattedSource={actionText() ?? ""}
               saveResponseSource={
                 !connectorSource() && hasCopyableRenderedMarkdown()
-                  ? getMessageText()
+                  ? actionText()
                   : undefined
               }
               forwardSource={
                 props.canForwardToAgent &&
                 !connectorSource() &&
                 !isAndroidExplicitContentHidden()
-                  ? getMessageText()
+                  ? actionText()
                   : undefined
               }
+              onMenuOpen={readWholeTextForActions}
               pairID={props.menuProps.id}
               tracksEngagement={isModelReply()}
               kgID={props.kgID}
@@ -935,6 +1050,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                 parts={props.inputParts!}
                                 keyPrefix="in"
                                 genUIEnabled={props.genUIEnabled}
+                                feed={feedFor("input")}
                               />
                             }
                           >
@@ -996,6 +1112,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     answerBubble={isAssistantBubble()}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
+                                    feed={feedFor("output")}
                                     // The start line while the reply starts
                                     // (from before its first part), then
                                     // what Ditto recalled, which stays.
@@ -1010,6 +1127,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                         <RecalledMemories
                                           parts={props.outputParts}
                                           starting={!!isStreaming()}
+                                          feedCount={
+                                            props.feed?.seedMemoryCount
+                                          }
+                                          feedAddress={feedAddress()}
                                         />
                                       </>
                                     }
