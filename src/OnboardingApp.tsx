@@ -7,6 +7,7 @@ import ConsentGate from "@/components/onboarding/ConsentGate"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 
+const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const Login = lazy(() => import("@/components/Login"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
@@ -77,6 +78,24 @@ const OnboardingRouter = createRouter({
           <ConsentGate>
             <MCPSettings />
           </ConsentGate>
+        </Loading>
+      ),
+    },
+
+    /*
+     * The agent consent path's link (DITTO-2772): `heyditto consent` or the
+     * request_consent MCP tool hands it to the account's owner. Signed in and
+     * past the consent step, the page tells the waiting agent.
+     */
+    {
+      path: "/mcp/consent",
+      component: () => (
+        <Loading fallback={<PageLoader />}>
+          <AuthenticatedRoute>
+            <ConsentGate>
+              <TermsConsentRequest />
+            </ConsentGate>
+          </AuthenticatedRoute>
         </Loading>
       ),
     },
