@@ -51,11 +51,18 @@ const accessFetching = (page: Page) =>
 
 async function waitForAccess(page: Page, fetching: boolean) {
   await page.waitForFunction(
-    ({ key, fetching }) =>
-      (window as unknown as { __dittoSimulator: Sim }).__dittoSimulator
+    ({ key, fetching }) => {
+      const queries = (
+        window as unknown as { __dittoSimulator: Sim }
+      ).__dittoSimulator
         .queryStates()
         .filter((q) => q.queryKey[0] === key)
-        .every((q) => (q.fetchStatus === "fetching") === fetching),
+      // An empty list is "every" too: wait until the access query exists.
+      return (
+        queries.length > 0 &&
+        queries.every((q) => (q.fetchStatus === "fetching") === fetching)
+      )
+    },
     { key: ACCESS, fetching },
     { timeout: 30_000, polling: 20 }
   )
@@ -70,7 +77,7 @@ async function overlapAccessRefetch(page: Page) {
         __SOLID_PULSE__: { run: (c: string, a: unknown) => Promise<unknown> }
       }
     ).__SOLID_PULSE__
-    void pulse.run("query.invalidate", { key: JSON.stringify([key]) })
+    void pulse.run("query.invalidate", { key: [key] })
   }, ACCESS)
   await page.waitForFunction(
     (key) =>
@@ -111,14 +118,15 @@ async function switchTo(
       return true
     }),
     new Promise<false>((resolve) =>
-      setTimeout(() => resolve(false), LAND_MS + 5_000)
+      // Two visibility waits and a fill, each bounded by LAND_MS.
+      setTimeout(() => resolve(false), 3 * LAND_MS + 5_000)
     ),
   ]).catch((error: unknown) => {
     throw new Error(`${where}: switch to ${alias} did not land: ${error}`)
   })
   if (!landed)
     throw new Error(
-      `${where}: switch to ${alias} never returned within ${LAND_MS + 5_000}ms`
+      `${where}: switch to ${alias} never returned within ${3 * LAND_MS + 5_000}ms`
     )
   return Date.now() - t0
 }
