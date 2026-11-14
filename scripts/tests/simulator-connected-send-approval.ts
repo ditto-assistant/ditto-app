@@ -83,7 +83,7 @@ const evidence: Record<string, unknown>[] = []
 const browser = await chromium.launch({ headless: true })
 try {
   for (const viewport of [
-    { width: 1280, height: 900 },
+    { width: 1280, height: 800 },
     { width: 390, height: 844 },
   ]) {
     for (const theme of ["light", "dark"] as const) {
@@ -158,6 +158,99 @@ try {
         await assertCalm(page, `${tag}/${state}`)
         await shot(`${state}-pending`)
       }
+
+      // Native QA R1.1, the exact sequence: on connected Gmail compose,
+      // edit subject and body, fill Cc "ana", wait for Ana, fill "bo l"
+      // and press Enter at once. The previous query's contact must never
+      // be added, and Send must stay off for the unresolved text.
+      await show(page, "send-gmail-compose")
+      // The fixture's frame fits the viewport, scrolling inside if needed.
+      const frame = await page
+        .getByRole("region", { name: "Connected send approval review" })
+        .evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          return {
+            bottom: box.bottom,
+            viewport: window.innerHeight,
+            scrolls:
+              el.scrollHeight <= el.clientHeight ||
+              getComputedStyle(el).overflowY !== "visible",
+          }
+        })
+      assert(
+        frame.bottom <= frame.viewport + 1 && frame.scrolls,
+        `${tag}: fixture frame overflows the viewport ${JSON.stringify(frame)}`
+      )
+      await card(page)
+        .locator("[data-email-subject]")
+        .fill("Updated Thursday plan")
+      await card(page)
+        .locator("[data-email-body]")
+        .fill("A harmless edited message.")
+      const quick = card(page).getByRole("combobox", { name: /add to cc/i })
+      await quick.fill("ana")
+      await card(page)
+        .locator('[data-contact-suggestion="ana.ruiz@example.com"]')
+        .waitFor({ state: "visible", timeout: 5000 })
+      // The change and the Enter in ONE task, as a fast native fill then
+      // Enter can land: Playwright's fill() and press() are separate tasks,
+      // which let Solid flush between them and hid this race before.
+      await quick.evaluate((el: HTMLInputElement) => {
+        const setValue = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )!.set!
+        setValue.call(el, "bo l")
+        el.dispatchEvent(new InputEvent("input", { bubbles: true }))
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      })
+      await page.waitForTimeout(100)
+      assert.equal(
+        await card(page).locator('[data-recipient^="ana."]').count(),
+        0,
+        `${tag}: Enter right after the query changed added the previous contact`
+      )
+      assert(
+        await card(page).locator("[data-email-send]").isDisabled(),
+        `${tag}: Send must stay off for unresolved typed text`
+      )
+      // Choosing Bo once it answers works.
+      await card(page)
+        .locator('[data-contact-suggestion="bo@example.net"]')
+        .waitFor({ state: "visible", timeout: 5000 })
+      await quick.press("Enter")
+      await card(page)
+        .locator('[data-recipient="bo@example.net"]')
+        .waitFor({ state: "visible" })
+      // R1.3: while Sending, the card shows what was submitted.
+      await card(page).locator("[data-email-send]").click()
+      await card(page)
+        .locator("[data-email-status]", { hasText: "Sending" })
+        .waitFor({ state: "visible", timeout: 2000 })
+      const sending = await card(page).innerText()
+      assert(
+        sending.includes("Updated Thursday plan") &&
+          sending.includes("A harmless edited message.") &&
+          sending.includes("bo@example.net") &&
+          !sending.includes("Meet at 6 by the north entrance"),
+        `${tag}: Sending showed a different email than the one sent`
+      )
+      await card(page)
+        .locator('[data-email-outcome="applied"]')
+        .waitFor({ state: "visible", timeout: 5000 })
+      const sentCompose = await card(page).innerText()
+      assert(
+        sentCompose.includes("Updated Thursday plan") &&
+          sentCompose.includes("bo@example.net"),
+        `${tag}: the outcome lost the sent edits`
+      )
+      await shot("gmail-compose-sent")
 
       // Gmail: chips, keyboard suggestion, typed address, refused header.
       await show(page, "send-gmail")

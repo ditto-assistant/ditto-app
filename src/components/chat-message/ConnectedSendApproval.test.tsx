@@ -834,3 +834,151 @@ describe("HTML a card can't edit losslessly", () => {
     ).toHaveAttribute("contenteditable", "true")
   })
 })
+
+// Native QA R1.1: in a real browser, filling the field and pressing Enter
+// can run in one task, before Solid has committed the cleared list. These
+// tests deliberately do not flush between the change and the choice.
+describe("a choice made right after the query changed", () => {
+  const field = () => screen.getByRole("combobox", { name: /add to cc/i })
+  const anaAnswer = {
+    ok: {
+      status: "ok",
+      contacts: [
+        { name: "Ana Ruiz", email: "ana.ruiz@example.com" },
+        { name: "Ana Okafor", email: "ana.okafor@example.org" },
+      ],
+    },
+    err: undefined,
+  }
+  const showAna = async () => {
+    api.get.mockResolvedValue(emailRow())
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(), { target: { value: "ana" } })
+    flush()
+    await screen.findByText("ana.ruiz@example.com")
+  }
+
+  it("Enter never adds the previous query's contact", async () => {
+    api.contacts
+      .mockResolvedValueOnce(anaAnswer)
+      .mockImplementation(() => new Promise(() => {}))
+    await showAna()
+    fireEvent.input(field(), { target: { value: "bo l" } })
+    fireEvent.keyDown(field(), { key: "Enter" })
+    flush()
+    expect(screen.queryByRole("button", { name: /Remove ana\./ })).toBeNull()
+    expect(field()).toHaveValue("bo l")
+    expect(sendButton()).toBeDisabled()
+  })
+
+  it("Enter reads the field itself, even before its input event is handled", async () => {
+    api.contacts
+      .mockResolvedValueOnce(anaAnswer)
+      .mockImplementation(() => new Promise(() => {}))
+    await showAna()
+    // The value changes with no input event yet (an IME, autofill, a
+    // handler that has not run): the list still answers "ana".
+    ;(field() as HTMLInputElement).value = "bo l"
+    fireEvent.keyDown(field(), { key: "Enter" })
+    flush()
+    expect(screen.queryByRole("button", { name: /Remove ana\./ })).toBeNull()
+  })
+
+  it("a pointer on a row left from the old query adds nothing", async () => {
+    api.contacts
+      .mockResolvedValueOnce(anaAnswer)
+      .mockImplementation(() => new Promise(() => {}))
+    await showAna()
+    const stale = screen
+      .getByText("ana.ruiz@example.com")
+      .closest("[role=option]") as HTMLElement
+    fireEvent.input(field(), { target: { value: "bo l" } })
+    fireEvent.pointerDown(stale)
+    flush()
+    expect(screen.queryByRole("button", { name: /Remove ana\./ })).toBeNull()
+  })
+
+  it("an old answer that lands while the new search is out is not chosen", async () => {
+    let first!: (value: unknown) => void
+    api.contacts
+      .mockImplementationOnce(() => new Promise((resolve) => (first = resolve)))
+      .mockImplementation(() => new Promise(() => {}))
+    api.get.mockResolvedValue(emailRow())
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(), { target: { value: "ana" } })
+    flush()
+    await waitFor(() => expect(api.contacts).toHaveBeenCalledTimes(1))
+    fireEvent.input(field(), { target: { value: "bo l" } })
+    flush()
+    await waitFor(() => expect(api.contacts).toHaveBeenCalledTimes(2))
+    first(anaAnswer)
+    await Promise.resolve()
+    fireEvent.keyDown(field(), { key: "Enter" })
+    flush()
+    expect(screen.queryByText("ana.ruiz@example.com")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Remove ana\./ })).toBeNull()
+  })
+
+  it("still adds the current query's contact by Enter", async () => {
+    api.contacts.mockResolvedValue(anaAnswer)
+    await showAna()
+    fireEvent.keyDown(field(), { key: "Enter" })
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Remove ana.ruiz@example.com" })
+    ).toBeInTheDocument()
+  })
+})
+
+// Native QA R1.3: while Sending, the card shows the email being sent.
+describe("an email being sent", () => {
+  it("keeps the submitted edits on screen until the outcome", async () => {
+    api.get.mockResolvedValue(emailRow())
+    let finish!: (value: unknown) => void
+    api.approve.mockImplementation(
+      () => new Promise((resolve) => (finish = resolve))
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Updated Thursday plan" },
+    })
+    flush()
+    fireEvent.input(screen.getByLabelText("Email message"), {
+      target: { value: "Edited body." },
+    })
+    flush()
+    fireEvent.input(screen.getByRole("combobox", { name: /add to cc/i }), {
+      target: { value: "cc@example.com" },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sending…", { selector: "[data-email-status]" })
+    expect(
+      screen.getByRole("heading", { name: "Updated Thursday plan" })
+    ).toBeVisible()
+    expect(screen.getByText("Edited body.")).toBeVisible()
+    expect(screen.getByText("cc@example.com")).toBeVisible()
+    expect(screen.queryByText("See you Thursday.")).toBeNull()
+    finish(
+      ok(
+        emailRow(
+          {
+            editable: false,
+            subject: "Updated Thursday plan",
+            body: "Edited body.",
+            cc: ["cc@example.com"],
+          },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(
+      screen.getByRole("heading", { name: "Updated Thursday plan" })
+    ).toBeVisible()
+  })
+})

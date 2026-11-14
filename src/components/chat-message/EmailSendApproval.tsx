@@ -121,6 +121,14 @@ export const EmailSendApproval: Component<{
     html() ? emailHtmlEditableInPlace(p()?.body ?? "") : true
   )
   const bodyEditable = () => editable("body") && htmlInPlace()
+  // May the field still change, versus whose value the card shows. While
+  // Sending, the fields lock but keep showing what was submitted: drawing
+  // the server's original there would show a different email than the one
+  // being sent, until the outcome arrives with the sent values.
+  const shows = (field: string) =>
+    (props.state() === "pending" || props.state() === "approving") &&
+    !!p()?.editable &&
+    !!p()?.editableFields?.includes(field)
 
   // What the card shows: the person's change where there is one (and the
   // field may still change), else the server's value.
@@ -129,7 +137,7 @@ export const EmailSendApproval: Component<{
     server: NonNullable<EmailDraft[K]>
   ): NonNullable<EmailDraft[K]> => {
     const value = props.draft()[field]
-    return editable(field) && value !== undefined
+    return shows(field) && value !== undefined
       ? (value as NonNullable<EmailDraft[K]>)
       : server
   }
@@ -140,7 +148,7 @@ export const EmailSendApproval: Component<{
     pick("subject", p()?.subject ?? props.placeholderSubject?.() ?? "")
   const serverBody = () => p()?.body ?? ""
   const body = () =>
-    bodyEditable() && props.draft().body !== undefined
+    shows("body") && htmlInPlace() && props.draft().body !== undefined
       ? (props.draft().body ?? "")
       : serverBody()
 

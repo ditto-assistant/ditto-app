@@ -86,7 +86,20 @@ export const RecipientField: Component<{
   let generation = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let controller: AbortController | undefined
+  // What the list on screen answers, kept outside Solid: a signal write
+  // lands when the batch ends, so a handler running right after the text
+  // changed (fill, then Enter, in one task) would still read the previous
+  // query's list and pick its contact. Every choice, by keyboard or
+  // pointer, is checked against this stamp and the field's live value.
+  let shown:
+    | { query: string; list: ApprovalContact[]; active: number }
+    | undefined
+  const current = (value: string) =>
+    shown && shown.query === value.trim() && shown.list.length > 0
+      ? shown
+      : undefined
   const clearSuggestions = () => {
+    shown = undefined
     generation += 1
     if (timer) clearTimeout(timer)
     timer = undefined
@@ -129,14 +142,20 @@ export const RecipientField: Component<{
             return
           }
           setNotice("")
-          if (left || disabled() || typed.trim() !== trimmed) return
+          if (left || disabled() || (input?.value ?? typed).trim() !== trimmed)
+            return
           const found = (response.ok.contacts ?? []).filter(
             (contact) =>
               normalizeAddress(contact.email) !== null &&
               !hasAddress(props.values(), contact.email)
           )
+          shown = {
+            query: trimmed,
+            list: found,
+            active: found.length > 0 ? 0 : -1,
+          }
           setSuggestions(found)
-          setActive(found.length > 0 ? 0 : -1)
+          setActive(shown.active)
           setOpen(found.length > 0)
         },
         () => {
@@ -319,20 +338,33 @@ export const RecipientField: Component<{
                 // The field's own value is the truth: the card can clear
                 // or restore the pending text (Undo, a remount).
                 typed = event.currentTarget.value
-                const list = suggestions()
-                if (event.key === "ArrowDown" && list.length > 0) {
+                // Only a list that answers what is in the field right now.
+                const live = current(typed)
+                if (!live && shown) {
+                  // Drop the stale list without cancelling a search for
+                  // the new text that may already be on its way.
+                  shown = undefined
+                  setSuggestions([])
+                  setOpen(false)
+                  setActive(-1)
+                }
+                if (event.key === "ArrowDown" && live) {
                   event.preventDefault()
+                  live.active = (live.active + 1) % live.list.length
                   setOpen(true)
-                  setActive((index) => (index + 1) % list.length)
-                } else if (event.key === "ArrowUp" && list.length > 0) {
+                  setActive(live.active)
+                } else if (event.key === "ArrowUp" && live) {
                   event.preventDefault()
+                  live.active =
+                    live.active <= 0 ? live.list.length - 1 : live.active - 1
                   setOpen(true)
-                  setActive((index) =>
-                    index <= 0 ? list.length - 1 : index - 1
-                  )
+                  setActive(live.active)
                 } else if (event.key === "Enter") {
-                  const chosen = active() >= 0 ? list[active()] : undefined
-                  if (open() && chosen) {
+                  const chosen =
+                    live && live.active >= 0
+                      ? live.list[live.active]
+                      : undefined
+                  if (chosen) {
                     event.preventDefault()
                     choose(chosen)
                   } else if (typed.trim()) {
@@ -400,9 +432,24 @@ export const RecipientField: Component<{
                     // input's blur, which would commit the typed text first.
                     onPointerDown={(event) => {
                       event.preventDefault()
-                      choose(contact())
+                      // A row left over from an earlier query is not a
+                      // choice for what the field now says.
+                      const live = current(input?.value ?? typed)
+                      const picked = contact()
+                      if (
+                        !live?.list.some(
+                          (item) =>
+                            item.email.toLowerCase() ===
+                            picked.email.toLowerCase()
+                        )
+                      )
+                        return
+                      choose(picked)
                     }}
-                    onPointerEnter={() => setActive(index())}
+                    onPointerEnter={() => {
+                      if (shown) shown.active = index()
+                      setActive(index())
+                    }}
                   >
                     <Show when={contact().name}>
                       <span class="truncate font-medium">{contact().name}</span>
