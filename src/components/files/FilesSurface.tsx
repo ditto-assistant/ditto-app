@@ -15,6 +15,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import { SubjectDirectory } from "@/components/SubjectSurface"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
+import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
 import {
   FileFilterMenu,
@@ -76,6 +77,10 @@ export default function FilesSurface() {
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const isWide = useMediaQuery("(min-width: 1280px)")
   const directory = useFilesDirectory()
+  const previewBackLabel = () =>
+    isWide()
+      ? "Close file preview"
+      : t(msg("Back to {{folder}}"), { folder: directory.categoryLabel() })
   const memoriesSelected = () => filesMemoryView() !== "closed"
   const memoryGraphOpen = () => filesMemoryView() === "graph"
   const canReturnToTasks = () => filesReturnSurface() === "agent-tasks"
@@ -174,12 +179,22 @@ export default function FilesSurface() {
               onReturn={returnFromFiles}
             />
             {/* A preview chunk that fails to load (a deploy removed it, the
-                network dropped) stays in this pane; the folder list and the
-                return control above keep working. */}
+                network dropped) stays in this pane, with the same way back to
+                the folder that the preview's own back control offers. */}
             <Errored
               fallback={
-                <div class="directory-state" role="alert">
-                  <T>Couldn't open this file. Reload to try again.</T>
+                <div class="directory-state">
+                  <p role="alert">
+                    <T>Couldn't open this file. Reload to try again.</T>
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={directory.showList}
+                  >
+                    {previewBackLabel()}
+                  </Button>
                 </div>
               }
             >
@@ -194,13 +209,7 @@ export default function FilesSurface() {
                   focusDocument
                   target={target()}
                   onBack={directory.showList}
-                  backLabel={
-                    isWide()
-                      ? "Close file preview"
-                      : t(msg("Back to {{folder}}"), {
-                          folder: directory.categoryLabel(),
-                        })
-                  }
+                  backLabel={previewBackLabel()}
                   backText={directory.categoryLabel()}
                   onArtifactResolved={directory.noteOpenedArtifact}
                 />
