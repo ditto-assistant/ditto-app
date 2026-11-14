@@ -8,6 +8,7 @@ import { agentRoutes } from "./agents"
 import { billingRoutes } from "./billing"
 import { connectionRoutes } from "./connections"
 import { homeDataRoutes } from "./homeData"
+import { homeSinceRoutes } from "./homeSince"
 import { documentAssistantRoutes } from "./documentAssistant"
 import { memoryRoutes } from "./memory"
 import { memoryFactRoutes } from "./memoryFacts"
@@ -22,6 +23,7 @@ export const handleSimulatorRoutes = createRouter([
   ...memoryFactRoutes,
   ...documentAssistantRoutes,
   ...homeDataRoutes,
+  ...homeSinceRoutes,
   ...agentRoutes,
   ...billingRoutes,
   // Before workspaceRoutes: /graphs/:id/merge sits under its graph paths.

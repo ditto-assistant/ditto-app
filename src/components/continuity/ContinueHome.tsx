@@ -63,6 +63,9 @@ import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 // The month card loads after Home's resume content and never holds it up:
 // its own chunk, its own boundary, queries that never suspend.
 const MonthCard = lazy(() => import("@/components/home/MonthCard"))
+// "Since you were last here" leads the dashboard but loads the same way:
+// its own chunk and boundary, so a failure costs only the card.
+const SinceCard = lazy(() => import("@/components/home/SinceCard"))
 
 const palettes = [
   {
@@ -610,6 +613,19 @@ export function ContinueHomeContent() {
         class={chatFocused() && sourceFilter() === null ? "hidden" : ""}
         data-home-dashboard
       >
+        <Show when={sourceFilter() === null}>
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] since card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <SinceCard />
+            </Loading>
+          </Errored>
+        </Show>
+
         <Show
           when={
             sourceFilter() !== null &&

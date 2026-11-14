@@ -927,6 +927,8 @@ const simulatorFeatureFlagSeedKeys = [
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
   ...WORKFLOW_FLAGS,
+  // Home's "Since you were last here" card (routes/homeSince.ts).
+  "home_since",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
