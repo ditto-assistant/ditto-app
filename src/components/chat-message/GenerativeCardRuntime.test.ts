@@ -94,7 +94,7 @@ const genUICard = (placement?: "inline" | "attention") => ({
 })
 
 describe("GenerativeCardRuntime", () => {
-  it("requires actual manage_billing provenance and keeps billing inline without a generic deck slot", () => {
+  it("requires actual manage_billing provenance and keeps billing inline without a generic deck slot", async () => {
     const value = {
       ...genUICard(),
       kind: "billing_control",
@@ -114,7 +114,7 @@ describe("GenerativeCardRuntime", () => {
         attentionDeckEnabled: false,
       })
     )
-    expect(screen.getByText("Trusted local billing controls")).toBeTruthy()
+    expect(await screen.findByText("Trusted local billing controls")).toBeTruthy()
   })
   it.each([
     ["create", "Workflow requested"],

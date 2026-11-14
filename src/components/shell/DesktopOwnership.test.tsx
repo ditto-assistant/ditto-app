@@ -696,8 +696,9 @@ describe("V2 desktop content ownership", () => {
     )
     expect(mocks.selectFileCategory).toHaveBeenLastCalledWith("folders")
 
+    // The Files directory loads when its panel opens (DITTO-2802).
     expect(
-      folderQueries.getByRole("navigation", { name: "File folders" })
+      await folderQueries.findByRole("navigation", { name: "File folders" })
     ).toBeInTheDocument()
     expect(
       folderQueries
@@ -850,12 +851,14 @@ describe("V2 desktop content ownership", () => {
       name: "Ditto navigation",
     })
     const main = screen.getByRole("main")
+    // The Files directory loads when its panel opens (DITTO-2802); wait for
+    // it before asserting where it is not.
+    expect(
+      await within(sidebar).findByRole("navigation", { name: "File folders" })
+    ).toBeVisible()
     expect(
       within(main).queryByRole("navigation", { name: "File folders" })
     ).toBeNull()
-    expect(
-      within(sidebar).getByRole("navigation", { name: "File folders" })
-    ).toBeVisible()
     expect(
       screen.getAllByRole("navigation", { name: "File folders" })
     ).toHaveLength(1)
@@ -1116,8 +1119,9 @@ describe("V2 desktop content ownership", () => {
       // Library's Folders tab.
       if (!isDesktop) mocks.fileCategory = "folders"
       const view = render(() => <Shell chatFeed={<FilesSurface />} />)
+      // The Files directory loads when its panel opens (DITTO-2802).
       const folders = isDesktop
-        ? screen.getByRole("navigation", { name: "File folders" })
+        ? await screen.findByRole("navigation", { name: "File folders" })
         : within(screen.getByRole("main")).getByRole("group", {
             name: "File folders",
           })

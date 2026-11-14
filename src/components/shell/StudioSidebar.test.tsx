@@ -561,8 +561,9 @@ describe("Studio sidebar: the agents pane", () => {
     render(() => <StudioSidebar />)
     const pane = document.getElementById("desktop-context-pane")!
     expect(pane).toHaveAccessibleName("Library")
+    // The Files directory loads when its panel opens (DITTO-2802).
     expect(
-      within(pane).getByRole("navigation", { name: "File folders" })
+      await within(pane).findByRole("navigation", { name: "File folders" })
     ).toBeVisible()
     expect(within(pane).queryByRole("button", { name: "New chat" })).toBeNull()
     await fireEvent.click(
