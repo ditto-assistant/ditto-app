@@ -44,6 +44,7 @@ const STEP_FIELDS = new Set([
   "userID",
   "consent_agreed",
   "email_updates",
+  "email_choices_shown",
   "terms_id",
 ])
 
@@ -131,6 +132,10 @@ export async function loadConsentStep(
  * the current Terms (with signup email choices on a first acceptance), then
  * the AI processing acknowledgement, each only when not already on record.
  *
+ * `emailUpdates` is the signup email opt-in, or null when the step did not
+ * show the choices; choices are posted only when shown and still a first
+ * acceptance, so no notice is recorded that the person did not see.
+ *
  * `shownTermsID` is the Terms document the step showed. Agreement is recorded
  * only for that document: when it never loaded, or the current Terms changed
  * since, nothing is recorded and the step is shown again (`termsChanged`).
@@ -139,7 +144,7 @@ export async function loadConsentStep(
 export async function recordConsent(
   context: AuthRequestContext,
   userID: string,
-  emailUpdates: boolean,
+  emailUpdates: boolean | null,
   shownTermsID: string | null
 ): Promise<
   | { ok: true }
@@ -179,7 +184,7 @@ export async function recordConsent(
               userID,
               document.data.id,
               true,
-              acceptance.data.ever_accepted === false
+              emailUpdates !== null && acceptance.data.ever_accepted === false
                 ? {
                     ...initialSignupEmailChoices(),
                     newsletter: emailUpdates,

@@ -146,6 +146,9 @@ describe("Terms + AI consent step on the auth surface (DITTO-2792)", () => {
   it("offers signup emails only on a first acceptance", () => {
     render(() => <App page={page()} />)
     expect(screen.queryByText("Emails from Ditto")).toBeNull()
+    expect(
+      document.querySelector('input[name="email_choices_shown"]')
+    ).toBeNull()
     cleanup()
 
     const first = page()
@@ -157,6 +160,11 @@ describe("Terms + AI consent step on the auth surface (DITTO-2792)", () => {
     })
     expect(optIn).toHaveAttribute("name", "email_updates")
     expect(optIn).not.toBeChecked()
+    // The form says the choices were shown, so the server may record them.
+    const form = document.querySelector<HTMLFormElement>(
+      'form[action="/auth/oauth/accept-terms"]'
+    )!
+    expect(new FormData(form).get("email_choices_shown")).toBe("yes")
   })
 
   it("says when the Terms could not load, and shows only safe error copy", () => {

@@ -97,6 +97,8 @@ export default function TermsConsent(props: { page: AuthPageData }) {
                 label={<T>Emails from Ditto</T>}
               >
                 <div class="px-4 pb-4">
+                  {/* Choices are recorded only when they were shown. */}
+                  <input type="hidden" name="email_choices_shown" value="yes" />
                   <SignupEmailChoices
                     value={initialSignupEmailChoices()}
                     name="email_updates"

@@ -337,7 +337,10 @@ export default async function authMiddleware(
       const recorded = await recordConsent(
         acting,
         actingUserID,
-        field(form, "email_updates") === "yes",
+        // The opt-in counts only when the step showed the choices.
+        field(form, "email_choices_shown") === "yes"
+          ? field(form, "email_updates") === "yes"
+          : null,
         shownTerms
       )
       if (recorded.ok) return null

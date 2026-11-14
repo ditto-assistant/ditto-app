@@ -229,12 +229,17 @@ const oauthDecision: Array<[string, string]> = [
 
 /** What the rendered consent step posts back, as the browser would. */
 function agreement(page: AuthPageData, extra: Array<[string, string]> = []) {
-  const shown = page.consentStep!.terms
+  const step = page.consentStep!
+  const shown = step.terms
   return [
     ...session,
     ["returnTo", page.returnTo] as [string, string],
     ...(shown ? [["terms_id", String(shown.id)] as [string, string]] : []),
-    ...page.consentStep!.replay,
+    // TermsConsent renders this beside the email choices, and only then.
+    ...(step.firstAcceptance
+      ? [["email_choices_shown", "yes"] as [string, string]]
+      : []),
+    ...step.replay,
     ...extra,
   ]
 }
@@ -378,6 +383,44 @@ describe("consent_required on the auth surface (DITTO-2792)", () => {
           call.method === "PUT" && call.path === "/api/v5/user-acknowledgements"
       )
     ).toBe(false)
+  })
+
+  it("records no email choices the step did not show", async () => {
+    // The status lookup fails while the step renders, so the choices are
+    // hidden; by the time the person agrees, it answers a first acceptance.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+        new URL(String(input)).pathname === "/api/v2/users/person-a/tos-status"
+          ? reply(503, { code: "unavailable" })
+          : backend(input, init)
+      )
+    )
+    const first = await post("/auth/oauth/approve", [
+      ...session,
+      ["returnTo", consentPath],
+      ...oauthDecision,
+    ])
+    expect(first.page!.consentStep!.firstAcceptance).toBe(false)
+    vi.stubGlobal("fetch", vi.fn(backend))
+    calls = []
+    const agreed = await post(
+      "/auth/oauth/accept-terms",
+      // A forged opt-in without the marker counts for nothing.
+      agreement(first.page!, [
+        ["consent_agreed", "yes"],
+        ["email_updates", "yes"],
+      ])
+    )
+    expect(agreed.response.status).toBe(303)
+    const accepted = calls.find(
+      (call) => call.path === "/api/v2/terms-of-service/accept"
+    )
+    expect(accepted?.body).toEqual({
+      userID: "person-a",
+      tosID: 7,
+      ageAcknowledged: true,
+    })
   })
 
   it("records nothing until the box is ticked", async () => {
