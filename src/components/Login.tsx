@@ -49,6 +49,7 @@ import { fetchRegionAnswer } from "@/api/regionStatus"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
+import { BittensorSignInButton } from "@/components/auth/BittensorSignInButton"
 import {
   EMAIL_LINK_RATE_LIMIT_COOLDOWN_S,
   EMAIL_LINK_RESEND_COOLDOWN_S,
@@ -122,6 +123,7 @@ import {
 } from "@/lib/authProviders"
 import { getPlatformInfo } from "@/lib/platform"
 import { previewEnvironmentID } from "@/lib/previewEnvironment"
+import type { WalletSignInResult } from "@/lib/bittensorSignIn"
 import { cn } from "@/lib/utils"
 import { makePopupOriginValidationRetryable } from "@/lib/popupOriginValidation"
 import {
@@ -616,10 +618,13 @@ const LoginForm = (props: LoginFormProps) => {
 
   // Shared post-signin logic for social providers and email links. `names`
   // are the ones typed at sign-up, for providers that carry no display name.
+  // `newAccount` is the server's own answer for sign-ins whose users row it
+  // already created (a Bittensor wallet), where getUser cannot tell.
   const handlePostSocialSignIn = async (
     user: User,
     method: string,
-    names?: { firstName?: string; lastName?: string }
+    names?: { firstName?: string; lastName?: string },
+    options?: { newAccount?: boolean }
   ) => {
     // Link any pending credential from a previous account-exists error. An
     // email link never consumes one: that sign-in did not start the link.
@@ -648,7 +653,8 @@ const LoginForm = (props: LoginFormProps) => {
       await prepareProviderLink(user)
       return
     }
-    const isNewUser = userResult.err || !userResult.ok
+    const isNewUser =
+      options?.newAccount ?? (userResult.err !== undefined || !userResult.ok)
 
     if (isNewUser) {
       localStorage.removeItem("hasSeenTOS")
@@ -1545,6 +1551,25 @@ const LoginForm = (props: LoginFormProps) => {
     }
   }
 
+  /**
+   * Sign in with Bittensor (DITTO-2803). The wallet flow verified a coldkey
+   * signature and the backend minted a custom token for an account it already
+   * created, with no email. It continues down the same post-sign-in path as
+   * every provider; createUser is skipped there because there is no email.
+   * Failures surface inside the wallet dialog.
+   */
+  const handleBittensorSession = async (session: WalletSignInResult) => {
+    setSocialProviderLoading("bittensor")
+    try {
+      const { user } = await signInWithCustomToken(auth, session.customToken)
+      await handlePostSocialSignIn(user, "bittensor", undefined, {
+        newAccount: session.newAccount,
+      })
+    } finally {
+      setSocialProviderLoading(null)
+    }
+  }
+
   // Older desktop shells reject providers they do not know, so Microsoft only
   // appears in a shell that lists it.
   const microsoftSignInAvailable = () => {
@@ -2437,6 +2462,10 @@ const LoginForm = (props: LoginFormProps) => {
                   <Collapsible open={!emailSignupMode()}>
                     <div class="flex flex-col gap-2 sm:gap-3">
                       <SocialProviderList />
+                      <BittensorSignInButton
+                        disabled={isAuthBusy()}
+                        onSession={handleBittensorSession}
+                      />
                       <Button
                         variant="outline"
                         class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
@@ -2674,6 +2703,10 @@ const LoginForm = (props: LoginFormProps) => {
             </div>
             <div class="flex flex-col gap-2 sm:gap-3">
               <SocialProviderList />
+              <BittensorSignInButton
+                disabled={isAuthBusy()}
+                onSession={handleBittensorSession}
+              />
             </div>
           </Show>
 

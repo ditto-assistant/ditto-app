@@ -16,6 +16,7 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
+import { btcliAvailable } from "./btcli"
 import {
   type BrowserSignInHandle,
   isBrowserSignInProvider,
@@ -777,6 +778,18 @@ ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
   if (!trustedSender(event)) return { ok: false }
   pendingBrowserSignIn?.cancel()
   return { ok: true }
+})
+
+// Sign in with Bittensor offers "Sign with btcli" only where btcli is
+// installed. A file lookup on PATH: nothing runs and no wallet is read.
+ipcMain.handle("desktop:bittensor-btcli", async (event) => {
+  if (!trustedSender(event)) return { ok: false, available: false }
+  try {
+    return { ok: true, available: await btcliAvailable() }
+  } catch (error) {
+    logDesktopError("btcli lookup failed", error)
+    return { ok: false, available: false }
+  }
 })
 
 ipcMain.handle("desktop:smoke-persist-window-state", (event) => {

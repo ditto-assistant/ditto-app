@@ -8,16 +8,31 @@ export function hasNonPasswordProvider(user: Pick<User, "providerData">) {
   )
 }
 
-export function requiresEmailVerificationForAccess(
-  user: Pick<User, "emailVerified" | "providerData">
-) {
+type AccessUser = Pick<User, "emailVerified" | "providerData"> & {
+  /** Optional so partial fixtures stay valid; Firebase always sets it. */
+  isAnonymous?: boolean
+}
+
+/**
+ * A wallet-only account (Sign in with Bittensor, DITTO-2803). The backend
+ * creates its Firebase user with no email and no provider, and it signs in
+ * with a custom token minted only after a verified coldkey signature. There
+ * is no address to verify, so the email gate does not apply. Mirrors the
+ * backend's own test for a custom-token-only account (no provider info).
+ * Adding an email later goes through verifyBeforeUpdateEmail, which sets the
+ * address only once it is verified, so linking never re-locks the account.
+ */
+export function isWalletOnlyAccount(user: AccessUser) {
+  return !user.isAnonymous && user.providerData.length === 0
+}
+
+export function requiresEmailVerificationForAccess(user: AccessUser) {
   if (user.emailVerified) return false
+  if (isWalletOnlyAccount(user)) return false
   return !hasNonPasswordProvider(user)
 }
 
-export function canAccessAuthenticatedRoutes(
-  user: Pick<User, "emailVerified" | "providerData"> | null
-) {
+export function canAccessAuthenticatedRoutes(user: AccessUser | null) {
   if (!user) return false
   return !requiresEmailVerificationForAccess(user)
 }
