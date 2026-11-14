@@ -71,6 +71,7 @@ import {
   foldedThreadMarkers,
 } from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
+import { createReleaseScheduler } from "@/lib/conversationRetention"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
 import {
@@ -952,20 +953,22 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
     return oldest?.id
   }
-  let historyReleaseTimer: ReturnType<typeof setTimeout> | undefined
+  // A page fetch in flight blocks the release; the scheduler retries (bounded)
+  // and each retry recomputes the oldest row on screen.
+  const historyRelease = createReleaseScheduler(HISTORY_RELEASE_DELAY_MS)
   const scheduleHistoryRelease = () => {
-    clearTimeout(historyReleaseTimer)
     const scope = feedKey()
-    historyReleaseTimer = setTimeout(() => {
-      historyReleaseTimer = undefined
+    historyRelease.schedule(() => {
       const view = feedScroll?.element
-      if (feedKey() !== scope || !view?.isConnected) return
-      if (!feedScroll?.metrics().atLatest) return
+      if (feedKey() !== scope || !view?.isConnected) return "done"
+      if (!feedScroll?.metrics().atLatest) return "done"
       const oldest = oldestVisibleMessageId(view)
-      if (oldest) conversationHistory.releaseScrolledHistory(oldest)
-    }, HISTORY_RELEASE_DELAY_MS)
+      if (!oldest || conversationHistory.releaseScrolledHistory(oldest))
+        return "done"
+      return conversationHistory.isFetching() ? "busy" : "done"
+    })
   }
-  onCleanup(() => clearTimeout(historyReleaseTimer))
+  onCleanup(historyRelease.cancel)
 
   const fillUnderfilledHistory = () => {
     const scope = feedKey()
@@ -1500,8 +1503,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // A release belongs to the return that scheduled it: leaving the feed, even
   // to come straight back, cancels it (opening a feed is not a return).
   createEffect(feedKey, () => {
-    clearTimeout(historyReleaseTimer)
-    historyReleaseTimer = undefined
+    historyRelease.cancel()
   })
 
   const showFiles = createMemo(() => mainSurface() === "files")

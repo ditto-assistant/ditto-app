@@ -62,9 +62,12 @@ export function retainHeadsOfUnwatchedFeeds(cache: QueryCache): () => void {
   const unsubscribe = cache.subscribe((event) => {
     const query = event.query
     if (!isConversationFeed(query)) return
+    // A fetch in flight blocks the trim, so retry once it ends either way:
+    // a failed fetch returns the query to idle with its pages intact.
     const settled =
       event.type === "observerRemoved" ||
-      (event.type === "updated" && event.action.type === "success")
+      (event.type === "updated" &&
+        (event.action.type === "success" || event.action.type === "error"))
     if (!settled || query.getObserversCount() > 0 || scheduled.has(query))
       return
     scheduled.add(query)
@@ -78,5 +81,34 @@ export function retainHeadsOfUnwatchedFeeds(cache: QueryCache): () => void {
   return () => {
     unsubscribe()
     for (const timer of timers) clearTimeout(timer)
+  }
+}
+
+/** Outcome of one release attempt: finished, or blocked by a fetch in flight. */
+export type ReleaseAttempt = "done" | "busy"
+
+/**
+ * Run a release `delayMs` from now, and again every `delayMs` while it reports
+ * a fetch in the way (`retainNewestPages` refuses to trim a busy query). The
+ * attempt re-reads intent each time, so it can stop when the reader has moved.
+ * Retries are bounded: a feed that never goes idle stops after `maxAttempts`.
+ * Scheduling again replaces any pending attempt.
+ */
+export function createReleaseScheduler(delayMs: number, maxAttempts = 20) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cancel = () => {
+    clearTimeout(timer)
+    timer = undefined
+  }
+  const run = (attempt: () => ReleaseAttempt, n: number) => {
+    cancel()
+    timer = setTimeout(() => {
+      timer = undefined
+      if (attempt() === "busy" && n < maxAttempts) run(attempt, n + 1)
+    }, delayMs)
+  }
+  return {
+    schedule: (attempt: () => ReleaseAttempt) => run(attempt, 1),
+    cancel,
   }
 }

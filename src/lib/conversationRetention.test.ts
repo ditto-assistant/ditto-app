@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type InfiniteData,
   InfiniteQueryObserver,
   QueryClient,
 } from "@tanstack/solid-query"
 import {
+  createReleaseScheduler,
   retainHeadsOfUnwatchedFeeds,
   retainNewestPages,
 } from "./conversationRetention"
@@ -123,6 +124,32 @@ describe("retainHeadsOfUnwatchedFeeds", () => {
     expect(pagesOf("a")).toHaveLength(1)
   })
 
+  it("releases pages once a fetch that blocked the trim fails", async () => {
+    const { client, pagesOf } = setup()
+    client.setQueryData(feedKey("a"), feed(6))
+    let fail!: () => void
+    // Starts in the same task, so the trim scheduled by the write above runs
+    // while this fetch is in flight and must leave the busy query alone.
+    const fetching = client
+      .fetchInfiniteQuery({
+        queryKey: feedKey("a"),
+        queryFn: () =>
+          new Promise<Page>((_, reject) => {
+            fail = () => reject(new Error("offline"))
+          }),
+        initialPageParam: "",
+        getNextPageParam: (last: Page) => last.nextCursor || undefined,
+        staleTime: 0,
+      })
+      .catch(() => undefined)
+    await nextTask()
+    expect(pagesOf("a")).toHaveLength(6)
+    fail()
+    await fetching
+    await nextTask()
+    expect(pagesOf("a")).toHaveLength(1)
+  })
+
   it("does not touch other infinite queries", async () => {
     const { client } = setup()
     client.setQueryData(["threads", "uid"], feed(4))
@@ -195,5 +222,47 @@ describe("retainNewestPages", () => {
     expect(retainNewestPages(query, 1)).toBe(false)
     release()
     await fetching
+  })
+})
+
+describe("createReleaseScheduler", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("retries while a fetch blocks the release, then stops", () => {
+    vi.useFakeTimers()
+    const scheduler = createReleaseScheduler(100)
+    const outcomes: ("done" | "busy")[] = ["busy", "busy", "done"]
+    const attempt = vi.fn(() => outcomes.shift() ?? "done")
+    scheduler.schedule(attempt)
+    expect(attempt).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(100)
+    expect(attempt).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1000)
+    expect(attempt).toHaveBeenCalledTimes(3)
+  })
+
+  it("gives up after its attempt limit on a feed that never settles", () => {
+    vi.useFakeTimers()
+    const scheduler = createReleaseScheduler(100, 4)
+    const attempt = vi.fn(() => "busy" as const)
+    scheduler.schedule(attempt)
+    vi.advanceTimersByTime(10_000)
+    expect(attempt).toHaveBeenCalledTimes(4)
+  })
+
+  it("replaces a pending attempt and cancels on cleanup", () => {
+    vi.useFakeTimers()
+    const scheduler = createReleaseScheduler(100)
+    const first = vi.fn(() => "busy" as const)
+    const second = vi.fn(() => "busy" as const)
+    scheduler.schedule(first)
+    scheduler.schedule(second)
+    vi.advanceTimersByTime(100)
+    scheduler.cancel()
+    vi.advanceTimersByTime(10_000)
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledTimes(1)
   })
 })
