@@ -88,6 +88,13 @@ export default function DesktopEdgeNode() {
               whenever Ditto is open.
             </T>
           </p>
+          <p class="text-xs text-muted-foreground">
+            <T>
+              It holds only public Ditto files, never anything from your
+              account. Ditto sees this computer's operating system, processor
+              type and memory size.
+            </T>
+          </p>
           <p
             class="text-sm text-muted-foreground"
             role="status"
