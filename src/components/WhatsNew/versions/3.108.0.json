@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Chat with Ditto from Home",
+      "features": [
+        {
+          "type": "new",
+          "title": "Ask follow-up questions in a Home conversation",
+          "description": "Start chatting from the Home dashboard, then ask follow-up questions without losing the thread. Your conversation stays together as you chat, with answers shown in visual cards when the available information supports them."
+        },
+        {
+          "type": "new",
+          "title": "Continue with an agent",
+          "description": "Bring your Home conversation into a new chat with Ditto or one of your chat agents. Review and edit the conversation draft before sending it."
+        }
+      ]
+    }
+  ]
+}
