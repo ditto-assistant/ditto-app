@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
+import { Sparkles } from "lucide-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import {
@@ -10,6 +11,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useEchoEnabled } from "@/hooks/useEcho"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { localServiceName, localServices } from "@/desktop/local-chat-state"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -53,6 +55,7 @@ export default function Launcher(props: {
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
+  const echoEnabled = useEchoEnabled()
   const pane = useAgentPaneDirectory()
   const tools = () =>
     TOOL_DESTINATIONS.filter((id) =>
@@ -243,6 +246,13 @@ export default function Launcher(props: {
               icon={() => <BrandIcon name="memory-settings" size={20} />}
               onSelect={() => go(() => surfaces.openMemories())}
             />
+            <Show when={echoEnabled()}>
+              <Cell
+                label={t(msg("Echo"))}
+                icon={() => <Sparkles size={20} aria-hidden="true" />}
+                onSelect={() => go(() => surfaces.openEcho())}
+              />
+            </Show>
             <Cell
               label={t(msg("Archive"))}
               icon={() => <BrandIcon name="folder" size={20} />}

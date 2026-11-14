@@ -226,6 +226,7 @@ export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
   "chats",
   "files",
   "friends",
+  "echo",
   "studio",
   "browser",
   "search",

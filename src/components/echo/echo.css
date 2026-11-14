@@ -1,0 +1,109 @@
+/*
+ * Echo's motion. Each animation explains one state change: the blank filling
+ * with the remembered word, a wrong pick shaking once, the reveal arriving,
+ * and XP rising off the answer. Reduced motion (OS or the app's own setting)
+ * keeps the state changes and drops the movement.
+ */
+.echo-scope {
+  --echo-right: color-mix(in oklch, var(--app-positive) 78%, var(--foreground));
+  --echo-right-bg: color-mix(in oklch, var(--app-positive) 16%, transparent);
+  --echo-wrong: var(--destructive);
+  --echo-wrong-bg: color-mix(in oklch, var(--destructive) 12%, transparent);
+  --echo-maybe: oklch(72% 0.13 80);
+  --echo-maybe-bg: color-mix(in oklch, oklch(78% 0.13 80) 18%, transparent);
+}
+
+@keyframes echo-fill {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes echo-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-5px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+@keyframes echo-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px);
+  }
+}
+@keyframes echo-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.echo-fill {
+  animation: echo-fill 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.echo-shake {
+  animation: echo-shake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+.echo-rise {
+  animation: echo-rise 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.echo-in {
+  animation: echo-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .echo-fill,
+  .echo-in {
+    animation: echo-fade 120ms ease-out both;
+  }
+  .echo-shake,
+  .echo-rise {
+    animation: none;
+  }
+  .echo-rise {
+    opacity: 0;
+  }
+}
+:root[data-interface-motion="reduced"] .echo-fill,
+:root[data-interface-motion="reduced"] .echo-in {
+  animation: echo-fade 120ms ease-out both;
+}
+:root[data-interface-motion="reduced"] .echo-shake {
+  animation: none;
+}
+:root[data-interface-motion="reduced"] .echo-rise {
+  animation: none;
+  opacity: 0;
+}
+@keyframes echo-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

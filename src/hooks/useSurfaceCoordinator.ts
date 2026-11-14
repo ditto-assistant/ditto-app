@@ -16,6 +16,7 @@ import {
   requestArchive,
   requestBrowser,
   requestCode,
+  requestEcho,
   requestFiles,
   type RequestFilesOptions,
   requestFriends,
@@ -109,6 +110,8 @@ export interface SurfaceCoordinator {
   openFiles: (options?: RequestFilesOptions) => void
   openStudio: () => void
   openFriends: () => void
+  /** Echo, the daily memory game (`/echo`). */
+  openEcho: () => void
   openFriendSearch: () => void
   closeFriendSearch: () => void
   openFriend: (friendshipId: number) => void
@@ -250,6 +253,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestFriends()
   }
 
+  const openEcho = (): void => {
+    leaveCardSurface()
+    requestEcho()
+  }
+
   const openFriendSearch = (): void => {
     {
       leaveCardSurface()
@@ -364,6 +372,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "friends":
         openFriends()
         break
+      case "echo":
+        openEcho()
+        break
       case "temporary":
         openTemporaryChats()
         break
@@ -424,6 +435,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openFiles: guarded(openFiles),
     openStudio: guarded(openStudio),
     openFriends: guarded(openFriends),
+    openEcho: guarded(openEcho),
     openFriendSearch: guarded(openFriendSearch),
     closeFriendSearch,
     openFriend: guarded(openFriend),

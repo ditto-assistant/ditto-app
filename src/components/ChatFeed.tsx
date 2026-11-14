@@ -11,6 +11,7 @@ import {
   createRenderEffect,
   createSignal,
   For,
+  lazy,
   Loading,
   Match,
   onCleanup,
@@ -279,6 +280,9 @@ import {
 } from "./ChatFeed/queryProjections"
 import type { JSX } from "@solidjs/web"
 import { notifyError } from "@/lib/errors"
+
+// Echo, the daily memory game: its own chunk, loaded when opened.
+const EchoSurface = lazy(() => import("@/components/echo/EchoSurface"))
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -1464,6 +1468,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showFiles = createMemo(() => mainSurface() === "files")
   const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
+  const showEcho = createMemo(() => mainSurface() === "echo")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
@@ -1710,6 +1715,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           <Match when={showFriends()}>
             <Loading fallback={<SurfaceSkeleton />}>
               <FriendsSurface />
+            </Loading>
+          </Match>
+
+          <Match when={showEcho()}>
+            <Loading fallback={<SurfaceSkeleton />}>
+              <EchoSurface />
             </Loading>
           </Match>
 

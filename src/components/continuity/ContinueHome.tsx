@@ -63,6 +63,7 @@ import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 // The month card loads after Home's resume content and never holds it up:
 // its own chunk, its own boundary, queries that never suspend.
 const MonthCard = lazy(() => import("@/components/home/MonthCard"))
+const EchoCard = lazy(() => import("@/components/home/EchoCard"))
 
 const palettes = [
   {
@@ -905,6 +906,21 @@ export function ContinueHomeContent() {
             </Show>
           </section>
         </div>
+
+        {/* Echo, the daily memory game: its own chunk and boundary, and a
+            status read that never generates a round. Off unless flagged. */}
+        <Show when={home.graph().ready && sourceFilter() === null}>
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] echo card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <EchoCard />
+            </Loading>
+          </Errored>
+        </Show>
 
         <section
           class="mt-9"
