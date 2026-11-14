@@ -603,7 +603,8 @@ export const ToolApprovalCard: Component<{
   }
   const emailPresentation = () => {
     const p = row()?.presentation
-    return p?.kind === "email_send" ? p : undefined
+    // Native email is Gmail only; any other provider keeps the generic card.
+    return p?.kind === "email_send" && p.provider === "gmail" ? p : undefined
   }
   const envelopeTool = () => props.proposal.spec.toolName
   const isChatSend = () =>

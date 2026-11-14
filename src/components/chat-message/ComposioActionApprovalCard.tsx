@@ -38,7 +38,7 @@ import {
   EmailSendApproval,
   emailSendConfirmed,
 } from "./EmailSendApproval"
-import { sendEditRefusalText } from "./sendEditErrors"
+import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import {
   CHAT_SEND_APPS,
   type TelegramCardState as SendCardState,
@@ -160,6 +160,9 @@ const inFlightKey = (userId: string, proposalId: string) =>
  * generic one; a proposal the server does not describe (a Slack channel it
  * could not name, say) still falls back to the generic card.
  */
+/** Mail providers the email card draws. */
+const EMAIL_PROVIDERS: ReadonlySet<string> = new Set(["gmail", "outlook"])
+
 const DESCRIBED_SENDS: ReadonlySet<string> = new Set([
   "GMAIL_SEND_EMAIL",
   "GMAIL_REPLY_TO_THREAD",
@@ -201,6 +204,19 @@ export const ComposioActionApprovalCard: Component<{
   const [awaitingRun, setAwaitingRun] = createSignal(false)
   // Why an edited send was refused; the proposal stays waiting.
   const [editError, setEditError] = createSignal("")
+  // A refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
+  const [refused, setRefused] = createSignal(false)
+  // This card instance's own decision landed: only then does the outcome
+  // take focus, never for a proposal already decided when it mounted.
+  const [decidedHere, setDecidedHere] = createSignal(false)
+  // A different proposal (or account) in this card starts clean.
+  createEffect(
+    () => `${auth.user()?.uid ?? ""}:${spec().proposalId}`,
+    () => {
+      setDecidedHere(false)
+      setRefused(false)
+    }
+  )
 
   const serverQuery = useQuery(() => ({
     queryKey: composioActionProposalQueryKey(
@@ -312,6 +328,7 @@ export const ComposioActionApprovalCard: Component<{
     if (inFlightDecisions()[flightKey]) return
     setOverride(null)
     setEditError("")
+    setRefused(false)
     setInFlightDecisions((current) => ({ ...current, [flightKey]: decision }))
     let response: Awaited<ReturnType<typeof approveComposioActionProposal>>
     try {
@@ -345,15 +362,19 @@ export const ComposioActionApprovalCard: Component<{
       } else if (refreshed.data?.status === "pending") {
         // Refused before anything ran (an edit the server would not
         // accept): the person's changes are kept and the card says why.
+        const code = getErrorCode(response.err)
+        setRefused(TERMINAL_EDIT_REFUSALS.has(code ?? ""))
         setEditError(
-          sendEditRefusalText(t, getErrorCode(response.err)) ??
+          sendEditRefusalText(t, code) ??
             t(msg("Couldn't send this. Your changes are kept — try again."))
         )
       } else {
+        setDecidedHere(true)
         reportLanded(refreshed.data?.status)
       }
       return
     }
+    setDecidedHere(true)
     // The decision was written above to the shared (and persisted) query
     // cache, not only this instance: the card remounts when its message
     // re-renders with the rewritten envelope, and a copy of the same proposal
@@ -375,8 +396,12 @@ export const ComposioActionApprovalCard: Component<{
   // A held send the server describes (DITTO-2469): drawn as the message
   // or email it is, edited in place, never as raw arguments.
   const presentation = () => serverState()?.presentation ?? undefined
+  // Only a presentation this card can draw: an unknown chat app or mail
+  // provider keeps the generic card rather than an empty or mislabelled one.
   const describedSend = () =>
-    !!presentation() || (!serverState() && DESCRIBED_SENDS.has(spec().toolSlug))
+    !!chatPresentation() ||
+    !!emailPresentation() ||
+    (!serverState() && DESCRIBED_SENDS.has(spec().toolSlug))
   const chatPresentation = () => {
     const p = presentation()
     return p?.kind === "connected_send" && CHAT_SEND_APPS[p.provider]
@@ -385,7 +410,9 @@ export const ComposioActionApprovalCard: Component<{
   }
   const emailPresentation = () => {
     const p = presentation()
-    return p?.kind === "email_send" ? p : undefined
+    return p?.kind === "email_send" && EMAIL_PROVIDERS.has(p.provider)
+      ? p
+      : undefined
   }
   const isEmail = () =>
     !!emailPresentation() ||
@@ -458,10 +485,9 @@ export const ComposioActionApprovalCard: Component<{
   const sendChat = () => {
     const p = chatPresentation()
     const shown = p?.text ?? ""
-    const typed =
-      p?.editable && p.editableFields?.includes("text")
-        ? chatDraft()
-        : undefined
+    // The same condition the view edits under, so a shown edit is never
+    // silently dropped; the server refuses it if it may not change.
+    const typed = p?.editable ? chatDraft() : undefined
     void runDecision(
       "approve",
       typed !== undefined && typed.trim() !== shown.trim()
@@ -490,6 +516,7 @@ export const ComposioActionApprovalCard: Component<{
     () => sendState(),
     (current) => {
       if (
+        decidedHere() &&
         describedSend() &&
         (current === "applied" ||
           current === "rejected" ||
@@ -532,6 +559,7 @@ export const ComposioActionApprovalCard: Component<{
             draft={chatDraft}
             setDraft={setChatDraft}
             decisionError={sendError}
+            refused={refused}
             onSend={sendChat}
             onDiscard={() => void runDecision("deny")}
             onReload={() => void serverQuery.refetch()}
@@ -546,6 +574,7 @@ export const ComposioActionApprovalCard: Component<{
           draft={emailDraft}
           setDraft={setEmailDraft}
           decisionError={sendError}
+          refused={refused}
           outcome={emailOutcome}
           search={(query, signal) =>
             searchApprovalContacts(

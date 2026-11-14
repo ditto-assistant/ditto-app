@@ -1105,3 +1105,137 @@ describe("an HTML body's formatting", () => {
     void view
   })
 })
+
+// Code review R1 (app): F1, F3, F5, F6, F8.
+describe("native sends after code review", () => {
+  const field = (name: RegExp) => screen.getByRole("combobox", { name })
+
+  it("shows a blocking recipient problem next to the read-only body note (F1)", async () => {
+    api.get.mockResolvedValue(
+      emailRow({
+        bodyFormat: "html",
+        body: '<p>Logo</p><img src="https://x.invalid/a.png">',
+      })
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to cc/i), { target: { value: "Ana Ruiz" } })
+    flush()
+    expect(
+      screen.getByText(
+        "Finish or remove the recipient you started typing, then send."
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByText(/images or formatting that can't be edited here/)
+    ).toBeVisible()
+    expect(sendButton()).toBeDisabled()
+  })
+
+  it("Cmd+Enter on an open suggestion adds it and sends once (F3)", async () => {
+    api.get.mockResolvedValue(emailRow({ to: [] }))
+    api.contacts.mockResolvedValue({
+      ok: {
+        status: "ok",
+        contacts: [{ name: "Ana Ruiz", email: "ana.ruiz@example.com" }],
+      },
+      err: undefined,
+    })
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to to/i), { target: { value: "ana" } })
+    flush()
+    await screen.findByText("ana.ruiz@example.com")
+    fireEvent.keyDown(field(/add to to/i), { key: "Enter", metaKey: true })
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+    expect(api.approve.mock.calls[0][1].edits).toEqual({
+      to: ["ana.ruiz@example.com"],
+    })
+  })
+
+  it("Cmd+Enter sends a valid typed address, and never sends without an invalid one (F3)", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to cc/i), { target: { value: "Ana Ruiz" } })
+    flush()
+    fireEvent.keyDown(field(/add to cc/i), { key: "Enter", metaKey: true })
+    flush()
+    expect(api.approve).not.toHaveBeenCalled()
+    fireEvent.input(field(/add to cc/i), {
+      target: { value: "cc@example.com" },
+    })
+    flush()
+    fireEvent.keyDown(field(/add to cc/i), { key: "Enter", ctrlKey: true })
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+    expect(api.approve.mock.calls[0][1].edits).toEqual({
+      cc: ["cc@example.com"],
+    })
+  })
+
+  it("keeps the generic card for a native email from a provider it doesn't draw (F5)", async () => {
+    api.get.mockResolvedValue(emailRow({ provider: "outlook" }))
+    renderCard("gmail_send")
+    await screen.findByRole("button", { name: /^approve$/i })
+  })
+
+  it("never says a failed send was not sent, only that it isn't confirmed (F6)", async () => {
+    api.get.mockResolvedValue(
+      chatRow(
+        "whatsapp",
+        "whatsapp_send_message",
+        { editable: false },
+        { status: "failed" }
+      )
+    )
+    renderCard("whatsapp_send_message")
+    await screen.findByText(
+      "Couldn't confirm this message was sent. Check WhatsApp before sending it again."
+    )
+    expect(screen.getByText("Delivery not confirmed")).toBeInTheDocument()
+    expect(screen.queryByText("Not sent")).toBeNull()
+  })
+
+  // F8 declined: native personal Slack returns the shared chat receipt
+  // (backend chatconnect AgentSendReceipt: status succeeded, is_from_self),
+  // never Slack's raw {ok, ts}. The shared check recognizes that receipt.
+  it.each([
+    [
+      { status: "succeeded", is_from_self: true },
+      "Sent to Your direct message to yourself",
+    ],
+    [
+      { ok: true, ts: "1.2" },
+      "Slack didn't confirm delivery. Check the chat before sending again.",
+    ],
+  ])("reads a native Slack receipt %j (F8)", async (result, text) => {
+    api.get.mockResolvedValue(
+      chatRow(
+        "slack",
+        "slack_personal_send_message",
+        { editable: false, recipient: "", recipientIsSelf: true },
+        { status: "applied", result }
+      )
+    )
+    renderCard("slack_personal_send_message")
+    await screen.findByText(text)
+  })
+})

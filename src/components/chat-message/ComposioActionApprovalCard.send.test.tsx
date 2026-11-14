@@ -326,3 +326,121 @@ describe("a connected Slack message", () => {
     await screen.findByRole("button", { name: /approve/i })
   })
 })
+
+// Code review R1 (app): F0 editability, F2 terminal refusal, F4 focus, F5
+// unknown providers.
+describe("connected sends after code review", () => {
+  it("sends the edit when editableFields is omitted (F0)", async () => {
+    mocks.get.mockResolvedValue({
+      ok: slack("pending", { editableFields: undefined }),
+      err: undefined,
+    })
+    mocks.approve.mockResolvedValue({
+      ok: { ...slack("approved"), result: { data: { ok: true, ts: "1.2" } } },
+      err: undefined,
+    })
+    mount(envelope("slack", "SLACK_SEND_MESSAGE"))
+    await screen.findByRole("heading", { name: "#launch" })
+    fireEvent.input(screen.getByRole("textbox", { name: /message to send/i }), {
+      target: { value: "Edited, not dropped" },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    await screen.findByText("Sent to #launch")
+    expect(mocks.approve).toHaveBeenCalledWith("u1", ID, {
+      text: "Edited, not dropped",
+    })
+  })
+
+  it("turns Send off after a refusal that needs a new draft, not after a network failure (F2)", async () => {
+    mocks.get.mockResolvedValue({ ok: outlook(), err: undefined })
+    mocks.approve.mockResolvedValueOnce({
+      ok: undefined,
+      err: new DittoHTTPError(0, "offline", { payload: { status: 0 } }),
+    })
+    mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+    await waitFor(() => expect(mocks.approve).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    mocks.approve.mockResolvedValueOnce({
+      ok: undefined,
+      err: new DittoHTTPError(409, "sender", {
+        payload: { status: 409, code: "approval_edit_sender_changed" },
+      }),
+    })
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText(/account this email sends from changed/)
+    expect(sendButton()).toBeDisabled()
+    expect(screen.getByRole("button", { name: /don't send/i })).toBeEnabled()
+  })
+
+  it("doesn't steal focus for a proposal already decided, but takes it for its own decision (F4)", async () => {
+    mocks.get.mockResolvedValue({
+      ok: { ...outlook("approved"), result: { status_code: 202 } },
+      err: undefined,
+    })
+    const before = document.createElement("button")
+    document.body.append(before)
+    before.focus()
+    mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
+    await screen.findByText(/Outlook accepted this email/)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(document.activeElement).toBe(before)
+    before.remove()
+    cleanup()
+
+    mocks.get.mockResolvedValue({ ok: outlook(), err: undefined })
+    mocks.approve.mockResolvedValue({
+      ok: { ...outlook("approved"), result: { status_code: 202 } },
+      err: undefined,
+    })
+    mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    const outcome = await screen.findByText(/Outlook accepted this email/)
+    await waitFor(() =>
+      expect(outcome.closest("[data-email-outcome]")).toBe(
+        document.activeElement
+      )
+    )
+  })
+
+  it.each([
+    [
+      "an unknown chat app",
+      {
+        kind: "connected_send",
+        provider: "discord",
+        text: "hi",
+        editable: true,
+        editableFields: ["text"],
+      },
+    ],
+    [
+      "an unknown mail provider",
+      {
+        kind: "email_send",
+        provider: "yahoo",
+        to: ["a@example.com"],
+        subject: "s",
+        body: "b",
+        editable: true,
+        editableFields: ["body"],
+      },
+    ],
+  ])(
+    "falls back to the generic card for %s (F5)",
+    async (_label, presentation) => {
+      mocks.get.mockResolvedValue({
+        ok: { ...slack(), presentation },
+        err: undefined,
+      })
+      mount(envelope("slack", "SLACK_SEND_MESSAGE"))
+      await screen.findByRole("button", { name: /approve/i })
+      expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
+    }
+  )
+})

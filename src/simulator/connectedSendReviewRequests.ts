@@ -433,6 +433,16 @@ function applyEdit(
   return undefined
 }
 
+// Ids this fixture hands out. Only these are answered here: a stale one
+// (an earlier sample, or after the review was cleared) gets a handled 404
+// so a draft can never reach a real API, and any other id passes through
+// to the simulator's other routes untouched.
+const OWNED_TOOL_ID = /^review-send-[a-z0-9-]+$/
+const OWNED_PROPOSAL_ID = /^00000000-0000-4000-8000-\d{12}$/
+export const ownsConnectedSendId = (id: unknown) =>
+  typeof id === "string" &&
+  (OWNED_TOOL_ID.test(id) || OWNED_PROPOSAL_ID.test(id))
+
 export async function connectedSendReviewResponse(
   path: string,
   method: string,
@@ -443,6 +453,7 @@ export async function connectedSendReviewResponse(
     method === "POST"
   ) {
     const body = parse(raw)
+    if (!ownsConnectedSendId(body.id)) return undefined
     if (!current || body.id !== current.id) return refuse(404, "not_found")
     const query = String(body.query ?? "").toLowerCase()
     contactQueries.push(query)
@@ -472,10 +483,11 @@ export async function connectedSendReviewResponse(
     /^\/api\/v5\/tool-approvals\/(review-send-[^/?]+)(?:\/(approve|reject))?(?:\?|$)/
   )
   const composio = path.match(
-    /^\/api\/v2\/users\/[^/]+\/composio\/actions\/([0-9a-f-]{36})(?:\/(approve|deny))?(?:\?|$)/
+    /^\/api\/v2\/users\/[^/]+\/composio\/actions\/(00000000-0000-4000-8000-\d{12})(?:\/(approve|deny))?(?:\?|$)/
   )
   const match = tool ?? composio
-  if (!match || !current || current.id !== match[1]) return undefined
+  if (!match) return undefined
+  if (!current || current.id !== match[1]) return refuse(404, "review_ended")
   const scope = current
   const action = match[2]
   if (method === "GET" && !action)

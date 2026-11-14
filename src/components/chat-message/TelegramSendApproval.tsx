@@ -173,7 +173,9 @@ export const TelegramSendApproval: Component<{
       case "expired":
         return t(msg("Expired"))
       case "failed":
-        return t(msg("Not sent"))
+        // The footer says to check the chat: a failed row carries no
+        // receipt proving nothing went out.
+        return t(msg("Delivery not confirmed"))
       default:
         return t(msg("Draft · {{app}} message"), { app: app() })
     }

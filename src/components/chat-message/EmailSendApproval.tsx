@@ -141,24 +141,28 @@ export const EmailSendApproval: Component<{
 
   // What the card shows: the person's change where there is one (and the
   // field may still change), else the server's value.
+  // Each reader takes the draft to read, so Send can check the draft as
+  // just written in the same event (a contact chosen by Cmd+Enter), not
+  // only as last rendered.
   const pick = <K extends keyof EmailDraft>(
     field: K,
-    server: NonNullable<EmailDraft[K]>
+    server: NonNullable<EmailDraft[K]>,
+    draft: EmailDraft = props.draft()
   ): NonNullable<EmailDraft[K]> => {
-    const value = props.draft()[field]
+    const value = draft[field]
     return shows(field) && value !== undefined
       ? (value as NonNullable<EmailDraft[K]>)
       : server
   }
-  const to = () => pick("to", p()?.to ?? [])
-  const cc = () => pick("cc", p()?.cc ?? [])
-  const bcc = () => pick("bcc", p()?.bcc ?? [])
-  const subject = () =>
-    pick("subject", p()?.subject ?? props.placeholderSubject?.() ?? "")
+  const to = (draft?: EmailDraft) => pick("to", p()?.to ?? [], draft)
+  const cc = (draft?: EmailDraft) => pick("cc", p()?.cc ?? [], draft)
+  const bcc = (draft?: EmailDraft) => pick("bcc", p()?.bcc ?? [], draft)
+  const subject = (draft?: EmailDraft) =>
+    pick("subject", p()?.subject ?? props.placeholderSubject?.() ?? "", draft)
   const serverBody = () => p()?.body ?? ""
-  const body = () =>
-    shows("body") && htmlInPlace() && props.draft().body !== undefined
-      ? (props.draft().body ?? "")
+  const body = (draft: EmailDraft = props.draft()) =>
+    shows("body") && htmlInPlace() && draft.body !== undefined
+      ? (draft.body ?? "")
       : serverBody()
 
   // Solid 2 commits a write when the batch ends, so two changes in one
@@ -202,8 +206,8 @@ export const EmailSendApproval: Component<{
       : draft.body !== (presentation.body ?? "")
   })
 
-  const pendingOf = (field: RecipientList) =>
-    editable(field) ? (props.draft().pending?.[field] ?? "") : ""
+  const pendingOf = (field: RecipientList, draft: EmailDraft = props.draft()) =>
+    editable(field) ? (draft.pending?.[field] ?? "") : ""
   const setPending = (field: RecipientList, value: string) => {
     const pending = { ...currentDraft().pending }
     if (value) pending[field] = value
@@ -215,40 +219,41 @@ export const EmailSendApproval: Component<{
   }
   // The recipients as Send would send them: typed addresses still in a
   // field count, and anything typed that is not an address blocks Send.
-  const resolved = createMemo(() =>
+  const resolvedFor = (draft: EmailDraft) =>
     resolvePending(
-      { to: to(), cc: cc(), bcc: bcc() },
+      { to: to(draft), cc: cc(draft), bcc: bcc(draft) },
       {
-        to: pendingOf("to"),
-        cc: pendingOf("cc"),
-        bcc: pendingOf("bcc"),
+        to: pendingOf("to", draft),
+        cc: pendingOf("cc", draft),
+        bcc: pendingOf("bcc", draft),
       }
     )
-  )
+  const resolved = createMemo(() => resolvedFor(props.draft()))
   // An untouched body is whatever the draft holds, images and tables
   // included; only an edited body is judged by its text.
-  const bodyHasContent = () => {
-    if (!bodyEditable() || props.draft().body === undefined)
+  const bodyHasContent = (draft: EmailDraft = props.draft()) => {
+    if (!bodyEditable() || draft.body === undefined)
       return serverBody().trim() !== ""
-    return (html() ? emailHtmlText(body()) : body()).trim() !== ""
+    return (html() ? emailHtmlText(body(draft)) : body(draft)).trim() !== ""
   }
-  const problem = createMemo(() =>
-    anyEditable()
-      ? emailProblem(
-          {
-            ...resolved().lists,
-            unresolved: resolved().unresolved,
-            subject: subject(),
-            bodyHasContent: bodyHasContent(),
-          },
-          {
-            toFixed: !!p()?.toFixed,
-            hasSubject: !!p()?.hasSubject,
-            toRequired: !!p()?.toRequired,
-          }
-        )
-      : undefined
-  )
+  const problemFor = (draft: EmailDraft) => {
+    if (!anyEditable()) return undefined
+    const current = resolvedFor(draft)
+    return emailProblem(
+      {
+        ...current.lists,
+        unresolved: current.unresolved,
+        subject: subject(draft),
+        bodyHasContent: bodyHasContent(draft),
+      },
+      {
+        toFixed: !!p()?.toFixed,
+        hasSubject: !!p()?.hasSubject,
+        toRequired: !!p()?.toRequired,
+      }
+    )
+  }
+  const problem = createMemo(() => problemFor(props.draft()))
   // Safeguards that hold whether or not anything is editable: an email is
   // never sent from an account, or to a reply destination, the card could
   // not show.
@@ -263,16 +268,19 @@ export const EmailSendApproval: Component<{
       return "recipient"
     return undefined
   }
-  const canSend = () =>
+  const canSend = (draft?: EmailDraft) =>
     props.state() === "pending" &&
     !!p() &&
     !props.refused?.() &&
     !blocked() &&
-    problem() === undefined
+    (draft ? problemFor(draft) : problem()) === undefined
   const send = () => {
-    if (!canSend()) return
-    const { lists, added } = resolved()
-    const next: EmailDraft = { ...currentDraft() }
+    // The draft as just written: a recipient committed by this same
+    // keydown counts, and anything still unresolved still blocks.
+    const draft = currentDraft()
+    if (!canSend(draft)) return
+    const { lists, added } = resolvedFor(draft)
+    const next: EmailDraft = { ...draft }
     for (const field of added) next[field] = lists[field]
     delete next.pending
     if (added.length) writeDraft(next)
@@ -301,8 +309,10 @@ export const EmailSendApproval: Component<{
           ? t(msg("Sent"))
           : t(msg("Delivery not confirmed"))
       case "rejected":
-      case "failed":
         return t(msg("Not sent"))
+      case "failed":
+        // No receipt says either way: never claim nothing was sent.
+        return t(msg("Delivery not confirmed"))
       case "expired":
         return t(msg("Expired"))
       default:
@@ -757,6 +767,10 @@ export const EmailSendApproval: Component<{
               </Show>
             }
           >
+            {/* What blocks Send comes first; the read-only note stays. */}
+            <Show when={problemText()}>
+              <span class="text-destructive">{problemText()}</span>
+            </Show>
             <span class="flex items-start gap-1">
               <Info size={12} class="mt-0.5 shrink-0" aria-hidden="true" />
               {readOnlyReason()}
@@ -893,7 +907,7 @@ export const EmailSendApproval: Component<{
                         ? t(msg("This draft expired. Nothing was sent."))
                         : t(
                             msg(
-                              "Couldn't send this email. Check your Sent folder before sending it again."
+                              "Ditto couldn't confirm this email was sent. Check your Sent folder before sending it again."
                             )
                           )}
                 </>
