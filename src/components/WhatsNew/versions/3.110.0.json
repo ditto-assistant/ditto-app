@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Complete an agent’s consent request",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review consent and let your agent continue",
+          "description": "When an agent asks you to review your Terms and AI processing consent, open its link, sign in, and make your choice. If the link belongs to another account, you can switch accounts; expired or unrecognized links prompt you to request a new one."
+        }
+      ]
+    }
+  ]
+}

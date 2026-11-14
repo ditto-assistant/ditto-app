@@ -3,6 +3,7 @@ import { type CrossTool, CrossToolSchema } from "@/api/crossTool"
 import {
   forgetCrossToolIntent,
   readCrossToolIntent,
+  readCrossToolLanding,
   rememberCrossToolIntent,
 } from "@/lib/crossToolIntent"
 import {
@@ -161,5 +162,50 @@ describe("cross-tool setup model", () => {
     localStorage.setItem("ditto.crossToolIntent.v1.uid-d", "null")
     expect(readCrossToolIntent("uid-d")).toBeNull()
     expect(localStorage.getItem("ditto.crossToolIntent.v1.uid-d")).toBeNull()
+  })
+  it("keeps the ad's landing context with the note, bounded to the allowlist", () => {
+    const ad = {
+      intent: "switch-ai",
+      landing: "home-xad-02",
+      utm_source: "x",
+      utm_campaign: "nov26_static",
+      utm_content: "xad-02",
+    }
+    rememberCrossToolIntent("uid-e", "switch-ai", ad)
+    expect(readCrossToolLanding("uid-e")).toEqual(ad)
+    // A later visit without the ad's link keeps what the ad carried.
+    rememberCrossToolIntent("uid-e", "switch-ai")
+    expect(readCrossToolLanding("uid-e")).toEqual(ad)
+    // A link carrying only the intent keeps the ad's campaign values.
+    rememberCrossToolIntent("uid-e", "switch-ai", { intent: "switch-ai" })
+    expect(readCrossToolLanding("uid-e")).toEqual(ad)
+    // A different intent never inherits another ad's campaign.
+    rememberCrossToolIntent("uid-e", "tell-once")
+    expect(readCrossToolLanding("uid-e")).toEqual({ intent: "tell-once" })
+    // A note from before the landing was kept still carries its intent, and a
+    // tampered note is cut back to allowlisted values with its own intent.
+    localStorage.setItem(
+      "ditto.crossToolIntent.v1.uid-f",
+      JSON.stringify({ intent: "one-memory", at: Date.now() })
+    )
+    expect(readCrossToolLanding("uid-f")).toEqual({ intent: "one-memory" })
+    localStorage.setItem(
+      "ditto.crossToolIntent.v1.uid-g",
+      JSON.stringify({
+        intent: "one-memory",
+        at: Date.now(),
+        landing: {
+          intent: "tell-once",
+          utm_content: "xad-01",
+          redirect: "https://evil.example",
+          landing: "<script>",
+        },
+      })
+    )
+    expect(readCrossToolLanding("uid-g")).toEqual({
+      intent: "one-memory",
+      utm_content: "xad-01",
+    })
+    expect(readCrossToolLanding("uid-none")).toBeNull()
   })
 })

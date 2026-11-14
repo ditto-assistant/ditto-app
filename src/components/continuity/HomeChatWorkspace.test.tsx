@@ -319,6 +319,20 @@ describe("Home conversation UI", () => {
       screen.queryByRole("button", { name: "Back to Home" })
     ).not.toBeInTheDocument()
   })
+  it("keeps the thread and a half-typed follow-up when Escape is pressed", async () => {
+    mount()
+    const input = screen.getByRole("textbox")
+    await send()
+    await fireEvent.input(input, {
+      target: { value: "A follow-up I am still writing" },
+    })
+    await fireEvent.keyDown(input, { key: "Escape" })
+    expect(input).toHaveValue("A follow-up I am still writing")
+    expect(mocks.focus).not.toHaveBeenLastCalledWith(false)
+    expect(
+      screen.getByRole("button", { name: "Back to Home" })
+    ).toBeInTheDocument()
+  })
   it("keeps a typed draft when suggestion buttons are present", async () => {
     mount()
     await fireEvent.input(screen.getByRole("textbox"), {

@@ -7,6 +7,7 @@ import ConsentGate from "@/components/onboarding/ConsentGate"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 
+const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const Login = lazy(() => import("@/components/Login"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
@@ -20,6 +21,7 @@ const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
 const DesktopSignInHandoff = lazy(
   () => import("@/screens/DesktopSignInHandoff")
 )
+const BittensorApprove = lazy(() => import("@/screens/BittensorApprove"))
 
 /**
  * Hard-reload fallback for routes that aren't part of this onboarding tree.
@@ -77,6 +79,24 @@ const OnboardingRouter = createRouter({
           <ConsentGate>
             <MCPSettings />
           </ConsentGate>
+        </Loading>
+      ),
+    },
+
+    /*
+     * The agent consent path's link (DITTO-2772): `heyditto consent` or the
+     * request_consent MCP tool hands it to the account's owner. Signed in and
+     * past the consent step, the page tells the waiting agent.
+     */
+    {
+      path: "/mcp/consent",
+      component: () => (
+        <Loading fallback={<PageLoader />}>
+          <AuthenticatedRoute>
+            <ConsentGate>
+              <TermsConsentRequest />
+            </ConsentGate>
+          </AuthenticatedRoute>
         </Loading>
       ),
     },
@@ -194,6 +214,20 @@ const OnboardingRouter = createRouter({
       component: () => (
         <Loading fallback={<PageLoader />}>
           <DesktopSignInHandoff />
+        </Loading>
+      ),
+    },
+
+    /* Opened by the desktop app in the system browser to approve Sign in
+     * with Bittensor with the wallet extension that lives there (DITTO-2803).
+     * Not behind AuthenticatedRoute: it signs nothing in here; the desktop
+     * app redeems the session with its own verifier. */
+
+    {
+      path: "/oauth/bittensor",
+      component: () => (
+        <Loading fallback={<PageLoader />}>
+          <BittensorApprove />
         </Loading>
       ),
     },

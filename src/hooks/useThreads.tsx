@@ -47,6 +47,7 @@ import {
 } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { notifyError } from "@/lib/errors"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/firebaseConfig"
@@ -114,7 +115,17 @@ interface ThreadContextType {
   activeThreadId: Accessor<string | null>
   setActiveThreadId: (
     id: string | null,
-    options?: { invalidateConversations?: boolean }
+    options?: {
+      invalidateConversations?: boolean
+      /**
+       * The space whose loaded data `id` was resolved from (Main read from
+       * that space's directory, say). If its lookup then fails while another
+       * space is active, the selection was left behind by a space switch and
+       * falls back to Main without an error toast (DITTO-2802). Leave it out
+       * for anything the user picked or linked: those failures are reported.
+       */
+      resolvedIn?: string
+    }
   ) => void
   editingSession: Accessor<Session | null>
   setEditingSession: (session: Session | null) => void
@@ -235,6 +246,10 @@ export function ThreadProvider(props: {
     []
   )
   const [registeredAgents, setRegisteredAgents] = createSignal<ChatAgent[]>([])
+  // The space whose loaded data the current selection was resolved from, when
+  // the caller knows it (see `resolvedIn`). Plain state: only the unreadable
+  // effect reads it, after the lookup failed.
+  let selectionOrigin: { id: string; kgID: string } | undefined
   // Local revisions order title writes against requests already in flight.
   // Session updatedAt describes activity, so it cannot order title-only syncs.
   // Replacing this state on scope changes also rejects an A → B → A response.
@@ -272,6 +287,7 @@ export function ThreadProvider(props: {
     accountScopedStateVersion,
     () => {
       resetTitleState()
+      selectionOrigin = undefined
       setActiveThreadIdSignal(null)
       setEditingSession(null)
       setRegisteredSessions([])
@@ -469,12 +485,16 @@ export function ThreadProvider(props: {
 
   const setActiveThreadId = (
     id: string | null,
-    options: { invalidateConversations?: boolean } = {}
+    options: { invalidateConversations?: boolean; resolvedIn?: string } = {}
   ) => {
     // Selecting a chat is an explicit "take me to the newest message", so it
     // drops any remembered leave-and-return position — including a re-select of
     // the thread that is already active. See chat-scroll.ts.
     clearChatSurfaceReturn()
+    selectionOrigin =
+      id !== null && options.resolvedIn !== undefined
+        ? { id, kgID: options.resolvedIn }
+        : undefined
     setActiveThreadIdSignal(id)
     // Opening a real thread abandons any not-yet-created agent thread the user
     // started from a write icon; nothing was persisted, so nothing to clean up.
@@ -514,7 +534,16 @@ export function ThreadProvider(props: {
     (unreadable) => {
       if (!unreadable || activeThreadId() !== unreadable.id) return
       if (loadedSessionById(unreadable.id)) return
+      const origin = selectionOrigin
       setActiveThreadId(null)
+      // A selection resolved from ANOTHER space's data (DITTO-2802: Main read
+      // from the directory of the space being left) is not a broken link the
+      // user followed: falling back to this space's Main is the whole answer,
+      // and "Couldn't open that chat" would blame a chat they never asked for
+      // here. Only the resolver knows where an id came from, so a selection
+      // without an origin (a link, a row, a deep link to another space's
+      // chat) and one resolved in this space still say why.
+      if (origin?.id === unreadable.id && origin.kgID !== activeKgID()) return
       notifyError(unreadable.error, t, {
         operation: t(msg("Couldn't open that chat")),
         where: "Chat",
@@ -526,6 +555,7 @@ export function ThreadProvider(props: {
   onCleanup(
     registerGraphScopedStateReset(() => {
       resetTitleState()
+      selectionOrigin = undefined
       setActiveThreadIdSignal(null)
       setEditingSession(null)
       setRegisteredSessions([])
@@ -1455,16 +1485,15 @@ export function useThreadSearch(
     queryClient.getQueryCache().subscribe((event) => {
       if (event.type !== "updated" && event.type !== "removed") return
       if (event.type === "updated" && event.action.type === "fetch") return
-      if (
-        JSON.stringify(event.query.queryKey) ===
-        JSON.stringify(
-          searchSessionsKey(
-            activeKgID() ?? "",
-            user()?.uid ?? "",
-            searchQuery().toLowerCase()
-          )
+      // The graph scope can be resolving mid-switch; see untrackedSettled.
+      const key = untrackedSettled(() =>
+        searchSessionsKey(
+          activeKgID() ?? "",
+          user()?.uid ?? "",
+          searchQuery().toLowerCase()
         )
       )
+      if (key && JSON.stringify(event.query.queryKey) === JSON.stringify(key))
         setRevision((value) => value + 1)
     })
   )

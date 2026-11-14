@@ -179,6 +179,50 @@ describe("ChatScroller", () => {
     expect(approach).toHaveBeenCalledTimes(1)
   })
 
+  // DITTO-2802: the feed releases older history only after a real return.
+  it("reports a return to the latest message, not an open at it", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const [key, setKey] = createSignal("first")
+    const returned = vi.fn()
+    render(() => (
+      <ChatScroller resetKey={key()} onReturnedToLatest={returned}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    const settle = async (top: number) => {
+      view.scrollTop = top
+      fireEvent.scroll(view)
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    }
+    await settle(0)
+    expect(returned).not.toHaveBeenCalled()
+    await settle(-3000)
+    await settle(-1500)
+    expect(returned).not.toHaveBeenCalled()
+    await settle(0)
+    expect(returned).toHaveBeenCalledTimes(1)
+    await settle(0)
+    expect(returned).toHaveBeenCalledTimes(1)
+    // Away in one feed, then another feed opens at its latest message.
+    await settle(-3000)
+    setKey("second")
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await settle(0)
+    expect(returned).toHaveBeenCalledTimes(1)
+  })
+
   it("keeps focus in the composer when Jump to latest is pressed", async () => {
     vi.stubGlobal(
       "ResizeObserver",

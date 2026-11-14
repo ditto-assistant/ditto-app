@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
   For,
   lazy,
   Loading,
@@ -14,7 +15,8 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import { SubjectDirectory } from "@/components/SubjectSurface"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
-import { msg, useT } from "@/i18n"
+import { Button } from "@/components/ui/button"
+import { msg, T, useT } from "@/i18n"
 import {
   FileFilterMenu,
   fileKind,
@@ -22,7 +24,6 @@ import {
   FileLibraryToolbar,
 } from "@/components/files/FileDirectoryControls"
 import FileDirectoryList from "@/components/files/FileDirectoryList"
-import FilePreview from "@/components/files/FilePreview"
 import Library from "@/components/files/Library"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import MemoryGraphFiles from "@/components/files/MemoryGraphFiles"
@@ -67,12 +68,19 @@ import "../shell/StudioFilesLibrary.css"
 const MemoryMapView = lazy(
   () => import("@/components/memories/MemoryGraphOverview")
 )
+// The preview pulls in the document editor. Tasks reuses this module's folder
+// browser and actions, so the preview loads only when a file is opened.
+const FilePreview = lazy(() => import("@/components/files/FilePreview"))
 
 export default function FilesSurface() {
   const t = useT()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const isWide = useMediaQuery("(min-width: 1280px)")
   const directory = useFilesDirectory()
+  const previewBackLabel = () =>
+    isWide()
+      ? t(msg("Close file preview"))
+      : t(msg("Back to {{folder}}"), { folder: directory.categoryLabel() })
   const memoriesSelected = () => filesMemoryView() !== "closed"
   const memoryGraphOpen = () => filesMemoryView() === "graph"
   const canReturnToTasks = () => filesReturnSurface() === "agent-tasks"
@@ -170,28 +178,43 @@ export default function FilesSurface() {
               visible={canReturnToTasks() && !isWide()}
               onReturn={returnFromFiles}
             />
-            <Loading
+            {/* A preview chunk that fails to load (a deploy removed it, the
+                network dropped) stays in this pane, with the same way back to
+                the folder that the preview's own back control offers. */}
+            <Errored
               fallback={
-                <div class="directory-state" role="status">
-                  Opening file…
+                <div class="directory-state">
+                  <p role="alert">
+                    <T>Couldn't open this file. Reload to try again.</T>
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => directory.showList()}
+                  >
+                    {previewBackLabel()}
+                  </Button>
                 </div>
               }
             >
-              <FilePreview
-                focusDocument
-                target={target()}
-                onBack={directory.showList}
-                backLabel={
-                  isWide()
-                    ? "Close file preview"
-                    : t(msg("Back to {{folder}}"), {
-                        folder: directory.categoryLabel(),
-                      })
+              <Loading
+                fallback={
+                  <div class="directory-state" role="status">
+                    Opening file…
+                  </div>
                 }
-                backText={directory.categoryLabel()}
-                onArtifactResolved={directory.noteOpenedArtifact}
-              />
-            </Loading>
+              >
+                <FilePreview
+                  focusDocument
+                  target={target()}
+                  onBack={directory.showList}
+                  backLabel={previewBackLabel()}
+                  backText={directory.categoryLabel()}
+                  onArtifactResolved={directory.noteOpenedArtifact}
+                />
+              </Loading>
+            </Errored>
           </aside>
         )}
       </Show>

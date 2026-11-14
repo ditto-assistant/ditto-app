@@ -1,5 +1,4 @@
 import {
-  hashKey,
   type InfiniteData,
   type Query,
   type QueryClient,
@@ -13,7 +12,6 @@ import {
   createMemo,
   createSignal,
   onCleanup,
-  untrack,
 } from "solid-js"
 import {
   type ChatSidebarList,
@@ -395,24 +393,27 @@ export function useChatAgentDirectory(
     // query compute builds its cache entry, i.e. inside an owned scope.
     ownedWrite: true,
   })
-  // Every query in the app notifies this subscriber, many times per fetch,
-  // so the match is one string compare against a hash computed when the key
-  // changes, not two JSON encodings per event. Only events that can change
-  // what `agents` reads (the data, or the status a reset leaves) re-derive
-  // the list: fetch, failed, pause, continue and invalidate only move the
-  // fetch status, and re-deriving a heavy account's directory on each of
-  // them rebuilt every agent row's inputs for nothing.
-  const keyHash = createMemo(() => hashKey(queryKey()))
+  // Only events that can change what `agents` reads (the data, or the status
+  // a reset leaves) re-derive the list: fetch, failed, pause, continue and
+  // invalidate only move the fetch status, and re-deriving a heavy account's
+  // directory on each of them rebuilt every agent row's inputs for nothing.
+  //
+  // Any directory's, not only the one this hook's key names right now. A
+  // space switch that overlaps an access refetch is held as one transition
+  // until the refetch lands, and `agents` runs inside it with the NEW key
+  // before that directory's first page arrives. The page then lands while
+  // the settled key still names the old space; matched against it, the event
+  // was dropped and nothing ever re-ran `agents`, so the pane listed no
+  // agents until a reload (DITTO-2802). `agents` reads its own current key,
+  // so an event for another directory costs one re-derive and nothing else.
   onCleanup(
-    client.getQueryCache().subscribe((event) =>
-      untrack(() => {
-        if (event.type !== "updated" && event.type !== "removed") return
-        if (event.query.queryHash !== keyHash()) return
-        if (event.type === "updated" && !DATA_ACTIONS.has(event.action.type))
-          return
-        setRevision((value) => value + 1)
-      })
-    )
+    client.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" && event.type !== "removed") return
+      if (!isAgentDirectoryKey(event.query.queryKey)) return
+      if (event.type === "updated" && !DATA_ACTIONS.has(event.action.type))
+        return
+      setRevision((value) => value + 1)
+    })
   )
   let retained:
     | { scope: string; data: InfiniteData<ChatSidebarList> }

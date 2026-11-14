@@ -13,11 +13,22 @@ import {
   createSignal,
   createUniqueId,
   flush,
+  Errored,
   For,
+  lazy,
+  Loading,
   onSettled,
   Show,
 } from "solid-js"
 import { z } from "zod"
+
+// DITTO-2802: the editor (CodeMirror included) loads only when the reader
+// chooses to edit the proposal; every chat message renders this card's module.
+const RecipeForm = lazy(() =>
+  import("@/components/recipes/RecipeForm").then((module) => ({
+    default: module.RecipeForm,
+  }))
+)
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   OutlineBlockSchema,
@@ -74,7 +85,6 @@ import {
 } from "@/components/recipes/stepDescription"
 import { stepKindLabel } from "@/components/recipes/recipeLabels"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
-import { RecipeForm } from "@/components/recipes/RecipeForm"
 import {
   isGraphSpec,
   nodeSummary,
@@ -1690,25 +1700,41 @@ export const RecipeApprovalCard: Component<{
       when={!editing()}
       fallback={
         <div class={cn("my-2", cardBox)}>
-          <RecipeForm
-            initialSpec={spec() as RecipeWriteSpec}
-            autosave={false}
-            onSubmit={async (edited) => {
-              if (!(await onApply(edited))) {
-                throw new Error(
-                  state() === "cancelled"
-                    ? t(
-                        msg(
-                          "This workflow was dismissed. Close the editor to see its status."
-                        )
-                      )
-                    : errorMsg() ||
-                        t(msg("Could not save your choice. Try again."))
-                )
+          <Errored
+            fallback={
+              <p role="alert" class="text-sm text-muted-foreground">
+                <T>Couldn't load the editor. Reload to try again.</T>
+              </p>
+            }
+          >
+            <Loading
+              fallback={
+                <p role="status" class="text-sm text-muted-foreground">
+                  <T>Opening the editor…</T>
+                </p>
               }
-            }}
-            onDone={() => setEditing(false)}
-          />
+            >
+              <RecipeForm
+                initialSpec={spec() as RecipeWriteSpec}
+                autosave={false}
+                onSubmit={async (edited) => {
+                  if (!(await onApply(edited))) {
+                    throw new Error(
+                      state() === "cancelled"
+                        ? t(
+                            msg(
+                              "This workflow was dismissed. Close the editor to see its status."
+                            )
+                          )
+                        : errorMsg() ||
+                            t(msg("Could not save your choice. Try again."))
+                    )
+                  }
+                }}
+                onDone={() => setEditing(false)}
+              />
+            </Loading>
+          </Errored>
         </div>
       }
     >

@@ -114,6 +114,12 @@ describe("DesktopEdgeNode", () => {
         "Uses up to 2 GB of storage and some background bandwidth, and runs whenever Ditto is open."
       )
     ).toBeTruthy()
+    // ...and what leaves the computer: no account data, only these specs.
+    expect(
+      screen.getByText(
+        "It holds only public Ditto files, never anything from your account. Ditto sees this computer's operating system, processor type and memory size."
+      )
+    ).toBeTruthy()
     expect((await statusLine()).textContent).toBe("Off")
     const toggle = screen.getByRole("switch", { name: LABEL })
     await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false))

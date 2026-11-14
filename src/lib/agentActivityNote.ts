@@ -54,7 +54,10 @@ export const hasUnansweredToolCall = (
  * approval, a proposal) that has not settled.
  */
 export const replyWaitsOnPerson = (output: readonly ContentV2[] | undefined) =>
-  hasUnansweredToolCall(output) ||
+  hasUnansweredToolCall(output) || hasUnsettledCard(output)
+
+/** A result drawn as an interactive card that has not settled. */
+const hasUnsettledCard = (output: readonly ContentV2[] | undefined) =>
   !!output?.some(
     (part) =>
       part.type === "tool_result" &&
@@ -90,7 +93,14 @@ export const agentActivityNoteKind = (
     if (!message.input?.length) return null
     if (message.interrupted && !live.pending) return null
     const output = live.pending ? live.output : message.output
-    return replyWaitsOnPerson(output) ? null : "exchange"
+    // A bounded-feed turn (DITTO-2802) sends its kept cards but not its
+    // other tool parts; its summary counts the calls that have no result.
+    // Without a summary, judge from the parts it did send, as for v2.
+    const activity = !live.pending ? message.feed?.activity : undefined
+    const waits = activity
+      ? activity.pendingToolCallCount > 0 || hasUnsettledCard(output)
+      : replyWaitsOnPerson(output)
+    return waits ? null : "exchange"
   }
   if (!live.pending && isAgentSavedMemoryPair(message)) return "saved"
   return null

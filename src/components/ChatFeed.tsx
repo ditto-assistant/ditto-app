@@ -11,6 +11,7 @@ import {
   createRenderEffect,
   createSignal,
   For,
+  lazy,
   Loading,
   Match,
   onCleanup,
@@ -19,6 +20,24 @@ import {
   untrack,
 } from "solid-js"
 import { Portal } from "@solidjs/web"
+
+// DITTO-2802: surfaces that are not on screen until the reader opens them
+// stay out of the boot bundle (Files alone pulls in the TipTap document
+// editor). Each renders inside its own <Loading> in the surface <Switch>.
+const FilesSurface = lazy(() => import("@/components/files/FilesSurface"))
+const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
+const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
+const StudioEntrySurface = lazy(
+  () => import("@/components/shell/StudioEntrySurface")
+)
+const TemporaryChatSurface = lazy(
+  () => import("@/components/shell/TemporaryChatSurface")
+)
+const AgentTasksSurface = lazy(() =>
+  import("@/components/agent-tasks/AgentTasksSurface").then((module) => ({
+    default: module.AgentTasksSurface,
+  }))
+)
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
@@ -71,6 +90,7 @@ import {
   foldedThreadMarkers,
 } from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
+import { createReleaseScheduler } from "@/lib/conversationRetention"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
 import {
@@ -89,7 +109,6 @@ import {
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { codeStartViewActive } from "@/components/code/codeModeState"
 import { CodeTaskBar } from "@/components/code/CodeTaskBar"
 import {
@@ -143,8 +162,9 @@ import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
+  type FeedInferencePresentation,
   parseInferenceContext,
-  projectInferenceTurns,
+  projectFeedInferenceTurns,
 } from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
@@ -215,15 +235,10 @@ import {
   AgentTasksSkeleton,
   MemoriesSkeleton,
 } from "./skeletons/SurfaceSkeletons"
-import FriendsSurface from "@/components/shell/FriendsSurface"
-import FilesSurface from "@/components/files/FilesSurface"
-import StudioEntrySurface from "@/components/shell/StudioEntrySurface"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
-import AccountSurface from "@/components/shell/AccountSurface"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { ThreadEmptyState } from "@/components/shell/HomeSurface"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
-import TemporaryChatSurface from "@/components/shell/TemporaryChatSurface"
 import ConnectorChatSurface, {
   ConnectorChatSkeleton,
 } from "@/components/shell/ConnectorChatSurface"
@@ -283,6 +298,9 @@ import { notifyError } from "@/lib/errors"
 // ============================================================================
 // ChatFeed - Main Component
 // ============================================================================
+
+/** How long the reader stays at the latest message before older history goes. */
+const HISTORY_RELEASE_DELAY_MS = 1500
 
 interface ChatFeedProps {
   sendMessage: JSX.Element
@@ -930,6 +948,46 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
   }
 
+  // DITTO-2802: history read far back through is released once the reader
+  // has settled at the latest message again. Intent is read when the timer
+  // fires, not when it was set: still this feed, still at the latest. The
+  // release keeps every page down to the oldest row on screen, so a feed that
+  // shrank to fit its viewport (or short rows) loses nothing visible.
+  const oldestVisibleMessageId = (view: HTMLElement): string | undefined => {
+    const box = view.getBoundingClientRect()
+    let oldest: { id: string; top: number } | undefined
+    for (const row of view.querySelectorAll<HTMLElement>(
+      ".message-pair[data-message-id]"
+    )) {
+      const rect = row.getBoundingClientRect()
+      const id = row.dataset.messageId
+      if (!id || rect.height === 0) continue
+      if (rect.bottom <= box.top || rect.top >= box.bottom) continue
+      if (!oldest || rect.top < oldest.top) oldest = { id, top: rect.top }
+    }
+    return oldest?.id
+  }
+  // A fetch in flight or a turn being sent blocks the release. The scheduler
+  // keeps it and runs it again once that blocker clears (the effect below);
+  // each run recomputes the oldest row on screen.
+  const historyRelease = createReleaseScheduler(HISTORY_RELEASE_DELAY_MS)
+  const scheduleHistoryRelease = () => {
+    const scope = feedKey()
+    historyRelease.schedule(() => {
+      const view = feedScroll?.element
+      if (feedKey() !== scope || !view?.isConnected) return "done"
+      if (!feedScroll?.metrics().atLatest) return "done"
+      const oldest = oldestVisibleMessageId(view)
+      if (!oldest || conversationHistory.releaseScrolledHistory(oldest))
+        return "done"
+      return conversationHistory.releaseBlocked() ? "busy" : "done"
+    })
+  }
+  createEffect(conversationHistory.releaseBlocked, (blocked) => {
+    if (!blocked) historyRelease.unblocked()
+  })
+  onCleanup(historyRelease.cancel)
+
   const fillUnderfilledHistory = () => {
     const scope = feedKey()
     if (
@@ -1460,6 +1518,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     setActiveChatFeedKey(key)
   })
   onCleanup(() => setActiveChatFeedKey(null))
+  // A release belongs to the return that scheduled it: leaving the feed, even
+  // to come straight back, cancels it (opening a feed is not a return).
+  createEffect(feedKey, () => {
+    historyRelease.cancel()
+  })
 
   const showFiles = createMemo(() => mainSurface() === "files")
   const showStudio = createMemo(() => mainSurface() === "studio")
@@ -1906,6 +1969,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       void fetchApproachingOlderMessages(true)
                     }
                     onUnderfilled={fillUnderfilledHistory}
+                    onReturnedToLatest={scheduleHistoryRelease}
                     overlay={(controls) => (
                       <ChatTimePositionBar {...controls} />
                     )}
@@ -2489,7 +2553,7 @@ interface MessageRowProps {
    */
   auditDialogOpen?: boolean
   onAuditDialogOpenChange?: (open: boolean) => void
-  inferencePresentation?: { hidePrompt: boolean; skipOutput: number }
+  inferencePresentation?: FeedInferencePresentation
   message: Memory
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
@@ -2645,6 +2709,20 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return parts
   })
 
+  // A superseded Router snapshot shows none of its output (skipOutput),
+  // and so none of the activity the feed summarized for it either.
+  const traceFeed = () => {
+    const feed = props.message.feed
+    const presentation = props.inferencePresentation
+    if (!feed || !(presentation?.skipOutput || presentation?.superseded))
+      return feed
+    return {
+      ...feed,
+      activity: undefined,
+      outputStats: { total: feed.outputStats.total, hidden: 0 },
+    }
+  }
+
   // "Save as workflow" and the end-of-turn workflow suggestion: only on a
   // saved turn the signed-in person wrote, in a known conversation.
   // Behind their flags: with workflow_from_chat off there is no save action
@@ -2674,7 +2752,15 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       saveAsWorkflow(),
       workflowSuggestion(),
       props.workflowSuggestions ? props.message.metadata : undefined,
-      props.message.output
+      // A feed turn's tool calls are summarized, not sent: judge its work
+      // by the names it ran.
+      props.message.feed
+        ? (props.message.feed.activity?.toolNames ?? []).map((name) => ({
+            type: "tool_call" as const,
+            content: "",
+            toolCall: { id: "", name, args: "" },
+          }))
+        : props.message.output
     )
 
   // The reply is one ChatMessage from the first frame to the saved pair: the
@@ -2683,7 +2769,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   const showReply = () =>
     isPending() ||
     (props.message.output?.length ?? 0) > 0 ||
-    (props.message.seedMemories?.length ?? 0) > 0
+    (props.message.seedMemories?.length ?? 0) > 0 ||
+    (props.message.feed?.seedMemoryCount ?? 0) > 0 ||
+    (props.message.feed?.outputStats.total ?? 0) > 0
   const live = () => (isPending() ? props.streamingAssistant : null)
 
   // DITTO-2089: an exchange an agent sent over MCP, or a memory an agent
@@ -2807,6 +2895,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           genUIEnabled={props.genUIEnabled}
           isLatestMessagePair={isLatestEditablePair()}
           canForwardToAgent
+          feed={props.message.feed}
           menuProps={{
             id: props.message.id,
           }}
@@ -2840,6 +2929,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           genUIEnabled={props.genUIEnabled}
           saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
           canForwardToAgent
+          feed={isPending() ? undefined : props.message.feed}
           afterReply={
             <Show when={!isPending() && workflowSuggestion()}>
               {(offer) => (
@@ -2881,6 +2971,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             }
             streaming={isLiveStreaming()}
             streamingArgs={props.streamingAssistant?.streamingArgs}
+            pairId={props.message.id}
+            feed={isPending() ? undefined : traceFeed()}
           />
         )}
       </Show>
@@ -3003,7 +3095,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
   const inferencePresentation = createMemo(() =>
-    projectInferenceTurns(
+    projectFeedInferenceTurns(
       timeline().flatMap((entry) =>
         entry.kind === "memory" ? [entry.message] : []
       )

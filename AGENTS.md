@@ -581,7 +581,11 @@ The app uses Solid 2.0 RC and TanStack Solid Query v6 RC, not Solid 1 resources.
   bumped by query/mutation-cache subscriptions need `{ ownedWrite: true }`:
   notifications can fire synchronously inside owned computes. A normal signal
   write there throws and can cause a retry loop. This is a narrow internal
-  bridge exception, not permission for general writes in computes.
+  bridge exception, not permission for general writes in computes. A cache
+  listener must never throw: read reactive keys through `untrackedSettled`
+  (`src/lib/untrackedQueryData.ts`). A pending read throws `NotReadyError`
+  even under `untrack`, and a throw inside query-core's notify aborts the
+  `Query.fetch` that emitted it before its retryer exists (DITTO-2802).
 - **Reactivity:** keep query properties lazy (no result destructuring), use
   function-form keys/URLs for changing inputs, and keep prefetch/live keys in
   sync. Stores use draft setters; lists use stable IDs with

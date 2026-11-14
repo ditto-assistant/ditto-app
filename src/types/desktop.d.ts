@@ -51,8 +51,15 @@ export interface DittoDesktopAuthAPI {
   cancelGoogleSignIn?(): Promise<{ ok: boolean }>
 }
 
+/** Sign in with Bittensor (DITTO-2803). Shells before it do not publish this. */
+export interface DittoDesktopBittensorAPI {
+  /** Whether a `btcli` executable is on PATH or in a usual install location. */
+  btcliAvailable(): Promise<boolean>
+}
+
 export interface DittoDesktopAPI {
   platform: "electron"
+  bittensor?: DittoDesktopBittensorAPI
   capabilities?: DesktopCapabilitiesBridge
   channels?: DesktopChannelBridge & DesktopSyncBridge
   local?: DittoDesktopLocalAPI

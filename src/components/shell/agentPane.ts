@@ -6,7 +6,10 @@ import {
   MAIN_AGENT_ID,
   sessionAgentId,
 } from "@/components/threads/agentFolders"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import {
+  activeGraphAlias,
+  registerGraphScopedStateReset,
+} from "@/hooks/activeGraphParam"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useThreads } from "@/hooks/useThreads"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
@@ -105,6 +108,14 @@ export const sidebarDrill = drill
 export const setSidebarDrill = (next: SidebarDrill | null): void => {
   setDrill(next)
 }
+// An agent belongs to the space that listed it. Left open across a space
+// switch, its drill kept the pane on the old space's agent (asking the new
+// space for that agent's chats) instead of the new space's agents, until a
+// reload (DITTO-2802). The reset lands in the switch's own flush. An app's
+// chats and this computer's services are not a space's, so they stay open.
+registerGraphScopedStateReset(() =>
+  setDrill((current) => (current?.kind === "agent" ? null : current))
+)
 
 /**
  * Personal Main before the directory lists it. Only Personal Main: a Space's

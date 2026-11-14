@@ -90,6 +90,11 @@ interface MessageActionsProps {
    * Only the chat feed passes it: the menu needs the chat shell around it.
    */
   forwardSource?: string
+  /**
+   * The overflow menu opened. A feed message whose text was cut reads its whole
+   * text here, on intent, so the menu's text actions can use it.
+   */
+  onMenuOpen?: () => void
   pairID: string
   /** Copies count as engagement with a model's reply (src/lib/engagement.ts). */
   tracksEngagement?: boolean
@@ -531,7 +536,12 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         </Show>
 
         {/* Overflow menu - secondary actions */}
-        <DropdownMenu modal={false}>
+        <DropdownMenu
+          modal={false}
+          onOpenChange={(open) => {
+            if (open) props.onMenuOpen?.()
+          }}
+        >
           <DropdownMenuTrigger
             ref={(element: HTMLButtonElement) => {
               moreActionsTrigger = element

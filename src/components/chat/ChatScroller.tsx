@@ -49,6 +49,8 @@ interface ChatScrollerProps {
   onApproachingOlder?: () => void
   /** A nonempty feed does not fill its viewport, so it cannot be scrolled. */
   onUnderfilled?: () => void
+  /** The reader is back at the latest message after being away from it. */
+  onReturnedToLatest?: () => void
   onController?: (controller: ChatScrollController | null) => void
   /** Chrome floating over the feed (the time-position bar). */
   overlay?: (controls: ScrollOverlayControls) => JSX.Element
@@ -78,6 +80,7 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   let measureFrame: number | undefined
   let scrollPending = false
   let lastFromLatest = 0
+  let wasAwayFromLatest = false
   let olderIntentUntil = 0
   const noteOlderIntent = () => {
     // Covers a touch fling after the finger lifts, without interpreting later
@@ -94,7 +97,10 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     const movingOlder = scrollPending && metrics.fromLatest > lastFromLatest
     scrollPending = false
     lastFromLatest = metrics.fromLatest
-    setAwayFromLatest(metrics.maxScroll > 0 && !metrics.atLatest)
+    const away = metrics.maxScroll > 0 && !metrics.atLatest
+    if (wasAwayFromLatest && !away) props.onReturnedToLatest?.()
+    wasAwayFromLatest = away
+    setAwayFromLatest(away)
     const underfilled =
       metrics.maxScroll === 0 &&
       !!contentRef.querySelector(".message-pair[data-message-id]")
@@ -156,6 +162,8 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
       olderIntentUntil = 0
       scrollPending = false
       lastFromLatest = 0
+      // Opening another feed at its latest message is not a return to it.
+      wasAwayFromLatest = false
       openPending = true
       // Before the first settle there is no controller yet; onSettled flushes.
       queueMicrotask(flushOpen)

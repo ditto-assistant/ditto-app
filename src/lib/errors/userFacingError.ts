@@ -8,6 +8,7 @@ import {
   isUsageAccessError,
   ResponseValidationError,
 } from "@/types/errors"
+import { bittensorRefusal } from "./bittensorRefusal"
 import { mergeRefusal } from "./mergeRefusal"
 import { pluginRefusal } from "./pluginRefusal"
 import { spaceTemplateRefusal } from "./spaceTemplateRefusal"
@@ -380,6 +381,10 @@ function classify(
   // Plugin-store imports: same reason, and GitHub's 502 is not Ditto's fault.
   const plugin = pluginRefusal(code, t)
   if (plugin) return plugin
+  // Wallet sign-in: before the status fallbacks, which would call an expired
+  // request "gone" or a declined signature "forbidden" (DITTO-2803).
+  const bittensor = bittensorRefusal(code, t)
+  if (bittensor) return bittensor
 
   // Funds held by in-flight work are not spent: waiting releases them, and
   // telling the person to buy credits would be wrong (DITTO-1912).

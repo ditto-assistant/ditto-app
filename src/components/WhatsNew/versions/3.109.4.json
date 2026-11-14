@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Leave a consent step when you decline",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Decline and sign out now opens its confirmation",
+          "description": "If you choose “Decline and sign out” during a consent step, the sign-out confirmation now appears over the step so you can confirm and leave."
+        }
+      ]
+    }
+  ]
+}

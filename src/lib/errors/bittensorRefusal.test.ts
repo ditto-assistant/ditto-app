@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest"
+import { DittoBackendError } from "@/types/errors"
+import { toUserFacingError } from "./userFacingError"
+
+const backend = (status: number, code: string, action?: string) =>
+  new DittoBackendError({
+    status,
+    code,
+    action,
+    message: `internal ${code} detail from upstream`,
+    ref: `ref-${code}`,
+  })
+
+describe("Sign in with Bittensor error copy", () => {
+  it.each([
+    [
+      400,
+      "bittensor_signature_malformed",
+      "That isn't a signature",
+      "fix_input",
+    ],
+    [
+      403,
+      "bittensor_signature_invalid",
+      "The signature doesn't match",
+      "fix_input",
+    ],
+    [403, "bittensor_hotkey_not_allowed", "Use your coldkey", "fix_input"],
+    [
+      410,
+      "bittensor_challenge_expired",
+      "This sign-in request expired",
+      "retry",
+    ],
+    [410, "bittensor_redeem_invalid", "This sign-in request expired", "retry"],
+    [429, "bittensor_rate_limited", "Too many attempts", "wait"],
+    [
+      429,
+      "bittensor_signup_rate_limited",
+      "Too many new accounts from this network",
+      "wait",
+    ],
+    [
+      409,
+      "bittensor_key_in_use",
+      "This coldkey belongs to another account",
+      undefined,
+    ],
+    [
+      409,
+      "bittensor_last_sign_in_method",
+      "This is your only way to sign in",
+      "update_settings",
+    ],
+    [
+      403,
+      "bittensor_link_account_mismatch",
+      "You switched accounts",
+      "sign_in",
+    ],
+    [
+      503,
+      "bittensor_unavailable",
+      "Wallet sign-in is unavailable right now",
+      "retry",
+    ],
+  ])("%s %s reads as %s", (status, code, title, action) => {
+    const ue = toUserFacingError(backend(status, code, action))
+    expect(ue.title).toBe(title)
+    expect(ue.action).toBe(action)
+    expect(ue.code).toBe(code)
+    expect(ue.referenceId).toBe(`ref-${code}`)
+    expect(ue.reportable).toBe(false)
+    // The backend's own wording never reaches the screen.
+    expect(`${ue.title} ${ue.message}`).not.toContain("internal")
+  })
+
+  it("never suggests a hotkey", () => {
+    for (const code of [
+      "bittensor_hotkey_not_allowed",
+      "bittensor_signature_invalid",
+      "bittensor_wallet_no_accounts",
+      "bittensor_address_invalid",
+    ]) {
+      const ue = toUserFacingError(backend(400, code))
+      expect(`${ue.title} ${ue.message}`.toLowerCase()).not.toContain("hotkey")
+    }
+  })
+
+  it("leaves an unexplained wallet failure reportable", () => {
+    const ue = toUserFacingError(backend(500, "bittensor_failed", "retry"))
+    expect(ue.code).toBe("bittensor_failed")
+    expect(`${ue.title} ${ue.message}`).not.toContain("internal")
+  })
+})

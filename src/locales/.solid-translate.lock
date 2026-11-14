@@ -51525,6 +51525,674 @@
     "Use Leadpoet from Ditto": {
       "hash": "9a01daf47d2d3232",
       "source": "Use Leadpoet from Ditto"
+    },
+    "Clearer connector errors": {
+      "hash": "c69eb103413c6284",
+      "source": "Clearer connector errors"
+    },
+    "Couldn't disconnect {{name}}": {
+      "hash": "3c704fa725ad312d",
+      "source": "Couldn't disconnect {{name}}"
+    },
+    "Get helpful feedback when disconnecting a chat app": {
+      "hash": "75c9fc9ea7df196c",
+      "source": "Get helpful feedback when disconnecting a chat app"
+    },
+    "If disconnecting a chat app fails, Ditto now shows a clear message with a reference you can share when asking for help, instead of technical error text. Repeated attempts update the same notification.": {
+      "hash": "77e239f3e14b9941",
+      "source": "If disconnecting a chat app fails, Ditto now shows a clear message with a reference you can share when asking for help, instead of technical error text. Repeated attempts update the same notification."
+    },
+    "Edit Telegram messages with confidence": {
+      "hash": "6bbe27b825a9b053",
+      "source": "Edit Telegram messages with confidence"
+    },
+    "The Undo changes option stays available even if you clear a Telegram message or make it too long, so you can restore Ditto’s original draft.": {
+      "hash": "a308ada62b829af2",
+      "source": "The Undo changes option stays available even if you clear a Telegram message or make it too long, so you can restore Ditto’s original draft."
+    },
+    "Undo Telegram draft edits at any time": {
+      "hash": "321be96cd852afda",
+      "source": "Undo Telegram draft edits at any time"
+    },
+    "Escape without losing your draft": {
+      "hash": "c0b287c8bf649c40",
+      "source": "Escape without losing your draft"
+    },
+    "Keep your Home follow-up while typing": {
+      "hash": "135c3fc4ceb845fa",
+      "source": "Keep your Home follow-up while typing"
+    },
+    "Pressing Escape in Home leaves the conversation only when the message box is empty. If you're typing a follow-up, your text and conversation stay in place.": {
+      "hash": "3e4243e5a97fda88",
+      "source": "Pressing Escape in Home leaves the conversation only when the message box is empty. If you're typing a follow-up, your text and conversation stay in place."
+    },
+    "Decline and sign out now opens its confirmation": {
+      "hash": "93a835f2f741fb26",
+      "source": "Decline and sign out now opens its confirmation"
+    },
+    "If you choose “Decline and sign out” during a consent step, the sign-out confirmation now appears over the step so you can confirm and leave.": {
+      "hash": "fbd7eb0a0c755c86",
+      "source": "If you choose “Decline and sign out” during a consent step, the sign-out confirmation now appears over the step so you can confirm and leave."
+    },
+    "Leave a consent step when you decline": {
+      "hash": "632e756992151675",
+      "source": "Leave a consent step when you decline"
+    },
+    "Accept for your agent": {
+      "hash": "bda18b87ad9dc0e4",
+      "source": "Accept for your agent"
+    },
+    "Complete an agent’s consent request": {
+      "hash": "c6a465cd4d56b928",
+      "source": "Complete an agent’s consent request"
+    },
+    "Ditto couldn't finish this just now.": {
+      "hash": "3ae13533e5088fed",
+      "source": "Ditto couldn't finish this just now."
+    },
+    "Review consent and let your agent continue": {
+      "hash": "35c42d949745ba14",
+      "source": "Review consent and let your agent continue"
+    },
+    "This link has expired. Ask for a new one: run 'heyditto consent' again.": {
+      "hash": "8fde2b1c470a3666",
+      "source": "This link has expired. Ask for a new one: run 'heyditto consent' again."
+    },
+    "This link isn't valid. Ask for a new one: run 'heyditto consent' again.": {
+      "hash": "1eac65ac12b28625",
+      "source": "This link isn't valid. Ask for a new one: run 'heyditto consent' again."
+    },
+    "This link was made for a different Ditto account. For an agent, that is the person who claimed it. Switch to that account to continue.": {
+      "hash": "e77f152bf3cf0e4e",
+      "source": "This link was made for a different Ditto account. For an agent, that is the person who claimed it. Switch to that account to continue."
+    },
+    "When an agent asks you to review your Terms and AI processing consent, open its link, sign in, and make your choice. If the link belongs to another account, you can switch accounts; expired or unrecognized links prompt you to request a new one.": {
+      "hash": "54855b4a53cc0eba",
+      "source": "When an agent asks you to review your Terms and AI processing consent, open its link, sign in, and make your choice. If the link belongs to another account, you can switch accounts; expired or unrecognized links prompt you to request a new one."
+    },
+    "Your account has accepted. You can close this page and go back to {0}.": {
+      "hash": "132e218acd9d82af",
+      "source": "Your account has accepted. You can close this page and go back to {0}."
+    },
+    "Your account has accepted. Your agent can continue; you can close this page.": {
+      "hash": "f90b080a11d27f57",
+      "source": "Your account has accepted. Your agent can continue; you can close this page."
+    },
+    "Continue campaign setup": {
+      "hash": "1729659d853001f2",
+      "source": "Continue campaign setup"
+    },
+    "Finish setup without reopening the ad link": {
+      "hash": "234e74b94a987ebf",
+      "source": "Finish setup without reopening the ad link"
+    },
+    "If you return to a tool setup started from an ad and accept Terms without the original link, Ditto can use the saved campaign details to continue setting up your tools.": {
+      "hash": "e451b76a462a256c",
+      "source": "If you return to a tool setup started from an ad and accept Terms without the original link, Ditto can use the saved campaign details to continue setting up your tools."
+    },
+    "It holds only public Ditto files, never anything from your account. Ditto sees this computer's operating system, processor type and memory size.": {
+      "hash": "38d76ae8adaa87fc",
+      "source": "It holds only public Ditto files, never anything from your account. Ditto sees this computer's operating system, processor type and memory size."
+    },
+    "See what Ditto Edge shares before you join": {
+      "hash": "936b8e3f9ee881f6",
+      "source": "See what Ditto Edge shares before you join"
+    },
+    "The Ditto Edge opt-in explains what leaves your computer: Ditto Edge stores only public Ditto files, not your account data, and Platform receives your operating system, processor type, and memory size when you enroll.": {
+      "hash": "910b16121c79f414",
+      "source": "The Ditto Edge opt-in explains what leaves your computer: Ditto Edge stores only public Ditto files, not your account data, and Platform receives your operating system, processor type, and memory size when you enroll."
+    },
+    "Understand Ditto Edge sharing": {
+      "hash": "ec24fb31d2945add",
+      "source": "Understand Ditto Edge sharing"
+    },
+    "Find next steps when an account won't disconnect": {
+      "hash": "84f2b8870fe50726",
+      "source": "Find next steps when an account won't disconnect"
+    },
+    "Get help with disconnect problems": {
+      "hash": "9e3051badd9aa3ac",
+      "source": "Get help with disconnect problems"
+    },
+    "If disconnecting a Google account, MCP server, or connected app fails, Ditto now gives you clearer guidance and a reference for the problem. For issues that need the team’s help, you can send feedback from the notification.": {
+      "hash": "07c55eea37da22b4",
+      "source": "If disconnecting a Google account, MCP server, or connected app fails, Ditto now gives you clearer guidance and a reference for the problem. For issues that need the team’s help, you can send feedback from the notification."
+    },
+    "Ditto now frees older conversation history from memory as you move between chats or return to the latest message. Scroll back whenever you need it, and the earlier messages load again without interrupting an active response.": {
+      "hash": "8c72aed147dd523e",
+      "source": "Ditto now frees older conversation history from memory as you move between chats or return to the latest message. Scroll back whenever you need it, and the earlier messages load again without interrupting an active response."
+    },
+    "Keep long conversations running smoothly": {
+      "hash": "3da5469c8ffce759",
+      "source": "Keep long conversations running smoothly"
+    },
+    "Use less memory while chatting": {
+      "hash": "938fed9a41c1ba13",
+      "source": "Use less memory while chatting"
+    },
+    "Couldn't load billing controls. Reload to try again.": {
+      "hash": "60346118f1e2b7a9",
+      "source": "Couldn't load billing controls. Reload to try again."
+    },
+    "Couldn't load folders. Reload to try again.": {
+      "hash": "5923dbc0aad765c6",
+      "source": "Couldn't load folders. Reload to try again."
+    },
+    "Couldn't load the editor. Reload to try again.": {
+      "hash": "4a76275cf8506c68",
+      "source": "Couldn't load the editor. Reload to try again."
+    },
+    "Couldn't open this file. Reload to try again.": {
+      "hash": "2e171af881863628",
+      "source": "Couldn't open this file. Reload to try again."
+    },
+    "Ditto now loads panels, file previews, and editing tools only when you open them, reducing the code loaded at startup. If one of these tools can't load, the rest of your chat stays available while you retry.": {
+      "hash": "a46dea6d2274ad26",
+      "source": "Ditto now loads panels, file previews, and editing tools only when you open them, reducing the code loaded at startup. If one of these tools can't load, the rest of your chat stays available while you retry."
+    },
+    "Get into your chats sooner": {
+      "hash": "15ef0e2d951b910b",
+      "source": "Get into your chats sooner"
+    },
+    "Load panels and editors when you open them": {
+      "hash": "65ae01a8bc462aeb",
+      "source": "Load panels and editors when you open them"
+    },
+    "Opening the editor…": {
+      "hash": "cc472a43edf67a35",
+      "source": "Opening the editor…"
+    },
+    "Approve in browser": {
+      "hash": "111583a87a9d7459",
+      "source": "Approve in browser"
+    },
+    "Approve sign-in to Ditto Desktop": {
+      "hash": "865aa5e1815abd3b",
+      "source": "Approve sign-in to Ditto Desktop"
+    },
+    "Approve the request in your wallet…": {
+      "hash": "4fd75871d5dc5fce",
+      "source": "Approve the request in your wallet…"
+    },
+    "Bittensor wallet": {
+      "hash": "551da3f882c55e36",
+      "source": "Bittensor wallet"
+    },
+    "Check the coldkey address": {
+      "hash": "632661e3d5ce079b",
+      "source": "Check the coldkey address"
+    },
+    "Checking for btcli…": {
+      "hash": "4ba713ed755533e3",
+      "source": "Checking for btcli…"
+    },
+    "Choose your coldkey. Your wallet will ask you to approve.": {
+      "hash": "07f6cea77d9a107b",
+      "source": "Choose your coldkey. Your wallet will ask you to approve."
+    },
+    "Codes match": {
+      "hash": "cb96bc7f87d2a3cb",
+      "source": "Codes match"
+    },
+    "Coldkey address": {
+      "hash": "9ebe948bd3abcc9a",
+      "source": "Coldkey address"
+    },
+    "Coldkey linked.": {
+      "hash": "68f581d812b60359",
+      "source": "Coldkey linked."
+    },
+    "Coldkey removed.": {
+      "hash": "de1f00ef1400d4b0",
+      "source": "Coldkey removed."
+    },
+    "Coldkeys linked to this account. A sign-in coldkey can sign in to Ditto without an email.": {
+      "hash": "029417f5e6bdd89f",
+      "source": "Coldkeys linked to this account. A sign-in coldkey can sign in to Ditto without an email."
+    },
+    "Connect wallet": {
+      "hash": "7b1f118169bc487d",
+      "source": "Connect wallet"
+    },
+    "Connect wallet and approve": {
+      "hash": "25b10d62164e8aa2",
+      "source": "Connect wallet and approve"
+    },
+    "Connect your Polkadot-compatible wallet (Talisman, SubWallet or Polkadot.js), choose your coldkey and approve the request.": {
+      "hash": "6242b4809a9aa7db",
+      "source": "Connect your Polkadot-compatible wallet (Talisman, SubWallet or Polkadot.js), choose your coldkey and approve the request."
+    },
+    "Connect your wallet and approve with coldkey {0}. Your wallet will show this message:": {
+      "hash": "abd3b501bc563172",
+      "source": "Connect your wallet and approve with coldkey {0}. Your wallet will show this message:"
+    },
+    "Continue only if Ditto Desktop shows this code:": {
+      "hash": "1ac6c1dbd56607fd",
+      "source": "Continue only if Ditto Desktop shows this code:"
+    },
+    "Continue with a Bittensor wallet": {
+      "hash": "8600a2e6e5571d0c",
+      "source": "Continue with a Bittensor wallet"
+    },
+    "Couldn't approve the sign-in": {
+      "hash": "72566b0eb74f7c0b",
+      "source": "Couldn't approve the sign-in"
+    },
+    "Couldn't link your coldkey": {
+      "hash": "674f9542f818034d",
+      "source": "Couldn't link your coldkey"
+    },
+    "Couldn't load the sign-in request": {
+      "hash": "f728e180a49d06e3",
+      "source": "Couldn't load the sign-in request"
+    },
+    "Couldn't load your coldkeys. Try again later.": {
+      "hash": "25699f1a48d6e74b",
+      "source": "Couldn't load your coldkeys. Try again later."
+    },
+    "Couldn't remove the coldkey": {
+      "hash": "ddb98cf8b9c5c8bc",
+      "source": "Couldn't remove the coldkey"
+    },
+    "Couldn't sign in with your wallet": {
+      "hash": "8f21d51c3db65536",
+      "source": "Couldn't sign in with your wallet"
+    },
+    "Ditto signs in with a coldkey. Choose your coldkey and try again.": {
+      "hash": "25fd658d0c0b115c",
+      "source": "Ditto signs in with a coldkey. Choose your coldkey and try again."
+    },
+    "Enter the address of your coldkey. It starts with 5.": {
+      "hash": "f1b69a277940c6fb",
+      "source": "Enter the address of your coldkey. It starts with 5."
+    },
+    "If you didn't just choose to sign in in Ditto Desktop, close this tab.": {
+      "hash": "2cfb724bd74891a0",
+      "source": "If you didn't just choose to sign in in Ditto Desktop, close this tab."
+    },
+    "Install a wallet that works with Polkadot, such as Talisman, SubWallet or Polkadot.js. Add your coldkey, then try again.": {
+      "hash": "a46a946377033413",
+      "source": "Install a wallet that works with Polkadot, such as Talisman, SubWallet or Polkadot.js. Add your coldkey, then try again."
+    },
+    "It can't sign a plain message. Try Talisman, SubWallet or Polkadot.js.": {
+      "hash": "b281e2a865f1e32f",
+      "source": "It can't sign a plain message. Try Talisman, SubWallet or Polkadot.js."
+    },
+    "It's already linked to a different Ditto account. Sign in with it there, or link another coldkey.": {
+      "hash": "e4096053dad54705",
+      "source": "It's already linked to a different Ditto account. Sign in with it there, or link another coldkey."
+    },
+    "It's on an account as a payment key, so it can't sign in. Use another coldkey.": {
+      "hash": "9258f66e6c4878e9",
+      "source": "It's on an account as a payment key, so it can't sign in. Use another coldkey."
+    },
+    "Link a coldkey": {
+      "hash": "772dadc45a61313a",
+      "source": "Link a coldkey"
+    },
+    "Link another coldkey or a sign-in method before removing this one.": {
+      "hash": "e780180b0b379b7d",
+      "source": "Link another coldkey or a sign-in method before removing this one."
+    },
+    "Link coldkey": {
+      "hash": "7889d2970ab437ca",
+      "source": "Link coldkey"
+    },
+    "Linked coldkeys": {
+      "hash": "7b23f1bab18630df",
+      "source": "Linked coldkeys"
+    },
+    "Loading the sign-in request…": {
+      "hash": "0ddbe5503ee9f8d6",
+      "source": "Loading the sign-in request…"
+    },
+    "No coldkey to choose": {
+      "hash": "4f84610a259245e7",
+      "source": "No coldkey to choose"
+    },
+    "No coldkeys linked yet.": {
+      "hash": "c33d3fb8d6db4dac",
+      "source": "No coldkeys linked yet."
+    },
+    "No wallet found": {
+      "hash": "18345ff1c4a79fbd",
+      "source": "No wallet found"
+    },
+    "Open this link in the browser where your wallet is installed, then approve the request there.": {
+      "hash": "05779ebb4aaf90e8",
+      "source": "Open this link in the browser where your wallet is installed, then approve the request there."
+    },
+    "Paste the signature btcli printed, then try again.": {
+      "hash": "ea82bc24307c37bc",
+      "source": "Paste the signature btcli printed, then try again."
+    },
+    "Payment key": {
+      "hash": "47d7d46d2efe5f67",
+      "source": "Payment key"
+    },
+    "Reference: {0}": {
+      "hash": "b6d14dcfa769683c",
+      "source": "Reference: {0}"
+    },
+    "Refresh the list to see your current wallet keys.": {
+      "hash": "cd80e1ca4c6ec5a5",
+      "source": "Refresh the list to see your current wallet keys."
+    },
+    "Remove coldkey {{address}}": {
+      "hash": "8602421175f2339f",
+      "source": "Remove coldkey {{address}}"
+    },
+    "Request declined in your wallet": {
+      "hash": "a746f06ac64d9404",
+      "source": "Request declined in your wallet"
+    },
+    "Requests last a few minutes. Start again.": {
+      "hash": "94447c5db439f770",
+      "source": "Requests last a few minutes. Start again."
+    },
+    "Return to Ditto Desktop": {
+      "hash": "4330b88c6cb58571",
+      "source": "Return to Ditto Desktop"
+    },
+    "Run this in Command Prompt and sign with your coldkey. Then paste the signature btcli prints.": {
+      "hash": "a0fded08b256f732",
+      "source": "Run this in Command Prompt and sign with your coldkey. Then paste the signature btcli prints."
+    },
+    "Run this in your terminal and sign with your coldkey. Then paste the signature btcli prints.": {
+      "hash": "e792b27ebf043d30",
+      "source": "Run this in your terminal and sign with your coldkey. Then paste the signature btcli prints."
+    },
+    "Sign in to the account you were linking the coldkey to, then try again.": {
+      "hash": "0b84d9acaeedb61c",
+      "source": "Sign in to the account you were linking the coldkey to, then try again."
+    },
+    "Sign in with a Bittensor wallet": {
+      "hash": "ab2fa439f82a046b",
+      "source": "Sign in with a Bittensor wallet"
+    },
+    "Sign in with Bittensor": {
+      "hash": "5c0ff7a1de616cc0",
+      "source": "Sign in with Bittensor"
+    },
+    "Sign in with your Bittensor coldkey. No email needed. Your wallet signs a one-time message; Ditto never sees your keys.": {
+      "hash": "137bec5e0ea0a98c",
+      "source": "Sign in with your Bittensor coldkey. No email needed. Your wallet signs a one-time message; Ditto never sees your keys."
+    },
+    "Sign the exact message with the coldkey whose address you entered, then try again.": {
+      "hash": "5b598ed5eb0bf6b0",
+      "source": "Sign the exact message with the coldkey whose address you entered, then try again."
+    },
+    "Sign with btcli": {
+      "hash": "959d69d423963c03",
+      "source": "Sign with btcli"
+    },
+    "Sign with the same coldkey you used before, from the same wallet.": {
+      "hash": "a2f20b137f3b0a55",
+      "source": "Sign with the same coldkey you used before, from the same wallet."
+    },
+    "Signature": {
+      "hash": "f1a73e2204a11407",
+      "source": "Signature"
+    },
+    "That coldkey is no longer linked": {
+      "hash": "f1dafbc95d240f98",
+      "source": "That coldkey is no longer linked"
+    },
+    "That isn't a signature": {
+      "hash": "1ea9c141af0d0274",
+      "source": "That isn't a signature"
+    },
+    "The browser page shows this code": {
+      "hash": "7b971e25ecc4f620",
+      "source": "The browser page shows this code"
+    },
+    "The public address of your coldkey. Ditto never reads your wallet files.": {
+      "hash": "3088a7dd63866d1e",
+      "source": "The public address of your coldkey. Ditto never reads your wallet files."
+    },
+    "The signature doesn't match": {
+      "hash": "92049f6e25258673",
+      "source": "The signature doesn't match"
+    },
+    "This coldkey belongs to another account": {
+      "hash": "2fdb121945926c7b",
+      "source": "This coldkey belongs to another account"
+    },
+    "This coldkey will no longer sign in to this account.": {
+      "hash": "8946d65e6335ab03",
+      "source": "This coldkey will no longer sign in to this account."
+    },
+    "This is a payment key": {
+      "hash": "57f5c3e072fb656e",
+      "source": "This is a payment key"
+    },
+    "This is your only way to sign in": {
+      "hash": "0499eab79cc6e804",
+      "source": "This is your only way to sign in"
+    },
+    "This key can't be used": {
+      "hash": "a50f4e053c40a823",
+      "source": "This key can't be used"
+    },
+    "This request expired or was already used. Go back to Ditto Desktop and start again.": {
+      "hash": "a9843f9ce38e8dfc",
+      "source": "This request expired or was already used. Go back to Ditto Desktop and start again."
+    },
+    "This sign-in request expired": {
+      "hash": "b1b437dd1b47dee4",
+      "source": "This sign-in request expired"
+    },
+    "This wallet can't sign in to Ditto": {
+      "hash": "0e200f3f077c91e4",
+      "source": "This wallet can't sign in to Ditto"
+    },
+    "To link a coldkey from the desktop app, install btcli. You can also link one from Ditto in your browser.": {
+      "hash": "b57e22bdd4fc9e54",
+      "source": "To link a coldkey from the desktop app, install btcli. You can also link one from Ditto in your browser."
+    },
+    "Too many attempts": {
+      "hash": "91434030e9470460",
+      "source": "Too many attempts"
+    },
+    "Too many new accounts from this network": {
+      "hash": "e65cbba57b290c6b",
+      "source": "Too many new accounts from this network"
+    },
+    "Try again in a few minutes, or use another sign-in method.": {
+      "hash": "ad30110c1fd956f5",
+      "source": "Try again in a few minutes, or use another sign-in method."
+    },
+    "Try again later, or sign in with a coldkey you've used before.": {
+      "hash": "b69680bb30f3bae0",
+      "source": "Try again later, or sign in with a coldkey you've used before."
+    },
+    "Use your Bittensor coldkey to sign in": {
+      "hash": "1364e295ce328449",
+      "source": "Use your Bittensor coldkey to sign in"
+    },
+    "Use your coldkey": {
+      "hash": "ccbde6b4052df070",
+      "source": "Use your coldkey"
+    },
+    "Use your coldkey. No email or ID needed.": {
+      "hash": "5df0d0501a21a6ca",
+      "source": "Use your coldkey. No email or ID needed."
+    },
+    "Wait a moment, then try again.": {
+      "hash": "e87b18e271563fce",
+      "source": "Wait a moment, then try again."
+    },
+    "Waiting for approval…": {
+      "hash": "209d60ad4a224fc0",
+      "source": "Waiting for approval…"
+    },
+    "Wallet accounts": {
+      "hash": "e712fa8e3a1e75c3",
+      "source": "Wallet accounts"
+    },
+    "Wallet sign-in is unavailable right now": {
+      "hash": "67017fdeb16882fb",
+      "source": "Wallet sign-in is unavailable right now"
+    },
+    "We opened Ditto in your browser. Connect your wallet there and approve the request for coldkey {0}.": {
+      "hash": "9292b6cdebf7cf1a",
+      "source": "We opened Ditto in your browser. Connect your wallet there and approve the request for coldkey {0}."
+    },
+    "When Ditto offers Bittensor sign-in, use your browser wallet on the web or PWA, or complete sign-in through your system browser on Ditto Desktop. View and unlink connected coldkeys in Account settings.": {
+      "hash": "631c739f66a1d19b",
+      "source": "When Ditto offers Bittensor sign-in, use your browser wallet on the web or PWA, or complete sign-in through your system browser on Ditto Desktop. View and unlink connected coldkeys in Account settings."
+    },
+    "You approved the sign-in. Ditto Desktop finishes it in a moment. You can close this tab.": {
+      "hash": "69649d278507d172",
+      "source": "You approved the sign-in. Ditto Desktop finishes it in a moment. You can close this tab."
+    },
+    "You switched accounts": {
+      "hash": "a8e1d5510ced84e4",
+      "source": "You switched accounts"
+    },
+    "Your wallet didn't share a coldkey with Ditto. Add or import your coldkey in the wallet and allow Ditto to see it.": {
+      "hash": "b73962f8e8c8701a",
+      "source": "Your wallet didn't share a coldkey with Ditto. Add or import your coldkey in the wallet and allow Ditto to see it."
+    },
+    "Your wallet doesn't have coldkey {0}. Add it to your wallet and allow Ditto to see it, or start again in Ditto Desktop with another coldkey.": {
+      "hash": "50fe5b8ad32dfd50",
+      "source": "Your wallet doesn't have coldkey {0}. Add it to your wallet and allow Ditto to see it, or start again in Ditto Desktop with another coldkey."
+    },
+    "Your wallet holds coldkey {0} as an {1} key, but Ditto Desktop asked for an {2} key, so it can't approve this sign-in. Sign in with Ditto in this browser instead, where your wallet signs with the key type it has.": {
+      "hash": "31aa12bf8220aa38",
+      "source": "Your wallet holds coldkey {0} as an {1} key, but Ditto Desktop asked for an {2} key, so it can't approve this sign-in. Sign in with Ditto in this browser instead, where your wallet signs with the key type it has."
+    },
+    "Your wallet signed nothing. Try again when you're ready.": {
+      "hash": "262d34361cec9a3a",
+      "source": "Your wallet signed nothing. Try again when you're ready."
+    },
+    "Switch spaces reliably": {
+      "hash": "8765af9c3ccfe6a7",
+      "source": "Switch spaces reliably"
+    },
+    "Switch spaces while access is refreshing": {
+      "hash": "42988a9ce9dec839",
+      "source": "Switch spaces while access is refreshing"
+    },
+    "You can now switch spaces even while Ditto refreshes which spaces you can access. The switch completes without getting stuck or interrupting your session.": {
+      "hash": "d03b31e033e99ed4",
+      "source": "You can now switch spaces even while Ditto refreshes which spaces you can access. The switch completes without getting stuck or interrupting your session."
+    },
+    "{{count}} more results not shown.": {
+      "hash": "b62f80e8da84ccba",
+      "source": "{{count}} more results not shown."
+    },
+    "Activity ({{count}})": {
+      "hash": "0a1dc2e2d891278e",
+      "source": "Activity ({{count}})"
+    },
+    "Agent activity browser": {
+      "hash": "590b5e6052699b62",
+      "source": "Agent activity browser"
+    },
+    "Arguments": {
+      "hash": "7f816072c1c6a23b",
+      "source": "Arguments"
+    },
+    "Conversation history now loads extra details when you open them or scroll to them. Expand activity, recalled memories, reasoning, or earlier items to see more, while the rest of the conversation stays ready to read.": {
+      "hash": "22dc7763fbe9b000",
+      "source": "Conversation history now loads extra details when you open them or scroll to them. Expand activity, recalled memories, reasoning, or earlier items to see more, while the rest of the conversation stays ready to read."
+    },
+    "Couldn't load recalled memories.": {
+      "hash": "9c4f221a40c53c05",
+      "source": "Couldn't load recalled memories."
+    },
+    "Couldn't load the whole message to copy it.": {
+      "hash": "bebc57f8bbff334e",
+      "source": "Couldn't load the whole message to copy it."
+    },
+    "Couldn't load the whole message to edit it.": {
+      "hash": "a406f24cc32537f7",
+      "source": "Couldn't load the whole message to edit it."
+    },
+    "Couldn't load the whole message.": {
+      "hash": "3f1a8d638b90161b",
+      "source": "Couldn't load the whole message."
+    },
+    "Couldn't load this.": {
+      "hash": "a7aa6c86e441699a",
+      "source": "Couldn't load this."
+    },
+    "Explore conversation details as needed": {
+      "hash": "68ae0f0cdee77054",
+      "source": "Explore conversation details as needed"
+    },
+    "Filter activity": {
+      "hash": "3b9995d82ed9ccab",
+      "source": "Filter activity"
+    },
+    "Filter by tool or activity": {
+      "hash": "2d87544219be2857",
+      "source": "Filter by tool or activity"
+    },
+    "Hide activity": {
+      "hash": "48c1eb7648df6d3f",
+      "source": "Hide activity"
+    },
+    "Load more ({{size}} KB left)": {
+      "hash": "2da44f847ac24d3e",
+      "source": "Load more ({{size}} KB left)"
+    },
+    "Loading activity…": {
+      "hash": "a389c395010ec404",
+      "source": "Loading activity…"
+    },
+    "Loading recalled memories…": {
+      "hash": "ebc995b4c0a045a0",
+      "source": "Loading recalled memories…"
+    },
+    "Loading result…": {
+      "hash": "8dee741b42973b68",
+      "source": "Loading result…"
+    },
+    "Loading the rest…": {
+      "hash": "d6a35f17e1486885",
+      "source": "Loading the rest…"
+    },
+    "No result recorded.": {
+      "hash": "245c69fe6e855818",
+      "source": "No result recorded."
+    },
+    "Open activity and earlier messages on demand": {
+      "hash": "13505acc08bcf95d",
+      "source": "Open activity and earlier messages on demand"
+    },
+    "Show {{count}} earlier items": {
+      "hash": "0a427afcfb953808",
+      "source": "Show {{count}} earlier items"
+    },
+    "Show 1 earlier item": {
+      "hash": "c8fceaee89b40cf2",
+      "source": "Show 1 earlier item"
+    },
+    "Show activity": {
+      "hash": "e0978c4b0ffe9733",
+      "source": "Show activity"
+    },
+    "Show more activity": {
+      "hash": "a9a6d95d12aebdf7",
+      "source": "Show more activity"
+    },
+    "This item can't be loaded.": {
+      "hash": "9c2f66216e0f7f41",
+      "source": "This item can't be loaded."
+    },
+    "This item is too large to show here ({{size}} KB).": {
+      "hash": "9ea1b519f50b286a",
+      "source": "This item is too large to show here ({{size}} KB)."
+    },
+    "Use full messages with confidence": {
+      "hash": "edb377181c3fb69a",
+      "source": "Use full messages with confidence"
+    },
+    "When you copy or edit a long message, Ditto loads its full text first instead of using an incomplete preview.": {
+      "hash": "7cbdc8e57de0621a",
+      "source": "When you copy or edit a long message, Ditto loads its full text first instead of using an incomplete preview."
     }
   }
 }

@@ -284,7 +284,8 @@ describe("RecipeApprovalCard self-heal", () => {
     )
     fireEvent.click(screen.getByRole("button", { name: /^edit$/i }))
     flush()
-    expect(mocks.editSubmit).toBeTypeOf("function")
+    // The editor loads when Edit is chosen (DITTO-2802).
+    await waitFor(() => expect(mocks.editSubmit).toBeTypeOf("function"))
     mocks.refreshDecision({ status: "dismissed" })
     flush()
     await expect(mocks.editSubmit!(proposal.spec)).rejects.toThrow(/dismissed/i)

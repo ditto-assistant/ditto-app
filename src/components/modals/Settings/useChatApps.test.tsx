@@ -620,4 +620,57 @@ describe("useChatApps connect failures", () => {
     await chatApps!.handleConnect("telegram", { phone: "+15145550147" })
     expect(mocks.notifyError.mock.calls[0][2].where).toBe("Onboarding › Apps")
   })
+
+  // DITTO-2816: a refused Telegram disconnect toasted "Couldn't disconnect:
+  // HTTP 500: chat connector error", and every retry stacked another one.
+  it("reports a refused disconnect through notifyError with one stable id", async () => {
+    const refused = new DittoBackendError({
+      status: 409,
+      code: "chat_connect_sync_busy",
+      ref: "req-ditto-2816",
+      message: "a sync is already running for this connection",
+    })
+    mocks.disconnectConnection.mockResolvedValue({ err: refused })
+    const toastError = vi.spyOn(toast, "error")
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    flush()
+    const conn = {
+      id: "telegram-connection",
+      provider: "telegram",
+      name: "Telegram",
+      displayName: "Peyton Spencer | Ditto",
+      status: "active" as const,
+      graphId: "",
+      agentId: "",
+      messageCount: 0,
+      lastSyncedAt: new Date("2026-11-13T03:05:07.000Z"),
+      lastError: "",
+      logoKey: "telegram",
+      needsReconnect: false,
+      isCatchingUp: true,
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      chatApps!.handleDisconnect(conn)
+      const confirmation = mocks.showConfirmationDialog.mock.calls.at(-1)?.[0]
+      confirmation.onConfirm()
+    }
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledTimes(2))
+    const [error, , options] = mocks.notifyError.mock.calls[0]
+    expect(error).toBe(refused)
+    expect(options.operation).toMatch(/^Couldn't disconnect /)
+    expect(options.operation).not.toMatch(/HTTP|sync is already running/)
+    expect(options.where).toBe("Apps › Disconnect")
+    expect(options.id).toBe("connector-disconnect:telegram-connection")
+    expect(mocks.notifyError.mock.calls[1][2].id).toBe(options.id)
+    for (const call of toastError.mock.calls) {
+      expect(String(call[0])).not.toMatch(/HTTP|sync is already running/)
+    }
+    expect(mocks.invalidateQueries).not.toHaveBeenCalledWith({
+      queryKey: ["connector-connections"],
+    })
+  })
 })

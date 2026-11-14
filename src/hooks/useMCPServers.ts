@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { toast } from "@/lib/toast"
+import { notifyError } from "@/lib/errors"
 import {
   createMCPServer,
   CreateMCPServerRequest,
@@ -117,6 +118,7 @@ export function useStartMCPServerOAuth() {
 }
 
 export function useDisconnectMCPServerOAuth() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -133,8 +135,16 @@ export function useDisconnectMCPServerOAuth() {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
       toast.success("MCP server disconnected")
     },
-    onError: (error: Error) => {
-      toast.error(error.message || "Failed to disconnect OAuth")
+    // The copy comes from the error's code and carries its reference; the
+    // raw "HTTP 500: ..." text never reaches the person (DITTO-2816).
+    onError: (error: Error, id: string) => {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't disconnect {{name}}"), {
+          name: t(msg("MCP server")),
+        }),
+        where: "Settings › Custom tools (MCP)",
+        id: `mcp-oauth-disconnect:${id}`,
+      })
     },
   }))
 }
