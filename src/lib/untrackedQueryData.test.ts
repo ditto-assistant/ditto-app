@@ -1,10 +1,4 @@
-import {
-  createMemo,
-  createRoot,
-  createSignal,
-  flush,
-  untrack,
-} from "solid-js"
+import { createMemo, createRoot, createSignal, flush, untrack } from "solid-js"
 import { describe, expect, it } from "vitest"
 import { untrackedQueryData, untrackedSettled } from "./untrackedQueryData"
 
