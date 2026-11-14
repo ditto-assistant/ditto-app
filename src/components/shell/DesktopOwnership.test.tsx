@@ -696,8 +696,9 @@ describe("V2 desktop content ownership", () => {
     )
     expect(mocks.selectFileCategory).toHaveBeenLastCalledWith("folders")
 
+    // The Files directory loads when its panel opens (DITTO-2802).
     expect(
-      folderQueries.getByRole("navigation", { name: "File folders" })
+      await folderQueries.findByRole("navigation", { name: "File folders" })
     ).toBeInTheDocument()
     expect(
       folderQueries

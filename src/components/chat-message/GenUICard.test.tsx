@@ -59,7 +59,7 @@ const reviewCard: GenUICardValue = {
   inputs: [],
 }
 
-it("renders trusted billing controls and suppresses model-authored generic approval buttons", () => {
+it("renders trusted billing controls and suppresses model-authored generic approval buttons", async () => {
   render(() => (
     <GenUICard
       value={{
@@ -68,13 +68,14 @@ it("renders trusted billing controls and suppresses model-authored generic appro
       }}
     />
   ))
-  expect(screen.getByText("Trusted account billing controls")).toBeTruthy()
+  // The billing control loads on demand (DITTO-2802).
+  expect(await screen.findByText("Trusted account billing controls")).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
   expect(screen.getByText("12 slides")).toBeTruthy()
   expect(invokeHost.approveTask).not.toHaveBeenCalled()
 })
 
-it("never renders a free-text agent reply for a pending billing card", () => {
+it("never renders a free-text agent reply for a pending billing card", async () => {
   render(() => (
     <GenUICard
       value={{
@@ -85,8 +86,8 @@ it("never renders a free-text agent reply for a pending billing card", () => {
       }}
     />
   ))
+  expect(await screen.findByText("Trusted account billing controls")).toBeTruthy()
   expect(screen.queryByRole("textbox")).toBeNull()
-  expect(screen.getByText("Trusted account billing controls")).toBeTruthy()
 })
 describe("GenUICard", () => {
   it("submits through the composer seam and resolves its deck lifecycle", async () => {

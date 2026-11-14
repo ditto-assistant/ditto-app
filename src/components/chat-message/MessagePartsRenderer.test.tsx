@@ -643,7 +643,7 @@ describe("MessagePartsRenderer activity grouping", () => {
 
   it.each([true, false])(
     "requires backend-authored billing provenance even when the model declares manage_billing (%s)",
-    (trusted) => {
+    async (trusted) => {
       const parts: ContentV2[] = [
         {
           type: "tool_call",
@@ -686,6 +686,14 @@ describe("MessagePartsRenderer activity grouping", () => {
           genUIEnabled={false}
         />
       ))
+      // The billing control loads on demand (DITTO-2802): wait for it when
+      // it belongs, and let the module settle before asserting it does not.
+      if (trusted)
+        await screen.findByRole("button", {
+          name: "Local billing consent controls",
+        })
+      await import("./GenUIBillingControl")
+      await new Promise((resolve) => setTimeout(resolve, 0))
       expect(
         !!screen.queryByRole("button", {
           name: "Local billing consent controls",
