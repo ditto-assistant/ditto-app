@@ -40,6 +40,7 @@ import { useHomePinnedData } from "@/hooks/useHomePinnedData"
 import type { HomeDataset } from "@/lib/homeDataRequests"
 import HomeConnectedApps from "./HomeConnectedApps"
 import { HomeQueryStatus } from "./HomeQueryStatus"
+import { HomeContinueInChat } from "./HomeContinueInChat"
 import { HomeAnswerText } from "./HomeAnswerText"
 import { HomeAnswerMarkdown } from "./HomeAnswerMarkdown"
 import { HomeDataGrid, HomeDataPanel } from "./HomeDataPanel"
@@ -906,6 +907,29 @@ export function HomeChatWorkspace(props: {
     t(msg("Make me a catch-up brief")),
   ]
   const latestTurn = () => assistant.turns().at(-1)
+  // Answered turns as plain text for the agent handoff: the short message plus
+  // each card's title and body (data cards contribute their title only).
+  const handoffTurns = createMemo(() =>
+    assistant
+      .turns()
+      .filter((turn) => turn.status === "done" && turn.result)
+      .map((turn) => ({
+        question: turn.question,
+        answer: [
+          // The view hides a message that repeats a card body; so does this.
+          turn.result!.panels.some(
+            (panel) => panel.body === turn.result!.message
+          )
+            ? ""
+            : turn.result!.message,
+          ...turn.result!.panels.map((panel) =>
+            [panel.title, panel.body].filter(Boolean).join("\n")
+          ),
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      }))
+  )
   /** The latest failure belongs to its turn; other errors stand alone. */
   const errorInThread = () =>
     docked() && latestTurn()?.status === "error" && !!assistant.error()
@@ -1148,9 +1172,17 @@ export function HomeChatWorkspace(props: {
               )}
             </For>
           </ol>
-          {/* The coordinator mounts "Continue with an agent" here, under the
-              latest turn. Keep it directly after the thread. */}
-          <div data-home-thread-actions class="mt-4 empty:hidden" />
+          {/* "Continue with an agent" sits under the latest turn and hands the
+              answered turns to a new agent chat as a draft (never sent). */}
+          <div data-home-thread-actions class="mt-4 empty:hidden">
+            <Show when={handoffTurns().length}>
+              <HomeContinueInChat
+                turns={handoffTurns()}
+                graphId={props.graphId}
+                disabled={assistant.busy()}
+              />
+            </Show>
+          </div>
           <Show when={layout().pins.length >= 12}>
             <p class="mt-2 text-xs text-muted-foreground">
               {t(msg("You have 12 pinned views. Unpin one to make room."))}

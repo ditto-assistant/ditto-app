@@ -39,6 +39,20 @@ vi.mock("@/hooks/useAutoResizeTextarea", () => ({
 vi.mock("@/components/live/LiveModeDock", () => ({
   LiveModeButton: () => <button type="button" aria-label="Start live mode" />,
 }))
+// The handoff opens surfaces and the composer; here only its mount is under test.
+vi.mock("./HomeContinueInChat", () => ({
+  HomeContinueInChat: (props: {
+    turns: { question: string; answer: string }[]
+  }) => (
+    <button
+      type="button"
+      data-handoff-turns={props.turns.length}
+      data-handoff-answer={props.turns.at(-1)?.answer}
+    >
+      Continue with an agent
+    </button>
+  ),
+}))
 vi.mock("@/api/homeMemorySearch", () => ({
   searchHomeMemories: async () => ({
     sources: [],
@@ -284,9 +298,13 @@ describe("Home conversation UI", () => {
     expect(
       screen.getAllByRole("region", { name: "Home response" })
     ).toHaveLength(2)
-    // The coordinator's slot sits right after the latest turn.
-    expect(thread.querySelector("ol + [data-home-thread-actions]")).not.toBe(
-      null
+    // "Continue with an agent" sits right after the latest turn and carries
+    // both answered turns.
+    const actions = thread.querySelector("ol + [data-home-thread-actions]")
+    expect(actions).not.toBe(null)
+    expect(actions!.querySelector("[data-handoff-turns]")).toHaveAttribute(
+      "data-handoff-turns",
+      "2"
     )
   })
   it("returns Home with Escape without replacing the input", async () => {
@@ -459,6 +477,18 @@ describe("Home after a reload (DITTO-2146)", () => {
       screen.getByRole("button", { name: "Back to Home" })
     ).toBeInTheDocument()
     expect(mocks.focus).toHaveBeenCalledWith(true)
+  })
+
+  it("hands the agent a card-only answer once, not twice", () => {
+    mocks.restored = {
+      result: answer,
+      question: "QA usability 1608 ping, reply PONG1608",
+      interrupted: null,
+    }
+    mount()
+    const handoff = document.querySelector("[data-handoff-answer]")
+    // The message repeats the card body, so only the card is handed over.
+    expect(handoff).toHaveAttribute("data-handoff-answer", "Ditto\nPONG1608")
   })
 
   it("restores every saved turn of the thread in order", () => {
