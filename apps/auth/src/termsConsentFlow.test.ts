@@ -497,6 +497,40 @@ describe("consent_required on the auth surface (DITTO-2792)", () => {
     ])
   })
 
+  it("logs a consent write that fails in transport under the reference it shows", async () => {
+    const first = await post("/auth/oauth/approve", [
+      ...session,
+      ["returnTo", consentPath],
+      ...oauthDecision,
+    ])
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (
+          new URL(String(input)).pathname === "/api/v2/terms-of-service/accept"
+        )
+          throw new TypeError("fetch failed")
+        return backend(input, init)
+      })
+    )
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    calls = []
+    const failed = await post(
+      "/auth/oauth/accept-terms",
+      agreement(first.page!, [["consent_agreed", "yes"]])
+    )
+    expect(failed.response.status).toBe(503)
+    expect(failed.page!.consentStep).toBeDefined()
+    const reference = failed.page!.error?.referenceId
+    expect(reference).toMatch(/^[0-9a-f-]{36}$/)
+    expect(logged).toHaveBeenCalledWith("Recording consent failed", {
+      referenceId: reference,
+      error: expect.any(TypeError),
+    })
+    expect(authorizeCalls()).toHaveLength(0)
+    logged.mockRestore()
+  })
+
   it("recognises the refusal by its action as well as its code", async () => {
     gateCode = "some_future_code"
     const first = await post("/auth/oauth/approve", [

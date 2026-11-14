@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import {
   AI_DATA_CONSENT_VERSION,
@@ -207,7 +208,13 @@ export async function recordConsent(
       },
     })
     return { ok: true }
-  } catch {
-    return { ok: false, failure: failure ?? { status: 500, data: null } }
+  } catch (error) {
+    // A refusal carries the backend's own reference.
+    if (failure) return { ok: false, failure }
+    // Anything else (a dropped connection, a timeout) is logged here under a
+    // reference the step shows, as the middleware's own catch does.
+    const referenceId = randomUUID()
+    console.error("Recording consent failed", { referenceId, error })
+    return { ok: false, failure: { status: 503, data: null, referenceId } }
   }
 }
