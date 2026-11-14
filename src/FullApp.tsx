@@ -94,6 +94,7 @@ const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
+const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
@@ -463,6 +464,23 @@ const FullAppRouter = createRouter({
               <ConsentGate>
                 <MCPSettings autoOpenCreate />
               </ConsentGate>
+            </Loading>
+          ),
+        },
+
+        {
+          // Entered from outside, /mcp/* loads OnboardingApp; this copy keeps
+          // in-app navigation to the link working (DITTO-2772).
+          path: "/mcp/consent",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <ConsentGate>
+                    <TermsConsentRequest />
+                  </ConsentGate>
+                </Layout>
+              </AuthenticatedRoute>
             </Loading>
           ),
         },
