@@ -14,6 +14,12 @@ import { type InferenceContext, kindLabel } from "@/lib/inferenceTrace"
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import InferenceActivity from "./InferenceActivity"
 import { TraceDisclosure, TracePage, TraceText } from "./TraceNavigator"
+import type { FeedSummary } from "@/api/conversationFeed"
+import {
+  FeedExpandedSide,
+  FeedInferenceActivity,
+  keptIndices,
+} from "./FeedLazy"
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -27,8 +33,46 @@ export default function InferenceTraceTurn(props: {
   output: ContentV2[]
   streaming?: boolean
   streamingArgs?: Accessor<Map<string, string>>
+  /** The saved pair, for a bounded-feed turn's lazy reads. */
+  pairId?: string
+  /**
+   * The turn came from the bounded v5 feed (DITTO-2802): `output` holds only
+   * the answer and cards, and the activity is summarized here.
+   */
+  feed?: FeedSummary
 }) {
   const internal = () => !["chat", "tool_round"].includes(props.context.kind)
+  const address = createMemo(() =>
+    props.feed && props.pairId
+      ? {
+          pairId: props.pairId,
+          graph: props.feed.graph,
+          session: props.feed.session,
+          revision: props.feed.revision,
+        }
+      : undefined
+  )
+  const feedFor = (side: "input" | "output", details = true) => {
+    const at = address()
+    return at && props.feed
+      ? { address: at, summary: props.feed, side, details }
+      : undefined
+  }
+  const renderExpanded = (side: "input" | "output") => (parts: ContentV2[]) => (
+    <MessagePartsRenderer
+      parts={parts}
+      keyPrefix={`trace-${side}-expanded`}
+      feed={(() => {
+        const at = address()
+        return at && props.feed
+          ? { address: at, summary: props.feed, side, earlier: true }
+          : undefined
+      })()}
+    />
+  )
+  const renderDetail = (parts: ContentV2[]) => (
+    <MessagePartsRenderer parts={parts} keyPrefix="trace-feed-detail" />
+  )
   const [expanded, setExpanded] = createSignal(false)
   const [inspect, setInspect] = createSignal(false)
   const [selectedTrace, setSelectedTrace] = createSignal("")
@@ -54,7 +98,10 @@ export default function InferenceTraceTurn(props: {
   const request = () => object(document().request)
   const messages = () =>
     Array.isArray(request().messages) ? (request().messages as unknown[]) : []
-  const tools = () => props.output.filter((p) => p.type === "tool_call").length
+  const tools = () =>
+    props.feed
+      ? (props.feed.activity?.toolCallCount ?? 0)
+      : props.output.filter((p) => p.type === "tool_call").length
   const answerStart = createMemo(() => {
     let index = props.output.length
     while (index > 0 && props.output[index - 1].type === "text") index--
@@ -112,7 +159,26 @@ export default function InferenceTraceTurn(props: {
           </button>
         </Show>
       </header>
-      <Show when={!internal() || expanded()}>
+      <Show when={internal() && expanded() && address()}>
+        {(at) => (
+          <div class="space-y-3 py-4 text-sm leading-relaxed">
+            <h3 class="text-xs font-medium text-muted-foreground">
+              Harness input
+            </h3>
+            <FeedExpandedSide
+              address={at()}
+              side="input"
+              renderParts={renderExpanded("input")}
+            />
+            <FeedExpandedSide
+              address={at()}
+              side="output"
+              renderParts={renderExpanded("output")}
+            />
+          </div>
+        )}
+      </Show>
+      <Show when={(!internal() || expanded()) && !(internal() && address())}>
         <Show
           when={
             props.input.length > 0 &&
@@ -127,6 +193,7 @@ export default function InferenceTraceTurn(props: {
               <MessagePartsRenderer
                 parts={props.input}
                 keyPrefix="trace-input"
+                feed={feedFor("input")}
               />
             </div>
           </div>
@@ -143,19 +210,44 @@ export default function InferenceTraceTurn(props: {
                 keyPrefix="trace-output"
                 isMessageStreaming={props.streaming}
                 streamingArgs={props.streamingArgs}
+                feed={feedFor("output")}
               />
             }
           >
-            <InferenceActivity
-              parts={props.output.slice(0, answerStart())}
-              streaming={props.streaming}
-              streamingArgs={props.streamingArgs}
-            />
-            <MessagePartsRenderer
-              parts={props.output.slice(answerStart())}
-              keyPrefix="trace-answer"
-              isMessageStreaming={props.streaming}
-            />
+            <Show
+              when={address() && props.feed?.activity}
+              fallback={
+                <>
+                  <InferenceActivity
+                    parts={props.output.slice(0, answerStart())}
+                    streaming={props.streaming}
+                    streamingArgs={props.streamingArgs}
+                  />
+                  <MessagePartsRenderer
+                    parts={props.output.slice(answerStart())}
+                    keyPrefix="trace-answer"
+                    isMessageStreaming={props.streaming}
+                  />
+                </>
+              }
+            >
+              {(activity) => (
+                <>
+                  <FeedInferenceActivity
+                    address={address()!}
+                    summary={activity()}
+                    skip={keptIndices(props.output)}
+                    toolLabel={(name) => name}
+                    renderParts={renderDetail}
+                  />
+                  <MessagePartsRenderer
+                    parts={props.output}
+                    keyPrefix="trace-answer"
+                    feed={feedFor("output", false)}
+                  />
+                </>
+              )}
+            </Show>
           </Show>
         </div>
       </Show>

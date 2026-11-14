@@ -14,7 +14,7 @@ import {
   fetchAssessmentsFromAPI,
   personalityKeys,
 } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
-import { ConversationResponseSchema } from "@/hooks/useConversationHistory"
+import { fetchConversationHistoryPage } from "@/api/conversationFeed"
 import { memoryCountBaseQueryKey } from "@/hooks/useMemoryCount"
 import { USER_PROFILE_STALE_TIME_MS } from "@/hooks/useUser"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -82,16 +82,14 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     // cold-fetched. URL carries no session_id and no kg (both = main default).
     queryClient.prefetchInfiniteQuery({
       queryKey: ["conversations", uid, "", "main"],
-      queryFn: async ({ pageParam }) => {
-        const params = new URLSearchParams({ limit: "5" })
-        if (pageParam) {
-          params.set("cursor", pageParam as string)
-        }
-        return fetchDittoAPIOrThrow(
-          `/api/v2/users/${uid}/conversations?${params}`,
-          ConversationResponseSchema
-        )
-      },
+      queryFn: ({ pageParam, signal }) =>
+        fetchConversationHistoryPage({
+          uid,
+          graphID: "",
+          sessionID: "main",
+          cursor: typeof pageParam === "string" ? pageParam : "",
+          signal,
+        }),
       initialPageParam: "",
       staleTime: FIVE_MINUTES_MS, // Match useConversationHistory staleTime
     })

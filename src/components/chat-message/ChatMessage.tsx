@@ -27,6 +27,7 @@ import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { msg, T, useT, Var } from "@/i18n"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { type FeedSummary, fetchFullPartText } from "@/api/conversationFeed"
 import { engagement } from "@/lib/engagement"
 import {
   HapticPattern,
@@ -211,6 +212,11 @@ interface ChatMessageProps {
    * bubble's alignment on every layout): the end-of-turn workflow suggestion.
    */
   afterReply?: JSX.Element
+  /**
+   * This turn came from the bounded v5 feed (DITTO-2802): its parts are only
+   * those shown by default, and the summary says where to read the rest.
+   */
+  feed?: FeedSummary
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -269,6 +275,53 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     return props.content ?? ""
   }
 
+  // A bounded-feed turn's lazy reads go to this pair, at this revision.
+  const feedAddress = createMemo(() =>
+    props.feed
+      ? {
+          pairId: props.menuProps.id,
+          graph: props.feed.graph,
+          session: props.feed.session,
+          revision: props.feed.revision,
+        }
+      : undefined
+  )
+  const feedFor = (side: "input" | "output") => {
+    const address = feedAddress()
+    return address && props.feed
+      ? { address, summary: props.feed, side }
+      : undefined
+  }
+  // Copy and Edit need every byte. A feed text over 16 KiB arrives cut
+  // (`truncated`); read the rest first, on demand.
+  const messageTextParts = () => {
+    const side =
+      props.inputParts && props.inputParts.length > 0
+        ? ("input" as const)
+        : ("output" as const)
+    const parts =
+      (side === "input" ? props.inputParts : props.outputParts)?.filter(
+        (part) => part.type === "text"
+      ) ?? []
+    return { side, parts }
+  }
+  /** Whether Copy/Edit must read more than the feed sent. */
+  const messageTextIsCut = () =>
+    !!feedAddress() && messageTextParts().parts.some((part) => part.truncated)
+  const getFullMessageText = async (): Promise<string> => {
+    const address = feedAddress()
+    const { side, parts } = messageTextParts()
+    if (!address || !messageTextIsCut()) return getMessageText()
+    const texts = await Promise.all(
+      parts.map((part) =>
+        part.truncated
+          ? fetchFullPartText(address, part, side)
+          : Promise.resolve(part.content)
+      )
+    )
+    return texts.join("")
+  }
+
   const hasOnlyEditableText = createMemo(
     () =>
       getMessageText().trim().length > 0 &&
@@ -304,13 +357,19 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // until Submit, so Cancel has no server or cache side effects.
   const onEdit = () => {
     if (!canEdit()) return
-    const text = getMessageText()
-    if (props.kgID !== undefined) {
-      compose.beginMessageEdit(props.menuProps.id, text, props.kgID)
-    } else {
-      compose.beginMessageEdit(props.menuProps.id, text)
+    const begin = (text: string) => {
+      if (props.kgID !== undefined) {
+        compose.beginMessageEdit(props.menuProps.id, text, props.kgID)
+      } else {
+        compose.beginMessageEdit(props.menuProps.id, text)
+      }
+      compose.focusMainInput()
     }
-    compose.focusMainInput()
+    // Only a cut feed text waits on the network; everything else is at hand.
+    if (!messageTextIsCut()) return begin(getMessageText())
+    void getFullMessageText().then(begin, () =>
+      toast.error(t(msg("Couldn't load the whole message to edit it.")))
+    )
   }
 
   // Memoize hasContent: avoids re-evaluating array length checks on every
@@ -583,7 +642,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     triggerHaptic(HapticPattern.Light)
     if (isAndroidExplicitContentHidden()) return false
 
-    const textToCopy = getMessageText()
+    let textToCopy = getMessageText()
+    if (messageTextIsCut()) {
+      try {
+        textToCopy = await getFullMessageText()
+      } catch {
+        toast.error(t(msg("Couldn't load the whole message to copy it.")))
+        return false
+      }
+    }
 
     // Copy to clipboard - inline feedback handled by the caller.
     // copyTextToClipboard falls back to execCommand on mobile
@@ -935,6 +1002,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                 parts={props.inputParts!}
                                 keyPrefix="in"
                                 genUIEnabled={props.genUIEnabled}
+                                feed={feedFor("input")}
                               />
                             }
                           >
@@ -996,6 +1064,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     answerBubble={isAssistantBubble()}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
+                                    feed={feedFor("output")}
                                     // The start line while the reply starts
                                     // (from before its first part), then
                                     // what Ditto recalled, which stays.
@@ -1010,6 +1079,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                         <RecalledMemories
                                           parts={props.outputParts}
                                           starting={!!isStreaming()}
+                                          feedCount={
+                                            props.feed?.seedMemoryCount
+                                          }
+                                          feedAddress={feedAddress()}
                                         />
                                       </>
                                     }

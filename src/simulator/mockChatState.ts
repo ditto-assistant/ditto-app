@@ -30,6 +30,7 @@ import {
   isLargeSpaceScenario,
   largeSpaceFixture,
   largeSpaceHistoryPage,
+  largeSpaceMemoryById,
 } from "./scenarios/largeSpace"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
@@ -2044,6 +2045,22 @@ export const listSimulatorConversations = (
       ? String(cursor + pageItems.length)
       : ""
   return { items: pageItems, nextCursor }
+}
+
+/**
+ * A saved pair by id, from the thread stores or the large-space corpus. Unlike
+ * findSimulatorMemory it never synthesizes one: the v5 pair reads answer an
+ * unknown id with 404, as the backend does.
+ */
+export const findSimulatorConversationPair = (
+  pairID: string
+): Memory | undefined => {
+  for (const store of [newUserConversations, simulatorConversationsBySession])
+    for (const conversations of store.values()) {
+      const found = conversations.find((memory) => memory.id === pairID)
+      if (found) return found
+    }
+  return largeSpaceMemoryById(pairID)
 }
 
 export const deleteSimulatorConversation = (pairID: string) => {

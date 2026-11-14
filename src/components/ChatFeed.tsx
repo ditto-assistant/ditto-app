@@ -163,7 +163,7 @@ import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
   parseInferenceContext,
-  projectInferenceTurns,
+  projectFeedInferenceTurns,
 } from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
@@ -2708,6 +2708,18 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return parts
   })
 
+  // A superseded Router snapshot shows none of its output (skipOutput),
+  // and so none of the activity the feed summarized for it either.
+  const traceFeed = () => {
+    const feed = props.message.feed
+    if (!feed || !props.inferencePresentation?.skipOutput) return feed
+    return {
+      ...feed,
+      activity: undefined,
+      outputStats: { total: feed.outputStats.total, hidden: 0 },
+    }
+  }
+
   // "Save as workflow" and the end-of-turn workflow suggestion: only on a
   // saved turn the signed-in person wrote, in a known conversation.
   // Behind their flags: with workflow_from_chat off there is no save action
@@ -2737,7 +2749,15 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       saveAsWorkflow(),
       workflowSuggestion(),
       props.workflowSuggestions ? props.message.metadata : undefined,
-      props.message.output
+      // A feed turn's tool calls are summarized, not sent: judge its work
+      // by the names it ran.
+      props.message.feed
+        ? (props.message.feed.activity?.toolNames ?? []).map((name) => ({
+            type: "tool_call" as const,
+            content: "",
+            toolCall: { id: "", name, args: "" },
+          }))
+        : props.message.output
     )
 
   // The reply is one ChatMessage from the first frame to the saved pair: the
@@ -2746,7 +2766,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   const showReply = () =>
     isPending() ||
     (props.message.output?.length ?? 0) > 0 ||
-    (props.message.seedMemories?.length ?? 0) > 0
+    (props.message.seedMemories?.length ?? 0) > 0 ||
+    (props.message.feed?.seedMemoryCount ?? 0) > 0 ||
+    (props.message.feed?.outputStats.total ?? 0) > 0
   const live = () => (isPending() ? props.streamingAssistant : null)
 
   // DITTO-2089: an exchange an agent sent over MCP, or a memory an agent
@@ -2870,6 +2892,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           genUIEnabled={props.genUIEnabled}
           isLatestMessagePair={isLatestEditablePair()}
           canForwardToAgent
+          feed={props.message.feed}
           menuProps={{
             id: props.message.id,
           }}
@@ -2903,6 +2926,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           genUIEnabled={props.genUIEnabled}
           saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
           canForwardToAgent
+          feed={isPending() ? undefined : props.message.feed}
           afterReply={
             <Show when={!isPending() && workflowSuggestion()}>
               {(offer) => (
@@ -2944,6 +2968,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             }
             streaming={isLiveStreaming()}
             streamingArgs={props.streamingAssistant?.streamingArgs}
+            pairId={props.message.id}
+            feed={isPending() ? undefined : traceFeed()}
           />
         )}
       </Show>
@@ -3066,7 +3092,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
   const inferencePresentation = createMemo(() =>
-    projectInferenceTurns(
+    projectFeedInferenceTurns(
       timeline().flatMap((entry) =>
         entry.kind === "memory" ? [entry.message] : []
       )

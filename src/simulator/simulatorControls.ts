@@ -27,6 +27,7 @@ import {
 } from "./routes/agentsRecipes"
 import { setSimulatorDisconnectedApps } from "./simulatorConnectedApps"
 import { setSimulatorFlags } from "./simulatorFlags"
+import { bumpSimulatorPairRevision } from "./conversationFeed"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
@@ -403,6 +404,12 @@ declare global {
       resetAgentTasks: () => Promise<void>
       /** Snapshot query cache state for simulator stability diagnostics. */
       queryStates: () => SimulatorQueryState[]
+      /**
+       * DITTO-2802: move a saved pair's content revision on, as a Router turn
+       * growing in place does, so lazy reads at the old revision answer 409.
+       * Returns the new revision.
+       */
+      bumpPairRevision: (pairId: string) => string
       sidebarRequests: typeof simulatorSidebarRequests
       activeChat: () => {
         threadId: string | null
@@ -1639,6 +1646,7 @@ export function installSimulatorControls(
       draftEntries: simulatorDraftEntries(),
       seenSuggestions: simulatorSeenSuggestions(),
     }),
+    bumpPairRevision: (pairId: string) => bumpSimulatorPairRevision(pairId),
     queryStates: () =>
       queryClient
         .getQueryCache()

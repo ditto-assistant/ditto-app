@@ -2,6 +2,13 @@ import { ChevronRight } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 
 import type { ContentV2 } from "@/api/getMemories"
+import {
+  type FeedPairAddress,
+  fetchFeedRecall,
+  isConversationChanged,
+} from "@/api/conversationFeed"
+import { createLazyRead } from "@/lib/lazyRead"
+import { useFeedChanged } from "./feedChanged"
 import { msg, useT } from "@/i18n"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import {
@@ -77,15 +84,51 @@ export default function RecalledMemories(props: {
   parts: ContentV2[] | undefined
   /** The reply is still starting: name the memories inline. */
   starting: boolean
+  /**
+   * A bounded-feed turn sends only how many memories it recalled
+   * (`seedMemoryCount`); the list is read from `/recall` when the popover
+   * opens, and dropped when it closes.
+   */
+  feedCount?: number
+  feedAddress?: FeedPairAddress
 }) {
   const t = useT()
   // A streaming reply hands over a new parts array on every chunk. Parse only
   // when the recall itself changes, and key rows by pair ID, so the pills keep
   // their DOM while the answer streams in underneath them.
   const content = createMemo(() => seedMemoriesContent(props.parts))
-  const data = createMemo(() => parseRecalledMemories(content()))
+  const local = createMemo(() => parseRecalledMemories(content()))
   const [open, setOpen] = createSignal(false)
   const [showRetrieval, setShowRetrieval] = createSignal(false)
+  const feedChanged = useFeedChanged()
+  const remote = createLazyRead(
+    () =>
+      open() && !local() && (props.feedCount ?? 0) > 0
+        ? props.feedAddress
+        : undefined,
+    (address) => `${address.pairId}\0${address.revision}`,
+    (address, signal) => fetchFeedRecall(address, signal),
+    (error, address) => {
+      if (isConversationChanged(error)) feedChanged(address)
+    }
+  )
+  const data = createMemo<
+    (RecalledMemoriesData & { count: number; loading?: boolean }) | undefined
+  >(() => {
+    const parsed = local()
+    if (parsed) return { ...parsed, count: parsed.memories.length }
+    const count = props.feedCount ?? 0
+    if (count <= 0) return undefined
+    const loaded = remote.value()
+    return {
+      count,
+      loading: !loaded,
+      memories: (loaded?.seedMemories ?? []).filter(
+        (memory): memory is SeedMemory => typeof memory?.pairID === "string"
+      ),
+      retrieval: loaded?.retrievalMetadata as RetrievalInfo | undefined,
+    }
+  })
 
   const label = (count: number) =>
     count === 1
@@ -114,7 +157,7 @@ export default function RecalledMemories(props: {
                 class="chat-recalled-memories-label"
                 data-testid="recalled-memories-trigger"
               >
-                {label(memories().length)}
+                {label(recalled().count)}
                 <Show when={!props.starting}>
                   <ChevronRight
                     class="chat-recalled-memories-chevron"
@@ -154,6 +197,19 @@ export default function RecalledMemories(props: {
                 data-testid="recalled-memories-list"
               >
                 <ul class="max-h-80 overflow-y-auto">
+                  <Show when={recalled().loading}>
+                    <li
+                      class="px-2.5 py-2 text-xs text-muted-foreground"
+                      role="status"
+                    >
+                      <Show
+                        when={remote.error()}
+                        fallback={t(msg("Loading recalled memories…"))}
+                      >
+                        {t(msg("Couldn't load recalled memories."))}
+                      </Show>
+                    </li>
+                  </Show>
                   <For each={memories()} keyed={byPairID}>
                     {(memory) => (
                       <li>

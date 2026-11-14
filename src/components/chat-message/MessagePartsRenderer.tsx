@@ -157,6 +157,18 @@ import {
   type SaveAsWorkflowSource,
 } from "./SaveAsWorkflowButton"
 import { getInteractiveToolResultRecord } from "@/lib/interactiveToolResults"
+import type {
+  FeedPairAddress,
+  FeedSide,
+  FeedSummary,
+} from "@/api/conversationFeed"
+import {
+  FeedDeferredPart,
+  FeedDetails,
+  FeedEarlierParts,
+  FeedTextTail,
+  keptIndices,
+} from "./FeedLazy"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -699,6 +711,20 @@ interface MessagePartsRendererProps {
    * two or more tools offers "Save as workflow" on its Details row.
    */
   saveAsWorkflow?: SaveAsWorkflowSource
+  /**
+   * These parts came from the bounded v5 feed (DITTO-2802): only what renders
+   * by default. The rest is summarized in `summary` and read on demand from
+   * `address`. `details: false` leaves the activity summary to the caller
+   * (the Router activity browser); `earlier` marks parts loaded by "Show N
+   * earlier items", which draw neither Details nor another such control.
+   */
+  feed?: {
+    address: FeedPairAddress
+    summary: FeedSummary
+    side: FeedSide
+    details?: boolean
+    earlier?: boolean
+  }
 }
 
 export const MAX_INLINE_TOOL_RESULT_CHARS = 64 * 1024
@@ -782,6 +808,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       if (p.type === "tool_call" && p.toolCall?.id && p.toolCall?.name) {
         map.set(p.toolCall.id, p.toolCall.name)
       }
+    }
+    // A feed turn keeps a card result but not, usually, its call: the result
+    // carries the call's name instead.
+    for (const p of props.parts) {
+      const id = p.toolCallResponse?.id
+      if (id && p.callName && !map.has(id)) map.set(id, p.callName)
     }
     return map
   })
@@ -898,7 +930,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     props.parts.filter((p) => p.type !== "image")
   )
 
-  const isActivityPart = (part: ContentV2) => ACTIVITY_PART_TYPES.has(part.type)
+  // A deferred feed part keeps its place: it is a placeholder for something
+  // the feed chose to show (usually a card), not a Details step.
+  const isActivityPart = (part: ContentV2) =>
+    ACTIVITY_PART_TYPES.has(part.type) && !part.deferred
 
   const getSeedMemoryCount = (part: ContentV2) => {
     if (part.type !== "seed_memories") return 0
@@ -1164,11 +1199,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           !!getInteractiveToolResultRecord(part.toolCallResponse?.output)
         const toolName =
           part.type === "tool_result"
-            ? props.parts.find(
+            ? (props.parts.find(
                 (candidate) =>
                   candidate.type === "tool_call" &&
                   candidate.toolCall?.id === part.toolCallResponse?.id
-              )?.toolCall?.name
+              )?.toolCall?.name ?? part.callName)
             : undefined
         // Artifact results expose an Open action. Code execution output is
         // activity detail, including when it is the only output in the turn.
@@ -3673,12 +3708,129 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     part: ContentV2
     index: number
     isVisible?: () => boolean
-  }) =>
-    renderPart(
+  }) => {
+    if (props.feed && partProps.part.deferred)
+      return (
+        <FeedDeferredPart
+          address={props.feed.address}
+          part={partProps.part}
+          side={props.feed.side}
+          render={(full) =>
+            renderPart(
+              full,
+              partProps.index,
+              partProps.isVisible ?? (() => true)
+            )
+          }
+        />
+      )
+    return renderPart(
       partProps.part,
       partProps.index,
       partProps.isVisible ?? (() => true)
     )
+  }
+
+  // --- Bounded feed (DITTO-2802) ---------------------------------------------
+  // The Details row of a feed turn is drawn from its activity summary; its
+  // rows are read only when it is opened (FeedDetails).
+  const feedActivity = createMemo(() => {
+    const feed = props.feed
+    if (
+      !feed ||
+      feed.side !== "output" ||
+      feed.details === false ||
+      feed.earlier
+    )
+      return undefined
+    const activity = feed.summary.activity
+    return activity && activity.total > 0 && feed.summary.outputStats.hidden > 0
+      ? activity
+      : undefined
+  })
+  const feedMore = () => {
+    const feed = props.feed
+    if (!feed || feed.earlier) return undefined
+    return feed.side === "output"
+      ? feed.summary.outputStats.more
+      : feed.summary.inputStats.more
+  }
+  const feedKept = createMemo(() => keptIndices(props.parts))
+  // An answerless turn showed its tool rows directly; its Details opens.
+  const feedHasAnswer = createMemo(() =>
+    props.parts.some(
+      (part) =>
+        ((part.type === "text" || part.type === "image") &&
+          !!part.content?.trim()) ||
+        part.type === "tool_result_image"
+    )
+  )
+  const feedToolLabel = (name: string) => t(getToolMeta(name).doneLabel)
+  const renderFeedDetailParts = (parts: ContentV2[]) => (
+    <MessagePartsRenderer
+      parts={parts}
+      keyPrefix={`${props.keyPrefix}-feed-detail`}
+      genUIEnabled={props.genUIEnabled}
+    />
+  )
+  const renderFeedEarlierParts = (parts: ContentV2[]) => (
+    <MessagePartsRenderer
+      parts={parts}
+      keyPrefix={`${props.keyPrefix}-earlier-${parts[0]?.index ?? 0}`}
+      genUIEnabled={props.genUIEnabled}
+      compactAssistant={props.compactAssistant}
+      feed={props.feed ? { ...props.feed, earlier: true } : undefined}
+    />
+  )
+  // The rest of a cut text, by part index, once it has been read.
+  const [textTails, setTextTails] = createSignal<Record<number, string>>({})
+  const feedTextTail = (part: ContentV2) =>
+    part.truncated && part.index !== undefined
+      ? (textTails()[part.index] ?? "")
+      : ""
+  // Read the feed reactively: a refetched page carries a new revision, and
+  // every lazy read must follow it (a captured address would 409 forever).
+  const renderFeedDetails = (
+    activity: () => NonNullable<ReturnType<typeof feedActivity>>
+  ) => {
+    return (
+      <FeedDetails
+        address={props.feed!.address}
+        summary={activity()}
+        compact={!!props.compactAssistant}
+        skip={feedKept()}
+        hasLocal={!!compactDetails()}
+        local={
+          <For each={compactDetails()?.items ?? []}>
+            {(item) => <RenderedPart part={item.part} index={item.index} />}
+          </For>
+        }
+        defaultOpen={!feedHasAnswer()}
+        utility={
+          <Show
+            when={
+              props.compactAssistant &&
+              !props.isMessageStreaming &&
+              activity().toolCallCount >= 2
+                ? props.saveAsWorkflow
+                : undefined
+            }
+          >
+            {(source) => (
+              <SaveAsWorkflowButton
+                sessionId={source().sessionId}
+                pairId={source().pairId}
+                suggested={source().suggested}
+                entry="details_row"
+              />
+            )}
+          </Show>
+        }
+        toolLabel={feedToolLabel}
+        renderParts={renderFeedDetailParts}
+      />
+    )
+  }
 
   return (
     <>
@@ -3725,10 +3877,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       >
         <div class="chat-message-parts mb-2 space-y-2">
           {props.header}
-          <Show when={compactDetails()}>
-            {(group) => (
-              <ActivityGroup groupKey={group().key} items={group().items} />
+          <Show when={feedMore()}>
+            {(more) => (
+              <FeedEarlierParts
+                address={props.feed!.address}
+                side={props.feed!.side}
+                more={more()}
+                renderParts={renderFeedEarlierParts}
+              />
             )}
+          </Show>
+          <Show
+            when={feedActivity()}
+            fallback={
+              <Show when={compactDetails()}>
+                {(group) => (
+                  <ActivityGroup groupKey={group().key} items={group().items} />
+                )}
+              </Show>
+            }
+          >
+            {(activity) => renderFeedDetails(activity)}
           </Show>
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>
@@ -3764,11 +3933,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               // rebuilt every rendered block of the reply.
               const textItem = createMemo(() => {
                 const value = item()
-                return value.type === "part" && value.part.type === "text"
+                return (
+                  value.type === "part" &&
+                  value.part.type === "text" &&
+                  !value.part.deferred
+                )
               })
               const textSource = () => {
                 const value = item()
-                return value.type === "part" ? textPartSource(value.part) : ""
+                return value.type === "part"
+                  ? textPartSource(value.part) + feedTextTail(value.part)
+                  : ""
+              }
+              const truncatedPart = () => {
+                const value = item()
+                return props.feed &&
+                  value.type === "part" &&
+                  value.part.truncated &&
+                  value.part.index !== undefined
+                  ? value.part
+                  : undefined
               }
               return (
                 <Show
@@ -3786,6 +3970,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       >
                         {textSource()}
                       </MarkdownRenderer>
+                      <Show when={truncatedPart()}>
+                        {(part) => (
+                          <FeedTextTail
+                            address={props.feed!.address}
+                            part={part()}
+                            side={props.feed!.side}
+                            onText={(text) => {
+                              const index = part().index!
+                              setTextTails((tails) => ({
+                                ...tails,
+                                [index]: text,
+                              }))
+                            }}
+                          />
+                        )}
+                      </Show>
                     </Show>
                   }
                 >

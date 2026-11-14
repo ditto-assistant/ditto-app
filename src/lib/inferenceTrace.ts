@@ -226,3 +226,43 @@ export function projectInferenceTurns(
   }
   return result
 }
+
+/**
+ * projectInferenceTurns for a timeline that mixes bounded-feed turns
+ * (DITTO-2802) with full ones. A feed turn's tool parts are not on the
+ * client, so comparing its parts would be wrong; the server already ran the
+ * same comparison and sent `inference.hidePrompt` / `supersedesOutputOf`. The
+ * superseded pair may arrive on a later page, so this runs over the whole
+ * timeline whenever it changes.
+ */
+export function projectFeedInferenceTurns(
+  messages: {
+    id: string
+    sourceContext?: string | null
+    input?: unknown[]
+    output?: unknown[]
+    feed?: {
+      inference?: { hidePrompt?: boolean; supersedesOutputOf?: string }
+    }
+  }[]
+): Map<string, { hidePrompt: boolean; skipOutput: number }> {
+  const result = projectInferenceTurns(
+    messages.filter((message) => !message.feed)
+  )
+  const byId = new Map(messages.map((message) => [message.id, message]))
+  for (const message of messages) {
+    if (!message.feed) continue
+    const inference = message.feed.inference
+    const own = result.get(message.id)
+    result.set(message.id, {
+      hidePrompt: !!inference?.hidePrompt,
+      skipOutput: own?.skipOutput ?? 0,
+    })
+    const superseded = inference?.supersedesOutputOf
+    const older = superseded ? byId.get(superseded) : undefined
+    if (!older) continue
+    const prior = result.get(older.id) ?? { hidePrompt: false, skipOutput: 0 }
+    result.set(older.id, { ...prior, skipOutput: older.output?.length ?? 0 })
+  }
+  return result
+}

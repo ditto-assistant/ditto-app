@@ -1,0 +1,574 @@
+/**
+ * DITTO-2802 consumer: a bounded-feed turn loads hidden detail only when the
+ * reader opens it or it scrolls into view, every lazy read is cancellable,
+ * and a 409 restarts the read against the turn's new revision.
+ *
+ * The real API modules run against the simulator's v5 routes (as the
+ * simulator build aliases them), so every response is the contract mock's.
+ * Every read is recorded at the transport, and the first test proves that
+ * recorder sees a lazy read before any test relies on it reporting zero.
+ */
+import {
+  QueryClient,
+  QueryClientProvider,
+  useInfiniteQuery,
+} from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { Show } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const sim = vi.hoisted(() => {
+  type Table = Record<string, (...args: never[]) => unknown>
+  const api: Table = {}
+  const fetch: Table = {}
+  const reads: string[] = []
+  const forward =
+    (table: Table, name: string) =>
+    (...args: never[]) =>
+      table[name]!(...args)
+  return { api, fetch, forward, reads }
+})
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPI: sim.forward(sim.api, "fetchDittoAPI"),
+  fetchDittoAPIOrThrow: (...args: never[]) => {
+    const [url] = args as unknown as [string | ((uid: string) => string)]
+    sim.reads.push(typeof url === "function" ? url("sim-user") : url)
+    return sim.api.fetchDittoAPIOrThrow!(...args)
+  },
+  parseDittoErrorResponse: sim.forward(sim.api, "parseDittoErrorResponse"),
+}))
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: sim.forward(sim.fetch, "fetchWithDittoHeaders"),
+  fetchWithDittoHeadersForUser: sim.forward(
+    sim.fetch,
+    "fetchWithDittoHeadersForUser"
+  ),
+  fetchPresignedUpload: sim.forward(sim.fetch, "fetchPresignedUpload"),
+  waitForAuthReady: sim.forward(sim.fetch, "waitForAuthReady"),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "thread" }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "sim-user" }) }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+vi.mock("@/hooks/useImageViewerHandler", () => ({
+  useImageViewerHandler: () => ({ handleImageClick: vi.fn() }),
+}))
+vi.mock("@/hooks/useSubjectViewer", () => ({
+  useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
+}))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({
+    isLoading: vi.fn(() => false),
+    viewMemory: vi.fn(),
+  }),
+}))
+
+import {
+  type ConversationHistoryPage,
+  fetchConversationHistoryPage,
+  resetConversationFeedAvailability,
+} from "@/api/conversationFeed"
+import type { ContentV2, Memory } from "@/types/memory"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
+import { lazyReadStats, resetLazyReadStats } from "@/lib/lazyRead"
+import * as simulatorFetch from "@/simulator/mockFetch"
+import * as simulatorFetchDittoAPI from "@/simulator/mockFetchDittoAPI"
+import { addSimulatorPartsConversation } from "@/simulator/mockChatState"
+import {
+  bumpSimulatorPairRevision,
+  resetSimulatorPairRevisions,
+} from "@/simulator/conversationFeed"
+import MessagePartsRenderer from "./MessagePartsRenderer"
+import RecalledMemories from "./RecalledMemories"
+import { FeedPartDetail } from "./FeedLazy"
+
+Object.assign(sim.api, simulatorFetchDittoAPI)
+Object.assign(sim.fetch, simulatorFetch)
+
+// --- IntersectionObserver: nothing is on screen until a test says so ------------
+const observed = new Set<{ cb: IntersectionObserverCallback; el: Element }>()
+class FakeIntersectionObserver {
+  private entries: { cb: IntersectionObserverCallback; el: Element }[] = []
+  constructor(private cb: IntersectionObserverCallback) {}
+  observe(el: Element) {
+    const entry = { cb: this.cb, el }
+    this.entries.push(entry)
+    observed.add(entry)
+  }
+  disconnect() {
+    for (const entry of this.entries) observed.delete(entry)
+    this.entries = []
+  }
+  unobserve() {}
+  takeRecords() {
+    return []
+  }
+}
+/** Scroll every observed element matching `selector` into view. */
+function scrollIntoView(selector: string) {
+  for (const entry of [...observed])
+    if (entry.el.matches(selector))
+      entry.cb(
+        [
+          {
+            isIntersecting: true,
+            target: entry.el,
+          } as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver
+      )
+}
+
+const lazyReads = () =>
+  sim.reads.filter((url) =>
+    /\/conversations\/[^/?]+\/(activity|parts|recall)/.test(url)
+  )
+
+let session = ""
+let sessionSeq = 0
+beforeEach(() => {
+  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Network escaped"))
+  )
+  sim.reads.length = 0
+  observed.clear()
+  resetLazyReadStats()
+  resetSimulatorPairRevisions()
+  resetConversationFeedAvailability()
+  session = `feed-lazy-${++sessionSeq}`
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const text = (content: string): ContentV2 => ({ type: "text", content })
+const call = (id: string, name: string): ContentV2 => ({
+  type: "tool_call",
+  content: "",
+  toolCall: { id, name, args: JSON.stringify({ step: id }) },
+})
+const result = (id: string, output: string): ContentV2 => ({
+  type: "tool_result",
+  content: "",
+  toolCallResponse: { id, output },
+})
+const work = (n: number) =>
+  Array.from({ length: n }, (_, i) => [
+    call(`c${i}`, "Bash"),
+    result(`c${i}`, `ok ${i}`),
+  ]).flat()
+
+/** Store a pair in the simulator and read it back through the v5 feed. */
+async function feedTurn(
+  output: ContentV2[],
+  input = [text("Go")]
+): Promise<Memory> {
+  const pair = addSimulatorPartsConversation(session, input, output)
+  const page = await fetchConversationHistoryPage({
+    uid: "sim-user",
+    graphID: "",
+    sessionID: session,
+    cursor: "",
+  })
+  const turn = page.items.find((item) => item.id === pair.id)!
+  expect(turn.feed).toBeDefined()
+  sim.reads.length = 0
+  return turn
+}
+
+const client = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+function renderTurn(turn: Memory, queryClient = client()) {
+  return render(() => (
+    <QueryClientProvider client={queryClient}>
+      <MessagePartsRenderer
+        parts={turn.output ?? []}
+        keyPrefix="out"
+        compactAssistant
+        feed={{
+          address: {
+            pairId: turn.id,
+            graph: turn.feed!.graph,
+            session: turn.feed!.session,
+            revision: turn.feed!.revision,
+          },
+          summary: turn.feed!,
+          side: "output",
+        }}
+      />
+    </QueryClientProvider>
+  ))
+}
+
+describe("the read recorder", () => {
+  it("sees a lazy read (control for every zero below)", async () => {
+    const turn = await feedTurn([...work(3), text("Done")])
+    render(() => (
+      <QueryClientProvider client={client()}>
+        <FeedPartDetail
+          address={{
+            pairId: turn.id,
+            graph: "",
+            session,
+            revision: turn.feed!.revision,
+          }}
+          index={0}
+          renderParts={() => null}
+        />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(lazyReads()).toHaveLength(1))
+    expect(lazyReads()[0]).toMatch(/\/parts\/0\?/)
+  })
+})
+
+describe("nothing loads until it is opened or seen", () => {
+  it("a collapsed Details row and off-screen cut/deferred parts read nothing", async () => {
+    const card = JSON.stringify({ kind: "view", rows: "r".repeat(40_000) })
+    const turn = await feedTurn([
+      ...work(40),
+      call("v", "show_table"),
+      result("v", card),
+      text(`${"long answer ".repeat(3000)}`),
+    ])
+    const [cut] = (turn.output ?? []).filter((part) => part.truncated)
+    const [deferred] = (turn.output ?? []).filter((part) => part.deferred)
+    expect(cut && deferred).toBeTruthy()
+    renderTurn(turn)
+    expect(await screen.findByTestId("feed-details")).toBeTruthy()
+    expect(screen.getByTestId("feed-deferred-part")).toBeTruthy()
+    // Give any eager read a chance to start.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(lazyReads()).toEqual([])
+    expect(lazyReadStats.started).toBe(0)
+    expect(screen.queryAllByTestId("feed-activity-row")).toHaveLength(0)
+  })
+
+  it("opening Details reads one activity page; a row reads its part; closing aborts", async () => {
+    const turn = await feedTurn([...work(30), text("Done")])
+    renderTurn(turn)
+    const trigger = (await screen.findByTestId("feed-details")).querySelector(
+      "button"
+    )!
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(trigger)
+    await waitFor(() =>
+      expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(20)
+    )
+    expect(lazyReads()).toHaveLength(1)
+    expect(lazyReads()[0]).toMatch(/\/activity\?limit=20/)
+    fireEvent.click(
+      screen.getAllByTestId("feed-activity-row")[2]!.querySelector("button")!
+    )
+    await waitFor(() => expect(lazyReads()).toHaveLength(2))
+    expect(lazyReads()[1]).toMatch(/\/parts\/4\?side=output&revision=1/)
+    await waitFor(() =>
+      expect(screen.getByTestId("feed-part-detail").textContent).toContain(
+        "ok 2"
+      )
+    )
+    // Collapse: rows are dropped, and nothing stays in flight.
+    fireEvent.click(trigger)
+    await waitFor(() =>
+      expect(screen.queryAllByTestId("feed-activity-row")).toHaveLength(0)
+    )
+    expect(lazyReadStats.inFlight).toBe(0)
+  })
+
+  it("closing Details while its page is loading aborts the read", async () => {
+    const turn = await feedTurn([...work(30), text("Done")])
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const real = sim.api.fetchDittoAPIOrThrow!
+    let signal: AbortSignal | undefined
+    sim.api.fetchDittoAPIOrThrow = (async (...args: never[]) => {
+      const [url, , options] = args as unknown as [
+        unknown,
+        unknown,
+        { signal?: AbortSignal },
+      ]
+      if (typeof url === "function" && /\/activity/.test(url("u"))) {
+        signal = options?.signal
+        await gate
+      }
+      return real(...args)
+    }) as never
+    try {
+      renderTurn(turn)
+      const trigger = (await screen.findByTestId("feed-details")).querySelector(
+        "button"
+      )!
+      fireEvent.click(trigger)
+      await waitFor(() => expect(lazyReadStats.inFlight).toBe(1))
+      fireEvent.click(trigger)
+      await waitFor(() => expect(signal?.aborted).toBe(true))
+      expect(lazyReadStats.aborted).toBe(1)
+      expect(lazyReadStats.inFlight).toBe(0)
+    } finally {
+      release()
+      sim.api.fetchDittoAPIOrThrow = real
+    }
+  })
+
+  it("a cut answer reads its rest only when its end scrolls into view", async () => {
+    const answer = `${"paragraph of the answer. ".repeat(1500)}THE END`
+    const turn = await feedTurn([text(answer)])
+    renderTurn(turn)
+    await screen.findByTestId("feed-text-tail")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(lazyReads()).toEqual([])
+    expect(document.body.textContent).not.toContain("THE END")
+    scrollIntoView('[data-testid="feed-text-tail"]')
+    await waitFor(() => expect(document.body.textContent).toContain("THE END"))
+    expect(lazyReads()).toHaveLength(1)
+    const shown = turn.output![0]!.truncated!.shownBytes
+    expect(lazyReads()[0]).toMatch(new RegExp(`/parts/0\\?.*offset=${shown}`))
+  })
+
+  it("a deferred part loads when it scrolls into view", async () => {
+    const big = `{"kind":"view_like","body":"${"b".repeat(40_000)}"}`
+    const turn = await feedTurn([
+      call("v", "fetch_page"),
+      result("v", big),
+      text("See above."),
+    ])
+    renderTurn(turn)
+    await screen.findByTestId("feed-deferred-part")
+    expect(lazyReads()).toEqual([])
+    scrollIntoView('[data-testid="feed-deferred-part"]')
+    await waitFor(() =>
+      expect(screen.queryByTestId("feed-deferred-part")).toBeNull()
+    )
+    expect(lazyReads()).toHaveLength(1)
+    expect(lazyReads()[0]).toMatch(/\/parts\/1\?/)
+  })
+
+  it("an answerless turn opens Details by default but reads only once it is on screen", async () => {
+    const turn = await feedTurn(work(5))
+    renderTurn(turn)
+    const details = await screen.findByTestId("feed-details")
+    expect(details.getAttribute("data-feed-details-open")).toBe("true")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(lazyReads()).toEqual([])
+    scrollIntoView('[data-testid="feed-details"]')
+    await waitFor(() =>
+      expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(5)
+    )
+    expect(lazyReads()).toHaveLength(1)
+  })
+
+  it("Recalled N memories is a count until opened; the list loads from /recall", async () => {
+    const pair = addSimulatorPartsConversation(
+      session,
+      [text("hi")],
+      [text("Hello")]
+    )
+    pair.seedMemories = [
+      { pairID: "m1", preview: "First recalled thing" },
+      { pairID: "m2", preview: "Second recalled thing" },
+    ]
+    const page = await fetchConversationHistoryPage({
+      uid: "sim-user",
+      graphID: "",
+      sessionID: session,
+      cursor: "",
+    })
+    const turn = page.items.find((item) => item.id === pair.id)!
+    expect(turn.seedMemories).toBeUndefined()
+    expect(turn.feed!.seedMemoryCount).toBe(2)
+    sim.reads.length = 0
+    render(() => (
+      <QueryClientProvider client={client()}>
+        <RecalledMemories
+          parts={turn.output}
+          starting={false}
+          feedCount={turn.feed!.seedMemoryCount}
+          feedAddress={{
+            pairId: turn.id,
+            graph: "",
+            session,
+            revision: turn.feed!.revision,
+          }}
+        />
+      </QueryClientProvider>
+    ))
+    expect(
+      (await screen.findByTestId("recalled-memories-trigger")).textContent
+    ).toContain("Recalled 2 memories")
+    expect(lazyReads()).toEqual([])
+    fireEvent.click(screen.getByTestId("recalled-memories-trigger"))
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("Second recalled thing")
+    )
+    expect(lazyReads()).toHaveLength(1)
+    expect(lazyReads()[0]).toMatch(/\/recall\?/)
+  })
+})
+
+describe("409 restart", () => {
+  it("a changed turn reloads the thread's feed and the read restarts at the new revision", async () => {
+    const pair = addSimulatorPartsConversation(
+      session,
+      [text("Go")],
+      [...work(4), text("Done")]
+    )
+    const queryClient = client()
+    function Feed() {
+      const query = useInfiniteQuery<ConversationHistoryPage>(() => ({
+        queryKey: ["conversations", "sim-user", "", session],
+        queryFn: ({ signal }) =>
+          fetchConversationHistoryPage({
+            uid: "sim-user",
+            graphID: "",
+            sessionID: session,
+            cursor: "",
+            signal,
+          }),
+        initialPageParam: "",
+        getNextPageParam: () => undefined,
+      }))
+      const turn = () =>
+        query.isSuccess
+          ? query.data?.pages[0]?.items.find((item) => item.id === pair.id)
+          : undefined
+      return (
+        <Show when={turn()}>
+          {(memory) => (
+            <>
+              <span data-testid="revision">{memory().feed!.revision}</span>
+              <MessagePartsRenderer
+                parts={memory().output ?? []}
+                keyPrefix="out"
+                compactAssistant
+                feed={{
+                  address: {
+                    pairId: memory().id,
+                    graph: "",
+                    session,
+                    revision: memory().feed!.revision,
+                  },
+                  summary: memory().feed!,
+                  side: "output",
+                }}
+              />
+            </>
+          )}
+        </Show>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Feed />
+      </QueryClientProvider>
+    ))
+    expect((await screen.findByTestId("revision")).textContent).toBe("1")
+    fireEvent.click(screen.getByTestId("feed-details").querySelector("button")!)
+    await waitFor(() =>
+      expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(4)
+    )
+    // The Router turn grows in place: the server's revision moves on.
+    bumpSimulatorPairRevision(pair.id)
+    sim.reads.length = 0
+    fireEvent.click(
+      screen.getAllByTestId("feed-activity-row")[0]!.querySelector("button")!
+    )
+    // The stale read is refused, the thread's feed is read again...
+    await waitFor(() =>
+      expect(screen.getByTestId("revision").textContent).toBe("2")
+    )
+    const feedReads = sim.reads.filter((url) =>
+      url.includes("/api/v5/users/sim-user/conversations?")
+    )
+    expect(feedReads.length).toBeGreaterThanOrEqual(1)
+    // ...and reads restart against the new revision and succeed.
+    await waitFor(() =>
+      expect(
+        lazyReads().some((url) => /\/parts\/0\?.*revision=2/.test(url))
+      ).toBe(true)
+    )
+    expect(
+      lazyReads().some((url) => /\/parts\/0\?.*revision=1/.test(url))
+    ).toBe(true)
+  })
+})
+
+describe("older backends", () => {
+  it("falls back to v2 when the v5 route is missing, and stops asking v5", async () => {
+    addSimulatorPartsConversation(session, [text("Go")], [text("Hi")])
+    const real = sim.api.fetchDittoAPIOrThrow!
+    sim.api.fetchDittoAPIOrThrow = ((...args: never[]) => {
+      const [url] = args as unknown as [(uid: string) => string]
+      if (url("u").startsWith("/api/v5/"))
+        return Promise.reject(
+          new DittoHTTPError(404, "HTTP 404: 404 page not found")
+        )
+      return real(...args)
+    }) as never
+    try {
+      const first = await fetchConversationHistoryPage({
+        uid: "sim-user",
+        graphID: "",
+        sessionID: session,
+        cursor: "",
+      })
+      expect(first.items[0]?.feed).toBeUndefined()
+      expect(first.items[0]?.output?.[0]?.content).toBe("Hi")
+      await fetchConversationHistoryPage({
+        uid: "sim-user",
+        graphID: "",
+        sessionID: session,
+        cursor: "",
+      })
+      expect(sim.reads.map((url) => url.split("?")[0])).toEqual([
+        "/api/v5/users/sim-user/conversations",
+        "/api/v2/users/sim-user/conversations",
+        "/api/v2/users/sim-user/conversations",
+      ])
+    } finally {
+      sim.api.fetchDittoAPIOrThrow = real
+    }
+  })
+
+  it("does not fall back on a contract error from the feed", async () => {
+    const real = sim.api.fetchDittoAPIOrThrow!
+    sim.api.fetchDittoAPIOrThrow = (() =>
+      Promise.reject(
+        new DittoBackendError({
+          status: 404,
+          message: "This conversation is unavailable.",
+          code: "conversation_not_found",
+        })
+      )) as never
+    try {
+      await expect(
+        fetchConversationHistoryPage({
+          uid: "sim-user",
+          graphID: "",
+          sessionID: session,
+          cursor: "",
+        })
+      ).rejects.toBeInstanceOf(DittoBackendError)
+      expect(sim.reads).toHaveLength(1)
+    } finally {
+      sim.api.fetchDittoAPIOrThrow = real
+    }
+  })
+})

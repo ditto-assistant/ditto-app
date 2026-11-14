@@ -6,6 +6,7 @@
 import { accountMergeRoutes } from "./accountMerge"
 import { agentRoutes } from "./agents"
 import { billingRoutes } from "./billing"
+import { conversationFeedRoutes } from "./conversationFeed"
 import { connectionRoutes } from "./connections"
 import { homeDataRoutes } from "./homeData"
 import { documentAssistantRoutes } from "./documentAssistant"
@@ -18,6 +19,8 @@ import { createRouter } from "./router"
 import { workspaceRoutes } from "./workspace"
 
 export const handleSimulatorRoutes = createRouter([
+  // Before memoryRoutes: its v5 single-pair read shares the path prefix.
+  ...conversationFeedRoutes,
   ...memoryRoutes,
   ...memoryFactRoutes,
   ...documentAssistantRoutes,
