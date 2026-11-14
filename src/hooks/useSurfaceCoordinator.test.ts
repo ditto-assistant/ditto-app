@@ -239,7 +239,10 @@ describe("useSurfaceCoordinator", () => {
       })
       flush()
       flush()
-      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(id)
+      // Named with the space whose directory resolved it (DITTO-2802).
+      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(id, {
+        resolvedIn: kgID,
+      })
       flush()
       expect(pendingAgentThread()).toBeNull()
       runWithOwner(null, () => {

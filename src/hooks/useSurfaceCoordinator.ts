@@ -35,6 +35,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { graphProjectionPending } from "@/hooks/activeGraphParam"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import {
   clearPendingAgentThread,
@@ -135,8 +136,26 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const { activeThreadId, setActiveThreadId, sidebarAgents, sessions } =
     useThreads()
   const activeKgID = useActiveGraphKgID()
-  const mainIdentity = () =>
-    resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
+  // A space switch applies its route (`/chat` opens Main) inside the same
+  // projection that writes the new alias, and Solid commits that write at the
+  // flush: the kgID and the directory read here still describe the space
+  // being left. Resolving from them selected the old space's `main:<kg>` in
+  // the new one, whose lookup 404ed as "Couldn't open that chat" (DITTO-2802,
+  // ref dbsc1dfrfp5h6s0ldal0). Mid-projection, name Main by its alias: the
+  // graph reset already selected it, and the server resolves it in whichever
+  // space is active. `resolvedIn` names the space whose directory answered.
+  const mainIdentity = () => {
+    if (graphProjectionPending())
+      return {
+        ...resolveMainAgentIdentity(undefined, []),
+        resolvedIn: undefined,
+      }
+    const kgID = activeKgID()
+    return {
+      ...resolveMainAgentIdentity(kgID, sidebarAgents(), sessions()),
+      resolvedIn: kgID,
+    }
+  }
   const closeFriendSearch = (): void => {
     setFriendSearchOpen(false)
   }
@@ -216,7 +235,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     }
     clearPendingAgentThread()
     showChat()
-    setActiveThreadId(main.mainThreadId === "main" ? null : main.mainThreadId)
+    if (main.mainThreadId === "main") setActiveThreadId(null)
+    else setActiveThreadId(main.mainThreadId, { resolvedIn: main.resolvedIn })
     requestMainAgent()
   }
 

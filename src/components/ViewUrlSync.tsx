@@ -33,6 +33,19 @@ declare global {
 }
 
 /**
+ * The simulator drives surfaces directly after its first hydration. A harness
+ * that needs the production route path (a space switch applying `/chat`
+ * through `applyView`, DITTO-2802) opts back in with `?simRouting=url` on the
+ * launch URL, read once at load. Production builds fold both to `false`.
+ */
+const simulatorUrlRouting =
+  !!import.meta.env.VITE_SIMULATOR &&
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("simRouting") === "url"
+const simulatorDrivesSurfaces = () =>
+  !!import.meta.env.VITE_SIMULATOR && !simulatorUrlRouting
+
+/**
  * Keeps the browser path and the in-app view state in sync so a refresh
  * restores the current surface/thread and links are shareable.
  *
@@ -146,7 +159,7 @@ export default function ViewUrlSync() {
           return
         }
 
-        if (import.meta.env.VITE_SIMULATOR) {
+        if (simulatorDrivesSurfaces()) {
           if (
             firstHydration &&
             !new URLSearchParams(location.search).has("snapshot")
@@ -195,7 +208,7 @@ export default function ViewUrlSync() {
       // Hydrate an incoming router location before reflecting the previous
       // surface over it. Also keep simulator navigation state-owned after launch.
       if (
-        import.meta.env.VITE_SIMULATOR ||
+        simulatorDrivesSurfaces() ||
         !hydrated() ||
         appliedPath() !== location.pathname + location.search
       )
