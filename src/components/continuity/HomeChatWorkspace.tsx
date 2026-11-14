@@ -867,8 +867,10 @@ export function HomeChatWorkspace(props: {
     // The box is ready for the next question as soon as this one is sent.
     setDraft("")
     const answer = assistant.submit(question)
-    // submit() paints the pending turn before its first await.
-    if (followUp) revealLatestTurn()
+    // submit() paints the pending turn before its first await. A refused
+    // follow-up adds none, so leave the thread where it is.
+    if (followUp && assistant.turns().at(-1)?.status === "pending")
+      revealLatestTurn()
     if (document.activeElement !== input && finePointer()) focusComposer()
     const plan = await answer
     flush()
