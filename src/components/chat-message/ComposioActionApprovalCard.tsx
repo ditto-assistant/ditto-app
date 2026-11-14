@@ -213,8 +213,16 @@ export const ComposioActionApprovalCard: Component<{
   createEffect(
     () => `${auth.user()?.uid ?? ""}:${spec().proposalId}`,
     () => {
+      // Nothing from the previous card carries over: its refusal, error,
+      // local state or a run it was following (review f_000acf39a2a3).
+      // Drafts stay keyed by account and proposal; in-flight fences are
+      // shared and keyed the same way.
       setDecidedHere(false)
       setRefused(false)
+      setOverride(null)
+      setErrorMessage("")
+      setEditError("")
+      setAwaitingRun(false)
     }
   )
 
@@ -401,7 +409,11 @@ export const ComposioActionApprovalCard: Component<{
   const describedSend = () =>
     !!chatPresentation() ||
     !!emailPresentation() ||
-    (!serverState() && DESCRIBED_SENDS.has(spec().toolSlug))
+    // Before the row loads only a Slack send draws the calm card: an email
+    // waits for the server to name its provider (review f_c08714020302).
+    (!serverState() &&
+      spec().toolSlug.startsWith("SLACK_") &&
+      DESCRIBED_SENDS.has(spec().toolSlug))
   const chatPresentation = () => {
     const p = presentation()
     return p?.kind === "connected_send" && CHAT_SEND_APPS[p.provider]
@@ -414,9 +426,7 @@ export const ComposioActionApprovalCard: Component<{
       ? p
       : undefined
   }
-  const isEmail = () =>
-    !!emailPresentation() ||
-    (!presentation() && !spec().toolSlug.startsWith("SLACK_"))
+  const isEmail = () => !!emailPresentation()
 
   const sendState = createMemo<SendCardState>(() => {
     switch (state()) {

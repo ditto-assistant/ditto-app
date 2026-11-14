@@ -4,6 +4,7 @@
  * applies an edit the way the server does (only the fields sent, checked)
  * and echoes the result; contacts answer from a fixed sample list. */
 import type { SendPresentation } from "@/api/sendPresentation"
+import { chatTooLong } from "@/lib/sendEdit"
 
 export type ConnectedSendVariant =
   | "whatsapp"
@@ -425,7 +426,8 @@ function applyEdit(
   if (typeof edits.text === "string") {
     const text = edits.text.trim()
     if (!text) return refuse(400, "approval_edit_empty")
-    if ([...text].length > (p.maxLength ?? 4000))
+    // The same character and UTF-8 byte limits the card and server apply.
+    if (chatTooLong(text, p.maxLength ?? 4000, p.maxBytes))
       return refuse(400, "approval_edit_too_long")
     next.text = text
   }

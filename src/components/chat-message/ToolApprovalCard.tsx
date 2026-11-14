@@ -501,8 +501,17 @@ export const ToolApprovalCard: Component<{
       default:
         // A lost response may still have reached Ditto, so the Telegram card
         // promises only what it knows: the person's words are still here.
-        return isChatSend() || isEmailSend()
-          ? t(msg("Couldn't reach Ditto. Your draft is kept — try again."))
+        if (isChatSend() || isEmailSend())
+          return t(msg("Couldn't reach Ditto. Your draft is kept — try again."))
+        // A known send drawn on the generic card (its row has no
+        // presentation) may still have gone out: never say nothing changed
+        // (review f_254a8150147f).
+        return sendIntent()
+          ? t(
+              msg(
+                "Ditto couldn't confirm whether this was sent. Check before trying again."
+              )
+            )
           : t(msg("Couldn't reach Ditto. Nothing was changed — try again."))
     }
   }
@@ -607,6 +616,11 @@ export const ToolApprovalCard: Component<{
     return p?.kind === "email_send" && p.provider === "gmail" ? p : undefined
   }
   const envelopeTool = () => props.proposal.spec.toolName
+  // The held call is a known send, whichever card draws it.
+  const sendIntent = () => {
+    const tool = row()?.toolName ?? envelopeTool()
+    return !!CHAT_SEND_TOOLS[tool] || tool === "gmail_send"
+  }
   const isChatSend = () =>
     !!chatPresentation() || (!row() && !!CHAT_SEND_TOOLS[envelopeTool()])
   // An email needs the server's description for everything it shows (who

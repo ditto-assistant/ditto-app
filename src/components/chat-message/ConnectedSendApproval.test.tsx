@@ -1239,3 +1239,46 @@ describe("native sends after code review", () => {
     await screen.findByText(text)
   })
 })
+
+// App local review R2: F2, F7 (+ canonical body), F8.
+describe("native sends after review R2", () => {
+  it("shows the byte limit when it is the one blocking the message (F2)", async () => {
+    api.get.mockResolvedValue(
+      chatRow("slack", "slack_personal_send_message", {
+        recipient: "",
+        recipientIsSelf: true,
+        maxBytes: 4000,
+        maxLength: undefined,
+      })
+    )
+    renderCard("slack_personal_send_message")
+    await screen.findByRole("heading", {
+      name: "Your direct message to yourself",
+    })
+    fireEvent.input(screen.getByRole("textbox", { name: /message to send/i }), {
+      target: { value: "a".repeat(4050) },
+    })
+    flush()
+    expect(screen.getByText("4050 / 4000 bytes")).toBeInTheDocument()
+    expect(sendButton()).toBeDisabled()
+  })
+
+  it("never says nothing changed after a lost response for a known send on the generic card (F8)", async () => {
+    api.get.mockResolvedValue({
+      ...chatRow("whatsapp", "whatsapp_send_message"),
+      presentation: undefined,
+    })
+    api.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(0, "offline", { payload: { status: 0 } }),
+    })
+    renderCard("whatsapp_send_message")
+    const approve = await screen.findByRole("button", { name: /^approve$/i })
+    fireEvent.click(approve)
+    flush()
+    await screen.findByText(
+      "Ditto couldn't confirm whether this was sent. Check before trying again."
+    )
+    expect(screen.queryByText(/Nothing was changed/)).toBeNull()
+  })
+})

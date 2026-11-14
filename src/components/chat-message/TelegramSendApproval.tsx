@@ -421,7 +421,11 @@ export const TelegramSendApproval: Component<{
                 class={cn("tabular-nums", tooLong() && "text-destructive")}
                 aria-live="polite"
               >
-                {maxBytes() > 0 && sendBytes(value()) > length()
+                {/* Bytes whenever they are the limit that matters: more
+                    bytes than characters, or over the byte cap. */}
+                {maxBytes() > 0 &&
+                (sendBytes(value()) > length() ||
+                  sendBytes(value()) > maxBytes())
                   ? t(msg("{{used}} / {{max}} bytes"), {
                       used: sendBytes(value()),
                       max: maxBytes(),

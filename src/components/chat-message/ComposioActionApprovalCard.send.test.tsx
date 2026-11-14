@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -443,4 +443,85 @@ describe("connected sends after code review", () => {
       expect(screen.queryByRole("button", { name: /^send$/i })).toBeNull()
     }
   )
+})
+
+// App local review R2: F1 identity reset, F4 email preload.
+describe("connected sends after review R2", () => {
+  it("doesn't carry a refusal or error into the next proposal (F1)", async () => {
+    const [proposal, setProposal] = createSignal(
+      envelope("outlook", "OUTLOOK_SEND_EMAIL")
+    )
+    mocks.get.mockResolvedValue({ ok: outlook(), err: undefined })
+    mocks.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(409, "sender", {
+        payload: { status: 409, code: "approval_edit_sender_changed" },
+      }),
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ComposioActionApprovalCard proposal={proposal()} />
+      </QueryClientProvider>
+    ))
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText(/account this email sends from changed/)
+    expect(sendButton()).toBeDisabled()
+    const next = "9b2c1d3e-485a-4fa8-b771-b9c1570f2832"
+    mocks.get.mockResolvedValue({
+      ok: { ...outlook(), proposalId: next },
+      err: undefined,
+    })
+    const base = envelope("outlook", "OUTLOOK_SEND_EMAIL")
+    setProposal({
+      ...base,
+      proposalId: next,
+      spec: { ...base.spec, proposalId: next },
+    })
+    flush()
+    // Settled on the new proposal: Send is back, and the old refusal and
+    // its error are gone, not merely hidden while it loaded.
+    await waitFor(() => expect(mocks.get.mock.calls.length).toBeGreaterThan(1))
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    flush()
+    expect(
+      screen.queryByText(/account this email sends from changed/)
+    ).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it.each([
+    ["while it loads", () => new Promise(() => {})],
+    [
+      "when it fails to load",
+      () =>
+        Promise.resolve({ ok: undefined, err: new DittoHTTPError(500, "x") }),
+    ],
+  ])(
+    "keeps an Outlook email generic %s, never labelled Gmail (F4)",
+    async (_label, answer) => {
+      mocks.get.mockImplementation(answer)
+      const view = mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
+      await screen.findByRole("button", { name: /approve/i })
+      expect(view.container.textContent).not.toMatch(/Gmail/)
+      expect(
+        view.container.querySelector('[data-tool-approval-kind="email"]')
+      ).toBeNull()
+    }
+  )
+
+  it("still preloads a Slack send as a message", async () => {
+    mocks.get.mockImplementation(() => new Promise(() => {}))
+    const view = mount(envelope("slack", "SLACK_SEND_MESSAGE"))
+    await waitFor(() =>
+      expect(
+        view.container.querySelector('[data-tool-approval-kind="slack"]')
+      ).not.toBeNull()
+    )
+  })
 })

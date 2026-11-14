@@ -76,3 +76,33 @@ describe("connected-send fixture namespace", () => {
     ).toBeUndefined()
   })
 })
+
+// App local review R2 F3: the sample enforces Slack's byte cap too.
+describe("connected-send fixture limits", () => {
+  afterEach(() => clearConnectedSendReview())
+
+  it("refuses a Slack edit over the byte cap and takes an ordinary one", async () => {
+    let id = prepareConnectedSendReview("slack-self")
+    const over = await connectedSendReviewResponse(
+      `/api/v5/tool-approvals/${id}/approve`,
+      "POST",
+      {
+        edits: { text: "🎉".repeat(1500) },
+      }
+    )
+    expect(over).toMatchObject({
+      handled: true,
+      status: 400,
+      body: { code: "approval_edit_too_long" },
+    })
+    id = prepareConnectedSendReview("slack-self")
+    const ok = await connectedSendReviewResponse(
+      `/api/v5/tool-approvals/${id}/approve`,
+      "POST",
+      {
+        edits: { text: "Ship it" },
+      }
+    )
+    expect(ok).toMatchObject({ handled: true, status: 200 })
+  })
+})

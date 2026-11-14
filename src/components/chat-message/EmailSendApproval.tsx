@@ -284,7 +284,19 @@ export const EmailSendApproval: Component<{
     for (const field of added) next[field] = lists[field]
     delete next.pending
     if (added.length) writeDraft(next)
-    props.onSend(next)
+    // What is sent is what the card shows. A body the card no longer lets
+    // the person edit (a refetch made it read-only) is sent as the server
+    // holds it, and a body back to the editor's canonical form of the
+    // original is no edit at all; either way no body patch travels. The
+    // stored draft is kept (review f_ee3768c7a283, f_ad8b95f36ca9).
+    const payload: EmailDraft = { ...next }
+    if (
+      payload.body !== undefined &&
+      (!bodyEditable() ||
+        (html() && payload.body === canonicalEmailHtml(serverBody())))
+    )
+      delete payload.body
+    props.onSend(payload)
   }
 
   const senderLabel = () =>
