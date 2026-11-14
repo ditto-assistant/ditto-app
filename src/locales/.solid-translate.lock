@@ -51525,6 +51525,22 @@
     "Use Leadpoet from Ditto": {
       "hash": "9a01daf47d2d3232",
       "source": "Use Leadpoet from Ditto"
+    },
+    "Clearer connector errors": {
+      "hash": "c69eb103413c6284",
+      "source": "Clearer connector errors"
+    },
+    "Couldn't disconnect {{name}}": {
+      "hash": "3c704fa725ad312d",
+      "source": "Couldn't disconnect {{name}}"
+    },
+    "Get helpful feedback when disconnecting a chat app": {
+      "hash": "75c9fc9ea7df196c",
+      "source": "Get helpful feedback when disconnecting a chat app"
+    },
+    "If disconnecting a chat app fails, Ditto now shows a clear message with a reference you can share when asking for help, instead of technical error text. Repeated attempts update the same notification.": {
+      "hash": "77e239f3e14b9941",
+      "source": "If disconnecting a chat app fails, Ditto now shows a clear message with a reference you can share when asking for help, instead of technical error text. Repeated attempts update the same notification."
     }
   }
 }

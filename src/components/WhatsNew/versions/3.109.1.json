@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer connector errors",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get helpful feedback when disconnecting a chat app",
+          "description": "If disconnecting a chat app fails, Ditto now shows a clear message with a reference you can share when asking for help, instead of technical error text. Repeated attempts update the same notification."
+        }
+      ]
+    }
+  ]
+}
