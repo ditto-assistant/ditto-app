@@ -4162,6 +4162,15 @@ const handleSimulatorRequest = (
       body: { features: resolvedSimulatorFeatures() },
     }
   }
+  // Sign in with Bittensor (DITTO-2803). The simulator is always signed in
+  // and has no wallet extension, so wallet sign-in reads as off and the
+  // Settings card (behind its flag) lists no coldkeys.
+  if (method === "GET" && path === "/api/v5/auth/bittensor/status") {
+    return { handled: true, status: 200, body: { enabled: false } }
+  }
+  if (method === "GET" && path === "/api/v5/auth/bittensor/identities") {
+    return { handled: true, status: 200, body: { identities: [] } }
+  }
   // Settings → Referrals, the Billing tab's invite note, the post-sign-in claim
   // and the public code lookup.
   if (method === "GET" && path === "/api/v5/referrals/me") {

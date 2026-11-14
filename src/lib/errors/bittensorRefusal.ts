@@ -1,0 +1,190 @@
+import { msg, type TranslateFn } from "@/i18n"
+import type { UserFacingError } from "./userFacingError"
+
+type Verdict = Omit<
+  UserFacingError,
+  "code" | "status" | "referenceId" | "technical"
+>
+
+const verdict = (
+  title: string,
+  message: string,
+  action?: Verdict["action"],
+  retryable = false
+): Verdict => ({ title, message, action, retryable, reportable: false })
+
+/**
+ * Sign in with Bittensor (DITTO-2803). Backend codes come from
+ * pkg/api/v5/auth_bittensor.go; `bittensor_wallet_*` come from the browser
+ * wallet (bittensorWallet.ts) and the two pasted/redeem codes from
+ * bittensorSignIn.ts. Copy is fixed per code and never repeats the backend's
+ * or the extension's text. Keys are always called coldkeys, never hotkeys.
+ */
+export function bittensorRefusal(
+  code: string | undefined,
+  t: TranslateFn
+): Verdict | undefined {
+  switch (code) {
+    case "bittensor_wallet_no_extension":
+      return verdict(
+        t(msg("No wallet found")),
+        t(
+          msg(
+            "Install a wallet that works with Polkadot, such as Talisman, SubWallet or Polkadot.js. Add your coldkey, then try again."
+          )
+        ),
+        "fix_input"
+      )
+    case "bittensor_wallet_no_accounts":
+      return verdict(
+        t(msg("No coldkey to choose")),
+        t(
+          msg(
+            "Your wallet didn't share a coldkey with Ditto. Add or import your coldkey in the wallet and allow Ditto to see it."
+          )
+        ),
+        "fix_input"
+      )
+    case "bittensor_wallet_rejected":
+      return verdict(
+        t(msg("Request declined in your wallet")),
+        t(msg("Your wallet signed nothing. Try again when you're ready.")),
+        "retry",
+        true
+      )
+    case "bittensor_wallet_unsupported":
+    case "bittensor_wallet_bad_signature":
+      return verdict(
+        t(msg("This wallet can't sign in to Ditto")),
+        t(
+          msg(
+            "It can't sign a plain message. Try Talisman, SubWallet or Polkadot.js."
+          )
+        ),
+        "fix_input"
+      )
+    case "bittensor_signature_unreadable":
+    case "bittensor_signature_malformed":
+      return verdict(
+        t(msg("That isn't a signature")),
+        t(msg("Paste the signature btcli printed, then try again.")),
+        "fix_input"
+      )
+    case "bittensor_signature_invalid":
+      return verdict(
+        t(msg("The signature doesn't match")),
+        t(
+          msg(
+            "Sign the exact message with the coldkey whose address you entered, then try again."
+          )
+        ),
+        "fix_input"
+      )
+    case "bittensor_hotkey_not_allowed":
+      return verdict(
+        t(msg("Use your coldkey")),
+        t(
+          msg(
+            "Ditto signs in with a coldkey. Choose your coldkey and try again."
+          )
+        ),
+        "fix_input"
+      )
+    case "bittensor_address_invalid":
+      return verdict(
+        t(msg("Check the coldkey address")),
+        t(msg("Enter the address of your coldkey. It starts with 5.")),
+        "fix_input"
+      )
+    case "bittensor_crypto_type_unsupported":
+    case "bittensor_crypto_type_mismatch":
+      return verdict(
+        t(msg("This key can't be used")),
+        t(
+          msg(
+            "Sign with the same coldkey you used before, from the same wallet."
+          )
+        ),
+        "fix_input"
+      )
+    case "bittensor_challenge_expired":
+    case "bittensor_redeem_invalid":
+    case "bittensor_approval_timeout":
+      return verdict(
+        t(msg("This sign-in request expired")),
+        t(msg("Requests last a few minutes. Start again.")),
+        "retry",
+        true
+      )
+    case "bittensor_rate_limited":
+      return verdict(
+        t(msg("Too many attempts")),
+        t(msg("Wait a moment, then try again.")),
+        "wait",
+        true
+      )
+    case "bittensor_signup_rate_limited":
+      return verdict(
+        t(msg("Too many new accounts from this network")),
+        t(
+          msg("Try again later, or sign in with a coldkey you've used before.")
+        ),
+        "wait",
+        true
+      )
+    case "bittensor_key_in_use":
+      return verdict(
+        t(msg("This coldkey belongs to another account")),
+        t(
+          msg(
+            "It's already linked to a different Ditto account. Sign in with it there, or link another coldkey."
+          )
+        )
+      )
+    case "bittensor_key_not_sign_in":
+    case "bittensor_key_registered_other_use":
+      return verdict(
+        t(msg("This is a payment key")),
+        t(
+          msg(
+            "It's on an account as a payment key, so it can't sign in. Use another coldkey."
+          )
+        ),
+        "fix_input"
+      )
+    case "bittensor_last_sign_in_method":
+      return verdict(
+        t(msg("This is your only way to sign in")),
+        t(
+          msg(
+            "Link another coldkey or a sign-in method before removing this one."
+          )
+        ),
+        "update_settings"
+      )
+    case "bittensor_link_account_mismatch":
+      return verdict(
+        t(msg("You switched accounts")),
+        t(
+          msg(
+            "Sign in to the account you were linking the coldkey to, then try again."
+          )
+        ),
+        "sign_in"
+      )
+    case "bittensor_identity_not_found":
+      return verdict(
+        t(msg("That coldkey is no longer linked")),
+        t(msg("Refresh the list to see your current wallet keys."))
+      )
+    case "bittensor_unavailable":
+      return verdict(
+        t(msg("Wallet sign-in is unavailable right now")),
+        t(msg("Try again in a few minutes, or use another sign-in method.")),
+        "retry",
+        true
+      )
+    default:
+      return undefined
+  }
+}

@@ -61,6 +61,31 @@
       "reason": "App invite deep link (/apps/invite/:token); not reachable by clicking inside the demo"
     },
     {
+      "method": "POST",
+      "path": "/api/v5/auth/bittensor/challenge",
+      "reason": "Sign in with Bittensor (DITTO-2803) needs a real wallet signature over a server challenge; the simulator is always signed in, has no wallet extension and answers status as off"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v5/auth/bittensor/challenge/:challengeID",
+      "reason": "Desktop wallet approval page (/oauth/bittensor); opened only by Ditto Desktop in the system browser, never from inside the demo"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v5/auth/bittensor/identities/:identityID",
+      "reason": "Removing a linked coldkey; the simulator lists none and keeps the wallet card behind its off flag"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/auth/bittensor/redeem",
+      "reason": "Ditto Desktop's browser-approval sign-in (PKCE redeem); the simulator is not the desktop shell and is always signed in"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/auth/bittensor/verify",
+      "reason": "Sign in with Bittensor (DITTO-2803) needs a real wallet signature over a server challenge; the simulator is always signed in, has no wallet extension and answers status as off"
+    },
+    {
       "method": "GET",
       "path": "/api/v5/company-invite-links/:enc",
       "reason": "Company invite deep link (/companies/join/:token); not reachable by clicking inside the demo"

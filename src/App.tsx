@@ -86,7 +86,8 @@ const isOnboardingEntry =
   typeof window !== "undefined" &&
   (window.location.pathname.startsWith("/mcp") ||
     window.location.pathname.startsWith("/connect/") ||
-    window.location.pathname === "/oauth/desktop-sign-in")
+    window.location.pathname === "/oauth/desktop-sign-in" ||
+    window.location.pathname === "/oauth/bittensor")
 const isStudioPrototypeEntry =
   import.meta.env.VITE_SIMULATOR &&
   typeof window !== "undefined" &&
