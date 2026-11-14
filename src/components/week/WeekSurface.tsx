@@ -500,36 +500,49 @@ export default function WeekSurface() {
             when={ready()}
             fallback={
               <Show
-                when={week.query.isError}
+                when={week.enabled()}
                 fallback={
-                  <div
-                    role="status"
-                    aria-label={t(msg("Loading your week"))}
-                    class="mt-8 flex gap-1.5 sm:gap-3"
-                  >
-                    <For each={[0, 1, 2, 3, 4, 5, 6]}>
-                      {() => (
-                        <span class="h-52 flex-1 animate-pulse rounded-[18px] bg-muted/50 motion-reduce:animate-none sm:h-64" />
-                      )}
-                    </For>
-                  </div>
+                  <p class="mt-10 rounded-[22px] border border-border/70 p-6 text-center text-sm text-muted-foreground">
+                    {t(
+                      msg(
+                        "Your week in chords is not available for your account yet."
+                      )
+                    )}
+                  </p>
                 }
               >
-                <div class="mt-10 rounded-[22px] border border-border/70 p-6 text-center">
-                  <p class="text-foreground">
-                    {t(msg("Couldn't load your week."))}
-                  </p>
-                  <button
-                    type="button"
-                    class={cn(
-                      "mt-3 inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm",
-                      focus
-                    )}
-                    onClick={() => void week.query.refetch()}
-                  >
-                    {t(msg("Try again"))}
-                  </button>
-                </div>
+                <Show
+                  when={week.query.isError}
+                  fallback={
+                    <div
+                      role="status"
+                      aria-label={t(msg("Loading your week"))}
+                      class="mt-8 flex gap-1.5 sm:gap-3"
+                    >
+                      <For each={[0, 1, 2, 3, 4, 5, 6]}>
+                        {() => (
+                          <span class="h-52 flex-1 animate-pulse rounded-[18px] bg-muted/50 motion-reduce:animate-none sm:h-64" />
+                        )}
+                      </For>
+                    </div>
+                  }
+                >
+                  <div class="mt-10 rounded-[22px] border border-border/70 p-6 text-center">
+                    <p class="text-foreground">
+                      {t(msg("Couldn't load your week."))}
+                    </p>
+                    <button
+                      type="button"
+                      class={cn(
+                        "mt-3 inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm",
+                        focus
+                      )}
+                      onClick={() => void week.query.refetch()}
+                    >
+                      {t(msg("Try again"))}
+                    </button>
+                  </div>
+                </Show>
               </Show>
             }
           >

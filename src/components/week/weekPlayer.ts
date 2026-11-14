@@ -166,8 +166,10 @@ function tick() {
     setPlaying(false)
     resting = 0
     setPosition(0)
+    const finished = current
     current = null
     stopClock()
+    setTimeout(() => finished.gains.forEach((g) => g.disconnect()), 4000)
     return
   }
   setPosition(Math.max(0, Math.min(length, at)))

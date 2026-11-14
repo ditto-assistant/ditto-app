@@ -2,7 +2,7 @@ import { createEffect, createMemo, For, Show } from "solid-js"
 import { ArrowUpRight, Pause, Play } from "lucide-solid"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useWeekChords } from "@/hooks/useWeekChords"
+import { FLAG_WEEK_CHORDS, useWeekChords } from "@/hooks/useWeekChords"
 import { msg, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
@@ -17,8 +17,6 @@ import {
 } from "./weekPlayer"
 import { clock, toneColor, weekKey } from "./weekUi"
 import "./week.css"
-
-export const FLAG_WEEK_CHORDS = "week_chords"
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"

@@ -2,6 +2,7 @@ import { createMemo } from "solid-js"
 import { WeekChordsResponseSchema, weekChordsURL } from "@/api/weekChords"
 import { buildProgression } from "@/components/week/weekMusic"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useFeature } from "@/hooks/useFeatures"
 import { queryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -13,9 +14,14 @@ export const weekTimeZone = () => {
   }
 }
 
-/** The week's data and its progression. Optional data: never suspends. */
+export const FLAG_WEEK_CHORDS = "week_chords"
+
+/** The week's data and its progression. Optional data: never suspends.
+ * Nothing is fetched while the week_chords flag is off (a direct /week link
+ * included). */
 export function useWeekChords() {
   const graph = useActiveGraphState()
+  const enabled = useFeature(FLAG_WEEK_CHORDS)
   const zone = weekTimeZone()
   const query = useDittoQuery({
     queryKey: () => [
@@ -25,7 +31,7 @@ export function useWeekChords() {
     ],
     url: () => weekChordsURL(graph().kgID ?? "", zone),
     schema: WeekChordsResponseSchema,
-    enabled: () => graph().ready,
+    enabled: () => enabled() && graph().ready,
     staleTime: 15 * 60_000,
     retry: 1,
   })
@@ -35,5 +41,5 @@ export function useWeekChords() {
     if (!week) return undefined
     return buildProgression(week.days, { weekTone: week.weekTone })
   })
-  return { query, data, progression }
+  return { query, data, progression, enabled }
 }
