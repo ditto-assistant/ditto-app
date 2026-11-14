@@ -65,6 +65,12 @@ export function emailSendConfirmed(result: unknown): boolean {
   return false
 }
 
+// The app's global reset strips list markers and paragraph spacing; an
+// email body keeps the ordinary formatting it was written with (the same
+// semantics MarkdownRenderer.css gives prose).
+const EMAIL_PROSE =
+  "[&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-6 [&_ol]:pl-6 [&_li]:my-0.5 [&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_a]:underline [&_a]:underline-offset-2"
+
 const appName = (provider: string | undefined) =>
   provider === "outlook" ? "Outlook" : "Gmail"
 
@@ -77,6 +83,9 @@ export const EmailSendApproval: Component<{
   draft: Accessor<EmailDraft>
   setDraft: (next: EmailDraft) => void
   decisionError: Accessor<string>
+  /** The server refused this send for good (a new draft is needed): Send
+   * stays off; the draft stays visible and Don't send stays available. */
+  refused?: Accessor<boolean>
   outcome: Accessor<EmailOutcome>
   search?: ContactSearch
   /** Sends with the draft as resolved at the click (typed-but-unadded
@@ -257,6 +266,7 @@ export const EmailSendApproval: Component<{
   const canSend = () =>
     props.state() === "pending" &&
     !!p() &&
+    !props.refused?.() &&
     !blocked() &&
     problem() === undefined
   const send = () => {
@@ -597,7 +607,10 @@ export const EmailSendApproval: Component<{
                 }
               >
                 <div
-                  class="email-body relative isolate max-h-[60vh] overflow-y-auto break-words rounded-md bg-muted/40 px-3 py-2 text-[15px] leading-relaxed [contain:paint] [&_a]:pointer-events-none [&_a]:underline [&_a]:underline-offset-2"
+                  class={cn(
+                    "email-body relative isolate max-h-[60vh] overflow-y-auto break-words rounded-md bg-muted/40 px-3 py-2 text-[15px] leading-relaxed [contain:paint] [&_a]:pointer-events-none",
+                    EMAIL_PROSE
+                  )}
                   data-email-body
                   innerHTML={sanitizeEmailHtml(body())}
                 />
@@ -643,7 +656,10 @@ export const EmailSendApproval: Component<{
                 aria-invalid={problem() === "empty" ? "true" : undefined}
                 contenteditable="true"
                 spellcheck
-                class="email-body relative isolate block max-h-[60vh] [contain:paint] min-h-24 w-full overflow-y-auto break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-relaxed text-foreground sm:text-[15px] caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&_a]:underline [&_a]:underline-offset-2"
+                class={cn(
+                  "email-body relative isolate block max-h-[60vh] [contain:paint] min-h-24 w-full overflow-y-auto break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-relaxed text-foreground sm:text-[15px] caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                  EMAIL_PROSE
+                )}
                 onInput={(event) => {
                   const value = sanitizeEmailHtml(event.currentTarget.innerHTML)
                   written = value

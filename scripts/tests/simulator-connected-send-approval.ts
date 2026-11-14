@@ -269,6 +269,43 @@ try {
       )
       await shot("gmail-compose-sent")
 
+      // UI1.1: the suggestions list fits the card, with and without chips.
+      for (const emptyTo of [false, true]) {
+        await show(page, "send-gmail-compose")
+        const to = card(page).getByRole("combobox", { name: /add to to/i })
+        if (emptyTo)
+          await card(page)
+            .getByRole("button", { name: "Remove sam@example.com" })
+            .click()
+        await to.fill("ana")
+        await card(page)
+          .locator('[data-contact-suggestion="ana.ruiz@example.com"]')
+          .waitFor({ state: "visible", timeout: 5000 })
+        const geometry = await card(page).evaluate((root) => {
+          const cardBox = root.getBoundingClientRect()
+          const list = root.querySelector('[role="listbox"]:not(.hidden)')!
+          const boxes = [list, ...list.querySelectorAll('[role="option"]')].map(
+            (el) => el.getBoundingClientRect()
+          )
+          return {
+            overflow: root.scrollWidth - root.clientWidth,
+            options: boxes.length - 1,
+            minHeight: Math.min(...boxes.slice(1).map((b) => b.height)),
+            outside: boxes.filter(
+              (b) => b.left < cardBox.left - 1 || b.right > cardBox.right + 1
+            ).length,
+          }
+        })
+        assert(
+          geometry.options >= 1 &&
+            geometry.outside === 0 &&
+            geometry.overflow <= 1 &&
+            (device !== "phone" || geometry.minHeight >= 44),
+          `${tag}: suggestions don't fit (emptyTo=${emptyTo}) ${JSON.stringify(geometry)}`
+        )
+        await shot(`suggestions-${emptyTo ? "empty-to" : "with-chips"}`)
+      }
+
       // Gmail: chips, keyboard suggestion, typed address, refused header.
       await show(page, "send-gmail")
       await assertCalm(page, `${tag}/send-gmail`)
@@ -355,6 +392,30 @@ try {
       await page.keyboard.type(" Edited.")
       assert.equal(await body.locator("strong").count(), 1)
       assert.equal(await body.locator("li").count(), 2)
+      // UI1.2: lists keep their markers, editable and read-only alike.
+      const listStyle = (scope: ReturnType<typeof card>) =>
+        scope
+          .locator("[data-email-body] ul")
+          .first()
+          .evaluate((el) => {
+            const style = getComputedStyle(el)
+            return {
+              type: style.listStyleType,
+              pad: parseFloat(style.paddingLeft),
+            }
+          })
+      const editableList = await listStyle(card(page))
+      assert(
+        editableList.type === "disc" && editableList.pad > 0,
+        `${tag}: editable list lost its markers ${JSON.stringify(editableList)}`
+      )
+      await show(page, "send-gmail-html-images")
+      const previewList = await listStyle(card(page))
+      assert(
+        previewList.type === "disc" && previewList.pad > 0,
+        `${tag}: preview list lost its markers ${JSON.stringify(previewList)}`
+      )
+      await show(page, "send-gmail-html")
       await shot("gmail-html-edited")
 
       // Safeguards: an unknown sender or reply recipient never sends.
@@ -455,6 +516,11 @@ try {
       assert.equal(
         await card(page).locator("[data-email-subject]").inputValue(),
         "Mine"
+      )
+      // UI1.3: a refusal that needs a new draft turns Send off.
+      assert(
+        await card(page).locator("[data-email-send]").isDisabled(),
+        `${tag}: Send still enabled after a new-draft-required refusal`
       )
 
       // Slack channel: Send, not Approve; the edited text is what was sent.

@@ -68,6 +68,8 @@ export const TelegramSendApproval: Component<{
   draft: Accessor<string | undefined>
   setDraft: (value: string | undefined) => void
   decisionError: Accessor<string>
+  /** The server refused this send for good (a new draft is needed). */
+  refused?: Accessor<boolean>
   onSend: () => void
   onDiscard: () => void
   onReload: () => void
@@ -122,6 +124,7 @@ export const TelegramSendApproval: Component<{
   const recipientMissing = () => !!props.presentation() && !recipientKnown()
   const canSend = () =>
     props.state() === "pending" &&
+    !props.refused?.() &&
     !empty() &&
     !tooLong() &&
     !!props.presentation() &&

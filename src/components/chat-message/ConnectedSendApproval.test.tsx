@@ -1034,3 +1034,74 @@ describe("pasting into a recipient field", () => {
     expect(sendButton()).toBeDisabled()
   })
 })
+
+// Visual review UI1.3: a refusal that needs a new draft turns Send off;
+// a network failure stays retryable.
+describe("after a refused send", () => {
+  const refuse = (status: number, code?: string) => ({
+    ok: undefined,
+    err: new DittoHTTPError(status, "refused", {
+      payload: code ? { status, code } : { status },
+    }),
+  })
+
+  it("turns Send off when the sender changed, keeping the draft and Don't send", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.approve.mockResolvedValue(refuse(409, "approval_edit_sender_changed"))
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Mine" },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText(/account this email sends from changed/)
+    expect(sendButton()).toBeDisabled()
+    expect(screen.getByRole("button", { name: /don't send/i })).toBeEnabled()
+    expect(screen.getByLabelText("Subject")).toHaveValue("Mine")
+    expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["a network failure", refuse(0)],
+    ["a fixable recipient", refuse(400, "approval_edit_invalid_recipient")],
+  ])("keeps Send available after %s", async (_label, answer) => {
+    api.get.mockResolvedValue(emailRow())
+    api.approve.mockResolvedValue(answer)
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(sendButton()).toBeEnabled())
+  })
+})
+
+// Visual review UI1.2: an HTML body keeps list and paragraph formatting.
+describe("an HTML body's formatting", () => {
+  it("styles lists in the editor and the read-only preview", async () => {
+    const lists =
+      "<p>Plan:</p><ul><li>One</li><li>Two</li></ul><ol><li>First</li></ol>"
+    api.get.mockResolvedValue(emailRow({ bodyFormat: "html", body: lists }))
+    const view = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    const editor = screen.getByRole("textbox", { name: "Email message" })
+    expect(editor.className).toMatch(/\[&_ul\]:list-disc/)
+    expect(editor.className).toMatch(/\[&_ol\]:list-decimal/)
+    expect(editor.querySelectorAll("li")).toHaveLength(3)
+    cleanup()
+    api.get.mockResolvedValue(
+      emailRow({
+        bodyFormat: "html",
+        body: `${lists}<img src="https://x.invalid/a.png">`,
+      })
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    const preview = document.querySelector("[data-email-body]") as HTMLElement
+    expect(preview.className).toMatch(/\[&_ul\]:list-disc/)
+    expect(preview.querySelectorAll("ul li")).toHaveLength(2)
+    void view
+  })
+})

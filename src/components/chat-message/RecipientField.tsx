@@ -234,7 +234,8 @@ export const RecipientField: Component<{
     <div class="min-w-0 flex-1" data-recipient-field={props.label}>
       <div
         class={cn(
-          "flex min-h-11 flex-wrap items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1.5 transition-colors",
+          // relative: the suggestions list spans the whole field, never wider.
+          "relative flex min-h-11 flex-wrap items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1.5 transition-colors",
           "focus-within:border-ring focus-within:bg-background focus-within:ring-2 focus-within:ring-ring/30",
           props.invalid?.() || error()
             ? "border-destructive/60"
@@ -283,7 +284,7 @@ export const RecipientField: Component<{
           </For>
         </ul>
         <Show when={!disabled()}>
-          <div class="relative min-w-[10rem] flex-1">
+          <div class="flex min-w-[10rem] flex-1 items-center">
             <label for={inputId} class="sr-only">
               {t(msg("Add to {{field}}"), { field: props.label })}
             </label>
@@ -413,7 +414,7 @@ export const RecipientField: Component<{
             <Show when={searching()}>
               <Loader2
                 size={14}
-                class="absolute right-1 top-3.5 animate-spin text-muted-foreground sm:top-2"
+                class="mr-1 shrink-0 animate-spin text-muted-foreground"
                 aria-hidden="true"
               />
             </Show>
@@ -424,7 +425,7 @@ export const RecipientField: Component<{
                 field: props.label,
               })}
               class={cn(
-                "absolute left-0 right-0 top-full z-20 mt-1 max-h-64 min-w-[16rem] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.25)]",
+                "absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.25)]",
                 !open() && "hidden"
               )}
             >

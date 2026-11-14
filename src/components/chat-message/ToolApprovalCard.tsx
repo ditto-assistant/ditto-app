@@ -49,7 +49,7 @@ import {
   EmailSendApproval,
   emailSendConfirmed,
 } from "./EmailSendApproval"
-import { sendEditRefusalText } from "./sendEditErrors"
+import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, TelegramSendApproval } from "./TelegramSendApproval"
 
 /** The held chat sends a card draws as a message, by tool name. */
@@ -241,6 +241,8 @@ export const ToolApprovalCard: Component<{
   // "Always allow" was what landed, for the outcome line.
   const [alwaysAllowed, setAlwaysAllowed] = createSignal(false)
   const [decisionError, setDecisionError] = createSignal("")
+  // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
+  const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
@@ -306,6 +308,7 @@ export const ToolApprovalCard: Component<{
       setConfirmed(undefined)
       setDeciding(null)
       setDecisionError("")
+      setRefused(false)
       setDecidedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
@@ -553,6 +556,7 @@ export const ToolApprovalCard: Component<{
       // The server records a failed approved call on the row, so re-reading it
       // below is what decides the card; this line covers everything else.
       setDecisionError(decisionErrorText(response.err))
+      setRefused(TERMINAL_EDIT_REFUSALS.has(getErrorCode(response.err) ?? ""))
     }
     // Every card showing this id, here or in another thread, re-reads the row.
     await queryClient
@@ -670,6 +674,7 @@ export const ToolApprovalCard: Component<{
             draft={emailDraft}
             setDraft={setEmailDraft}
             decisionError={decisionError}
+            refused={refused}
             outcome={emailOutcome}
             search={(query, signal) =>
               searchApprovalContacts(
@@ -696,6 +701,7 @@ export const ToolApprovalCard: Component<{
         draft={draft}
         setDraft={setDraft}
         decisionError={decisionError}
+        refused={refused}
         onSend={sendChat}
         onDiscard={() => void decide("reject")}
         onReload={() => void query.refetch()}

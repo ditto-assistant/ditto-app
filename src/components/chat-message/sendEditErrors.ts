@@ -4,6 +4,17 @@ import type { useT } from "@/i18n"
 type Translate = ReturnType<typeof useT>
 
 /**
+ * Refusals that no retry of this draft can fix, by machine code only, never
+ * the message text. The sending account changed: even an unedited send is
+ * pinned to the sender the card showed, so Ditto must draft again. A changed
+ * review stays retryable (Undo, then Send, sends the reviewed text), as do
+ * network failures and fixable input.
+ */
+export const TERMINAL_EDIT_REFUSALS: ReadonlySet<string> = new Set([
+  "approval_edit_sender_changed",
+])
+
+/**
  * Copy for the refusals an edited send can cause (DITTO-2469), chosen by the
  * server's machine code: an allowlist, never the wire text. A refused edit
  * leaves the approval waiting and the person's changes kept. Undefined for
