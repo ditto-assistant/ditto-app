@@ -1,6 +1,9 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
+import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
+
+export type { SendEdits, SendPresentation } from "./sendPresentation"
 
 /**
  * One call held in the backend's tool_approvals queue (see backend
@@ -52,25 +55,13 @@ export const ToolApprovalSchema = z.object({
     .nullish()
     .catch(undefined),
   /**
-   * How the server describes a held call it understands better than its raw
-   * arguments (DITTO-2469). Today a Telegram message: the conversation it goes
-   * to and what it says, without the connection, account and session ids the
-   * call carries. `editable` means approving may send `text` instead.
+   * How the server describes a held send it understands better than its raw
+   * arguments (DITTO-2469): a Telegram, WhatsApp or Slack message (who it
+   * goes to and what it says, never the connection, account and session ids
+   * the call carries) or a Gmail email (from, to, subject and body).
+   * `editableFields` lists what approving may change.
    */
-  presentation: z
-    .object({
-      kind: z.literal("connected_send"),
-      provider: z.string(),
-      recipient: z.string().nullish(),
-      recipientIsSelf: z.boolean().nullish(),
-      text: z.string(),
-      attachments: z.number().int().nonnegative().nullish(),
-      isReply: z.boolean().nullish(),
-      editable: z.boolean(),
-      maxLength: z.number().int().positive(),
-    })
-    .nullish()
-    .catch(undefined),
+  presentation: SendPresentationSchema.nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
@@ -79,21 +70,33 @@ export const toolApprovalPath = (approvalId: string) =>
   `/api/v5/tool-approvals/${encodeURIComponent(approvalId)}`
 
 /**
- * `text` replaces the message of a send whose row is `presentation.editable`.
- * `always` also remembers the person's standing permission for this tool (or,
- * for a tool that runs any operation, this one operation) in this chat's
- * graph, so the next such call runs without a card. The server refuses it for
- * an action that cannot carry one, before anything runs.
+ * `edits` replaces only the named fields of a send whose row lists them in
+ * `presentation.editableFields`; the server checks every one, replaces
+ * nothing else and runs exactly that, once. `expectedSender` is the address
+ * the card showed an email coming from: the server refuses rather than send
+ * from another account, and pins the call to it even when nothing was
+ * edited. `always` also remembers the person's standing permission for this
+ * tool (or, for a tool that runs any operation, this one operation) in this
+ * chat's graph, so the next such call runs without a card. The server
+ * refuses it for an action that cannot carry one, before anything runs.
  */
 export function approveToolApproval(
   approvalId: string,
-  options: { always?: boolean; text?: string } = {}
+  options: {
+    always?: boolean
+    edits?: SendEdits
+    expectedSender?: string
+  } = {}
 ): Promise<Result<ToolApproval>> {
-  const body: { always?: true; text?: string } = {}
+  const body: {
+    always?: true
+    edits?: SendEdits
+    expectedSender?: string
+  } = {}
   if (options.always) body.always = true
-  // The person's own wording for an editable send. The server checks it,
-  // replaces only the message text and runs exactly that, once.
-  if (options.text !== undefined) body.text = options.text
+  if (options.edits && Object.keys(options.edits).length > 0)
+    body.edits = options.edits
+  if (options.expectedSender) body.expectedSender = options.expectedSender
   return fetchDittoAPI(
     `${toolApprovalPath(approvalId)}/approve`,
     ToolApprovalSchema,

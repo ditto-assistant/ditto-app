@@ -1,0 +1,304 @@
+import { flush } from "solid-js"
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ComposioActionProposalResponse } from "@/api/composio"
+import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
+import { DittoHTTPError } from "@/types/errors"
+
+// A connected Gmail, Outlook or Slack send the server describes is drawn as
+// the email or message it is, edited in place, and approved with only the
+// changed fields (DITTO-2469). Anything it does not describe stays generic.
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  approve: vi.fn(),
+  deny: vi.fn(),
+  contacts: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+vi.mock("@/api/composio", () => ({
+  getComposioActionProposal: mocks.get,
+  approveComposioActionProposal: mocks.approve,
+  denyComposioActionProposal: mocks.deny,
+}))
+vi.mock("@/api/approvalContacts", () => ({
+  searchApprovalContacts: mocks.contacts,
+}))
+
+import {
+  ComposioActionApprovalCard,
+  type ComposioActionProposal,
+} from "./ComposioActionApprovalCard"
+
+const ID = "4fe876a5-485a-4fa8-b771-b9c1570f2832"
+const later = () => new Date(Date.now() + 10 * 60_000).toISOString()
+
+const envelope = (toolkit: string, tool: string): ComposioActionProposal => ({
+  kind: "composio_action_proposal",
+  proposalId: ID,
+  status: "awaiting_confirmation",
+  message: "",
+  spec: {
+    proposalId: ID,
+    appName: toolkit,
+    toolkitSlug: toolkit,
+    actionName: "Send",
+    toolSlug: tool,
+    account: "ca_pinned_123",
+    arguments: { to: "sam@example.com" },
+    expiresAt: later(),
+  },
+})
+
+const outlook = (
+  status: ComposioActionProposalResponse["status"] = "pending",
+  presentation: Partial<
+    NonNullable<ComposioActionProposalResponse["presentation"]>
+  > = {}
+): ComposioActionProposalResponse => ({
+  proposalId: ID,
+  status,
+  toolkitSlug: "outlook",
+  appName: "Outlook",
+  toolSlug: "OUTLOOK_SEND_EMAIL",
+  actionName: "Send email",
+  account: "ca_pinned_123",
+  arguments: { to: "sam@example.com", subject: "Plans", body: "Hi" },
+  expiresAt: later(),
+  createdAt: new Date().toISOString(),
+  presentation: {
+    kind: "email_send",
+    provider: "outlook",
+    sender: "me@contoso.com",
+    to: ["sam@example.com"],
+    subject: "Plans",
+    body: "Hi",
+    bodyFormat: "text",
+    hasSubject: true,
+    editable: status === "pending",
+    editableFields:
+      status === "pending" ? ["to", "cc", "bcc", "subject", "body"] : [],
+    ...presentation,
+  },
+})
+
+const slack = (
+  status: ComposioActionProposalResponse["status"] = "pending",
+  presentation: Partial<
+    NonNullable<ComposioActionProposalResponse["presentation"]>
+  > = {}
+): ComposioActionProposalResponse => ({
+  ...outlook(status),
+  toolkitSlug: "slack",
+  appName: "Slack",
+  toolSlug: "SLACK_SEND_MESSAGE",
+  arguments: { channel: "C0123ABCDEF", markdown_text: "Ship it" },
+  presentation: {
+    kind: "connected_send",
+    provider: "slack",
+    recipient: "#launch",
+    text: "Ship it",
+    editable: status === "pending",
+    editableFields: status === "pending" ? ["text"] : [],
+    maxLength: 12000,
+    ...presentation,
+  },
+})
+
+const mount = (proposal: ComposioActionProposal) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <ComposioActionApprovalCard proposal={proposal} />
+    </QueryClientProvider>
+  ))
+}
+
+const sendButton = () => screen.getByRole("button", { name: /^send$/i })
+
+beforeEach(() => {
+  clearAllGenUIDrafts()
+  sessionStorage.clear()
+  mocks.contacts.mockResolvedValue({
+    ok: { status: "ok", contacts: [] },
+    err: undefined,
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  clearAllGenUIDrafts()
+})
+
+describe("a connected Outlook email", () => {
+  it("is calm and editable, and approves with only what changed", async () => {
+    mocks.get.mockResolvedValue({ ok: outlook(), err: undefined })
+    mocks.approve.mockResolvedValue({
+      ok: { ...outlook("approved"), result: { status_code: 202 } },
+      err: undefined,
+    })
+    const view = mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
+    await screen.findByRole("heading", { name: "Plans" })
+    for (const alarm of [
+      "Confirmation required",
+      "Review exact arguments",
+      "ca_pinned_123",
+    ])
+      expect(view.container.textContent).not.toContain(alarm)
+    expect(screen.getByText("me@contoso.com")).toBeInTheDocument()
+    fireEvent.input(screen.getByLabelText("Email message"), {
+      target: { value: "Hi Sam, see you at 6." },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    // Outlook's 202 is an acceptance, not a delivery receipt.
+    await screen.findByText(
+      "Outlook accepted this email. Check Sent Items to confirm it went out."
+    )
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
+    expect(mocks.approve).toHaveBeenCalledWith("u1", ID, {
+      body: "Hi Sam, see you at 6.",
+    })
+  })
+
+  it("keeps the edit and says why when the server refuses it", async () => {
+    mocks.get.mockResolvedValue({ ok: outlook(), err: undefined })
+    mocks.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(400, "bad", {
+        payload: { status: 400, code: "approval_edit_invalid_recipient" },
+      }),
+    })
+    mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Mine" },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText(
+      "One of the addresses isn't valid. Check the recipients and try again."
+    )
+    expect(screen.getByLabelText("Subject")).toHaveValue("Mine")
+    expect(sendButton()).toBeEnabled()
+  })
+
+  it("asks the proposal's own account for contacts", async () => {
+    mocks.get.mockResolvedValue({ ok: outlook(), err: undefined })
+    mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(screen.getByRole("combobox", { name: /add to cc/i }), {
+      target: { value: "ana" },
+    })
+    flush()
+    await waitFor(() =>
+      expect(mocks.contacts).toHaveBeenCalledWith(
+        { source: "composio", id: ID },
+        "ana",
+        expect.anything()
+      )
+    )
+  })
+
+  it("shows a reply's fixed recipient and context", async () => {
+    mocks.get.mockResolvedValue({
+      ok: outlook("pending", {
+        toFixed: true,
+        isReply: true,
+        reply: "message",
+        hasSubject: false,
+        to: [],
+        attachments: 2,
+        editableFields: ["cc", "bcc", "body"],
+      }),
+      err: undefined,
+    })
+    mount(envelope("outlook", "OUTLOOK_REPLY_EMAIL"))
+    await screen.findByText("The person who wrote the original message")
+    expect(screen.getByText("Reply in the same conversation")).toBeVisible()
+    expect(screen.getByText("2 files attached")).toBeVisible()
+    expect(screen.queryByLabelText("Subject")).toBeNull()
+    expect(sendButton()).toBeEnabled()
+  })
+
+  it("sends a saved draft as it is", async () => {
+    mocks.get.mockResolvedValue({
+      ok: outlook("pending", {
+        readOnly: "draft",
+        editable: false,
+        editableFields: [],
+      }),
+      err: undefined,
+    })
+    mount(envelope("outlook", "OUTLOOK_SEND_DRAFT"))
+    await screen.findByText(
+      "This sends a saved Outlook draft exactly as it is."
+    )
+    expect(screen.queryByRole("combobox")).toBeNull()
+  })
+})
+
+describe("a connected Slack message", () => {
+  it("names the channel, says Send, and sends the edited text", async () => {
+    mocks.get.mockResolvedValue({ ok: slack(), err: undefined })
+    mocks.approve.mockResolvedValue({
+      ok: { ...slack("approved"), result: { data: { ok: true, ts: "1.2" } } },
+      err: undefined,
+    })
+    const view = mount(envelope("slack", "SLACK_SEND_MESSAGE"))
+    await screen.findByRole("heading", { name: "#launch" })
+    expect(view.container.textContent).not.toContain("C0123ABCDEF")
+    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull()
+    fireEvent.input(screen.getByRole("textbox", { name: /message to send/i }), {
+      target: { value: "Ship it today" },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent to #launch")
+    expect(mocks.approve).toHaveBeenCalledWith("u1", ID, {
+      text: "Ship it today",
+    })
+  })
+
+  it("shows a block-formatted message read-only", async () => {
+    mocks.get.mockResolvedValue({
+      ok: slack("pending", {
+        readOnly: "blocks",
+        editable: false,
+        editableFields: [],
+      }),
+      err: undefined,
+    })
+    mount(envelope("slack", "SLACK_SEND_MESSAGE"))
+    await screen.findByText(
+      "This message has formatting that can't be edited here. It's sent exactly as drafted."
+    )
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(sendButton()).toBeEnabled()
+  })
+
+  it("falls back to the generic card when the server can't describe it", async () => {
+    mocks.get.mockResolvedValue({
+      ok: { ...slack(), presentation: undefined },
+      err: undefined,
+    })
+    mount(envelope("slack", "SLACK_SEND_MESSAGE"))
+    await screen.findByRole("button", { name: /approve/i })
+  })
+})

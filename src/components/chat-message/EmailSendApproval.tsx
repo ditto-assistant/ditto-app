@@ -1,0 +1,731 @@
+import {
+  Check,
+  CornerUpLeft,
+  Info,
+  Loader2,
+  Mail,
+  Paperclip,
+  X,
+} from "lucide-solid"
+import { createEffect, createMemo, createUniqueId, Show } from "solid-js"
+import type { Accessor, Component } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import type { SendPresentation } from "@/api/sendPresentation"
+import { Button } from "@/components/ui/button"
+import { msg, T, useT } from "@/i18n"
+import {
+  type EmailDraft,
+  emailProblem,
+  MAX_SUBJECT_CHARS,
+  sameAddresses,
+} from "@/lib/sendEdit"
+import { cn } from "@/lib/utils"
+import {
+  canonicalEmailHtml,
+  emailHtmlEditableInPlace,
+  emailHtmlText,
+  sanitizeEmailHtml,
+} from "./emailHtml"
+import { type ContactSearch, RecipientField } from "./RecipientField"
+import type { TelegramCardState as SendCardState } from "./TelegramSendApproval"
+
+/**
+ * An email Ditto drafted and is holding for the person (DITTO-2469), from
+ * native Gmail or a connected Gmail or Outlook account. It reads as the
+ * email it is: who it is from, who it goes to, the subject and the body,
+ * each changeable in place. Who it is from is never changeable: it is the
+ * account the email was drafted on, and the server refuses to send from
+ * another.
+ *
+ * Everything shown comes from the server's `presentation`. The draft and
+ * the decision live in the card that owns this view, so a refetch or a
+ * remount never loses what the person changed.
+ */
+
+/** How a sent email's outcome is known. */
+export type EmailOutcome = "sent" | "accepted" | "uncertain"
+
+/**
+ * Whether an email the app accepted is known to be sent: Gmail answers a
+ * send with the sent message's id. Anything else is not proof.
+ */
+export function emailSendConfirmed(result: unknown): boolean {
+  const record = (value: unknown): Record<string, unknown> | undefined =>
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : undefined
+  const top = record(result)
+  if (!top) return false
+  for (const candidate of [top, record(top.result), record(top.data)]) {
+    const id = candidate?.id ?? candidate?.messageId
+    if (typeof id === "string" && id.trim()) return true
+  }
+  return false
+}
+
+const appName = (provider: string | undefined) =>
+  provider === "outlook" ? "Outlook" : "Gmail"
+
+export const EmailSendApproval: Component<{
+  approvalId: string
+  state: Accessor<SendCardState>
+  presentation: Accessor<SendPresentation | undefined>
+  /** Shown read-only until the server's description loads. */
+  placeholderSubject?: Accessor<string>
+  draft: Accessor<EmailDraft>
+  setDraft: (next: EmailDraft) => void
+  decisionError: Accessor<string>
+  outcome: Accessor<EmailOutcome>
+  search?: ContactSearch
+  onSend: () => void
+  onDiscard: () => void
+  onReload: () => void
+  setStatusRef: (el: HTMLElement) => void
+}> = (props) => {
+  const t = useT()
+  const instance = createUniqueId()
+  const ids = {
+    to: `email-to-${instance}`,
+    cc: `email-cc-${instance}`,
+    bcc: `email-bcc-${instance}`,
+    subject: `email-subject-${instance}`,
+    body: `email-body-${instance}`,
+    hint: `email-hint-${instance}`,
+  }
+  const p = () => props.presentation()
+  const app = () => appName(p()?.provider)
+  const editable = (field: string) =>
+    props.state() === "pending" &&
+    !!p()?.editable &&
+    !!p()?.editableFields?.includes(field)
+  const anyEditable = () =>
+    props.state() === "pending" &&
+    !!p()?.editable &&
+    (p()?.editableFields?.length ?? 0) > 0
+  const decided = () =>
+    props.state() === "applied" ||
+    props.state() === "rejected" ||
+    props.state() === "failed" ||
+    props.state() === "expired"
+  const busy = () =>
+    props.state() === "approving" || props.state() === "rejecting"
+
+  const html = () => p()?.bodyFormat === "html"
+  // An HTML body is edited in place only when that loses nothing; else it
+  // is shown simplified and sent exactly as drafted.
+  const htmlInPlace = createMemo(() =>
+    html() ? emailHtmlEditableInPlace(p()?.body ?? "") : true
+  )
+  const bodyEditable = () => editable("body") && htmlInPlace()
+
+  // What the card shows: the person's change where there is one (and the
+  // field may still change), else the server's value.
+  const pick = <K extends keyof EmailDraft>(
+    field: K,
+    server: NonNullable<EmailDraft[K]>
+  ): NonNullable<EmailDraft[K]> => {
+    const value = props.draft()[field]
+    return editable(field) && value !== undefined
+      ? (value as NonNullable<EmailDraft[K]>)
+      : server
+  }
+  const to = () => pick("to", p()?.to ?? [])
+  const cc = () => pick("cc", p()?.cc ?? [])
+  const bcc = () => pick("bcc", p()?.bcc ?? [])
+  const subject = () =>
+    pick("subject", p()?.subject ?? props.placeholderSubject?.() ?? "")
+  const serverBody = () => p()?.body ?? ""
+  const body = () =>
+    bodyEditable() && props.draft().body !== undefined
+      ? (props.draft().body ?? "")
+      : serverBody()
+
+  const setField = <K extends keyof EmailDraft>(
+    field: K,
+    value: EmailDraft[K] | undefined
+  ) => {
+    const next = { ...props.draft() }
+    if (value === undefined) delete next[field]
+    else next[field] = value
+    props.setDraft(next)
+  }
+
+  const edited = createMemo(() => {
+    const draft = props.draft()
+    const presentation = p()
+    if (!presentation) return false
+    if (draft.to && !sameAddresses(draft.to, presentation.to)) return true
+    if (draft.cc && !sameAddresses(draft.cc, presentation.cc)) return true
+    if (draft.bcc && !sameAddresses(draft.bcc, presentation.bcc)) return true
+    if (
+      draft.subject !== undefined &&
+      draft.subject.trim() !== (presentation.subject ?? "").trim()
+    )
+      return true
+    if (draft.body === undefined) return false
+    return html()
+      ? draft.body !== canonicalEmailHtml(presentation.body ?? "")
+      : draft.body !== (presentation.body ?? "")
+  })
+
+  const problem = createMemo(() =>
+    anyEditable()
+      ? emailProblem(
+          {
+            to: to(),
+            cc: cc(),
+            bcc: bcc(),
+            subject: subject(),
+            body: html() ? emailHtmlText(body()) : body(),
+          },
+          { toFixed: !!p()?.toFixed, hasSubject: !!p()?.hasSubject }
+        )
+      : undefined
+  )
+  const canSend = () =>
+    props.state() === "pending" && !!p() && problem() === undefined
+
+  const senderLabel = () =>
+    p()?.sender?.trim() || t(msg("Account not confirmed"))
+  const heading = () => {
+    const shown = subject().trim()
+    if (shown) return shown
+    const first = to()[0]
+    return first
+      ? t(msg("Email to {{recipient}}"), { recipient: first })
+      : t(msg("Email"))
+  }
+
+  const statusLine = () => {
+    switch (props.state()) {
+      case "approving":
+        return t(msg("Sending…"))
+      case "rejecting":
+        return t(msg("Discarding…"))
+      case "applied":
+        return props.outcome() === "sent"
+          ? t(msg("Sent"))
+          : t(msg("Delivery not confirmed"))
+      case "rejected":
+      case "failed":
+        return t(msg("Not sent"))
+      case "expired":
+        return t(msg("Expired"))
+      default:
+        return p()?.isReply
+          ? t(msg("Draft · {{app}} reply"), { app: app() })
+          : t(msg("Draft · {{app}} email"), { app: app() })
+    }
+  }
+
+  const readOnlyReason = () => {
+    const presentation = p()
+    if (!presentation || props.state() !== "pending") return ""
+    if (presentation.readOnly === "draft")
+      return t(msg("This sends a saved {{app}} draft exactly as it is."), {
+        app: app(),
+      })
+    if (!presentation.sender?.trim())
+      return t(
+        msg(
+          "Ditto couldn't confirm which account this sends from, so it can't be changed here."
+        )
+      )
+    if (html() && !htmlInPlace() && editable("body"))
+      return t(
+        msg(
+          "This email has images or formatting that can't be edited here. It's shown simplified and sent exactly as drafted."
+        )
+      )
+    return ""
+  }
+
+  const problemText = () => {
+    switch (problem()) {
+      case "no-recipient":
+        return t(msg("Add someone to send this to."))
+      case "too-many":
+        return t(msg("Too many recipients. Remove some to send."))
+      case "invalid-subject":
+        return t(msg("Shorten the subject to {{max}} characters or fewer."), {
+          max: MAX_SUBJECT_CHARS,
+        })
+      case "empty-body":
+        return t(msg("Write a message to send."))
+      default:
+        return ""
+    }
+  }
+
+  const sendKeys = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault()
+      if (canSend()) props.onSend()
+    }
+  }
+
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let editor!: HTMLDivElement
+  // The rich body is owned by the browser while the person types; it is
+  // written from the draft only when that changes from outside (a restore,
+  // Undo, a refetch of another approval), never on each keystroke.
+  let written: string | undefined
+  const writeEditor = (value: string) => {
+    if (!editor) return
+    const safe = sanitizeEmailHtml(value)
+    if (safe === written) return
+    written = safe
+    editor.innerHTML = safe
+  }
+  createEffect(
+    () => [body(), bodyEditable() && html()] as const,
+    ([value, live]) => {
+      if (live) writeEditor(value)
+    }
+  )
+
+  const row = (
+    label: JSX.Element,
+    content: JSX.Element,
+    forId?: string
+  ): JSX.Element => (
+    <div class="grid grid-cols-[3.75rem_1fr] items-start gap-x-3 gap-y-1 py-1.5">
+      <Show
+        when={forId}
+        fallback={
+          <span class="pt-2 text-xs text-muted-foreground sm:pt-1.5">
+            {label}
+          </span>
+        }
+      >
+        <label for={forId} class="pt-2 text-xs text-muted-foreground sm:pt-1.5">
+          {label}
+        </label>
+      </Show>
+      <div class="min-w-0">{content}</div>
+    </div>
+  )
+
+  const addressList = (values: readonly string[]) => (
+    <p class="break-words pt-1.5 text-sm [overflow-wrap:anywhere]">
+      {values.join(", ")}
+    </p>
+  )
+
+  const recipients = (
+    field: "to" | "cc" | "bcc",
+    label: string,
+    values: () => readonly string[]
+  ) => (
+    <Show when={editable(field)} fallback={addressList(values())}>
+      <RecipientField
+        id={ids[field]}
+        label={label}
+        values={values}
+        onChange={(next) => setField(field, next)}
+        search={props.search}
+        invalid={() => field === "to" && problem() === "no-recipient"}
+      />
+    </Show>
+  )
+
+  return (
+    <div
+      class="my-2 rounded-lg border border-border bg-card p-4"
+      data-tool-approval={props.approvalId}
+      data-tool-approval-kind="email"
+      data-email-provider={p()?.provider}
+      onKeyDown={sendKeys}
+    >
+      <div class="flex items-center gap-3">
+        <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <Mail size={16} aria-hidden="true" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <h3
+            class="font-medium leading-tight [overflow-wrap:anywhere]"
+            data-tool-approval-title
+          >
+            {heading()}
+          </h3>
+          <p
+            class="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground"
+            data-email-status
+          >
+            <Show when={busy()}>
+              <Loader2 size={12} class="animate-spin" aria-hidden="true" />
+            </Show>
+            {statusLine()}
+          </p>
+        </div>
+      </div>
+
+      <Show
+        when={p()}
+        fallback={
+          <p class="mt-3 text-sm text-muted-foreground">
+            <Show
+              when={props.state() === "load-error"}
+              fallback={<T>Loading the draft…</T>}
+            >
+              <T>Couldn't load this draft.</T>
+            </Show>
+          </p>
+        }
+      >
+        <div class="mt-2 divide-y divide-border/60">
+          {row(
+            <T>From</T>,
+            <p
+              class={cn(
+                "break-words pt-1.5 text-sm [overflow-wrap:anywhere]",
+                !p()?.sender && "text-muted-foreground"
+              )}
+              data-email-sender
+            >
+              {senderLabel()}
+            </p>
+          )}
+          {row(
+            <T>To</T>,
+            <Show
+              when={!p()?.toFixed}
+              fallback={
+                <p class="pt-1.5 text-sm text-muted-foreground">
+                  <T>The person who wrote the original message</T>
+                </p>
+              }
+            >
+              {recipients("to", t(msg("To")), to)}
+            </Show>,
+            undefined
+          )}
+          <Show when={editable("cc") || cc().length > 0}>
+            {row(<T>Cc</T>, recipients("cc", t(msg("Cc")), cc), undefined)}
+          </Show>
+          <Show when={editable("bcc") || bcc().length > 0}>
+            {row(<T>Bcc</T>, recipients("bcc", t(msg("Bcc")), bcc), undefined)}
+          </Show>
+          <Show when={p()?.hasSubject}>
+            {row(
+              <T>Subject</T>,
+              <Show
+                when={editable("subject")}
+                fallback={
+                  <p class="break-words pt-1.5 text-sm [overflow-wrap:anywhere]">
+                    {subject()}
+                  </p>
+                }
+              >
+                <input
+                  id={ids.subject}
+                  type="text"
+                  value={subject()}
+                  maxlength={MAX_SUBJECT_CHARS * 2}
+                  onInput={(event) =>
+                    setField("subject", event.currentTarget.value)
+                  }
+                  aria-invalid={
+                    problem() === "invalid-subject" ? "true" : undefined
+                  }
+                  class="h-11 w-full rounded-md border border-border bg-muted/40 px-3 text-sm text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:h-9"
+                  data-email-subject
+                />
+              </Show>,
+              editable("subject") ? ids.subject : undefined
+            )}
+          </Show>
+        </div>
+
+        <div class="mt-3">
+          <Show
+            when={bodyEditable()}
+            fallback={
+              <Show
+                when={html()}
+                fallback={
+                  <p
+                    class="max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 px-3 py-2 text-[15px] leading-relaxed"
+                    data-email-body
+                  >
+                    {body()}
+                  </p>
+                }
+              >
+                <div
+                  class="email-body max-h-[60vh] overflow-y-auto break-words rounded-md bg-muted/40 px-3 py-2 text-[15px] leading-relaxed [&_a]:pointer-events-none [&_a]:underline [&_a]:underline-offset-2"
+                  data-email-body
+                  innerHTML={sanitizeEmailHtml(body())}
+                />
+              </Show>
+            }
+          >
+            <label for={ids.body} class="sr-only">
+              <T>Email message</T>
+            </label>
+            <Show
+              when={html()}
+              fallback={
+                <textarea
+                  id={ids.body}
+                  rows={4}
+                  value={body()}
+                  onInput={(event) =>
+                    setField("body", event.currentTarget.value)
+                  }
+                  aria-describedby={ids.hint}
+                  aria-invalid={problem() === "empty-body" ? "true" : undefined}
+                  spellcheck
+                  class="block field-sizing-content max-h-[60vh] min-h-24 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-[15px] leading-relaxed text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                  data-email-body
+                />
+              }
+            >
+              <div
+                ref={(el: HTMLDivElement) => {
+                  // Ref callbacks are unowned: capture the element here
+                  // and fill it once the render has committed.
+                  editor = el
+                  written = undefined
+                  queueMicrotask(() => {
+                    if (editor === el) writeEditor(body())
+                  })
+                }}
+                id={ids.body}
+                role="textbox"
+                aria-multiline="true"
+                aria-label={t(msg("Email message"))}
+                aria-describedby={ids.hint}
+                aria-invalid={problem() === "empty-body" ? "true" : undefined}
+                contenteditable="true"
+                spellcheck
+                class="email-body block max-h-[60vh] min-h-24 w-full overflow-y-auto break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-[15px] leading-relaxed text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&_a]:underline [&_a]:underline-offset-2"
+                onInput={(event) => {
+                  const value = sanitizeEmailHtml(event.currentTarget.innerHTML)
+                  written = value
+                  setField("body", value)
+                }}
+                // Pasted content arrives as text: pasted markup could carry
+                // anything, and the email's own formatting stays as it is.
+                onPaste={(event) => {
+                  event.preventDefault()
+                  const text = event.clipboardData?.getData("text/plain") ?? ""
+                  if (!text) return
+                  if (!document.execCommand?.("insertText", false, text)) {
+                    const selection = window.getSelection()
+                    const range = selection?.rangeCount
+                      ? selection.getRangeAt(0)
+                      : undefined
+                    if (!range) return
+                    range.deleteContents()
+                    range.insertNode(document.createTextNode(text))
+                    range.collapse(false)
+                    event.currentTarget.dispatchEvent(
+                      new InputEvent("input", { bubbles: true })
+                    )
+                  }
+                }}
+                onDrop={(event) => event.preventDefault()}
+                data-email-body
+                data-email-body-format="html"
+              />
+            </Show>
+          </Show>
+        </div>
+
+        <Show when={p()?.isReply || p()?.attachments}>
+          <ul class="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <Show when={p()?.isReply}>
+              <li class="flex items-center gap-1">
+                <CornerUpLeft size={12} aria-hidden="true" />
+                <T>Reply in the same conversation</T>
+              </li>
+            </Show>
+            <Show when={p()?.attachments}>
+              {(count) => (
+                <li class="flex items-center gap-1">
+                  <Paperclip size={12} aria-hidden="true" />
+                  {count() === 1
+                    ? t(msg("1 file attached"))
+                    : t(msg("{{count}} files attached"), { count: count() })}
+                </li>
+              )}
+            </Show>
+          </ul>
+        </Show>
+
+        <div
+          id={ids.hint}
+          class="mt-2 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+        >
+          <Show
+            when={readOnlyReason()}
+            fallback={
+              <Show when={anyEditable()}>
+                <Show
+                  when={problemText()}
+                  fallback={
+                    <Show
+                      when={edited()}
+                      fallback={
+                        <>
+                          <span class="pointer-coarse:hidden">
+                            <T>Click any part to change it.</T>
+                          </span>
+                          <span class="hidden pointer-coarse:inline">
+                            <T>Tap any part to change it.</T>
+                          </span>
+                        </>
+                      }
+                    >
+                      <span class="inline-flex items-center gap-1">
+                        <T>Edited</T>
+                        <span aria-hidden="true">·</span>
+                        <button
+                          type="button"
+                          class="inline-flex min-h-11 items-center rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6"
+                          onClick={() => props.setDraft({})}
+                        >
+                          <T>Undo changes</T>
+                        </button>
+                      </span>
+                    </Show>
+                  }
+                >
+                  <span class="text-destructive">{problemText()}</span>
+                </Show>
+              </Show>
+            }
+          >
+            <span class="flex items-start gap-1">
+              <Info size={12} class="mt-0.5 shrink-0" aria-hidden="true" />
+              {readOnlyReason()}
+            </span>
+          </Show>
+        </div>
+      </Show>
+
+      <Show when={props.decisionError() && props.state() === "pending"}>
+        <p class="mt-2 text-xs text-destructive" role="alert">
+          {props.decisionError()}
+        </p>
+      </Show>
+
+      <div class="mt-3 flex flex-wrap items-center gap-2" aria-live="polite">
+        <Show
+          when={
+            props.state() === "pending" || props.state() === "loading" || busy()
+          }
+        >
+          <Button
+            size="sm"
+            class="min-h-11 sm:min-h-9"
+            onClick={() => props.onSend()}
+            disabled={!canSend()}
+            data-email-send
+          >
+            <Show when={props.state() === "approving"} fallback={<T>Send</T>}>
+              <Loader2 size={14} class="animate-spin" aria-hidden="true" />{" "}
+              <T>Sending…</T>
+            </Show>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="min-h-11 sm:min-h-9"
+            onClick={() => props.onDiscard()}
+            disabled={props.state() !== "pending"}
+          >
+            <Show
+              when={props.state() === "rejecting"}
+              fallback={<T>Don't send</T>}
+            >
+              <Loader2 size={14} class="animate-spin" aria-hidden="true" />
+              <span class="sr-only">
+                <T>Discarding…</T>
+              </span>
+            </Show>
+          </Button>
+        </Show>
+
+        <Show when={props.state() === "load-error"}>
+          <Button
+            size="sm"
+            variant="outline"
+            class="min-h-11 sm:min-h-9"
+            onClick={() => props.onReload()}
+          >
+            <T>Try again</T>
+          </Button>
+        </Show>
+
+        <Show when={props.state() === "unavailable"}>
+          <span class="text-sm text-muted-foreground">
+            <T>Only the account owner can send this email.</T>
+          </span>
+        </Show>
+
+        <Show when={decided()}>
+          <span
+            ref={(el: HTMLElement) => props.setStatusRef(el)}
+            tabindex="-1"
+            class="flex items-start gap-1.5 rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            data-email-outcome={props.state()}
+          >
+            <Show
+              when={props.state() === "applied" && props.outcome() === "sent"}
+              fallback={
+                <>
+                  <Show
+                    when={props.state() === "applied"}
+                    fallback={
+                      <X size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
+                    }
+                  >
+                    <Info
+                      size={14}
+                      class="mt-0.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                  </Show>
+                  {props.state() === "applied"
+                    ? props.outcome() === "accepted"
+                      ? t(
+                          msg(
+                            "{{app}} accepted this email. Check Sent Items to confirm it went out."
+                          ),
+                          { app: app() }
+                        )
+                      : t(
+                          msg(
+                            "{{app}} didn't confirm this email was sent. Check your Sent folder before sending it again."
+                          ),
+                          { app: app() }
+                        )
+                    : props.state() === "rejected"
+                      ? t(msg("Not sent. Nothing went to {{app}}."), {
+                          app: app(),
+                        })
+                      : props.state() === "expired"
+                        ? t(msg("This draft expired. Nothing was sent."))
+                        : t(
+                            msg(
+                              "Couldn't send this email. Check your Sent folder before sending it again."
+                            )
+                          )}
+                </>
+              }
+            >
+              <Check size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
+              <Show when={p()?.sender} fallback={t(msg("Sent"))}>
+                {(sender) =>
+                  t(msg("Sent from {{sender}}"), { sender: sender() })
+                }
+              </Show>
+            </Show>
+          </span>
+        </Show>
+      </div>
+    </div>
+  )
+}

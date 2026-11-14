@@ -1,0 +1,612 @@
+import { flush } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { Loading } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ToolApproval } from "@/api/chatToolApprovals"
+import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
+import { DittoHTTPError } from "@/types/errors"
+import {
+  parseToolApprovalProposal,
+  ToolApprovalCard,
+  type ToolApprovalProposal,
+} from "./ToolApprovalCard"
+
+// Held WhatsApp, Slack and Gmail sends drawn as the message or email they
+// are, and edited in place (DITTO-2469). Production components; only the
+// network is replaced.
+
+const api = vi.hoisted(() => ({
+  get: vi.fn(),
+  approve: vi.fn(),
+  reject: vi.fn(),
+  contacts: vi.fn(),
+  user: () => ({ uid: "user-1" }) as { uid: string } | undefined,
+}))
+
+vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/fetchDittoAPI")>()
+  return { ...actual, fetchDittoAPIOrThrow: api.get }
+})
+vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/api/chatToolApprovals")>()
+  return {
+    ...actual,
+    approveToolApproval: api.approve,
+    rejectToolApproval: api.reject,
+  }
+})
+vi.mock("@/api/approvalContacts", () => ({
+  searchApprovalContacts: api.contacts,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => api.user() }),
+}))
+vi.mock("@/hooks/useChatAgentDirectory", () => ({
+  refreshAgentDirectoryHeads: vi.fn(),
+}))
+
+const future = () => new Date(Date.now() + 10 * 60_000).toISOString()
+
+const INTERNALS = {
+  connection_id: "3f0c8c2e-1111-4000-8000-000000000001",
+  account_binding: "ab".repeat(32),
+  session_id: "wa:12025550101@s.whatsapp.net",
+  operation_id: "4f7c0d4e-0000-4000-8000-000000000001",
+}
+
+function envelope(toolName: string): ToolApprovalProposal {
+  return parseToolApprovalProposal({
+    kind: "tool_approval_proposal",
+    approvalId: "approval-1",
+    spec: { approvalId: "approval-1", toolName, expiresAt: future() },
+  }) as ToolApprovalProposal
+}
+
+function chatRow(
+  provider: string,
+  toolName: string,
+  presentation: Partial<NonNullable<ToolApproval["presentation"]>> = {},
+  extra: Partial<ToolApproval> = {}
+): ToolApproval {
+  return {
+    id: "approval-1",
+    status: "pending",
+    toolName,
+    toolTitle: "Send message",
+    summary: "",
+    arguments: { ...INTERNALS, text: "Running late, there in 10" },
+    expiresAt: future(),
+    presentation: {
+      kind: "connected_send",
+      provider,
+      recipient: "Ana Ruiz",
+      text: "Running late, there in 10",
+      editable: true,
+      editableFields: ["text"],
+      maxLength: 4000,
+      ...presentation,
+    },
+    ...extra,
+  }
+}
+
+function emailRow(
+  presentation: Partial<NonNullable<ToolApproval["presentation"]>> = {},
+  extra: Partial<ToolApproval> = {}
+): ToolApproval {
+  return {
+    id: "approval-1",
+    status: "pending",
+    toolName: "gmail_send",
+    toolTitle: "Send an email via Gmail",
+    summary: "",
+    arguments: { to: "sam@example.com", subject: "Plans", body: "See you" },
+    expiresAt: future(),
+    presentation: {
+      kind: "email_send",
+      provider: "gmail",
+      sender: "founder@gmail.com",
+      to: ["sam@example.com"],
+      subject: "Plans",
+      body: "See you Thursday.",
+      bodyFormat: "text",
+      hasSubject: true,
+      editable: true,
+      editableFields: ["to", "cc", "bcc", "subject", "body"],
+      maxLength: 100000,
+      ...presentation,
+    },
+    ...extra,
+  }
+}
+
+function renderCard(toolName: string) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <Loading fallback={<p>suspense fallback</p>}>
+        <ToolApprovalCard proposal={envelope(toolName)} />
+      </Loading>
+    </QueryClientProvider>
+  ))
+}
+
+const sendButton = () => screen.getByRole("button", { name: /^send$/i })
+const ok = (value: ToolApproval) => ({ ok: value, err: undefined })
+
+beforeEach(() => {
+  api.user = () => ({ uid: "user-1" })
+  api.contacts.mockResolvedValue({
+    ok: { status: "ok", contacts: [] },
+    err: undefined,
+  })
+  clearAllGenUIDrafts()
+  sessionStorage.clear()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  vi.useRealTimers()
+  clearAllGenUIDrafts()
+  sessionStorage.clear()
+})
+
+describe("a held WhatsApp or Slack message", () => {
+  it("reads as the message, with no routing ids, and sends the edit once", async () => {
+    api.get.mockResolvedValue(chatRow("whatsapp", "whatsapp_send_message"))
+    api.approve.mockResolvedValue(
+      ok(
+        chatRow(
+          "whatsapp",
+          "whatsapp_send_message",
+          { editable: false, text: "Ten minutes late" },
+          {
+            status: "applied",
+            result: { status: "succeeded", is_from_self: true },
+          }
+        )
+      )
+    )
+    const view = renderCard("whatsapp_send_message")
+    await screen.findByRole("heading", { name: "Ana Ruiz" })
+    const card = view.container.querySelector(
+      '[data-tool-approval-kind="whatsapp"]'
+    ) as HTMLElement
+    expect(card).not.toBeNull()
+    for (const internal of [
+      "3f0c8c2e",
+      "abab",
+      "s.whatsapp.net",
+      "4f7c0d4e",
+      "Approval required",
+      "Review exact arguments",
+    ])
+      expect(card.textContent).not.toContain(internal)
+    expect(screen.getByText("Draft · WhatsApp message")).toBeInTheDocument()
+    fireEvent.input(screen.getByRole("textbox", { name: /message to send/i }), {
+      target: { value: "Ten minutes late" },
+    })
+    flush()
+    const send = sendButton()
+    fireEvent.click(send)
+    fireEvent.click(send)
+    flush()
+    await screen.findByText("Sent to Ana Ruiz")
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.approve).toHaveBeenCalledWith("approval-1", {
+      always: false,
+      edits: { text: "Ten minutes late" },
+      expectedSender: undefined,
+    })
+  })
+
+  it("names a WhatsApp chat with yourself", async () => {
+    api.get.mockResolvedValue(
+      chatRow("whatsapp", "whatsapp_send_message", {
+        recipient: "",
+        recipientIsSelf: true,
+      })
+    )
+    renderCard("whatsapp_send_message")
+    await screen.findByRole("heading", { name: "Message yourself" })
+    expect(sendButton()).toBeEnabled()
+  })
+
+  it("holds a Slack message to Slack's byte limit, not only its characters", async () => {
+    api.get.mockResolvedValue(
+      chatRow("slack", "slack_personal_send_message", {
+        recipient: "",
+        recipientIsSelf: true,
+        maxBytes: 4000,
+      })
+    )
+    renderCard("slack_personal_send_message")
+    await screen.findByRole("heading", {
+      name: "Your direct message to yourself",
+    })
+    fireEvent.input(screen.getByRole("textbox", { name: /message to send/i }), {
+      target: { value: "😀".repeat(1001) },
+    })
+    flush()
+    expect(
+      screen.getByText("Too long for Slack. Shorten it to send.")
+    ).toBeVisible()
+    expect(sendButton()).toBeDisabled()
+    expect(screen.getByText("4004 / 4000 bytes")).toBeInTheDocument()
+  })
+
+  it("never claims an unconfirmed Slack send arrived", async () => {
+    api.get.mockResolvedValue(
+      chatRow(
+        "slack",
+        "slack_personal_send_message",
+        { editable: false },
+        { status: "applied", result: { status: "uncertain" } }
+      )
+    )
+    renderCard("slack_personal_send_message")
+    await screen.findByText(
+      "Slack didn't confirm delivery. Check the chat before sending again."
+    )
+  })
+})
+
+describe("a held Gmail email", () => {
+  const field = (name: RegExp) => screen.getByRole("combobox", { name })
+
+  it("shows who it is from and to, the subject and the body, without raw arguments", async () => {
+    api.get.mockResolvedValue(emailRow())
+    const view = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    expect(screen.getByText("founder@gmail.com")).toBeInTheDocument()
+    expect(screen.getByText("sam@example.com")).toBeInTheDocument()
+    expect(screen.getByLabelText("Subject")).toHaveValue("Plans")
+    expect(screen.getByLabelText("Email message")).toHaveValue(
+      "See you Thursday."
+    )
+    expect(view.container.textContent).not.toContain("Review exact arguments")
+    expect(view.container.textContent).not.toContain("Confirmation required")
+    expect(screen.getByText("Draft · Gmail email")).toBeInTheDocument()
+  })
+
+  it("sends only what changed, pinned to the sender it showed", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    // Typed addresses become chips on Enter or a comma; a removed chip goes.
+    fireEvent.input(field(/add to to/i), {
+      target: { value: "ana@example.com" },
+    })
+    flush()
+    fireEvent.keyDown(field(/add to to/i), { key: "Enter" })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove sam@example.com" })
+    )
+    flush()
+    fireEvent.input(field(/add to bcc/i), {
+      target: { value: "me@example.com," },
+    })
+    flush()
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Plans for Thursday" },
+    })
+    flush()
+    expect(screen.getByRole("button", { name: "Undo changes" })).toBeVisible()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.approve).toHaveBeenCalledWith("approval-1", {
+      always: false,
+      edits: {
+        to: ["ana@example.com"],
+        bcc: ["me@example.com"],
+        subject: "Plans for Thursday",
+      },
+      expectedSender: "founder@gmail.com",
+    })
+  })
+
+  it("sends an untouched email as drafted, still pinned to its sender", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(api.approve).toHaveBeenCalledWith("approval-1", {
+      always: false,
+      edits: {},
+      expectedSender: "founder@gmail.com",
+    })
+  })
+
+  it("keeps a typed address that isn't one, and refuses injected header lines", async () => {
+    api.get.mockResolvedValue(emailRow())
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to to/i), { target: { value: "Ana Ruiz" } })
+    flush()
+    fireEvent.keyDown(field(/add to to/i), { key: "Enter" })
+    flush()
+    expect(field(/add to to/i)).toHaveValue("Ana Ruiz")
+    expect(screen.getByText(/isn't an email address/)).toBeVisible()
+    fireEvent.input(field(/add to cc/i), {
+      target: { value: "x@example.com\nBcc: y@evil.io" },
+    })
+    flush()
+    expect(screen.queryByText("y@evil.io")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Remove .*evil/ })).toBeNull()
+  })
+
+  it("needs a recipient before it can send", async () => {
+    api.get.mockResolvedValue(emailRow())
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove sam@example.com" })
+    )
+    flush()
+    expect(screen.getByText("Add someone to send this to.")).toBeVisible()
+    expect(sendButton()).toBeDisabled()
+  })
+
+  it("adds a suggested contact by keyboard, as its exact address", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.contacts.mockResolvedValue({
+      ok: {
+        status: "ok",
+        contacts: [
+          { name: "Ana Ruiz", email: "ana.ruiz@example.com" },
+          { name: "Ana Bo", email: "ana.bo@example.com" },
+        ],
+      },
+      err: undefined,
+    })
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to cc/i), { target: { value: "ana" } })
+    flush()
+    const list = await screen.findByRole("listbox", {
+      name: "Suggestions for Cc",
+    })
+    await screen.findByText("ana.bo@example.com")
+    expect(api.contacts).toHaveBeenCalledWith(
+      { source: "tool", id: "approval-1" },
+      "ana",
+      expect.anything()
+    )
+    fireEvent.keyDown(field(/add to cc/i), { key: "ArrowDown" })
+    flush()
+    expect(field(/add to cc/i)).toHaveAttribute(
+      "aria-activedescendant",
+      within(list).getAllByRole("option")[1].id
+    )
+    fireEvent.keyDown(field(/add to cc/i), { key: "Enter" })
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Remove ana.bo@example.com" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Ana Bo")).toBeInTheDocument()
+  })
+
+  it("drops a slower, older suggestion answer", async () => {
+    api.get.mockResolvedValue(emailRow())
+    let first!: (value: unknown) => void
+    api.contacts
+      .mockImplementationOnce(() => new Promise((resolve) => (first = resolve)))
+      .mockResolvedValueOnce({
+        ok: {
+          status: "ok",
+          contacts: [{ name: "Bo", email: "bo@example.com" }],
+        },
+        err: undefined,
+      })
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to cc/i), { target: { value: "an" } })
+    flush()
+    await waitFor(() => expect(api.contacts).toHaveBeenCalledTimes(1))
+    fireEvent.input(field(/add to cc/i), { target: { value: "bo" } })
+    flush()
+    await waitFor(() => expect(api.contacts).toHaveBeenCalledTimes(2))
+    await screen.findByText("bo@example.com")
+    // The older request was aborted, and answering late changes nothing.
+    expect(api.contacts.mock.calls[0][2].aborted).toBe(true)
+    first({
+      ok: { status: "ok", contacts: [{ name: "An", email: "an@example.com" }] },
+      err: undefined,
+    })
+    await Promise.resolve()
+    flush()
+    expect(screen.queryByText("an@example.com")).toBeNull()
+    expect(screen.getByText("bo@example.com")).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      { ok: { status: "not_connected", contacts: [] }, err: undefined },
+      "Contact suggestions aren't set up for this account. Type the address.",
+    ],
+    [
+      { ok: undefined, err: new DittoHTTPError(502, "bad gateway") },
+      "Suggestions aren't loading. Type the address.",
+    ],
+  ])(
+    "still takes a typed address when suggestions can't help",
+    async (answer, notice) => {
+      api.get.mockResolvedValue(emailRow())
+      api.contacts.mockResolvedValue(answer)
+      renderCard("gmail_send")
+      await screen.findByRole("heading", { name: "Plans" })
+      fireEvent.input(field(/add to cc/i), { target: { value: "ana" } })
+      flush()
+      await screen.findByText(notice)
+      fireEvent.input(field(/add to cc/i), {
+        target: { value: "ana@example.com" },
+      })
+      flush()
+      fireEvent.keyDown(field(/add to cc/i), { key: "Enter" })
+      flush()
+      expect(
+        screen.getByRole("button", { name: "Remove ana@example.com" })
+      ).toBeInTheDocument()
+    }
+  )
+
+  it("is read-only, and says why, when its sender can't be confirmed", async () => {
+    api.get.mockResolvedValue(
+      emailRow({ sender: "", editable: false, editableFields: [] })
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    expect(screen.getByText("Account not confirmed")).toBeInTheDocument()
+    expect(
+      screen.getByText(/couldn't confirm which account this sends from/)
+    ).toBeVisible()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    expect(screen.queryByLabelText("Subject")).toBeNull()
+  })
+
+  it("keeps the person's changes across a remount, for this account only", async () => {
+    api.get.mockResolvedValue(emailRow())
+    const first = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Mine" },
+    })
+    flush()
+    expect(genUIDraftFor("tool-approval:user-1:approval-1")?.fields).toEqual({
+      subject: ["Mine"],
+    })
+    first.unmount()
+    renderCard("gmail_send")
+    await waitFor(() =>
+      expect(screen.getByLabelText("Subject")).toHaveValue("Mine")
+    )
+    cleanup()
+    api.user = () => ({ uid: "user-2" })
+    renderCard("gmail_send")
+    await waitFor(() =>
+      expect(screen.getByLabelText("Subject")).toHaveValue("Plans")
+    )
+  })
+
+  it("explains a refused sender and keeps the changes", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(409, "sender changed", {
+        payload: { status: 409, code: "approval_edit_sender_changed" },
+      }),
+    })
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Mine" },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText(
+      "The account this email sends from changed, so nothing was sent. Ask Ditto for a new draft."
+    )
+    expect(screen.getByLabelText("Subject")).toHaveValue("Mine")
+  })
+
+  it("edits a formatted body in place and sends the formatted result", async () => {
+    const html = "<p>Hi <strong>Sam</strong>,</p><ul><li>One</li></ul>"
+    api.get.mockResolvedValue(emailRow({ bodyFormat: "html", body: html }))
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    const body = screen.getByRole("textbox", { name: "Email message" })
+    expect(body).toHaveAttribute("contenteditable", "true")
+    expect(body.querySelector("strong")?.textContent).toBe("Sam")
+    body.querySelector("li")!.textContent = "One, edited"
+    fireEvent.input(body)
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent from founder@gmail.com")
+    const edits = api.approve.mock.calls[0][1].edits
+    expect(edits.body).toBe(
+      "<p>Hi <strong>Sam</strong>,</p><ul><li>One, edited</li></ul>"
+    )
+    expect(Object.keys(edits)).toEqual(["body"])
+  })
+
+  it("shows a body it can't edit losslessly read-only, and never sends it", async () => {
+    const html = '<p>Logo</p><img src="https://tracker.example/x.png">'
+    api.get.mockResolvedValue(emailRow({ bodyFormat: "html", body: html }))
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    const view = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    expect(
+      screen.getByText(/images or formatting that can't be edited here/)
+    ).toBeVisible()
+    expect(view.container.querySelector("img")).toBeNull()
+    expect(screen.queryByRole("textbox", { name: "Email message" })).toBeNull()
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "New" },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(api.approve.mock.calls[0][1].edits).toEqual({ subject: "New" })
+  })
+
+  it("never calls an email sent without Gmail's receipt", async () => {
+    api.get.mockResolvedValue(
+      emailRow({ editable: false }, { status: "applied", result: {} })
+    )
+    renderCard("gmail_send")
+    await screen.findByText(
+      "Gmail didn't confirm this email was sent. Check your Sent folder before sending it again."
+    )
+  })
+})

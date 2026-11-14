@@ -957,7 +957,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
       telegramRow("pending", {}, { recipient: "", recipientIsSelf: false })
     )
     renderCards(telegramEnvelope())
-    await screen.findByText(/couldn't confirm which Telegram chat/)
+    await screen.findByText(/couldn't confirm which Telegram conversation/)
     expect(
       screen.getByRole("heading", { name: "Recipient not confirmed" })
     ).toBeVisible()
@@ -1285,7 +1285,8 @@ describe("ToolApprovalCard for a Telegram message", () => {
     expect(api.approve).toHaveBeenCalledTimes(1)
     expect(api.approve).toHaveBeenCalledWith("approval-1", {
       always: false,
-      text: edited,
+      edits: { text: edited },
+      expectedSender: undefined,
     })
     expect(screen.queryByRole("textbox")).toBeNull()
     expect(screen.getByText(edited)).toBeInTheDocument()
@@ -1306,7 +1307,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     await screen.findByText("Sent to Saved Messages")
     expect(api.approve).toHaveBeenCalledWith("approval-1", {
       always: false,
-      text: undefined,
+      edits: undefined,
     })
   })
 
@@ -1379,7 +1380,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     [
       "a failed send",
       telegramRow("failed"),
-      "Couldn't send this message. Nothing new was sent to Telegram.",
+      "Couldn't confirm this message was sent. Check Telegram before sending it again.",
     ],
     [
       "an expired draft",
