@@ -260,11 +260,14 @@ async function cardsWindowGrow(browser: Browser): Promise<Result> {
     // The grown window must actually leave the feed underfilled, or a zero
     // below proves nothing.
     const covered = await feedGeometry(page)
-    const hidden = olderPages((await requests(page)).slice(mark), session)
     const pairsHidden = await cachedPairs(page, session)
     const stillCovered = await transcriptCovered(page)
+    // One mark, taken while still covered: everything before it started
+    // hidden, everything after it started once "Done" was pressed.
+    const snapshot = await requests(page)
+    const returned = snapshot.length
+    const hidden = olderPages(snapshot.slice(mark), session)
     await closeCards(page)
-    const returned = (await requests(page)).length
     const deadline = Date.now() + 30_000
     let after = await feedGeometry(page)
     while ((!after || after.maxScroll <= 0) && Date.now() < deadline) {
