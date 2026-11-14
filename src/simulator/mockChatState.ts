@@ -1,4 +1,5 @@
 import { peerMessageFixture } from "./peerMessageFixture"
+import { simulatorJSONResponse } from "./simulatorLatency"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
@@ -18,16 +19,15 @@ import {
 } from "./scenarios/largeAccount"
 import {
   CONNECTOR_HEAVY_ACCOUNT_SCENARIO,
+  connectorHeavyAccountFixture,
   HEAVY_ACCOUNT_SCENARIO,
   HEAVY_ACCOUNT_TELEGRAM_CHATS,
-  connectorHeavyAccountFixture,
   heavyAccountFixture,
   heavyTelegramChatId,
   heavyTelegramMessages,
 } from "./scenarios/heavyAccount"
 import {
-  LARGE_SPACE_DITTO_SCENARIO,
-  LARGE_SPACE_SUBNET_SCENARIO,
+  isLargeSpaceScenario,
   largeSpaceFixture,
   largeSpaceHistoryPage,
 } from "./scenarios/largeSpace"
@@ -3102,14 +3102,7 @@ export const searchSimulatorSubjects = (query: string) => {
   )
 }
 
-export const simulatorRawResponse = (body: unknown, init: ResponseInit = {}) =>
-  new Response(body === undefined ? null : JSON.stringify(body), {
-    status: init.status ?? 200,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init.headers ?? {}),
-    },
-  })
+export const simulatorRawResponse = simulatorJSONResponse
 
 export const simulatorUserPathPattern = (suffix: string) =>
   new RegExp(`^/api/v\\d+/users/${SIMULATOR_USER_ID}/${suffix}`)
@@ -3199,8 +3192,7 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
 if (
   simulatorScenario() === HEAVY_ACCOUNT_SCENARIO ||
   simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO ||
-  simulatorScenario() === LARGE_SPACE_SUBNET_SCENARIO ||
-  simulatorScenario() === LARGE_SPACE_DITTO_SCENARIO
+  isLargeSpaceScenario(simulatorScenario())
 ) {
   const heavy =
     simulatorScenario() === CONNECTOR_HEAVY_ACCOUNT_SCENARIO
@@ -3227,10 +3219,7 @@ if (
 // Ditto Router data (scenarios/largeSpace.ts). Turns are built per page.
 {
   const scenario = simulatorScenario()
-  if (
-    scenario === LARGE_SPACE_SUBNET_SCENARIO ||
-    scenario === LARGE_SPACE_DITTO_SCENARIO
-  ) {
+  if (isLargeSpaceScenario(scenario)) {
     const space = largeSpaceFixture(scenario)
     simulatorChatAgentRows.push(...space.agents)
     simulatorSessions.push(...space.sessions)

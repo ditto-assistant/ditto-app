@@ -1,4 +1,17 @@
 import {
+  benchmarkSpaceForPath,
+  LARGE_SPACE_SPECS,
+  largeSpaceMemoryCount,
+} from "./scenarios/largeSpace"
+import {
+  LARGE_SPACE_20K_SCENARIO,
+  LARGE_SPACE_50K_SCENARIO,
+  largeSpaceMemoryPage,
+  largeSpaceSubject,
+  largeSpaceSubjects,
+} from "./scenarios/largeSpace"
+import { simulatorScenario as largeSpaceAccountScenario } from "./simulatorScenario"
+import {
   CATALOG_SEARCH_MISS,
   catalogSearchRank,
 } from "@/components/apps/catalogPresentation"
@@ -35,11 +48,15 @@ import {
 import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
+import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import {
   beginSimulatorRequest,
+  decodeSimulatorBody,
   discardSimulatorRequest,
+  encodeSimulatorBody,
   finishSimulatorRequest,
+  parseSimulatorResponseText,
 } from "./simulatorLatency"
 import { handlePattern } from "@/api/handle"
 import type { InstructionView } from "@/api/instructionExtensions"
@@ -83,11 +100,11 @@ import {
   recordSimulatorTypingPing,
   setSimulatorCardFields,
   setSimulatorSessionMemorySaving,
+  simulatorAgentActivityCompactions,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
   updateSimulatorSession,
-  simulatorAgentActivityCompactions,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
@@ -5853,7 +5870,13 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { count: 0 },
+      body: {
+        count: benchmarkSpaceForPath(path)
+          ? largeSpaceMemoryCount(
+              LARGE_SPACE_SPECS[benchmarkSpaceForPath(path)!]
+            )
+          : 0,
+      },
     }
   }
 
@@ -6215,20 +6238,91 @@ const handleSimulatorRequest = (
     }
   }
 
+  const largeScenario = largeSpaceAccountScenario()
+  const largeGraphParams = new URLSearchParams(path.split("?")[1] ?? "")
+  const largeGraph =
+    (largeScenario === LARGE_SPACE_20K_SCENARIO ||
+      largeScenario === LARGE_SPACE_50K_SCENARIO) &&
+    ["app_ditto_simulator", "omniaura/ditto"].includes(
+      largeGraphParams.get("kg") ?? largeGraphParams.get("graph") ?? ""
+    )
+  const benchmarkScenario = largeScenario as
+    | typeof LARGE_SPACE_20K_SCENARIO
+    | typeof LARGE_SPACE_50K_SCENARIO
+  const graphSubjectCount = largeGraph
+    ? Math.ceil(
+        largeSpaceMemoryCount(LARGE_SPACE_SPECS[benchmarkScenario]) / 10
+      )
+    : simulatorTopSubjects.length
+  const graphSubjectAt = (index: number) =>
+    largeGraph
+      ? applySimulatorSubjectEdits(largeSpaceSubject(benchmarkScenario, index)!)
+      : simulatorTopSubjects[index]
+  // Count, prefix and overview responses never materialize the full corpus.
+  const graphSubjects = largeGraph
+    ? /\/kg\/graph(?:\?|$)/.test(path) &&
+      largeGraphParams.get("mode") !== "overview"
+      ? largeSpaceSubjects(benchmarkScenario).map(applySimulatorSubjectEdits)
+      : []
+    : simulatorTopSubjects
+
   if (/^\/api\/v4\/users\/[^/]+\/memories\/top-subjects(?:\?|$)/.test(path)) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
-    const limit = Math.max(Number(params.get("limit") ?? "7") || 7, 1)
-    const memoryLimit = Math.max(
-      Number(params.get("memoryLimit") ?? "20") || 20,
-      1
+    const limit = Math.min(
+      15,
+      Math.max(Math.floor(Number(params.get("limit") ?? "7")) || 7, 1)
     )
+    const memoryLimit = Math.min(
+      100,
+      Math.max(Math.floor(Number(params.get("memoryLimit") ?? "20")) || 20, 1)
+    )
+    const subjects = Array.from(
+      { length: Math.min(limit, graphSubjectCount) },
+      (_, i) => graphSubjectAt(i)
+    )
+    const memories = largeGraph
+      ? largeSpaceMemoryPage(
+          largeScenario as
+            | typeof LARGE_SPACE_20K_SCENARIO
+            | typeof LARGE_SPACE_50K_SCENARIO,
+          0,
+          memoryLimit
+        ).items
+      : simulatorTopSubjectMemories.slice(0, memoryLimit)
+    const details = largeGraph
+      ? Object.fromEntries(
+          memories.map((memory, i) => {
+            const subject = graphSubjectAt(Math.floor(i / 10))
+            return [
+              memory.id,
+              {
+                id: memory.id,
+                firestorePairId: memory.id,
+                title: `Router task ${i + 1}`,
+                description:
+                  "Synthetic Router history, with tool trace and links.",
+                timestamp: memory.timestamp,
+                subjects: subject
+                  ? [
+                      {
+                        ...subject,
+                        subjectText: subject.title,
+                        isKeySubject: false,
+                      },
+                    ]
+                  : [],
+              },
+            ]
+          })
+        )
+      : simulatorTopSubjectDetails
     return {
       handled: true,
       status: 200,
       body: {
-        memories: simulatorTopSubjectMemories.slice(0, memoryLimit),
-        details: simulatorTopSubjectDetails,
-        subjects: simulatorTopSubjects.slice(0, limit),
+        memories,
+        details,
+        subjects,
         externalMemories: simulatorExternalMemories
           .slice(0, 1)
           .map((memory) => ({ ...memory, similarity: 0.72 })),
@@ -6245,8 +6339,13 @@ const handleSimulatorRequest = (
         graphStale: false,
         pendingCount: 0,
         pendingSubjects: [],
-        totalSubjects: simulatorTopSubjects.length,
-        edgeCount: Math.max(0, simulatorTopSubjects.length - 1),
+        totalSubjects: graphSubjectCount,
+        edgeCount: largeGraph
+          ? [1, 32, 97].reduce(
+              (sum, delta) => sum + Math.max(0, graphSubjectCount - delta),
+              0
+            )
+          : Math.max(0, graphSubjectCount - 1),
       },
     }
   }
@@ -6257,8 +6356,9 @@ const handleSimulatorRequest = (
     // Split subjects across a couple of persisted clusters so the cluster-name
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
-    const clusterIdFor = (i: number) => (i % 3 === 2 ? 1 : 0)
-    const nodes = simulatorTopSubjects.map((s, i) => ({
+    const clusterIdFor = (i: number) =>
+      largeGraph ? i % 32 : i % 3 === 2 ? 1 : 0
+    const nodes = graphSubjects.map((s, i) => ({
       id: s.id,
       title: s.title,
       description: s.description,
@@ -6270,27 +6370,48 @@ const handleSimulatorRequest = (
         ChatGPT: s.pairCount >> 1,
       },
     }))
-    const root = simulatorTopSubjects[0]?.id
-    const edges = simulatorTopSubjects.slice(1).map((s, i) => ({
-      src: root,
-      dst: s.id,
-      type: i % 2 === 0 ? "cooccur" : "semantic",
-      weight: 0.4 + i * 0.1,
-      pairCount: s.pairCount,
-    }))
+    const root = graphSubjects[0]?.id
+    const edges = largeGraph
+      ? nodes.flatMap((node, i) =>
+          [1, 32, 97]
+            .filter((delta) => i + delta < nodes.length)
+            .map((delta) => ({
+              src: node.id,
+              dst: nodes[i + delta].id,
+              type: delta === 32 ? "semantic" : "cooccur",
+              weight: 0.5,
+              pairCount: node.pairCount,
+            }))
+        )
+      : graphSubjects.slice(1).map((s, i) => ({
+          src: root,
+          dst: s.id,
+          type: i % 2 === 0 ? "cooccur" : "semantic",
+          weight: 0.4 + i * 0.1,
+          pairCount: s.pairCount,
+        }))
     const sizeOf = (cid: number) =>
-      simulatorTopSubjects.filter((_, i) => clusterIdFor(i) === cid).length
+      largeGraph
+        ? Math.max(0, Math.ceil((graphSubjectCount - cid) / 32))
+        : graphSubjects.filter((_, i) => clusterIdFor(i) === cid).length
     // One confident cluster and one deliberately borderline (below the tentative
     // threshold) so the map exercises both the solid and "emerging" render paths.
-    const clusters = [
-      {
-        id: 0,
-        label: "Daily Life & Planning",
-        size: sizeOf(0),
-        coherence: 0.82,
-      },
-      { id: 1, label: "Work & Projects", size: sizeOf(1), coherence: 0.45 },
-    ].filter((c) => c.size > 0)
+    const clusters = largeGraph
+      ? Array.from({ length: 32 }, (_, id) => ({
+          id,
+          label: `Synthetic workstream ${id + 1}`,
+          size: sizeOf(id),
+          coherence: 0.8,
+        }))
+      : [
+          {
+            id: 0,
+            label: "Daily Life & Planning",
+            size: sizeOf(0),
+            coherence: 0.82,
+          },
+          { id: 1, label: "Work & Projects", size: sizeOf(1), coherence: 0.45 },
+        ].filter((c) => c.size > 0)
     const clusterEdges =
       clusters.length > 1 ? [{ src: 0, dst: 1, weight: 0.5 }] : []
     if (params.get("mode") === "overview") {
@@ -7879,7 +8000,13 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       if (simulatorResponse.delayMs && simulatorResponse.delayMs > 0) {
         await delay(simulatorResponse.delayMs)
       }
-      await finishSimulatorRequest(record)
+      const encoded = encodeSimulatorBody(record, simulatorResponse.body)
+      await finishSimulatorRequest(record, options.signal)
+      const decoded = decodeSimulatorBody(
+        record,
+        encoded,
+        simulatorResponse.body
+      )
 
       if (simulatorResponse.status >= 400) {
         // Route error bodies through the same parser as production so a mocked
@@ -7904,7 +8031,9 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         return { ok: undefined as z.infer<TSchema> }
       }
 
-      const parseResult = schema.safeParse(simulatorResponse.body)
+      const validationStart = performance.now()
+      const parseResult = schema.safeParse(decoded)
+      if (record) record.validationMs = performance.now() - validationStart
       if (!parseResult.success) {
         console.error(
           `"[fetchDittoAPI] Zod validation failed: for simulator path ${requestPath}`,
@@ -7968,7 +8097,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     if (response.status === 204 || contentLength === "0" || !text) {
       return { ok: undefined as z.infer<TSchema> }
     }
-    const rawData: unknown = JSON.parse(text)
+    const rawData: unknown = parseSimulatorResponseText(response, text)
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
       console.error(

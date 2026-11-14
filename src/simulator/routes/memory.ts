@@ -25,6 +25,7 @@ import {
   simulatorUploadURL,
 } from "../mockUploads"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { setLargeSpaceMemoryFeedback } from "../scenarios/largeSpace"
 import {
   editSimulatorSubject,
   findSimulatorMemory,
@@ -223,6 +224,7 @@ export const memoryRoutes: SimulatorRoute[] = [
       const comment = textField(body.comment)
       memory.feedbackType = feedbackType
       memory.feedbackComment = comment || undefined
+      setLargeSpaceMemoryFeedback(memory.id, feedbackType, comment || undefined)
       return {
         success: true,
         pairId: params.pairId,
@@ -240,6 +242,7 @@ export const memoryRoutes: SimulatorRoute[] = [
       if (memory) {
         delete memory.feedbackType
         delete memory.feedbackComment
+        setLargeSpaceMemoryFeedback(memory.id)
       }
       return {
         success: true,

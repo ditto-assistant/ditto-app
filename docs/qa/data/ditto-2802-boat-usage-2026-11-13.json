@@ -1,0 +1,88 @@
+{
+  "at": "2026-11-13T23:06:44.779366+00:00",
+  "timeZone": "America/New_York",
+  "dailyStart": "2026-11-13T05:00:00Z",
+  "weeklyStart": "2026-11-09T05:00:00Z",
+  "sandboxIDs": ["bx_dnnzgmtm", "bx_x9nzqg28"],
+  "daily": [
+    {
+      "billingMultiplier": 1,
+      "dollars": 0.20102,
+      "running": true,
+      "sandboxId": "bx_dnnzgmtm",
+      "sandboxType": "default",
+      "seconds": 20102,
+      "secondsPerDollar": 100000,
+      "since": "2026-11-13T05:00:00.000Z",
+      "until": "2026-11-13T23:06:44.779Z"
+    },
+    {
+      "billingMultiplier": 1,
+      "dollars": 0.00134,
+      "running": true,
+      "sandboxId": "bx_x9nzqg28",
+      "sandboxType": "default",
+      "seconds": 134,
+      "secondsPerDollar": 100000,
+      "since": "2026-11-13T05:00:00.000Z",
+      "until": "2026-11-13T23:06:44.779Z"
+    }
+  ],
+  "weekly": [
+    {
+      "billingMultiplier": 1,
+      "dollars": 0.20102,
+      "running": true,
+      "sandboxId": "bx_dnnzgmtm",
+      "sandboxType": "default",
+      "seconds": 20102,
+      "secondsPerDollar": 100000,
+      "since": "2026-11-09T05:00:00.000Z",
+      "until": "2026-11-13T23:06:44.779Z"
+    },
+    {
+      "billingMultiplier": 1,
+      "dollars": 0.00134,
+      "running": true,
+      "sandboxId": "bx_x9nzqg28",
+      "sandboxType": "default",
+      "seconds": 134,
+      "secondsPerDollar": 100000,
+      "since": "2026-11-09T05:00:00.000Z",
+      "until": "2026-11-13T23:06:44.779Z"
+    }
+  ],
+  "dailyDollars": 0.20236,
+  "weeklyDollars": 0.20236,
+  "orgRolling24hSnapshot": {
+    "defaultEquivalentSeconds": 795559,
+    "computeValueDollars": 7.95559,
+    "weeklyProjectionDollars": 55.68913,
+    "thirtyDayProjectionDollars": 238.6677,
+    "projectionOnly": true,
+    "actualOrgWeeklyDollars": null,
+    "source": "boat limits --json; not wallet balance delta or invoice",
+    "observedBefore": "2026-11-13T23:01:10.586Z"
+  },
+  "authorization": "Standing approval for Boat PAYG on DITTO-2802 from 2026-11-13 17:59 America/New_York; plan upgrades remain Peyton decision.",
+  "planComparison": {
+    "advertisedMonthlyDollars": 100,
+    "includedDefaultEquivalentSeconds": 10000000,
+    "includedDefaultHours": 2777.777777777778,
+    "standardActiveLimit": 300,
+    "standardStartsPerDay": 840,
+    "currentOrgActive": 7,
+    "currentOrgActiveLimit": 120,
+    "currentOrgDailyStarts": 65,
+    "currentOrgDailyStartLimit": 240,
+    "currentOrgConfiguredMonthlyDollars": 40,
+    "currentOrgPlanKey": "box_20",
+    "orgUpgradeCheckoutPriceVerified": false,
+    "limitSlowingThisWork": false,
+    "sources": [
+      "boat limits --json",
+      "boat billing plan --json",
+      "https://boat.dev/compare"
+    ]
+  }
+}

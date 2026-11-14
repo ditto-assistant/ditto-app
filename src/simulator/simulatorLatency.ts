@@ -23,6 +23,14 @@ export type SimulatorRequestRecord = {
   method: string
   start: number
   end?: number
+  aborted?: boolean
+  /** Decoded logical JSON bytes, not actual wire transfer. Opt-in simWire=1. */
+  bodyBytes?: number
+  serializeMs?: number
+  jsonParseMs?: number
+  validationMs?: number
+  /** Instrumentation coverage failure; never an application HTTP error. */
+  measurementError?: string
 }
 
 declare global {
@@ -129,18 +137,45 @@ export function beginSimulatorRequest(
     method: method.toUpperCase(),
     start: performance.now(),
   }
+  requestWireOptions.set(record, simulatorWireOptions())
   ;(window.__dittoSimRequests ??= []).push(record)
   return record
 }
 
 /** Hold a mocked answer for the configured latency, then mark it ended. */
 export async function finishSimulatorRequest(
-  record: SimulatorRequestRecord | undefined
+  record: SimulatorRequestRecord | undefined,
+  signal?: AbortSignal | null
 ): Promise<void> {
+  // The opt-in benchmark transport follows fetch cancellation. Keeping a
+  // giant virtual response alive after scope changes would create a false leak.
+  const options = simulatorWireOptions(record)
+  const abortSignal = options.enabled ? signal : undefined
+  const markAbort = () => {
+    if (record) {
+      record.aborted = true
+      record.end = performance.now()
+    }
+    return abortSignal?.reason ?? new DOMException("Aborted", "AbortError")
+  }
+  if (abortSignal?.aborted) throw markAbort()
+  const bps = options.bytesPerSecond
   const latency =
-    simulatorLatencyMs() + (record ? simulatorSlowPathMs(record.path) : 0)
+    simulatorLatencyMs() +
+    (record ? simulatorSlowPathMs(record.path) : 0) +
+    (bps > 0 && record?.bodyBytes ? (record.bodyBytes / bps) * 1000 : 0)
   if (latency > 0)
-    await new Promise<void>((resolve) => setTimeout(resolve, latency))
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer)
+        reject(markAbort())
+      }
+      const timer = setTimeout(() => {
+        abortSignal?.removeEventListener("abort", onAbort)
+        resolve()
+      }, latency)
+      abortSignal?.addEventListener("abort", onAbort, { once: true })
+    })
   if (record) record.end = performance.now()
 }
 
@@ -152,4 +187,117 @@ export function discardSimulatorRequest(
   const log = window.__dittoSimRequests ?? []
   const index = log.lastIndexOf(record)
   if (index >= 0) log.splice(index, 1)
+}
+
+/** Explicit benchmark transport: encode before virtual transfer, decode after it.
+ * This models per-request throughput; it is not a shared-link bandwidth model.
+ * Kept separate from real CDP asset transfer and from schema validation.
+ */
+type WireOptions = { enabled: boolean; bytesPerSecond: number }
+const requestWireOptions = new WeakMap<SimulatorRequestRecord, WireOptions>()
+export function simulatorWireOptions(
+  record?: SimulatorRequestRecord
+): WireOptions {
+  const snapshot = record && requestWireOptions.get(record)
+  if (snapshot) return snapshot
+  if (typeof window === "undefined")
+    return { enabled: false, bytesPerSecond: 0 }
+  const params = new URLSearchParams(window.location.search)
+  const bps = Number(params.get("simBytesPerSecond") ?? "0")
+  return {
+    enabled: params.get("simWire") === "1",
+    bytesPerSecond: Number.isFinite(bps) && bps > 0 ? bps : 0,
+  }
+}
+
+export function encodeSimulatorBody(
+  record: SimulatorRequestRecord | undefined,
+  body: unknown
+): string | undefined {
+  if (!record || !simulatorWireOptions(record).enabled || body === undefined)
+    return undefined
+  const start = performance.now()
+  const text = JSON.stringify(body)
+  record.serializeMs = performance.now() - start
+  record.bodyBytes = simulatorUTF8ByteLength(text)
+  return text
+}
+
+// Count with bounded scratch space. Encoding the whole string into another
+// response-sized buffer would inflate the memory peak we are measuring.
+let byteCounter: Uint8Array | undefined
+export function simulatorUTF8ByteLength(text: string): number {
+  const encoder = new TextEncoder()
+  const scratch = (byteCounter ??= new Uint8Array(64 * 1024))
+  let read = 0
+  let bytes = 0
+  while (read < text.length) {
+    const chunk = encoder.encodeInto(text.slice(read), scratch)
+    read += chunk.read
+    bytes += chunk.written
+  }
+  return bytes
+}
+
+const responseBodyBytes = new WeakMap<Response, number>()
+export function registerSimulatorResponseBodyBytes(
+  response: Response,
+  bytes: number
+): Response {
+  responseBodyBytes.set(response, bytes)
+  return response
+}
+/** JSON response metadata is computed at construction, without cloning bodies. */
+export function simulatorJSONResponse(
+  body: unknown,
+  init: ResponseInit = {}
+): Response {
+  const text = body === undefined ? undefined : JSON.stringify(body)
+  const response = new Response(text ?? null, {
+    ...init,
+    status: init.status ?? 200,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  })
+  return registerSimulatorResponseBodyBytes(
+    response,
+    text === undefined ? 0 : simulatorUTF8ByteLength(text)
+  )
+}
+
+export function simulatorResponseBodyBytes(response: Response) {
+  return responseBodyBytes.get(response)
+}
+
+export function decodeSimulatorBody(
+  record: SimulatorRequestRecord | undefined,
+  text: string | undefined,
+  fallback: unknown
+): unknown {
+  if (text === undefined) return fallback
+  const start = performance.now()
+  const body: unknown = JSON.parse(text)
+  if (record) record.jsonParseMs = performance.now() - start
+  return body
+}
+
+const responseRecords = new WeakMap<Response, SimulatorRequestRecord>()
+export function associateSimulatorResponse(
+  response: Response,
+  record: SimulatorRequestRecord | undefined
+) {
+  if (record) responseRecords.set(response, record)
+}
+export function parseSimulatorResponseText(
+  response: Response,
+  text: string
+): unknown {
+  const record = responseRecords.get(response)
+  const start = performance.now()
+  const value: unknown = JSON.parse(text)
+  if (record && simulatorWireOptions(record).enabled)
+    record.jsonParseMs = performance.now() - start
+  return value
 }

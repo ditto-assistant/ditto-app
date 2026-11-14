@@ -1,3 +1,9 @@
+import {
+  benchmarkSpaceForPath,
+  LARGE_SPACE_SPECS,
+  largeSpaceMemoryCount,
+  largeSpaceSubject,
+} from "./scenarios/largeSpace"
 /**
  * Simulator-mode replacement for @/lib/fetch.
  * Bypasses Firebase auth entirely — no TDZ issues.
@@ -11,8 +17,11 @@ import {
 } from "./mockAgentSettings"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
+  associateSimulatorResponse,
   beginSimulatorRequest,
   finishSimulatorRequest,
+  simulatorResponseBodyBytes,
+  simulatorWireOptions,
 } from "./simulatorLatency"
 import {
   SIMULATOR_EMAIL,
@@ -32,6 +41,7 @@ import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
 import { isNewUserScenario } from "./simulatorScenario"
 import { handleSimulatorRoutes } from "./routes"
+import { applySimulatorSubjectEdits } from "./routes/memoryFixtures"
 import { simulatorArtifactContentResponse } from "./routes/agentsArtifactContent"
 import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
 import { mockPromptSuggestions } from "./mockPromptSuggestions"
@@ -313,7 +323,27 @@ export async function fetchWithDittoHeadersForUser(
       options.body,
       options.signal
     )) ?? (await answerSimulatorRequest(user, urlOrFn, options))
-  await finishSimulatorRequest(record)
+  if (
+    record &&
+    simulatorWireOptions(record).enabled &&
+    response.headers.get("content-type")?.includes("application/json")
+  ) {
+    // This path already uses a real Response; instrument its actual json()
+    // decoder and the logical encoded body instead of adding a second parse.
+    const bodyBytes = simulatorResponseBodyBytes(response)
+    if (bodyBytes === undefined)
+      record.measurementError = "JSON response has no byte-count metadata"
+    else record.bodyBytes = bodyBytes
+    const json = response.json.bind(response)
+    response.json = async () => {
+      const start = performance.now()
+      const body = await json()
+      record.jsonParseMs = performance.now() - start
+      return body
+    }
+  }
+  associateSimulatorResponse(response, record)
+  await finishSimulatorRequest(record, options.signal)
   return response
 }
 
@@ -472,13 +502,40 @@ async function answerSimulatorRequest(
   // Subject lookups behind the V2 "New agent" sheet's context picker. Without
   // these the sheet falls through to a real backend from inside the simulator.
   if (/^\/api\/v4\/users\/[^/]+\/kg\/subjects\/top$/.test(parsedURL.pathname)) {
+    const scenario = benchmarkSpaceForPath(
+      parsedURL.pathname + parsedURL.search
+    )
+    const limit = Math.max(
+      1,
+      Math.floor(Number(parsedURL.searchParams.get("limit")) || 15)
+    )
+    const offset = Math.max(
+      0,
+      Math.floor(Number(parsedURL.searchParams.get("offset")) || 0)
+    )
+    if (scenario) {
+      const totalCount = Math.ceil(
+        largeSpaceMemoryCount(LARGE_SPACE_SPECS[scenario]) / 10
+      )
+      const results = Array.from(
+        { length: Math.min(limit, Math.max(0, totalCount - offset)) },
+        (_, i) =>
+          applySimulatorSubjectEdits(largeSpaceSubject(scenario, offset + i)!)
+      ).map((node) => ({
+        id: node.id,
+        subjectText: node.title,
+        description: node.description,
+        pairCount: node.pairCount,
+        isKeySubject: false,
+      }))
+      return simulatorRawResponse({
+        results,
+        metadata: { limit, offset, totalCount },
+      })
+    }
     return simulatorRawResponse({
       results: simulatorTopSubjects(),
-      metadata: {
-        limit: Number(parsedURL.searchParams.get("limit") ?? 15),
-        offset: Number(parsedURL.searchParams.get("offset") ?? 0),
-        totalCount: simulatorTopSubjects().length,
-      },
+      metadata: { limit, offset, totalCount: simulatorTopSubjects().length },
     })
   }
 

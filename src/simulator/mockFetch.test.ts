@@ -8,6 +8,47 @@ import {
   clearSimulatorOverrides,
   setSimulatorOverride,
 } from "./simulatorOverrides"
+import { resetSimulatorLatencyCache } from "./simulatorLatency"
+
+describe("benchmark raw response coverage", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    window.sessionStorage.clear()
+    window.history.replaceState({}, "", "/")
+    resetSimulatorLatencyCache()
+    delete window.__dittoSimRequests
+  })
+
+  it("preserves unregistered JSON HTTP errors and marks their missing measurements", async () => {
+    window.history.replaceState({}, "", "/?simWire=1&simLatency=0")
+    resetSimulatorLatencyCache()
+    window.__dittoSimRequests = []
+    const response = new Response(
+      JSON.stringify({ error: "synthetic missing route" }),
+      {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }
+    )
+    const clone = vi.spyOn(response, "clone")
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response))
+    const result = await fetchWithDittoHeadersForUser(
+      { uid: "u", email: null, getIdToken: async () => "synthetic-token" },
+      "/api/v5/users/u/content"
+    )
+    expect(result).toBe(response)
+    expect(result.status).toBe(503)
+    expect(await result.json()).toEqual({ error: "synthetic missing route" })
+    const request = window.__dittoSimRequests[0]
+    expect(request.measurementError).toBe(
+      "JSON response has no byte-count metadata"
+    )
+    expect(request.bodyBytes).toBeUndefined()
+    expect(request.end).toBeGreaterThanOrEqual(request.start)
+    expect(request.jsonParseMs).toBeGreaterThanOrEqual(0)
+    expect(clone).not.toHaveBeenCalled()
+  })
+})
 
 describe("simulator account-pinned fetch", () => {
   afterEach(() => {

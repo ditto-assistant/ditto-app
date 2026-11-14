@@ -2,6 +2,12 @@ import type { Memory } from "@/types/memory"
 import { describe, expect, it } from "vitest"
 import {
   LARGE_SPACE_SPECS,
+  seededLargeSpaceSpec,
+  largeSpaceMemoryCount,
+  largeSpaceMemoryPage,
+  largeSpaceMemoryById,
+  largeSpaceSubjectForMemory,
+  largeSpaceSubjects,
   largeSpaceFixture,
   largeSpaceHistoryPage,
   largeSpaceSessionId,
@@ -66,4 +72,59 @@ describe("large-space scenario", () => {
   it("leaves other threads to the regular history", () => {
     expect(largeSpaceHistoryPage("sim-main", [], 0, 5)).toBeUndefined()
   })
+})
+
+describe("DITTO-2802 offline benchmark corpus", () => {
+  it.each([20_000, 50_000] as const)(
+    "accounts for exactly %i memories without materializing their bodies",
+    (count) => {
+      const spec = seededLargeSpaceSpec(count)
+      expect(largeSpaceMemoryCount(spec)).toBe(count)
+      expect(seededLargeSpaceSpec(count)).toEqual(spec)
+      expect(seededLargeSpaceSpec(count, 7).endpoints).not.toEqual(
+        spec.endpoints
+      )
+      expect(
+        spec.endpoints.reduce((n, endpoint) => n + endpoint.sessions.length, 0)
+      ).toBe(369)
+      expect(
+        spec.endpoints.every((endpoint) =>
+          endpoint.sessions.every((n) => Number.isSafeInteger(n) && n > 0)
+        )
+      ).toBe(true)
+    }
+  )
+
+  it.each(["large-space-20k", "large-space-50k"] as const)(
+    "pages one consistent history/graph corpus in %s",
+    (scenario) => {
+      const firstFixture = largeSpaceFixture(scenario)
+      expect(largeSpaceFixture(scenario)).toEqual(firstFixture)
+      const spec = LARGE_SPACE_SPECS[scenario]
+      const total = largeSpaceMemoryCount(spec)
+      const page = largeSpaceMemoryPage(scenario, 0, 10)
+      const split = [
+        ...largeSpaceMemoryPage(scenario, 0, 5).items,
+        ...largeSpaceMemoryPage(scenario, 5, 5).items,
+      ]
+      expect(split).toEqual(page.items)
+      for (const memory of page.items) {
+        expect(largeSpaceMemoryById(memory.id)).toEqual(memory)
+        expect(largeSpaceSubjectForMemory(scenario, memory.id)?.id).toBe(
+          "sim-ls-subject-0"
+        )
+      }
+      const end = largeSpaceMemoryPage(scenario, total - 3, 10)
+      expect(end.items).toHaveLength(3)
+      expect(end.nextCursor).toBe("")
+      expect(largeSpaceMemoryPage(scenario, total, 10).items).toEqual([])
+      expect(
+        largeSpaceSubjects(scenario).reduce(
+          (sum, node) => sum + node.pairCount,
+          0
+        )
+      ).toBe(total)
+      expect(() => largeSpaceMemoryPage(scenario, -1, 10)).toThrow()
+    }
+  )
 })
