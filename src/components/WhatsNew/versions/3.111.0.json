@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign in with a Bittensor wallet",
+      "features": [
+        {
+          "type": "new",
+          "title": "Use your Bittensor coldkey to sign in",
+          "description": "When Ditto offers Bittensor sign-in, use your browser wallet on the web or PWA, or complete sign-in through your system browser on Ditto Desktop. View and unlink connected coldkeys in Account settings."
+        }
+      ]
+    }
+  ]
+}
