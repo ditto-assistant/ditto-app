@@ -327,12 +327,26 @@ export const RecipientField: Component<{
                 scheduleSearch(value)
               }}
               onPaste={(event) => {
-                typed = event.currentTarget.value
+                const el = event.currentTarget
                 const pasted = event.clipboardData?.getData("text") ?? ""
-                if (!/[,;\s]/.test(pasted.trim())) return
+                // A name, spaces and all, is pasted the ordinary way: the
+                // browser replaces the selection and the input event
+                // searches for it. Only a list (or anything with a line
+                // break, which could carry a header) is taken here.
+                if (!/[,;\r\n]/.test(pasted)) return
                 event.preventDefault()
-                setText(`${typed}${pasted}`)
+                // Replace what is selected, as a paste would.
+                const start = el.selectionStart ?? el.value.length
+                const end = el.selectionEnd ?? start
+                const next = `${el.value.slice(0, start)}${pasted}${el.value.slice(end)}`
+                el.value = next
+                setText(next)
+                clearSuggestions()
                 commitText()
+                // What remains (nothing, or the part that wasn't an
+                // address): the pending value may not have changed, so
+                // Solid would not rewrite the field.
+                el.value = typed
               }}
               onKeyDown={(event) => {
                 // The field's own value is the truth: the card can clear

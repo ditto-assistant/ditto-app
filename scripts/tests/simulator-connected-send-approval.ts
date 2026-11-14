@@ -92,6 +92,8 @@ try {
         viewport,
         hasTouch: device === "phone",
         reducedMotion: "reduce",
+        // A real paste (R2.1) goes through the system clipboard.
+        permissions: ["clipboard-read", "clipboard-write"],
       })
       const errors: string[] = []
       page.on("pageerror", (error) => errors.push(error.message))
@@ -220,7 +222,22 @@ try {
         await card(page).locator("[data-email-send]").isDisabled(),
         `${tag}: Send must stay off for unresolved typed text`
       )
-      // Choosing Bo once it answers works.
+      // Native QA R2.1: a real clipboard paste over the selected query
+      // replaces it, and a pasted name searches rather than committing
+      // fragments.
+      await quick.press("ControlOrMeta+A")
+      await page.evaluate(() => navigator.clipboard.writeText("bo l"))
+      await quick.press("ControlOrMeta+V")
+      assert.equal(
+        await quick.inputValue(),
+        "bo l",
+        `${tag}: paste replaced the selection`
+      )
+      assert(
+        !/isn't an email address/.test(await card(page).innerText()),
+        `${tag}: a pasted name was committed as addresses`
+      )
+
       await card(page)
         .locator('[data-contact-suggestion="bo@example.net"]')
         .waitFor({ state: "visible", timeout: 5000 })

@@ -982,3 +982,55 @@ describe("an email being sent", () => {
     ).toBeVisible()
   })
 })
+
+// Native QA R2.1: pasting replaces the selection, and a pasted name is a
+// search, not a list of invalid addresses.
+describe("pasting into a recipient field", () => {
+  const field = () =>
+    screen.getByRole("combobox", { name: /add to cc/i }) as HTMLInputElement
+  const paste = (el: HTMLInputElement, text: string) =>
+    fireEvent.paste(el, { clipboardData: { getData: () => text } })
+  const ready = async () => {
+    api.get.mockResolvedValue(emailRow())
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(), { target: { value: "ana" } })
+    flush()
+    field().setSelectionRange(0, 3)
+  }
+
+  it("leaves a pasted name to the browser and its search", async () => {
+    await ready()
+    const notPrevented = paste(field(), "Bo Lindqvist")
+    flush()
+    expect(notPrevented).toBe(true)
+    expect(screen.queryByText(/isn't an email address/)).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Remove .*(ana|bo)/i })
+    ).toBeNull()
+  })
+
+  it("replaces the selected text with a pasted address list", async () => {
+    await ready()
+    const notPrevented = paste(field(), "a@example.com, b@example.com")
+    flush()
+    expect(notPrevented).toBe(false)
+    expect(
+      screen.getByRole("button", { name: "Remove a@example.com" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Remove b@example.com" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Remove anaa@/ })).toBeNull()
+    expect(field()).toHaveValue("")
+  })
+
+  it("still refuses a pasted header line", async () => {
+    await ready()
+    paste(field(), "x@example.com\r\nBcc: y@evil.example")
+    flush()
+    expect(screen.queryByRole("button", { name: /evil/ })).toBeNull()
+    expect(screen.getByText(/isn't an email address/)).toBeVisible()
+    expect(sendButton()).toBeDisabled()
+  })
+})
