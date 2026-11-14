@@ -51489,6 +51489,26 @@
     "Stopped. Ask again whenever you're ready.": {
       "hash": "cd8352c3d9557389",
       "source": "Stopped. Ask again whenever you're ready."
+    },
+    "Approve connections with consent": {
+      "hash": "1f2f6feea9f4e5a9",
+      "source": "Approve connections with consent"
+    },
+    "Review consent and continue connecting": {
+      "hash": "8192ff1f2589b009",
+      "source": "Review consent and continue connecting"
+    },
+    "The connection is ready, but these accounts have not agreed to Ditto's Terms of Service and AI processing yet, so Ditto did not add them. Open Ditto signed in as each one, agree, then add it again:": {
+      "hash": "10423eefaac9d67e",
+      "source": "The connection is ready, but these accounts have not agreed to Ditto's Terms of Service and AI processing yet, so Ditto did not add them. Open Ditto signed in as each one, agree, then add it again:"
+    },
+    "The Terms of Service changed since this page opened. Review them, then agree again.": {
+      "hash": "8f8e5b4f4bdccc8c",
+      "source": "The Terms of Service changed since this page opened. Review them, then agree again."
+    },
+    "When a connection approval requires your current Terms and AI processing consent, you can review the information and accept it before continuing with the approval. If a different linked account needs consent, the result tells you which account to add.": {
+      "hash": "5f644ea6d8e4eeb5",
+      "source": "When a connection approval requires your current Terms and AI processing consent, you can review the information and accept it before continuing with the approval. If a different linked account needs consent, the result tells you which account to add."
     }
   }
 }
