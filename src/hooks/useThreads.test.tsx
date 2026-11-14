@@ -310,7 +310,10 @@ describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
         code: "stream_not_found",
         ref: "dbsc1dfrfp5h6s0ldal0",
       })
-    /** The space the user left: its directory carries its Main and a chat. */
+    /**
+     * The space the user left: its cached sidebar lists its Main and a chat,
+     * which must NOT be enough to silence an error (only provenance is).
+     */
     function seedLeftSpace() {
       queryClient.setQueryData(recentKey("app_ditto_kg"), {
         pageParams: [""],
@@ -331,68 +334,52 @@ describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
                 metadata: {},
                 connections: [],
               },
-              {
-                // A Main whose thread id is not `main:<kg>` (the production
-                // id in the report carried a per-user suffix).
-                id: "ditto-agent",
-                kind: "chat",
-                name: "Research",
-                mainThreadId: "main:app_ditto_kg_user-1",
-                kgId: "app_ditto_kg",
-                status: "active",
-                pinned: false,
-                threadCount: 1,
-                lastActivityAt: null,
-                metadata: {},
-                connections: [],
-              },
             ],
           },
         ],
       })
     }
 
-    it.each([
-      ["the Main of", "main:app_ditto_kg", "main%3Aapp_ditto_kg"],
-      [
-        "an agent's Main thread in",
-        "main:app_ditto_kg_user-1",
-        "main%3Aapp_ditto_kg_user-1",
-      ],
-      ["a chat of", "ditto-chat", "ditto-chat"],
-    ])(
-      "falls back to Main without a toast for %s the space just left",
-      async (_label, id, encoded) => {
-        seedLeftSpace()
-        threadMocks.activeKgID.mockReturnValue("app_subnet_kg")
-        rejectSelectedItem(encoded, notFound())
-        const threads = renderThreadProvider()
-        threads().setActiveThreadId(id)
-        flush()
+    it("falls back to Main without a toast for a Main resolved in the space just left", async () => {
+      seedLeftSpace()
+      threadMocks.activeKgID.mockReturnValue("app_subnet_kg")
+      rejectSelectedItem("main%3Aapp_ditto_kg", notFound())
+      const threads = renderThreadProvider()
+      // What the switch did on main: Main read from the old space's directory.
+      threads().setActiveThreadId("main:app_ditto_kg", {
+        resolvedIn: "app_ditto_kg",
+      })
+      flush()
 
-        await waitFor(() => expect(threads().activeThreadId()).toBeNull())
-        await new Promise((resolve) => setTimeout(resolve, 20))
-        expect(errorMocks.notifyError).not.toHaveBeenCalled()
-      }
-    )
+      await waitFor(() => expect(threads().activeThreadId()).toBeNull())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(errorMocks.notifyError).not.toHaveBeenCalled()
+    })
 
     it.each([
-      ["this space's own Main", "main:app_subnet_kg", "main%3Aapp_subnet_kg"],
-      // A Main id naming a space this tab never loaded: a bad link, not a
-      // leftover, so the user is told.
+      // A link the user followed, even to a chat another space's cached
+      // sidebar still lists (deleted since, or never in this space).
+      ["a chat another space's cache lists", "ditto-chat", "ditto-chat", {}],
       [
-        "a Main of a space never loaded",
-        "main:app_other_kg",
-        "main%3Aapp_other_kg",
+        "another space's Main opened without an origin",
+        "main:app_ditto_kg",
+        "main%3Aapp_ditto_kg",
+        {},
       ],
-      ["a chat no loaded space lists", "gone-chat", "gone-chat"],
-    ])("still toasts for %s", async (_label, id, encoded) => {
+      [
+        "this space's own Main resolved here",
+        "main:app_subnet_kg",
+        "main%3Aapp_subnet_kg",
+        { resolvedIn: "app_subnet_kg" },
+      ],
+      ["a chat no space lists", "gone-chat", "gone-chat", {}],
+    ])("still toasts for %s", async (_label, id, encoded, options) => {
       seedLeftSpace()
       threadMocks.activeKgID.mockReturnValue("app_subnet_kg")
       const error = notFound()
       rejectSelectedItem(encoded, error)
       const threads = renderThreadProvider()
-      threads().setActiveThreadId(id)
+      threads().setActiveThreadId(id, options)
       flush()
 
       await waitFor(() => expect(threads().activeThreadId()).toBeNull())

@@ -143,11 +143,19 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   // the new one, whose lookup 404ed as "Couldn't open that chat" (DITTO-2802,
   // ref dbsc1dfrfp5h6s0ldal0). Mid-projection, name Main by its alias: the
   // graph reset already selected it, and the server resolves it in whichever
-  // space is active.
-  const mainIdentity = () =>
-    graphProjectionPending()
-      ? resolveMainAgentIdentity(undefined, [])
-      : resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
+  // space is active. `resolvedIn` names the space whose directory answered.
+  const mainIdentity = () => {
+    if (graphProjectionPending())
+      return {
+        ...resolveMainAgentIdentity(undefined, []),
+        resolvedIn: undefined,
+      }
+    const kgID = activeKgID()
+    return {
+      ...resolveMainAgentIdentity(kgID, sidebarAgents(), sessions()),
+      resolvedIn: kgID,
+    }
+  }
   const closeFriendSearch = (): void => {
     setFriendSearchOpen(false)
   }
@@ -227,7 +235,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     }
     clearPendingAgentThread()
     showChat()
-    setActiveThreadId(main.mainThreadId === "main" ? null : main.mainThreadId)
+    if (main.mainThreadId === "main") setActiveThreadId(null)
+    else setActiveThreadId(main.mainThreadId, { resolvedIn: main.resolvedIn })
     requestMainAgent()
   }
 

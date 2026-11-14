@@ -30,7 +30,7 @@
  * Run against a served simulator build (SIMULATOR_URL), e.g. via
  * `bun run test:simulator-space-switch-refetch:ci`.
  */
-import { chromium, type Browser, type Page } from "playwright"
+import { type Browser, chromium, type Page } from "playwright"
 
 const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173").replace(
   /\/$/,
