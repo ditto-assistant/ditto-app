@@ -10,7 +10,7 @@
  * disposed (unmount). Reopening reads again, which is bounded by the
  * contract's per-response caps.
  */
-import { createEffect, createSignal, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, untrack } from "solid-js"
 
 /** Live counters, read by tests and the large-space harness. */
 export const lazyReadStats = { started: 0, settled: 0, aborted: 0, inFlight: 0 }
@@ -45,53 +45,55 @@ export function createLazyRead<K, T>(
   const [data, setData] = createSignal<T | undefined>(undefined)
   const [error, setError] = createSignal<unknown>(undefined)
   const [loading, setLoading] = createSignal(false)
-  createEffect(
-    () => {
-      const value = key()
-      return value === undefined ? undefined : id(value)
-    },
-    (current) => {
-      if (current === undefined) {
-        setData(() => undefined)
-        setError(() => undefined)
-        setLoading(false)
-        return
-      }
-      const value = untrack(key)
-      if (value === undefined) return
-      const controller = new AbortController()
-      let settled = false
-      lazyReadStats.started++
-      lazyReadStats.inFlight++
-      setLoading(true)
+  // The key's identity is its id string, compared in a memo: a caller that
+  // rebuilds an equal key object (every feed query emission does) must not
+  // abort and restart a read. An effect source alone re-ran on each one, and
+  // a restarted read at a stale revision fed the 409 reload in a loop.
+  const currentId = createMemo(() => {
+    const value = key()
+    return value === undefined ? undefined : id(value)
+  })
+  createEffect(currentId, (current) => {
+    if (current === undefined) {
+      setData(() => undefined)
       setError(() => undefined)
-      fetcher(value, controller.signal).then(
-        (result) => {
-          if (controller.signal.aborted) return
-          settled = true
-          lazyReadStats.settled++
-          lazyReadStats.inFlight--
-          setData(() => result)
-          setLoading(false)
-        },
-        (failure: unknown) => {
-          if (controller.signal.aborted) return
-          settled = true
-          lazyReadStats.settled++
-          lazyReadStats.inFlight--
-          setError(() => failure)
-          setLoading(false)
-          onError?.(failure, value)
-        }
-      )
-      return () => {
-        if (settled) return
-        controller.abort()
-        lazyReadStats.aborted++
-        lazyReadStats.inFlight--
-      }
+      setLoading(false)
+      return
     }
-  )
+    const value = untrack(key)
+    if (value === undefined) return
+    const controller = new AbortController()
+    let settled = false
+    lazyReadStats.started++
+    lazyReadStats.inFlight++
+    setLoading(true)
+    setError(() => undefined)
+    fetcher(value, controller.signal).then(
+      (result) => {
+        if (controller.signal.aborted) return
+        settled = true
+        lazyReadStats.settled++
+        lazyReadStats.inFlight--
+        setData(() => result)
+        setLoading(false)
+      },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return
+        settled = true
+        lazyReadStats.settled++
+        lazyReadStats.inFlight--
+        setError(() => failure)
+        setLoading(false)
+        onError?.(failure, value)
+      }
+    )
+    return () => {
+      if (settled) return
+      controller.abort()
+      lazyReadStats.aborted++
+      lazyReadStats.inFlight--
+    }
+  })
   return { value: data, error, loading }
 }
 

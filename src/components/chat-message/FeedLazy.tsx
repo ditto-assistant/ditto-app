@@ -411,17 +411,19 @@ function ActivityPage(props: {
       <Show when={page.error()}>
         <ReadFailed />
       </Show>
-      <For each={rows()}>
+      {/* Keyed by the part's index: a reread page (a new revision) keeps the
+          open row, and its detail re-keys once instead of remounting. */}
+      <For each={rows()} keyed={(entry) => entry.outputIndex}>
         {(entry) => (
           <ActivityRow
-            entry={entry}
+            entry={entry()}
             address={props.address}
-            open={props.openRow === entry.outputIndex}
+            open={props.openRow === entry().outputIndex}
             onToggle={() =>
               props.setOpenRow(
-                props.openRow === entry.outputIndex
+                props.openRow === entry().outputIndex
                   ? undefined
-                  : entry.outputIndex
+                  : entry().outputIndex
               )
             }
             toolLabel={props.toolLabel}

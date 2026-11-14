@@ -18,13 +18,40 @@ export function useFeedChanged(): (address: FeedPairAddress) => void {
     queryClient = undefined
   }
   return (address) => {
+    if (!queryClient || !claimReload(address)) return
     void queryClient
-      ?.invalidateQueries({
-        predicate: (query) =>
-          query.queryKey[0] === "conversations" &&
-          query.queryKey[2] === address.graph &&
-          query.queryKey[3] === address.session,
-      })
+      .invalidateQueries(
+        {
+          predicate: (query) =>
+            query.queryKey[0] === "conversations" &&
+            query.queryKey[2] === address.graph &&
+            query.queryKey[3] === address.session,
+        },
+        // A reload already on its way will carry the new revision; cancelling
+        // it to start another would only delay that.
+        { cancelRefetch: false }
+      )
       .catch(() => undefined)
   }
+}
+
+/** One reload per stale revision of a pair, however many reads saw it. */
+const RELOAD_WINDOW_MS = 10_000
+const reloads = new Map<string, number>()
+function claimReload(address: FeedPairAddress): boolean {
+  const key = `${address.graph}\0${address.session}\0${address.pairId}\0${address.revision}`
+  const now = Date.now()
+  const last = reloads.get(key)
+  if (last !== undefined && now - last < RELOAD_WINDOW_MS) return false
+  reloads.set(key, now)
+  // Bounded: forget claims older than the window.
+  if (reloads.size > 256)
+    for (const [stale, at] of reloads)
+      if (now - at >= RELOAD_WINDOW_MS) reloads.delete(stale)
+  return true
+}
+
+/** Test seam: forget which revisions already reloaded. */
+export function resetFeedReloads() {
+  reloads.clear()
 }

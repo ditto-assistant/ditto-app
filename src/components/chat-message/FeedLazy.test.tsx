@@ -95,6 +95,7 @@ import {
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import RecalledMemories from "./RecalledMemories"
 import { FeedPartDetail } from "./FeedLazy"
+import { resetFeedReloads } from "./feedChanged"
 
 Object.assign(sim.api, simulatorFetchDittoAPI)
 Object.assign(sim.fetch, simulatorFetch)
@@ -151,6 +152,7 @@ beforeEach(() => {
   resetLazyReadStats()
   resetSimulatorPairRevisions()
   resetConversationFeedAvailability()
+  resetFeedReloads()
   session = `feed-lazy-${++sessionSeq}`
 })
 afterEach(() => {
@@ -423,62 +425,75 @@ describe("nothing loads until it is opened or seen", () => {
   })
 })
 
+/** A thread feed through a real QueryClient, rendering one pair from it. */
+function mountFeed(pairId: string) {
+  const queryClient = client()
+  function Feed() {
+    const query = useInfiniteQuery<ConversationHistoryPage>(() => ({
+      queryKey: ["conversations", "sim-user", "", session],
+      queryFn: ({ signal }) =>
+        fetchConversationHistoryPage({
+          uid: "sim-user",
+          graphID: "",
+          sessionID: session,
+          cursor: "",
+          signal,
+        }),
+      initialPageParam: "",
+      getNextPageParam: () => undefined,
+    }))
+    const turn = () =>
+      query.isSuccess
+        ? query.data?.pages[0]?.items.find((item) => item.id === pairId)
+        : undefined
+    return (
+      <Show when={turn()}>
+        {(memory) => (
+          <>
+            <span data-testid="revision">{memory().feed!.revision}</span>
+            <MessagePartsRenderer
+              parts={memory().output ?? []}
+              keyPrefix="out"
+              compactAssistant
+              feed={{
+                // Rebuilt on every emission, as the chat feed does.
+                address: {
+                  pairId: memory().id,
+                  graph: "",
+                  session,
+                  revision: memory().feed!.revision,
+                },
+                summary: memory().feed!,
+                side: "output",
+              }}
+            />
+          </>
+        )}
+      </Show>
+    )
+  }
+  render(() => (
+    <QueryClientProvider client={queryClient}>
+      <Feed />
+    </QueryClientProvider>
+  ))
+  return queryClient
+}
+
+const feedReads = () =>
+  sim.reads.filter((url) =>
+    url.includes("/api/v5/users/sim-user/conversations?")
+  )
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+
 describe("409 restart", () => {
-  it("a changed turn reloads the thread's feed and the read restarts at the new revision", async () => {
+  it("a changed turn reloads the thread's feed once and the read restarts at the new revision", async () => {
     const pair = addSimulatorPartsConversation(
       session,
       [text("Go")],
       [...work(4), text("Done")]
     )
-    const queryClient = client()
-    function Feed() {
-      const query = useInfiniteQuery<ConversationHistoryPage>(() => ({
-        queryKey: ["conversations", "sim-user", "", session],
-        queryFn: ({ signal }) =>
-          fetchConversationHistoryPage({
-            uid: "sim-user",
-            graphID: "",
-            sessionID: session,
-            cursor: "",
-            signal,
-          }),
-        initialPageParam: "",
-        getNextPageParam: () => undefined,
-      }))
-      const turn = () =>
-        query.isSuccess
-          ? query.data?.pages[0]?.items.find((item) => item.id === pair.id)
-          : undefined
-      return (
-        <Show when={turn()}>
-          {(memory) => (
-            <>
-              <span data-testid="revision">{memory().feed!.revision}</span>
-              <MessagePartsRenderer
-                parts={memory().output ?? []}
-                keyPrefix="out"
-                compactAssistant
-                feed={{
-                  address: {
-                    pairId: memory().id,
-                    graph: "",
-                    session,
-                    revision: memory().feed!.revision,
-                  },
-                  summary: memory().feed!,
-                  side: "output",
-                }}
-              />
-            </>
-          )}
-        </Show>
-      )
-    }
-    render(() => (
-      <QueryClientProvider client={queryClient}>
-        <Feed />
-      </QueryClientProvider>
-    ))
+    mountFeed(pair.id)
     expect((await screen.findByTestId("revision")).textContent).toBe("1")
     fireEvent.click(screen.getByTestId("feed-details").querySelector("button")!)
     await waitFor(() =>
@@ -494,19 +509,49 @@ describe("409 restart", () => {
     await waitFor(() =>
       expect(screen.getByTestId("revision").textContent).toBe("2")
     )
-    const feedReads = sim.reads.filter((url) =>
-      url.includes("/api/v5/users/sim-user/conversations?")
-    )
-    expect(feedReads.length).toBeGreaterThanOrEqual(1)
     // ...and reads restart against the new revision and succeed.
     await waitFor(() =>
-      expect(
-        lazyReads().some((url) => /\/parts\/0\?.*revision=2/.test(url))
-      ).toBe(true)
+      expect(screen.getByTestId("feed-part-detail").textContent).toContain(
+        "ok 0"
+      )
     )
-    expect(
-      lazyReads().some((url) => /\/parts\/0\?.*revision=1/.test(url))
-    ).toBe(true)
+    await settle()
+    const parts = (revision: number) =>
+      lazyReads().filter((url) =>
+        new RegExp(`/parts/0\\?.*revision=${revision}`).test(url)
+      ).length
+    // Bounded: one refused read, one reload, one successful read.
+    expect([parts(1), feedReads().length, parts(2)]).toEqual([1, 1, 1])
+  })
+
+  it("a feed refetch at an unchanged revision restarts no open read", async () => {
+    const pair = addSimulatorPartsConversation(
+      session,
+      [text("Go")],
+      [...work(4), text("Done")]
+    )
+    const queryClient = mountFeed(pair.id)
+    await screen.findByTestId("revision")
+    fireEvent.click(screen.getByTestId("feed-details").querySelector("button")!)
+    await waitFor(() =>
+      expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(4)
+    )
+    fireEvent.click(
+      screen.getAllByTestId("feed-activity-row")[1]!.querySelector("button")!
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("feed-part-detail").textContent).toContain(
+        "ok 1"
+      )
+    )
+    sim.reads.length = 0
+    // What a socket frame does to the thread's feed.
+    await queryClient.invalidateQueries({ queryKey: ["conversations"] })
+    await waitFor(() => expect(feedReads()).toHaveLength(1))
+    await settle()
+    expect(lazyReads()).toEqual([])
+    expect(lazyReadStats.aborted).toBe(0)
+    expect(screen.getByTestId("feed-part-detail").textContent).toContain("ok 1")
   })
 })
 
