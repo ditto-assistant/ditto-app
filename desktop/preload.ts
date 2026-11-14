@@ -91,6 +91,13 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     cancelGoogleSignIn: () =>
       ipcRenderer.invoke("desktop:browser-sign-in-cancel"),
   },
+  bittensor: {
+    // Resolves false when the lookup fails or the shell predates it.
+    btcliAvailable: async (): Promise<boolean> => {
+      const result = await ipcRenderer.invoke("desktop:bittensor-btcli")
+      return result?.ok === true && result.available === true
+    },
+  },
   local: {
     networkStatus: () => ipcRenderer.invoke("desktop:local", "network-status"),
     status: () => ipcRenderer.invoke("desktop:local", "status"),

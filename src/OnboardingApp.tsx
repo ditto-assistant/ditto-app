@@ -21,6 +21,7 @@ const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
 const DesktopSignInHandoff = lazy(
   () => import("@/screens/DesktopSignInHandoff")
 )
+const BittensorApprove = lazy(() => import("@/screens/BittensorApprove"))
 
 /**
  * Hard-reload fallback for routes that aren't part of this onboarding tree.
@@ -213,6 +214,20 @@ const OnboardingRouter = createRouter({
       component: () => (
         <Loading fallback={<PageLoader />}>
           <DesktopSignInHandoff />
+        </Loading>
+      ),
+    },
+
+    /* Opened by the desktop app in the system browser to approve Sign in
+     * with Bittensor with the wallet extension that lives there (DITTO-2803).
+     * Not behind AuthenticatedRoute: it signs nothing in here; the desktop
+     * app redeems the session with its own verifier. */
+
+    {
+      path: "/oauth/bittensor",
+      component: () => (
+        <Loading fallback={<PageLoader />}>
+          <BittensorApprove />
         </Loading>
       ),
     },

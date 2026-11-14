@@ -1,0 +1,279 @@
+/**
+ * Polkadot-compatible browser wallets for Sign in with Bittensor (DITTO-2803):
+ * Polkadot.js, Talisman, SubWallet, and any other extension that injects
+ * itself into `window.injectedWeb3` (Taostats' wallet, when it does).
+ *
+ * This speaks the injected-web3 interface directly rather than loading
+ * `@polkadot/extension-dapp`. Sign-in needs two calls, `enable(origin)` and
+ * `signer.signRaw` over raw bytes, never a transaction, so the library's
+ * keyring, WASM crypto and chain metadata would be dead weight in the bundle.
+ * Nothing here reads, stores or exports a key: the extension signs and hands
+ * back a signature.
+ */
+
+export type WalletCryptoType = "sr25519" | "ed25519"
+
+export type WalletAccount = {
+  address: string
+  /** The name the person gave the account in their wallet. */
+  name: string
+  /** The injectedWeb3 key of the extension holding it, e.g. "talisman". */
+  source: string
+  cryptoType: WalletCryptoType
+}
+
+type InjectedAccount = {
+  address: string
+  name?: string
+  type?: string
+  genesisHash?: string | null
+}
+
+type SignRawPayload = { address: string; data: string; type: "bytes" }
+
+type Injected = {
+  accounts: { get(anyType?: boolean): Promise<InjectedAccount[]> }
+  /** Some extensions list accounts but inject no signer at all. */
+  signer?: {
+    signRaw?(
+      payload: SignRawPayload
+    ): Promise<{ id?: number; signature: string }>
+  }
+}
+
+type InjectedExtension = {
+  enable?: (origin: string) => Promise<Injected>
+  version?: string
+}
+
+declare global {
+  interface Window {
+    injectedWeb3?: Record<string, InjectedExtension>
+  }
+}
+
+export type WalletErrorKind =
+  /** No Polkadot-compatible wallet extension in this browser. */
+  | "no_extension"
+  /** Extensions exist but expose no sr25519/ed25519 account to this site. */
+  | "no_accounts"
+  /** The person declined the connection or the signature. */
+  | "rejected"
+  /** The extension cannot sign raw messages. */
+  | "unsupported"
+  /** The extension returned something that is not a signature. */
+  | "bad_signature"
+
+/**
+ * A wallet-side failure. `code` is what the app's error classifier reads, so
+ * these get fixed copy like any backend refusal (see bittensorRefusal).
+ */
+export class WalletError extends Error {
+  readonly code: string
+  constructor(readonly kind: WalletErrorKind) {
+    super(`wallet: ${kind}`)
+    this.name = "WalletError"
+    this.code = `bittensor_wallet_${kind}`
+  }
+}
+
+/** The name wallets show when they ask the person to approve this site. */
+export const WALLET_APP_NAME = "Ditto"
+
+const enabled = new Map<string, Injected>()
+
+function injectedWeb3(): Record<string, InjectedExtension> {
+  return (typeof window !== "undefined" && window.injectedWeb3) || {}
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Extensions inject their entry when the page loads, a moment after our
+ * script can run, so look for a short while before deciding there are none.
+ */
+export async function injectedWalletSources(waitMs = 1200): Promise<string[]> {
+  const deadline = Date.now() + waitMs
+  for (;;) {
+    const sources = Object.keys(injectedWeb3()).filter(
+      (key) => typeof injectedWeb3()[key]?.enable === "function"
+    )
+    if (sources.length > 0 || Date.now() >= deadline) return sources
+    await sleep(100)
+  }
+}
+
+function cryptoTypeOf(account: InjectedAccount): WalletCryptoType | null {
+  // Polkadot.js accounts from before key types were published are sr25519.
+  if (!account.type || account.type === "sr25519") return "sr25519"
+  if (account.type === "ed25519") return "ed25519"
+  // ecdsa and ethereum accounts cannot be Bittensor coldkeys.
+  return null
+}
+
+async function enable(source: string): Promise<Injected> {
+  const known = enabled.get(source)
+  if (known) return known
+  const extension = injectedWeb3()[source]
+  if (!extension?.enable) throw new WalletError("no_extension")
+  const injected = await extension.enable(WALLET_APP_NAME)
+  enabled.set(source, injected)
+  return injected
+}
+
+/**
+ * Asks every installed wallet to connect and lists the accounts that can be
+ * Bittensor coldkeys. A wallet the person declines is skipped; only when all
+ * of them decline is that the answer.
+ */
+export async function connectWallets(
+  options: { waitMs?: number } = {}
+): Promise<WalletAccount[]> {
+  const sources = await injectedWalletSources(options.waitMs)
+  if (sources.length === 0) throw new WalletError("no_extension")
+  const results = await Promise.allSettled(
+    sources.map(async (source) => {
+      const injected = await enable(source)
+      const accounts = await injected.accounts.get()
+      return accounts.flatMap((account): WalletAccount[] => {
+        const cryptoType = cryptoTypeOf(account)
+        if (!cryptoType || typeof account.address !== "string") return []
+        return [
+          {
+            address: account.address,
+            name: account.name?.trim() || shortAddress(account.address),
+            source,
+            cryptoType,
+          },
+        ]
+      })
+    })
+  )
+  const accounts = results.flatMap((r) =>
+    r.status === "fulfilled" ? r.value : []
+  )
+  if (accounts.length > 0) return dedupeAccounts(accounts)
+  if (results.every((r) => r.status === "rejected")) {
+    throw new WalletError("rejected")
+  }
+  throw new WalletError("no_accounts")
+}
+
+/** Two extensions can hold the same key; offer it once. */
+function dedupeAccounts(accounts: WalletAccount[]): WalletAccount[] {
+  const seen = new Set<string>()
+  return accounts.filter((account) => {
+    const key = publicKeyHex(account.address) ?? account.address
+    if (seen.has(`${key}:${account.cryptoType}`)) return false
+    seen.add(`${key}:${account.cryptoType}`)
+    return true
+  })
+}
+
+/** Hex of the exact UTF-8 bytes of `text`, as signRaw expects `data`. */
+export function utf8ToHex(text: string): string {
+  return `0x${Array.from(new TextEncoder().encode(text), (b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("")}`
+}
+
+const SIGNATURE_HEX = /^0x[0-9a-f]{128}$/
+
+/**
+ * A 64-byte signature as 0x hex. Some signers prefix the MultiSignature type
+ * byte (0x00 ed25519, 0x01 sr25519); the backend wants the bare 64 bytes.
+ */
+export function normalizeSignature(raw: string): string | null {
+  const hex = raw.trim().toLowerCase()
+  const prefixed = hex.startsWith("0x") ? hex : `0x${hex}`
+  if (SIGNATURE_HEX.test(prefixed)) return prefixed
+  if (/^0x0[01][0-9a-f]{128}$/.test(prefixed)) return `0x${prefixed.slice(4)}`
+  return null
+}
+
+/**
+ * Signs the challenge line with the chosen account. The wallet shows the
+ * person this exact text before they approve it.
+ */
+export async function signWithWallet(
+  account: WalletAccount,
+  message: string
+): Promise<string> {
+  const injected = await enable(account.source)
+  if (typeof injected.signer?.signRaw !== "function") {
+    throw new WalletError("unsupported")
+  }
+  let result: { signature: string }
+  try {
+    result = await injected.signer.signRaw({
+      address: account.address,
+      data: utf8ToHex(message),
+      type: "bytes",
+    })
+  } catch {
+    // Extensions reject with their own text ("Cancelled", "Rejected by
+    // user"); none of it is shown, and declining is the common case.
+    throw new WalletError("rejected")
+  }
+  const signature =
+    typeof result?.signature === "string"
+      ? normalizeSignature(result.signature)
+      : null
+  if (!signature) throw new WalletError("bad_signature")
+  return signature
+}
+
+const BASE58_ALPHABET =
+  "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+function base58Decode(text: string): Uint8Array | null {
+  let value = 0n
+  for (const char of text) {
+    const digit = BASE58_ALPHABET.indexOf(char)
+    if (digit < 0) return null
+    value = value * 58n + BigInt(digit)
+  }
+  const bytes: number[] = []
+  while (value > 0n) {
+    bytes.unshift(Number(value & 0xffn))
+    value >>= 8n
+  }
+  for (const char of text) {
+    if (char !== "1") break
+    bytes.unshift(0)
+  }
+  return Uint8Array.from(bytes)
+}
+
+/**
+ * The 32-byte public key inside an SS58 address, as hex, or null when the
+ * text is not shaped like one. Used only to match the same key written with
+ * different network prefixes; the backend validates addresses itself.
+ */
+export function publicKeyHex(address: string): string | null {
+  const bytes = base58Decode(address.trim())
+  if (!bytes || bytes.length < 35) return null
+  const prefixLength = bytes[0]! < 64 ? 1 : bytes[0]! < 128 ? 2 : 0
+  if (prefixLength === 0 || bytes.length !== prefixLength + 32 + 2) return null
+  return Array.from(bytes.slice(prefixLength, prefixLength + 32), (b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("")
+}
+
+/** Whether two addresses name the same key, whatever their SS58 prefix. */
+export function sameWalletKey(a: string, b: string): boolean {
+  if (a.trim() === b.trim()) return true
+  const left = publicKeyHex(a)
+  return left !== null && left === publicKeyHex(b)
+}
+
+/** "5GrwvaEF…oHGKutQY": enough to recognise, short enough to fit. */
+export function shortAddress(address: string): string {
+  const value = address.trim()
+  return value.length > 18 ? `${value.slice(0, 8)}…${value.slice(-8)}` : value
+}
+
+/** Forget enabled wallets (tests, and sign-out). */
+export function resetWalletConnections(): void {
+  enabled.clear()
+}
