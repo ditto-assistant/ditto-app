@@ -70,6 +70,10 @@ function parseRecalledMemories(
 
 const byPairID = (memory: SeedMemory) => memory.pairID
 
+/** One recall read per pair revision. */
+const recallId = (address: FeedPairAddress) =>
+  `${address.pairId}\0${address.revision}`
+
 const memoryTitle = (memory: SeedMemory) =>
   buildMemoryResultPreview({ preview: memory.preview }).title
 
@@ -106,7 +110,7 @@ export default function RecalledMemories(props: {
       open() && !local() && (props.feedCount ?? 0) > 0
         ? props.feedAddress
         : undefined,
-    (address) => `${address.pairId}\0${address.revision}`,
+    recallId,
     (address, signal) => fetchFeedRecall(address, signal),
     (error, address) => {
       if (isConversationChanged(error)) feedChanged(address)
@@ -119,7 +123,13 @@ export default function RecalledMemories(props: {
     if (parsed) return { ...parsed, count: parsed.memories.length }
     const count = props.feedCount ?? 0
     if (count <= 0) return undefined
-    const loaded = remote.value()
+    // A reload at a new revision keeps the old list in `value` until the new
+    // one lands; only the current revision's result is shown as loaded.
+    const address = props.feedAddress
+    const loaded =
+      address && remote.valueId() === recallId(address)
+        ? remote.value()
+        : undefined
     return {
       count,
       loading: !loaded,

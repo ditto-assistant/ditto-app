@@ -84,9 +84,16 @@ function usePartChunks(
   side: () => FeedSide
 ) {
   const restart = useRestartOnChange()
+  const [firstAttempt, setFirstAttempt] = createSignal(0)
   const first = createLazyRead(
-    () => ({ address: address(), index: index(), side: side() }),
-    (key) => `${addressKey(key.address)}\0${key.side}\0${key.index}`,
+    () => ({
+      address: address(),
+      index: index(),
+      side: side(),
+      attempt: firstAttempt(),
+    }),
+    (key) =>
+      `${addressKey(key.address)}\0${key.side}\0${key.index}\0${key.attempt}`,
     (key, signal) =>
       fetchFeedPart(key.address, key.index, { side: key.side }, signal),
     (error, key) => restart(error, key.address)
@@ -162,6 +169,14 @@ function usePartChunks(
       const offset = untrack(nextOffset)
       if (offset !== undefined) setRequested({ offset, attempt: ++attempts })
     },
+    /** Ask again for whichever read failed. */
+    retry: () => {
+      if (untrack(first.error) !== undefined) setFirstAttempt((n) => n + 1)
+      else {
+        const offset = untrack(nextOffset)
+        if (offset !== undefined) setRequested({ offset, attempt: ++attempts })
+      }
+    },
   }
 }
 
@@ -222,7 +237,7 @@ export function FeedPartDetail(props: {
   return (
     <div class="space-y-2 py-2" data-testid="feed-part-detail">
       <Show when={read.error()}>
-        <ReadFailed />
+        <ReadFailed onRetry={read.retry} />
       </Show>
       <Show
         when={read.part()}
@@ -714,17 +729,22 @@ export function FeedEarlierParts(props: {
 }) {
   const t = useT()
   const restart = useRestartOnChange()
-  const [asked, setAsked] = createSignal(false)
+  // 0 until asked; each click (or retry) is a new attempt, so a failed read
+  // can be asked for again with the same button.
+  const [attempt, setAttempt] = createSignal(0)
+  const ask = () => setAttempt((n) => n + 1)
   const page = createLazyRead(
     () =>
-      asked()
+      attempt() > 0
         ? {
             address: props.address,
             side: props.side,
             before: props.more.before,
+            attempt: attempt(),
           }
         : undefined,
-    (key) => `${addressKey(key.address)}\0${key.side}\0${key.before}`,
+    (key) =>
+      `${addressKey(key.address)}\0${key.side}\0${key.before}\0${key.attempt}`,
     (key, signal) =>
       fetchFeedParts(
         key.address,
@@ -742,7 +762,7 @@ export function FeedEarlierParts(props: {
             type="button"
             class="min-h-9 text-xs text-muted-foreground underline underline-offset-4 disabled:opacity-50"
             disabled={page.loading()}
-            onClick={() => setAsked(true)}
+            onClick={ask}
           >
             {page.loading()
               ? t(msg("Loading…"))
@@ -771,7 +791,7 @@ export function FeedEarlierParts(props: {
         )}
       </Show>
       <Show when={page.error()}>
-        <ReadFailed onRetry={() => setAsked(false)} />
+        <ReadFailed onRetry={ask} />
       </Show>
     </div>
   )

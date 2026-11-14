@@ -136,10 +136,26 @@ describe("feed caps at 20k and 50k parts", () => {
         expect(goEncodedLength(activity)).toBeLessThanOrEqual(
           FEED_BUDGETS.pageMaxBytes
         )
-        const expanded = partsPage(turn, "output", undefined, 48)
+        // /parts serves visible parts, so the giant turn's page is small; a
+        // turn of large visible cards is what reaches the page budget.
+        const cards: ContentV2[] = Array.from({ length: 48 }, (_, i) =>
+          result(
+            `card${i}`,
+            JSON.stringify({ kind: "metric_card", i, rows: "r".repeat(20_000) })
+          )
+        )
+        cards.push(text("All cards."))
+        const heavy = memory(cards)
+        // Control: unbudgeted, these visible parts are far over the cap.
+        expect(goEncodedLength(cards)).toBeGreaterThan(
+          FEED_BUDGETS.partsPageBytes * 3
+        )
+        const expanded = partsPage(heavy, "output", undefined, 48)
         expect(goEncodedLength(expanded)).toBeLessThanOrEqual(
           FEED_BUDGETS.partsPageBytes
         )
+        expect(expanded.more?.count).toBeGreaterThan(0)
+        expect(expanded.parts.at(-1)!.index).toBe(48)
       }
     )
   }

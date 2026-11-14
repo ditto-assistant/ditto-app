@@ -3743,10 +3743,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       feed.earlier
     )
       return undefined
+    const hidden = feed.summary.outputStats.hidden
+    if (hidden <= 0) return undefined
     const activity = feed.summary.activity
-    return activity && activity.total > 0 && feed.summary.outputStats.hidden > 0
-      ? activity
-      : undefined
+    if (activity && activity.total > 0) return activity
+    // Hidden parts with no usable summary (omitted or malformed) still get a
+    // Details row that opens them, labelled only by how many there are.
+    return {
+      revision: feed.summary.revision,
+      total: hidden,
+      toolCallCount: 0,
+      answerStart: 0,
+      toolResultCount: 0,
+      reasoningCount: 0,
+      failedToolCount: 0,
+      pendingToolCallCount: 0,
+    }
   })
   const feedMore = () => {
     const feed = props.feed

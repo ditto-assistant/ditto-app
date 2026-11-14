@@ -28,6 +28,11 @@ if (typeof window !== "undefined")
 export type LazyRead<T> = {
   /** The last result (named so it is never mistaken for a query's `.data`). */
   value: () => T | undefined
+  /**
+   * The key id `value` was read for. While a new key loads, `value` still
+   * holds the previous key's result; compare this to tell them apart.
+   */
+  valueId: () => string | undefined
   error: () => unknown
   loading: () => boolean
 }
@@ -43,6 +48,7 @@ export function createLazyRead<K, T>(
   onError?: (error: unknown, key: K) => void
 ): LazyRead<T> {
   const [data, setData] = createSignal<T | undefined>(undefined)
+  const [dataId, setDataId] = createSignal<string | undefined>(undefined)
   const [error, setError] = createSignal<unknown>(undefined)
   const [loading, setLoading] = createSignal(false)
   // The key's identity is its id string, compared in a memo: a caller that
@@ -56,6 +62,7 @@ export function createLazyRead<K, T>(
   createEffect(currentId, (current) => {
     if (current === undefined) {
       setData(() => undefined)
+      setDataId(undefined)
       setError(() => undefined)
       setLoading(false)
       return
@@ -75,6 +82,7 @@ export function createLazyRead<K, T>(
         lazyReadStats.settled++
         lazyReadStats.inFlight--
         setData(() => result)
+        setDataId(current)
         setLoading(false)
       },
       (failure: unknown) => {
@@ -94,7 +102,7 @@ export function createLazyRead<K, T>(
       lazyReadStats.inFlight--
     }
   })
-  return { value: data, error, loading }
+  return { value: data, valueId: dataId, error, loading }
 }
 
 /**

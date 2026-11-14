@@ -307,14 +307,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   }
   /** Whether Copy/Edit must read more than the feed sent. */
   const messageTextIsCut = () =>
-    !!feedAddress() && messageTextParts().parts.some((part) => part.truncated)
+    !!feedAddress() &&
+    messageTextParts().parts.some((part) => part.truncated || part.deferred)
   const getFullMessageText = async (): Promise<string> => {
     const address = feedAddress()
     const { side, parts } = messageTextParts()
     if (!address || !messageTextIsCut()) return getMessageText()
     const texts = await Promise.all(
       parts.map((part) =>
-        part.truncated
+        part.truncated || part.deferred
           ? fetchFullPartText(address, part, side)
           : Promise.resolve(part.content)
       )

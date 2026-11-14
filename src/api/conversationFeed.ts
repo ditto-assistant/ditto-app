@@ -81,7 +81,6 @@ const feedV5Unavailable = () => feedV5Missing.has(getAPIBaseURL())
 export function resetConversationFeedAvailability() {
   feedV5Missing.clear()
 }
-export const conversationFeedV5Unavailable = feedV5Unavailable
 
 /** A 404 from the router itself, not a contract error from the feed. */
 export function isMissingRoute(error: unknown): boolean {
@@ -152,6 +151,8 @@ const graphParams = (
   extra: Record<string, string>
 ) => {
   const params = new URLSearchParams(extra)
+  // An unknown revision is no revision: `revision=` is a 400.
+  if (!params.get("revision")) params.delete("revision")
   if (address.graph) params.set("graph", address.graph)
   return params
 }
@@ -321,7 +322,15 @@ export async function fetchFeedRecall(
   const parsed = MemorySchema.parse({
     id: address.pairId,
     timestamp: 0,
-    seedMemories: Array.isArray(raw.memories) ? raw.memories : [],
+    // One malformed node must not reject the rest.
+    seedMemories: Array.isArray(raw.memories)
+      ? raw.memories.filter(
+          (node) =>
+            !!node &&
+            typeof node === "object" &&
+            typeof (node as { pairID?: unknown }).pairID === "string"
+        )
+      : [],
     ...(raw.retrieval ? { retrievalMetadata: raw.retrieval } : {}),
   })
   return {
@@ -357,9 +366,12 @@ export async function fetchFullPartText(
   side: FeedSide,
   signal?: AbortSignal
 ): Promise<string> {
-  if (!part.truncated || part.index === undefined) return part.content ?? ""
-  let text = part.content ?? ""
-  let offset: number | undefined = part.truncated.shownBytes
+  // A cut text continues after its prefix; a deferred one starts at zero.
+  if (!part.truncated && !part.deferred) return part.content ?? ""
+  if (part.index === undefined)
+    throw new Error("Conversation part has no index to read it by")
+  let text = part.truncated ? (part.content ?? "") : ""
+  let offset: number | undefined = part.truncated?.shownBytes ?? 0
   // Bounded: every chunk advances, and the part has a known size.
   for (let guard = 0; offset !== undefined && guard < 4096; guard++) {
     const read = await fetchFeedPart(

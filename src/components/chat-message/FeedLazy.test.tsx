@@ -79,7 +79,9 @@ vi.mock("@/hooks/useMemoryViewer", () => ({
 
 import {
   type ConversationHistoryPage,
+  feedAddress,
   fetchConversationHistoryPage,
+  fetchFullPartText,
   resetConversationFeedAvailability,
 } from "@/api/conversationFeed"
 import type { ContentV2, Memory } from "@/types/memory"
@@ -650,6 +652,24 @@ describe("a new revision starts lazy content again", () => {
       superseded: true,
       skipOutput: 0,
     })
+  })
+})
+
+describe("Copy and Edit", () => {
+  it("read a deferred text from its first byte", async () => {
+    const body = "Hello world. ".repeat(100)
+    const turn = await feedTurn([
+      {
+        type: "text",
+        content: body,
+        annotations: { notes: "n".repeat(20_000) },
+      } as ContentV2,
+    ])
+    const part = turn.output![0]!
+    expect([!!part.deferred, part.content]).toEqual([true, ""])
+    expect(await fetchFullPartText(feedAddress(turn)!, part, "output")).toBe(
+      body
+    )
   })
 })
 
