@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   fetchFullPartText: vi.fn(),
   focusMainInput: vi.fn(),
   beginMessageEdit: vi.fn(),
+  toastError: vi.fn(),
   // The open edit. ChatMessage reads it when a read resolves, not reactively.
   editing: null as { pairID: string } | null,
 }))
@@ -29,6 +30,10 @@ vi.mock("@/contexts/ComposeContext", () => ({
     },
     focusMainInput: mocks.focusMainInput,
   }),
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { error: mocks.toastError, success: vi.fn(), info: vi.fn() },
 }))
 
 vi.mock("@/hooks/useFontSize", () => ({
@@ -131,6 +136,34 @@ describe("a cut feed message", () => {
     // A second open reuses the read.
     fireEvent.click(screen.getByTestId("open-menu"))
     expect(mocks.fetchFullPartText).toHaveBeenCalledTimes(1)
+  })
+
+  it("says so when the whole text cannot be read, and reads again on the next open", async () => {
+    mocks.fetchFullPartText
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(whole)
+    render(() => (
+      <ChatMessage
+        content={prefix}
+        outputParts={cut()}
+        feed={feed}
+        timestamp={new Date("2026-11-14T12:00:00Z")}
+        isUser={false}
+        canForwardToAgent
+        menuProps={{ id: "pair-1" }}
+      />
+    ))
+    const actions = await screen.findByTestId("message-actions")
+    fireEvent.click(screen.getByTestId("open-menu"))
+    await vi.waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Couldn't load the whole message."
+      )
+    )
+    expect(actions.dataset.forward).toBe("")
+    fireEvent.click(screen.getByTestId("open-menu"))
+    await vi.waitFor(() => expect(actions.dataset.forward).toBe(whole))
+    expect(mocks.fetchFullPartText).toHaveBeenCalledTimes(2)
   })
 
   it("a late edit read takes no focus once another edit has begun", async () => {

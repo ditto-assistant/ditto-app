@@ -342,7 +342,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         if (wholeTextRead === read) setWholeText(text)
       },
       () => {
-        if (wholeTextRead === read) wholeTextRead = undefined
+        if (wholeTextRead !== read) return
+        // Cleared, so reopening the menu reads again.
+        wholeTextRead = undefined
+        toast.error(t(msg("Couldn't load the whole message.")))
       }
     )
     wholeTextRead = read
