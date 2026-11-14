@@ -1537,3 +1537,66 @@ describe("last correctness fixes (native)", () => {
     expect(sendButton()).toBeDisabled()
   })
 })
+
+// Withheld f_90e8181237f2: a composing input event (the IME's text) is
+// kept as pending, never committed, erased or searched; the composition's
+// end handles it. Synthetic events only, not a device IME.
+describe("text an IME is still composing", () => {
+  const field = () =>
+    screen.getByRole("combobox", { name: /add to to/i }) as HTMLInputElement
+  const compose = (el: HTMLInputElement, value: string) => {
+    el.value = value
+    el.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "insertCompositionText",
+        data: value.slice(-1),
+        isComposing: true,
+      })
+    )
+    flush()
+  }
+  const ready = async () => {
+    api.get.mockResolvedValue(emailRow({ to: [] }))
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+  }
+
+  it.each([",", ";", "ana,"])(
+    "keeps a composing %j as pending, with no chip, erase or search",
+    async (value) => {
+      await ready()
+      compose(field(), value)
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      flush()
+      expect(field()).toHaveValue(value)
+      expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull()
+      expect(screen.queryByText(/isn't an email address/)).toBeNull()
+      expect(api.contacts).not.toHaveBeenCalled()
+      expect(
+        genUIDraftFor("tool-approval:user-1:approval-1")?.fields?.["pending:to"]
+      ).toEqual([value])
+    }
+  )
+
+  it("handles the text normally once the composition ends", async () => {
+    await ready()
+    compose(field(), "ana@example.com,")
+    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull()
+    fireEvent.compositionEnd(field())
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Remove ana@example.com" })
+    ).toBeInTheDocument()
+    expect(field()).toHaveValue("")
+  })
+
+  it("still commits on an ordinary, non-composing comma", async () => {
+    await ready()
+    fireEvent.input(field(), { target: { value: "bo@example.com," } })
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Remove bo@example.com" })
+    ).toBeInTheDocument()
+  })
+})

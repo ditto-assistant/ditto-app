@@ -245,6 +245,19 @@ export const RecipientField: Component<{
     input?.focus()
   }
 
+  // What typing into the field does: a separator commits what came before
+  // it; anything else searches.
+  const handleTyped = (value: string) => {
+    left = false
+    setError("")
+    setText(value)
+    if (/[,;\n]/.test(value)) {
+      commitText()
+      return
+    }
+    scheduleSearch(value)
+  }
+
   const optionId = (index: number) => `${props.id}-option-${index}`
   const chipName = (address: string) => names()[address.toLowerCase()]
 
@@ -335,16 +348,20 @@ export const RecipientField: Component<{
               value={props.pending()}
               onInput={(event) => {
                 const value = event.currentTarget.value
-                left = false
-                setError("")
-                setText(value)
-                // A separator typed commits what came before it.
-                if (/[,;\n]/.test(value)) {
-                  commitText()
+                // While an IME composes, the text is the IME's: keep it as
+                // pending, but no separator commit, error or search until
+                // the composition ends (review f_90e8181237f2).
+                if ((event as InputEvent).isComposing) {
+                  setText(value)
                   return
                 }
-                scheduleSearch(value)
+                handleTyped(value)
               }}
+              // Some IMEs deliver their last input inside the composition;
+              // its end is then the moment the text is the person's.
+              onCompositionEnd={(event) =>
+                handleTyped(event.currentTarget.value)
+              }
               onPaste={(event) => {
                 const el = event.currentTarget
                 const pasted = event.clipboardData?.getData("text") ?? ""
