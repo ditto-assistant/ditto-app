@@ -118,3 +118,14 @@ it.each([
   )
   expect(container.querySelector("svg.text-muted-foreground")).toBeNull()
 })
+
+it.each([
+  [{ logoKey: "leadpoet", provider: "mcp-leadpoet" }],
+  [{ provider: "mcp-leadpoet" }],
+])("shows Leadpoet's own mark for %o", (props) => {
+  const { container } = render(() => ConnectorLogo(props))
+  expect(container.querySelector("img")?.getAttribute("src")).toBe(
+    "/assets/integrations/leadpoet-mark.svg"
+  )
+  expect(container.querySelector("svg.text-muted-foreground")).toBeNull()
+})

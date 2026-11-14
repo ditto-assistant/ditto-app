@@ -42,3 +42,12 @@ the white "HighLevel" lettering, which is drawn for a dark header. Only the
 `viewBox` is new: it squares and centres the mark for a catalog tile. The
 result matches the arrows in HighLevel's own favicon. No provider endorsement
 is implied.
+
+## Leadpoet
+
+`leadpoet-mark.svg` is Leadpoet's own SVG favicon, unchanged byte for byte:
+https://leadpoet.com/favicon.svg?v=2, linked from the `<head>` of
+[leadpoet.com](https://leadpoet.com/) (retrieved 2026-11-12, 1,325 bytes,
+SHA-256 `3229269973ef94d272d3d85aa995f6ddc4ee09b9740bcb5f3434c0ce3f845b76`).
+It is the quill from Leadpoet's logo, filled white and outlined black, so it
+reads on light and dark tiles alike. No provider endorsement is implied.
