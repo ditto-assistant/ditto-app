@@ -51541,6 +51541,18 @@
     "If disconnecting a chat app fails, Ditto now shows a clear message with a reference you can share when asking for help, instead of technical error text. Repeated attempts update the same notification.": {
       "hash": "77e239f3e14b9941",
       "source": "If disconnecting a chat app fails, Ditto now shows a clear message with a reference you can share when asking for help, instead of technical error text. Repeated attempts update the same notification."
+    },
+    "Edit Telegram messages with confidence": {
+      "hash": "6bbe27b825a9b053",
+      "source": "Edit Telegram messages with confidence"
+    },
+    "The Undo changes option stays available even if you clear a Telegram message or make it too long, so you can restore Ditto’s original draft.": {
+      "hash": "a308ada62b829af2",
+      "source": "The Undo changes option stays available even if you clear a Telegram message or make it too long, so you can restore Ditto’s original draft."
+    },
+    "Undo Telegram draft edits at any time": {
+      "hash": "321be96cd852afda",
+      "source": "Undo Telegram draft edits at any time"
     }
   }
 }

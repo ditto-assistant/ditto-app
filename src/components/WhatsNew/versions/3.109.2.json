@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit Telegram messages with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Undo Telegram draft edits at any time",
+          "description": "The Undo changes option stays available even if you clear a Telegram message or make it too long, so you can restore Ditto’s original draft."
+        }
+      ]
+    }
+  ]
+}
