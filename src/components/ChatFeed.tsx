@@ -284,6 +284,9 @@ import { notifyError } from "@/lib/errors"
 // ChatFeed - Main Component
 // ============================================================================
 
+/** How long the reader stays at the latest message before older history goes. */
+const HISTORY_RELEASE_DELAY_MS = 1500
+
 interface ChatFeedProps {
   sendMessage: JSX.Element
   composerSupportsCompactionDrawer: boolean
@@ -929,6 +932,25 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       }
     }
   }
+
+  // DITTO-2802: history read far back through is released once the reader
+  // has settled at the latest message again. Intent is read when the timer
+  // fires, not when it was set: still this feed, still at the latest.
+  let historyReleaseTimer: ReturnType<typeof setTimeout> | undefined
+  const scheduleHistoryRelease = () => {
+    clearTimeout(historyReleaseTimer)
+    const scope = feedKey()
+    historyReleaseTimer = setTimeout(() => {
+      historyReleaseTimer = undefined
+      if (
+        feedKey() === scope &&
+        feedScroll?.element.isConnected &&
+        feedScroll.metrics().atLatest
+      )
+        conversationHistory.releaseScrolledHistory()
+    }, HISTORY_RELEASE_DELAY_MS)
+  }
+  onCleanup(() => clearTimeout(historyReleaseTimer))
 
   const fillUnderfilledHistory = () => {
     const scope = feedKey()
@@ -1906,6 +1928,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       void fetchApproachingOlderMessages(true)
                     }
                     onUnderfilled={fillUnderfilledHistory}
+                    onReturnedToLatest={scheduleHistoryRelease}
                     overlay={(controls) => (
                       <ChatTimePositionBar {...controls} />
                     )}

@@ -2516,6 +2516,101 @@ describe("cached conversation startup", () => {
     )
   })
 
+  describe("bounded history retention (DITTO-2802)", () => {
+    const key = ["conversations", "user-1", "", "main"]
+    const cachedPages = () =>
+      queryClient.getQueryData<{ pages: unknown[] }>(key)?.pages.length ?? 0
+    const pair = (index: number) => ({
+      id: `pair-${index}`,
+      input: [{ type: "text", content: `request ${index}` }],
+      output: [{ type: "text", content: `reply ${index}` }],
+      timestamp: new Date(1_800_000_000_000 - index * 60_000),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    /** Main pages one pair per cursor; returns the cursors it was asked for. */
+    const serveMain = () => {
+      const cursors: (string | null)[] = []
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const params = new URL(url(), "https://example.test").searchParams
+        if (params.has("session_id")) return { items: [], nextCursor: "" }
+        cursors.push(params.get("cursor"))
+        const index = Number(params.get("cursor") || 0)
+        return { items: [pair(index)], nextCursor: String(index + 1) }
+      })
+      return cursors
+    }
+    const ids = (ctx: () => ConversationContext) =>
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    const loadPages = async (ctx: () => ConversationContext, count: number) => {
+      await waitFor(() => expect(ids(ctx)).toEqual(["pair-0"]))
+      for (let index = 1; index < count; index++) {
+        await ctx().fetchNextPage()
+        await waitFor(() => expect(ids(ctx)).toContain(`pair-${index}`))
+      }
+      expect(cachedPages()).toBe(count)
+    }
+
+    it("keeps only the head page of a thread the reader left", async () => {
+      const [thread, setThread] = createSignal<string | null>(null)
+      activeThreadIdAccessor = thread
+      const cursors = serveMain()
+      const ctx = renderProvider()
+      await loadPages(ctx, 6)
+
+      setThread("other-thread")
+      flush()
+      await waitFor(() => expect(cachedPages()).toBe(1))
+      setThread(null)
+      flush()
+      await waitFor(() => expect(ids(ctx)).toEqual(["pair-0"]))
+      // Scrolling back pages on from the head's own cursor.
+      cursors.length = 0
+      await ctx().fetchNextPage()
+      await waitFor(() => expect(ids(ctx)).toEqual(["pair-0", "pair-1"]))
+      expect(cursors).toContain("1")
+      expect(cursors.filter((cursor) => cursor && cursor !== "1")).toEqual([])
+    })
+
+    it("collapses history read far back once the reader returns", async () => {
+      const cursors = serveMain()
+      const ctx = renderProvider()
+      await loadPages(ctx, 6)
+
+      expect(ctx().releaseScrolledHistory()).toBe(true)
+      flush()
+      expect(ids(ctx)).toEqual(["pair-0", "pair-1"])
+      expect(cachedPages()).toBe(2)
+      expect(ctx().releaseScrolledHistory()).toBe(false)
+      cursors.length = 0
+      await ctx().fetchNextPage()
+      await waitFor(() => expect(ids(ctx)).toContain("pair-2"))
+      expect(cursors).toEqual(["2"])
+    })
+
+    it("keeps a short look back, and everything while a turn is in flight", async () => {
+      serveMain()
+      const ctx = renderProvider()
+      await loadPages(ctx, 4)
+      expect(ctx().releaseScrolledHistory()).toBe(false)
+      expect(cachedPages()).toBe(4)
+
+      await ctx().fetchNextPage()
+      await waitFor(() => expect(cachedPages()).toBe(5))
+      const pendingId = ctx().addOptimisticMessage([
+        { type: "text", content: "New request" },
+      ])
+      flush()
+      expect(ctx().releaseScrolledHistory()).toBe(false)
+      expect(cachedPages()).toBe(5)
+      expect(ids(ctx)).toContain(pendingId)
+      expect(ids(ctx)).toContain("pair-4")
+    })
+  })
+
   it("keeps the focused composer mounted when the startup refetch settles", async () => {
     const key = ["conversations", "user-1", "", "main"]
     queryClient.setQueryData(
