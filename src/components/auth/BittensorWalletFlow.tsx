@@ -63,7 +63,12 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
   const [address, setAddress] = createSignal("")
   const [pasted, setPasted] = createSignal("")
   const [copied, setCopied] = createSignal(false)
-  const [btcli, setBtcli] = createSignal(false)
+  // Undefined until the desktop shell answers whether btcli is installed:
+  // neither the btcli path nor the no-btcli fallback is chosen before that.
+  const [btcli, setBtcli] = createSignal<boolean | undefined>(
+    desktop ? undefined : false
+  )
+  const btcliPending = () => btcli() === undefined
   let polling: AbortController | null = null
 
   if (desktop) void desktopBtcliAvailable().then(setBtcli)
@@ -134,9 +139,21 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
       )
     })
 
+  /** False, never a throw, when the browser did not open: the link is shown. */
   const openApproval = async (url: string): Promise<boolean> => {
-    const result = await window.dittoDesktop?.openExternal(url)
-    return result?.ok === true
+    try {
+      const result = await window.dittoDesktop?.openExternal(url)
+      return result?.ok === true
+    } catch (caught) {
+      console.warn("[bittensor] couldn't open the browser", caught)
+      return false
+    }
+  }
+
+  // Not through run(): it is busy for as long as the redeem poll runs.
+  const reopenApproval = async (url: string) => {
+    if (await openApproval(url)) return
+    setStep((s) => (s.kind === "browser" ? { ...s, opened: false } : s))
   }
 
   const startApproval = () =>
@@ -209,7 +226,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
             step().kind === "start" &&
             desktop &&
             props.purpose === "link" &&
-            !btcli()
+            btcli() === false
           }
         >
           <p class="rounded-md bg-muted/60 p-3 text-xs leading-5 text-muted-foreground">
@@ -225,7 +242,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
             class="space-y-3"
             onSubmit={(event) => {
               event.preventDefault()
-              if (!addressReady()) return
+              if (!addressReady() || btcliPending()) return
               if (btcli()) void startBtcli()
               else if (props.purpose === "sign-in") void startApproval()
             }}
@@ -251,6 +268,15 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                 </T>
               </p>
             </div>
+            <Show when={btcliPending()}>
+              <p
+                class="flex items-center gap-2 text-xs text-muted-foreground"
+                role="status"
+              >
+                <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                <T>Checking for btcli…</T>
+              </p>
+            </Show>
             <Show when={btcli()}>
               <Button
                 type="button"
@@ -266,7 +292,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                 type="button"
                 variant={btcli() ? "outline" : "default"}
                 class="h-11 w-full"
-                disabled={busy() || !addressReady()}
+                disabled={busy() || !addressReady() || btcliPending()}
                 onClick={() => void startApproval()}
               >
                 <ExternalLink class="h-4 w-4" />
@@ -353,10 +379,20 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                 }}
               >
                 <p class="text-sm text-muted-foreground">
-                  <T>
-                    Run this in your terminal and sign with your coldkey. Then
-                    paste the signature btcli prints.
-                  </T>
+                  <Show
+                    when={flow().shell === "cmd"}
+                    fallback={
+                      <T>
+                        Run this in your terminal and sign with your coldkey.
+                        Then paste the signature btcli prints.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Run this in Command Prompt and sign with your coldkey.
+                      Then paste the signature btcli prints.
+                    </T>
+                  </Show>
                 </p>
                 <div class="relative rounded-md bg-muted/60 p-3 pr-12">
                   <code
@@ -485,7 +521,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                     type="button"
                     variant="outline"
                     class="h-11 flex-1"
-                    onClick={() => void openApproval(state().flow.url)}
+                    onClick={() => void reopenApproval(state().flow.url)}
                   >
                     <ExternalLink class="h-4 w-4" />
                     <T>Open again</T>

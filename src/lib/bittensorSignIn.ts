@@ -102,6 +102,17 @@ export async function linkBrowserWallet(
 }
 
 /**
+ * The shell the btcli command is written for: Command Prompt on a Windows
+ * desktop, a POSIX shell (Terminal, bash, zsh) everywhere else.
+ */
+export type BtcliShell = "posix" | "cmd"
+
+export function btcliShell(): BtcliShell {
+  const platform = typeof navigator === "undefined" ? "" : navigator.platform
+  return /^win/i.test(platform ?? "") ? "cmd" : "posix"
+}
+
+/**
  * Quotes one argument for a POSIX shell. The challenge is one line of plain
  * text, but it is still quoted so a stray apostrophe cannot end the string.
  */
@@ -109,9 +120,30 @@ export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`
 }
 
+/**
+ * Quotes one argument for Windows Command Prompt, where single quotes are
+ * ordinary characters. Inside double quotes cmd.exe passes spaces, `|`, `&`,
+ * `<`, `>` and `^` through, so the challenge's `|` separators stay in the one
+ * argument btcli (a Python program) receives. A quote is doubled, which keeps
+ * cmd.exe inside the quoted text and which Python reads as one literal quote;
+ * `%`, which cmd.exe expands even inside quotes, is escaped outside them; and
+ * backslashes before any quote this adds are doubled for Python's parser.
+ */
+export function cmdQuote(value: string): string {
+  const quoted = value
+    .replace(/(\\*)"/g, '$1$1""')
+    .replace(/(\\*)%/g, '$1$1"^%"')
+    .replace(/(\\+)$/, "$1$1")
+  return `"${quoted}"`
+}
+
 /** The exact command shown for signing a challenge with btcli's coldkey. */
-export function btcliSignCommand(message: string): string {
-  return `btcli wallet sign --message ${shellQuote(message)}`
+export function btcliSignCommand(
+  message: string,
+  shell: BtcliShell = btcliShell()
+): string {
+  const quoted = shell === "cmd" ? cmdQuote(message) : shellQuote(message)
+  return `btcli wallet sign --message ${quoted}`
 }
 
 /**
@@ -129,6 +161,8 @@ export type PastedSignatureFlow = {
   challengeId: string
   message: string
   expiresAt: string
+  /** The shell `command` is written for, so the screen can name it. */
+  shell: BtcliShell
   command: string
 }
 
@@ -137,13 +171,19 @@ export async function startPastedSignatureSignIn(input: {
   address: string
   cryptoType?: BittensorCryptoType
   purpose?: "sign-in" | "link"
+  shell?: BtcliShell
 }): Promise<PastedSignatureFlow> {
   const challenge = await createBittensorChallenge({
     address: input.address.trim(),
     cryptoType: input.cryptoType ?? "sr25519",
     purpose: input.purpose ?? "sign-in",
   })
-  return { ...challenge, command: btcliSignCommand(challenge.message) }
+  const shell = input.shell ?? btcliShell()
+  return {
+    ...challenge,
+    shell,
+    command: btcliSignCommand(challenge.message, shell),
+  }
 }
 
 export class PastedSignatureError extends Error {
@@ -225,9 +265,11 @@ export async function startBrowserApproval(input: {
     purpose: "sign-in",
     codeChallenge,
   })
+  const shell = btcliShell()
   return {
     ...challenge,
-    command: btcliSignCommand(challenge.message),
+    shell,
+    command: btcliSignCommand(challenge.message, shell),
     verifier,
     url: approvalURL(input.origin, challenge.challengeId),
   }
@@ -352,18 +394,32 @@ export async function desktopBtcliAvailable(): Promise<boolean> {
 /**
  * The browser approval page: the wallet account holding the coldkey the
  * desktop app asked about, with the key type the challenge was made for.
+ * Never another key type: verify checks the signature against the type the
+ * challenge was created with, so that signature could only be refused.
  */
 export function accountForChallenge(
   accounts: WalletAccount[],
   challenge: Pick<BittensorPendingChallenge, "address" | "cryptoType">
 ): WalletAccount | undefined {
-  const sameKey = accounts.filter((account) =>
+  return accounts.find(
+    (account) =>
+      account.cryptoType === challenge.cryptoType &&
+      sameWalletKey(account.address, challenge.address)
+  )
+}
+
+/**
+ * When the wallet holds the requested coldkey only as another key type, that
+ * type, so the page can say so instead of "your wallet doesn't have it".
+ */
+export function walletKeyTypeMismatch(
+  accounts: WalletAccount[],
+  challenge: Pick<BittensorPendingChallenge, "address" | "cryptoType">
+): WalletAccount["cryptoType"] | undefined {
+  if (accountForChallenge(accounts, challenge)) return undefined
+  return accounts.find((account) =>
     sameWalletKey(account.address, challenge.address)
-  )
-  return (
-    sameKey.find((account) => account.cryptoType === challenge.cryptoType) ??
-    sameKey[0]
-  )
+  )?.cryptoType
 }
 
 /**
@@ -378,7 +434,10 @@ export async function approveDesktopChallenge(
   >,
   account: WalletAccount
 ): Promise<{ redeemRequired: boolean }> {
-  if (!sameWalletKey(account.address, challenge.address)) {
+  if (
+    account.cryptoType !== challenge.cryptoType ||
+    !sameWalletKey(account.address, challenge.address)
+  ) {
     throw Object.assign(new Error("wallet account is not the requested key"), {
       code: "bittensor_signature_invalid",
     })

@@ -23,15 +23,27 @@ vi.mock("@/api/bittensorAuth", () => api)
 
 const { BittensorWalletFlow } = await import("./BittensorWalletFlow")
 
-function desktopShell(options: { btcli: boolean }) {
-  const openExternal = vi.fn(async () => ({ ok: true as const }))
+function desktopShell(options: { btcli: boolean | Promise<boolean> }) {
+  const openExternal = vi.fn(
+    async (_url: string): Promise<{ ok: boolean }> => ({ ok: true })
+  )
   window.dittoDesktop = {
     platform: "electron",
-    bittensor: { btcliAvailable: vi.fn(async () => options.btcli) },
+    bittensor: { btcliAvailable: vi.fn(() => Promise.resolve(options.btcli)) },
     openExternal,
   } as unknown as typeof window.dittoDesktop
   return { openExternal }
 }
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0))
 
 describe("BittensorWalletFlow on Ditto Desktop", () => {
   beforeEach(() => {
@@ -129,6 +141,112 @@ describe("BittensorWalletFlow on Ditto Desktop", () => {
     expect(redeem.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/)
     // The custom token never rides in the URL the browser opens.
     expect(JSON.stringify(openExternal.mock.calls)).not.toContain("token")
+  })
+
+  it("waits for the btcli probe before choosing a way to sign", async () => {
+    const probe = deferred<boolean>()
+    const { openExternal } = desktopShell({ btcli: probe.promise })
+    render(() => <BittensorWalletFlow purpose="sign-in" />)
+
+    const input = screen.getByLabelText("Coldkey address")
+    fireEvent.input(input, { target: { value: ALICE } })
+    flush()
+    expect(screen.getByText("Checking for btcli…")).toBeInTheDocument()
+    expect(
+      screen.getByText("Approve in browser").closest("button")
+    ).toBeDisabled()
+
+    // Enter while the probe is pending starts neither flow.
+    fireEvent.submit(input.closest("form")!)
+    await tick()
+    expect(api.createBittensorChallenge).not.toHaveBeenCalled()
+    expect(openExternal).not.toHaveBeenCalled()
+
+    probe.resolve(true)
+    expect(await screen.findByText("Sign with btcli")).toBeInTheDocument()
+    expect(screen.queryByText("Checking for btcli…")).toBeNull()
+    fireEvent.submit(input.closest("form")!)
+    expect(await screen.findByTestId("btcli-command")).toBeInTheDocument()
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it("does not tell a linking person to install btcli before the probe answers", async () => {
+    const probe = deferred<boolean>()
+    desktopShell({ btcli: probe.promise })
+    render(() => <BittensorWalletFlow purpose="link" />)
+    await tick()
+    expect(screen.queryByText(/install btcli/)).toBeNull()
+    expect(screen.getByText("Checking for btcli…")).toBeInTheDocument()
+
+    probe.resolve(true)
+    expect(await screen.findByText("Sign with btcli")).toBeInTheDocument()
+    expect(screen.queryByText(/install btcli/)).toBeNull()
+  })
+
+  it("shows the link to open by hand when Open again fails", async () => {
+    const { openExternal } = desktopShell({ btcli: false })
+    // The browser never approves during this test, so polling keeps waiting.
+    api.redeemBittensorChallenge.mockReturnValue(new Promise(() => {}))
+    render(() => <BittensorWalletFlow purpose="sign-in" />)
+    await tick()
+    fireEvent.input(screen.getByLabelText("Coldkey address"), {
+      target: { value: ALICE },
+    })
+    flush()
+    fireEvent.click(screen.getByText("Approve in browser"))
+    expect(await screen.findByText("Waiting for approval…")).toBeInTheDocument()
+    const url = `${window.location.origin}/oauth/bittensor?c=3f2a9c41-7b1d-4e8a-9c3e-2d1f0a6b5c4d`
+    // The first open worked, so the link is not shown.
+    expect(screen.queryByText(url)).toBeNull()
+
+    openExternal.mockResolvedValueOnce({ ok: false })
+    fireEvent.click(screen.getByText("Open again"))
+    expect(await screen.findByText(url)).toBeInTheDocument()
+    expect(openExternal).toHaveBeenCalledTimes(2)
+  })
+
+  it("shows the link to open by hand when opening the browser throws", async () => {
+    const { openExternal } = desktopShell({ btcli: false })
+    api.redeemBittensorChallenge.mockReturnValue(new Promise(() => {}))
+    render(() => <BittensorWalletFlow purpose="sign-in" />)
+    await tick()
+    fireEvent.input(screen.getByLabelText("Coldkey address"), {
+      target: { value: ALICE },
+    })
+    flush()
+    fireEvent.click(screen.getByText("Approve in browser"))
+    expect(await screen.findByText("Waiting for approval…")).toBeInTheDocument()
+
+    openExternal.mockRejectedValueOnce(new Error("shell gone"))
+    fireEvent.click(screen.getByText("Open again"))
+    expect(
+      await screen.findByText(/oauth\/bittensor\?c=3f2a9c41/)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("on Windows, shows a Command Prompt command and names that shell", async () => {
+    desktopShell({ btcli: true })
+    const original = Object.getOwnPropertyDescriptor(navigator, "platform")
+    Object.defineProperty(navigator, "platform", {
+      value: "Win32",
+      configurable: true,
+    })
+    try {
+      render(() => <BittensorWalletFlow purpose="sign-in" />)
+      fireEvent.input(screen.getByLabelText("Coldkey address"), {
+        target: { value: ALICE },
+      })
+      flush()
+      fireEvent.click(await screen.findByText("Sign with btcli"))
+      expect(await screen.findByTestId("btcli-command")).toHaveTextContent(
+        `btcli wallet sign --message "${MESSAGE}"`
+      )
+      expect(screen.getByText(/Run this in Command Prompt/)).toBeInTheDocument()
+    } finally {
+      if (original) Object.defineProperty(navigator, "platform", original)
+      else delete (navigator as { platform?: string }).platform
+    }
   })
 
   it("does not start a sign-in when linking without btcli", async () => {

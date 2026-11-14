@@ -70,6 +70,7 @@ const {
   approveDesktopChallenge,
   bittensorSignInSurface,
   btcliSignCommand,
+  cmdQuote,
   createPkcePair,
   finishPastedSignatureSignIn,
   linkBrowserWallet,
@@ -80,6 +81,7 @@ const {
   signInWithBrowserWallet,
   startBrowserApproval,
   startPastedSignatureSignIn,
+  walletKeyTypeMismatch,
 } = await import("./bittensorSignIn")
 
 const ALICE = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
@@ -90,6 +92,61 @@ const MESSAGE =
   "localhost:3400 sign-in 5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY nonce 9f2c expires 2026-11-13T20:00:00Z"
 const CHALLENGE_ID = "3f2a9c41-7b1d-4e8a-9c3e-2d1f0a6b5c4d"
 const BASE = "/api/v5/auth/bittensor"
+
+/**
+ * What a command typed into Command Prompt reaches a Python program as: cmd.exe
+ * strips `^` escapes outside quotes and would act on an unquoted `|&<>` or
+ * expand a `%`; then the C runtime splits the line into argv.
+ */
+function windowsArgv(line: string): string[] {
+  let typed = ""
+  let quoted = false
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!
+    if (c === '"') quoted = !quoted
+    else if (c === "%" && (quoted || line[i - 1] !== "^")) {
+      throw new Error(`cmd.exe would expand the % at ${i}`)
+    } else if (!quoted && c === "^") continue
+    else if (!quoted && "|&<>".includes(c)) {
+      throw new Error(`cmd.exe would act on the ${c} at ${i}`)
+    }
+    typed += c
+  }
+  const argv: string[] = []
+  let arg: string | null = null
+  let inQuote = false
+  for (let i = 0; i <= typed.length; ) {
+    let slashes = 0
+    while (typed[i] === "\\") {
+      slashes++
+      i++
+    }
+    let literal = true
+    if (typed[i] === '"') {
+      if (slashes % 2 === 0) {
+        // `""` inside quotes is one literal quote; otherwise a quote toggles.
+        if (inQuote && typed[i + 1] === '"') i++
+        else {
+          literal = false
+          inQuote = !inQuote
+        }
+      }
+      slashes = Math.floor(slashes / 2)
+    }
+    if (slashes) arg = (arg ?? "") + "\\".repeat(slashes)
+    const c = typed[i]
+    if (c === undefined || (!inQuote && (c === " " || c === "\t"))) {
+      if (arg !== null) argv.push(arg)
+      arg = null
+      if (c === undefined) break
+      i++
+      continue
+    }
+    arg = (arg ?? "") + (literal ? c : "")
+    i++
+  }
+  return argv
+}
 
 function backendError(status: number, code: string, action?: string) {
   return {
@@ -292,6 +349,50 @@ describe("Sign in with Bittensor flows", () => {
     )
   })
 
+  it("writes a Command Prompt command on Windows that passes the challenge as one argument", async () => {
+    // The real challenge line: spaces, `|` separators, colons, parentheses.
+    const line =
+      "Sign in to Ditto (heyditto.ai) as 5Grw…utQY | purpose: sign-in | chain: bittensor:2f0555cc76fc2840 | nonce: 7Hk2 | expires: 2026-11-13T18:05:00Z | no transaction, no fee"
+    const command = btcliSignCommand(line, "cmd")
+    expect(command).toBe(`btcli wallet sign --message "${line}"`)
+    expect(windowsArgv(command)).toEqual([
+      "btcli",
+      "wallet",
+      "sign",
+      "--message",
+      line,
+    ])
+    // Characters Command Prompt or Python would otherwise act on.
+    for (const tricky of [
+      'say "hi" | 100%',
+      "50%\\%x%",
+      "trailing \\",
+      'a\\"b',
+    ]) {
+      expect(windowsArgv(`btcli --message ${cmdQuote(tricky)}`)).toEqual([
+        "btcli",
+        "--message",
+        tricky,
+      ])
+    }
+
+    // The flow picks the shell from the platform and says which it is.
+    challengeRoute()
+    const original = Object.getOwnPropertyDescriptor(navigator, "platform")
+    Object.defineProperty(navigator, "platform", {
+      value: "Win32",
+      configurable: true,
+    })
+    try {
+      const flow = await startPastedSignatureSignIn({ address: ALICE })
+      expect(flow.shell).toBe("cmd")
+      expect(flow.command).toBe(`btcli wallet sign --message "${MESSAGE}"`)
+    } finally {
+      if (original) Object.defineProperty(navigator, "platform", original)
+      else delete (navigator as { platform?: string }).platform
+    }
+  })
+
   it("finds the signature in pasted btcli output", () => {
     const hex = "9e".repeat(64)
     expect(parsePastedSignature(hex)).toBe(`0x${hex}`)
@@ -355,6 +456,30 @@ describe("Sign in with Bittensor flows", () => {
       approveDesktopChallenge(challenge, { ...ACCOUNT, address: BOB })
     ).rejects.toMatchObject({ code: "bittensor_signature_invalid" })
     expect(signRaw).toHaveBeenCalledOnce()
+  })
+
+  it("approval page: never signs with the coldkey held as another key type", async () => {
+    const signRaw = installWallet()
+    const challenge = {
+      challengeId: CHALLENGE_ID,
+      message: MESSAGE,
+      address: ALICE,
+      cryptoType: "sr25519" as const,
+    }
+    const ed25519 = { ...ACCOUNT, cryptoType: "ed25519" as const }
+    expect(accountForChallenge([ed25519], challenge)).toBeUndefined()
+    expect(walletKeyTypeMismatch([ed25519], challenge)).toBe("ed25519")
+    // The right type wins over the wrong one, and then nothing is mismatched.
+    expect(accountForChallenge([ed25519, ACCOUNT], challenge)).toBe(ACCOUNT)
+    expect(walletKeyTypeMismatch([ed25519, ACCOUNT], challenge)).toBeUndefined()
+    expect(
+      walletKeyTypeMismatch([{ ...ACCOUNT, address: BOB }], challenge)
+    ).toBeUndefined()
+
+    await expect(
+      approveDesktopChallenge(challenge, ed25519)
+    ).rejects.toMatchObject({ code: "bittensor_signature_invalid" })
+    expect(signRaw).not.toHaveBeenCalled()
   })
 
   it("shows the same six-digit code on both sides", () => {

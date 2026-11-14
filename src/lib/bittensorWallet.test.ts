@@ -154,6 +154,22 @@ describe("bittensorWallet", () => {
     })
   })
 
+  it("calls a wallet that injects no signer unsupported, not a crash", async () => {
+    // enable() succeeds and lists accounts, but there is no signer object.
+    window.injectedWeb3 = {
+      bare: {
+        enable: vi.fn(async () => ({
+          accounts: { get: vi.fn(async () => [{ address: ALICE }]) },
+        })),
+        version: "1",
+      },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    const [account] = await connectWallets({ waitMs: 0 })
+    const failure = await signWithWallet(account!, "m").catch((e) => e)
+    expect(failure).toBeInstanceOf(WalletError)
+    expect(failure.code).toBe("bittensor_wallet_unsupported")
+  })
+
   it("normalizes signatures to bare 64-byte 0x hex", () => {
     const bare = "cd".repeat(64)
     expect(normalizeSignature(bare)).toBe(`0x${bare}`)

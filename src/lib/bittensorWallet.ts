@@ -33,7 +33,8 @@ type SignRawPayload = { address: string; data: string; type: "bytes" }
 
 type Injected = {
   accounts: { get(anyType?: boolean): Promise<InjectedAccount[]> }
-  signer: {
+  /** Some extensions list accounts but inject no signer at all. */
+  signer?: {
     signRaw?(
       payload: SignRawPayload
     ): Promise<{ id?: number; signature: string }>
@@ -199,7 +200,7 @@ export async function signWithWallet(
   message: string
 ): Promise<string> {
   const injected = await enable(account.source)
-  if (typeof injected.signer.signRaw !== "function") {
+  if (typeof injected.signer?.signRaw !== "function") {
     throw new WalletError("unsupported")
   }
   let result: { signature: string }
