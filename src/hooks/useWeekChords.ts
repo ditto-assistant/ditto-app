@@ -33,6 +33,14 @@ export function useWeekChords() {
     schema: WeekChordsResponseSchema,
     enabled: () => enabled() && graph().ready,
     staleTime: 15 * 60_000,
+    // A week whose tones fell back to counts (the tone call failed) is not
+    // worth keeping: ask again on the next visit. The server holds that
+    // fallback for two minutes, not fifteen.
+    refetchOnMount: (q) =>
+      (q.state.data as { toneSource?: string } | undefined)?.toneSource ===
+      "counts"
+        ? "always"
+        : true,
     retry: 1,
   })
   const data = () => queryData(query)
