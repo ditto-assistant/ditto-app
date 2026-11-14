@@ -1714,25 +1714,25 @@ export const RecipeApprovalCard: Component<{
                 </p>
               }
             >
-            <RecipeForm
-              initialSpec={spec() as RecipeWriteSpec}
-              autosave={false}
-              onSubmit={async (edited) => {
-                if (!(await onApply(edited))) {
-                  throw new Error(
-                    state() === "cancelled"
-                      ? t(
-                          msg(
-                            "This workflow was dismissed. Close the editor to see its status."
+              <RecipeForm
+                initialSpec={spec() as RecipeWriteSpec}
+                autosave={false}
+                onSubmit={async (edited) => {
+                  if (!(await onApply(edited))) {
+                    throw new Error(
+                      state() === "cancelled"
+                        ? t(
+                            msg(
+                              "This workflow was dismissed. Close the editor to see its status."
+                            )
                           )
-                        )
-                      : errorMsg() ||
-                          t(msg("Could not save your choice. Try again."))
-                  )
-                }
-              }}
-              onDone={() => setEditing(false)}
-            />
+                        : errorMsg() ||
+                            t(msg("Could not save your choice. Try again."))
+                    )
+                  }
+                }}
+                onDone={() => setEditing(false)}
+              />
             </Loading>
           </Errored>
         </div>

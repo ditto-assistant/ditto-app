@@ -4,7 +4,15 @@ import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
-import { createEffect, createSignal, For, lazy, Loading, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  Errored,
+  For,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
@@ -281,15 +289,23 @@ function StudioDesktopSidebar(props: {
         </Show>
         <Show when={filesActive()}>
           <div class="studio-sidebar-scroll">
-            <Loading
+            <Errored
               fallback={
-                <p class="studio-sidebar-status" role="status">
-                  <T>Loading folders…</T>
+                <p class="studio-sidebar-status" role="alert">
+                  <T>Couldn't load folders. Reload to try again.</T>
                 </p>
               }
             >
-              <FilesSidebarDirectory />
-            </Loading>
+              <Loading
+                fallback={
+                  <p class="studio-sidebar-status" role="status">
+                    <T>Loading folders…</T>
+                  </p>
+                }
+              >
+                <FilesSidebarDirectory />
+              </Loading>
+            </Errored>
           </div>
         </Show>
         {/* The agents stay mounted (hidden) while another panel is open, so

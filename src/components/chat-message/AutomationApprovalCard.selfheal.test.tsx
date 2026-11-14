@@ -252,6 +252,8 @@ describe("AutomationApprovalCard self-heal", () => {
     )
     fireEvent.click(screen.getByRole("button", { name: /edit/i }))
     flush()
+    // The editor loads when Edit is chosen (DITTO-2802).
+    await waitFor(() => expect(mocks.formOnCreated).toBeTypeOf("function"))
 
     mocks.formOnCreated?.(
       automation({

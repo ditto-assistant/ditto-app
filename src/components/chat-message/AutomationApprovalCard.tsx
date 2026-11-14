@@ -297,25 +297,25 @@ export const AutomationApprovalCard: Component<{
                 </p>
               }
             >
-            <AutomationForm
-              initialSpec={
-                {
-                  ...spec(),
-                  // Persisted proposals from before workspace binding omitted
-                  // kgId and were Main-scoped. Editing one must not silently
-                  // rebind it to whichever workspace is active after reload.
-                  kgId: spec().kgId ?? "",
-                } as AutomationWriteSpec
-              }
-              autosave={false}
-              idempotencyKey={props.idempotencyKey}
-              onCreated={(automation) => {
-                setPersistedAutomation(automation)
-                setState(null)
-                reportOutcome("applied", spec().name)
-              }}
-              onDone={() => setEditing(false)}
-            />
+              <AutomationForm
+                initialSpec={
+                  {
+                    ...spec(),
+                    // Persisted proposals from before workspace binding omitted
+                    // kgId and were Main-scoped. Editing one must not silently
+                    // rebind it to whichever workspace is active after reload.
+                    kgId: spec().kgId ?? "",
+                  } as AutomationWriteSpec
+                }
+                autosave={false}
+                idempotencyKey={props.idempotencyKey}
+                onCreated={(automation) => {
+                  setPersistedAutomation(automation)
+                  setState(null)
+                  reportOutcome("applied", spec().name)
+                }}
+                onDone={() => setEditing(false)}
+              />
             </Loading>
           </Errored>
         </div>

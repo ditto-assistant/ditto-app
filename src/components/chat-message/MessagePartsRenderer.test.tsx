@@ -714,7 +714,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     [true, "run-billing"],
   ] as const)(
     "renders code-mode billing results with GenUI enabled=%s and result ID=%s",
-    (enabled, id) => {
+    async (enabled, id) => {
       const output = JSON.stringify({
         kind: "billing_control",
         version: "1",
@@ -767,8 +767,9 @@ describe("MessagePartsRenderer activity grouping", () => {
           genUIEnabled={enabled}
         />
       ))
+      // The billing control loads on demand (DITTO-2802).
       expect(
-        screen.getAllByRole("button", {
+        await screen.findAllByRole("button", {
           name: "Local billing consent controls",
         })
       ).toHaveLength(1)
