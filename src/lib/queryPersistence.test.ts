@@ -9,6 +9,7 @@ import {
   persistQueryClientRestore,
   persistQueryClientSave,
 } from "@tanstack/query-persist-client-core"
+import type { ConversationInfiniteData } from "./conversationCacheUpdates"
 import { nextConversationPageParam } from "./conversationRefresh"
 import {
   boundPersistedClient,
@@ -129,7 +130,8 @@ describe("persisted conversation feeds (DITTO-2802)", () => {
       ...persistOptions,
       queryClient: restored,
     })
-    const data = restored.getQueryData<InfiniteData<Page>>(
+    // Timestamps come back from JSON as strings, as in any restored cache.
+    const data = restored.getQueryData<ConversationInfiniteData>(
       conversationKey("thread-1")
     )!
     expect(data.pages).toEqual([history.pages[0]])
