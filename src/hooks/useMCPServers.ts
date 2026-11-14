@@ -142,7 +142,7 @@ export function useDisconnectMCPServerOAuth() {
         operation: t(msg("Couldn't disconnect {{name}}"), {
           name: t(msg("MCP server")),
         }),
-        where: "Apps › Disconnect",
+        where: "Settings › Custom tools (MCP)",
         id: `mcp-oauth-disconnect:${id}`,
       })
     },

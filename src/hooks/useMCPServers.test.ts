@@ -69,6 +69,7 @@ describe("useDisconnectMCPServerOAuth", () => {
 
     const entry = getNotification("err:mcp-oauth-disconnect:srv-1")
     expect(entry?.error?.ref).toBe("req-mcp-2816")
+    expect(entry?.error?.where).toBe("Settings › Custom tools (MCP)")
     expect(entry?.title).toMatch(/^Couldn't disconnect MCP server/)
     expect(`${entry?.title} ${entry?.body}`).not.toMatch(
       /mcp\.internal|EOF|HTTP \d/
