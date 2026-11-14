@@ -548,11 +548,18 @@ function ShareDialog(props: {
     const p = preview()
     if (p) URL.revokeObjectURL(p.url)
   }
-  onCleanup(release)
+  onCleanup(() => {
+    renderSeq++
+    release()
+  })
 
   const render = async (snippets: boolean) => {
     const seq = ++renderSeq
     setBusy(true)
+    // Drop the card drawn for the other snippet setting first, so it cannot be
+    // downloaded or shared while the new one renders.
+    release()
+    setPreview(undefined)
     try {
       const intensityLabel = t(INTENSITY_COPY[props.result.intensity].label)
       const model = shareCardModel(
@@ -579,11 +586,6 @@ function ShareDialog(props: {
       setPreview({ url: URL.createObjectURL(blob), blob })
     } catch (error) {
       console.warn("[roast] share card render failed", error)
-      // Never leave a card drawn for the other snippet setting shareable.
-      if (seq === renderSeq) {
-        release()
-        setPreview(undefined)
-      }
     } finally {
       if (seq === renderSeq) setBusy(false)
     }
