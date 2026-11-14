@@ -51577,6 +51577,46 @@
     "Leave a consent step when you decline": {
       "hash": "632e756992151675",
       "source": "Leave a consent step when you decline"
+    },
+    "Accept for your agent": {
+      "hash": "bda18b87ad9dc0e4",
+      "source": "Accept for your agent"
+    },
+    "Complete an agent’s consent request": {
+      "hash": "c6a465cd4d56b928",
+      "source": "Complete an agent’s consent request"
+    },
+    "Ditto couldn't finish this just now.": {
+      "hash": "3ae13533e5088fed",
+      "source": "Ditto couldn't finish this just now."
+    },
+    "Review consent and let your agent continue": {
+      "hash": "35c42d949745ba14",
+      "source": "Review consent and let your agent continue"
+    },
+    "This link has expired. Ask for a new one: run 'heyditto consent' again.": {
+      "hash": "8fde2b1c470a3666",
+      "source": "This link has expired. Ask for a new one: run 'heyditto consent' again."
+    },
+    "This link isn't valid. Ask for a new one: run 'heyditto consent' again.": {
+      "hash": "1eac65ac12b28625",
+      "source": "This link isn't valid. Ask for a new one: run 'heyditto consent' again."
+    },
+    "This link was made for a different Ditto account. For an agent, that is the person who claimed it. Switch to that account to continue.": {
+      "hash": "e77f152bf3cf0e4e",
+      "source": "This link was made for a different Ditto account. For an agent, that is the person who claimed it. Switch to that account to continue."
+    },
+    "When an agent asks you to review your Terms and AI processing consent, open its link, sign in, and make your choice. If the link belongs to another account, you can switch accounts; expired or unrecognized links prompt you to request a new one.": {
+      "hash": "54855b4a53cc0eba",
+      "source": "When an agent asks you to review your Terms and AI processing consent, open its link, sign in, and make your choice. If the link belongs to another account, you can switch accounts; expired or unrecognized links prompt you to request a new one."
+    },
+    "Your account has accepted. You can close this page and go back to {0}.": {
+      "hash": "132e218acd9d82af",
+      "source": "Your account has accepted. You can close this page and go back to {0}."
+    },
+    "Your account has accepted. Your agent can continue; you can close this page.": {
+      "hash": "f90b080a11d27f57",
+      "source": "Your account has accepted. Your agent can continue; you can close this page."
     }
   }
 }
