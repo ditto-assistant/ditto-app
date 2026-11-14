@@ -51553,6 +51553,18 @@
     "Undo Telegram draft edits at any time": {
       "hash": "321be96cd852afda",
       "source": "Undo Telegram draft edits at any time"
+    },
+    "Escape without losing your draft": {
+      "hash": "c0b287c8bf649c40",
+      "source": "Escape without losing your draft"
+    },
+    "Keep your Home follow-up while typing": {
+      "hash": "135c3fc4ceb845fa",
+      "source": "Keep your Home follow-up while typing"
+    },
+    "Pressing Escape in Home leaves the conversation only when the message box is empty. If you're typing a follow-up, your text and conversation stay in place.": {
+      "hash": "3e4243e5a97fda88",
+      "source": "Pressing Escape in Home leaves the conversation only when the message box is empty. If you're typing a follow-up, your text and conversation stay in place."
     }
   }
 }
