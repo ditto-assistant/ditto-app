@@ -29,6 +29,31 @@ export type ConnectedSendVariant =
   | "gmail-remote-style"
   | "outlook-reply-unknown"
 
+const ALL_VARIANTS: readonly ConnectedSendVariant[] = [
+  "whatsapp",
+  "slack-self",
+  "gmail",
+  "gmail-html",
+  "gmail-html-images",
+  "gmail-sender-unknown",
+  "gmail-contacts-off",
+  "gmail-contacts-failing",
+  "gmail-uncertain",
+  "gmail-sender-changed",
+  "outlook",
+  "outlook-reply",
+  "outlook-draft",
+  "gmail-reply",
+  "slack-channel",
+  "slack-blocks",
+  "gmail-compose",
+  "gmail-alias",
+  "gmail-cc-only",
+  "gmail-head-style",
+  "gmail-remote-style",
+  "outlook-reply-unknown",
+]
+
 /** Which card a variant draws: a native tool approval or a connected app's. */
 export const connectedSendSource = (variant: ConnectedSendVariant) =>
   variant.startsWith("outlook") ||
@@ -70,7 +95,10 @@ type Scope = {
   result?: unknown
 }
 
-let revision = 0
+// Per variant and page load: the first time a variant is shown after a
+// reload it has the same id as the first time before, so its draft (kept
+// under that id) comes back, like a real card re-reading one approval.
+const shown = new Map<ConnectedSendVariant, number>()
 let current: Scope | undefined
 let contactQueries: string[] = []
 
@@ -267,10 +295,13 @@ export function prepareConnectedSendReview(
   variant: ConnectedSendVariant = "gmail"
 ): string {
   const source = connectedSendSource(variant)
+  const n = (shown.get(variant) ?? 0) + 1
+  shown.set(variant, n)
+  const index = ALL_VARIANTS.indexOf(variant) + 1
   const id =
     source === "tool"
-      ? `review-send-${variant}-${++revision}`
-      : `00000000-0000-4000-8000-${String(++revision).padStart(12, "0")}`
+      ? `review-send-${variant}-${n}`
+      : `00000000-0000-4000-8000-${String(index * 1000 + n).padStart(12, "0")}`
   const presentation = presentationFor(variant)
   current = {
     id,

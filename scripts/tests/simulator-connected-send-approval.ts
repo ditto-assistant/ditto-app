@@ -140,7 +140,6 @@ try {
         "send-slack-self",
         "send-slack-channel",
         "send-slack-blocks",
-        "send-gmail",
         "send-gmail-html",
         "send-gmail-html-images",
         "send-gmail-sender-unknown",
@@ -148,6 +147,12 @@ try {
         "send-outlook",
         "send-outlook-reply",
         "send-outlook-draft",
+        "send-outlook-reply-unknown",
+        "send-gmail-compose",
+        "send-gmail-alias",
+        "send-gmail-cc-only",
+        "send-gmail-head-style",
+        "send-gmail-remote-style",
       ] as const) {
         await show(page, state)
         await assertCalm(page, `${tag}/${state}`)
@@ -156,6 +161,8 @@ try {
 
       // Gmail: chips, keyboard suggestion, typed address, refused header.
       await show(page, "send-gmail")
+      await assertCalm(page, `${tag}/send-gmail`)
+      await shot("send-gmail-pending")
       const cc = card(page).getByRole("combobox", { name: /add to cc/i })
       await cc.click()
       // "an" answers slowly (900 ms); "bo l" is asked once "an" is already
@@ -196,6 +203,13 @@ try {
         0,
         `${tag}: a pasted header line became a recipient`
       )
+      // The refused paste stays as typed text and blocks Send until it is
+      // fixed; clear it.
+      assert(
+        await card(page).locator("[data-email-send]").isDisabled(),
+        `${tag}: unresolved typed text must block Send`
+      )
+      await bcc.fill("")
       await card(page).locator("[data-email-subject]").fill("Thursday, 6pm")
       await shot("gmail-edited")
       // The changes survive a reload of the tab.
@@ -232,6 +246,55 @@ try {
       assert.equal(await body.locator("strong").count(), 1)
       assert.equal(await body.locator("li").count(), 2)
       await shot("gmail-html-edited")
+
+      // Safeguards: an unknown sender or reply recipient never sends.
+      for (const state of [
+        "send-gmail-sender-unknown",
+        "send-outlook-reply-unknown",
+      ] as const) {
+        await show(page, state)
+        assert(
+          await card(page).locator("[data-email-send]").isDisabled(),
+          `${tag}/${state}: Send must stay off`
+        )
+      }
+
+      // Remote and positioning styles never reach the preview.
+      await show(page, "send-gmail-remote-style")
+      const escaped = await card(page)
+        .locator("[data-email-body] *")
+        .evaluateAll(
+          (nodes) =>
+            nodes.filter((node) => {
+              const style = getComputedStyle(node)
+              return (
+                style.position === "fixed" || style.backgroundImage !== "none"
+              )
+            }).length
+        )
+      assert.equal(escaped, 0, `${tag}: a styled element escaped the preview`)
+
+      // Phone floors: 44px remove targets, 16px field text (no iOS zoom).
+      if (device === "phone") {
+        await show(page, "send-gmail")
+        const removeBox = await card(page)
+          .getByRole("button", { name: /^Remove / })
+          .first()
+          .boundingBox()
+        assert(
+          removeBox && removeBox.width >= 44 && removeBox.height >= 44,
+          `${tag}: chip remove target ${JSON.stringify(removeBox)}`
+        )
+        const fontSizes = await card(page)
+          .locator("input, textarea, [contenteditable]")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => parseFloat(getComputedStyle(node).fontSize))
+          )
+        assert(
+          fontSizes.every((size) => size >= 16),
+          `${tag}: field text below 16px: ${fontSizes.join(",")}`
+        )
+      }
 
       // Contacts off or failing: typing an address still works.
       for (const state of [

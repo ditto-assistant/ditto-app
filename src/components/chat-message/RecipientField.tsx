@@ -250,7 +250,7 @@ export const RecipientField: Component<{
                 <Show when={!disabled()}>
                   <button
                     type="button"
-                    class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
+                    class="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:size-7 sm:pointer-coarse:size-11"
                     aria-label={t(msg("Remove {{address}}"), {
                       address: address(),
                     })}
