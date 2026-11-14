@@ -117,6 +117,8 @@ export const accountExportRoutes: SimulatorRoute[] = [
         404
       )
     }
+    // The download page polls this route, so it moves the export along too.
+    advance(e)
     return view(e)
   }),
   route("POST", "/api/v5/account/exports/:id/download-ticket", () =>

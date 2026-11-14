@@ -99,3 +99,23 @@ it("maps every state the backend can report", () => {
   expect(maskEmail("person@example.com")).toBe("p•••@example.com")
   expect(maskEmail("")).toBe("")
 })
+
+it("moves an export along when its own page polls it", async () => {
+  const started = await fetchDittoAPI(
+    "/api/v5/account/exports",
+    AccountExportSchema,
+    { method: "POST" }
+  )
+  const id = started.ok?.id ?? ""
+  expect(id).not.toBe("")
+  let status
+  for (let i = 0; i < 4; i++) {
+    const one = await fetchDittoAPI(
+      `/api/v5/account/exports/${id}`,
+      AccountExportSchema
+    )
+    status = one.ok?.status
+    if (status === "ready") break
+  }
+  expect(status).toBe("ready")
+})

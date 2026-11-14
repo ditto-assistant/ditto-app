@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@solidjs/router"
-import { createSignal, For, Match, Show, Switch } from "solid-js"
+import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 import {
   type AccountExport,
   AccountExportSchema,
@@ -11,7 +11,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatBytes } from "@/components/modals/Settings/passport/formatters"
 import { msg, T, useT, Var } from "@/i18n"
-import { accountExportLinkToken } from "@/lib/accountExportLink"
+import {
+  accountExportLinkToken,
+  forgetAccountExportLinkToken,
+} from "@/lib/accountExportLink"
 import { accountExportRefusalMessage } from "@/lib/accountExportErrors"
 import { notifyError, toUserFacingError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
@@ -68,6 +71,17 @@ export default function AccountExportDownload() {
 
   const exp = () => queryData(query)
   const token = () => accountExportLinkToken(id())
+  // An export that expired or failed can never be downloaded again, so its
+  // link secret has no further use in this tab. A ready export keeps it: the
+  // link works as often as needed until it expires.
+  createEffect(
+    () => ({ id: id(), status: exp()?.status }),
+    ({ id, status }) => {
+      if (status === "expired" || status === "failed") {
+        forgetAccountExportLinkToken(id)
+      }
+    }
+  )
   const loadError = () => {
     if (!query.isError || exp()) return null
     return (
@@ -83,13 +97,14 @@ export default function AccountExportDownload() {
     setDownloading(true)
     try {
       const result = await mintAccountExportTicket(id(), token())
-      if (result.err) {
-        const refusal = accountExportRefusalMessage(result.err, t)
+      if (result.err || !result.ok) {
+        const err = result.err ?? new Error("No download URL returned")
+        const refusal = accountExportRefusalMessage(err, t)
         if (refusal) {
           setDownloadError(refusal)
           return
         }
-        notifyError(result.err, t, {
+        notifyError(err, t, {
           operation: t(msg("Couldn't start the download")),
           where: WHERE,
         })
@@ -99,6 +114,11 @@ export default function AccountExportDownload() {
       // The ticket URL answers with Content-Disposition: attachment, so the
       // browser saves the file and this page stays where it is.
       window.location.assign(result.ok.url)
+    } catch (err) {
+      notifyError(err, t, {
+        operation: t(msg("Couldn't start the download")),
+        where: WHERE,
+      })
     } finally {
       setDownloading(false)
     }

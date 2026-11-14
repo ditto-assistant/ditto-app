@@ -68,7 +68,7 @@ export function accountExportLinkToken(
   return memory.get(exportID) ?? ""
 }
 
-/** Forgets the secret once it is no longer useful (expired export). */
+/** Forgets the secret once it is no longer useful (an expired or failed export). */
 export function forgetAccountExportLinkToken(
   exportID: string,
   storage: Pick<Storage, "removeItem"> | undefined = typeof window ===
