@@ -9,6 +9,7 @@ import {
   type Component,
   createMemo,
   createSignal,
+  Errored,
   For,
   lazy,
   Loading,
@@ -40,6 +41,7 @@ import {
 } from "./genUIProtocol"
 import { GenUIField, genUIOptionLabel } from "./GenUIFields"
 import { GenUISettingControl } from "./GenUISettingControl"
+import { T } from "@/i18n"
 
 // DITTO-2802: the billing cards (plans, top-ups, store purchases) load only
 // when a card actually carries a billing control.
@@ -645,9 +647,17 @@ export const GenUICard: Component<{
 
       <Show when={props.value.billingControl}>
         {(control) => (
-          <Loading fallback={null}>
-            <GenUIBillingControl control={control()} />
-          </Loading>
+          <Errored
+            fallback={
+              <p role="alert" class="text-sm text-muted-foreground">
+                <T>Couldn't load billing controls. Reload to try again.</T>
+              </p>
+            }
+          >
+            <Loading fallback={null}>
+              <GenUIBillingControl control={control()} />
+            </Loading>
+          </Errored>
         )}
       </Show>
       <Show when={!props.value.billingControl && props.value.settingControl}>

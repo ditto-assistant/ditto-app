@@ -10,6 +10,7 @@ import {
   Component,
   createMemo,
   createSignal,
+  Errored,
   For,
   lazy,
   Loading,
@@ -282,13 +283,20 @@ export const AutomationApprovalCard: Component<{
       when={!editing()}
       fallback={
         <div class="my-2 rounded-lg border border-border bg-card p-4">
-          <Loading
+          <Errored
             fallback={
-              <p role="status" class="text-sm text-muted-foreground">
-                <T>Opening the editor…</T>
+              <p role="alert" class="text-sm text-muted-foreground">
+                <T>Couldn't load the editor. Reload to try again.</T>
               </p>
             }
           >
+            <Loading
+              fallback={
+                <p role="status" class="text-sm text-muted-foreground">
+                  <T>Opening the editor…</T>
+                </p>
+              }
+            >
             <AutomationForm
               initialSpec={
                 {
@@ -308,7 +316,8 @@ export const AutomationApprovalCard: Component<{
               }}
               onDone={() => setEditing(false)}
             />
-          </Loading>
+            </Loading>
+          </Errored>
         </div>
       }
     >

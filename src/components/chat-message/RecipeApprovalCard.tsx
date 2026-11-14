@@ -13,6 +13,7 @@ import {
   createSignal,
   createUniqueId,
   flush,
+  Errored,
   For,
   lazy,
   Loading,
@@ -1699,13 +1700,20 @@ export const RecipeApprovalCard: Component<{
       when={!editing()}
       fallback={
         <div class={cn("my-2", cardBox)}>
-          <Loading
+          <Errored
             fallback={
-              <p role="status" class="text-sm text-muted-foreground">
-                <T>Opening the editor…</T>
+              <p role="alert" class="text-sm text-muted-foreground">
+                <T>Couldn't load the editor. Reload to try again.</T>
               </p>
             }
           >
+            <Loading
+              fallback={
+                <p role="status" class="text-sm text-muted-foreground">
+                  <T>Opening the editor…</T>
+                </p>
+              }
+            >
             <RecipeForm
               initialSpec={spec() as RecipeWriteSpec}
               autosave={false}
@@ -1725,7 +1733,8 @@ export const RecipeApprovalCard: Component<{
               }}
               onDone={() => setEditing(false)}
             />
-          </Loading>
+            </Loading>
+          </Errored>
         </div>
       }
     >
