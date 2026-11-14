@@ -51509,6 +51509,22 @@
     "When a connection approval requires your current Terms and AI processing consent, you can review the information and accept it before continuing with the approval. If a different linked account needs consent, the result tells you which account to add.": {
       "hash": "5f644ea6d8e4eeb5",
       "source": "When a connection approval requires your current Terms and AI processing consent, you can review the information and accept it before continuing with the approval. If a different linked account needs consent, the result tells you which account to add."
+    },
+    "Connect Leadpoet": {
+      "hash": "215639ed88eb8bbb",
+      "source": "Connect Leadpoet"
+    },
+    "Connect Leadpoet from the Connectors catalog and sign in through Leadpoet. Choose whether the connection can read, edit, or send, based on the options Leadpoet presents.": {
+      "hash": "6927485b7a15f0e9",
+      "source": "Connect Leadpoet from the Connectors catalog and sign in through Leadpoet. Choose whether the connection can read, edit, or send, based on the options Leadpoet presents."
+    },
+    "Find B2B leads, run email and LinkedIn outreach and manage your sales pipeline. Signs in with your Leadpoet account. Ditto asks before anything that sends, spends credits or changes records.": {
+      "hash": "e9a2b6e07e508217",
+      "source": "Find B2B leads, run email and LinkedIn outreach and manage your sales pipeline. Signs in with your Leadpoet account. Ditto asks before anything that sends, spends credits or changes records."
+    },
+    "Use Leadpoet from Ditto": {
+      "hash": "9a01daf47d2d3232",
+      "source": "Use Leadpoet from Ditto"
     }
   }
 }
