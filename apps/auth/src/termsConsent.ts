@@ -88,7 +88,19 @@ function readTermsStatus(context: AuthRequestContext, userID: string) {
   )
 }
 
-/** What the consent step shows. A lookup that fails still shows the step. */
+/** A lookup that failed in transport, logged, read as unavailable. */
+function unavailable(lookup: string) {
+  return (error: unknown): AuthAPIResult<unknown> => {
+    console.error("Loading the consent step failed", { lookup, error })
+    return { status: 503, data: null }
+  }
+}
+
+/**
+ * What the consent step shows. A lookup that fails, even in transport, still
+ * shows the step: without the Terms it says they couldn't load, and agreeing
+ * then records nothing (see recordConsent).
+ */
 export async function loadConsentStep(
   context: AuthRequestContext,
   userID: string,
@@ -96,8 +108,8 @@ export async function loadConsentStep(
   action: AuthConsentStep["action"]
 ): Promise<AuthConsentStep> {
   const [terms, status] = await Promise.all([
-    readTerms(context),
-    readTermsStatus(context, userID),
+    readTerms(context).catch(unavailable("terms")),
+    readTermsStatus(context, userID).catch(unavailable("status")),
   ])
   const document = termsSchema.safeParse(terms.data)
   const acceptance = statusSchema.safeParse(status.data)
@@ -134,22 +146,22 @@ export async function recordConsent(
   | { ok: false; termsChanged: true }
   | { ok: false; termsChanged?: false; failure: AuthAPIResult<unknown> }
 > {
-  const [terms, status, acknowledgements] = await Promise.all([
-    readTerms(context),
-    readTermsStatus(context, userID),
-    authAPI<unknown>(context, "/api/v5/user-acknowledgements"),
-  ])
-  const document = termsSchema.safeParse(terms.data)
-  if (!document.success) return { ok: false, failure: terms }
-  if (shownTermsID !== String(document.data.id))
-    return { ok: false, termsChanged: true }
-  const acceptance = statusSchema.safeParse(status.data)
-  if (!acceptance.success) return { ok: false, failure: status }
-  const acknowledged = acknowledgementsSchema.safeParse(acknowledgements.data)
-  if (!acknowledged.success) return { ok: false, failure: acknowledgements }
-
   let failure: AuthAPIResult<unknown> | undefined
   try {
+    const [terms, status, acknowledgements] = await Promise.all([
+      readTerms(context),
+      readTermsStatus(context, userID),
+      authAPI<unknown>(context, "/api/v5/user-acknowledgements"),
+    ])
+    const document = termsSchema.safeParse(terms.data)
+    if (!document.success) return { ok: false, failure: terms }
+    if (shownTermsID !== String(document.data.id))
+      return { ok: false, termsChanged: true }
+    const acceptance = statusSchema.safeParse(status.data)
+    if (!acceptance.success) return { ok: false, failure: status }
+    const acknowledged = acknowledgementsSchema.safeParse(acknowledgements.data)
+    if (!acknowledged.success) return { ok: false, failure: acknowledgements }
+
     await recordTermsAndAIConsent({
       // `has_accepted` is the current Terms (backend CheckUserTOSStatus);
       // a status without its version is not re-posted, which the backend
@@ -211,8 +223,8 @@ export async function recordConsent(
   } catch (error) {
     // A refusal carries the backend's own reference.
     if (failure) return { ok: false, failure }
-    // Anything else (a dropped connection, a timeout) is logged here under a
-    // reference the step shows, as the middleware's own catch does.
+    // Anything else (a lookup or write dropped or timed out) is logged here
+    // under a reference the step shows, as the middleware's own catch does.
     const referenceId = randomUUID()
     console.error("Recording consent failed", { referenceId, error })
     return { ok: false, failure: { status: 503, data: null, referenceId } }

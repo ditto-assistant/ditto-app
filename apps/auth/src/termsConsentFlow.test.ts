@@ -531,6 +531,53 @@ describe("consent_required on the auth surface (DITTO-2792)", () => {
     logged.mockRestore()
   })
 
+  it("keeps the step when a consent lookup fails in transport", async () => {
+    const dropTerms = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (new URL(String(input)).pathname === "/api/v2/terms-of-service")
+          throw new TypeError("fetch failed")
+        return backend(input, init)
+      }
+    )
+    vi.stubGlobal("fetch", dropTerms)
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    const first = await post("/auth/oauth/approve", [
+      ...session,
+      ["returnTo", consentPath],
+      ...oauthDecision,
+    ])
+    // The step still renders; without the Terms it says they couldn't load.
+    expect(first.response.status).toBe(200)
+    expect(first.page!.consentStep).toMatchObject({ terms: null })
+    expect(logged).toHaveBeenCalledWith("Loading the consent step failed", {
+      lookup: "terms",
+      error: expect.any(TypeError),
+    })
+
+    // Agreeing while a lookup still fails records nothing and keeps the
+    // step, with a reference that finds the log line.
+    calls = []
+    const failed = await post(
+      "/auth/oauth/accept-terms",
+      agreement(first.page!, [
+        ["consent_agreed", "yes"],
+        ["terms_id", "7"],
+      ])
+    )
+    expect(failed.response.status).toBe(503)
+    expect(failed.page!.consentStep).toBeDefined()
+    const reference = failed.page!.error?.referenceId
+    expect(reference).toMatch(/^[0-9a-f-]{36}$/)
+    expect(logged).toHaveBeenCalledWith("Recording consent failed", {
+      referenceId: reference,
+      error: expect.any(TypeError),
+    })
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([
+      expect.objectContaining({ path: "/api/v5/auth/session/switch" }),
+    ])
+    logged.mockRestore()
+  })
+
   it("recognises the refusal by its action as well as its code", async () => {
     gateCode = "some_future_code"
     const first = await post("/auth/oauth/approve", [
