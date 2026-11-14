@@ -66,6 +66,12 @@ export function useAcceptTerms(options: {
       new_account: options.updateOnly() ? "false" : "true",
     })
     showConfirmationDialog({
+      // The consent step is itself an open drawer dialog, and the hook runs
+      // in WelcomeModal's body, outside that dialog, so no drawer context
+      // marks this question as the step's own. Without priority it queues
+      // behind the step until the step closes, which it never does, and
+      // "Decline and sign out" does nothing (seen on /mcp under ConsentGate).
+      drawerPriority: true,
       title: t(msg("Sign out?")),
       content: t(
         msg(
