@@ -328,12 +328,12 @@ export function useChatApps(
 
   const handleDisconnect = (
     conn: Connection,
-    options: DisconnectOptions = {}
+    disconnectOptions: DisconnectOptions = {}
   ) => {
     const label = conn.displayName || conn.name || conn.provider
     showConfirmationDialog({
       // Asked from inside the app's drawer: replace the drawer while deciding.
-      drawerPriority: options.drawerPriority,
+      drawerPriority: disconnectOptions.drawerPriority,
       title: t(msg("Disconnect {{name}}?"), { name: label }),
       content: t(
         msg(
@@ -351,11 +351,18 @@ export function useChatApps(
           })
           const result = await disconnectConnection(conn.id)
           if (result.err) {
-            toast.error(
-              t(msg("Couldn't disconnect: {{error}}"), {
-                error: result.err.message,
-              })
-            )
+            // Same contract as connect (DITTO-1965): the copy comes from the
+            // error's code and carries its reference; the raw "HTTP 500: ..."
+            // text never reaches the person. A stable id per connection makes
+            // repeated attempts update one notification instead of stacking
+            // a new one per tap (DITTO-2816).
+            notifyError(result.err, t, {
+              operation: t(msg("Couldn't disconnect {{name}}"), {
+                name: label,
+              }),
+              where: options.where ?? "Apps › Disconnect",
+              id: `connector-disconnect:${conn.id}`,
+            })
             return
           }
           toast.success(t(msg("Disconnected {{name}}."), { name: label }))
