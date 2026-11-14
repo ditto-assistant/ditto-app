@@ -27,6 +27,7 @@ import {
  *   /chat                chat surface, main thread
  *   /chat/:threadId      chat surface, specific thread
  *   /friends             friends
+ *   /amnesia             memory A/B (same question with and without memory)
  *   /browser             persistent remote browser
  *   /files               files
  *   /studio              Studio internal preview (when enabled)
@@ -97,6 +98,7 @@ export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
   "chats",
   "files",
   "friends",
+  "amnesia",
   "studio",
   "browser",
   "search",
@@ -198,6 +200,13 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
     case "friends":
       return {
         surface: "friends",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
+    case "amnesia":
+      return {
+        surface: "amnesia",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -357,6 +366,8 @@ export function buildViewPath(args: {
         : "/files"
     case "friends":
       return "/friends"
+    case "amnesia":
+      return "/amnesia"
     case "studio":
       return studioPreviewEnabled ? "/studio" : "/"
     case "browser":

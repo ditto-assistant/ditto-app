@@ -880,6 +880,7 @@ type SimulatorFeatureFlag = {
 
 const simulatorFeatureFlagSeedKeys = [
   "apps",
+  "amnesia_ab",
   "memory_facts",
   "companies",
   "dedicated_graphs",

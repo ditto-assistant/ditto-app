@@ -1174,6 +1174,7 @@ function ShellHeader(props: {
         files: "Library",
         studio: "Studio",
         friends: "Friends",
+        amnesia: "Memory A/B",
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",

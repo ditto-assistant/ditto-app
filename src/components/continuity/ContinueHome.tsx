@@ -63,6 +63,9 @@ import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 // The month card loads after Home's resume content and never holds it up:
 // its own chunk, its own boundary, queries that never suspend.
 const MonthCard = lazy(() => import("@/components/home/MonthCard"))
+const AmnesiaHomeCard = lazy(
+  () => import("@/components/amnesia/AmnesiaHomeCard")
+)
 
 const palettes = [
   {
@@ -1080,6 +1083,21 @@ export function ContinueHomeContent() {
             </Show>
           </Show>
         </section>
+
+        {/* Memory A/B reads the active graph, so it shows in any space.
+            Hidden while a Home question filters the sources. */}
+        <Show when={home.graph().ready && sourceFilter() === null}>
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] memory A/B card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <AmnesiaHomeCard />
+            </Loading>
+          </Errored>
+        </Show>
 
         {/* Personal Main only: credit spend is the person's, not a shared
             space's. Hidden while a Home question filters the sources. */}

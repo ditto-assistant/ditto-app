@@ -11,6 +11,7 @@ import {
   createRenderEffect,
   createSignal,
   For,
+  lazy,
   Loading,
   Match,
   onCleanup,
@@ -224,6 +225,8 @@ import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { ThreadEmptyState } from "@/components/shell/HomeSurface"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import TemporaryChatSurface from "@/components/shell/TemporaryChatSurface"
+// Its own chunk: Memory A/B is a destination, not part of the chat shell.
+const AmnesiaSurface = lazy(() => import("@/components/amnesia/AmnesiaSurface"))
 import ConnectorChatSurface, {
   ConnectorChatSkeleton,
 } from "@/components/shell/ConnectorChatSurface"
@@ -1464,6 +1467,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showFiles = createMemo(() => mainSurface() === "files")
   const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
+  const showAmnesia = createMemo(() => mainSurface() === "amnesia")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
@@ -1710,6 +1714,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           <Match when={showFriends()}>
             <Loading fallback={<SurfaceSkeleton />}>
               <FriendsSurface />
+            </Loading>
+          </Match>
+
+          <Match when={showAmnesia()}>
+            <Loading fallback={<SurfaceSkeleton />}>
+              <AmnesiaSurface />
             </Loading>
           </Match>
 

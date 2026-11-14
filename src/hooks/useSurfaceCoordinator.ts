@@ -18,6 +18,7 @@ import {
   requestCode,
   requestFiles,
   type RequestFilesOptions,
+  requestAmnesia,
   requestFriends,
   requestMainAgent,
   requestMemories,
@@ -109,6 +110,7 @@ export interface SurfaceCoordinator {
   openFiles: (options?: RequestFilesOptions) => void
   openStudio: () => void
   openFriends: () => void
+  openAmnesia: () => void
   openFriendSearch: () => void
   closeFriendSearch: () => void
   openFriend: (friendshipId: number) => void
@@ -250,6 +252,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestFriends()
   }
 
+  const openAmnesia = (): void => {
+    leaveCardSurface()
+    requestAmnesia()
+  }
+
   const openFriendSearch = (): void => {
     {
       leaveCardSurface()
@@ -364,6 +371,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "friends":
         openFriends()
         break
+      case "amnesia":
+        openAmnesia()
+        break
       case "temporary":
         openTemporaryChats()
         break
@@ -424,6 +434,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openFiles: guarded(openFiles),
     openStudio: guarded(openStudio),
     openFriends: guarded(openFriends),
+    openAmnesia: guarded(openAmnesia),
     openFriendSearch: guarded(openFriendSearch),
     closeFriendSearch,
     openFriend: guarded(openFriend),

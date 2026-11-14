@@ -178,6 +178,7 @@ export function shouldShowComposer(
     case "settings":
     case "archived":
     case "friends":
+    case "amnesia":
     case "memories":
     case "agent-tasks":
     // The remote browser is a portal overlay; it never becomes the main
