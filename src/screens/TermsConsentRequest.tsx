@@ -40,6 +40,9 @@ export default function TermsConsentRequest() {
 
   const [state, setState] = createSignal<PageState>("loading")
   const [request, setRequest] = createSignal<Request | null>(null)
+  // An account switch in flight. The chooser stays mounted throughout, so a
+  // switch that fails leaves its own error and retry controls on screen.
+  const [switching, setSwitching] = createSignal(false)
 
   const settle = (err: unknown) => {
     switch (termsConsentErrorCode(err)) {
@@ -175,13 +178,14 @@ export default function TermsConsentRequest() {
                 <ActingAccountChooser
                   id="terms-consent"
                   heading={<T>Signed in as</T>}
-                  onBeforeSwitch={() => setState("loading")}
+                  onPendingChange={setSwitching}
                   onSwitched={() => void run()}
                 />
                 <Button
                   class="w-full"
                   variant="outline"
                   onClick={() => void run()}
+                  disabled={switching()}
                 >
                   <T>Try again</T>
                 </Button>

@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import TermsConsentRequest from "./TermsConsentRequest"
 
@@ -20,8 +26,23 @@ vi.mock("@/api/termsConsent", async (importOriginal) => ({
   completeTermsConsentRequest: mocks.complete,
 }))
 vi.mock("@/components/ActingAccountChooser", () => ({
-  ActingAccountChooser: () => <div data-testid="account-chooser" />,
+  ActingAccountChooser: (props: {
+    onBeforeSwitch?: () => void
+    onPendingChange?: (pending: boolean) => void
+  }) => (
+    <button
+      data-testid="account-chooser"
+      onClick={() => {
+        // A switch that starts and then fails.
+        props.onBeforeSwitch?.()
+        props.onPendingChange?.(true)
+        props.onPendingChange?.(false)
+      }}
+    />
+  ),
 }))
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const pending = {
   status: "pending",
@@ -64,6 +85,17 @@ describe("TermsConsentRequest", () => {
     )
     expect(mocks.complete).not.toHaveBeenCalled()
     expect(screen.getByTestId("account-chooser")).toBeTruthy()
+  })
+
+  it("keeps the account chooser mounted when a switch fails", async () => {
+    mocks.get.mockResolvedValue({ ok: { ...pending, forThisAccount: false } })
+    render(() => <TermsConsentRequest />)
+    const chooser = await waitFor(() => screen.getByTestId("account-chooser"))
+    fireEvent.click(chooser)
+    await settle()
+    expect(screen.getByTestId("account-chooser")).toBeTruthy()
+    expect(screen.getByText(/made for a different Ditto account/)).toBeTruthy()
+    expect(mocks.get).toHaveBeenCalledTimes(1)
   })
 
   it("leaves a completed request as it is", async () => {
