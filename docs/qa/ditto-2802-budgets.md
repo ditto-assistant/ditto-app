@@ -53,7 +53,7 @@ Same hard ceilings at 20k and 50k, including the throttled profiles:
 | Cold load max long task / TBT / count >50 ms    | <=100 ms / <=250 ms / <=10                    | Buffered PerformanceObserver, navigation through composer and launcher usability                                                                                                                                                                    |
 | Space switch max long task / TBT / count >50 ms | <=100 ms / <=100 ms / <=2                     | Ten Personal Space → ditto cycles                                                                                                                                                                                                                   |
 | Input delay p95 / max                           | <=50 ms / <=100 ms                            | Trusted keydown/click census + Event Timing; omitted sub-16 ms events conservatively bounded at 16 ms                                                                                                                                               |
-| Event duration p95 / max                        | <=100 ms / <=200 ms                           | Lab proxy for typing/clicks, not field INP; reported durations use an 8 ms rounding upper bound. Pause probes contribute input delay only. Missing event-role classification is inconclusive.                                                       |
+| Event duration p95 / max                        | <=100 ms / <=200 ms                           | Lab proxy for typing/clicks, not field INP; reported durations use an 8 ms rounding upper bound. Non-printing driver keys contribute input delay only. Missing event-role classification is inconclusive.                                           |
 | Cold navigation to composer and sidebar usable  | <=30 s                                        | Composer accepts/retains text and launcher opens                                                                                                                                                                                                    |
 | Warm-shell space switch to usable               | <=3 s                                         | Same text/launcher proof on every cycle                                                                                                                                                                                                             |
 | Chat / memory / sidebar scroll                  | >=55 FPS; p95 frame <=25 ms; max gap <=100 ms | Three trials each, 50 real wheel events at 100 ms spacing; measured scroll range/motion required                                                                                                                                                    |
@@ -196,8 +196,9 @@ That instrumentation can inflate memory peaks. The process and its descendants
 were confirmed stopped. JSON response byte counts are now recorded at
 construction with a bounded 64 KiB encoding scratch buffer; no response clone
 is read for instrumentation. Native JSON parsing is still measured at the
-consumer. An unregistered JSON response fails the opt-in benchmark rather
-than silently reporting zero bytes. Feedback retains only edited fields,
+consumer. An unregistered JSON response preserves its HTTP status/body and records a
+measurement coverage error. Missing byte metadata cannot pass the evaluator;
+it is never silently counted as zero bytes. Feedback retains only edited fields,
 not generated memory bodies, across subsequent detail and page reads.
 
 The `ee8697063` matrix is excluded too: review found that a synthetic Shift
@@ -222,8 +223,8 @@ emulator itself. No change in either number after the correction is an app
 performance improvement.
 
 Event Timing duration ends at the next render update ([W3C specification](https://www.w3.org/TR/event-timing/)). A non-text Pause probe can therefore
-wait for an unrelated later paint. The probe now tags trusted Pause events;
-they remain in the hardware input-delay census and are excluded only from
+wait for an unrelated later paint. The probe tags non-printing driver keys (Pause and Escape);
+these remain in the hardware input-delay census and are excluded only from
 the typing/click paint-duration census. The positive control verifies the tag.
 Unknown roles cannot pass.
 
@@ -247,3 +248,19 @@ bun scripts/tests/large-space-idle-control.ts
 This fixed control uses CPU 1x/4x/6x, three fresh contexts each, 5 s quieting
 and 10 s OS CPU windows. Run it separately from the app matrix. The refined
 acceptance protocol also rejects non-predeclared CPU/network/latency profiles.
+
+## Exact-head review corrections
+
+The ready PR received ditto-code approval at `b2b4fe539`, with three medium
+findings that are fixed before the next head. Unregistered raw JSON responses
+now retain their HTTP status/body and finish their request log, while an explicit
+measurement-coverage error prevents acceptance. A vanished renderer PID leaves
+kernel HWM missing instead of discarding completed phases; a missing HWM still
+cannot pass. Query diagnostics return an unknown item count for unknown or
+mixed page shapes, preserving zero only for recognized empty item arrays.
+
+The driver closes the launcher with Escape, rather than its toggle: selection
+can close the menu between a visibility read and a click, so a toggle can reopen
+it. This is a driver robustness correction, not an app performance improvement.
+Earlier launcher/space-switch timeouts remain incomplete; no app root cause is
+inferred from those timeouts alone. The frozen b2 matrix continues unchanged.

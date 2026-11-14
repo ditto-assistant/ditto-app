@@ -253,7 +253,7 @@ function installProbe() {
       (event) => {
         if (event.isTrusted) {
           const delayProbe =
-            event instanceof KeyboardEvent && event.key === "Pause"
+            event instanceof KeyboardEvent && event.key.length !== 1
           probe.countedEvents.push({
             name,
             start: event.timeStamp,
@@ -741,10 +741,9 @@ async function closeLauncher(page: Page) {
       .isVisible()
       .catch(() => false)
   ) {
-    await page
-      .getByRole("button", { name: /^Apps, code and tools/ })
-      .first()
-      .click()
+    // Selection may close the menu between the visibility read and this
+    // action. Escape is idempotent; clicking its toggle can reopen it.
+    await page.keyboard.press("Escape")
     await page
       .locator(".launcher__label:visible")
       .first()
@@ -1327,7 +1326,11 @@ async function oneRun(
     if (last) {
       // Kernel lifetime high-water marks cover spikes while CDP is blocked.
       // Summing frame-process peaks is conservative if peaks did not coincide.
-      last.tabRendererHwmBytes = rendererHighWaterBytes()
+      try {
+        last.tabRendererHwmBytes = rendererHighWaterBytes()
+      } catch (memoryError) {
+        console.error("Run RSS high-water unavailable", String(memoryError))
+      }
     }
     if (last) {
       last.allRequests = await page.evaluate(

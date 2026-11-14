@@ -171,8 +171,8 @@ export function evaluateLargeSpaceBudgets(phases: BudgetPhase[]) {
     () => 16
   )
   const delays = [...samples.map((e) => e.delay), ...censored]
-  // Pause measures event-loop availability, but it intentionally makes no UI
-  // response. Its wait for an unrelated later paint is not typing/click INP.
+  // Non-printing driver keys measure event-loop availability. Their wait for
+  // an unrelated later paint is not the typing/click presentation proxy.
   const census = phases.flatMap((p) => p.countedEvents ?? [])
   if (
     samples.some((e) => e.delayProbe === undefined) ||
@@ -207,6 +207,8 @@ export function evaluateLargeSpaceBudgets(phases: BudgetPhase[]) {
 
   const requests = phases.at(-1)?.allRequests
   if (!requests?.length) missing.push("completed API corpus")
+  if (requests?.some((r) => r.measurementError))
+    missing.push("API measurement coverage")
   const jsonRequests = (requests ?? []).filter(
     (r) => !r.aborted && r.bodyBytes !== undefined && r.bodyBytes > 0
   )

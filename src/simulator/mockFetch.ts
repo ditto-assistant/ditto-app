@@ -332,8 +332,8 @@ export async function fetchWithDittoHeadersForUser(
     // decoder and the logical encoded body instead of adding a second parse.
     const bodyBytes = simulatorResponseBodyBytes(response)
     if (bodyBytes === undefined)
-      throw new Error("Benchmark JSON response has no byte-count metadata")
-    record.bodyBytes = bodyBytes
+      record.measurementError = "JSON response has no byte-count metadata"
+    else record.bodyBytes = bodyBytes
     const json = response.json.bind(response)
     response.json = async () => {
       const start = performance.now()

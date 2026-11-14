@@ -1652,14 +1652,16 @@ export function installSimulatorControls(
             const data = query.state.data as
               | { pages?: { items?: unknown[] }[] }
               | undefined
-            return Array.isArray(data?.pages)
-              ? data.pages.reduce(
-                  (count, page) =>
-                    count +
-                    (Array.isArray(page?.items) ? page.items.length : 0),
-                  0
-                )
-              : undefined
+            if (
+              !Array.isArray(data?.pages) ||
+              data.pages.length === 0 ||
+              data.pages.some((page) => !Array.isArray(page?.items))
+            )
+              return undefined
+            return data.pages.reduce(
+              (count, page) => count + page.items!.length,
+              0
+            )
           })(),
           observerCount: query.getObserversCount(),
           dataUpdatedAt: query.state.dataUpdatedAt,

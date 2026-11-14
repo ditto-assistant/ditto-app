@@ -29,6 +29,8 @@ export type SimulatorRequestRecord = {
   serializeMs?: number
   jsonParseMs?: number
   validationMs?: number
+  /** Instrumentation coverage failure; never an application HTTP error. */
+  measurementError?: string
 }
 
 declare global {

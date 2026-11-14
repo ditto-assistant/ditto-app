@@ -199,4 +199,24 @@ describe("large-space budget evaluator (synthetic test records, not measurements
     result = evaluateLargeSpaceBudgets(phases)
     expect(result.failures).toContain("idle_new_api_requests: 1 > 0")
   })
+  it("cannot pass an HTTP response whose JSON measurements are missing", () => {
+    const phases = fixture()
+    phases.at(-1)!.allRequests!.push({
+      path: "/api/unregistered-json",
+      method: "GET",
+      start: 1,
+      end: 2,
+      measurementError: "missing byte metadata",
+    })
+    const result = evaluateLargeSpaceBudgets(phases)
+    expect(result.verdict).toBe("INCONCLUSIVE")
+    expect(result.missing).toContain("API measurement coverage")
+  })
+  it("cannot pass when the renderer kernel high-water counter is unavailable", () => {
+    const phases = fixture()
+    phases.at(-1)!.tabRendererHwmBytes = undefined
+    const result = evaluateLargeSpaceBudgets(phases)
+    expect(result.verdict).toBe("INCONCLUSIVE")
+    expect(result.metrics.kernel_tab_renderer_rss_hwm_mib).toBeNull()
+  })
 })
