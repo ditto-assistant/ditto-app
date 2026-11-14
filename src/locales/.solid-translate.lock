@@ -51701,6 +51701,370 @@
     "Opening the editor…": {
       "hash": "cc472a43edf67a35",
       "source": "Opening the editor…"
+    },
+    "Approve in browser": {
+      "hash": "111583a87a9d7459",
+      "source": "Approve in browser"
+    },
+    "Approve sign-in to Ditto Desktop": {
+      "hash": "865aa5e1815abd3b",
+      "source": "Approve sign-in to Ditto Desktop"
+    },
+    "Approve the request in your wallet…": {
+      "hash": "4fd75871d5dc5fce",
+      "source": "Approve the request in your wallet…"
+    },
+    "Bittensor wallet": {
+      "hash": "551da3f882c55e36",
+      "source": "Bittensor wallet"
+    },
+    "Check the coldkey address": {
+      "hash": "632661e3d5ce079b",
+      "source": "Check the coldkey address"
+    },
+    "Checking for btcli…": {
+      "hash": "4ba713ed755533e3",
+      "source": "Checking for btcli…"
+    },
+    "Choose your coldkey. Your wallet will ask you to approve.": {
+      "hash": "07f6cea77d9a107b",
+      "source": "Choose your coldkey. Your wallet will ask you to approve."
+    },
+    "Codes match": {
+      "hash": "cb96bc7f87d2a3cb",
+      "source": "Codes match"
+    },
+    "Coldkey address": {
+      "hash": "9ebe948bd3abcc9a",
+      "source": "Coldkey address"
+    },
+    "Coldkey linked.": {
+      "hash": "68f581d812b60359",
+      "source": "Coldkey linked."
+    },
+    "Coldkey removed.": {
+      "hash": "de1f00ef1400d4b0",
+      "source": "Coldkey removed."
+    },
+    "Coldkeys linked to this account. A sign-in coldkey can sign in to Ditto without an email.": {
+      "hash": "029417f5e6bdd89f",
+      "source": "Coldkeys linked to this account. A sign-in coldkey can sign in to Ditto without an email."
+    },
+    "Connect wallet": {
+      "hash": "7b1f118169bc487d",
+      "source": "Connect wallet"
+    },
+    "Connect wallet and approve": {
+      "hash": "25b10d62164e8aa2",
+      "source": "Connect wallet and approve"
+    },
+    "Connect your Polkadot-compatible wallet (Talisman, SubWallet or Polkadot.js), choose your coldkey and approve the request.": {
+      "hash": "6242b4809a9aa7db",
+      "source": "Connect your Polkadot-compatible wallet (Talisman, SubWallet or Polkadot.js), choose your coldkey and approve the request."
+    },
+    "Connect your wallet and approve with coldkey {0}. Your wallet will show this message:": {
+      "hash": "abd3b501bc563172",
+      "source": "Connect your wallet and approve with coldkey {0}. Your wallet will show this message:"
+    },
+    "Continue only if Ditto Desktop shows this code:": {
+      "hash": "1ac6c1dbd56607fd",
+      "source": "Continue only if Ditto Desktop shows this code:"
+    },
+    "Continue with a Bittensor wallet": {
+      "hash": "8600a2e6e5571d0c",
+      "source": "Continue with a Bittensor wallet"
+    },
+    "Couldn't approve the sign-in": {
+      "hash": "72566b0eb74f7c0b",
+      "source": "Couldn't approve the sign-in"
+    },
+    "Couldn't link your coldkey": {
+      "hash": "674f9542f818034d",
+      "source": "Couldn't link your coldkey"
+    },
+    "Couldn't load the sign-in request": {
+      "hash": "f728e180a49d06e3",
+      "source": "Couldn't load the sign-in request"
+    },
+    "Couldn't load your coldkeys. Try again later.": {
+      "hash": "25699f1a48d6e74b",
+      "source": "Couldn't load your coldkeys. Try again later."
+    },
+    "Couldn't remove the coldkey": {
+      "hash": "ddb98cf8b9c5c8bc",
+      "source": "Couldn't remove the coldkey"
+    },
+    "Couldn't sign in with your wallet": {
+      "hash": "8f21d51c3db65536",
+      "source": "Couldn't sign in with your wallet"
+    },
+    "Ditto signs in with a coldkey. Choose your coldkey and try again.": {
+      "hash": "25fd658d0c0b115c",
+      "source": "Ditto signs in with a coldkey. Choose your coldkey and try again."
+    },
+    "Enter the address of your coldkey. It starts with 5.": {
+      "hash": "f1b69a277940c6fb",
+      "source": "Enter the address of your coldkey. It starts with 5."
+    },
+    "If you didn't just choose to sign in in Ditto Desktop, close this tab.": {
+      "hash": "2cfb724bd74891a0",
+      "source": "If you didn't just choose to sign in in Ditto Desktop, close this tab."
+    },
+    "Install a wallet that works with Polkadot, such as Talisman, SubWallet or Polkadot.js. Add your coldkey, then try again.": {
+      "hash": "a46a946377033413",
+      "source": "Install a wallet that works with Polkadot, such as Talisman, SubWallet or Polkadot.js. Add your coldkey, then try again."
+    },
+    "It can't sign a plain message. Try Talisman, SubWallet or Polkadot.js.": {
+      "hash": "b281e2a865f1e32f",
+      "source": "It can't sign a plain message. Try Talisman, SubWallet or Polkadot.js."
+    },
+    "It's already linked to a different Ditto account. Sign in with it there, or link another coldkey.": {
+      "hash": "e4096053dad54705",
+      "source": "It's already linked to a different Ditto account. Sign in with it there, or link another coldkey."
+    },
+    "It's on an account as a payment key, so it can't sign in. Use another coldkey.": {
+      "hash": "9258f66e6c4878e9",
+      "source": "It's on an account as a payment key, so it can't sign in. Use another coldkey."
+    },
+    "Link a coldkey": {
+      "hash": "772dadc45a61313a",
+      "source": "Link a coldkey"
+    },
+    "Link another coldkey or a sign-in method before removing this one.": {
+      "hash": "e780180b0b379b7d",
+      "source": "Link another coldkey or a sign-in method before removing this one."
+    },
+    "Link coldkey": {
+      "hash": "7889d2970ab437ca",
+      "source": "Link coldkey"
+    },
+    "Linked coldkeys": {
+      "hash": "7b23f1bab18630df",
+      "source": "Linked coldkeys"
+    },
+    "Loading the sign-in request…": {
+      "hash": "0ddbe5503ee9f8d6",
+      "source": "Loading the sign-in request…"
+    },
+    "No coldkey to choose": {
+      "hash": "4f84610a259245e7",
+      "source": "No coldkey to choose"
+    },
+    "No coldkeys linked yet.": {
+      "hash": "c33d3fb8d6db4dac",
+      "source": "No coldkeys linked yet."
+    },
+    "No wallet found": {
+      "hash": "18345ff1c4a79fbd",
+      "source": "No wallet found"
+    },
+    "Open this link in the browser where your wallet is installed, then approve the request there.": {
+      "hash": "05779ebb4aaf90e8",
+      "source": "Open this link in the browser where your wallet is installed, then approve the request there."
+    },
+    "Paste the signature btcli printed, then try again.": {
+      "hash": "ea82bc24307c37bc",
+      "source": "Paste the signature btcli printed, then try again."
+    },
+    "Payment key": {
+      "hash": "47d7d46d2efe5f67",
+      "source": "Payment key"
+    },
+    "Reference: {0}": {
+      "hash": "b6d14dcfa769683c",
+      "source": "Reference: {0}"
+    },
+    "Refresh the list to see your current wallet keys.": {
+      "hash": "cd80e1ca4c6ec5a5",
+      "source": "Refresh the list to see your current wallet keys."
+    },
+    "Remove coldkey {{address}}": {
+      "hash": "8602421175f2339f",
+      "source": "Remove coldkey {{address}}"
+    },
+    "Request declined in your wallet": {
+      "hash": "a746f06ac64d9404",
+      "source": "Request declined in your wallet"
+    },
+    "Requests last a few minutes. Start again.": {
+      "hash": "94447c5db439f770",
+      "source": "Requests last a few minutes. Start again."
+    },
+    "Return to Ditto Desktop": {
+      "hash": "4330b88c6cb58571",
+      "source": "Return to Ditto Desktop"
+    },
+    "Run this in Command Prompt and sign with your coldkey. Then paste the signature btcli prints.": {
+      "hash": "a0fded08b256f732",
+      "source": "Run this in Command Prompt and sign with your coldkey. Then paste the signature btcli prints."
+    },
+    "Run this in your terminal and sign with your coldkey. Then paste the signature btcli prints.": {
+      "hash": "e792b27ebf043d30",
+      "source": "Run this in your terminal and sign with your coldkey. Then paste the signature btcli prints."
+    },
+    "Sign in to the account you were linking the coldkey to, then try again.": {
+      "hash": "0b84d9acaeedb61c",
+      "source": "Sign in to the account you were linking the coldkey to, then try again."
+    },
+    "Sign in with a Bittensor wallet": {
+      "hash": "ab2fa439f82a046b",
+      "source": "Sign in with a Bittensor wallet"
+    },
+    "Sign in with Bittensor": {
+      "hash": "5c0ff7a1de616cc0",
+      "source": "Sign in with Bittensor"
+    },
+    "Sign in with your Bittensor coldkey. No email needed. Your wallet signs a one-time message; Ditto never sees your keys.": {
+      "hash": "137bec5e0ea0a98c",
+      "source": "Sign in with your Bittensor coldkey. No email needed. Your wallet signs a one-time message; Ditto never sees your keys."
+    },
+    "Sign the exact message with the coldkey whose address you entered, then try again.": {
+      "hash": "5b598ed5eb0bf6b0",
+      "source": "Sign the exact message with the coldkey whose address you entered, then try again."
+    },
+    "Sign with btcli": {
+      "hash": "959d69d423963c03",
+      "source": "Sign with btcli"
+    },
+    "Sign with the same coldkey you used before, from the same wallet.": {
+      "hash": "a2f20b137f3b0a55",
+      "source": "Sign with the same coldkey you used before, from the same wallet."
+    },
+    "Signature": {
+      "hash": "f1a73e2204a11407",
+      "source": "Signature"
+    },
+    "That coldkey is no longer linked": {
+      "hash": "f1dafbc95d240f98",
+      "source": "That coldkey is no longer linked"
+    },
+    "That isn't a signature": {
+      "hash": "1ea9c141af0d0274",
+      "source": "That isn't a signature"
+    },
+    "The browser page shows this code": {
+      "hash": "7b971e25ecc4f620",
+      "source": "The browser page shows this code"
+    },
+    "The public address of your coldkey. Ditto never reads your wallet files.": {
+      "hash": "3088a7dd63866d1e",
+      "source": "The public address of your coldkey. Ditto never reads your wallet files."
+    },
+    "The signature doesn't match": {
+      "hash": "92049f6e25258673",
+      "source": "The signature doesn't match"
+    },
+    "This coldkey belongs to another account": {
+      "hash": "2fdb121945926c7b",
+      "source": "This coldkey belongs to another account"
+    },
+    "This coldkey will no longer sign in to this account.": {
+      "hash": "8946d65e6335ab03",
+      "source": "This coldkey will no longer sign in to this account."
+    },
+    "This is a payment key": {
+      "hash": "57f5c3e072fb656e",
+      "source": "This is a payment key"
+    },
+    "This is your only way to sign in": {
+      "hash": "0499eab79cc6e804",
+      "source": "This is your only way to sign in"
+    },
+    "This key can't be used": {
+      "hash": "a50f4e053c40a823",
+      "source": "This key can't be used"
+    },
+    "This request expired or was already used. Go back to Ditto Desktop and start again.": {
+      "hash": "a9843f9ce38e8dfc",
+      "source": "This request expired or was already used. Go back to Ditto Desktop and start again."
+    },
+    "This sign-in request expired": {
+      "hash": "b1b437dd1b47dee4",
+      "source": "This sign-in request expired"
+    },
+    "This wallet can't sign in to Ditto": {
+      "hash": "0e200f3f077c91e4",
+      "source": "This wallet can't sign in to Ditto"
+    },
+    "To link a coldkey from the desktop app, install btcli. You can also link one from Ditto in your browser.": {
+      "hash": "b57e22bdd4fc9e54",
+      "source": "To link a coldkey from the desktop app, install btcli. You can also link one from Ditto in your browser."
+    },
+    "Too many attempts": {
+      "hash": "91434030e9470460",
+      "source": "Too many attempts"
+    },
+    "Too many new accounts from this network": {
+      "hash": "e65cbba57b290c6b",
+      "source": "Too many new accounts from this network"
+    },
+    "Try again in a few minutes, or use another sign-in method.": {
+      "hash": "ad30110c1fd956f5",
+      "source": "Try again in a few minutes, or use another sign-in method."
+    },
+    "Try again later, or sign in with a coldkey you've used before.": {
+      "hash": "b69680bb30f3bae0",
+      "source": "Try again later, or sign in with a coldkey you've used before."
+    },
+    "Use your Bittensor coldkey to sign in": {
+      "hash": "1364e295ce328449",
+      "source": "Use your Bittensor coldkey to sign in"
+    },
+    "Use your coldkey": {
+      "hash": "ccbde6b4052df070",
+      "source": "Use your coldkey"
+    },
+    "Use your coldkey. No email or ID needed.": {
+      "hash": "5df0d0501a21a6ca",
+      "source": "Use your coldkey. No email or ID needed."
+    },
+    "Wait a moment, then try again.": {
+      "hash": "e87b18e271563fce",
+      "source": "Wait a moment, then try again."
+    },
+    "Waiting for approval…": {
+      "hash": "209d60ad4a224fc0",
+      "source": "Waiting for approval…"
+    },
+    "Wallet accounts": {
+      "hash": "e712fa8e3a1e75c3",
+      "source": "Wallet accounts"
+    },
+    "Wallet sign-in is unavailable right now": {
+      "hash": "67017fdeb16882fb",
+      "source": "Wallet sign-in is unavailable right now"
+    },
+    "We opened Ditto in your browser. Connect your wallet there and approve the request for coldkey {0}.": {
+      "hash": "9292b6cdebf7cf1a",
+      "source": "We opened Ditto in your browser. Connect your wallet there and approve the request for coldkey {0}."
+    },
+    "When Ditto offers Bittensor sign-in, use your browser wallet on the web or PWA, or complete sign-in through your system browser on Ditto Desktop. View and unlink connected coldkeys in Account settings.": {
+      "hash": "631c739f66a1d19b",
+      "source": "When Ditto offers Bittensor sign-in, use your browser wallet on the web or PWA, or complete sign-in through your system browser on Ditto Desktop. View and unlink connected coldkeys in Account settings."
+    },
+    "You approved the sign-in. Ditto Desktop finishes it in a moment. You can close this tab.": {
+      "hash": "69649d278507d172",
+      "source": "You approved the sign-in. Ditto Desktop finishes it in a moment. You can close this tab."
+    },
+    "You switched accounts": {
+      "hash": "a8e1d5510ced84e4",
+      "source": "You switched accounts"
+    },
+    "Your wallet didn't share a coldkey with Ditto. Add or import your coldkey in the wallet and allow Ditto to see it.": {
+      "hash": "b73962f8e8c8701a",
+      "source": "Your wallet didn't share a coldkey with Ditto. Add or import your coldkey in the wallet and allow Ditto to see it."
+    },
+    "Your wallet doesn't have coldkey {0}. Add it to your wallet and allow Ditto to see it, or start again in Ditto Desktop with another coldkey.": {
+      "hash": "50fe5b8ad32dfd50",
+      "source": "Your wallet doesn't have coldkey {0}. Add it to your wallet and allow Ditto to see it, or start again in Ditto Desktop with another coldkey."
+    },
+    "Your wallet holds coldkey {0} as an {1} key, but Ditto Desktop asked for an {2} key, so it can't approve this sign-in. Sign in with Ditto in this browser instead, where your wallet signs with the key type it has.": {
+      "hash": "31aa12bf8220aa38",
+      "source": "Your wallet holds coldkey {0} as an {1} key, but Ditto Desktop asked for an {2} key, so it can't approve this sign-in. Sign in with Ditto in this browser instead, where your wallet signs with the key type it has."
+    },
+    "Your wallet signed nothing. Try again when you're ready.": {
+      "hash": "262d34361cec9a3a",
+      "source": "Your wallet signed nothing. Try again when you're ready."
     }
   }
 }
