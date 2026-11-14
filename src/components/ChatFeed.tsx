@@ -902,6 +902,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     userGesture = false,
     underfill = false
   ) => {
+    // Every automatic page starts here: none for a transcript nobody can see.
+    if (!canPageHistory()) return
     const scope = feedKey()
     if (userGesture) underfillRounds.delete(scope)
     const failure = autoLoadFailed.get(scope)
@@ -1496,13 +1498,43 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
+  // DITTO-2802: "If it is not visible, don't load it." Older history is paged
+  // only into a transcript the reader can see. Memories, Files, Settings and
+  // the other surfaces unmount the scroller; the notification cards keep it
+  // mounted under their stage, and Home renders in place of its rows.
+  const transcriptShown = createMemo(
+    () =>
+      feedScrollReady() &&
+      !showHome() &&
+      !(hasNotificationsSurface() && cardSurfaceView() === "cards")
+  )
+  // Asked when a page would start, so a background tab or a pane laid out
+  // with no box (display: none) does not page either.
+  const canPageHistory = () => {
+    const view = feedScroll?.element
+    return (
+      transcriptShown() &&
+      !!view?.isConnected &&
+      view.clientHeight > 0 &&
+      document.visibilityState !== "hidden"
+    )
+  }
+  // Leaving stops the older page this feed asked for: its rows would land
+  // where nobody reads them. A head refresh is left alone, and the pages
+  // already held stay (the cancel reverts to the cache as it stands).
+  createEffect(transcriptShown, (shown, wasShown) => {
+    if (!shown && wasShown && autoLoadPending.has(feedKey()))
+      conversationHistory.cancelOlderPageFetch()
+  })
+
   // A refresh can temporarily make an automatic page request a no-op.
-  // Recheck once it completes even when the feed's dimensions did not change.
+  // Recheck once it completes even when the feed's dimensions did not change,
+  // and when the transcript is shown again: it resumes filling where it left.
   createEffect(
     () =>
-      [feedKey(), feedScrollReady(), conversationHistory.isFetching()] as const,
-    ([scope, ready, fetching]) => {
-      if (!ready || fetching) return
+      [feedKey(), transcriptShown(), conversationHistory.isFetching()] as const,
+    ([scope, shown, fetching]) => {
+      if (!shown || fetching) return
       requestAnimationFrame(() => {
         if (
           feedKey() === scope &&

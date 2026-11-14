@@ -2162,6 +2162,153 @@ describe("cached conversation startup", () => {
     )
   })
 
+  describe("an older page the reader left before it arrived (DITTO-2802)", () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const mainKey = ["conversations", "user-1", "", "main"]
+    const ids = (ctx: () => ConversationContext) =>
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    // The older page waits until released or aborted; the head page answers
+    // at once unless `holdHead` is set.
+    const feed = () => {
+      const older: AbortSignal[] = []
+      const head: AbortSignal[] = []
+      const cursors: (string | null)[] = []
+      const gates = { holdOlder: true, holdHead: false }
+      let releaseOlder!: () => void
+      let releaseHead!: () => void
+      const olderGate = new Promise<void>((r) => (releaseOlder = r))
+      const headGate = new Promise<void>((r) => (releaseHead = r))
+      const wait = (gate: Promise<void>, signal?: AbortSignal) =>
+        new Promise<void>((resolve, reject) => {
+          void gate.then(resolve)
+          signal?.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          })
+        })
+      fetchMock.mockImplementation(
+        async (
+          url: () => string,
+          _schema: unknown,
+          init?: { signal?: AbortSignal }
+        ) => {
+          const cursor = new URL(
+            url(),
+            "https://example.test"
+          ).searchParams.get("cursor")
+          cursors.push(cursor)
+          if (!cursor) {
+            if (gates.holdHead) {
+              if (init?.signal) head.push(init.signal)
+              await wait(headGate, init?.signal)
+            }
+            return { items: [pair("newest")], nextCursor: "older-cursor" }
+          }
+          if (init?.signal) older.push(init.signal)
+          if (gates.holdOlder) await wait(olderGate, init?.signal)
+          return { items: [pair("older")], nextCursor: "" }
+        }
+      )
+      return {
+        older,
+        head,
+        cursors,
+        gates,
+        releaseOlder: () => {
+          gates.holdOlder = false
+          releaseOlder()
+        },
+        releaseHead: () => {
+          gates.holdHead = false
+          releaseHead()
+        },
+      }
+    }
+    const openMain = async () => {
+      const ctx = renderProvider()
+      await waitFor(() => expect(ids(ctx)).toEqual(["newest"]))
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      return ctx
+    }
+
+    it("aborts it, keeps the pages held, and asks for the same cursor next", async () => {
+      const page = feed()
+      const ctx = await openMain()
+      const load = ctx().fetchNextPageIfIdle()
+      await waitFor(() => expect(page.older).toHaveLength(1))
+      expect(ctx().isFetchingNextPage()).toBe(true)
+
+      expect(ctx().cancelOlderPageFetch()).toBe(true)
+      expect(page.older[0].aborted).toBe(true)
+      // No page was added, and the caller is told so.
+      expect(await load).toBe(false)
+      expect(
+        (queryClient.getQueryData(mainKey) as { pageParams: unknown[] })
+          .pageParams
+      ).toEqual([""])
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
+      expect(ids(ctx)).toEqual(["newest"])
+      expect(ctx().hasNextPage()).toBe(true)
+      expect(ctx().cancelOlderPageFetch()).toBe(false)
+
+      page.releaseOlder()
+      expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+      await waitFor(() => expect(ids(ctx)).toEqual(["newest", "older"]))
+      expect(page.cursors.filter(Boolean)).toEqual([
+        "older-cursor",
+        "older-cursor",
+      ])
+    })
+
+    it("keeps a row written to the feed while it was in flight", async () => {
+      const page = feed()
+      const ctx = await openMain()
+      const load = ctx().fetchNextPageIfIdle()
+      await waitFor(() => expect(page.older).toHaveLength(1))
+      // A frame from another device lands mid-request.
+      queryClient.setQueryData(
+        mainKey,
+        (old: { pages: { items: unknown[] }[]; pageParams: unknown[] }) => ({
+          ...old,
+          pages: [
+            { ...old.pages[0], items: [pair("arrived"), ...old.pages[0].items] },
+            ...old.pages.slice(1),
+          ],
+        })
+      )
+      expect(ctx().cancelOlderPageFetch()).toBe(true)
+      expect(await load).toBe(false)
+      await waitFor(() => expect(ids(ctx)).toEqual(["arrived", "newest"]))
+    })
+
+    it("leaves a head refresh running", async () => {
+      const page = feed()
+      const ctx = await openMain()
+      const load = ctx().fetchNextPageIfIdle()
+      await waitFor(() => expect(page.older).toHaveLength(1))
+      // A refresh takes the feed over from the older page (cancelRefetch).
+      page.gates.holdHead = true
+      const refresh = ctx().refetch()
+      await waitFor(() => expect(page.head).toHaveLength(1))
+      expect(ctx().cancelOlderPageFetch()).toBe(false)
+      expect(page.head[0].aborted).toBe(false)
+      page.releaseOlder()
+      page.releaseHead()
+      await refresh
+      await load
+      expect(page.head[0].aborted).toBe(false)
+    })
+  })
+
   it.each([0, 1, 13])(
     "keeps the loaded message range across a refresh with %s new head pairs",
     async (arrivals) => {
