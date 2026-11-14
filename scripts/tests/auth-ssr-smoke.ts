@@ -273,6 +273,13 @@ const fixture = createServer(async (request, response) => {
         json(response, 401, { code: "session_ended" })
         return
       }
+      // Only the active account's cookie is expired here, so signing out any
+      // other account is refused rather than faked: a caller that names the
+      // wrong account fails the case.
+      if (target !== actor) {
+        json(response, 409, { code: "fixture_signs_out_active_only" })
+        return
+      }
       json(response, 200, {}, [`__session=; Path=/; Max-Age=0`])
       return
     }
@@ -1091,6 +1098,12 @@ try {
         page.getByRole("button", { name: "Decline and sign out" }).click(),
       ])
       check(logout.status() === 303, `decline signs out: ${logout.status()}`)
+      check(
+        new URLSearchParams(logout.request().postData() || "").get(
+          "userID"
+        ) === "person-a",
+        "decline signs out the account the step was shown for"
+      )
       const after = mutationCalls().slice(before)
       check(
         after.some(
