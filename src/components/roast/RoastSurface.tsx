@@ -542,6 +542,7 @@ function ShareDialog(props: {
   const [showSnippets, setShowSnippets] = createSignal(false)
   const [preview, setPreview] = createSignal<{ url: string; blob: Blob }>()
   const [busy, setBusy] = createSignal(false)
+  const [failed, setFailed] = createSignal(false)
   let renderSeq = 0
 
   const release = () => {
@@ -560,6 +561,7 @@ function ShareDialog(props: {
     // downloaded or shared while the new one renders.
     release()
     setPreview(undefined)
+    setFailed(false)
     try {
       const intensityLabel = t(INTENSITY_COPY[props.result.intensity].label)
       const model = shareCardModel(
@@ -586,6 +588,7 @@ function ShareDialog(props: {
       setPreview({ url: URL.createObjectURL(blob), blob })
     } catch (error) {
       console.warn("[roast] share card render failed", error)
+      if (seq === renderSeq) setFailed(true)
     } finally {
       if (seq === renderSeq) setBusy(false)
     }
@@ -667,7 +670,19 @@ function ShareDialog(props: {
         <div class="max-h-[42dvh] overflow-y-auto rounded-xl border border-border bg-muted/30">
           <Show
             when={preview()}
-            fallback={<div class="h-64 animate-pulse bg-muted/60" />}
+            fallback={
+              failed() ? (
+                <p class="p-6 text-sm text-muted-foreground">
+                  {t(
+                    msg(
+                      "Couldn't draw your card. Toggle snippet text to try again."
+                    )
+                  )}
+                </p>
+              ) : (
+                <div class="h-64 animate-pulse bg-muted/60" />
+              )
+            }
           >
             {(p) => (
               <img
