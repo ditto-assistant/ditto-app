@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
   For,
   lazy,
   Loading,
@@ -14,7 +15,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import { SubjectDirectory } from "@/components/SubjectSurface"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import {
   FileFilterMenu,
   fileKind,
@@ -172,28 +173,39 @@ export default function FilesSurface() {
               visible={canReturnToTasks() && !isWide()}
               onReturn={returnFromFiles}
             />
-            <Loading
+            {/* A preview chunk that fails to load (a deploy removed it, the
+                network dropped) stays in this pane; the folder list and the
+                return control above keep working. */}
+            <Errored
               fallback={
-                <div class="directory-state" role="status">
-                  Opening file…
+                <div class="directory-state" role="alert">
+                  <T>Couldn't open this file. Reload to try again.</T>
                 </div>
               }
             >
-              <FilePreview
-                focusDocument
-                target={target()}
-                onBack={directory.showList}
-                backLabel={
-                  isWide()
-                    ? "Close file preview"
-                    : t(msg("Back to {{folder}}"), {
-                        folder: directory.categoryLabel(),
-                      })
+              <Loading
+                fallback={
+                  <div class="directory-state" role="status">
+                    Opening file…
+                  </div>
                 }
-                backText={directory.categoryLabel()}
-                onArtifactResolved={directory.noteOpenedArtifact}
-              />
-            </Loading>
+              >
+                <FilePreview
+                  focusDocument
+                  target={target()}
+                  onBack={directory.showList}
+                  backLabel={
+                    isWide()
+                      ? "Close file preview"
+                      : t(msg("Back to {{folder}}"), {
+                          folder: directory.categoryLabel(),
+                        })
+                  }
+                  backText={directory.categoryLabel()}
+                  onArtifactResolved={directory.noteOpenedArtifact}
+                />
+              </Loading>
+            </Errored>
           </aside>
         )}
       </Show>
