@@ -24,6 +24,9 @@ const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173").replace(
   ""
 )
 const CYCLES = Number(process.env.SWITCH_REFETCH_CYCLES ?? "3")
+// Zero cycles would exercise nothing and still pass.
+if (!Number.isInteger(CYCLES) || CYCLES < 1)
+  throw new Error("SWITCH_REFETCH_CYCLES must be a positive integer")
 const HOLD_MS = 2500
 // The held access response plus generous margin; the unfixed build never
 // lands at all.
