@@ -379,7 +379,7 @@ function Hunk(props: {
           {(line) => (
             <DiffRow
               line={line()}
-              decided={!pending()}
+              decided={props.item.status === "accepted"}
               choosable={pending() && props.item.kind === "contradiction"}
               onChoose={() => setChoice(line().pairID)}
               onOpen={() =>
