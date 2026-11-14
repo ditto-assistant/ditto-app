@@ -52065,6 +52065,18 @@
     "Your wallet signed nothing. Try again when you're ready.": {
       "hash": "262d34361cec9a3a",
       "source": "Your wallet signed nothing. Try again when you're ready."
+    },
+    "Switch spaces reliably": {
+      "hash": "8765af9c3ccfe6a7",
+      "source": "Switch spaces reliably"
+    },
+    "Switch spaces while access is refreshing": {
+      "hash": "42988a9ce9dec839",
+      "source": "Switch spaces while access is refreshing"
+    },
+    "You can now switch spaces even while Ditto refreshes which spaces you can access. The switch completes without getting stuck or interrupting your session.": {
+      "hash": "d03b31e033e99ed4",
+      "source": "You can now switch spaces even while Ditto refreshes which spaces you can access. The switch completes without getting stuck or interrupting your session."
     }
   }
 }
