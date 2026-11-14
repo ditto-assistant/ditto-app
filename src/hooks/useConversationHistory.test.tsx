@@ -2177,13 +2177,18 @@ describe("cached conversation startup", () => {
       ctx()
         .messages()
         .map((m) => m.id)
-    // The older page waits until released or aborted; the head page answers
-    // at once unless `holdHead` is set.
+    // History is newest → older-1 → older-2. The page at `gates.hold` waits
+    // until released or aborted; the head answers at once unless `holdHead`.
+    const NEXT: Record<string, { id: string; next: string }> = {
+      "": { id: "newest", next: "c1" },
+      c1: { id: "older-1", next: "c2" },
+      c2: { id: "older-2", next: "" },
+    }
     const feed = () => {
       const older: AbortSignal[] = []
       const head: AbortSignal[] = []
       const cursors: (string | null)[] = []
-      const gates = { holdOlder: true, holdHead: false }
+      const gates = { hold: "c1" as string | null, holdHead: false }
       let releaseOlder!: () => void
       let releaseHead!: () => void
       const olderGate = new Promise<void>((r) => (releaseOlder = r))
@@ -2201,21 +2206,20 @@ describe("cached conversation startup", () => {
           _schema: unknown,
           init?: { signal?: AbortSignal }
         ) => {
-          const cursor = new URL(
-            url(),
-            "https://example.test"
-          ).searchParams.get("cursor")
+          const cursor =
+            new URL(url(), "https://example.test").searchParams.get("cursor") ??
+            ""
           cursors.push(cursor)
-          if (!cursor) {
-            if (gates.holdHead) {
-              if (init?.signal) head.push(init.signal)
-              await wait(headGate, init?.signal)
-            }
-            return { items: [pair("newest")], nextCursor: "older-cursor" }
+          if (!cursor && gates.holdHead) {
+            if (init?.signal) head.push(init.signal)
+            await wait(headGate, init?.signal)
           }
-          if (init?.signal) older.push(init.signal)
-          if (gates.holdOlder) await wait(olderGate, init?.signal)
-          return { items: [pair("older")], nextCursor: "" }
+          if (cursor && cursor === gates.hold) {
+            if (init?.signal) older.push(init.signal)
+            await wait(olderGate, init?.signal)
+          }
+          const { id, next } = NEXT[cursor]
+          return { items: [pair(id)], nextCursor: next }
         }
       )
       return {
@@ -2224,7 +2228,7 @@ describe("cached conversation startup", () => {
         cursors,
         gates,
         releaseOlder: () => {
-          gates.holdOlder = false
+          gates.hold = null
           releaseOlder()
         },
         releaseHead: () => {
@@ -2242,7 +2246,12 @@ describe("cached conversation startup", () => {
 
     it("aborts it, keeps the pages held, and asks for the same cursor next", async () => {
       const page = feed()
+      page.gates.hold = "c2"
       const ctx = await openMain()
+      // Two pages held before the reader asks for a third.
+      expect(await ctx().fetchNextPageIfIdle()).toBe(true)
+      await waitFor(() => expect(ids(ctx)).toEqual(["newest", "older-1"]))
+      await waitFor(() => expect(ctx().isFetching()).toBe(false))
       const load = ctx().fetchNextPageIfIdle()
       await waitFor(() => expect(page.older).toHaveLength(1))
       expect(ctx().isFetchingNextPage()).toBe(true)
@@ -2254,19 +2263,18 @@ describe("cached conversation startup", () => {
       expect(
         (queryClient.getQueryData(mainKey) as { pageParams: unknown[] })
           .pageParams
-      ).toEqual([""])
+      ).toEqual(["", "c1"])
       await waitFor(() => expect(ctx().isFetching()).toBe(false))
-      expect(ids(ctx)).toEqual(["newest"])
+      expect(ids(ctx)).toEqual(["newest", "older-1"])
       expect(ctx().hasNextPage()).toBe(true)
       expect(ctx().cancelOlderPageFetch()).toBe(false)
 
       page.releaseOlder()
       expect(await ctx().fetchNextPageIfIdle()).toBe(true)
-      await waitFor(() => expect(ids(ctx)).toEqual(["newest", "older"]))
-      expect(page.cursors.filter(Boolean)).toEqual([
-        "older-cursor",
-        "older-cursor",
-      ])
+      await waitFor(() =>
+        expect(ids(ctx)).toEqual(["newest", "older-1", "older-2"])
+      )
+      expect(page.cursors.filter(Boolean)).toEqual(["c1", "c2", "c2"])
     })
 
     it("keeps a row written to the feed while it was in flight", async () => {
