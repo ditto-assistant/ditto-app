@@ -516,8 +516,12 @@ export function ContinueHomeContent() {
       data-continue-home
       class={cn(
         "mx-auto w-full px-4 pb-20 pt-5 text-foreground sm:px-7 lg:px-9 lg:pt-6",
-        !homeChatPreviewEnabled && "max-w-[1180px]"
+        !homeChatPreviewEnabled && "max-w-[1180px]",
+        // The Home chat thread (DITTO-2801): a column at least as tall as the
+        // scroll area, so the docked composer rests at its bottom edge.
+        chatFocused() && "flex min-h-full flex-col pb-0"
       )}
+      data-home-view={chatFocused() ? "thread" : "dashboard"}
     >
       <header
         hidden={chatFocused()}
@@ -540,27 +544,43 @@ export function ContinueHomeContent() {
           <p class="mt-2 text-sm text-muted-foreground">
             {t(msg("A place for everything taking shape."))}
           </p>
+          {/* Without Home chat, a full chat is the page's way to talk to Ditto. */}
+          <Show when={!homeChatPreviewEnabled}>
+            <button
+              type="button"
+              onClick={() => surfaces.openNewChat()}
+              class={`mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 ${focus}`}
+            >
+              <MessageCircle size={17} aria-hidden="true" />
+              {t(msg("Chat with Ditto"))}
+            </button>
+          </Show>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          {/* The Home composer is the primary action; a full chat is the
+              quiet way out to the regular chat surface. */}
+          <Show when={homeChatPreviewEnabled}>
+            <button
+              type="button"
+              onClick={() => surfaces.openNewChat()}
+              class={`${quietButton} min-w-11 justify-center border border-border`}
+              aria-label={t(msg("Open a full chat"))}
+            >
+              <MessageCircle size={16} aria-hidden="true" />
+              <span class="hidden sm:inline">{t(msg("Open a full chat"))}</span>
+            </button>
+          </Show>
           <button
             type="button"
-            onClick={() => surfaces.openNewChat()}
-            class={`mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 ${focus}`}
+            class={quietButton}
+            onClick={refresh}
+            disabled={refreshing()}
+            aria-label={t(msg("Refresh your home"))}
           >
-            <MessageCircle size={17} aria-hidden="true" />
-            {homeChatPreviewEnabled
-              ? t(msg("Open a full chat"))
-              : t(msg("Chat with Ditto"))}
+            <RefreshCw size={16} class={refreshing() ? "animate-spin" : ""} />
+            <span class="hidden sm:inline">{t(msg("Refresh"))}</span>
           </button>
         </div>
-        <button
-          type="button"
-          class={quietButton}
-          onClick={refresh}
-          disabled={refreshing()}
-          aria-label={t(msg("Refresh your home"))}
-        >
-          <RefreshCw size={16} class={refreshing() ? "animate-spin" : ""} />
-          <span class="hidden sm:inline">{t(msg("Refresh"))}</span>
-        </button>
       </header>
 
       <Show when={homeChatPreviewEnabled}>

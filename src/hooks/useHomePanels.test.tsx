@@ -603,3 +603,186 @@ describe("Home conversation survives a reload (DITTO-2146)", () => {
     expect(reloaded.hook().error()).toBeNull()
   })
 })
+
+describe("Home thread turns (DITTO-2801)", () => {
+  // Earlier tests leave persistent and queued implementations behind.
+  beforeEach(() => mocks.request.mockReset())
+
+  it("keeps each question and answer as its own turn", async () => {
+    mocks.request
+      .mockResolvedValueOnce(JSON.stringify(plan()))
+      .mockResolvedValueOnce(
+        JSON.stringify({ ...plan(), message: "Shorter context." })
+      )
+    const h = mount()
+    await h.hook().submit("Show launch")
+    await h.hook().submit("Make it shorter")
+    await waitFor(() => expect(h.hook().turns()).toHaveLength(2))
+    const [first, second] = h.hook().turns()
+    expect(first).toMatchObject({ question: "Show launch", status: "done" })
+    expect(first.result?.message).toBe("Here is the launch context.")
+    expect(second).toMatchObject({
+      question: "Make it shorter",
+      status: "done",
+    })
+    expect(second.result?.message).toBe("Shorter context.")
+    // result() is the latest answer, and the follow-up refined the first.
+    expect(h.hook().result()?.message).toBe("Shorter context.")
+    expect(
+      JSON.parse(mocks.request.mock.calls[1][0].prompt).previousPlan.message
+    ).toBe("Here is the launch context.")
+  })
+
+  it("shows a pending turn while Ditto answers, and marks a stopped one", async () => {
+    const pending = deferred<string>()
+    mocks.request.mockReturnValueOnce(pending.promise)
+    const h = mount()
+    const task = h.hook().submit("Arrange my Home")
+    flush()
+    expect(h.hook().turns()).toEqual([
+      expect.objectContaining({
+        question: "Arrange my Home",
+        status: "pending",
+        result: null,
+      }),
+    ])
+    h.hook().stop()
+    flush()
+    expect(h.hook().turns()[0].status).toBe("stopped")
+    pending.resolve(JSON.stringify(plan()))
+    await task
+    flush()
+    expect(h.hook().turns()[0].status).toBe("stopped")
+    expect(h.hook().result()).toBeNull()
+  })
+
+  it("marks a failed turn and keeps the earlier answer", async () => {
+    // An answer that fails validation twice is a failed turn.
+    mocks.request
+      .mockResolvedValueOnce(JSON.stringify(plan()))
+      .mockResolvedValueOnce('{"message":')
+      .mockResolvedValueOnce('{"message":')
+    const h = mount()
+    await h.hook().submit("Show launch")
+    await h.hook().submit("Change it")
+    await waitFor(() => expect(h.hook().error()).not.toBeNull())
+    expect(
+      h
+        .hook()
+        .turns()
+        .map((turn) => turn.status)
+    ).toEqual(["done", "error"])
+    expect(h.hook().result()).toEqual(result())
+  })
+
+  it("replaces a failed turn when its question is sent again", async () => {
+    mocks.request
+      .mockResolvedValueOnce(JSON.stringify(plan()))
+      .mockResolvedValueOnce('{"message":')
+      .mockResolvedValueOnce('{"message":')
+      .mockResolvedValueOnce(
+        JSON.stringify({ ...plan(), message: "Changed context." })
+      )
+    const h = mount()
+    await h.hook().submit("Show launch")
+    await h.hook().submit("Change it")
+    await waitFor(() => expect(h.hook().error()).not.toBeNull())
+    await h.hook().submit("Change it")
+    await waitFor(() =>
+      expect(h.hook().result()?.message).toBe("Changed context.")
+    )
+    expect(
+      h
+        .hook()
+        .turns()
+        .map((turn) => [turn.question, turn.status])
+    ).toEqual([
+      ["Show launch", "done"],
+      ["Change it", "done"],
+    ])
+  })
+
+  it("keeps at most six turns", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const h = mount()
+    for (let index = 0; index < 8; index += 1)
+      await h.hook().submit(`Question ${index}`)
+    await waitFor(() => expect(h.hook().turns()).toHaveLength(6))
+    expect(
+      h
+        .hook()
+        .turns()
+        .map((turn) => turn.question)
+    ).toEqual([2, 3, 4, 5, 6, 7].map((index) => `Question ${index}`))
+  })
+
+  it("brings the whole thread back after a reload, without asking again", async () => {
+    mocks.request
+      .mockResolvedValueOnce(JSON.stringify(plan()))
+      .mockResolvedValueOnce(
+        JSON.stringify({ ...plan(), message: "Shorter context." })
+      )
+    const first = mount()
+    await first.hook().submit("Show launch")
+    await first.hook().submit("Make it shorter")
+    await waitFor(() => expect(first.hook().turns()).toHaveLength(2))
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(reloaded.hook().restored()).toBe(true)
+    expect(
+      reloaded
+        .hook()
+        .turns()
+        .map((turn) => [turn.question, turn.status, turn.result?.message])
+    ).toEqual([
+      ["Show launch", "done", "Here is the launch context."],
+      ["Make it shorter", "done", "Shorter context."],
+    ])
+    expect(reloaded.hook().result()?.message).toBe("Shorter context.")
+    expect(mocks.request).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps the answered turns when a follow-up is interrupted by a reload", async () => {
+    mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
+    const first = mount()
+    await first.hook().submit("Show launch")
+    mocks.request.mockReturnValueOnce(deferred<string>().promise)
+    void first.hook().submit("Make it shorter")
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2))
+    first.view.unmount()
+
+    const reloaded = mount()
+    expect(
+      reloaded
+        .hook()
+        .turns()
+        .map((turn) => turn.question)
+    ).toEqual(["Show launch"])
+    expect(reloaded.hook().interrupted()).toBe("Make it shorter")
+  })
+
+  it("restores a session saved before the thread existed", () => {
+    // The version 1 shape: one answer and its conversation, no turns.
+    localStorage.setItem(
+      "ditto:home-session:v1:" +
+        JSON.stringify(["user-a", "graph-a", "graph-a", "UTC"]),
+      JSON.stringify({
+        version: 1,
+        backend: mocks.backend,
+        savedAt: Date.now() - 1000,
+        messages: [
+          { id: "u", role: "user", content: "Show launch" },
+          { id: "a", role: "assistant", content: plan().message },
+        ],
+        result: { plan: plan(), requests: [], dataRecipes: [] },
+        pending: null,
+      })
+    )
+    const h = mount()
+    expect(h.hook().turns()).toEqual([
+      expect.objectContaining({ question: "Show launch", status: "done" }),
+    ])
+    expect(h.hook().result()?.message).toBe(plan().message)
+  })
+})

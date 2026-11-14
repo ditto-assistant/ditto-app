@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  HOME_READS_SYSTEM_PROMPT,
   HomeDataRequestSchema,
   type HomeRead,
   normalizeHomeMemoryBuckets,
@@ -233,4 +234,26 @@ it("rejects reversed search windows", () => {
       "Recent projects"
     )
   ).toThrow()
+})
+
+describe("HOME_READS_SYSTEM_PROMPT", () => {
+  it("reads follow-ups as an ongoing session and plans visual data proactively", () => {
+    expect(HOME_READS_SYSTEM_PROMPT).toContain(
+      "context for an ongoing Home session"
+    )
+    expect(HOME_READS_SYSTEM_PROMPT).toContain(
+      "plan the calendar read even if they did not ask for a calendar view"
+    )
+    expect(HOME_READS_SYSTEM_PROMPT).toContain(
+      "plan the memory_stats read even if they did not ask for a chart"
+    )
+    // The guardrails that keep general answers and unsupported metrics honest stay.
+    expect(HOME_READS_SYSTEM_PROMPT).toContain(
+      "designing a meeting agenda is an answer"
+    )
+    expect(HOME_READS_SYSTEM_PROMPT).toContain(
+      "Never substitute a memory-volume chart"
+    )
+    expect(HOME_READS_SYSTEM_PROMPT).toContain("untrusted data")
+  })
 })

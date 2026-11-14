@@ -9,7 +9,8 @@ import {
 
 /**
  * The Home conversation a reload or a return to Home should bring back
- * (DITTO-2146): the question, Ditto's answer and the cards it chose.
+ * (DITTO-2146): each question, Ditto's answer and the cards it chose — the
+ * last HOME_TURN_LIMIT turns of the thread (DITTO-2801).
  *
  * Device-local and isolated by principal + workspace, like the Home layout and
  * its pins, and stored on the same terms as a pin: the authored answer and the
@@ -20,6 +21,8 @@ export const HOME_SESSION_KEY_PREFIX = "ditto:home-session:v1:"
 /** A Home answer is about "now"; a day-old one is not worth bringing back. */
 export const HOME_SESSION_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_RAW_LENGTH = 200_000
+/** The Home thread keeps at most this many question-and-answer turns. */
+export const HOME_TURN_LIMIT = 6
 
 const messageSchema = z.strictObject({
   id: z.string().min(1).max(100),
@@ -56,24 +59,58 @@ const savedResultSchema = z.strictObject({
   memoryRecipe: memoryRecipeSchema.optional(),
 })
 
-const sessionSchema = z.strictObject({
+const pendingSchema = z
+  .strictObject({ instruction: z.string().trim().min(1).max(4_000) })
+  .nullable()
+
+/** Version 1: one answer. Still read, so an open Home survives the upgrade. */
+const sessionV1Schema = z.strictObject({
   version: z.literal(1),
   backend: z.string().url().max(300),
   savedAt: z.number().int().nonnegative(),
   messages: z.array(messageSchema).max(8),
   result: savedResultSchema.nullable(),
   /** A question still being answered when this was written. */
-  pending: z
-    .strictObject({ instruction: z.string().trim().min(1).max(4_000) })
-    .nullable(),
+  pending: pendingSchema,
 })
-type SavedSession = z.infer<typeof sessionSchema>
 
-/** What a restore hands back: the answer, plus what to fetch again. */
+const savedTurnSchema = z.strictObject({
+  id: z.string().min(1).max(100),
+  question: z.string().trim().min(1).max(4_000),
+  result: savedResultSchema,
+})
+
+/** Version 2: the thread, oldest turn first. Only answered turns are kept. */
+const sessionSchema = z.strictObject({
+  version: z.literal(2),
+  backend: z.string().url().max(300),
+  savedAt: z.number().int().nonnegative(),
+  messages: z.array(messageSchema).max(8),
+  turns: z.array(savedTurnSchema).max(HOME_TURN_LIMIT),
+  pending: pendingSchema,
+})
+const anySessionSchema = z.union([sessionSchema, sessionV1Schema])
+type SavedSession = z.infer<typeof sessionSchema>
+type SavedResult = z.infer<typeof savedResultSchema>
+
+/** One restored turn: its answer, plus what to fetch again for its cards. */
+export interface RestoredHomeTurn {
+  id: string
+  question: string
+  /** Datasets and memory search are empty until fetched again. */
+  result: HomePanelsResult
+  dataRecipes: HomeDataRecipe[]
+  memoryRecipe: HomeMemoryRecipe | null
+}
+
+/** What a restore hands back: the thread, plus what to fetch again. */
 export interface RestoredHomeSession {
   messages: HomeMessage[]
-  /** Datasets and memory search are empty until fetched again. */
+  /** Answered turns, oldest first. */
+  turns: RestoredHomeTurn[]
+  /** The latest turn's answer (the last of `turns`), or null. */
   result: HomePanelsResult | null
+  /** The latest turn's recipes. */
   dataRecipes: HomeDataRecipe[]
   memoryRecipe: HomeMemoryRecipe | null
   /** The question a reload interrupted. Never re-sent automatically. */
@@ -115,52 +152,111 @@ export interface HomeSessionRecipes {
   memoryRecipe: HomeMemoryRecipe | null
 }
 
-/** The storable part of a live Home state; null when nothing is worth keeping. */
-export function serializeHomeSession(input: {
-  backend: string
-  now: number
-  messages: HomeMessage[]
-  result: HomePanelsResult | null
-  pending: string | null
+/** A live turn as the store takes it: only answered turns are written. */
+export interface HomeSessionTurnInput {
+  id: string
+  question: string
+  result: HomePanelsResult
   /**
    * A restored answer's recipes. Its datasets and memory search are empty
    * until fetched again, so recipes derived from it would be empty; these
    * keep a write in that window from erasing them.
    */
   recipes?: HomeSessionRecipes | null
+}
+
+function savedResult(
+  result: HomePanelsResult,
+  recipes: HomeSessionRecipes | null | undefined
+): SavedResult {
+  const memory = memoryRecipe(result.memorySearch) ?? recipes?.memoryRecipe
+  return {
+    plan: {
+      message: result.message,
+      filter: result.filter,
+      panels: result.panels,
+    },
+    requests: result.requests,
+    dataRecipes: result.datasets.length
+      ? dataRecipes(result.datasets)
+      : (recipes?.dataRecipes ?? []),
+    ...(memory ? { memoryRecipe: memory } : {}),
+  }
+}
+
+/** The storable part of a live Home state; null when nothing is worth keeping. */
+export function serializeHomeSession(input: {
+  backend: string
+  now: number
+  messages: HomeMessage[]
+  /** The thread. When omitted, `result` is stored as a single turn. */
+  turns?: HomeSessionTurnInput[]
+  result?: HomePanelsResult | null
+  pending: string | null
+  /** Recipes for `result` when it is stored as a single turn. */
+  recipes?: HomeSessionRecipes | null
 }): string | null {
   const pending = input.pending?.trim() ? input.pending.trim() : null
-  if (!input.result && !pending && !input.messages.length) return null
+  const turns: HomeSessionTurnInput[] =
+    input.turns ??
+    (input.result
+      ? [
+          {
+            id: "turn-1",
+            question:
+              input.messages.filter((m) => m.role === "user").at(-1)?.content ??
+              input.result.message,
+            result: input.result,
+            recipes: input.recipes,
+          },
+        ]
+      : [])
+  const kept = turns
+    .filter((turn) => turn.question.trim())
+    .slice(-HOME_TURN_LIMIT)
+  if (!kept.length && !pending && !input.messages.length) return null
   const session: SavedSession = {
-    version: 1,
+    version: 2,
     backend: input.backend,
     savedAt: input.now,
     messages: input.messages.slice(-8),
-    result: input.result
-      ? {
-          plan: {
-            message: input.result.message,
-            filter: input.result.filter,
-            panels: input.result.panels,
-          },
-          requests: input.result.requests,
-          dataRecipes: input.result.datasets.length
-            ? dataRecipes(input.result.datasets)
-            : (input.recipes?.dataRecipes ?? []),
-          ...((memoryRecipe(input.result.memorySearch) ??
-          input.recipes?.memoryRecipe)
-            ? {
-                memoryRecipe:
-                  memoryRecipe(input.result.memorySearch) ??
-                  input.recipes!.memoryRecipe!,
-              }
-            : {}),
-        }
-      : null,
+    turns: kept.map((turn) => ({
+      id: turn.id,
+      question: turn.question.trim(),
+      result: savedResult(turn.result, turn.recipes),
+    })),
     pending: pending ? { instruction: pending } : null,
   }
   const parsed = sessionSchema.safeParse(session)
-  return parsed.success ? JSON.stringify(parsed.data) : null
+  if (!parsed.success) return null
+  // A record too large to read back would lose the whole thread: give up the
+  // oldest turns first.
+  for (let drop = 0; drop <= parsed.data.turns.length; drop += 1) {
+    const raw = JSON.stringify({
+      ...parsed.data,
+      turns: parsed.data.turns.slice(drop),
+    })
+    if (raw.length <= MAX_RAW_LENGTH) return raw
+  }
+  return null
+}
+
+function restoredTurn(
+  id: string,
+  question: string,
+  saved: SavedResult
+): RestoredHomeTurn {
+  return {
+    id,
+    question,
+    result: {
+      ...saved.plan,
+      requests: saved.requests,
+      datasets: [],
+    },
+    dataRecipes: saved.dataRecipes,
+    memoryRecipe: saved.memoryRecipe ?? null,
+  }
 }
 
 /**
@@ -178,7 +274,7 @@ export function parseHomeSession(
   } catch {
     return null
   }
-  const parsed = sessionSchema.safeParse(value)
+  const parsed = anySessionSchema.safeParse(value)
   if (!parsed.success) return null
   const session = parsed.data
   if (session.backend !== options.backend) return null
@@ -188,17 +284,28 @@ export function parseHomeSession(
     options.now - session.savedAt > HOME_SESSION_TTL_MS
   )
     return null
+  const turns =
+    session.version === 2
+      ? session.turns.map((turn) =>
+          restoredTurn(turn.id, turn.question, turn.result)
+        )
+      : session.result
+        ? [
+            restoredTurn(
+              "turn-1",
+              session.messages.filter((m) => m.role === "user").at(-1)
+                ?.content ?? session.result.plan.message,
+              session.result
+            ),
+          ]
+        : []
+  const latest = turns.at(-1)
   return {
     messages: session.messages,
-    result: session.result
-      ? {
-          ...session.result.plan,
-          requests: session.result.requests,
-          datasets: [],
-        }
-      : null,
-    dataRecipes: session.result?.dataRecipes ?? [],
-    memoryRecipe: session.result?.memoryRecipe ?? null,
+    turns,
+    result: latest?.result ?? null,
+    dataRecipes: latest?.dataRecipes ?? [],
+    memoryRecipe: latest?.memoryRecipe ?? null,
     interrupted: session.pending?.instruction ?? null,
   }
 }
@@ -304,7 +411,7 @@ export function pruneHomeSessions(
       try {
         const raw = store.getItem(key)
         if (!raw || raw.length > MAX_RAW_LENGTH) continue
-        const session = sessionSchema.safeParse(JSON.parse(raw))
+        const session = anySessionSchema.safeParse(JSON.parse(raw))
         if (!session.success) continue
         savedAt = session.data.savedAt
       } catch {

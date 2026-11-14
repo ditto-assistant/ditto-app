@@ -7,8 +7,11 @@ import {
   createSignal,
   flush,
   For,
+  Match,
   onCleanup,
+  onSettled,
   Show,
+  Switch,
   untrack,
 } from "solid-js"
 import {
@@ -24,24 +27,26 @@ import {
   Pin,
   RefreshCw,
   SlidersHorizontal,
-  Sparkles,
   Sprout,
   Square,
   X,
 } from "lucide-solid"
 import { useAuth } from "@/hooks/useAuth"
 import { LiveModeButton } from "@/components/live/LiveModeDock"
+import { BrandIcon } from "@/components/shell/Brand"
+import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useHomePinnedData } from "@/hooks/useHomePinnedData"
 import type { HomeDataset } from "@/lib/homeDataRequests"
 import HomeConnectedApps from "./HomeConnectedApps"
 import { HomeQueryStatus } from "./HomeQueryStatus"
+import { HomeContinueInChat } from "./HomeContinueInChat"
 import { HomeAnswerText } from "./HomeAnswerText"
 import { HomeAnswerMarkdown } from "./HomeAnswerMarkdown"
 import { HomeDataGrid, HomeDataPanel } from "./HomeDataPanel"
 import { homeDataVisualForPanel, homeEventSourceId } from "./homeDataAdapter"
 import { useHomePanels } from "@/hooks/useHomePanels"
-import type { HomePanel, HomeSource } from "@/lib/homePanels"
+import type { HomePanel, HomePanelsResult, HomeSource } from "@/lib/homePanels"
 import {
   emptyHomeLayout,
   HOME_SECTIONS,
@@ -562,6 +567,106 @@ function PinnedPanel(props: {
   )
 }
 
+/**
+ * The chat composer's look, without its send logic (src/components/
+ * SendMessage.tsx and the `.composer-form-body` rules in shell/app.css): a
+ * 28px pill on the surface, one-pixel line that darkens on focus, and round
+ * 48px controls on the raised tone. Fallbacks keep it legible outside the V2
+ * shell's tokens.
+ */
+const composerPill =
+  "relative flex w-full items-end gap-1 rounded-[28px] border border-[var(--app-line,var(--border))] bg-[var(--app-surface,var(--card))] p-1 shadow-[0_8px_24px_oklch(18%_0.006_265/8%)] transition-[border-color] duration-200 focus-within:border-[color-mix(in_oklch,var(--app-ink,var(--foreground))_42%,var(--app-line,var(--border)))]"
+const composerControl =
+  "inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
+const sendControl = `${composerControl} bg-[var(--app-raised,var(--muted))] text-[var(--app-ink,var(--foreground))] disabled:text-[var(--app-muted,var(--muted-foreground))]`
+const stopControl = `${composerControl} bg-[var(--app-danger,var(--destructive))] text-[var(--app-danger-ink,var(--destructive-foreground))]`
+/** Matches the FLIP the composer has always used; transform only. */
+const DOCK_MS = 280
+
+const reducedMotion = () =>
+  typeof window !== "undefined" &&
+  !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+/** A mouse or trackpad: focusing the field will not raise a soft keyboard. */
+const finePointer = () =>
+  typeof window !== "undefined" &&
+  !!window.matchMedia?.("(pointer: fine)").matches
+
+/** One answered turn: Ditto's note and the cards it chose, each pinnable. */
+function TurnAnswer(props: {
+  result: HomePanelsResult
+  sources: HomeVisualSource[]
+  pins: HomePinnedPanel[]
+  samePanel: (a: HomePanel, b: HomePanel) => boolean
+  onPin: (panel: HomePanel, result: HomePanelsResult) => void
+  onConnectCalendar?: () => void
+}) {
+  const t = useT()
+  const sources = createMemo(() => [
+    ...props.sources,
+    ...memoryVisualSources(props.result.memorySearch),
+  ])
+  return (
+    <section class="mt-4" aria-label={t(msg("Home response"))}>
+      <p
+        class={[
+          "mb-4 max-w-[70ch] whitespace-pre-wrap break-words text-[15px] leading-relaxed [overflow-wrap:anywhere]",
+          {
+            hidden: props.result.panels.some(
+              (panel) => panel.body === props.result.message
+            ),
+          },
+        ]}
+      >
+        <HomeAnswerText text={props.result.message} />
+      </p>
+      <Show when={props.result.memorySearch}>
+        <p class="mb-3 text-xs text-muted-foreground">
+          {t(msg("Saved memories · {{count}} related results"), {
+            count: props.result.memorySearch!.sources.length,
+          })}
+          <Show when={props.result.memorySearch!.media !== "images"}>
+            {" · "}
+            {t(msg("Current status may have changed"))}
+          </Show>
+        </p>
+      </Show>
+      <Show
+        when={
+          props.onConnectCalendar &&
+          props.result.datasets.some(
+            (dataset) =>
+              dataset.status === "unavailable" &&
+              (dataset.action === "connect_calendar" ||
+                dataset.action === "choose_calendar")
+          )
+        }
+      >
+        <button
+          type="button"
+          class={`${button} mb-3 bg-muted`}
+          onClick={props.onConnectCalendar}
+        >
+          {t(msg("Calendar connections"))}
+          <ArrowUpRight size={14} />
+        </button>
+      </Show>
+      <HomeDataGrid layouts={props.result.panels.map((panel) => panel.layout)}>
+        <For each={props.result.panels} keyed={(panel) => panel.id}>
+          {(panel) => (
+            <Panel
+              panel={panel()}
+              sources={sources()}
+              datasets={props.result.datasets}
+              pinned={props.pins.some((pin) => props.samePanel(pin, panel()))}
+              onPin={() => props.onPin(panel(), props.result)}
+            />
+          )}
+        </For>
+      </HomeDataGrid>
+    </section>
+  )
+}
+
 /** Mounted once per account + workspace by ContinueHome's keyed scope. */
 export function HomeChatWorkspace(props: {
   scope: string
@@ -571,6 +676,11 @@ export function HomeChatWorkspace(props: {
   onFilter: (ids: string[] | null) => void
   onHidden: (sections: HomeSection[]) => void
   onConnectCalendar?: () => void
+  /**
+   * True while the composer is docked to the bottom with the thread above it
+   * (DITTO-2801). ContinueHome hides the dashboard and lays the page out as a
+   * column so the docked composer can stay at the bottom of the scroll area.
+   */
   onFocusChange?: (focused: boolean) => void
 }) {
   const t = useT()
@@ -585,24 +695,20 @@ export function HomeChatWorkspace(props: {
         ({ imageURL: _image, open: _open, ...source }) => source
       ),
   })
-  // A reload or a return to Home brings the last conversation back
-  // (DITTO-2146): open in the answer view with the question in the box, as it
-  // was, instead of an empty Home. An interrupted question comes back unsent.
+  // A reload or a return to Home brings the thread back (DITTO-2146): open
+  // docked, with the answers above the composer, instead of an empty Home. An
+  // interrupted question comes back unsent, in the box.
   // Read once, as initial values: setup may not write signals.
   const restoredAtMount = assistant.restored()
-  const restoredDraft = restoredAtMount
-    ? (assistant.interrupted() ??
-      assistant
-        .messages()
-        .filter((message) => message.role === "user")
-        .at(-1)?.content ??
-      "")
-    : ""
+  const dockedAtMount = restoredAtMount && assistant.turns().length > 0
+  const restoredDraft = restoredAtMount ? (assistant.interrupted() ?? "") : ""
   let input: HTMLTextAreaElement | undefined
   let composer: HTMLElement | undefined
+  let thread: HTMLOListElement | undefined
   let focusFrame: number | undefined
   let motion: Animation | undefined
-  const [focused, setFocused] = createSignal(restoredAtMount)
+  /** Centered above the dashboard, or docked under the thread. */
+  const [docked, setDocked] = createSignal(dockedAtMount)
   const focusComposer = () => {
     if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
     focusFrame = requestAnimationFrame(() => {
@@ -610,39 +716,47 @@ export function HomeChatWorkspace(props: {
       if (input?.isConnected) input.focus({ preventScroll: true })
     })
   }
-  const changeView = (next: boolean) => {
-    motion?.cancel()
-    const before = composer?.getBoundingClientRect()
-    setFocused(next)
-    props.onFocusChange?.(next)
-    // Keep the same composer node while changing its layout. Only its transform
-    // animates; the dashboard and the surrounding app shell stay mounted.
-    flush()
+  const scrollParent = () => {
     for (
       let parent = composer?.parentElement;
       parent;
       parent = parent.parentElement
     ) {
-      if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) {
-        parent.scrollTop = 0
-        break
-      }
+      if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent
     }
+    return null
+  }
+  /**
+   * Moves the SAME composer node between the centered and docked layouts.
+   * Only its transform animates (FLIP); the dashboard and the surrounding app
+   * shell stay mounted.
+   */
+  const changeView = (next: boolean) => {
+    motion?.cancel()
+    const before = composer?.getBoundingClientRect()
+    setDocked(next)
+    props.onFocusChange?.(next)
+    flush()
+    const scroller = scrollParent()
+    if (scroller) scroller.scrollTop = 0
     const after = composer?.getBoundingClientRect()
-    if (
-      before &&
-      after &&
-      composer?.animate &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
+    if (before && after && composer?.animate && !reducedMotion()) {
       motion = composer.animate(
         [
           { transform: `translateY(${before.top - after.top}px)` },
           { transform: "translateY(0)" },
         ],
-        { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+        { duration: DOCK_MS, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
       )
     }
+  }
+  /** Bring a follow-up's question to the top of the thread's view. */
+  const revealLatestTurn = () => {
+    const latest = thread?.lastElementChild as HTMLElement | null | undefined
+    latest?.scrollIntoView?.({
+      block: "start",
+      behavior: reducedMotion() ? "auto" : "smooth",
+    })
   }
   onCleanup(() => {
     if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
@@ -650,12 +764,18 @@ export function HomeChatWorkspace(props: {
     props.onFocusChange?.(false)
   })
   const [draft, setDraft] = createSignal(restoredDraft)
+  useAutoResizeTextarea(() => input ?? null, { value: draft, maxHeight: 200 })
+  // The composer is the page's primary action: take focus where that cannot
+  // raise a soft keyboard over the dashboard.
+  onSettled(() => {
+    if (finePointer()) focusComposer()
+  })
   createEffect(
     () => props.scope,
     (_scope, previous) => {
       if (previous !== undefined) {
         setDraft("")
-        setFocused(false)
+        setDocked(false)
         props.onFocusChange?.(false)
       }
     }
@@ -675,12 +795,12 @@ export function HomeChatWorkspace(props: {
     }
   )
   const [filtered, setFiltered] = createSignal(
-    !!(restoredAtMount && assistant.result()?.filter)
+    !!(dockedAtMount && assistant.result()?.filter)
   )
   // The parent's view state is not ours to write during setup; tell it once,
   // from an effect.
   createEffect(
-    () => restoredAtMount,
+    () => dockedAtMount,
     (restored) => {
       if (!restored) return
       props.onFocusChange?.(true)
@@ -707,12 +827,62 @@ export function HomeChatWorkspace(props: {
     a.layout === b.layout &&
     (a.body === b.body || a.sourceIds.some((id) => id.startsWith("memory:"))) &&
     JSON.stringify(a.sourceIds) === JSON.stringify(b.sourceIds)
+  const pin = (panel: HomePanel, result: HomePanelsResult) =>
+    update(
+      pinHomePanel(layout(), {
+        ...panel,
+        id: crypto.randomUUID(),
+        ...(result.memorySearch &&
+        panel.sourceIds.some((id) => id.startsWith("memory:"))
+          ? {
+              body: undefined,
+              memorySearch: {
+                query: result.memorySearch.query,
+                media: result.memorySearch.media,
+                additionalQueries: result.memorySearch.additionalQueries,
+                window: result.memorySearch.window,
+                rollingWindowMs: result.memorySearch.rollingWindowMs,
+                backend: getAPIBaseURL(),
+              },
+            }
+          : {}),
+        ...(result.datasets.some((entry) => panel.sourceIds.includes(entry.id))
+          ? {
+              dataBackend: getAPIBaseURL(),
+              dataRequests: result.datasets
+                .filter((entry) => panel.sourceIds.includes(entry.id))
+                .map((entry) => ({
+                  sourceId: entry.id,
+                  request: entry.request,
+                })),
+            }
+          : {}),
+      })
+    )
   const submit = async (text = draft()) => {
-    if (!text.trim() || assistant.busy() || props.loading) return
-    setDraft(text)
-    if (!focused()) changeView(true)
-    const plan = await assistant.submit(text)
-    if (!plan) return
+    const question = text.trim()
+    if (!question || assistant.busy() || props.loading) return
+    const followUp = docked()
+    if (!followUp) changeView(true)
+    // The box is ready for the next question as soon as this one is sent.
+    setDraft("")
+    const answer = assistant.submit(question)
+    // submit() paints the pending turn before its first await. A refused
+    // follow-up adds none, so leave the thread where it is.
+    if (followUp && assistant.turns().at(-1)?.status === "pending")
+      revealLatestTurn()
+    if (document.activeElement !== input && finePointer()) focusComposer()
+    const plan = await answer
+    flush()
+    if (!plan) {
+      // A refused or failed question goes back in the box, unless something
+      // new was typed meanwhile. Stop is deliberate and leaves it in the thread.
+      if (assistant.error() && !untrack(draft).trim()) setDraft(question)
+      // Nothing was asked (signed out, too long): back to the centered box,
+      // where the reason is shown.
+      if (!assistant.turns().length && docked()) changeView(false)
+      return
+    }
     props.onFilter(plan.filter?.sourceIds ?? null)
     setFiltered(plan.filter !== null)
   }
@@ -738,47 +908,161 @@ export function HomeChatWorkspace(props: {
     t(msg("Show my photos")),
     t(msg("Make me a catch-up brief")),
   ]
+  const latestTurn = () => assistant.turns().at(-1)
+  // Answered turns as plain text for the agent handoff: the short message plus
+  // each card's title and body (data cards contribute their title only).
+  const handoffTurns = createMemo(() =>
+    assistant
+      .turns()
+      .filter((turn) => turn.status === "done" && turn.result)
+      .map((turn) => ({
+        question: turn.question,
+        answer: [
+          // The view hides a message that repeats a card body; so does this.
+          turn.result!.panels.some(
+            (panel) => panel.body === turn.result!.message
+          )
+            ? ""
+            : turn.result!.message,
+          ...turn.result!.panels.map((panel) =>
+            [panel.title, panel.body].filter(Boolean).join("\n")
+          ),
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      }))
+  )
+  /** The latest failure belongs to its turn; other errors stand alone. */
+  const errorInThread = () =>
+    docked() && latestTurn()?.status === "error" && !!assistant.error()
+  /** Read to screen readers when an answer arrives in this visit. */
+  const announcement = () => {
+    const last = latestTurn()
+    return last?.status === "done" && last.result && !assistant.restored()
+      ? t(msg("Ditto answered: {{answer}}"), { answer: last.result.message })
+      : ""
+  }
 
   return (
     <div
-      class={
-        focused() && !filtered() ? "mb-8 min-h-[calc(100dvh-120px)]" : "mb-8"
-      }
+      class={docked() ? "contents" : "mb-8"}
       data-home-chat
-      data-home-focused={focused()}
+      data-home-focused={docked()}
     >
       <section
         ref={(element) => {
           composer = element
         }}
         class={
-          focused()
-            ? "sticky top-0 z-20 rounded-2xl border border-primary/15 bg-card p-2 shadow-sm sm:p-3"
-            : "rounded-[26px] border border-primary/15 bg-card p-4 shadow-sm sm:p-6"
+          docked()
+            ? "sticky bottom-0 z-20 order-last mt-auto w-full bg-linear-to-t from-background from-75% to-transparent pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-6 [body.kb-open_&]:pb-2"
+            : "mx-auto mb-2 mt-3 w-full max-w-[720px] sm:mt-6"
         }
+        data-home-composer={docked() ? "docked" : "centered"}
         aria-label={t(msg("Chat with your Home"))}
       >
-        <div
-          class={
-            focused()
-              ? "hidden"
-              : "mb-4 flex items-center justify-between gap-2"
-          }
+        <form
+          class={`${composerPill} mx-auto max-w-[720px]`}
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit()
+          }}
         >
-          <div class="flex items-center gap-2 text-sm font-medium">
-            <Sparkles size={17} class="text-primary" />
-            {t(msg("Make room for what matters"))}
+          <label for="home-chat-input" class="sr-only">
+            {t(msg("Ask Ditto about your Home"))}
+          </label>
+          <textarea
+            ref={(element) => {
+              input = element
+            }}
+            id="home-chat-input"
+            // The pill's border is the focus indicator, as in the chat
+            // composer; the shell's textarea focus ring and outline would
+            // draw a box inside it.
+            style={{ "box-shadow": "none", outline: "none" }}
+            value={draft()}
+            onInput={(event) => setDraft(event.currentTarget.value)}
+            placeholder={
+              docked()
+                ? t(msg("Ask a follow-up"))
+                : t(msg("Ask Ditto anything — answers appear as cards"))
+            }
+            rows={1}
+            maxlength={4000}
+            class={`block min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-4 py-3 text-base leading-6 outline-none [field-sizing:content] placeholder:text-[var(--app-muted,var(--muted-foreground))] max-h-[200px] ${docked() ? "min-h-12" : "min-h-[72px]"}`}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && docked() && !event.isComposing) {
+                event.preventDefault()
+                reset()
+                return
+              }
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.isComposing
+              ) {
+                event.preventDefault()
+                void submit()
+              }
+            }}
+          />
+          <div class="flex shrink-0 items-center gap-1">
+            <LiveModeButton
+              placement="composer"
+              class="h-12 w-12 rounded-full"
+            />
+            <Show
+              when={assistant.busy()}
+              fallback={
+                <button
+                  type="submit"
+                  class={sendControl}
+                  disabled={!draft().trim() || props.loading}
+                  aria-label={t(msg("Send to Home"))}
+                >
+                  <BrandIcon name="send" />
+                </button>
+              }
+            >
+              <button
+                class={stopControl}
+                type="button"
+                onClick={assistant.stop}
+                aria-label={t(msg("Stop Home response"))}
+              >
+                <Square size={18} />
+              </button>
+            </Show>
           </div>
-          <details class="relative">
+        </form>
+        <div class={docked() ? "hidden" : "mt-3 flex items-center gap-2"}>
+          <div class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)] sm:flex-wrap">
+            <For each={examples}>
+              {(example) => (
+                <button
+                  type="button"
+                  class="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--app-line,var(--border))] px-3.5 text-[13px] text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40"
+                  disabled={
+                    assistant.busy() || props.loading || !!draft().trim()
+                  }
+                  onClick={() => void submit(example)}
+                >
+                  {example}
+                  <ArrowUpRight size={12} aria-hidden="true" />
+                </button>
+              )}
+            </For>
+          </div>
+          <details class="relative shrink-0">
             <summary
-              class={`${button} cursor-pointer list-none`}
+              class={`${button} cursor-pointer list-none text-muted-foreground`}
               aria-label={t(msg("Customize Home"))}
             >
               <SlidersHorizontal size={16} />
               <span class="hidden sm:inline">{t(msg("Customize"))}</span>
               <ChevronDown size={13} />
             </summary>
-            <div class="absolute right-0 z-20 mt-2 w-64 rounded-2xl border border-border bg-popover p-4 text-popover-foreground shadow-xl">
+            <div class="absolute right-0 z-30 mt-2 w-64 rounded-2xl border border-border bg-popover p-4 text-popover-foreground shadow-xl">
               <p class="mb-2 text-sm font-semibold">{t(msg("On your Home"))}</p>
               <For each={HOME_SECTIONS}>
                 {(section) => (
@@ -810,113 +1094,109 @@ export function HomeChatWorkspace(props: {
             </div>
           </details>
         </div>
-        <form
-          class={focused() ? "flex items-center gap-2" : ""}
-          onSubmit={(event) => {
-            event.preventDefault()
-            void submit()
-          }}
+      </section>
+      <Show when={docked()}>
+        <section
+          class="mx-auto w-full max-w-[960px]"
+          aria-label={t(msg("Home conversation"))}
+          data-home-thread
         >
-          <Show when={focused()}>
+          <div class="sticky top-0 z-10 -mx-2 mb-2 flex items-center bg-background/95 px-2 py-1 backdrop-blur-sm">
             <button
               type="button"
-              class={`${button} shrink-0 px-2`}
+              class={`${button} -ml-3 text-muted-foreground hover:text-foreground`}
               onClick={reset}
               aria-label={t(msg("Back to Home"))}
               title={t(msg("Back to Home"))}
             >
               <ArrowLeft size={18} />
-              <span class="hidden sm:inline">{t(msg("Home"))}</span>
+              <span>{t(msg("Home"))}</span>
             </button>
-          </Show>
-          <label for="home-chat-input" class="sr-only">
-            {t(msg("Ask Ditto about your Home"))}
-          </label>
-          <textarea
-            ref={(element) => {
-              input = element
-            }}
-            id="home-chat-input"
-            value={draft()}
-            onInput={(event) => setDraft(event.currentTarget.value)}
-            placeholder={t(msg("Ask anything. Shape what you see."))}
-            rows={focused() ? 1 : 2}
-            maxlength={4000}
-            class="block min-w-0 w-full flex-1 resize-none bg-transparent text-base leading-relaxed outline-none placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-primary/50 rounded-lg"
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && focused() && !event.isComposing) {
-                event.preventDefault()
-                reset()
-                return
-              }
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.isComposing
-              ) {
-                event.preventDefault()
-                void submit()
-              }
-            }}
-          />
-          <div
-            class={
-              focused()
-                ? "flex shrink-0 items-center"
-                : "mt-3 flex items-end justify-end gap-3"
-            }
-          >
-            <div class="flex shrink-0 items-center gap-1">
-              <LiveModeButton placement="composer" class="min-h-11 min-w-11" />
-              <Show
-                when={assistant.busy()}
-                fallback={
-                  <button
-                    type="submit"
-                    class={`${button} bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40`}
-                    disabled={!draft().trim() || props.loading}
-                    aria-label={t(msg("Send to Home"))}
-                  >
-                    <ArrowUp size={18} />
-                  </button>
-                }
-              >
-                <button
-                  class={button}
-                  type="button"
-                  onClick={assistant.stop}
-                  aria-label={t(msg("Stop Home response"))}
-                >
-                  <Square size={17} />
-                </button>
-              </Show>
-            </div>
           </div>
-        </form>
-        <div
-          class={
-            focused()
-              ? "hidden"
-              : "mt-4 flex gap-1 overflow-x-auto border-t border-border/60 pt-3 sm:flex-wrap"
-          }
-        >
-          <For each={examples}>
-            {(example) => (
-              <button
-                type="button"
-                class={`${button} shrink-0 whitespace-nowrap text-xs text-muted-foreground disabled:opacity-40`}
-                disabled={assistant.busy() || props.loading || !!draft().trim()}
-                onClick={() => void submit(example)}
-              >
-                {example}
-                <ArrowUpRight size={12} />
-              </button>
-            )}
-          </For>
-        </div>
-      </section>
+          <ol
+            ref={(element) => {
+              thread = element
+            }}
+            class="flex flex-col gap-10"
+          >
+            <For each={assistant.turns()} keyed={(turn) => turn.id}>
+              {(turn) => (
+                <li
+                  class="scroll-mt-16"
+                  data-home-turn={turn().id}
+                  data-home-turn-status={turn().status}
+                >
+                  <div class="flex justify-end">
+                    <p class="max-w-[min(85%,36rem)] whitespace-pre-wrap break-words rounded-[20px] rounded-br-md bg-[var(--app-message-sent,var(--muted))] px-4 py-2.5 text-[15px] leading-relaxed text-[var(--app-message-sent-ink,var(--foreground))] [overflow-wrap:anywhere]">
+                      {turn().question}
+                    </p>
+                  </div>
+                  <Switch>
+                    <Match when={turn().status === "pending"}>
+                      <HomeQueryStatus progress={assistant.progress()} />
+                    </Match>
+                    <Match when={turn().status === "stopped"}>
+                      <p class="mt-3 text-xs text-muted-foreground">
+                        {t(msg("Stopped. Ask again whenever you're ready."))}
+                      </p>
+                    </Match>
+                    <Match when={turn().status === "error"}>
+                      <Show
+                        when={turn().id === latestTurn()?.id && errorInThread()}
+                        fallback={
+                          <p class="mt-3 text-xs text-muted-foreground">
+                            {t(msg("Ditto couldn't answer this one."))}
+                          </p>
+                        }
+                      >
+                        <p
+                          role="alert"
+                          class="mt-3 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                        >
+                          {assistant.error()}
+                        </p>
+                      </Show>
+                    </Match>
+                    <Match when={turn().result}>
+                      {(result) => (
+                        <TurnAnswer
+                          result={result()}
+                          sources={props.sources}
+                          pins={layout().pins}
+                          samePanel={samePanel}
+                          onPin={pin}
+                          onConnectCalendar={props.onConnectCalendar}
+                        />
+                      )}
+                    </Match>
+                  </Switch>
+                </li>
+              )}
+            </For>
+          </ol>
+          {/* "Continue with an agent" sits under the latest turn and hands the
+              answered turns to a new agent chat as a draft (never sent). */}
+          <div data-home-thread-actions class="mt-4 empty:hidden">
+            <Show when={handoffTurns().length}>
+              <HomeContinueInChat
+                turns={handoffTurns()}
+                graphId={props.graphId}
+                disabled={assistant.busy()}
+              />
+            </Show>
+          </div>
+          <Show when={layout().pins.length >= 12}>
+            <p class="mt-2 text-xs text-muted-foreground">
+              {t(msg("You have 12 pinned views. Unpin one to make room."))}
+            </p>
+          </Show>
+          <p class="sr-only" role="status" aria-live="polite">
+            {announcement()}
+          </p>
+        </section>
+      </Show>
       <Show when={props.onConnectCalendar}>
-        <div class={focused() ? "hidden" : "mt-4"}>
+        <div class={docked() ? "hidden" : "mt-4"}>
           <HomeConnectedApps
             onOpenApps={() => props.onConnectCalendar?.()}
             personalScope={
@@ -927,10 +1207,10 @@ export function HomeChatWorkspace(props: {
           />
         </div>
       </Show>
-      <Show when={assistant.error()}>
+      <Show when={assistant.error() && !errorInThread()}>
         <p
           role="alert"
-          class="mt-3 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          class={`mt-3 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive ${docked() ? "mx-auto w-full max-w-[960px]" : "mx-auto max-w-[720px]"}`}
         >
           {assistant.error()}
         </p>
@@ -944,160 +1224,9 @@ export function HomeChatWorkspace(props: {
           )}
         </p>
       </Show>
-      <Show when={assistant.busy()}>
-        <HomeQueryStatus progress={assistant.progress()} />
-      </Show>
-      <Show when={assistant.result()}>
-        <section
-          class="mt-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 duration-200"
-          aria-label={t(msg("Home response"))}
-          aria-live="polite"
-        >
-          <div class="mb-4 flex items-start justify-between gap-3">
-            <div class="min-w-0 flex-1">
-              <p
-                class={
-                  focused() ? "hidden" : "mb-2 text-xs text-muted-foreground"
-                }
-              >
-                {
-                  assistant
-                    .messages()
-                    .filter((message) => message.role === "user")
-                    .at(-1)?.content
-                }
-              </p>
-              <p
-                class={[
-                  "max-w-[70ch] whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]",
-                  {
-                    hidden: assistant
-                      .result()!
-                      .panels.some(
-                        (panel) => panel.body === assistant.result()!.message
-                      ),
-                  },
-                ]}
-              >
-                <HomeAnswerText text={assistant.result()!.message} />
-              </p>
-              <Show when={assistant.result()?.memorySearch}>
-                <p class="mt-2 text-xs text-muted-foreground">
-                  {t(msg("Saved memories · {{count}} related results"), {
-                    count: assistant.result()!.memorySearch!.sources.length,
-                  })}
-                  <Show
-                    when={assistant.result()!.memorySearch!.media !== "images"}
-                  >
-                    {" · "}
-                    {t(msg("Current status may have changed"))}
-                  </Show>
-                </p>
-              </Show>
-              <Show
-                when={
-                  props.onConnectCalendar &&
-                  assistant
-                    .result()!
-                    .datasets.some(
-                      (dataset) =>
-                        dataset.status === "unavailable" &&
-                        (dataset.action === "connect_calendar" ||
-                          dataset.action === "choose_calendar")
-                    )
-                }
-              >
-                <button
-                  type="button"
-                  class={`${button} mt-2 bg-muted`}
-                  onClick={props.onConnectCalendar}
-                >
-                  {t(msg("Calendar connections"))}
-                  <ArrowUpRight size={14} />
-                </button>
-              </Show>
-            </div>
-            <button
-              type="button"
-              class={button}
-              onClick={reset}
-              aria-label={t(msg("Clear Home response and filters"))}
-            >
-              <X size={17} />
-            </button>
-          </div>
-          <HomeDataGrid
-            layouts={assistant.result()!.panels.map((panel) => panel.layout)}
-          >
-            <For each={assistant.result()!.panels} keyed={(panel) => panel.id}>
-              {(panel) => (
-                <Panel
-                  panel={panel()}
-                  sources={[
-                    ...props.sources,
-                    ...memoryVisualSources(assistant.result()?.memorySearch),
-                  ]}
-                  datasets={assistant.result()!.datasets}
-                  pinned={layout().pins.some((pin) => samePanel(pin, panel()))}
-                  onPin={() =>
-                    update(
-                      pinHomePanel(layout(), {
-                        ...panel(),
-                        id: crypto.randomUUID(),
-                        ...(assistant.result()?.memorySearch &&
-                        panel().sourceIds.some((id) => id.startsWith("memory:"))
-                          ? {
-                              body: undefined,
-                              memorySearch: {
-                                query: assistant.result()!.memorySearch!.query,
-                                media: assistant.result()!.memorySearch!.media,
-                                additionalQueries:
-                                  assistant.result()!.memorySearch!
-                                    .additionalQueries,
-                                window:
-                                  assistant.result()!.memorySearch!.window,
-                                rollingWindowMs:
-                                  assistant.result()!.memorySearch!
-                                    .rollingWindowMs,
-                                backend: getAPIBaseURL(),
-                              },
-                            }
-                          : {}),
-                        ...(assistant
-                          .result()!
-                          .datasets.some((entry) =>
-                            panel().sourceIds.includes(entry.id)
-                          )
-                          ? {
-                              dataBackend: getAPIBaseURL(),
-                              dataRequests: assistant
-                                .result()!
-                                .datasets.filter((entry) =>
-                                  panel().sourceIds.includes(entry.id)
-                                )
-                                .map((entry) => ({
-                                  sourceId: entry.id,
-                                  request: entry.request,
-                                })),
-                            }
-                          : {}),
-                      })
-                    )
-                  }
-                />
-              )}
-            </For>
-          </HomeDataGrid>
-          <Show when={layout().pins.length >= 12}>
-            <p class="mt-2 text-xs text-muted-foreground">
-              {t(msg("You have 12 pinned views. Unpin one to make room."))}
-            </p>
-          </Show>
-        </section>
-      </Show>
       <Show when={layout().pins.length}>
         <section
-          class={focused() ? "hidden" : "mt-8"}
+          class={docked() ? "hidden" : "mt-8"}
           aria-label={t(msg("Pinned to your Home"))}
         >
           <div class="mb-4 flex items-baseline justify-between gap-3">
@@ -1145,7 +1274,7 @@ export function HomeChatWorkspace(props: {
         </section>
       </Show>
       <Show when={filtered()}>
-        <div class="mt-6 flex items-center justify-between gap-3 rounded-xl bg-muted/60 px-4">
+        <div class="mx-auto mt-6 flex w-full max-w-[960px] items-center justify-between gap-3 rounded-xl bg-muted/60 px-4">
           <p class="text-xs text-muted-foreground">
             {t(msg("Your Home below is focused on this response."))}
           </p>

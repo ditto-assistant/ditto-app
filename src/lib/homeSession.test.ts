@@ -3,9 +3,10 @@ import type { HomeDataset } from "@/lib/homeDataRequests"
 import type { HomePanelsResult } from "@/lib/homePanels"
 import {
   HOME_SESSION_TTL_MS,
+  HOME_SESSIONS_PER_USER,
+  HOME_TURN_LIMIT,
   homeSessionKey,
   parseHomeSession,
-  HOME_SESSIONS_PER_USER,
   pruneHomeSessions,
   readHomeSession,
   serializeHomeSession,
@@ -307,5 +308,98 @@ describe("Home session store", () => {
     expect(keys).not.toContain(homeSessionKey(scope("alice", "old")))
     expect(keys).not.toContain(homeSessionKey(scope("alice", "future")))
     expect(keys).toContain(homeSessionKey(scope("alice", "kg-0")))
+  })
+
+  it("round-trips the thread in order, each turn with its own recipes", () => {
+    const second: HomePanelsResult = {
+      message: "Just the calendar",
+      filter: null,
+      panels: [
+        {
+          id: "week",
+          title: "This week",
+          layout: "calendar",
+          sourceIds: [calendar.id],
+        },
+      ],
+      datasets: [calendar],
+      requests: [calendar.request],
+    }
+    const raw = serializeHomeSession({
+      backend: BACKEND,
+      now: NOW,
+      messages,
+      turns: [
+        { id: "t1", question: "Ping", result: result() },
+        { id: "t2", question: "Only the calendar", result: second },
+      ],
+      pending: null,
+    })!
+    expect(raw).not.toContain("Private dentist appointment")
+    expect(raw).not.toContain("Private memory text")
+    const restored = parseHomeSession(raw, { backend: BACKEND, now: NOW })!
+    expect(restored.turns.map((turn) => [turn.id, turn.question])).toEqual([
+      ["t1", "Ping"],
+      ["t2", "Only the calendar"],
+    ])
+    expect(restored.turns[0].memoryRecipe).toEqual({ query: "garden plans" })
+    expect(restored.turns[1].memoryRecipe).toBeNull()
+    expect(restored.turns[1].dataRecipes).toEqual([
+      { sourceId: calendar.id, request: calendar.request },
+    ])
+    expect(
+      restored.turns.every((turn) => turn.result.datasets.length === 0)
+    ).toBe(true)
+    // The latest turn still answers the single-result reads.
+    expect(restored.result?.message).toBe("Just the calendar")
+  })
+
+  it("keeps only the newest turns", () => {
+    const turns = Array.from({ length: HOME_TURN_LIMIT + 2 }, (_, index) => ({
+      id: `t${index}`,
+      question: `Question ${index}`,
+      result: result(),
+    }))
+    const restored = parseHomeSession(
+      serializeHomeSession({
+        backend: BACKEND,
+        now: NOW,
+        messages,
+        turns,
+        pending: null,
+      }),
+      { backend: BACKEND, now: NOW }
+    )!
+    expect(restored.turns).toHaveLength(HOME_TURN_LIMIT)
+    expect(restored.turns[0].question).toBe("Question 2")
+  })
+
+  it("reads a session written before the thread existed", () => {
+    const legacy = JSON.stringify({
+      version: 1,
+      backend: BACKEND,
+      savedAt: NOW,
+      messages,
+      result: {
+        plan: { message: "PONG1608", filter: null, panels: [] },
+        requests: [],
+        dataRecipes: [],
+        memoryRecipe: { query: "garden plans" },
+      },
+      pending: { instruction: "Make it shorter" },
+    })
+    const restored = parseHomeSession(legacy, { backend: BACKEND, now: NOW })!
+    expect(restored.turns).toEqual([
+      expect.objectContaining({
+        question: "QA usability 1608 ping, reply PONG1608",
+        memoryRecipe: { query: "garden plans" },
+      }),
+    ])
+    expect(restored.result?.message).toBe("PONG1608")
+    expect(restored.interrupted).toBe("Make it shorter")
+    // Pruning still recognises the old shape as this account's session.
+    localStorage.setItem(homeSessionKey(scope("alice")), legacy)
+    expect(pruneHomeSessions("alice", { now: NOW })).toBe(0)
+    expect(localStorage.getItem(homeSessionKey(scope("alice")))).toBe(legacy)
   })
 })
