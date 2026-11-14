@@ -923,6 +923,9 @@ const simulatorFeatureFlagSeedKeys = [
   // Settings → Spaces & sharing → Templates and the switcher's "From a
   // template" row, answered by routes/workspaceSpaceTemplateRoutes.ts.
   "space_templates",
+  // Two Selves: the Home card and the past-vs-present duel sheet, answered
+  // by routes/twoSelves.ts.
+  "two_selves",
   // Conversation → workflow: "Save as workflow" and trying a workflow, the
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
