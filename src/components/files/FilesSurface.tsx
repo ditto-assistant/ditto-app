@@ -79,7 +79,7 @@ export default function FilesSurface() {
   const directory = useFilesDirectory()
   const previewBackLabel = () =>
     isWide()
-      ? "Close file preview"
+      ? t(msg("Close file preview"))
       : t(msg("Back to {{folder}}"), { folder: directory.categoryLabel() })
   const memoriesSelected = () => filesMemoryView() !== "closed"
   const memoryGraphOpen = () => filesMemoryView() === "graph"
@@ -191,7 +191,7 @@ export default function FilesSurface() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={directory.showList}
+                    onClick={() => directory.showList()}
                   >
                     {previewBackLabel()}
                   </Button>
