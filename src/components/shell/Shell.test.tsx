@@ -1916,7 +1916,7 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
-  it("keeps desktop Files navigation global and workspace selection in the header", () => {
+  it("keeps desktop Files navigation global and workspace selection in the header", async () => {
     mocks.mainSurface = "files"
     render(() => <Shell chatFeed={<div>Files canvas</div>} />)
     const sidebar = screen.getByRole("complementary", {
@@ -1924,8 +1924,9 @@ describe("Shell desktop sidebar", () => {
     })
     const pane = document.getElementById("desktop-context-pane")!
     expect(pane).toHaveAccessibleName("Library")
+    // The Files sidebar directory is a lazy chunk; wait for it to load.
     expect(
-      within(pane).getByRole("navigation", { name: "File folders" })
+      await within(pane).findByRole("navigation", { name: "File folders" })
     ).toBeVisible()
     expect(
       within(pane).getByRole("button", { name: "Back to agents" })

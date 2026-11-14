@@ -22,7 +22,6 @@ import {
   FileLibraryToolbar,
 } from "@/components/files/FileDirectoryControls"
 import FileDirectoryList from "@/components/files/FileDirectoryList"
-import FilePreview from "@/components/files/FilePreview"
 import Library from "@/components/files/Library"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import MemoryGraphFiles from "@/components/files/MemoryGraphFiles"
@@ -67,6 +66,9 @@ import "../shell/StudioFilesLibrary.css"
 const MemoryMapView = lazy(
   () => import("@/components/memories/MemoryGraphOverview")
 )
+// The preview pulls in the document editor. Tasks reuses this module's folder
+// browser and actions, so the preview loads only when a file is opened.
+const FilePreview = lazy(() => import("@/components/files/FilePreview"))
 
 export default function FilesSurface() {
   const t = useT()
