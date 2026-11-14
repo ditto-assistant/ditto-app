@@ -51669,6 +51669,38 @@
     "Use less memory while chatting": {
       "hash": "938fed9a41c1ba13",
       "source": "Use less memory while chatting"
+    },
+    "Couldn't load billing controls. Reload to try again.": {
+      "hash": "60346118f1e2b7a9",
+      "source": "Couldn't load billing controls. Reload to try again."
+    },
+    "Couldn't load folders. Reload to try again.": {
+      "hash": "5923dbc0aad765c6",
+      "source": "Couldn't load folders. Reload to try again."
+    },
+    "Couldn't load the editor. Reload to try again.": {
+      "hash": "4a76275cf8506c68",
+      "source": "Couldn't load the editor. Reload to try again."
+    },
+    "Couldn't open this file. Reload to try again.": {
+      "hash": "2e171af881863628",
+      "source": "Couldn't open this file. Reload to try again."
+    },
+    "Ditto now loads panels, file previews, and editing tools only when you open them, reducing the code loaded at startup. If one of these tools can't load, the rest of your chat stays available while you retry.": {
+      "hash": "a46dea6d2274ad26",
+      "source": "Ditto now loads panels, file previews, and editing tools only when you open them, reducing the code loaded at startup. If one of these tools can't load, the rest of your chat stays available while you retry."
+    },
+    "Get into your chats sooner": {
+      "hash": "15ef0e2d951b910b",
+      "source": "Get into your chats sooner"
+    },
+    "Load panels and editors when you open them": {
+      "hash": "65ae01a8bc462aeb",
+      "source": "Load panels and editors when you open them"
+    },
+    "Opening the editor…": {
+      "hash": "cc472a43edf67a35",
+      "source": "Opening the editor…"
     }
   }
 }
