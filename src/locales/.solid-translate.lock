@@ -51629,6 +51629,22 @@
     "If you return to a tool setup started from an ad and accept Terms without the original link, Ditto can use the saved campaign details to continue setting up your tools.": {
       "hash": "e451b76a462a256c",
       "source": "If you return to a tool setup started from an ad and accept Terms without the original link, Ditto can use the saved campaign details to continue setting up your tools."
+    },
+    "It holds only public Ditto files, never anything from your account. Ditto sees this computer's operating system, processor type and memory size.": {
+      "hash": "38d76ae8adaa87fc",
+      "source": "It holds only public Ditto files, never anything from your account. Ditto sees this computer's operating system, processor type and memory size."
+    },
+    "See what Ditto Edge shares before you join": {
+      "hash": "936b8e3f9ee881f6",
+      "source": "See what Ditto Edge shares before you join"
+    },
+    "The Ditto Edge opt-in explains what leaves your computer: Ditto Edge stores only public Ditto files, not your account data, and Platform receives your operating system, processor type, and memory size when you enroll.": {
+      "hash": "910b16121c79f414",
+      "source": "The Ditto Edge opt-in explains what leaves your computer: Ditto Edge stores only public Ditto files, not your account data, and Platform receives your operating system, processor type, and memory size when you enroll."
+    },
+    "Understand Ditto Edge sharing": {
+      "hash": "ec24fb31d2945add",
+      "source": "Understand Ditto Edge sharing"
     }
   }
 }
