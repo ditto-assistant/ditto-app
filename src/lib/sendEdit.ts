@@ -93,10 +93,16 @@ export function sameAddresses(
   )
 }
 
+/** The recipient lists of an email. */
+export const RECIPIENT_FIELDS = ["to", "cc", "bcc"] as const
+export type RecipientList = (typeof RECIPIENT_FIELDS)[number]
+
 /**
  * The person's changes to an email, field by field. An absent field is
  * untouched; an empty list or string is a change (a removed Cc, a cleared
- * subject).
+ * subject). `pending` is text typed into a recipient field but not yet
+ * added: kept with the draft so it survives a remount, and resolved (or
+ * refused) when the person sends.
  */
 export type EmailDraft = Partial<{
   to: string[]
@@ -104,6 +110,7 @@ export type EmailDraft = Partial<{
   bcc: string[]
   subject: string
   body: string
+  pending: Partial<Record<RecipientList, string>>
 }>
 
 /** What the card is showing before any change, from the server. */
@@ -123,7 +130,7 @@ export function emailEdits(
 ): EmailDraft {
   const out: EmailDraft = {}
   const allowed = (field: SendEditField) => editable.includes(field)
-  for (const field of ["to", "cc", "bcc"] as const) {
+  for (const field of RECIPIENT_FIELDS) {
     const value = draft[field]
     if (
       value !== undefined &&
@@ -147,34 +154,80 @@ export function emailEdits(
   return out
 }
 
-/** Why the email can't be sent as edited, or undefined when it can. */
+/**
+ * Folds typed-but-unadded recipient text into the lists, as Send does. A
+ * field whose pending text is not entirely valid addresses is returned in
+ * `unresolved`, and the email must not be sent: dropping what the person
+ * typed would send to fewer people than they asked for.
+ */
+export function resolvePending(
+  lists: Record<RecipientList, readonly string[]>,
+  pending: EmailDraft["pending"]
+): {
+  lists: Record<RecipientList, string[]>
+  unresolved: RecipientList[]
+  added: RecipientList[]
+} {
+  const out = {
+    to: [...lists.to],
+    cc: [...lists.cc],
+    bcc: [...lists.bcc],
+  }
+  const unresolved: RecipientList[] = []
+  const added: RecipientList[] = []
+  for (const field of RECIPIENT_FIELDS) {
+    const parts = splitAddressInput(pending?.[field] ?? "")
+    if (parts.length === 0) continue
+    const addresses = parts.map(normalizeAddress)
+    if (addresses.some((address) => address === null)) {
+      unresolved.push(field)
+      continue
+    }
+    for (const address of addresses as string[])
+      if (!hasAddress(out[field], address)) out[field].push(address)
+    added.push(field)
+  }
+  return { lists: out, unresolved, added }
+}
+
+/**
+ * Why the email can't be sent as edited, or undefined when it can. The
+ * rules are the server's (backend sendedit.MergeEmail): at most 50
+ * recipients across To, Cc and Bcc; at least one unless a reply's
+ * recipient is fixed; a To where the app needs one (Outlook's send, native
+ * Gmail; connected Gmail takes Cc or Bcc alone); and a subject or a body,
+ * not necessarily both.
+ */
 export type EmailProblem =
+  | "unresolved-recipient"
   | "no-recipient"
+  | "no-to"
   | "too-many"
   | "invalid-subject"
-  | "empty-body"
+  | "empty"
 
 export function emailProblem(
-  current: Required<Pick<EmailDraft, "to" | "cc" | "bcc">> & {
+  current: Record<RecipientList, readonly string[]> & {
     subject: string
-    body: string
+    /** Whether the body as it will be sent has content. */
+    bodyHasContent: boolean
+    unresolved?: readonly RecipientList[]
   },
-  options: { toFixed?: boolean; hasSubject?: boolean }
+  options: { toFixed?: boolean; hasSubject?: boolean; toRequired?: boolean }
 ): EmailProblem | undefined {
-  if (!options.toFixed && current.to.length === 0) return "no-recipient"
-  if (
-    current.to.length > MAX_RECIPIENTS ||
-    current.cc.length > MAX_RECIPIENTS ||
-    current.bcc.length > MAX_RECIPIENTS
-  )
-    return "too-many"
+  if (current.unresolved?.length) return "unresolved-recipient"
+  const total = current.to.length + current.cc.length + current.bcc.length
+  if (total > MAX_RECIPIENTS) return "too-many"
+  if (!options.toFixed && total === 0) return "no-recipient"
+  if (options.toRequired && !options.toFixed && current.to.length === 0)
+    return "no-to"
   if (
     options.hasSubject &&
     (CONTROL.test(current.subject) ||
       sendLength(current.subject) > MAX_SUBJECT_CHARS)
   )
     return "invalid-subject"
-  if (!current.body.trim()) return "empty-body"
+  if (!current.subject.trim() && !current.bodyHasContent) return "empty"
   return undefined
 }
 
@@ -183,9 +236,11 @@ export function emailDraftToFields(
   draft: EmailDraft
 ): Record<string, string[]> {
   const fields: Record<string, string[]> = {}
-  for (const field of ["to", "cc", "bcc"] as const) {
+  for (const field of RECIPIENT_FIELDS) {
     const value = draft[field]
     if (value !== undefined) fields[field] = [...value]
+    const typed = draft.pending?.[field]
+    if (typed) fields[`pending:${field}`] = [typed]
   }
   if (draft.subject !== undefined) fields.subject = [draft.subject]
   if (draft.body !== undefined) fields.body = [draft.body]
@@ -197,8 +252,10 @@ export function emailDraftFromFields(
 ): EmailDraft {
   const draft: EmailDraft = {}
   if (!fields) return draft
-  for (const field of ["to", "cc", "bcc"] as const) {
+  for (const field of RECIPIENT_FIELDS) {
     if (fields[field]) draft[field] = [...fields[field]]
+    const typed = fields[`pending:${field}`]?.[0]
+    if (typed) draft.pending = { ...draft.pending, [field]: typed }
   }
   if (fields.subject) draft.subject = fields.subject[0] ?? ""
   if (fields.body) draft.body = fields.body[0] ?? ""

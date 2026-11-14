@@ -495,6 +495,9 @@ describe("a held Gmail email", () => {
     ).toBeVisible()
     expect(screen.queryByRole("combobox")).toBeNull()
     expect(screen.queryByLabelText("Subject")).toBeNull()
+    // Not editable is not a shortcut around the sender safeguard.
+    expect(sendButton()).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Check again" })).toBeVisible()
   })
 
   it("keeps the person's changes across a remount, for this account only", async () => {
@@ -608,5 +611,226 @@ describe("a held Gmail email", () => {
     await screen.findByText(
       "Gmail didn't confirm this email was sent. Check your Sent folder before sending it again."
     )
+  })
+})
+
+describe("recipients the person is still typing", () => {
+  const field = (name: RegExp) => screen.getByRole("combobox", { name })
+  const sendReady = async () => {
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+  }
+
+  it("never adds the previous name's contact when Enter beats the new answer", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.contacts
+      .mockResolvedValueOnce({
+        ok: {
+          status: "ok",
+          contacts: [{ name: "Alex Kim", email: "alex@example.com" }],
+        },
+        err: undefined,
+      })
+      .mockImplementation(() => new Promise(() => {}))
+    await sendReady()
+    fireEvent.input(field(/add to cc/i), { target: { value: "alex" } })
+    flush()
+    await screen.findByText("alex@example.com")
+    fireEvent.input(field(/add to cc/i), { target: { value: "bob" } })
+    flush()
+    // The old list is gone at once, before Bob's answer.
+    expect(screen.queryByText("alex@example.com")).toBeNull()
+    fireEvent.keyDown(field(/add to cc/i), { key: "Enter" })
+    flush()
+    expect(
+      screen.queryByRole("button", { name: "Remove alex@example.com" })
+    ).toBeNull()
+    expect(field(/add to cc/i)).toHaveValue("bob")
+  })
+
+  it("sends a valid address typed without Enter", async () => {
+    api.get.mockResolvedValue(emailRow())
+    await sendReady()
+    fireEvent.input(field(/add to cc/i), {
+      target: { value: "cc@example.com" },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(api.approve.mock.calls[0][1].edits).toEqual({
+      cc: ["cc@example.com"],
+    })
+  })
+
+  it("won't send while a typed name is unresolved", async () => {
+    api.get.mockResolvedValue(emailRow())
+    await sendReady()
+    fireEvent.input(field(/add to cc/i), { target: { value: "Ana Ruiz" } })
+    flush()
+    expect(sendButton()).toBeDisabled()
+    expect(
+      screen.getByText(
+        "Finish or remove the recipient you started typing, then send."
+      )
+    ).toBeVisible()
+    fireEvent.click(sendButton())
+    flush()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("does not reopen suggestions that answer after the field is left", async () => {
+    api.get.mockResolvedValue(emailRow())
+    let answer!: (value: unknown) => void
+    api.contacts.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve))
+    )
+    await sendReady()
+    fireEvent.focus(field(/add to cc/i))
+    fireEvent.input(field(/add to cc/i), { target: { value: "ana" } })
+    flush()
+    await waitFor(() => expect(api.contacts).toHaveBeenCalled())
+    fireEvent.blur(field(/add to cc/i))
+    flush()
+    answer({
+      ok: {
+        status: "ok",
+        contacts: [{ name: "Ana", email: "ana@example.com" }],
+      },
+      err: undefined,
+    })
+    await Promise.resolve()
+    flush()
+    expect(screen.queryByText("ana@example.com")).toBeNull()
+    expect(field(/add to cc/i)).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("keeps typed recipient text through a remount", async () => {
+    api.get.mockResolvedValue(emailRow())
+    const first = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to bcc/i), { target: { value: "half@exa" } })
+    flush()
+    first.unmount()
+    renderCard("gmail_send")
+    await waitFor(() => expect(field(/add to bcc/i)).toHaveValue("half@exa"))
+  })
+
+  it("allows a subject-only email, and Cc alone where the app takes it", async () => {
+    api.get.mockResolvedValue(emailRow({ toRequired: false }))
+    await sendReady()
+    fireEvent.input(screen.getByLabelText("Email message"), {
+      target: { value: "" },
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove sam@example.com" })
+    )
+    flush()
+    fireEvent.input(field(/add to cc/i), { target: { value: "c@example.com" } })
+    flush()
+    expect(sendButton()).toBeEnabled()
+  })
+
+  it("needs a To where the app does", async () => {
+    api.get.mockResolvedValue(emailRow({ toRequired: true }))
+    await sendReady()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove sam@example.com" })
+    )
+    flush()
+    fireEvent.input(field(/add to cc/i), { target: { value: "c@example.com" } })
+    flush()
+    expect(
+      screen.getByText("Gmail needs someone in To to send this.")
+    ).toBeVisible()
+    expect(sendButton()).toBeDisabled()
+  })
+
+  it("holds 50 recipients across To, Cc and Bcc", async () => {
+    const to = Array.from({ length: 50 }, (_, i) => `p${i}@example.com`)
+    api.get.mockResolvedValue(emailRow({ to }))
+    await sendReady()
+    fireEvent.input(field(/add to cc/i), {
+      target: { value: "one@example.com" },
+    })
+    flush()
+    fireEvent.keyDown(field(/add to cc/i), { key: "Enter" })
+    flush()
+    expect(
+      screen.getByText("An email can have up to 50 recipients.")
+    ).toBeVisible()
+  })
+})
+
+describe("what an email says it is from", () => {
+  it("shows a send-as address with the account it goes through, and a signature hint", async () => {
+    api.get.mockResolvedValue(
+      emailRow({ from: "team@example.com", signature: true })
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    expect(screen.getByText("team@example.com")).toBeInTheDocument()
+    expect(
+      screen.getByText("Sent as this address, through founder@gmail.com")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Gmail may add your saved signature when this is sent.")
+    ).toBeVisible()
+  })
+})
+
+describe("HTML a card can't edit losslessly", () => {
+  it.each([
+    [
+      "a head style sheet",
+      "<html><head><style>p{color:red}</style></head><body><p>Hi</p></body></html>",
+    ],
+    [
+      "remote and positioning styles",
+      '<p style="background:url(https://t.example/p.gif);position:fixed;z-index:9">Hi</p>',
+    ],
+  ])("keeps %s read-only and sends the original", async (_label, body) => {
+    api.get.mockResolvedValue(emailRow({ bodyFormat: "html", body }))
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    const view = renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    expect(screen.queryByRole("textbox", { name: "Email message" })).toBeNull()
+    const preview = view.container.querySelector("[data-email-body]")!
+    expect(preview.innerHTML).not.toMatch(/url\(|position|z-index|<style/)
+    expect(preview.textContent).toContain("Hi")
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(api.approve.mock.calls[0][1].edits).toEqual({})
+  })
+
+  it("still edits an ordinary inline-styled body in place", async () => {
+    api.get.mockResolvedValue(
+      emailRow({
+        bodyFormat: "html",
+        body: '<p style="color: rgb(34, 68, 85);">Hi <b>Sam</b></p>',
+      })
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    expect(
+      screen.getByRole("textbox", { name: "Email message" })
+    ).toHaveAttribute("contenteditable", "true")
   })
 })

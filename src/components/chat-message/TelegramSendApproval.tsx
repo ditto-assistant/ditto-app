@@ -341,7 +341,7 @@ export const TelegramSendApproval: Component<{
             aria-describedby={hintId}
             aria-invalid={empty() || tooLong() ? "true" : undefined}
             spellcheck
-            class="block field-sizing-content max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-[15px] leading-snug text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            class="block field-sizing-content max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-snug text-foreground caret-foreground sm:text-[15px] transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
             data-telegram-message
           />
         </Show>

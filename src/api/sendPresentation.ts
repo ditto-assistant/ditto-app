@@ -21,8 +21,19 @@ export const SendPresentationSchema = z.object({
   /** "html" or "text": how the body is shown and edited. */
   bodyFormat: z.enum(["html", "text"]).nullish().catch(undefined),
   hasSubject: z.boolean().nullish(),
-  /** A reply that goes to the original sender, who is not listed. */
+  /** A reply whose To is the original message's sender (listed in `to`
+   * when the server could read it) and cannot change. */
   toFixed: z.boolean().nullish(),
+  /** The send needs a To recipient, not only Cc or Bcc. */
+  toRequired: z.boolean().nullish(),
+  /** Who a reply or saved draft goes to could not be read: not sendable. */
+  recipientUnknown: z.boolean().nullish(),
+  /** A send-as address the call names, other than `sender`. */
+  from: z.string().nullish(),
+  /** A mailbox the call sends from, other than the signed-in user's. */
+  mailbox: z.string().nullish(),
+  /** Gmail may append the sender's saved signature. */
+  signature: z.boolean().nullish(),
   reply: z.string().nullish(),
   attachments: z.number().int().nonnegative().nullish(),
   isReply: z.boolean().nullish(),

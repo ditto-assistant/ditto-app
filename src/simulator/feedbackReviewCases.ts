@@ -152,6 +152,42 @@ const cases = [
     "Synthetic Slack message with block formatting; read-only, sent as drafted.",
   ],
   [
+    "send-gmail-compose",
+    "Connected Gmail email",
+    "permissions",
+    "Synthetic connected Gmail compose (GMAIL_SEND_EMAIL), the baseline Gmail path; signature hint.",
+  ],
+  [
+    "send-gmail-alias",
+    "Gmail send-as address",
+    "permissions",
+    "Synthetic connected Gmail email from a send-as address, through the connected account.",
+  ],
+  [
+    "send-gmail-cc-only",
+    "Connected Gmail, Cc only",
+    "permissions",
+    "Synthetic connected Gmail email with only a Cc recipient, which Gmail accepts.",
+  ],
+  [
+    "send-gmail-head-style",
+    "Gmail email with a style sheet",
+    "permissions",
+    "Synthetic full HTML document with a head style sheet; body read-only, sent as drafted.",
+  ],
+  [
+    "send-gmail-remote-style",
+    "Gmail email with remote styles",
+    "permissions",
+    "Synthetic HTML with a remote background and fixed positioning; preview contained, body read-only.",
+  ],
+  [
+    "send-outlook-reply-unknown",
+    "Outlook reply, recipient unknown",
+    "permissions",
+    "Synthetic Outlook reply whose original sender could not be read; Send stays off.",
+  ],
+  [
     "groupme-delivered",
     "GroupMe send delivered",
     "permissions",

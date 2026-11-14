@@ -17,6 +17,8 @@ import {
   type EmailDraft,
   emailProblem,
   MAX_SUBJECT_CHARS,
+  type RecipientList,
+  resolvePending,
   sameAddresses,
 } from "@/lib/sendEdit"
 import { cn } from "@/lib/utils"
@@ -77,7 +79,9 @@ export const EmailSendApproval: Component<{
   decisionError: Accessor<string>
   outcome: Accessor<EmailOutcome>
   search?: ContactSearch
-  onSend: () => void
+  /** Sends with the draft as resolved at the click (typed-but-unadded
+   * recipients folded in), not as last rendered. */
+  onSend: (draft: EmailDraft) => void
   onDiscard: () => void
   onReload: () => void
   setStatusRef: (el: HTMLElement) => void
@@ -140,20 +144,33 @@ export const EmailSendApproval: Component<{
       ? (props.draft().body ?? "")
       : serverBody()
 
+  // Solid 2 commits a write when the batch ends, so two changes in one
+  // handler (a chip added, then its typed text cleared) would each start
+  // from the draft as it was, and the second would undo the first. Writes
+  // here start from the newest draft written, until the batch settles.
+  let latest: EmailDraft | undefined
+  const currentDraft = () => latest ?? props.draft()
+  const writeDraft = (next: EmailDraft) => {
+    if (!latest) queueMicrotask(() => (latest = undefined))
+    latest = next
+    props.setDraft(next)
+  }
   const setField = <K extends keyof EmailDraft>(
     field: K,
     value: EmailDraft[K] | undefined
   ) => {
-    const next = { ...props.draft() }
+    const next = { ...currentDraft() }
     if (value === undefined) delete next[field]
     else next[field] = value
-    props.setDraft(next)
+    writeDraft(next)
   }
 
   const edited = createMemo(() => {
     const draft = props.draft()
     const presentation = p()
     if (!presentation) return false
+    if (Object.values(draft.pending ?? {}).some((value) => value?.trim()))
+      return true
     if (draft.to && !sameAddresses(draft.to, presentation.to)) return true
     if (draft.cc && !sameAddresses(draft.cc, presentation.cc)) return true
     if (draft.bcc && !sameAddresses(draft.bcc, presentation.bcc)) return true
@@ -168,22 +185,81 @@ export const EmailSendApproval: Component<{
       : draft.body !== (presentation.body ?? "")
   })
 
+  const pendingOf = (field: RecipientList) =>
+    editable(field) ? (props.draft().pending?.[field] ?? "") : ""
+  const setPending = (field: RecipientList, value: string) => {
+    const pending = { ...currentDraft().pending }
+    if (value) pending[field] = value
+    else delete pending[field]
+    const next = { ...currentDraft() }
+    if (Object.keys(pending).length) next.pending = pending
+    else delete next.pending
+    writeDraft(next)
+  }
+  // The recipients as Send would send them: typed addresses still in a
+  // field count, and anything typed that is not an address blocks Send.
+  const resolved = createMemo(() =>
+    resolvePending(
+      { to: to(), cc: cc(), bcc: bcc() },
+      {
+        to: pendingOf("to"),
+        cc: pendingOf("cc"),
+        bcc: pendingOf("bcc"),
+      }
+    )
+  )
+  // An untouched body is whatever the draft holds, images and tables
+  // included; only an edited body is judged by its text.
+  const bodyHasContent = () => {
+    if (!bodyEditable() || props.draft().body === undefined)
+      return serverBody().trim() !== ""
+    return (html() ? emailHtmlText(body()) : body()).trim() !== ""
+  }
   const problem = createMemo(() =>
     anyEditable()
       ? emailProblem(
           {
-            to: to(),
-            cc: cc(),
-            bcc: bcc(),
+            ...resolved().lists,
+            unresolved: resolved().unresolved,
             subject: subject(),
-            body: html() ? emailHtmlText(body()) : body(),
+            bodyHasContent: bodyHasContent(),
           },
-          { toFixed: !!p()?.toFixed, hasSubject: !!p()?.hasSubject }
+          {
+            toFixed: !!p()?.toFixed,
+            hasSubject: !!p()?.hasSubject,
+            toRequired: !!p()?.toRequired,
+          }
         )
       : undefined
   )
+  // Safeguards that hold whether or not anything is editable: an email is
+  // never sent from an account, or to a reply destination, the card could
+  // not show.
+  const blocked = (): "sender" | "recipient" | undefined => {
+    const presentation = p()
+    if (!presentation) return undefined
+    if (!presentation.sender?.trim()) return "sender"
+    if (
+      presentation.recipientUnknown ||
+      (presentation.toFixed && (presentation.to?.length ?? 0) === 0)
+    )
+      return "recipient"
+    return undefined
+  }
   const canSend = () =>
-    props.state() === "pending" && !!p() && problem() === undefined
+    props.state() === "pending" &&
+    !!p() &&
+    !blocked() &&
+    problem() === undefined
+  const send = () => {
+    if (!canSend()) return
+    const { lists, added } = resolved()
+    const next: EmailDraft = { ...currentDraft() }
+    for (const field of added) next[field] = lists[field]
+    delete next.pending
+    if (added.length) writeDraft(next)
+    props.onSend(next)
+  }
 
   const senderLabel = () =>
     p()?.sender?.trim() || t(msg("Account not confirmed"))
@@ -225,12 +301,6 @@ export const EmailSendApproval: Component<{
       return t(msg("This sends a saved {{app}} draft exactly as it is."), {
         app: app(),
       })
-    if (!presentation.sender?.trim())
-      return t(
-        msg(
-          "Ditto couldn't confirm which account this sends from, so it can't be changed here."
-        )
-      )
     if (html() && !htmlInPlace() && editable("body"))
       return t(
         msg(
@@ -240,18 +310,40 @@ export const EmailSendApproval: Component<{
     return ""
   }
 
+  const blockedText = () =>
+    blocked() === "sender"
+      ? t(
+          msg(
+            "Ditto couldn't confirm which account this sends from, so it can't be sent yet. Check that {{app}} is still connected."
+          ),
+          { app: app() }
+        )
+      : t(
+          msg(
+            "Ditto couldn't confirm who this reply goes to, so it can't be sent yet."
+          )
+        )
+
   const problemText = () => {
     switch (problem()) {
+      case "unresolved-recipient":
+        return t(
+          msg("Finish or remove the recipient you started typing, then send.")
+        )
       case "no-recipient":
         return t(msg("Add someone to send this to."))
+      case "no-to":
+        return t(msg("{{app}} needs someone in To to send this."), {
+          app: app(),
+        })
       case "too-many":
         return t(msg("Too many recipients. Remove some to send."))
       case "invalid-subject":
         return t(msg("Shorten the subject to {{max}} characters or fewer."), {
           max: MAX_SUBJECT_CHARS,
         })
-      case "empty-body":
-        return t(msg("Write a message to send."))
+      case "empty":
+        return t(msg("Add a subject or a message to send."))
       default:
         return ""
     }
@@ -260,7 +352,7 @@ export const EmailSendApproval: Component<{
   const sendKeys = (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
-      if (canSend()) props.onSend()
+      send()
     }
   }
 
@@ -323,8 +415,19 @@ export const EmailSendApproval: Component<{
         label={label}
         values={values}
         onChange={(next) => setField(field, next)}
+        pending={() => pendingOf(field)}
+        setPending={(value) => setPending(field, value)}
+        otherCount={() =>
+          (["to", "cc", "bcc"] as const)
+            .filter((other) => other !== field)
+            .reduce((sum, other) => sum + resolved().lists[other].length, 0)
+        }
         search={props.search}
-        invalid={() => field === "to" && problem() === "no-recipient"}
+        invalid={() =>
+          resolved().unresolved.includes(field) ||
+          (field === "to" &&
+            (problem() === "no-recipient" || problem() === "no-to"))
+        }
       />
     </Show>
   )
@@ -376,24 +479,57 @@ export const EmailSendApproval: Component<{
         <div class="mt-2 divide-y divide-border/60">
           {row(
             <T>From</T>,
-            <p
-              class={cn(
-                "break-words pt-1.5 text-sm [overflow-wrap:anywhere]",
-                !p()?.sender && "text-muted-foreground"
-              )}
-              data-email-sender
-            >
-              {senderLabel()}
-            </p>
+            <div class="pt-1.5 text-sm" data-email-sender>
+              <p
+                class={cn(
+                  "break-words [overflow-wrap:anywhere]",
+                  !p()?.sender && "text-muted-foreground"
+                )}
+              >
+                {p()?.from?.trim() || p()?.mailbox?.trim() || senderLabel()}
+              </p>
+              {/* The address the email says it is from, when the call
+                  names one, and the account it goes through. */}
+              <Show
+                when={
+                  (p()?.from?.trim() || p()?.mailbox?.trim()) &&
+                  p()?.sender?.trim()
+                }
+              >
+                <p class="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                  {p()?.mailbox?.trim() && !p()?.from?.trim()
+                    ? t(msg("Mailbox, through {{account}}"), {
+                        account: p()?.sender ?? "",
+                      })
+                    : t(msg("Sent as this address, through {{account}}"), {
+                        account: p()?.sender ?? "",
+                      })}
+                </p>
+              </Show>
+            </div>
           )}
           {row(
             <T>To</T>,
             <Show
               when={!p()?.toFixed}
               fallback={
-                <p class="pt-1.5 text-sm text-muted-foreground">
-                  <T>The person who wrote the original message</T>
-                </p>
+                <div class="pt-1.5 text-sm" data-email-reply-to>
+                  <Show
+                    when={(p()?.to?.length ?? 0) > 0}
+                    fallback={
+                      <p class="text-muted-foreground">
+                        <T>Not confirmed</T>
+                      </p>
+                    }
+                  >
+                    <p class="break-words [overflow-wrap:anywhere]">
+                      {(p()?.to ?? []).join(", ")}
+                    </p>
+                  </Show>
+                  <p class="text-xs text-muted-foreground">
+                    <T>Replies go to the original message's sender.</T>
+                  </p>
+                </div>
               }
             >
               {recipients("to", t(msg("To")), to)}
@@ -428,7 +564,7 @@ export const EmailSendApproval: Component<{
                   aria-invalid={
                     problem() === "invalid-subject" ? "true" : undefined
                   }
-                  class="h-11 w-full rounded-md border border-border bg-muted/40 px-3 text-sm text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:h-9"
+                  class="h-11 w-full rounded-md border border-border bg-muted/40 px-3 text-base text-foreground sm:h-9 sm:text-sm caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:h-9"
                   data-email-subject
                 />
               </Show>,
@@ -453,7 +589,7 @@ export const EmailSendApproval: Component<{
                 }
               >
                 <div
-                  class="email-body max-h-[60vh] overflow-y-auto break-words rounded-md bg-muted/40 px-3 py-2 text-[15px] leading-relaxed [&_a]:pointer-events-none [&_a]:underline [&_a]:underline-offset-2"
+                  class="email-body relative isolate max-h-[60vh] overflow-y-auto break-words rounded-md bg-muted/40 px-3 py-2 text-[15px] leading-relaxed [contain:paint] [&_a]:pointer-events-none [&_a]:underline [&_a]:underline-offset-2"
                   data-email-body
                   innerHTML={sanitizeEmailHtml(body())}
                 />
@@ -474,9 +610,9 @@ export const EmailSendApproval: Component<{
                     setField("body", event.currentTarget.value)
                   }
                   aria-describedby={ids.hint}
-                  aria-invalid={problem() === "empty-body" ? "true" : undefined}
+                  aria-invalid={problem() === "empty" ? "true" : undefined}
                   spellcheck
-                  class="block field-sizing-content max-h-[60vh] min-h-24 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-[15px] leading-relaxed text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                  class="block field-sizing-content max-h-[60vh] min-h-24 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-relaxed text-foreground sm:text-[15px] caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
                   data-email-body
                 />
               }
@@ -496,10 +632,10 @@ export const EmailSendApproval: Component<{
                 aria-multiline="true"
                 aria-label={t(msg("Email message"))}
                 aria-describedby={ids.hint}
-                aria-invalid={problem() === "empty-body" ? "true" : undefined}
+                aria-invalid={problem() === "empty" ? "true" : undefined}
                 contenteditable="true"
                 spellcheck
-                class="email-body block max-h-[60vh] min-h-24 w-full overflow-y-auto break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-[15px] leading-relaxed text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&_a]:underline [&_a]:underline-offset-2"
+                class="email-body relative isolate block max-h-[60vh] [contain:paint] min-h-24 w-full overflow-y-auto break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-relaxed text-foreground sm:text-[15px] caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&_a]:underline [&_a]:underline-offset-2"
                 onInput={(event) => {
                   const value = sanitizeEmailHtml(event.currentTarget.innerHTML)
                   written = value
@@ -584,7 +720,7 @@ export const EmailSendApproval: Component<{
                         <button
                           type="button"
                           class="inline-flex min-h-11 items-center rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6"
-                          onClick={() => props.setDraft({})}
+                          onClick={() => writeDraft({})}
                         >
                           <T>Undo changes</T>
                         </button>
@@ -605,6 +741,29 @@ export const EmailSendApproval: Component<{
         </div>
       </Show>
 
+      <Show when={p()?.signature && props.state() === "pending"}>
+        <p class="mt-2 text-xs text-muted-foreground" data-email-signature>
+          <T>Gmail may add your saved signature when this is sent.</T>
+        </p>
+      </Show>
+
+      <Show when={blocked() && props.state() === "pending"}>
+        <div
+          class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground"
+          data-email-blocked={blocked()}
+        >
+          <p class="min-w-0 flex-1">{blockedText()}</p>
+          <Button
+            size="sm"
+            variant="outline"
+            class="min-h-11 sm:min-h-9"
+            onClick={() => props.onReload()}
+          >
+            <T>Check again</T>
+          </Button>
+        </div>
+      </Show>
+
       <Show when={props.decisionError() && props.state() === "pending"}>
         <p class="mt-2 text-xs text-destructive" role="alert">
           {props.decisionError()}
@@ -620,7 +779,7 @@ export const EmailSendApproval: Component<{
           <Button
             size="sm"
             class="min-h-11 sm:min-h-9"
-            onClick={() => props.onSend()}
+            onClick={send}
             disabled={!canSend()}
             data-email-send
           >

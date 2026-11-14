@@ -370,7 +370,13 @@ export function installSimulatorFeedbackReview(
       case "send-outlook-draft":
       case "send-gmail-reply":
       case "send-slack-channel":
-      case "send-slack-blocks": {
+      case "send-slack-blocks":
+      case "send-gmail-compose":
+      case "send-gmail-alias":
+      case "send-gmail-cc-only":
+      case "send-gmail-head-style":
+      case "send-gmail-remote-style":
+      case "send-outlook-reply-unknown": {
         const variant = name.slice("send-".length) as ConnectedSendVariant
         const id = prepareConnectedSendReview(variant)
         mountView(() => createComponent(ConnectedSendReview, { id, variant }))

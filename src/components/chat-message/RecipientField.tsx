@@ -21,6 +21,11 @@ import type { Result } from "@/types/common"
  * person's name and the exact address it adds, and typed text is accepted
  * only as a bare address. Suggestions are a convenience; typing the address
  * always works, whether contacts are unavailable, slow or failing.
+ *
+ * The text still being typed belongs to the card, not to this field
+ * (`pending`): it is kept with the rest of the draft, and Send commits a
+ * valid address or refuses to send while something unresolved is left, so
+ * a typed recipient is never silently dropped.
  */
 
 export type ContactSearch = (
@@ -37,6 +42,11 @@ export const RecipientField: Component<{
   label: string
   values: Accessor<readonly string[]>
   onChange: (next: string[]) => void
+  /** Text typed but not yet added, kept by the card. */
+  pending: Accessor<string>
+  setPending: (value: string) => void
+  /** Other recipients of the email, for the shared recipient limit. */
+  otherCount?: Accessor<number>
   search?: ContactSearch
   disabled?: Accessor<boolean>
   invalid?: Accessor<boolean>
@@ -45,14 +55,13 @@ export const RecipientField: Component<{
   const inputId = `${props.id}-input`
   const listId = `${props.id}-suggestions`
   const hintId = `${props.id}-hint`
-  const [text, setTextSignal] = createSignal("")
   // Solid 2 commits a signal write when the batch ends, so a handler that
   // writes the text and reads it back (a typed comma, a paste) would see
   // the old value. The field's own handlers read this mirror instead.
-  let typed = ""
+  let typed = props.pending()
   const setText = (value: string) => {
     typed = value
-    setTextSignal(value)
+    props.setPending(value)
   }
   const [error, setError] = createSignal("")
   const [suggestions, setSuggestions] = createSignal<ApprovalContact[]>([])
@@ -63,38 +72,41 @@ export const RecipientField: Component<{
   const [notice, setNotice] = createSignal("")
   // Names of addresses added from a suggestion, for their chips.
   const [names, setNames] = createSignal<Record<string, string>>({})
+  // Set when the person leaves the field: an answer to a query typed
+  // before that never reopens the list.
+  let left = false
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let input!: HTMLInputElement
 
-  // Only the newest query may answer: an earlier, slower response is
-  // dropped (and its request aborted) rather than replacing newer results.
+  const disabled = () => props.disabled?.() ?? false
+
+  // Only the newest query may answer, and only while the field is still in
+  // use: an earlier, slower response is dropped (and its request aborted),
+  // and nothing reopens the list after the person has moved on.
   let generation = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let controller: AbortController | undefined
-  const cancelSearch = () => {
+  const clearSuggestions = () => {
     generation += 1
     if (timer) clearTimeout(timer)
     timer = undefined
     controller?.abort()
     controller = undefined
     setSearching(false)
-  }
-  onCleanup(cancelSearch)
-
-  const closeList = () => {
+    setSuggestions([])
     setOpen(false)
     setActive(-1)
   }
+  onCleanup(clearSuggestions)
 
   const scheduleSearch = (query: string) => {
-    cancelSearch()
+    // Whatever the old list said answers a different query; it goes at
+    // once, so Enter can never pick a contact for the previous name.
+    clearSuggestions()
     const search = props.search
     const trimmed = query.trim()
-    if (!search || [...trimmed].length < MIN_QUERY || trimmed.length > 64) {
-      setSuggestions([])
-      closeList()
+    if (!search || [...trimmed].length < MIN_QUERY || trimmed.length > 64)
       return
-    }
     const mine = generation
     timer = setTimeout(() => {
       timer = undefined
@@ -104,18 +116,9 @@ export const RecipientField: Component<{
         (response) => {
           if (mine !== generation) return
           setSearching(false)
-          if (response.err) {
-            setSuggestions([])
-            closeList()
-            setNotice(t(msg("Suggestions aren't loading. Type the address.")))
-            return
-          }
-          const status = response.ok.status
-          if (status !== "ok") {
-            setSuggestions([])
-            closeList()
+          if (response.err || response.ok.status !== "ok") {
             setNotice(
-              status === "not_connected"
+              !response.err && response.ok.status === "not_connected"
                 ? t(
                     msg(
                       "Contact suggestions aren't set up for this account. Type the address."
@@ -126,6 +129,7 @@ export const RecipientField: Component<{
             return
           }
           setNotice("")
+          if (left || disabled() || typed.trim() !== trimmed) return
           const found = (response.ok.contacts ?? []).filter(
             (contact) =>
               normalizeAddress(contact.email) !== null &&
@@ -157,9 +161,9 @@ export const RecipientField: Component<{
       }
       if (!hasAddress(next, address)) next.push(address)
     }
-    if (next.length > MAX_RECIPIENTS) {
+    if (next.length + (props.otherCount?.() ?? 0) > MAX_RECIPIENTS) {
       setError(
-        t(msg("An email can have up to {{max}} recipients here."), {
+        t(msg("An email can have up to {{max}} recipients."), {
           max: MAX_RECIPIENTS,
         })
       )
@@ -182,18 +186,14 @@ export const RecipientField: Component<{
     if (parts.length === 0) return true
     if (!add(parts)) return false
     setText("")
-    cancelSearch()
-    setSuggestions([])
-    closeList()
+    clearSuggestions()
     return true
   }
 
   const choose = (contact: ApprovalContact) => {
     if (add([contact.email], contact)) {
       setText("")
-      cancelSearch()
-      setSuggestions([])
-      closeList()
+      clearSuggestions()
       input?.focus()
     }
   }
@@ -208,7 +208,6 @@ export const RecipientField: Component<{
     input?.focus()
   }
 
-  const disabled = () => props.disabled?.() ?? false
   const optionId = (index: number) => `${props.id}-option-${index}`
   const chipName = (address: string) => names()[address.toLowerCase()]
 
@@ -216,7 +215,7 @@ export const RecipientField: Component<{
     <div class="min-w-0 flex-1" data-recipient-field={props.label}>
       <div
         class={cn(
-          "flex min-h-11 flex-wrap items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1.5 transition-colors sm:min-h-9",
+          "flex min-h-11 flex-wrap items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1.5 transition-colors",
           "focus-within:border-ring focus-within:bg-background focus-within:ring-2 focus-within:ring-ring/30",
           props.invalid?.() || error()
             ? "border-destructive/60"
@@ -230,14 +229,19 @@ export const RecipientField: Component<{
           <For each={props.values()} keyed={(address) => address.toLowerCase()}>
             {(address) => (
               <li
-                class="inline-flex max-w-full items-center gap-1 rounded-full bg-background py-0.5 pl-2.5 pr-1 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.08)] ring-1 ring-border"
+                class="inline-flex min-h-8 max-w-full items-center gap-1 rounded-2xl bg-background py-0.5 pl-2.5 pr-0.5 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.08)] ring-1 ring-border"
                 data-recipient={address()}
+                title={address()}
               >
-                <span class="min-w-0 truncate">
+                {/* The address wraps rather than truncating: two contacts
+                    with one name differ only by it. */}
+                <span class="min-w-0 break-all">
                   <Show when={chipName(address())} fallback={address()}>
                     {(name) => (
                       <>
-                        <span class="font-medium">{name()}</span>{" "}
+                        <span class="font-medium [word-break:normal]">
+                          {name()}
+                        </span>{" "}
                         <span class="text-muted-foreground">{address()}</span>
                       </>
                     )}
@@ -246,13 +250,13 @@ export const RecipientField: Component<{
                 <Show when={!disabled()}>
                   <button
                     type="button"
-                    class="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8"
+                    class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
                     aria-label={t(msg("Remove {{address}}"), {
                       address: address(),
                     })}
                     onClick={() => remove(address())}
                   >
-                    <X size={12} aria-hidden="true" />
+                    <X size={14} aria-hidden="true" />
                   </button>
                 </Show>
               </li>
@@ -282,27 +286,29 @@ export const RecipientField: Component<{
                 open() && active() >= 0 ? optionId(active()) : undefined
               }
               aria-describedby={hintId}
-              aria-invalid={error() ? "true" : undefined}
-              class="h-8 w-full bg-transparent px-1 text-sm text-foreground caret-foreground outline-none placeholder:text-muted-foreground"
+              aria-invalid={error() || props.invalid?.() ? "true" : undefined}
+              // 16px on phones: smaller text makes iOS zoom on focus.
+              class="h-11 w-full bg-transparent px-1 text-base text-foreground caret-foreground outline-none placeholder:text-muted-foreground sm:h-8 sm:text-sm"
               placeholder={
                 props.values().length === 0
                   ? t(msg("Name or email address"))
                   : undefined
               }
-              value={text()}
+              value={props.pending()}
               onInput={(event) => {
                 const value = event.currentTarget.value
+                left = false
                 setError("")
-                // A separator typed or pasted commits what came before it.
+                setText(value)
+                // A separator typed commits what came before it.
                 if (/[,;\n]/.test(value)) {
-                  setText(value)
                   commitText()
                   return
                 }
-                setText(value)
                 scheduleSearch(value)
               }}
               onPaste={(event) => {
+                typed = event.currentTarget.value
                 const pasted = event.clipboardData?.getData("text") ?? ""
                 if (!/[,;\s]/.test(pasted.trim())) return
                 event.preventDefault()
@@ -310,6 +316,9 @@ export const RecipientField: Component<{
                 commitText()
               }}
               onKeyDown={(event) => {
+                // The field's own value is the truth: the card can clear
+                // or restore the pending text (Undo, a remount).
+                typed = event.currentTarget.value
                 const list = suggestions()
                 if (event.key === "ArrowDown" && list.length > 0) {
                   event.preventDefault()
@@ -322,9 +331,10 @@ export const RecipientField: Component<{
                     index <= 0 ? list.length - 1 : index - 1
                   )
                 } else if (event.key === "Enter") {
-                  if (open() && active() >= 0 && list[active()]) {
+                  const chosen = active() >= 0 ? list[active()] : undefined
+                  if (open() && chosen) {
                     event.preventDefault()
-                    choose(list[active()])
+                    choose(chosen)
                   } else if (typed.trim()) {
                     event.preventDefault()
                     commitText()
@@ -332,7 +342,7 @@ export const RecipientField: Component<{
                 } else if (event.key === "Escape" && open()) {
                   event.preventDefault()
                   event.stopPropagation()
-                  closeList()
+                  clearSuggestions()
                 } else if (event.key === "Tab" && typed.trim()) {
                   // Leaving the field keeps a valid address; an invalid
                   // one stays put with its hint, and focus moves on.
@@ -347,15 +357,17 @@ export const RecipientField: Component<{
                   remove(last)
                 }
               }}
-              onBlur={() => {
-                closeList()
+              onBlur={(event) => {
+                typed = event.currentTarget.value
+                left = true
+                clearSuggestions()
                 if (typed.trim()) commitText()
               }}
             />
             <Show when={searching()}>
               <Loader2
                 size={14}
-                class="absolute right-1 top-2 animate-spin text-muted-foreground"
+                class="absolute right-1 top-3.5 animate-spin text-muted-foreground sm:top-2"
                 aria-hidden="true"
               />
             </Show>
@@ -380,7 +392,7 @@ export const RecipientField: Component<{
                     role="option"
                     aria-selected={active() === index() ? "true" : "false"}
                     class={cn(
-                      "flex min-h-11 cursor-pointer flex-col justify-center rounded-md px-2.5 py-1.5 text-sm sm:min-h-9",
+                      "flex min-h-11 cursor-pointer flex-col justify-center rounded-md px-2.5 py-1.5 text-sm",
                       active() === index() && "bg-accent text-accent-foreground"
                     )}
                     data-contact-suggestion={contact().email}
@@ -397,7 +409,7 @@ export const RecipientField: Component<{
                     </Show>
                     <span
                       class={cn(
-                        "truncate",
+                        "break-all",
                         contact().name && "text-xs text-muted-foreground"
                       )}
                     >

@@ -22,11 +22,22 @@ export type ConnectedSendVariant =
   | "gmail-reply"
   | "slack-channel"
   | "slack-blocks"
+  | "gmail-compose"
+  | "gmail-alias"
+  | "gmail-cc-only"
+  | "gmail-head-style"
+  | "gmail-remote-style"
+  | "outlook-reply-unknown"
 
 /** Which card a variant draws: a native tool approval or a connected app's. */
 export const connectedSendSource = (variant: ConnectedSendVariant) =>
   variant.startsWith("outlook") ||
   variant === "gmail-reply" ||
+  variant === "gmail-compose" ||
+  variant === "gmail-alias" ||
+  variant === "gmail-cc-only" ||
+  variant === "gmail-head-style" ||
+  variant === "gmail-remote-style" ||
   variant.startsWith("slack-channel") ||
   variant === "slack-blocks"
     ? "composio"
@@ -88,6 +99,7 @@ function email(
     body: "Hi Sam,\n\nMeet at 6 by the north entrance, and bring the blue folder.\n\nSee you there.",
     bodyFormat: "text",
     hasSubject: true,
+    toRequired: provider === "outlook",
     editable: true,
     editableFields: ["to", "cc", "bcc", "subject", "body"],
     maxLength: 100000,
@@ -161,10 +173,45 @@ function presentationFor(variant: ConnectedSendVariant): SendPresentation {
         editableFields: ["to", "cc", "bcc", "body"],
       })
     case "outlook":
-      return email("outlook")
-    case "outlook-reply":
+      return email("outlook", { toRequired: true })
+    // Connected Gmail compose (GMAIL_SEND_EMAIL): the path the baseline's
+    // real Gmail cards take. Cc or Bcc alone is enough for it.
+    case "gmail-compose":
+      return email("gmail", { signature: true })
+    case "gmail-alias":
+      return email("gmail", { from: "team@example.com", signature: true })
+    case "gmail-cc-only":
+      return email("gmail", {
+        to: [],
+        cc: ["sam@example.com"],
+        signature: true,
+      })
+    case "gmail-head-style":
+      return email("gmail", {
+        bodyFormat: "html",
+        body: `<html><head><style>p{color:#245}</style></head><body>${HTML_BODY}</body></html>`,
+      })
+    case "gmail-remote-style":
+      return email("gmail", {
+        bodyFormat: "html",
+        body: `<p style="background:url(https://track.example.invalid/p.gif);position:fixed;inset:0;z-index:99">Hi Sam,</p>${HTML_BODY}`,
+      })
+    case "outlook-reply-unknown":
       return email("outlook", {
         to: [],
+        subject: "",
+        hasSubject: false,
+        toFixed: true,
+        recipientUnknown: true,
+        isReply: true,
+        reply: "message",
+        body: "Thanks, that works for me.",
+        editable: false,
+        editableFields: [],
+      })
+    case "outlook-reply":
+      return email("outlook", {
+        to: ["sam@example.com"],
         subject: "",
         hasSubject: false,
         toFixed: true,
@@ -181,7 +228,8 @@ function presentationFor(variant: ConnectedSendVariant): SendPresentation {
         editableFields: [],
       })
     default:
-      return email("gmail")
+      // Native gmail_send needs a To.
+      return email("gmail", { toRequired: true })
   }
 }
 
@@ -197,6 +245,12 @@ const composioTools: Partial<
   "outlook-reply": ["outlook", "Outlook", "OUTLOOK_REPLY_EMAIL"],
   "outlook-draft": ["outlook", "Outlook", "OUTLOOK_SEND_DRAFT"],
   "gmail-reply": ["gmail", "Gmail", "GMAIL_REPLY_TO_THREAD"],
+  "gmail-compose": ["gmail", "Gmail", "GMAIL_SEND_EMAIL"],
+  "gmail-alias": ["gmail", "Gmail", "GMAIL_SEND_EMAIL"],
+  "gmail-cc-only": ["gmail", "Gmail", "GMAIL_SEND_EMAIL"],
+  "gmail-head-style": ["gmail", "Gmail", "GMAIL_SEND_EMAIL"],
+  "gmail-remote-style": ["gmail", "Gmail", "GMAIL_SEND_EMAIL"],
+  "outlook-reply-unknown": ["outlook", "Outlook", "OUTLOOK_REPLY_EMAIL"],
   "slack-channel": ["slack", "Slack", "SLACK_SEND_MESSAGE"],
   "slack-blocks": ["slack", "Slack", "SLACK_SEND_MESSAGE"],
 }
@@ -317,17 +371,26 @@ function applyEdit(
       return refuse(400, "approval_edit_invalid_recipient")
     next[field] = value as string[]
   }
-  if (!p.toFixed && p.kind === "email_send" && (next.to?.length ?? 0) === 0)
+  const total =
+    (next.to?.length ?? 0) + (next.cc?.length ?? 0) + (next.bcc?.length ?? 0)
+  if (p.kind === "email_send" && total > 50)
+    return refuse(400, "approval_edit_too_many_recipients")
+  if (!p.toFixed && p.kind === "email_send" && total === 0)
+    return refuse(400, "approval_edit_no_recipient")
+  if (p.toRequired && (next.to?.length ?? 0) === 0)
     return refuse(400, "approval_edit_no_recipient")
   if (typeof edits.subject === "string") {
     if (/[\r\n]/.test(edits.subject))
       return refuse(400, "approval_edit_invalid_subject")
     next.subject = edits.subject
   }
-  if (typeof edits.body === "string") {
-    if (!edits.body.trim()) return refuse(400, "approval_edit_empty")
-    next.body = edits.body
-  }
+  if (typeof edits.body === "string") next.body = edits.body
+  if (
+    p.kind === "email_send" &&
+    !(next.subject ?? "").trim() &&
+    !(next.body ?? "").trim()
+  )
+    return refuse(400, "approval_edit_empty")
   if (typeof edits.text === "string") {
     const text = edits.text.trim()
     if (!text) return refuse(400, "approval_edit_empty")

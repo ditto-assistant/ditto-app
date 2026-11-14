@@ -635,15 +635,11 @@ export const ToolApprovalCard: Component<{
         : {}
     )
   }
-  const sendEmail = () => {
+  const sendEmail = (draft: EmailDraft) => {
     const presentation = emailPresentation()
     if (!presentation) return
     const edits = presentation.editable
-      ? emailEdits(
-          presentation,
-          emailDraft(),
-          presentation.editableFields ?? []
-        )
+      ? emailEdits(presentation, draft, presentation.editableFields ?? [])
       : {}
     // The sender the card showed travels even with no edit: the server pins
     // the email to it and refuses rather than send from another account.

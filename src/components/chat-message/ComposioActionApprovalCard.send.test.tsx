@@ -215,25 +215,49 @@ describe("a connected Outlook email", () => {
     )
   })
 
-  it("shows a reply's fixed recipient and context", async () => {
+  it("shows who a reply goes to, read from the original message", async () => {
     mocks.get.mockResolvedValue({
       ok: outlook("pending", {
         toFixed: true,
         isReply: true,
         reply: "message",
         hasSubject: false,
-        to: [],
+        subject: "Thursday plan",
+        to: ["sam@example.com"],
         attachments: 2,
         editableFields: ["cc", "bcc", "body"],
       }),
       err: undefined,
     })
     mount(envelope("outlook", "OUTLOOK_REPLY_EMAIL"))
-    await screen.findByText("The person who wrote the original message")
+    await screen.findByText("Replies go to the original message's sender.")
+    expect(screen.getByText("sam@example.com")).toBeVisible()
+    expect(screen.getByRole("heading", { name: "Thursday plan" })).toBeVisible()
     expect(screen.getByText("Reply in the same conversation")).toBeVisible()
     expect(screen.getByText("2 files attached")).toBeVisible()
     expect(screen.queryByLabelText("Subject")).toBeNull()
     expect(sendButton()).toBeEnabled()
+  })
+
+  it("won't send a reply whose recipient it couldn't read", async () => {
+    mocks.get.mockResolvedValue({
+      ok: outlook("pending", {
+        toFixed: true,
+        isReply: true,
+        hasSubject: false,
+        to: [],
+        recipientUnknown: true,
+        editable: false,
+        editableFields: [],
+      }),
+      err: undefined,
+    })
+    mount(envelope("outlook", "OUTLOOK_REPLY_EMAIL"))
+    await screen.findByText(
+      "Ditto couldn't confirm who this reply goes to, so it can't be sent yet."
+    )
+    expect(sendButton()).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Check again" })).toBeVisible()
   })
 
   it("sends a saved draft as it is", async () => {

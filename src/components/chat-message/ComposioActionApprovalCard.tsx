@@ -469,14 +469,12 @@ export const ComposioActionApprovalCard: Component<{
         : undefined
     )
   }
-  const sendEmail = () => {
+  const sendEmail = (draft: EmailDraft) => {
     const p = emailPresentation()
     if (!p) return
     void runDecision(
       "approve",
-      p.editable
-        ? emailEdits(p, emailDraft(), p.editableFields ?? [])
-        : undefined
+      p.editable ? emailEdits(p, draft, p.editableFields ?? []) : undefined
     )
   }
   const sendError = () =>
