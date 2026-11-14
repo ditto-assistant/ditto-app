@@ -935,19 +935,34 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
   // DITTO-2802: history read far back through is released once the reader
   // has settled at the latest message again. Intent is read when the timer
-  // fires, not when it was set: still this feed, still at the latest.
+  // fires, not when it was set: still this feed, still at the latest. The
+  // release keeps every page down to the oldest row on screen, so a feed that
+  // shrank to fit its viewport (or short rows) loses nothing visible.
+  const oldestVisibleMessageId = (view: HTMLElement): string | undefined => {
+    const box = view.getBoundingClientRect()
+    let oldest: { id: string; top: number } | undefined
+    for (const row of view.querySelectorAll<HTMLElement>(
+      ".message-pair[data-message-id]"
+    )) {
+      const rect = row.getBoundingClientRect()
+      const id = row.dataset.messageId
+      if (!id || rect.height === 0) continue
+      if (rect.bottom <= box.top || rect.top >= box.bottom) continue
+      if (!oldest || rect.top < oldest.top) oldest = { id, top: rect.top }
+    }
+    return oldest?.id
+  }
   let historyReleaseTimer: ReturnType<typeof setTimeout> | undefined
   const scheduleHistoryRelease = () => {
     clearTimeout(historyReleaseTimer)
     const scope = feedKey()
     historyReleaseTimer = setTimeout(() => {
       historyReleaseTimer = undefined
-      if (
-        feedKey() === scope &&
-        feedScroll?.element.isConnected &&
-        feedScroll.metrics().atLatest
-      )
-        conversationHistory.releaseScrolledHistory()
+      const view = feedScroll?.element
+      if (feedKey() !== scope || !view?.isConnected) return
+      if (!feedScroll?.metrics().atLatest) return
+      const oldest = oldestVisibleMessageId(view)
+      if (oldest) conversationHistory.releaseScrolledHistory(oldest)
     }, HISTORY_RELEASE_DELAY_MS)
   }
   onCleanup(() => clearTimeout(historyReleaseTimer))

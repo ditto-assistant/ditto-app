@@ -2580,22 +2580,39 @@ describe("cached conversation startup", () => {
       const ctx = renderProvider()
       await loadPages(ctx, 6)
 
-      expect(ctx().releaseScrolledHistory()).toBe(true)
+      // At the latest message only the newest pair is on screen.
+      expect(ctx().releaseScrolledHistory("pair-0")).toBe(true)
       flush()
       expect(ids(ctx)).toEqual(["pair-0", "pair-1"])
       expect(cachedPages()).toBe(2)
-      expect(ctx().releaseScrolledHistory()).toBe(false)
+      expect(ctx().releaseScrolledHistory("pair-0")).toBe(false)
       cursors.length = 0
       await ctx().fetchNextPage()
       await waitFor(() => expect(ids(ctx)).toContain("pair-2"))
       expect(cursors).toEqual(["2"])
     })
 
+    // Short rows can leave older pages on screen at the latest message, and
+    // a feed that shrank to fit its viewport shows every row it has.
+    it("never releases a row that is still on screen", async () => {
+      serveMain()
+      const ctx = renderProvider()
+      await loadPages(ctx, 6)
+
+      expect(ctx().releaseScrolledHistory("pair-5")).toBe(false)
+      expect(ctx().releaseScrolledHistory("pending-unknown")).toBe(false)
+      expect(cachedPages()).toBe(6)
+      expect(ctx().releaseScrolledHistory("pair-3")).toBe(true)
+      flush()
+      expect(ids(ctx)).toEqual(["pair-0", "pair-1", "pair-2", "pair-3"])
+      expect(cachedPages()).toBe(4)
+    })
+
     it("keeps a short look back, and everything while a turn is in flight", async () => {
       serveMain()
       const ctx = renderProvider()
       await loadPages(ctx, 4)
-      expect(ctx().releaseScrolledHistory()).toBe(false)
+      expect(ctx().releaseScrolledHistory("pair-0")).toBe(false)
       expect(cachedPages()).toBe(4)
 
       await ctx().fetchNextPage()
@@ -2604,7 +2621,7 @@ describe("cached conversation startup", () => {
         { type: "text", content: "New request" },
       ])
       flush()
-      expect(ctx().releaseScrolledHistory()).toBe(false)
+      expect(ctx().releaseScrolledHistory("pair-0")).toBe(false)
       expect(cachedPages()).toBe(5)
       expect(ids(ctx)).toContain(pendingId)
       expect(ids(ctx)).toContain("pair-4")

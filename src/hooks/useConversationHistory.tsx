@@ -419,9 +419,10 @@ interface ConversationContextType {
   fetchNextPageIfIdle: () => Promise<boolean>
   /**
    * The reader is back at the latest message: release history read far back
-   * through, keeping the newest pages. False when nothing was released.
+   * through, keeping the newest pages and every page from the head down to
+   * the one holding `oldestVisibleMessageId`. False when nothing was released.
    */
-  releaseScrolledHistory: () => boolean
+  releaseScrolledHistory: (oldestVisibleMessageId: string) => boolean
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
   addOptimisticMessage: (
@@ -2433,9 +2434,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Once the reader is back at the latest message, history they read far back
   // through is off-screen: keep the newest pages, and their cursor, only.
   // Rows dropped from the visual top of the column-reverse feed leave the
-  // reader's position (the scroll origin) where it is. Not while a turn is in
-  // flight: its rows and the stream's view of the cache must stay as they are.
-  const releaseScrolledHistory = (): boolean => {
+  // reader's position (the scroll origin) where it is. The page holding the
+  // oldest row still on screen is always kept, so nothing visible goes; a row
+  // this cache cannot place releases nothing. Not while a turn is in flight:
+  // its rows and the stream's view of the cache must stay as they are.
+  const releaseScrolledHistory = (oldestVisibleMessageId: string): boolean => {
     const uid = user()?.uid
     if (!uid || hasActivePendingMessage()) return false
     const feed = queryClient.getQueryCache().find({
@@ -2446,16 +2449,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ),
       exact: true,
     })
-    const loaded =
+    const pages =
       (feed?.state.data as InfiniteData<ConversationResponse> | undefined)
-        ?.pages.length ?? 0
+        ?.pages ?? []
+    const visiblePage = pages.findIndex((page) =>
+      page.items.some((item) => item.id === oldestVisibleMessageId)
+    )
+    const keep = Math.max(SETTLED_FEED_PAGES, visiblePage + 1)
     if (
       !feed ||
-      Math.max(visiblePageCount(), loaded) <= COLLAPSE_AFTER_PAGES ||
-      !retainNewestPages(feed, SETTLED_FEED_PAGES)
+      visiblePage < 0 ||
+      Math.max(visiblePageCount(), pages.length) <= COLLAPSE_AFTER_PAGES ||
+      !retainNewestPages(feed, keep)
     )
       return false
-    setVisiblePageCount((count) => Math.min(count, SETTLED_FEED_PAGES))
+    setVisiblePageCount((count) => Math.min(count, keep))
     return true
   }
 
