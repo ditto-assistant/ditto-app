@@ -67,8 +67,11 @@ export default function DreamDiffCard(props: { graphId?: string }) {
     setRunning(true)
     try {
       const res = await runDreamDiff(props.graphId)
-      setChangeset(res.changeset)
-      if (res.changeset?.items.length) setOpen(true)
+      // An empty run keeps the invite: an empty changeset would hide the card.
+      if (res.changeset?.items.length) {
+        setChangeset(res.changeset)
+        setOpen(true)
+      }
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Couldn't review your memory")),
