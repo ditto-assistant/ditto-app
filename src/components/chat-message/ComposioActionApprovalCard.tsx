@@ -336,7 +336,8 @@ export const ComposioActionApprovalCard: Component<{
     if (inFlightDecisions()[flightKey]) return
     setOverride(null)
     setEditError("")
-    setRefused(false)
+    // A dismiss leaves an earlier send refusal standing.
+    if (decision === "approve") setRefused(false)
     setInFlightDecisions((current) => ({ ...current, [flightKey]: decision }))
     let response: Awaited<ReturnType<typeof approveComposioActionProposal>>
     try {
@@ -373,11 +374,16 @@ export const ComposioActionApprovalCard: Component<{
         // Refused before anything ran (an edit the server would not
         // accept): the person's changes are kept and the card says why.
         const code = getErrorCode(response.err)
-        setRefused(TERMINAL_EDIT_REFUSALS.has(code ?? ""))
-        setEditError(
-          sendEditRefusalText(t, code) ??
-            t(msg("Couldn't send this. Your changes are kept — try again."))
-        )
+        if (decision === "deny") {
+          // A failed dismiss changes nothing (review f_99fa5f4a59d3).
+          setEditError(t(msg("Couldn't dismiss this draft. Try again.")))
+        } else {
+          setRefused(TERMINAL_EDIT_REFUSALS.has(code ?? ""))
+          setEditError(
+            sendEditRefusalText(t, code) ??
+              t(msg("Couldn't send this. Your changes are kept — try again."))
+          )
+        }
       } else {
         setDecidedHere(true)
         reportLanded(refreshed.data?.status)

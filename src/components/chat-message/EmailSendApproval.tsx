@@ -60,8 +60,10 @@ export function emailSendConfirmed(result: unknown): boolean {
   const top = record(result)
   if (!top) return false
   for (const candidate of [top, record(top.result), record(top.data)]) {
-    const id = candidate?.id ?? candidate?.messageId
-    if (typeof id === "string" && id.trim()) return true
+    // Either id proves the send; a blank one never hides the other
+    // (review f_1dd1a3121f5e).
+    for (const id of [candidate?.id, candidate?.messageId])
+      if (typeof id === "string" && id.trim()) return true
   }
   return false
 }
@@ -79,8 +81,6 @@ export const EmailSendApproval: Component<{
   approvalId: string
   state: Accessor<SendCardState>
   presentation: Accessor<SendPresentation | undefined>
-  /** Shown read-only until the server's description loads. */
-  placeholderSubject?: Accessor<string>
   draft: Accessor<EmailDraft>
   setDraft: (next: EmailDraft) => void
   decisionError: Accessor<string>
@@ -159,7 +159,9 @@ export const EmailSendApproval: Component<{
   const cc = (draft?: EmailDraft) => pick("cc", p()?.cc ?? [], draft)
   const bcc = (draft?: EmailDraft) => pick("bcc", p()?.bcc ?? [], draft)
   const subject = (draft?: EmailDraft) =>
-    pick("subject", p()?.subject ?? props.placeholderSubject?.() ?? "", draft)
+    // The server's presentation is the authority: an omitted subject is an
+    // empty one, never the chat envelope's (review f_253506b352c2).
+    pick("subject", p()?.subject ?? "", draft)
   const serverBody = () => p()?.body ?? ""
   const body = (draft: EmailDraft = props.draft()) =>
     shows("body") && htmlInPlace() && draft.body !== undefined

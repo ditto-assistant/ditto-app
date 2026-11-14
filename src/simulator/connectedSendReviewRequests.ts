@@ -4,7 +4,7 @@
  * applies an edit the way the server does (only the fields sent, checked)
  * and echoes the result; contacts answer from a fixed sample list. */
 import type { SendPresentation } from "@/api/sendPresentation"
-import { chatTooLong, sendLength } from "@/lib/sendEdit"
+import { chatTooLong, normalizeAddress, sendLength } from "@/lib/sendEdit"
 
 export type ConnectedSendVariant =
   | "whatsapp"
@@ -407,11 +407,9 @@ function applyEdit(
     const value = edits[field]
     if (!Array.isArray(value) || value.some((item) => typeof item !== "string"))
       return no("approval_edit_not_allowed")
-    if (
-      value.some(
-        (item) => !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(item as string)
-      )
-    )
+    // The card's own address rule, 254-byte bound included (review
+    // f_17cee5feb856).
+    if (value.some((item) => normalizeAddress(item as string) === null))
       return no("approval_edit_invalid_recipient")
     next[field] = value as string[]
   }
@@ -421,7 +419,8 @@ function applyEdit(
     return no("approval_edit_too_many_recipients")
   if (!p.toFixed && p.kind === "email_send" && total === 0)
     return no("approval_edit_no_recipient")
-  if (p.toRequired && (next.to?.length ?? 0) === 0)
+  // A reply's recipient is fixed: it needs no To (review f_2016d3a000fd).
+  if (p.toRequired && !p.toFixed && (next.to?.length ?? 0) === 0)
     return no("approval_edit_no_recipient")
   if (present("subject")) {
     // The server's subject rule: trimmed, no control character anywhere

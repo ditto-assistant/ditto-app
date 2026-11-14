@@ -564,8 +564,23 @@ export const ToolApprovalCard: Component<{
       setResponseRef(toUserFacingError(response.err, t).referenceId)
       // The server records a failed approved call on the row, so re-reading it
       // below is what decides the card; this line covers everything else.
-      setDecisionError(decisionErrorText(response.err))
-      setRefused(TERMINAL_EDIT_REFUSALS.has(getErrorCode(response.err) ?? ""))
+      const status = getErrorStatus(response.err)
+      if (
+        decision === "reject" &&
+        (isChatSend() || isEmailSend()) &&
+        status !== 404 &&
+        status !== 409
+      ) {
+        // A failed dismiss changes nothing about the draft: the edits and
+        // any earlier send refusal stay (review f_99fa5f4a59d3).
+        setDecisionError(t(msg("Couldn't dismiss this draft. Try again.")))
+      } else {
+        setDecisionError(decisionErrorText(response.err))
+        if (decision !== "reject")
+          setRefused(
+            TERMINAL_EDIT_REFUSALS.has(getErrorCode(response.err) ?? "")
+          )
+      }
     }
     // Every card showing this id, here or in another thread, re-reads the row.
     await queryClient
@@ -634,10 +649,6 @@ export const ToolApprovalCard: Component<{
     const text = props.proposal.spec.arguments?.text
     return typeof text === "string" ? text.trim() : ""
   }
-  const envelopeSubject = () => {
-    const subject = props.proposal.spec.arguments?.subject
-    return typeof subject === "string" ? subject.trim() : ""
-  }
   const sendChat = () => {
     const presentation = chatPresentation()
     const shown = presentation?.text ?? ""
@@ -689,7 +700,6 @@ export const ToolApprovalCard: Component<{
             approvalId={approvalId()}
             state={state}
             presentation={emailPresentation}
-            placeholderSubject={envelopeSubject}
             draft={emailDraft}
             setDraft={setEmailDraft}
             decisionError={decisionError}

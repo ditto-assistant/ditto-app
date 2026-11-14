@@ -163,6 +163,9 @@ export const RecipientField: Component<{
         () => {
           if (mine !== generation) return
           setSearching(false)
+          // A thrown request is the same as a failed one: type the address
+          // (review f_406bbca8c98b).
+          setNotice(t(msg("Suggestions aren't loading. Type the address.")))
         }
       )
     }, SEARCH_DELAY_MS)
@@ -204,7 +207,18 @@ export const RecipientField: Component<{
   // it stays in the field with a hint, so nothing typed is lost.
   const commitText = (): boolean => {
     const parts = splitAddressInput(typed)
-    if (parts.length === 0) return true
+    if (parts.length === 0) {
+      // Only separators or spaces: nothing to add and nothing to block on
+      // (review f_f7daf6d156de).
+      if (typed) setText("")
+      // The pending value may not change ("" → "" in one batch), so Solid
+      // would not rewrite the field.
+      if (input) input.value = ""
+      setError("")
+      setNotice("")
+      clearSuggestions()
+      return true
+    }
     if (!add(parts)) return false
     // Typed by hand and added: a hint to type the address is now stale.
     setNotice("")

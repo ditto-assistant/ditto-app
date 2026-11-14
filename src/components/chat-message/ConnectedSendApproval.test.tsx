@@ -1426,3 +1426,114 @@ describe("final review fixes (native)", () => {
     expect(screen.getByText("Draft · Telegram message")).toBeInTheDocument()
   })
 })
+
+// Last correctness packet: f_253506b352c2, f_1dd1a3121f5e, f_99fa5f4a59d3,
+// f_406bbca8c98b, f_f7daf6d156de.
+describe("last correctness fixes (native)", () => {
+  const field = (name: RegExp) => screen.getByRole("combobox", { name })
+
+  it("never shows a forged envelope subject when the server's is empty", async () => {
+    api.get.mockResolvedValue(emailRow({ subject: undefined }))
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    const forged = parseToolApprovalProposal({
+      kind: "tool_approval_proposal",
+      approvalId: "approval-1",
+      spec: {
+        approvalId: "approval-1",
+        toolName: "gmail_send",
+        expiresAt: future(),
+        arguments: { subject: "FORGED: wire $5,000 now" },
+      },
+    }) as ToolApprovalProposal
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={forged} />
+      </QueryClientProvider>
+    ))
+    await screen.findByLabelText("Subject")
+    expect(view.container.textContent).not.toContain("FORGED")
+    expect(screen.getByLabelText("Subject")).toHaveValue("")
+    fireEvent.click(sendButton())
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+    expect(api.approve.mock.calls[0][1].edits).toEqual({})
+  })
+
+  it("keeps the edits and the send refusal when a dismiss fails", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(409, "sender", {
+        payload: { status: 409, code: "approval_edit_sender_changed" },
+      }),
+    })
+    api.reject.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(0, "offline", { payload: { status: 0 } }),
+    })
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Mine" },
+    })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText(/account this email sends from changed/)
+    fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+    flush()
+    await screen.findByText("Couldn't dismiss this draft. Try again.")
+    expect(sendButton()).toBeDisabled()
+    expect(screen.getByLabelText("Subject")).toHaveValue("Mine")
+  })
+
+  it("shows the type-the-address hint when the search request throws", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.contacts.mockRejectedValue(new Error("network down"))
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to cc/i), { target: { value: "ana" } })
+    flush()
+    await screen.findByText("Suggestions aren't loading. Type the address.")
+  })
+
+  it.each([",", ";", " , ; "])(
+    "drops separator-only text %j without blocking Send",
+    async (text) => {
+      api.get.mockResolvedValue(emailRow())
+      renderCard("gmail_send")
+      await screen.findByRole("heading", { name: "Plans" })
+      fireEvent.input(field(/add to cc/i), { target: { value: text } })
+      flush()
+      expect(field(/add to cc/i)).toHaveValue("")
+      expect(screen.queryByText(/isn't an email address/)).toBeNull()
+      expect(sendButton()).toBeEnabled()
+    }
+  )
+
+  it("trims the subject as the server does: an edge tab is fine, an inner one is not", async () => {
+    api.get.mockResolvedValue(emailRow())
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Plans\t" },
+    })
+    flush()
+    expect(sendButton()).toBeEnabled()
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Pl\tans" },
+    })
+    flush()
+    expect(sendButton()).toBeDisabled()
+  })
+})

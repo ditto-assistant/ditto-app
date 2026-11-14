@@ -169,3 +169,15 @@ describe("limits", () => {
     expect(sameAddresses(["A@x.io"], ["a@x.io"])).toBe(true)
   })
 })
+
+describe("subject rule (server parity)", () => {
+  const base = { to: ["a@example.com"], cc: [], bcc: [], bodyHasContent: true }
+  it("trims before checking control characters", () => {
+    expect(
+      emailProblem({ ...base, subject: "Plans\t" }, { hasSubject: true })
+    ).toBeUndefined()
+    expect(
+      emailProblem({ ...base, subject: "Pl\tans" }, { hasSubject: true })
+    ).toBe("invalid-subject")
+  })
+})

@@ -78,3 +78,15 @@ describe("the body Send forwards", () => {
     expect(onSend.mock.calls[0][0]).toEqual({ body: "<p>Hi Sam, edited</p>" })
   })
 })
+
+describe("emailSendConfirmed", () => {
+  it("accepts either id, and a blank one never hides the other", async () => {
+    const { emailSendConfirmed } = await import("./EmailSendApproval")
+    expect(emailSendConfirmed({ id: "", messageId: "m1" })).toBe(true)
+    expect(emailSendConfirmed({ data: { id: "  ", messageId: "m2" } })).toBe(
+      true
+    )
+    expect(emailSendConfirmed({ id: "", messageId: "" })).toBe(false)
+    expect(emailSendConfirmed({ status_code: 202 })).toBe(false)
+  })
+})

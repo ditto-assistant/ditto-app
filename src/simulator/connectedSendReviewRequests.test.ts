@@ -203,3 +203,32 @@ describe("connected-send fixture decisions", () => {
     })
   })
 })
+
+describe("connected-send fixture recipients", () => {
+  afterEach(() => clearConnectedSendReview())
+  const approve = (id: string, edits: unknown) =>
+    connectedSendReviewResponse(
+      `/api/v2/users/u1/composio/actions/${id}/approve`,
+      "POST",
+      { edits }
+    )
+
+  it("lets a fixed reply with no listed To be approved as is (f_2016d3a000fd)", async () => {
+    // The card keeps Send off while the destination is unknown; the
+    // fixture's rule alone must not refuse a fixed reply for lacking a To.
+    const id = prepareConnectedSendReview("outlook-reply-unknown")
+    expect(await approve(id, {})).toMatchObject({ status: 200 })
+  })
+
+  it("bounds addresses at 254 bytes with the card's own rule (f_17cee5feb856)", async () => {
+    const domain = "@example.com"
+    const at254 = "a".repeat(254 - domain.length) + domain
+    let id = prepareConnectedSendReview("outlook")
+    expect(await approve(id, { cc: [at254 + "x"] })).toMatchObject({
+      status: 400,
+      body: { code: "approval_edit_invalid_recipient" },
+    })
+    id = prepareConnectedSendReview("outlook")
+    expect(await approve(id, { cc: [at254] })).toMatchObject({ status: 200 })
+  })
+})

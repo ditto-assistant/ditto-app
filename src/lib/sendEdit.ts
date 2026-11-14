@@ -223,7 +223,9 @@ export function emailProblem(
     return "no-to"
   if (
     options.hasSubject &&
-    (CONTROL.test(current.subject) ||
+    // The server's rule (sendedit.checkSubject): trimmed first, then no
+    // control character anywhere inside and at most 500 characters.
+    (CONTROL.test(current.subject.trim()) ||
       sendLength(current.subject) > MAX_SUBJECT_CHARS)
   )
     return "invalid-subject"
