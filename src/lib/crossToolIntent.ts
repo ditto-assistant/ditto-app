@@ -63,8 +63,8 @@ function boundedLanding(value: unknown, intent: CrossToolIntent): Acquisition {
 
 /**
  * Note the intent for this account. `landing` is the ad's landing context when
- * this visit carried it; without one, a note for the same intent keeps the
- * landing context it already has.
+ * this visit carried it; a note for the same intent keeps the values it does
+ * not replace.
  */
 export function rememberCrossToolIntent(
   uid: string,
@@ -73,8 +73,10 @@ export function rememberCrossToolIntent(
 ) {
   if (!uid) return
   const previous = readNote(uid)
+  // Same intent: this visit's values win, and campaign values it lacks (a
+  // link carrying only the intent) are kept from the ad.
   const kept =
-    landing ?? (previous?.intent === intent ? previous.landing : undefined)
+    previous?.intent === intent ? { ...previous.landing, ...landing } : landing
   try {
     localStorage.setItem(
       PREFIX + uid,

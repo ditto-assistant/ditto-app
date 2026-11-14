@@ -176,6 +176,9 @@ describe("cross-tool setup model", () => {
     // A later visit without the ad's link keeps what the ad carried.
     rememberCrossToolIntent("uid-e", "switch-ai")
     expect(readCrossToolLanding("uid-e")).toEqual(ad)
+    // A link carrying only the intent keeps the ad's campaign values.
+    rememberCrossToolIntent("uid-e", "switch-ai", { intent: "switch-ai" })
+    expect(readCrossToolLanding("uid-e")).toEqual(ad)
     // A different intent never inherits another ad's campaign.
     rememberCrossToolIntent("uid-e", "tell-once")
     expect(readCrossToolLanding("uid-e")).toEqual({ intent: "tell-once" })
