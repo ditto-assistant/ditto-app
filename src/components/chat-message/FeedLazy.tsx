@@ -403,6 +403,15 @@ function ActivityRow(props: {
   )
 }
 
+const activityKeyId = (key: {
+  address: FeedPairAddress
+  cursor: string
+  limit: number
+  query: string
+  attempt: number
+}) =>
+  `${addressKey(key.address)}\0${key.cursor}\0${key.limit}\0${key.query}\0${key.attempt}`
+
 /** One page of `/activity`, and the request for the next when asked. */
 function ActivityPage(props: {
   address: FeedPairAddress
@@ -427,8 +436,7 @@ function ActivityPage(props: {
       query: props.query ?? "",
       attempt: attempt(),
     }),
-    (key) =>
-      `${addressKey(key.address)}\0${key.cursor}\0${key.limit}\0${key.query}\0${key.attempt}`,
+    activityKeyId,
     (key, signal) =>
       fetchFeedActivity(
         key.address,
@@ -454,14 +462,27 @@ function ActivityPage(props: {
     () => `${addressKey(props.address)}\0${props.query ?? ""}\0${props.cursor}`,
     () => setNext(undefined)
   )
+  // A read keeps its last result while a new key loads. After a filter or
+  // revision change those rows, and their cursor, belong to the old key, so
+  // nothing is drawn (or paged) from them until the current key has loaded.
+  const current = () =>
+    page.valueId() ===
+    activityKeyId({
+      address: props.address,
+      cursor: props.cursor,
+      limit: props.limit,
+      query: props.query ?? "",
+      attempt: attempt(),
+    })
+  const loaded = () => (current() ? page.value() : undefined)
   const rows = createMemo(() =>
-    (page.value()?.items ?? []).filter(
+    (loaded()?.items ?? []).filter(
       (entry) => !props.skip.has(entry.outputIndex)
     )
   )
   return (
     <>
-      <Show when={page.loading() && !page.value()}>
+      <Show when={page.loading() && !loaded()}>
         <p class="px-1 py-2 text-xs text-muted-foreground" role="status">
           {t(msg("Loading activity…"))}
         </p>
@@ -492,7 +513,7 @@ function ActivityPage(props: {
       <Show when={next()}>
         {(cursor) => <ActivityPage {...props} cursor={cursor()} />}
       </Show>
-      <Show when={!next() && page.value()?.nextCursor}>
+      <Show when={!next() && loaded()?.nextCursor}>
         {(cursor) => (
           <button
             type="button"

@@ -1138,8 +1138,9 @@ type BodyField = "content" | "toolCall.args" | "toolCallResponse.output"
 function bodyField(part: ContentV2): BodyField {
   if (part.type === "tool_call" && part.toolCall) return "toolCall.args"
   if (part.type === "tool_result_image" && part.toolCallResponse)
-    return (part.content ?? "").length >
-      (part.toolCallResponse.output ?? "").length
+    // Go's len(): UTF-8 bytes (conversationfeed/part.go), not UTF-16 units.
+    return utf8Length(part.content ?? "") >
+      utf8Length(part.toolCallResponse.output ?? "")
       ? "content"
       : "toolCallResponse.output"
   if (part.type === "tool_result" && part.toolCallResponse)

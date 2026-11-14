@@ -95,11 +95,11 @@ export const agentActivityNoteKind = (
     const output = live.pending ? live.output : message.output
     // A bounded-feed turn (DITTO-2802) sends its kept cards but not its
     // other tool parts; its summary counts the calls that have no result.
-    const waits =
-      !live.pending && message.feed
-        ? (message.feed.activity?.pendingToolCallCount ?? 0) > 0 ||
-          hasUnsettledCard(output)
-        : replyWaitsOnPerson(output)
+    // Without a summary, judge from the parts it did send, as for v2.
+    const activity = !live.pending ? message.feed?.activity : undefined
+    const waits = activity
+      ? activity.pendingToolCallCount > 0 || hasUnsettledCard(output)
+      : replyWaitsOnPerson(output)
     return waits ? null : "exchange"
   }
   if (!live.pending && isAgentSavedMemoryPair(message)) return "saved"

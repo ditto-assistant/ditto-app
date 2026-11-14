@@ -472,6 +472,23 @@ describe("routes: cursors, revisions and errors", () => {
   })
 })
 
+describe("image body field", () => {
+  it("chunks the field with more UTF-8 bytes, as Go's len() ranks them", () => {
+    // 200k emoji: 400k UTF-16 units but 800k UTF-8 bytes; the output is 450k
+    // ASCII. UTF-16 length would pick the output and drop the larger content.
+    const content = "\u{1F600}".repeat(200_000)
+    const output = "a".repeat(450_000)
+    const mem = memory([
+      {
+        type: "tool_result_image",
+        content,
+        toolCallResponse: { id: "img", output },
+      } as ContentV2,
+    ])
+    expect(partRead(mem, "output", 0, 0).body.field).toBe("content")
+  })
+})
+
 describe("connector-private feed", () => {
   it("drops imported connector batches before paging, like the backend filter", () => {
     const session = "external:feed-test-connector-private"

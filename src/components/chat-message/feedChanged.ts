@@ -28,18 +28,25 @@ export function useFeedChanged(): (address: FeedPairAddress) => void {
             query.queryKey[3] === address.session,
         },
         // A reload already on its way will carry the new revision; cancelling
-        // it to start another would only delay that.
-        { cancelRefetch: false }
+        // it to start another would only delay that. A failed refetch rejects,
+        // so the claim is released and the next 409 can ask again.
+        { cancelRefetch: false, throwOnError: true }
       )
-      .catch(() => undefined)
+      .catch(() => releaseReload(address))
   }
+}
+
+const reloadKey = (address: FeedPairAddress) =>
+  `${address.graph}\0${address.session}\0${address.pairId}\0${address.revision}`
+function releaseReload(address: FeedPairAddress) {
+  reloads.delete(reloadKey(address))
 }
 
 /** One reload per stale revision of a pair, however many reads saw it. */
 const RELOAD_WINDOW_MS = 10_000
 const reloads = new Map<string, number>()
 function claimReload(address: FeedPairAddress): boolean {
-  const key = `${address.graph}\0${address.session}\0${address.pairId}\0${address.revision}`
+  const key = reloadKey(address)
   const now = Date.now()
   const last = reloads.get(key)
   if (last !== undefined && now - last < RELOAD_WINDOW_MS) return false

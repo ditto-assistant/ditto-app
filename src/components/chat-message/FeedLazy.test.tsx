@@ -96,7 +96,7 @@ import {
 } from "@/simulator/conversationFeed"
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import RecalledMemories from "./RecalledMemories"
-import { FeedPartDetail } from "./FeedLazy"
+import { FeedInferenceActivity, FeedPartDetail } from "./FeedLazy"
 import { projectFeedInferenceTurns } from "@/lib/inferenceTrace"
 import { resetFeedReloads } from "./feedChanged"
 
@@ -514,6 +514,57 @@ describe("failure states", () => {
       expect(
         lazyReads().filter((url) => /\/activity\?/.test(url))
       ).toHaveLength(2)
+    } finally {
+      sim.api.fetchDittoAPIOrThrow = real
+    }
+  })
+
+  it("a filter change draws no rows or cursor from the previous filter", async () => {
+    const turn = await feedTurn([...work(40), text("Done")])
+    const real = sim.api.fetchDittoAPIOrThrow!
+    let hold = false
+    sim.api.fetchDittoAPIOrThrow = ((...args: never[]) => {
+      const [url] = args as unknown as [(uid: string) => string]
+      // The filtered page never arrives, so only the old page could be drawn.
+      if (hold && /\/activity\?/.test(url("u"))) return new Promise(() => {})
+      return real(...args)
+    }) as never
+    try {
+      render(() => (
+        <QueryClientProvider client={client()}>
+          <FeedInferenceActivity
+            address={{
+              pairId: turn.id,
+              graph: turn.feed!.graph,
+              session: turn.feed!.session,
+              revision: turn.feed!.revision,
+            }}
+            summary={turn.feed!.activity!}
+            skip={new Set()}
+            toolLabel={(name) => name}
+            renderParts={() => null}
+          />
+        </QueryClientProvider>
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "Show activity" }))
+      await waitFor(() =>
+        expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(25)
+      )
+      expect(
+        screen.getByRole("button", { name: "Show more activity" })
+      ).toBeTruthy()
+      hold = true
+      fireEvent.input(screen.getByLabelText("Filter activity"), {
+        target: { value: "Bash" },
+      })
+      await waitFor(
+        () => expect(screen.getByText("Loading activity…")).toBeTruthy(),
+        { timeout: 2000 }
+      )
+      expect(screen.queryAllByTestId("feed-activity-row")).toHaveLength(0)
+      expect(
+        screen.queryByRole("button", { name: "Show more activity" })
+      ).toBeNull()
     } finally {
       sim.api.fetchDittoAPIOrThrow = real
     }
