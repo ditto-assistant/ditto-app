@@ -1464,6 +1464,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showFiles = createMemo(() => mainSurface() === "files")
   const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
+  const showWeek = createMemo(() => mainSurface() === "week")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showRoast = createMemo(() => mainSurface() === "roast")
   const showBrowser = browserOpen
@@ -1712,6 +1713,16 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             <Loading fallback={<SurfaceSkeleton />}>
               <FriendsSurface />
             </Loading>
+          </Match>
+
+          <Match when={showWeek()}>
+            <LazyShow
+              load={() => import("@/components/week/WeekSurface")}
+              cacheKey="week-in-chords-surface"
+              fallback={<SurfaceSkeleton />}
+            >
+              {(WeekSurface) => <WeekSurface />}
+            </LazyShow>
           </Match>
 
           <Match when={showTemporary()}>

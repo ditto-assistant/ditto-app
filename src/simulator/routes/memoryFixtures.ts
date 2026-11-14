@@ -25,6 +25,7 @@ import {
 } from "../mockFetchDittoAPI"
 import { simulatorDreamDiffMemories } from "./dreamDiffFixtures"
 import { simulatorRoastMemories } from "./roast"
+import { simulatorWeekMemories } from "./weekChordsFixtures"
 
 export type SimulatorMemoryRecord = Omit<Memory, "timestamp"> & {
   timestamp: Date | string
@@ -143,6 +144,7 @@ function knownMemories(): SimulatorMemoryRecord[] {
     ...simulatorDreamDiffMemories,
     ...recalledMemories(),
     ...simulatorRoastMemories(),
+    ...simulatorWeekMemories(),
   ]
 }
 

@@ -20,6 +20,7 @@ export type MainSurface =
   | "agent-tasks"
   | "memories"
   | "roast"
+  | "week"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
@@ -116,6 +117,8 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFriends = () => setMainSurface("friends")
+/** "Your Week in Chords": the last seven days played back as music. */
+const requestWeek = () => setMainSurface("week")
 const requestStudio = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
@@ -571,6 +574,7 @@ export {
   requestFileSuggestionReview,
   clearFileSuggestionReviewRequest,
   requestFriends,
+  requestWeek,
   requestStudio,
   requestHome,
   requestMainAgent,

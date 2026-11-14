@@ -62,6 +62,7 @@ import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 
 // The month card loads after Home's resume content and never holds it up:
 // its own chunk, its own boundary, queries that never suspend.
+const WeekHomeCard = lazy(() => import("@/components/week/WeekHomeCard"))
 const MonthCard = lazy(() => import("@/components/home/MonthCard"))
 const RoastHomeCard = lazy(() => import("@/components/home/RoastHomeCard"))
 const DreamDiffCard = lazy(() => import("@/components/home/DreamDiffCard"))
@@ -1097,6 +1098,22 @@ export function ContinueHomeContent() {
             </Show>
           </Show>
         </section>
+
+        {/* Your Week in Chords: the active graph's last seven days as music.
+            Flag-gated inside the card; hidden while a Home question filters
+            the sources. */}
+        <Show when={home.graph().ready && sourceFilter() === null}>
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] week card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <WeekHomeCard />
+            </Loading>
+          </Errored>
+        </Show>
 
         {/* Personal Main only: credit spend is the person's, not a shared
             space's. Hidden while a Home question filters the sources. */}
