@@ -46,6 +46,12 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
+  COLLAPSE_AFTER_PAGES,
+  retainHeadsOfUnwatchedFeeds,
+  retainNewestPages,
+  SETTLED_FEED_PAGES,
+} from "@/lib/conversationRetention"
+import {
   finalizePendingPairOutput,
   insertPendingPair,
   knownMemoryInsertionIndex,
@@ -411,6 +417,17 @@ interface ConversationContextType {
   fetchNextPage: () => Promise<void>
   /** Automatic paging must not cancel an in-flight conversation refresh. */
   fetchNextPageIfIdle: () => Promise<boolean>
+  /**
+   * The reader is back at the latest message: release history read far back
+   * through, keeping the newest pages and every page from the head down to
+   * the one holding `oldestVisibleMessageId`. False when nothing was released.
+   */
+  releaseScrolledHistory: (oldestVisibleMessageId: string) => boolean
+  /**
+   * A release would be refused for now: a turn is in flight or the feed's
+   * fetch is not idle (fetching or paused offline). Retry when it turns false.
+   */
+  releaseBlocked: Accessor<boolean>
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
   addOptimisticMessage: (
@@ -1754,9 +1771,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           : CONVERSATION_STALE_TIME_POLLING_MS,
       // Keep visited threads in memory for the whole session (the default 15 min
       // GC evicted any thread not reopened quickly, forcing a cold fetch).
-      // Keep every loaded page: fetchNextPage loads OLDER history, so maxPages
-      // would evict the NEWEST page, lose visible replies, and make subsequent
-      // refetches start at an old cursor. Inactive threads expire via gcTime.
+      // No maxPages: fetchNextPage loads OLDER history, so maxPages would evict
+      // the NEWEST page, lose visible replies, and make subsequent refetches
+      // start at an old cursor. Older pages are released oldest-first instead
+      // (@/lib/conversationRetention): a thread nobody is showing keeps its
+      // head page, and the open one collapses once its reader is back at the
+      // latest message. Inactive threads expire via gcTime.
       gcTime: CONVERSATION_GC_TIME_MS,
       // Stale-while-revalidate: render the cached feed instantly (placeholderData),
       // then refetch in the background and let the ID-keyed <For> diff + re-render
@@ -2411,6 +2431,45 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const loadMoreIfIdle = async (): Promise<boolean> => {
     if (query.isFetching) return false
     return loadMore(true)
+  }
+
+  // A feed nobody is showing keeps only its head page (DITTO-2802).
+  onCleanup(retainHeadsOfUnwatchedFeeds(queryClient.getQueryCache()))
+
+  // Once the reader is back at the latest message, history they read far back
+  // through is off-screen: keep the newest pages, and their cursor, only.
+  // Rows dropped from the visual top of the column-reverse feed leave the
+  // reader's position (the scroll origin) where it is. The page holding the
+  // oldest row still on screen is always kept, so nothing visible goes; a row
+  // this cache cannot place releases nothing. Not while a turn is in flight:
+  // its rows and the stream's view of the cache must stay as they are.
+  const releaseScrolledHistory = (oldestVisibleMessageId: string): boolean => {
+    const uid = user()?.uid
+    if (!uid || hasActivePendingMessage()) return false
+    const feed = queryClient.getQueryCache().find({
+      queryKey: conversationKeys.list(
+        uid,
+        activeConversationGraphID(),
+        currentConversationSessionId()
+      ),
+      exact: true,
+    })
+    const pages =
+      (feed?.state.data as InfiniteData<ConversationResponse> | undefined)
+        ?.pages ?? []
+    const visiblePage = pages.findIndex((page) =>
+      page.items.some((item) => item.id === oldestVisibleMessageId)
+    )
+    const keep = Math.max(SETTLED_FEED_PAGES, visiblePage + 1)
+    if (
+      !feed ||
+      visiblePage < 0 ||
+      Math.max(visiblePageCount(), pages.length) <= COLLAPSE_AFTER_PAGES ||
+      !retainNewestPages(feed, keep)
+    )
+      return false
+    setVisiblePageCount((count) => Math.min(count, keep))
+    return true
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache
@@ -5234,6 +5293,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       await loadMore()
     },
     fetchNextPageIfIdle: loadMoreIfIdle,
+    releaseScrolledHistory,
+    releaseBlocked: () =>
+      hasActivePendingMessage() || query.fetchStatus !== "idle",
     refetch: query.refetch,
     setRollbackData,
     addOptimisticMessage,

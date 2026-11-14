@@ -71,6 +71,7 @@ import {
   foldedThreadMarkers,
 } from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
+import { createReleaseScheduler } from "@/lib/conversationRetention"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
 import {
@@ -283,6 +284,9 @@ import { notifyError } from "@/lib/errors"
 // ============================================================================
 // ChatFeed - Main Component
 // ============================================================================
+
+/** How long the reader stays at the latest message before older history goes. */
+const HISTORY_RELEASE_DELAY_MS = 1500
 
 interface ChatFeedProps {
   sendMessage: JSX.Element
@@ -930,6 +934,46 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
   }
 
+  // DITTO-2802: history read far back through is released once the reader
+  // has settled at the latest message again. Intent is read when the timer
+  // fires, not when it was set: still this feed, still at the latest. The
+  // release keeps every page down to the oldest row on screen, so a feed that
+  // shrank to fit its viewport (or short rows) loses nothing visible.
+  const oldestVisibleMessageId = (view: HTMLElement): string | undefined => {
+    const box = view.getBoundingClientRect()
+    let oldest: { id: string; top: number } | undefined
+    for (const row of view.querySelectorAll<HTMLElement>(
+      ".message-pair[data-message-id]"
+    )) {
+      const rect = row.getBoundingClientRect()
+      const id = row.dataset.messageId
+      if (!id || rect.height === 0) continue
+      if (rect.bottom <= box.top || rect.top >= box.bottom) continue
+      if (!oldest || rect.top < oldest.top) oldest = { id, top: rect.top }
+    }
+    return oldest?.id
+  }
+  // A fetch in flight or a turn being sent blocks the release. The scheduler
+  // keeps it and runs it again once that blocker clears (the effect below);
+  // each run recomputes the oldest row on screen.
+  const historyRelease = createReleaseScheduler(HISTORY_RELEASE_DELAY_MS)
+  const scheduleHistoryRelease = () => {
+    const scope = feedKey()
+    historyRelease.schedule(() => {
+      const view = feedScroll?.element
+      if (feedKey() !== scope || !view?.isConnected) return "done"
+      if (!feedScroll?.metrics().atLatest) return "done"
+      const oldest = oldestVisibleMessageId(view)
+      if (!oldest || conversationHistory.releaseScrolledHistory(oldest))
+        return "done"
+      return conversationHistory.releaseBlocked() ? "busy" : "done"
+    })
+  }
+  createEffect(conversationHistory.releaseBlocked, (blocked) => {
+    if (!blocked) historyRelease.unblocked()
+  })
+  onCleanup(historyRelease.cancel)
+
   const fillUnderfilledHistory = () => {
     const scope = feedKey()
     if (
@@ -1460,6 +1504,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     setActiveChatFeedKey(key)
   })
   onCleanup(() => setActiveChatFeedKey(null))
+  // A release belongs to the return that scheduled it: leaving the feed, even
+  // to come straight back, cancels it (opening a feed is not a return).
+  createEffect(feedKey, () => {
+    historyRelease.cancel()
+  })
 
   const showFiles = createMemo(() => mainSurface() === "files")
   const showStudio = createMemo(() => mainSurface() === "studio")
@@ -1906,6 +1955,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                       void fetchApproachingOlderMessages(true)
                     }
                     onUnderfilled={fillUnderfilledHistory}
+                    onReturnedToLatest={scheduleHistoryRelease}
                     overlay={(controls) => (
                       <ChatTimePositionBar {...controls} />
                     )}
