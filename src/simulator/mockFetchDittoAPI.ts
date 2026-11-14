@@ -927,6 +927,8 @@ const simulatorFeatureFlagSeedKeys = [
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
   ...WORKFLOW_FLAGS,
+  // Home: Dream Diff, the reviewable memory changeset.
+  "dream_diff",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =

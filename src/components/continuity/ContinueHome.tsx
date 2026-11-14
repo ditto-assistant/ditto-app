@@ -64,6 +64,7 @@ import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 // its own chunk, its own boundary, queries that never suspend.
 const MonthCard = lazy(() => import("@/components/home/MonthCard"))
 const RoastHomeCard = lazy(() => import("@/components/home/RoastHomeCard"))
+const DreamDiffCard = lazy(() => import("@/components/home/DreamDiffCard"))
 
 const palettes = [
   {
@@ -645,6 +646,21 @@ export function ContinueHomeContent() {
               {t(msg("Try again"))}
             </button>
           </div>
+        </Show>
+
+        {/* Dream Diff: the night shift's proposed memory changes. Its own
+            chunk and boundary, so a failure drops only the card. */}
+        <Show when={home.graph().ready && sourceFilter() === null}>
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] dream diff card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <DreamDiffCard graphId={home.graph().kgID || undefined} />
+            </Loading>
+          </Errored>
         </Show>
 
         <div

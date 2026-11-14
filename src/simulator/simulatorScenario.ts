@@ -85,6 +85,7 @@ export type SimulatorScenario =
   | "large-space-ditto"
   | "wide-csv"
   | "long-links"
+  | "dream-diff-empty"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -102,6 +103,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "large-space-ditto",
   "wide-csv",
   "long-links",
+  "dream-diff-empty",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

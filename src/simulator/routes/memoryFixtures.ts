@@ -23,6 +23,7 @@ import {
   simulatorTopSubjectDetails,
   simulatorTopSubjectMemories,
 } from "../mockFetchDittoAPI"
+import { simulatorDreamDiffMemories } from "./dreamDiffFixtures"
 import { simulatorRoastMemories } from "./roast"
 
 export type SimulatorMemoryRecord = Omit<Memory, "timestamp"> & {
@@ -139,6 +140,7 @@ function knownMemories(): SimulatorMemoryRecord[] {
     ...simulatorTopSubjectMemories,
     ...simulatorSearchMemories,
     ...subjectOnlyMemories,
+    ...simulatorDreamDiffMemories,
     ...recalledMemories(),
     ...simulatorRoastMemories(),
   ]
