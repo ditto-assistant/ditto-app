@@ -228,7 +228,7 @@ try {
       )
       assert(
         (await card(page).innerText()).includes(
-          "couldn't confirm which Telegram conversation"
+          "couldn't confirm which Telegram chat"
         )
       )
       await card(page).locator("textarea").fill("Kept across a refetch")

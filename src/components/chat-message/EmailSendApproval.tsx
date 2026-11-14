@@ -16,6 +16,7 @@ import { msg, T, useT } from "@/i18n"
 import {
   type EmailDraft,
   emailProblem,
+  isComposingKey,
   MAX_SUBJECT_CHARS,
   type RecipientList,
   resolvePending,
@@ -390,6 +391,8 @@ export const EmailSendApproval: Component<{
   }
 
   const sendKeys = (event: KeyboardEvent) => {
+    // An IME's confirming keystroke is never Send.
+    if (isComposingKey(event)) return
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       send()

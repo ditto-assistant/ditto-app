@@ -4,7 +4,7 @@
  * applies an edit the way the server does (only the fields sent, checked)
  * and echoes the result; contacts answer from a fixed sample list. */
 import type { SendPresentation } from "@/api/sendPresentation"
-import { chatTooLong } from "@/lib/sendEdit"
+import { chatTooLong, sendLength } from "@/lib/sendEdit"
 
 export type ConnectedSendVariant =
   | "whatsapp"
@@ -380,59 +380,78 @@ const refuse = (status: number, code: string): Response => ({
 })
 
 /** Applies an edit the way the server would, or answers its refusal. */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+const SUBJECT_CONTROL = /[\u0000-\u001f\u007f-\u009f]/
+
 function applyEdit(
   scope: Scope,
   edits: Record<string, unknown>
-): Response | undefined {
+): { refusal: Response } | { next: SendPresentation } {
   const p = scope.presentation
   const allowed = new Set(p.editableFields ?? [])
-  for (const key of Object.keys(edits))
-    if (!allowed.has(key)) return refuse(400, "approval_edit_not_allowed")
+  const no = (code: string) => ({ refusal: refuse(400, code) })
+  // As the server decodes edits: a JSON null is the field left out, and any
+  // other value of the wrong type is refused, never ignored.
+  const present = (key: string) =>
+    edits[key] !== undefined && edits[key] !== null
+  for (const key of Object.keys(edits)) {
+    if (!allowed.has(key) && present(key))
+      return no("approval_edit_not_allowed")
+  }
+  for (const key of ["text", "subject", "body"] as const)
+    if (present(key) && typeof edits[key] !== "string")
+      return no("approval_edit_not_allowed")
   const next = { ...p }
   for (const field of ["to", "cc", "bcc"] as const) {
+    if (!present(field)) continue
     const value = edits[field]
-    if (value === undefined) continue
+    if (!Array.isArray(value) || value.some((item) => typeof item !== "string"))
+      return no("approval_edit_not_allowed")
     if (
-      !Array.isArray(value) ||
       value.some(
-        (item) =>
-          typeof item !== "string" ||
-          !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(item)
+        (item) => !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(item as string)
       )
     )
-      return refuse(400, "approval_edit_invalid_recipient")
+      return no("approval_edit_invalid_recipient")
     next[field] = value as string[]
   }
   const total =
     (next.to?.length ?? 0) + (next.cc?.length ?? 0) + (next.bcc?.length ?? 0)
   if (p.kind === "email_send" && total > 50)
-    return refuse(400, "approval_edit_too_many_recipients")
+    return no("approval_edit_too_many_recipients")
   if (!p.toFixed && p.kind === "email_send" && total === 0)
-    return refuse(400, "approval_edit_no_recipient")
+    return no("approval_edit_no_recipient")
   if (p.toRequired && (next.to?.length ?? 0) === 0)
-    return refuse(400, "approval_edit_no_recipient")
-  if (typeof edits.subject === "string") {
-    if (/[\r\n]/.test(edits.subject))
-      return refuse(400, "approval_edit_invalid_subject")
-    next.subject = edits.subject
+    return no("approval_edit_no_recipient")
+  if (present("subject")) {
+    // The server's subject rule: trimmed, no control character anywhere
+    // (tab, NUL, CR/LF), at most 500 characters.
+    const subject = (edits.subject as string).trim()
+    if (SUBJECT_CONTROL.test(subject) || sendLength(subject) > 500)
+      return no("approval_edit_invalid_subject")
+    next.subject = subject
   }
-  if (typeof edits.body === "string") next.body = edits.body
+  if (present("body")) {
+    const body = edits.body as string
+    if ([...body].length > (p.maxLength ?? 100_000))
+      return no("approval_edit_too_long")
+    next.body = body
+  }
   if (
     p.kind === "email_send" &&
     !(next.subject ?? "").trim() &&
     !(next.body ?? "").trim()
   )
-    return refuse(400, "approval_edit_empty")
-  if (typeof edits.text === "string") {
-    const text = edits.text.trim()
-    if (!text) return refuse(400, "approval_edit_empty")
+    return no("approval_edit_empty")
+  if (present("text")) {
+    const text = (edits.text as string).trim()
+    if (!text) return no("approval_edit_empty")
     // The same character and UTF-8 byte limits the card and server apply.
     if (chatTooLong(text, p.maxLength ?? 4000, p.maxBytes))
-      return refuse(400, "approval_edit_too_long")
+      return no("approval_edit_too_long")
     next.text = text
   }
-  scope.presentation = { ...next, editable: false, editableFields: [] }
-  return undefined
+  return { next: { ...next, editable: false, editableFields: [] } }
 }
 
 // Ids this fixture hands out. Only these are answered here: a stale one
@@ -456,7 +475,8 @@ export async function connectedSendReviewResponse(
   ) {
     const body = parse(raw)
     if (!ownsConnectedSendId(body.id)) return undefined
-    if (!current || body.id !== current.id) return refuse(404, "not_found")
+    if (!current || body.id !== current.id || current.status !== "pending")
+      return refuse(404, "not_found")
     const query = String(body.query ?? "").toLowerCase()
     contactQueries.push(query)
     if (current.variant === "gmail-contacts-off")
@@ -508,12 +528,22 @@ export async function connectedSendReviewResponse(
   const body = parse(raw)
   if (scope.variant === "gmail-sender-changed")
     return refuse(409, "approval_edit_sender_changed")
-  const edits =
-    body.edits && typeof body.edits === "object"
-      ? (body.edits as Record<string, unknown>)
-      : {}
-  const refusal = applyEdit(scope, edits)
-  if (refusal) return refusal
+  // `edits` absent or null is an ordinary approval; anything but an
+  // object is refused, as the server's decode does.
+  if (
+    body.edits !== undefined &&
+    body.edits !== null &&
+    (typeof body.edits !== "object" || Array.isArray(body.edits))
+  )
+    return refuse(400, "approval_edit_not_allowed")
+  const edits = (body.edits ?? {}) as Record<string, unknown>
+  const checked = applyEdit(scope, edits)
+  if ("refusal" in checked) return checked.refusal
+  // Claimed before the slow part, as the server claims before it runs: a
+  // second approve (or a reject) now gets 409, and the row reads as
+  // running, not as a pending draft still open for edits or contacts.
+  scope.status = tool ? "applying" : "executing"
+  scope.presentation = checked.next
   await new Promise((resolve) => setTimeout(resolve, 700))
   if (current !== scope) return refuse(404, "review_ended")
   scope.status = tool ? "applied" : "approved"

@@ -525,3 +525,49 @@ describe("connected sends after review R2", () => {
     )
   })
 })
+
+// Final review L1: a decision whose response was lost still focuses its
+// own outcome once the refetch shows how it ended.
+describe("focus after a lost decision response", () => {
+  it.each([
+    ["already settled", ["approved"]],
+    ["still running, then settled", ["executing", "approved"]],
+  ])(
+    "focuses the outcome when the refetch finds it %s",
+    async (_label, statuses) => {
+      mocks.get.mockResolvedValueOnce({ ok: outlook(), err: undefined })
+      for (const status of statuses)
+        mocks.get.mockResolvedValueOnce({
+          ok: {
+            ...outlook(status as "approved"),
+            result: { status_code: 202 },
+          },
+          err: undefined,
+        })
+      mocks.get.mockResolvedValue({
+        ok: { ...outlook("approved"), result: { status_code: 202 } },
+        err: undefined,
+      })
+      mocks.approve.mockResolvedValue({
+        ok: undefined,
+        err: new DittoHTTPError(0, "lost", { payload: { status: 0 } }),
+      })
+      mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
+      await screen.findByRole("heading", { name: "Plans" })
+      fireEvent.click(sendButton())
+      flush()
+      const outcome = await screen.findByText(
+        /Outlook accepted this email/,
+        undefined,
+        {
+          timeout: 4000,
+        }
+      )
+      await waitFor(() =>
+        expect(outcome.closest("[data-email-outcome]")).toBe(
+          document.activeElement
+        )
+      )
+    }
+  )
+})

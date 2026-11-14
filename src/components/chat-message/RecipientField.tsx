@@ -5,6 +5,7 @@ import type { ApprovalContact, ApprovalContacts } from "@/api/approvalContacts"
 import { msg, useT } from "@/i18n"
 import {
   hasAddress,
+  isComposingKey,
   MAX_RECIPIENTS,
   normalizeAddress,
   splitAddressInput,
@@ -118,8 +119,9 @@ export const RecipientField: Component<{
     clearSuggestions()
     const search = props.search
     const trimmed = query.trim()
-    if (!search || [...trimmed].length < MIN_QUERY || trimmed.length > 64)
-      return
+    // Both bounds in characters (code points), as the server counts them.
+    const length = [...trimmed].length
+    if (!search || length < MIN_QUERY || length > 64) return
     const mine = generation
     timer = setTimeout(() => {
       timer = undefined
@@ -204,6 +206,8 @@ export const RecipientField: Component<{
     const parts = splitAddressInput(typed)
     if (parts.length === 0) return true
     if (!add(parts)) return false
+    // Typed by hand and added: a hint to type the address is now stale.
+    setNotice("")
     setText("")
     clearSuggestions()
     return true
@@ -350,6 +354,12 @@ export const RecipientField: Component<{
                 el.value = typed
               }}
               onKeyDown={(event) => {
+                // An IME composing text (its confirming Enter included)
+                // owns its keystrokes: no contact, chip or send from them.
+                if (isComposingKey(event)) {
+                  event.stopPropagation()
+                  return
+                }
                 // The field's own value is the truth: the card can clear
                 // or restore the pending text (Undo, a remount).
                 typed = event.currentTarget.value

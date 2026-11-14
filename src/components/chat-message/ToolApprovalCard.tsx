@@ -619,7 +619,11 @@ export const ToolApprovalCard: Component<{
   // The held call is a known send, whichever card draws it.
   const sendIntent = () => {
     const tool = row()?.toolName ?? envelopeTool()
-    return !!CHAT_SEND_TOOLS[tool] || tool === "gmail_send"
+    return (
+      !!CHAT_SEND_TOOLS[tool] ||
+      tool === "gmail_send" ||
+      GROUPME_SENDS.has(tool)
+    )
   }
   const isChatSend = () =>
     !!chatPresentation() || (!row() && !!CHAT_SEND_TOOLS[envelopeTool()])

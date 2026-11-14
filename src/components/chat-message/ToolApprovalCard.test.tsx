@@ -985,7 +985,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
       telegramRow("pending", {}, { recipient: "", recipientIsSelf: false })
     )
     renderCards(telegramEnvelope())
-    await screen.findByText(/couldn't confirm which Telegram conversation/)
+    await screen.findByText(/couldn't confirm which Telegram chat/)
     expect(
       screen.getByRole("heading", { name: "Recipient not confirmed" })
     ).toBeVisible()

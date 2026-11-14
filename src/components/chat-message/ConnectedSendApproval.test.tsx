@@ -1282,3 +1282,147 @@ describe("native sends after review R2", () => {
     expect(screen.queryByText(/Nothing was changed/)).toBeNull()
   })
 })
+
+// Final review fixes: L0 IME, G1 GroupMe copy, G3 stale notice, G5
+// Telegram keys, G6 Unicode query bound.
+describe("final review fixes (native)", () => {
+  const field = (name: RegExp) => screen.getByRole("combobox", { name })
+  const anaReady = async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.contacts.mockResolvedValue({
+      ok: {
+        status: "ok",
+        contacts: [{ name: "Ana Ruiz", email: "ana.ruiz@example.com" }],
+      },
+      err: undefined,
+    })
+    api.approve.mockResolvedValue(
+      ok(
+        emailRow(
+          { editable: false },
+          { status: "applied", result: { id: "m1" } }
+        )
+      )
+    )
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to cc/i), { target: { value: "ana" } })
+    flush()
+    await screen.findByText("ana.ruiz@example.com")
+  }
+
+  it.each([
+    ["isComposing", { key: "Enter", isComposing: true }],
+    ["keyCode 229", { key: "Enter", keyCode: 229 }],
+    ["composing Cmd+Enter", { key: "Enter", metaKey: true, isComposing: true }],
+    ["composing ArrowDown", { key: "ArrowDown", isComposing: true }],
+  ])("ignores an IME keystroke (%s) (L0)", async (_label, init) => {
+    await anaReady()
+    fireEvent.keyDown(field(/add to cc/i), init)
+    flush()
+    expect(screen.queryByRole("button", { name: /Remove ana/ })).toBeNull()
+    expect(field(/add to cc/i)).toHaveValue("ana")
+    expect(screen.getByText("ana.ruiz@example.com")).toBeInTheDocument()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("a composing Cmd+Enter in the chat message never sends (L0)", async () => {
+    api.get.mockResolvedValue(chatRow("whatsapp", "whatsapp_send_message"))
+    renderCard("whatsapp_send_message")
+    await screen.findByRole("heading", { name: "Ana Ruiz" })
+    fireEvent.keyDown(
+      screen.getByRole("textbox", { name: /message to send/i }),
+      {
+        key: "Enter",
+        metaKey: true,
+        isComposing: true,
+      }
+    )
+    flush()
+    expect(api.approve).not.toHaveBeenCalled()
+  })
+
+  it("never says nothing changed after a lost GroupMe response (G1)", async () => {
+    api.get.mockResolvedValue({
+      ...chatRow("whatsapp", "groupme_send_message"),
+      toolName: "groupme_send_message",
+      presentation: undefined,
+    })
+    api.approve.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(0, "offline", { payload: { status: 0 } }),
+    })
+    renderCard("groupme_send_message")
+    const approve = await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() => expect(approve).toBeEnabled())
+    fireEvent.click(approve)
+    flush()
+    await screen.findByText(
+      "Ditto couldn't confirm whether this was sent. Check before trying again."
+    )
+  })
+
+  it("drops the failed-search hint once a typed address is added (G3)", async () => {
+    api.get.mockResolvedValue(emailRow())
+    api.contacts.mockResolvedValue({
+      ok: undefined,
+      err: new DittoHTTPError(502, "bad gateway"),
+    })
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to cc/i), { target: { value: "ana" } })
+    flush()
+    await screen.findByText("Suggestions aren't loading. Type the address.")
+    fireEvent.input(field(/add to cc/i), {
+      target: { value: "ana@example.com" },
+    })
+    flush()
+    fireEvent.keyDown(field(/add to cc/i), { key: "Enter" })
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Remove ana@example.com" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Suggestions aren't loading. Type the address.")
+    ).toBeNull()
+  })
+
+  it("counts the 64-character query bound in characters (G6)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    api.get.mockResolvedValue(emailRow())
+    renderCard("gmail_send")
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.input(field(/add to cc/i), { target: { value: "😀".repeat(40) } })
+    flush()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(api.contacts).toHaveBeenCalledTimes(1)
+    fireEvent.input(field(/add to cc/i), { target: { value: "😀".repeat(65) } })
+    flush()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(api.contacts).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps Telegram's existing, translated wording (G5)", async () => {
+    const de = (await import("@/locales/de.json")).default as Record<
+      string,
+      string
+    >
+    for (const key of [
+      "Draft · Telegram message",
+      "Too long for Telegram. Shorten it to send.",
+      "Ditto couldn't confirm which Telegram chat this goes to, so it can't be sent yet. Check that Telegram is still connected.",
+      "Telegram didn't confirm delivery. Check the chat before sending again.",
+      "Not sent. Nothing went to Telegram.",
+    ])
+      expect(de[key], key).toBeTruthy()
+    api.get.mockResolvedValue(
+      chatRow("telegram", "telegram_send_message", {
+        recipient: "",
+        recipientIsSelf: false,
+      })
+    )
+    renderCard("telegram_send_message")
+    await screen.findByText(/couldn't confirm which Telegram chat this goes to/)
+    expect(screen.getByText("Draft · Telegram message")).toBeInTheDocument()
+  })
+})

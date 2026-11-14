@@ -5,7 +5,12 @@ import type { SendPresentation } from "@/api/sendPresentation"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
-import { chatTooLong, sendBytes, sendLength } from "@/lib/sendEdit"
+import {
+  chatTooLong,
+  isComposingKey,
+  sendBytes,
+  sendLength,
+} from "@/lib/sendEdit"
 import { cn } from "@/lib/utils"
 
 /**
@@ -177,7 +182,10 @@ export const TelegramSendApproval: Component<{
         // receipt proving nothing went out.
         return t(msg("Delivery not confirmed"))
       default:
-        return t(msg("Draft · {{app}} message"), { app: app() })
+        // Telegram keeps its existing, already translated strings.
+        return provider() === "telegram"
+          ? t(msg("Draft · Telegram message"))
+          : t(msg("Draft · {{app}} message"), { app: app() })
     }
   }
 
@@ -331,6 +339,7 @@ export const TelegramSendApproval: Component<{
               resize()
             }}
             onKeyDown={(event) => {
+              if (isComposingKey(event)) return
               if (event.key === "Escape" && edited()) {
                 event.preventDefault()
                 props.setDraft(undefined)
@@ -390,9 +399,20 @@ export const TelegramSendApproval: Component<{
                         }
                       >
                         <span class="text-destructive">
-                          {t(msg("Too long for {{app}}. Shorten it to send."), {
-                            app: app(),
-                          })}
+                          {provider() === "telegram"
+                            ? t(
+                                msg(
+                                  "Too long for Telegram. Shorten it to send."
+                                )
+                              )
+                            : t(
+                                msg(
+                                  "Too long for {{app}}. Shorten it to send."
+                                ),
+                                {
+                                  app: app(),
+                                }
+                              )}
                         </span>
                       </Show>
                     }
@@ -450,12 +470,18 @@ export const TelegramSendApproval: Component<{
           data-telegram-recipient-missing
         >
           <p class="min-w-0 flex-1">
-            {t(
-              msg(
-                "Ditto couldn't confirm which {{app}} conversation this goes to, so it can't be sent yet. Check that {{app}} is still connected."
-              ),
-              { app: app() }
-            )}
+            {provider() === "telegram"
+              ? t(
+                  msg(
+                    "Ditto couldn't confirm which Telegram chat this goes to, so it can't be sent yet. Check that Telegram is still connected."
+                  )
+                )
+              : t(
+                  msg(
+                    "Ditto couldn't confirm which {{app}} conversation this goes to, so it can't be sent yet. Check that {{app}} is still connected."
+                  ),
+                  { app: app() }
+                )}
           </p>
           <Button
             size="sm"
@@ -555,16 +581,24 @@ export const TelegramSendApproval: Component<{
                     />
                   </Show>
                   {props.state() === "applied"
-                    ? t(
-                        msg(
-                          "{{app}} didn't confirm delivery. Check the chat before sending again."
-                        ),
-                        { app: app() }
-                      )
+                    ? provider() === "telegram"
+                      ? t(
+                          msg(
+                            "Telegram didn't confirm delivery. Check the chat before sending again."
+                          )
+                        )
+                      : t(
+                          msg(
+                            "{{app}} didn't confirm delivery. Check the chat before sending again."
+                          ),
+                          { app: app() }
+                        )
                     : props.state() === "rejected"
-                      ? t(msg("Not sent. Nothing went to {{app}}."), {
-                          app: app(),
-                        })
+                      ? provider() === "telegram"
+                        ? t(msg("Not sent. Nothing went to Telegram."))
+                        : t(msg("Not sent. Nothing went to {{app}}."), {
+                            app: app(),
+                          })
                       : props.state() === "expired"
                         ? t(msg("This draft expired. Nothing was sent."))
                         : t(

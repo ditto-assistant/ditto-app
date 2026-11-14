@@ -366,6 +366,8 @@ export const ComposioActionApprovalCard: Component<{
         setOverride("error")
         setErrorMessage(response.err.message)
       } else if (refreshed.data?.status === "executing") {
+        // This card's decision is running: its outcome takes focus later.
+        setDecidedHere(true)
         setAwaitingRun(true)
       } else if (refreshed.data?.status === "pending") {
         // Refused before anything ran (an edit the server would not
@@ -523,10 +525,12 @@ export const ComposioActionApprovalCard: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
   createEffect(
-    () => sendState(),
-    (current) => {
+    // Both are tracked: a recovered decision can set decidedHere after
+    // the state already turned terminal, or before (review f_ca4798b9425b).
+    () => [sendState(), decidedHere()] as const,
+    ([current, decided]) => {
       if (
-        decidedHere() &&
+        decided &&
         describedSend() &&
         (current === "applied" ||
           current === "rejected" ||

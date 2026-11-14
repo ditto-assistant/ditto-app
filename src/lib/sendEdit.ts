@@ -261,3 +261,11 @@ export function emailDraftFromFields(
   if (fields.body) draft.body = fields.body[0] ?? ""
   return draft
 }
+
+/**
+ * A keystroke that belongs to an IME composition (its confirming Enter
+ * included, and the legacy keyCode 229): never a command to add a
+ * recipient or send.
+ */
+export const isComposingKey = (event: KeyboardEvent) =>
+  event.isComposing || event.keyCode === 229
