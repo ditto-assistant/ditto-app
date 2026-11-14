@@ -66,7 +66,7 @@ describe("neutral popup content in the shared drawer", () => {
       ["agent-tasks/NewAgentModal.tsx", 4],
       ["agents/TransferAgentDialog.tsx", 1],
       ["apps/GoogleWorkspaceBundle.tsx", 1],
-      ["AIDataConsentDialog.tsx", 1],
+      ["AIDataConsentDetails.tsx", 1],
     ] as const
     for (const [path, count] of affected) {
       const source = componentSource(path)
@@ -80,7 +80,7 @@ describe("neutral popup content in the shared drawer", () => {
     expect(componentSource("agent-tasks/NewAgentModal.tsx")).toContain(
       'role="alert" class="feedback-callout"'
     )
-    expect(componentSource("AIDataConsentDialog.tsx")).toMatch(
+    expect(componentSource("AIDataConsentDetails.tsx")).toMatch(
       /role="alert"\s+class="feedback-callout/
     )
   })

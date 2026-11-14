@@ -1,6 +1,5 @@
 import {
   Ban,
-  ChevronDown,
   DoorOpen,
   FileText,
   Send,
@@ -17,7 +16,7 @@ import SignupEmailChoices, {
 } from "@/components/onboarding/SignupEmailChoices"
 import { useAcceptTerms } from "@/components/onboarding/useAcceptTerms"
 import { msg, T, useT } from "@/i18n"
-import { cn } from "@/lib/utils"
+import { Disclosure } from "@/components/onboarding/ConsentDisclosure"
 import type { JSX } from "@solidjs/web"
 
 type Point = {
@@ -76,40 +75,6 @@ const POINTS: Point[] = [
     ),
   },
 ]
-
-export function Disclosure(props: {
-  id: string
-  label: JSX.Element
-  open: boolean
-  onToggle: () => void
-  children: JSX.Element
-}) {
-  return (
-    <div class="overflow-hidden rounded-xl border border-border">
-      <button
-        type="button"
-        class="flex min-h-12 w-full items-center justify-between gap-3 px-4 text-left text-sm font-medium hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        aria-expanded={props.open ? "true" : "false"}
-        aria-controls={props.id}
-        onClick={() => props.onToggle()}
-      >
-        {props.label}
-        <ChevronDown
-          class={cn(
-            "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
-            props.open && "rotate-180"
-          )}
-          aria-hidden="true"
-        />
-      </button>
-      <Show when={props.open}>
-        <div id={props.id} class="border-t border-border bg-muted/15">
-          {props.children}
-        </div>
-      </Show>
-    </div>
-  )
-}
 
 export default function TermsStep(props: {
   eyebrow: JSX.Element

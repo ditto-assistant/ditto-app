@@ -223,12 +223,35 @@ const API_ROUTES = [
   /^\/api\/v2\/oauth\/(?:authorize|deny)$/,
   /^\/api\/v2\/mcp\/device-verify$/,
   /^\/api\/v2\/users(?:\/[^/]+)?$/,
+  // The Terms + AI processing step (DITTO-2792): read the current Terms and
+  // what the account has agreed to, then record its agreement.
+  /^\/api\/v2\/terms-of-service(?:\/accept)?$/,
+  /^\/api\/v2\/users\/[^/]+\/tos-status$/,
+  /^\/api\/v5\/user-acknowledgements$/,
 ]
 
 export interface AuthAPIResult<T> {
   status: number
   data: T | null
   referenceId?: string
+  /**
+   * A refusal's machine fields (go-kit errs `code` and `action`). Copy is
+   * chosen from these, never from the backend's message, which is not read.
+   */
+  code?: string
+  action?: string
+}
+
+const MACHINE_FIELD = /^[a-z0-9_]{1,64}$/
+
+function machineField(raw: unknown, name: "code" | "action") {
+  const value =
+    raw && typeof raw === "object" && name in raw
+      ? (raw as Record<string, unknown>)[name]
+      : undefined
+  return typeof value === "string" && MACHINE_FIELD.test(value)
+    ? value
+    : undefined
 }
 
 /** Internal allowlisted API calls only; this is deliberately not an HTTP proxy. */
@@ -290,6 +313,12 @@ export async function authAPI<T>(
     status: response.status,
     data: response.ok ? (raw as T) : null,
     referenceId: ref && /^[A-Za-z0-9_-]{1,160}$/.test(ref) ? ref : undefined,
+    ...(response.ok
+      ? {}
+      : {
+          code: machineField(raw, "code"),
+          action: machineField(raw, "action"),
+        }),
   }
 }
 
@@ -515,9 +544,10 @@ export function authResponse(
   response.headers.set("X-Frame-Options", "DENY")
   // Browsers apply form-action to the complete redirect chain. OAuth's
   // registered callback is deliberately cross-origin, including after retry.
-  const oauthPage = /^\/(?:oauth\/consent|auth\/oauth\/(?:approve|deny))$/.test(
-    new URL(context.request.url).pathname
-  )
+  const oauthPage =
+    /^\/(?:oauth\/consent|auth\/oauth\/(?:approve|deny|accept-terms))$/.test(
+      new URL(context.request.url).pathname
+    )
   response.headers.set(
     "Content-Security-Policy",
     "frame-ancestors 'none'; base-uri 'none'" +

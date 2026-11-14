@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto"
 import { msg } from "solid-translate"
 import { isNavigableOAuthRedirect } from "@/lib/oauthRedirect"
-import type { AuthPageData } from "./contracts"
+import type {
+  AuthConsentStep,
+  AuthPageData,
+  AuthPublicError,
+} from "./contracts"
 import {
   parseAppConsentForm,
   parseOAuthConsentForm,
@@ -21,6 +25,7 @@ import {
   validAuthPost,
 } from "./server"
 import type { AuthRequestContext } from "./server"
+import { consentRequired, loadConsentStep, recordConsent } from "./consentStep"
 
 interface AuthEvent {
   request: Request
@@ -32,6 +37,20 @@ function field(form: FormData, key: string): string | null {
   const values = form.getAll(key)
   return values.length === 1 && typeof values[0] === "string" ? values[0] : null
 }
+
+// The consent step's own copy, the same words as the app's welcome modal.
+const consentNotChecked = msg(
+  "Tick the box above to agree to the Terms, then press the button again."
+)
+const consentTermsChanged = msg(
+  "The Terms of Service changed since this page opened. Review them, then agree again."
+)
+const consentTermsMissing = msg(
+  "The Terms of Service couldn't load. Check your connection and try again."
+)
+const consentNotSaved = msg(
+  "We couldn't save your agreement. Try again. If it keeps failing, check your connection: a VPN or firewall can block Ditto."
+)
 
 function redirect(path: string): Response {
   return new Response(null, { status: 303, headers: { Location: path } })
@@ -263,8 +282,10 @@ export default async function authMiddleware(
       ![
         "/auth/oauth/approve",
         "/auth/oauth/deny",
+        "/auth/oauth/accept-terms",
         "/auth/consent/approve",
         "/auth/consent/deny",
+        "/auth/consent/accept-terms",
       ].includes(url.pathname)
     )
       return finish(new Response("Not found", { status: 404 }))
@@ -288,6 +309,55 @@ export default async function authMiddleware(
       )
       return render(page, 401)
     }
+    // The backend refuses an approval from an account that has not agreed to
+    // the Terms and AI processing (consent_required / accept_terms). Show the
+    // app's consent step; agreeing posts to .../accept-terms, which records
+    // consent and makes the same decision again (DITTO-2792).
+    const accepting = url.pathname.endsWith("/accept-terms")
+    const consentStep = async (
+      action: AuthConsentStep["action"],
+      status: number,
+      error: AuthPublicError | null
+    ) => {
+      page.consentStep = await loadConsentStep(
+        acting,
+        actingUserID,
+        form,
+        action
+      )
+      page.error = error
+      return render(page, status)
+    }
+    // Agreeing records consent only for a decision that is still valid,
+    // and only once the box is ticked; the decision itself follows.
+    const agree = async (action: AuthConsentStep["action"]) => {
+      if (field(form, "consent_agreed") !== "yes")
+        return consentStep(action, 400, publicError(consentNotChecked))
+      const shownTerms = field(form, "terms_id")
+      const recorded = await recordConsent(
+        acting,
+        actingUserID,
+        // The opt-in counts only when the step showed the choices.
+        field(form, "email_choices_shown") === "yes"
+          ? field(form, "email_updates") === "yes"
+          : null,
+        shownTerms
+      )
+      if (recorded.ok) return null
+      // Agreement covers only the Terms the step showed.
+      if (recorded.termsChanged)
+        return consentStep(
+          action,
+          409,
+          publicError(shownTerms ? consentTermsChanged : consentTermsMissing)
+        )
+      return consentStep(
+        action,
+        recorded.failure.status === 429 ? 429 : 503,
+        publicError(consentNotSaved, recorded.failure)
+      )
+    }
+
     if (url.pathname.startsWith("/auth/oauth/")) {
       if (!page.oauth || !validOAuthFormParams(page))
         return finish(
@@ -295,7 +365,7 @@ export default async function authMiddleware(
             status: 400,
           })
         )
-      const approving = url.pathname.endsWith("/approve")
+      const approving = !url.pathname.endsWith("/deny")
       const body = approving
         ? parseOAuthConsentForm(form, page)
         : {
@@ -311,6 +381,10 @@ export default async function authMiddleware(
         )
         return render(page, 400)
       }
+      if (accepting) {
+        const refused = await agree("/auth/oauth/accept-terms")
+        if (refused) return refused
+      }
       const result = await authAPI<{
         redirect_url: string
         account_links?: { user_code: string }[]
@@ -318,6 +392,16 @@ export default async function authMiddleware(
         method: "POST",
         body,
       })
+      if (approving && consentRequired(result))
+        // Consent was just recorded yet the backend still refuses: say the
+        // agreement did not take, with the reference, rather than loop.
+        return accepting
+          ? consentStep(
+              "/auth/oauth/accept-terms",
+              503,
+              publicError(consentNotSaved, result)
+            )
+          : consentStep("/auth/oauth/accept-terms", 200, null)
       const nextURL = result.data?.redirect_url
       if (
         !nextURL ||
@@ -332,6 +416,9 @@ export default async function authMiddleware(
         return render(page, result.status === 429 ? 429 : 400)
       }
       const failures: string[] = []
+      // A linked account is its own account: it agrees for itself, so one
+      // without consent is reported, not agreed for (DITTO-2792).
+      const needConsent: string[] = []
       if (approving) {
         const linked =
           selectedLinkAccountIDs(
@@ -353,20 +440,24 @@ export default async function authMiddleware(
               )
             : null
           if (approval?.data?.success !== true)
-            failures.push(account.email || account.displayName || userID)
+            (approval && consentRequired(approval)
+              ? needConsent
+              : failures
+            ).push(account.email || account.displayName || userID)
         }
       }
+      const incomplete = failures.length + needConsent.length > 0
       const native = !/^https?:\/\//i.test(nextURL)
-      if (!native && failures.length === 0) return finish(redirect(nextURL))
+      if (!native && !incomplete) return finish(redirect(nextURL))
       page.result = {
-        kind:
-          failures.length > 0
-            ? "link-incomplete"
-            : approving
-              ? "approved"
-              : "declined",
+        kind: incomplete
+          ? "link-incomplete"
+          : approving
+            ? "approved"
+            : "declined",
         redirectURL: nextURL,
         failedAccounts: failures,
+        ...(needConsent.length > 0 ? { consentAccounts: needConsent } : {}),
       }
       return render(page)
     }
@@ -380,13 +471,17 @@ export default async function authMiddleware(
       )
       return render(page, 400)
     }
-    const approving = url.pathname.endsWith("/approve")
+    const approving = !url.pathname.endsWith("/deny")
     const approvedScopes = approving ? parseAppConsentForm(form, page) : []
     if (approvedScopes === null) {
       page.error = publicError(
         msg("Review the selected permissions, then try again.")
       )
       return render(page, 400)
+    }
+    if (accepting) {
+      const refused = await agree("/auth/consent/accept-terms")
+      if (refused) return refused
     }
     const result = await authAPI<{ ok: boolean }>(
       acting,
@@ -395,6 +490,14 @@ export default async function authMiddleware(
         (approving ? "/approve" : "/decline"),
       { method: "POST", body: approving ? { approvedScopes } : {} }
     )
+    if (approving && consentRequired(result))
+      return accepting
+        ? consentStep(
+            "/auth/consent/accept-terms",
+            503,
+            publicError(consentNotSaved, result)
+          )
+        : consentStep("/auth/consent/accept-terms", 200, null)
     if (result.status < 200 || result.status >= 300) {
       page.error = publicError(
         msg("The request could not be completed. Please try again."),
