@@ -1099,21 +1099,50 @@ export function ContinueHomeContent() {
           </Show>
         </section>
 
-        {/* Your Week in Chords: the active graph's last seven days as music.
-            Flag-gated inside the card; hidden while a Home question filters
-            the sources. */}
-        <Show when={home.graph().ready && sourceFilter() === null}>
-          <Errored
-            fallback={(error) => {
-              console.warn("[home] week card unavailable", error())
-              return null
-            }}
+        {/* Play with your memory: Week in Chords and Roast with receipts share
+            one row on wide screens and stack on phones. Each card keeps its own
+            flag, chunk and boundary; a lone card fills the row. */}
+        <div
+          class="mt-9 flex flex-wrap items-stretch gap-5 empty:hidden [&>section]:mt-0 [&>section]:min-w-[min(100%,340px)] [&>section]:flex-1"
+          data-testid="home-memory-play-row"
+        >
+          {/* Your Week in Chords: the active graph's last seven days as music.
+              Flag-gated inside the card; hidden while a Home question filters
+              the sources. */}
+          <Show when={home.graph().ready && sourceFilter() === null}>
+            <Errored
+              fallback={(error) => {
+                console.warn("[home] week card unavailable", error())
+                return null
+              }}
+            >
+              <Loading fallback={null}>
+                <WeekHomeCard />
+              </Loading>
+            </Errored>
+          </Show>
+
+          {/* Roast with receipts reads the person's own memories: personal
+              Main only, and its own chunk and boundary like the month card. */}
+          <Show
+            when={
+              home.graph().ready &&
+              !home.graph().kgID &&
+              sourceFilter() === null
+            }
           >
-            <Loading fallback={null}>
-              <WeekHomeCard />
-            </Loading>
-          </Errored>
-        </Show>
+            <Errored
+              fallback={(error) => {
+                console.warn("[home] roast card unavailable", error())
+                return null
+              }}
+            >
+              <Loading fallback={null}>
+                <RoastHomeCard />
+              </Loading>
+            </Errored>
+          </Show>
+        </div>
 
         {/* Personal Main only: credit spend is the person's, not a shared
             space's. Hidden while a Home question filters the sources. */}
@@ -1131,25 +1160,6 @@ export function ContinueHomeContent() {
           >
             <Loading fallback={null}>
               <MonthCard />
-            </Loading>
-          </Errored>
-        </Show>
-
-        {/* Roast with receipts reads the person's own memories: personal
-            Main only, and its own chunk and boundary like the month card. */}
-        <Show
-          when={
-            home.graph().ready && !home.graph().kgID && sourceFilter() === null
-          }
-        >
-          <Errored
-            fallback={(error) => {
-              console.warn("[home] roast card unavailable", error())
-              return null
-            }}
-          >
-            <Loading fallback={null}>
-              <RoastHomeCard />
             </Loading>
           </Errored>
         </Show>
