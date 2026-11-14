@@ -3,7 +3,13 @@ import {
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
-import { createEffect, createSignal, onCleanup } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  latest,
+  onCleanup,
+  untrack,
+} from "solid-js"
 import type { JSX } from "@solidjs/web"
 import {
   isSettingsPath,
@@ -55,12 +61,38 @@ export function projectActiveGraphLocation(search: string): void {
   projectLocation?.(search)
 }
 
-let resetGraphScopedState: () => void = () => {}
+// Every graph-scoped selection the app keeps outside the query cache: the
+// selected thread, and the agent the pane is drilled into (DITTO-2802).
+const graphScopedResets = new Set<() => void>()
+const resetGraphScopedState = (): void => {
+  for (const reset of graphScopedResets) reset()
+}
+
+// The alias the provider last wrote, set before the signal write. Solid 2
+// defers that write to the flush, so until then every graph-scoped read
+// (the kgID, the sidebar directory, the sessions) still describes the
+// previous space. Deliberately not reactive: it answers "is a projection
+// in flight", which is exactly what reactive reads cannot see.
+let writtenAlias: string | undefined
+
+/**
+ * True between a graph projection's alias write and the flush that commits
+ * it: inside the very navigation that switches spaces. Imperative work that
+ * resolves something from graph-scoped state (Main's identity from the
+ * loaded directory, say) must not trust those reads here; they still answer
+ * for the space being left (DITTO-2802).
+ */
+export function graphProjectionPending(): boolean {
+  return (
+    writtenAlias !== undefined &&
+    !graphAliasMatches(untrack(aliasSignal), writtenAlias)
+  )
+}
 
 export function registerGraphScopedStateReset(reset: () => void): () => void {
-  resetGraphScopedState = reset
+  graphScopedResets.add(reset)
   return () => {
-    if (resetGraphScopedState === reset) resetGraphScopedState = () => {}
+    graphScopedResets.delete(reset)
   }
 }
 
@@ -116,6 +148,7 @@ export function GraphParamProvider(props: {
       ) {
         resetGraphScopedState()
       }
+      writtenAlias = nextAlias
       setAliasSignal(nextAlias)
     }
   }
@@ -142,6 +175,7 @@ export function GraphParamProvider(props: {
       ? settingsReturnState(settingsReturnFromState(window.history.state))
       : undefined
     applyApprovedSurfaceNavigation(() => {
+      writtenAlias = projectedAlias
       setAliasSignal(projectedAlias!)
       navigate(
         `${location.pathname}${search ? `?${search}` : ""}${location.hash}`,
@@ -153,12 +187,20 @@ export function GraphParamProvider(props: {
     if (projectLocation === project) {
       projectLocation = undefined
       canonicalDestination = undefined
+      writtenAlias = undefined
       writeParam = () => {}
       canonicalizeParam = () => {}
     }
   })
   writeParam = (alias: string) => {
-    const currentAlias = params.graph ? String(params.graph) : "main"
+    // Compare with where Router is HEADING, not where it last flushed. A
+    // switch that overlaps an access refetch is held until the refetch
+    // lands, and a switch back inside that window queues behind it; the
+    // flushed `params.graph` still named the first destination, so a third
+    // switch to that same space read as "already there" and was dropped.
+    // The app then landed on the space the user had just left (DITTO-2802).
+    const heading = latest(() => location.search)
+    const currentAlias = new URLSearchParams(heading).get("graph") || "main"
     if (graphAliasMatches(currentAlias, alias || "main")) return
     if (deferSurfaceLeave(() => writeParam(alias))) return
     // The accepted URL is projected with the destination as one transaction.

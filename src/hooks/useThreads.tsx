@@ -92,6 +92,36 @@ const selectedSessionKey = (kgID: string, uid: string, id: string) =>
   ["sessions", kgID, uid, "selected", id] as const
 const searchSessionsKey = (kgID: string, uid: string, q: string) =>
   ["sessions", kgID, uid, "search", q] as const
+type SidebarRows = {
+  items?: readonly { id: string }[]
+  agents?: readonly { id: string; mainThreadId?: string }[]
+  pinned?: { items?: readonly { id: string }[] }
+  item?: { id: string }
+}
+
+/**
+ * Whether a cached `["sessions", kg, uid, lane, q]` entry lists `id` as a
+ * chat row or an agent (or its Main): lanes and the directory are
+ * `InfiniteData` pages, the selected lookup is one `{ item, agents }`.
+ */
+function sidebarDataNames(data: unknown, id: string): boolean {
+  if (!data || typeof data !== "object") return false
+  const pages = (data as { pages?: unknown }).pages
+  const chunks = (
+    Array.isArray(pages) ? pages : [data]
+  ) as (SidebarRows | null)[]
+  return chunks.some(
+    (chunk) =>
+      !!chunk &&
+      (chunk.item?.id === id ||
+        !!chunk.items?.some((row) => row.id === id) ||
+        !!chunk.pinned?.items?.some((row) => row.id === id) ||
+        !!chunk.agents?.some(
+          (agent) => agent.id === id || agent.mainThreadId === id
+        ))
+  )
+}
+
 type SidebarSearchPageParam = {
   cursor?: string
   pinnedCursor?: string
@@ -516,6 +546,12 @@ export function ThreadProvider(props: {
       if (!unreadable || activeThreadId() !== unreadable.id) return
       if (loadedSessionById(unreadable.id)) return
       setActiveThreadId(null)
+      // A selection carried out of another space this tab has been in
+      // (DITTO-2802) is not a broken link: falling back to this space's Main
+      // is the whole answer, and "Couldn't open that chat" would blame a chat
+      // the user never asked for here. Everything else, a deleted chat or a
+      // link to one this tab never loaded, still says why.
+      if (selectionLeftBehind(unreadable.id)) return
       notifyError(unreadable.error, t, {
         operation: t(msg("Couldn't open that chat")),
         where: "Chat",
@@ -742,6 +778,29 @@ export function ThreadProvider(props: {
 
   function selectedSessionId() {
     return activeThreadId() ?? MAIN_SESSION_ID
+  }
+
+  /**
+   * Whether `id` is a chat, or an agent's Main, that ANOTHER space's cached
+   * sidebar lists and this space's does not: a selection left behind by a
+   * space switch, never one the active space could open. An id this tab
+   * never loaded anywhere (a bad link, a deleted chat) is not left behind.
+   */
+  function selectionLeftBehind(id: string): boolean {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined || id === `main:${kgID}`) return false
+    let elsewhere = false
+    for (const { queryKey, state } of queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["sessions"] })) {
+      if (queryKey.length !== 5 || queryKey[2] !== uid) continue
+      if (typeof queryKey[1] !== "string") continue
+      if (!sidebarDataNames(state.data, id)) continue
+      if (queryKey[1] === kgID) return false
+      elsewhere = true
+    }
+    return elsewhere
   }
 
   // `sessions()` feeds always-mounted chrome (contacts, thread list, TopBar).

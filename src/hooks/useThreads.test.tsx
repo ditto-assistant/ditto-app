@@ -302,6 +302,105 @@ describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
     }
   )
 
+  describe("a selection left behind in another space (DITTO-2802)", () => {
+    const notFound = () =>
+      new DittoBackendError({
+        status: 404,
+        message: "request aborted: stream not found",
+        code: "stream_not_found",
+        ref: "dbsc1dfrfp5h6s0ldal0",
+      })
+    /** The space the user left: its directory carries its Main and a chat. */
+    function seedLeftSpace() {
+      queryClient.setQueryData(recentKey("app_ditto_kg"), {
+        pageParams: [""],
+        pages: [
+          {
+            ...sidebarListResponse([makeSession("ditto-chat")]),
+            agents: [
+              {
+                id: "main:app_ditto_kg",
+                kind: "chat",
+                name: "Main Ditto",
+                mainThreadId: "main:app_ditto_kg",
+                kgId: "app_ditto_kg",
+                status: "active",
+                pinned: false,
+                threadCount: 1,
+                lastActivityAt: null,
+                metadata: {},
+                connections: [],
+              },
+              {
+                // A Main whose thread id is not `main:<kg>` (the production
+                // id in the report carried a per-user suffix).
+                id: "ditto-agent",
+                kind: "chat",
+                name: "Research",
+                mainThreadId: "main:app_ditto_kg_user-1",
+                kgId: "app_ditto_kg",
+                status: "active",
+                pinned: false,
+                threadCount: 1,
+                lastActivityAt: null,
+                metadata: {},
+                connections: [],
+              },
+            ],
+          },
+        ],
+      })
+    }
+
+    it.each([
+      ["the Main of", "main:app_ditto_kg", "main%3Aapp_ditto_kg"],
+      [
+        "an agent's Main thread in",
+        "main:app_ditto_kg_user-1",
+        "main%3Aapp_ditto_kg_user-1",
+      ],
+      ["a chat of", "ditto-chat", "ditto-chat"],
+    ])(
+      "falls back to Main without a toast for %s the space just left",
+      async (_label, id, encoded) => {
+        seedLeftSpace()
+        threadMocks.activeKgID.mockReturnValue("app_subnet_kg")
+        rejectSelectedItem(encoded, notFound())
+        const threads = renderThreadProvider()
+        threads().setActiveThreadId(id)
+        flush()
+
+        await waitFor(() => expect(threads().activeThreadId()).toBeNull())
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(errorMocks.notifyError).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each([
+      ["this space's own Main", "main:app_subnet_kg", "main%3Aapp_subnet_kg"],
+      // A Main id naming a space this tab never loaded: a bad link, not a
+      // leftover, so the user is told.
+      [
+        "a Main of a space never loaded",
+        "main:app_other_kg",
+        "main%3Aapp_other_kg",
+      ],
+      ["a chat no loaded space lists", "gone-chat", "gone-chat"],
+    ])("still toasts for %s", async (_label, id, encoded) => {
+      seedLeftSpace()
+      threadMocks.activeKgID.mockReturnValue("app_subnet_kg")
+      const error = notFound()
+      rejectSelectedItem(encoded, error)
+      const threads = renderThreadProvider()
+      threads().setActiveThreadId(id)
+      flush()
+
+      await waitFor(() => expect(threads().activeThreadId()).toBeNull())
+      expect(errorMocks.notifyError).toHaveBeenCalledTimes(1)
+      expect(errorMocks.notifyError.mock.calls[0]?.[0]).toBe(error)
+    })
+  })
+
   it("keeps the selection when the lookup fails for another reason", async () => {
     rejectSelectedItem(
       "thread-1",
@@ -786,7 +885,9 @@ describe("ThreadProvider", () => {
     threads().registerThreadMetadata(external(true))
 
     const accountA = threads().captureThreadWriteScope()!
-    expect(accountA.patch("external:telegram-ab12cd", { memorySaving: false })).toBe(true)
+    expect(
+      accountA.patch("external:telegram-ab12cd", { memorySaving: false })
+    ).toBe(true)
     flush()
     expect(saving()).toBe(false)
 
@@ -795,15 +896,21 @@ describe("ThreadProvider", () => {
     flush()
     threads().registerThreadMetadata(external(true))
     expect(accountA.inScope()).toBe(false)
-    expect(accountA.patch("external:telegram-ab12cd", { memorySaving: false })).toBe(false)
-    expect(accountA.patch("external:telegram-ab12cd", { memorySaving: undefined })).toBe(false)
+    expect(
+      accountA.patch("external:telegram-ab12cd", { memorySaving: false })
+    ).toBe(false)
+    expect(
+      accountA.patch("external:telegram-ab12cd", { memorySaving: undefined })
+    ).toBe(false)
     flush()
     expect(saving()).toBe(true)
 
     // Graph switch within B.
     const graphOne = threads().captureThreadWriteScope()!
     threadMocks.activeKgID.mockReturnValue("other")
-    expect(graphOne.patch("external:telegram-ab12cd", { memorySaving: false })).toBe(false)
+    expect(
+      graphOne.patch("external:telegram-ab12cd", { memorySaving: false })
+    ).toBe(false)
     threadMocks.activeKgID.mockReturnValue("")
     flush()
     expect(saving()).toBe(true)
@@ -2694,7 +2801,9 @@ describe("ThreadProvider", () => {
 
     flush()
     expect(
-      threadMocks.fetchDittoAPIOrThrow.mock.calls.map(([, , options]) => options)
+      threadMocks.fetchDittoAPIOrThrow.mock.calls.map(
+        ([, , options]) => options
+      )
     ).toEqual(seenUrls.map(() => ({ expectedUserID: "user-1" })))
     expect(
       seenUrls.some(

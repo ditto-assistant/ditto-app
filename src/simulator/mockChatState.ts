@@ -28,6 +28,7 @@ import {
 } from "./scenarios/heavyAccount"
 import {
   isLargeSpaceScenario,
+  largeSpaceCompanyMains,
   largeSpaceFixture,
   largeSpaceHistoryPage,
 } from "./scenarios/largeSpace"
@@ -3224,6 +3225,11 @@ if (
     simulatorChatAgentRows.push(...space.agents)
     simulatorSessions.push(...space.sessions)
     for (const [id, count] of space.unread) simulatorUnreadSeeds.set(id, count)
+    const mains = largeSpaceCompanyMains()
+    simulatorChatAgentRows.push(...mains.agents)
+    simulatorSessions.push(...mains.sessions)
+    for (const main of mains.sessions)
+      simulatorConversationsBySession.set(main.id, [])
   }
 }
 

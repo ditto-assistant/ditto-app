@@ -67,6 +67,7 @@
     "test:simulator-settings-exit:ci": "bash scripts/tests/run-simulator-settings-exit-ci.sh",
     "test:simulator-space-switch-refetch": "bun scripts/tests/simulator-space-switch-refetch.ts",
     "test:simulator-space-switch-refetch:ci": "bash scripts/tests/run-simulator-space-switch-refetch-ci.sh",
+    "test:simulator-space-switch-scope": "bun scripts/tests/simulator-space-switch-scope.ts",
     "test:simulator-new-account-sidebar": "bun scripts/tests/simulator-new-account-sidebar.ts",
     "test:simulator-new-account-sidebar:ci": "bash scripts/tests/run-simulator-new-account-sidebar-ci.sh",
     "test:simulator-workflow-from-chat": "bun scripts/tests/simulator-workflow-from-chat.ts",
