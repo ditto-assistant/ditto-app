@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your Home follow-up while typing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Escape without losing your draft",
+          "description": "Pressing Escape in Home leaves the conversation only when the message box is empty. If you're typing a follow-up, your text and conversation stay in place."
+        }
+      ]
+    }
+  ]
+}
