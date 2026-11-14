@@ -51657,6 +51657,18 @@
     "If disconnecting a Google account, MCP server, or connected app fails, Ditto now gives you clearer guidance and a reference for the problem. For issues that need the team’s help, you can send feedback from the notification.": {
       "hash": "07c55eea37da22b4",
       "source": "If disconnecting a Google account, MCP server, or connected app fails, Ditto now gives you clearer guidance and a reference for the problem. For issues that need the team’s help, you can send feedback from the notification."
+    },
+    "Ditto now frees older conversation history from memory as you move between chats or return to the latest message. Scroll back whenever you need it, and the earlier messages load again without interrupting an active response.": {
+      "hash": "8c72aed147dd523e",
+      "source": "Ditto now frees older conversation history from memory as you move between chats or return to the latest message. Scroll back whenever you need it, and the earlier messages load again without interrupting an active response."
+    },
+    "Keep long conversations running smoothly": {
+      "hash": "3da5469c8ffce759",
+      "source": "Keep long conversations running smoothly"
+    },
+    "Use less memory while chatting": {
+      "hash": "938fed9a41c1ba13",
+      "source": "Use less memory while chatting"
     }
   }
 }
