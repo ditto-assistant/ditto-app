@@ -804,17 +804,25 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   ? (responseModel() ?? undefined)
                   : undefined
               }
-              canCopyUnformatted={hasCopyableRenderedMarkdown()}
+              // These take the text as it is now. While a feed text is cut
+              // they would act on a prefix, so they wait for Copy, which
+              // reads the whole text first.
+              canCopyUnformatted={
+                hasCopyableRenderedMarkdown() && !messageTextIsCut()
+              }
               copyUnformattedSource={getMessageText()}
               saveResponseSource={
-                !connectorSource() && hasCopyableRenderedMarkdown()
+                !connectorSource() &&
+                hasCopyableRenderedMarkdown() &&
+                !messageTextIsCut()
                   ? getMessageText()
                   : undefined
               }
               forwardSource={
                 props.canForwardToAgent &&
                 !connectorSource() &&
-                !isAndroidExplicitContentHidden()
+                !isAndroidExplicitContentHidden() &&
+                !messageTextIsCut()
                   ? getMessageText()
                   : undefined
               }

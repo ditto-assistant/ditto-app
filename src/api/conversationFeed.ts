@@ -319,24 +319,23 @@ export async function fetchFeedRecall(
     { signal }
   )
   // Reuse the v2 seed memory and retrieval schemas rather than restating them.
-  const parsed = MemorySchema.parse({
+  // Each node on its own: one malformed node must not reject the rest.
+  const seedMemories = (
+    Array.isArray(raw.memories) ? raw.memories : []
+  ).flatMap(
+    (node) =>
+      MemorySchema.safeParse({ id: "node", timestamp: 0, seedMemories: [node] })
+        .data?.seedMemories ?? []
+  )
+  const parsed = MemorySchema.safeParse({
     id: address.pairId,
     timestamp: 0,
-    // One malformed node must not reject the rest.
-    seedMemories: Array.isArray(raw.memories)
-      ? raw.memories.filter(
-          (node) =>
-            !!node &&
-            typeof node === "object" &&
-            typeof (node as { pairID?: unknown }).pairID === "string"
-        )
-      : [],
     ...(raw.retrieval ? { retrievalMetadata: raw.retrieval } : {}),
   })
   return {
     total: raw.total,
-    seedMemories: parsed.seedMemories ?? [],
-    retrievalMetadata: parsed.retrievalMetadata,
+    seedMemories,
+    retrievalMetadata: parsed.data?.retrievalMetadata,
     retrievalOmitted: raw.retrievalOmitted,
   }
 }

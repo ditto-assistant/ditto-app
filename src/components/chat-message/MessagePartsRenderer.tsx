@@ -3796,6 +3796,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   )
   // The rest of a cut text, by part index, once it has been read.
   const [textTails, setTextTails] = createSignal<Record<number, string>>({})
+  // Tails belong to a revision; a new one starts every cut text again.
+  createEffect(
+    () => props.feed?.summary.revision,
+    () => {
+      setTextTails({})
+    }
+  )
   const feedTextTail = (part: ContentV2) =>
     part.truncated && part.index !== undefined
       ? (textTails()[part.index] ?? "")

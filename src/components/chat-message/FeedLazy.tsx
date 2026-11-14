@@ -202,6 +202,16 @@ function LoadMoreButton(props: {
   )
 }
 
+/** A part the feed sent without an index has no address to read it by. */
+function Unreadable() {
+  const t = useT()
+  return (
+    <p class="text-xs text-muted-foreground" role="status">
+      {t(msg("This item can't be loaded."))}
+    </p>
+  )
+}
+
 function ReadFailed(props: { onRetry?: () => void }) {
   const t = useT()
   return (
@@ -269,12 +279,17 @@ export function FeedPartDetail(props: {
                 <Show
                   when={!result.deferred}
                   fallback={
-                    <FeedPartDetail
-                      address={props.address}
-                      index={result.index ?? -1}
-                      side={props.side}
-                      renderParts={props.renderParts}
-                    />
+                    <Show
+                      when={result.index !== undefined}
+                      fallback={<Unreadable />}
+                    >
+                      <FeedPartDetail
+                        address={props.address}
+                        index={result.index!}
+                        side={props.side}
+                        renderParts={props.renderParts}
+                      />
+                    </Show>
                   }
                 >
                   <Show
@@ -1026,17 +1041,19 @@ export function FeedDeferredPart(props: {
           data-testid="feed-deferred-part"
           role="status"
         >
-          <Show
-            when={!tooLarge()}
-            fallback={t(
-              msg("This item is too large to show here ({{size}} KB)."),
-              {
-                size: kib(props.part.deferred?.bytes ?? 0),
-              }
-            )}
-          >
-            <Show when={read.error()} fallback={label()}>
-              <ReadFailed onRetry={() => ask(untrack(request)?.at ?? 0)} />
+          <Show when={props.part.index !== undefined} fallback={<Unreadable />}>
+            <Show
+              when={!tooLarge()}
+              fallback={t(
+                msg("This item is too large to show here ({{size}} KB)."),
+                {
+                  size: kib(props.part.deferred?.bytes ?? 0),
+                }
+              )}
+            >
+              <Show when={read.error()} fallback={label()}>
+                <ReadFailed onRetry={() => ask(untrack(request)?.at ?? 0)} />
+              </Show>
             </Show>
           </Show>
         </div>
