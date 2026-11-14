@@ -230,7 +230,7 @@ describe("createReleaseScheduler", () => {
     vi.useRealTimers()
   })
 
-  it("retries while a fetch blocks the release, then stops", () => {
+  it("keeps a blocked release and runs it again once unblocked", () => {
     vi.useFakeTimers()
     const scheduler = createReleaseScheduler(100)
     const outcomes: ("done" | "busy")[] = ["busy", "busy", "done"]
@@ -239,20 +239,35 @@ describe("createReleaseScheduler", () => {
     expect(attempt).not.toHaveBeenCalled()
     vi.advanceTimersByTime(100)
     expect(attempt).toHaveBeenCalledTimes(1)
-    vi.advanceTimersByTime(1000)
+    // No polling: a blocked release waits for the blocker to clear.
+    vi.advanceTimersByTime(60_000)
+    expect(attempt).toHaveBeenCalledTimes(1)
+    scheduler.unblocked()
+    vi.advanceTimersByTime(100)
+    expect(attempt).toHaveBeenCalledTimes(2)
+    scheduler.unblocked()
+    vi.advanceTimersByTime(100)
+    expect(attempt).toHaveBeenCalledTimes(3)
+    // Done: nothing is kept, so a later unblock does nothing.
+    scheduler.unblocked()
+    vi.advanceTimersByTime(10_000)
     expect(attempt).toHaveBeenCalledTimes(3)
   })
 
-  it("gives up after its attempt limit on a feed that never settles", () => {
+  it("does nothing on unblock with no release waiting", () => {
     vi.useFakeTimers()
-    const scheduler = createReleaseScheduler(100, 4)
-    const attempt = vi.fn(() => "busy" as const)
-    scheduler.schedule(attempt)
+    const scheduler = createReleaseScheduler(100)
+    const attempt = vi.fn(() => "done" as const)
+    scheduler.unblocked()
     vi.advanceTimersByTime(10_000)
-    expect(attempt).toHaveBeenCalledTimes(4)
+    scheduler.schedule(attempt)
+    // An unblock while the first attempt is still pending does not add one.
+    scheduler.unblocked()
+    vi.advanceTimersByTime(10_000)
+    expect(attempt).toHaveBeenCalledTimes(1)
   })
 
-  it("replaces a pending attempt and cancels on cleanup", () => {
+  it("drops a pending or kept release when replaced or cancelled", () => {
     vi.useFakeTimers()
     const scheduler = createReleaseScheduler(100)
     const first = vi.fn(() => "busy" as const)
@@ -260,9 +275,11 @@ describe("createReleaseScheduler", () => {
     scheduler.schedule(first)
     scheduler.schedule(second)
     vi.advanceTimersByTime(100)
-    scheduler.cancel()
-    vi.advanceTimersByTime(10_000)
     expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledTimes(1)
+    scheduler.cancel()
+    scheduler.unblocked()
+    vi.advanceTimersByTime(10_000)
     expect(second).toHaveBeenCalledTimes(1)
   })
 })

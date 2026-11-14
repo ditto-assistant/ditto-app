@@ -2621,10 +2621,24 @@ describe("cached conversation startup", () => {
         { type: "text", content: "New request" },
       ])
       flush()
+      expect(ctx().releaseBlocked()).toBe(true)
       expect(ctx().releaseScrolledHistory("pair-0")).toBe(false)
       expect(cachedPages()).toBe(5)
       expect(ids(ctx)).toContain(pendingId)
       expect(ids(ctx)).toContain("pair-4")
+    })
+
+    it("reports a release as blocked only while a fetch or turn is in flight", async () => {
+      serveMain()
+      const ctx = renderProvider()
+      await loadPages(ctx, 6)
+      expect(ctx().releaseBlocked()).toBe(false)
+      const paging = ctx().fetchNextPage()
+      flush()
+      expect(ctx().releaseBlocked()).toBe(true)
+      await paging
+      await waitFor(() => expect(ctx().releaseBlocked()).toBe(false))
+      expect(ctx().releaseScrolledHistory("pair-0")).toBe(true)
     })
   })
 

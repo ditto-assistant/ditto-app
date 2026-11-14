@@ -423,6 +423,11 @@ interface ConversationContextType {
    * the one holding `oldestVisibleMessageId`. False when nothing was released.
    */
   releaseScrolledHistory: (oldestVisibleMessageId: string) => boolean
+  /**
+   * A release would be refused for now: a turn is in flight or the feed's
+   * fetch is not idle (fetching or paused offline). Retry when it turns false.
+   */
+  releaseBlocked: Accessor<boolean>
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
   addOptimisticMessage: (
@@ -5289,6 +5294,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     },
     fetchNextPageIfIdle: loadMoreIfIdle,
     releaseScrolledHistory,
+    releaseBlocked: () =>
+      hasActivePendingMessage() || query.fetchStatus !== "idle",
     refetch: query.refetch,
     setRollbackData,
     addOptimisticMessage,

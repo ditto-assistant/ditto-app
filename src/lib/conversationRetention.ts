@@ -84,31 +84,37 @@ export function retainHeadsOfUnwatchedFeeds(cache: QueryCache): () => void {
   }
 }
 
-/** Outcome of one release attempt: finished, or blocked by a fetch in flight. */
+/** Outcome of one release attempt: finished, or refused by a blocker. */
 export type ReleaseAttempt = "done" | "busy"
 
 /**
- * Run a release `delayMs` from now, and again every `delayMs` while it reports
- * a fetch in the way (`retainNewestPages` refuses to trim a busy query). The
- * attempt re-reads intent each time, so it can stop when the reader has moved.
- * Retries are bounded: a feed that never goes idle stops after `maxAttempts`.
- * Scheduling again replaces any pending attempt.
+ * Runs a release `delayMs` from now. An attempt refused by a blocker (a fetch
+ * in flight, a turn being sent) is kept, and runs again `delayMs` after the
+ * caller reports the blocker cleared with `unblocked()`. Retries come from
+ * those transitions, never from polling, so a blocker that never clears costs
+ * nothing. Every attempt rereads intent and can finish because the reader has
+ * moved on. Scheduling again, or cancelling, drops a kept attempt.
  */
-export function createReleaseScheduler(delayMs: number, maxAttempts = 20) {
+export function createReleaseScheduler(delayMs: number) {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const cancel = () => {
+  let blocked: (() => ReleaseAttempt) | undefined
+  const schedule = (attempt: () => ReleaseAttempt) => {
     clearTimeout(timer)
-    timer = undefined
-  }
-  const run = (attempt: () => ReleaseAttempt, n: number) => {
-    cancel()
+    blocked = undefined
     timer = setTimeout(() => {
       timer = undefined
-      if (attempt() === "busy" && n < maxAttempts) run(attempt, n + 1)
+      if (attempt() === "busy") blocked = attempt
     }, delayMs)
   }
   return {
-    schedule: (attempt: () => ReleaseAttempt) => run(attempt, 1),
-    cancel,
+    schedule,
+    unblocked: () => {
+      if (blocked && timer === undefined) schedule(blocked)
+    },
+    cancel: () => {
+      clearTimeout(timer)
+      timer = undefined
+      blocked = undefined
+    },
   }
 }

@@ -953,8 +953,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
     return oldest?.id
   }
-  // A page fetch in flight blocks the release; the scheduler retries (bounded)
-  // and each retry recomputes the oldest row on screen.
+  // A fetch in flight or a turn being sent blocks the release. The scheduler
+  // keeps it and runs it again once that blocker clears (the effect below);
+  // each run recomputes the oldest row on screen.
   const historyRelease = createReleaseScheduler(HISTORY_RELEASE_DELAY_MS)
   const scheduleHistoryRelease = () => {
     const scope = feedKey()
@@ -965,9 +966,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       const oldest = oldestVisibleMessageId(view)
       if (!oldest || conversationHistory.releaseScrolledHistory(oldest))
         return "done"
-      return conversationHistory.isFetching() ? "busy" : "done"
+      return conversationHistory.releaseBlocked() ? "busy" : "done"
     })
   }
+  createEffect(conversationHistory.releaseBlocked, (blocked) => {
+    if (!blocked) historyRelease.unblocked()
+  })
   onCleanup(historyRelease.cancel)
 
   const fillUnderfilledHistory = () => {
