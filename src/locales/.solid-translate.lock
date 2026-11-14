@@ -51565,6 +51565,18 @@
     "Pressing Escape in Home leaves the conversation only when the message box is empty. If you're typing a follow-up, your text and conversation stay in place.": {
       "hash": "3e4243e5a97fda88",
       "source": "Pressing Escape in Home leaves the conversation only when the message box is empty. If you're typing a follow-up, your text and conversation stay in place."
+    },
+    "Decline and sign out now opens its confirmation": {
+      "hash": "93a835f2f741fb26",
+      "source": "Decline and sign out now opens its confirmation"
+    },
+    "If you choose “Decline and sign out” during a consent step, the sign-out confirmation now appears over the step so you can confirm and leave.": {
+      "hash": "fbd7eb0a0c755c86",
+      "source": "If you choose “Decline and sign out” during a consent step, the sign-out confirmation now appears over the step so you can confirm and leave."
+    },
+    "Leave a consent step when you decline": {
+      "hash": "632e756992151675",
+      "source": "Leave a consent step when you decline"
     }
   }
 }
