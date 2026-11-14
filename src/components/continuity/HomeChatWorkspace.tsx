@@ -991,7 +991,14 @@ export function HomeChatWorkspace(props: {
             maxlength={4000}
             class={`block min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-4 py-3 text-base leading-6 outline-none [field-sizing:content] placeholder:text-[var(--app-muted,var(--muted-foreground))] max-h-[200px] ${docked() ? "min-h-12" : "min-h-[72px]"}`}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && docked() && !event.isComposing) {
+              // Escape leaves the thread and clears it, so it never throws
+              // away a follow-up that is still being typed.
+              if (
+                event.key === "Escape" &&
+                docked() &&
+                !event.isComposing &&
+                !draft().trim()
+              ) {
                 event.preventDefault()
                 reset()
                 return
