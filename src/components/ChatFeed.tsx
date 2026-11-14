@@ -1497,6 +1497,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     setActiveChatFeedKey(key)
   })
   onCleanup(() => setActiveChatFeedKey(null))
+  // A release belongs to the return that scheduled it: leaving the feed, even
+  // to come straight back, cancels it (opening a feed is not a return).
+  createEffect(feedKey, () => {
+    clearTimeout(historyReleaseTimer)
+    historyReleaseTimer = undefined
+  })
 
   const showFiles = createMemo(() => mainSurface() === "files")
   const showStudio = createMemo(() => mainSurface() === "studio")
