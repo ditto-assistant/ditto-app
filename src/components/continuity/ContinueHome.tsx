@@ -63,6 +63,7 @@ import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
 // The month card loads after Home's resume content and never holds it up:
 // its own chunk, its own boundary, queries that never suspend.
 const MonthCard = lazy(() => import("@/components/home/MonthCard"))
+const RoastHomeCard = lazy(() => import("@/components/home/RoastHomeCard"))
 
 const palettes = [
   {
@@ -1097,6 +1098,25 @@ export function ContinueHomeContent() {
           >
             <Loading fallback={null}>
               <MonthCard />
+            </Loading>
+          </Errored>
+        </Show>
+
+        {/* Roast with receipts reads the person's own memories: personal
+            Main only, and its own chunk and boundary like the month card. */}
+        <Show
+          when={
+            home.graph().ready && !home.graph().kgID && sourceFilter() === null
+          }
+        >
+          <Errored
+            fallback={(error) => {
+              console.warn("[home] roast card unavailable", error())
+              return null
+            }}
+          >
+            <Loading fallback={null}>
+              <RoastHomeCard />
             </Loading>
           </Errored>
         </Show>

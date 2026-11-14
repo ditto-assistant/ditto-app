@@ -23,6 +23,7 @@ import {
   simulatorTopSubjectDetails,
   simulatorTopSubjectMemories,
 } from "../mockFetchDittoAPI"
+import { simulatorRoastMemories } from "./roast"
 
 export type SimulatorMemoryRecord = Omit<Memory, "timestamp"> & {
   timestamp: Date | string
@@ -139,6 +140,7 @@ function knownMemories(): SimulatorMemoryRecord[] {
     ...simulatorSearchMemories,
     ...subjectOnlyMemories,
     ...recalledMemories(),
+    ...simulatorRoastMemories(),
   ]
 }
 

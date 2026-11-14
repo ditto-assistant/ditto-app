@@ -19,6 +19,7 @@ export type MainSurface =
   | "archived"
   | "agent-tasks"
   | "memories"
+  | "roast"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
@@ -118,6 +119,7 @@ const requestFriends = () => setMainSurface("friends")
 const requestStudio = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
+const requestRoast = () => setMainSurface("roast")
 const requestBrowser = () => {
   setBrowserAutoOpenSuppressed(false)
   setBrowserOpen(true)
@@ -575,6 +577,7 @@ export {
   requestMemories,
   requestNewChat,
   requestTemporaryChats,
+  requestRoast,
   requestSettings,
   requestSubjectView,
   requestThread,
