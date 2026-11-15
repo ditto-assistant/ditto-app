@@ -4,9 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import {
   assertNoPendingComposioConnection,
+  COMPOSIO_AUTHORIZATION_HOLD_MS,
   isComposioAppConnectionPending,
   isComposioConnectionPending,
   pendingComposioAppReconnect,
+  releaseComposioAppAuthorizations,
   releaseComposioAuthorization,
   useComposioConnectionCompletion,
   withComposioConnectionRequest,
@@ -312,6 +314,94 @@ it("allows retry after popup closure without dropping verification", () => {
     assertNoPendingComposioConnection("completion-user", "googledocs")
   ).not.toThrow()
   expect(isComposioConnectionPending("completion-user", "ca-new")).toBe(true)
+})
+
+// backend#4606: a Google Docs consent screen nobody finished kept refusing
+// every retry ("Finish the current account connection") for the whole
+// 15-minute verification lifetime, because nothing reports that its window
+// was abandoned.
+it("stops an abandoned authorization from blocking a retry, but keeps verifying it", () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "googledocs",
+        id: "ca-abandoned",
+        started: Date.now() - COMPOSIO_AUTHORIZATION_HOLD_MS - 1_000,
+        authorizing: true,
+      },
+      {
+        slug: "googlesheets",
+        id: "ca-live",
+        started: Date.now(),
+        authorizing: true,
+      },
+    ])
+  )
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "googledocs")
+  ).not.toThrow()
+  expect(isComposioConnectionPending("completion-user", "ca-abandoned")).toBe(
+    true
+  )
+  // A consent screen that is still fresh keeps its overlap guard.
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "googlesheets")
+  ).toThrow("Finish the current account connection")
+})
+
+it("releases every authorization a stopped bundle run left open", () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "googledocs",
+        id: "ca-docs",
+        started: Date.now(),
+        authorizing: true,
+      },
+      {
+        slug: "googlesheets",
+        id: "ca-sheets",
+        started: Date.now(),
+        authorizing: true,
+      },
+      {
+        slug: "notion",
+        id: "ca-notion",
+        started: Date.now(),
+        authorizing: true,
+      },
+    ])
+  )
+  releaseComposioAppAuthorizations("completion-user", [
+    "googledocs",
+    "googlesheets",
+  ])
+  for (const slug of ["googledocs", "googlesheets"])
+    expect(() =>
+      assertNoPendingComposioConnection("completion-user", slug)
+    ).not.toThrow()
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "notion")
+  ).toThrow("Finish the current account connection")
+  expect(isComposioConnectionPending("completion-user", "ca-docs")).toBe(true)
+})
+
+it("says when a new connection ended without connecting, instead of dropping it silently", async () => {
+  mocks.complete.mockResolvedValue({
+    ok: { status: "finished", connectedAccountId: "ca-expired", reused: false },
+  })
+  const track = mount()
+  track("googledocs", "ca-expired", "Google Docs")
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+  )
+  expect(mocks.error).toHaveBeenCalledWith(
+    "Google Docs didn't connect because the sign-in wasn't finished. Connect it again to retry.",
+    { id: "composio-unfinished:completion-user:ca-expired" }
+  )
+  expect(mocks.success).not.toHaveBeenCalled()
 })
 
 it("observes cross-tab pending queues while idle without polling or duplicate listeners", async () => {

@@ -12,6 +12,8 @@ import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
+import { releaseComposioAppAuthorizations } from "@/hooks/useComposioConnectionCompletion"
+import { useAuth } from "@/hooks/useAuth"
 import {
   beginComposioBundleRun,
   cancelComposioBundleRun,
@@ -107,6 +109,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
   onConnected?: () => void
 }> = (props) => {
   const t = useT()
+  const { user } = useAuth()
   const connect = useConnectComposioApp()
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set())
   // The run lives in shared storage because the window making progress is the
@@ -260,7 +263,14 @@ export const GoogleWorkspaceBundleDialog: Component<{
    * say plainly that an abandoned consent screen is the person's to close.
    */
   const stopRun = () => {
+    const stopped = readComposioBundleRun()
     cancelComposioBundleRun()
+    // This window never sees the Google window close, so stopping is the
+    // person's word that its consent screen is abandoned. Without releasing
+    // it, connecting the same service again was refused as an overlapping
+    // sign-in and the row read "Failed" (backend#4606).
+    if (stopped)
+      releaseComposioAppAuthorizations(user()?.uid ?? "", stopped.slugs)
     setRun(readComposioBundleRun())
     toast.info(t(msg("Stopped. You can close the Google window.")))
   }
