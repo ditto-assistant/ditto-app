@@ -1904,12 +1904,14 @@ export default function FilePreview(props: {
               {/* The reason comes from the classifier (code/status), never
                   from error text: a missing or broken-link file says so
                   instead of a bare "could not be opened" (backend#4607).
-                  This pane has no action buttons, so a reason that points
-                  at one (sign in, request access) is left out. */}
+                  It shows exactly when Send feedback does: a reason whose
+                  fix is the user's (sign in, request access) points at a
+                  button this pane does not have, and the classifier marks
+                  those not reportable. */}
               <Show
                 when={
                   !artifact() &&
-                  !readFailure()?.action &&
+                  readFailure()?.reportable &&
                   readFailure()?.message
                 }
               >

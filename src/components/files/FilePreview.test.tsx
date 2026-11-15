@@ -2002,6 +2002,26 @@ describe("FilePreview", () => {
     expect(alert.querySelectorAll("p")).toHaveLength(1)
   })
 
+  it("keeps the reason for a transient failure that offers feedback", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(503, "HTTP 503"),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{ artifactId: "artifact-1", agentId: "all", artifact: null }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    const alert = screen.getByRole("alert")
+    expect(alert.querySelectorAll("p")).toHaveLength(2)
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeVisible()
+  })
+
   // A file preview must never run artifact HTML as the app: with
   // allow-scripts, allow-same-origin on an app-origin frame would let the file
   // read the app's storage, including the Firebase refresh token.
