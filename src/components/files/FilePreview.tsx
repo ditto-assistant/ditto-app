@@ -1903,8 +1903,16 @@ export default function FilePreview(props: {
               </p>
               {/* The reason comes from the classifier (code/status), never
                   from error text: a missing or broken-link file says so
-                  instead of a bare "could not be opened" (backend#4607). */}
-              <Show when={!artifact() && readFailure()?.message}>
+                  instead of a bare "could not be opened" (backend#4607).
+                  This pane has no action buttons, so a reason that points
+                  at one (sign in, request access) is left out. */}
+              <Show
+                when={
+                  !artifact() &&
+                  !readFailure()?.action &&
+                  readFailure()?.message
+                }
+              >
                 {(reason) => <p>{reason()}</p>}
               </Show>
               <Show when={readFailure()?.reportable}>
