@@ -350,7 +350,8 @@ it("stops an abandoned authorization from blocking a retry, but keeps verifying 
   ).toThrow("Finish the current account connection")
 })
 
-it("releases every authorization a stopped bundle run left open", () => {
+it("releases only the authorizations a stopped bundle run started", () => {
+  const run = Date.now() - 60_000
   localStorage.setItem(
     key,
     JSON.stringify([
@@ -359,33 +360,48 @@ it("releases every authorization a stopped bundle run left open", () => {
         id: "ca-docs",
         started: Date.now(),
         authorizing: true,
+        bundleRun: run,
       },
       {
         slug: "googlesheets",
         id: "ca-sheets",
         started: Date.now(),
         authorizing: true,
+        bundleRun: run,
       },
+      // Another surface's attempt at the same app keeps its own guard.
       {
-        slug: "notion",
-        id: "ca-notion",
+        slug: "googledrive",
+        id: "ca-drive-elsewhere",
         started: Date.now(),
         authorizing: true,
       },
     ])
   )
-  releaseComposioAppAuthorizations("completion-user", [
-    "googledocs",
-    "googlesheets",
-  ])
+  releaseComposioAppAuthorizations("completion-user", run)
   for (const slug of ["googledocs", "googlesheets"])
     expect(() =>
       assertNoPendingComposioConnection("completion-user", slug)
     ).not.toThrow()
   expect(() =>
-    assertNoPendingComposioConnection("completion-user", "notion")
+    assertNoPendingComposioConnection("completion-user", "googledrive")
   ).toThrow("Finish the current account connection")
   expect(isComposioConnectionPending("completion-user", "ca-docs")).toBe(true)
+})
+
+it("tags an attempt with the bundle run that minted it", async () => {
+  mocks.complete.mockResolvedValue({
+    ok: { status: "pending", connectedAccountId: "ca-run", reused: false },
+  })
+  const track = mount()
+  track("googledocs", "ca-run", undefined, false, undefined, 1234)
+  expect(JSON.parse(localStorage.getItem(key)!)[0]).toMatchObject({
+    id: "ca-run",
+    bundleRun: 1234,
+    authorizing: true,
+  })
+  releaseComposioAppAuthorizations("completion-user", 1234)
+  expect(JSON.parse(localStorage.getItem(key)!)[0].authorizing).toBe(false)
 })
 
 it("says when a new connection ended without connecting, instead of dropping it silently", async () => {

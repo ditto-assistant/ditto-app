@@ -236,8 +236,11 @@ export const GoogleWorkspaceBundleDialog: Component<{
       return
     }
     const navigator: ComposioLinkNavigator = {
-      mintLink: async (slug) => {
-        const { redirectUrl } = await connect.mutate({ slug })
+      mintLink: async (slug, run) => {
+        const { redirectUrl } = await connect.mutate({
+          slug,
+          bundleRun: run.startedAt,
+        })
         return redirectUrl
       },
       navigate: (url) => {
@@ -264,13 +267,19 @@ export const GoogleWorkspaceBundleDialog: Component<{
    */
   const stopRun = () => {
     const stopped = readComposioBundleRun()
+    const uid = user()?.uid
+    // Releasing is scoped to the signed-in user, so a Stop pressed before sign-in
+    // has resolved must not cancel a run whose sign-ins it cannot free.
+    if (stopped && !uid) {
+      toast.error(t(msg("Still signing you in. Press Stop again in a moment.")))
+      return
+    }
     cancelComposioBundleRun()
     // This window never sees the Google window close, so stopping is the
     // person's word that its consent screen is abandoned. Without releasing
     // it, connecting the same service again was refused as an overlapping
     // sign-in and the row read "Failed" (backend#4606).
-    if (stopped)
-      releaseComposioAppAuthorizations(user()?.uid ?? "", stopped.slugs)
+    if (stopped && uid) releaseComposioAppAuthorizations(uid, stopped.startedAt)
     setRun(readComposioBundleRun())
     toast.info(t(msg("Stopped. You can close the Google window.")))
   }

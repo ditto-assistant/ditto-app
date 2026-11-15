@@ -1410,8 +1410,11 @@ export const AppCatalog: Component<{
     signalComposioConnectionComplete()
     clearComposioCallbackParam()
     void resumeComposioBundleRun({
-      mintLink: async (slug) => {
-        const { redirectUrl } = await connect.mutate({ slug })
+      mintLink: async (slug, run) => {
+        const { redirectUrl } = await connect.mutate({
+          slug,
+          bundleRun: run.startedAt,
+        })
         return redirectUrl
       },
       navigate: (url) => {

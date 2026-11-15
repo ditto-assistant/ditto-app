@@ -114,6 +114,8 @@ export interface ConnectComposioAppVariables extends ComposioConnectRequest {
   connectionId?: string
   verifyReconnect?: boolean
   slug: string
+  /** `startedAt` of the Google Workspace bundle run minting this link. */
+  bundleRun?: number
 }
 
 export interface DisconnectComposioAppVariables {
@@ -161,6 +163,7 @@ export function useConnectComposioApp(
       connectionId,
       verifyReconnect,
       replyTarget,
+      bundleRun,
     }) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Sign in to connect an app.")
@@ -196,6 +199,15 @@ export function useConnectComposioApp(
               name,
               false,
               replyTarget
+            )
+          else if (bundleRun !== undefined)
+            trackCompletion(
+              slug,
+              result.connectedAccountId,
+              name,
+              false,
+              undefined,
+              bundleRun
             )
           else if (name) trackCompletion(slug, result.connectedAccountId, name)
           else trackCompletion(slug, result.connectedAccountId)

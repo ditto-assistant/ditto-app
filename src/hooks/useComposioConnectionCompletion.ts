@@ -20,6 +20,8 @@ type Pending = {
   started: number
   authorizing?: boolean
   name?: string
+  /** `startedAt` of the Google Workspace bundle run that minted this attempt. */
+  bundleRun?: number
 }
 const prefix = "apps:pending-composio:"
 const lifetime = 15 * 60_000
@@ -229,24 +231,23 @@ export function releaseComposioAuthorization(uid: string, id: string) {
 }
 
 /**
- * Releases every outstanding authorization for these apps, for a surface that
- * cannot watch its window close (the Google Workspace bundle's popup is
- * severed by COOP). Verification stays queued, exactly as for a closed popup.
+ * Releases the authorizations one Google Workspace bundle run started, for a
+ * surface that cannot watch its window close (COOP severs the bundle's popup).
+ * Only attempts tagged with that run are released: another surface's attempt
+ * at the same app keeps its own guard. Verification stays queued, exactly as
+ * for a closed popup.
  */
 export function releaseComposioAppAuthorizations(
   uid: string,
-  slugs: readonly string[]
+  bundleRun: number
 ) {
-  if (!uid || slugs.length === 0) return
-  const released = new Set(slugs)
+  if (!uid) return
+  const owned = (row: Pending) => row.bundleRun === bundleRun
   const rows = read(uid)
-  if (!rows.some((row) => released.has(row.slug) && row.authorizing !== false))
-    return
+  if (!rows.some((row) => owned(row) && row.authorizing !== false)) return
   write(
     uid,
-    rows.map((row) =>
-      released.has(row.slug) ? { ...row, authorizing: false } : row
-    )
+    rows.map((row) => (owned(row) ? { ...row, authorizing: false } : row))
   )
 }
 
@@ -466,7 +467,8 @@ export function useComposioConnectionCompletion(
     id: string,
     name?: string,
     reconnect = false,
-    replyTarget?: ComposioReplyTarget
+    replyTarget?: ComposioReplyTarget,
+    bundleRun?: number
   ) => {
     const uid = user()?.uid
     if (!uid) return
@@ -480,6 +482,7 @@ export function useComposioConnectionCompletion(
         ...(reconnect ? { reconnect: true } : {}),
         ...(name ? { name: name.slice(0, 200) } : {}),
         ...(replyTarget ? { replyTarget: { ...replyTarget } } : {}),
+        ...(bundleRun !== undefined ? { bundleRun } : {}),
       },
     ])
     void refresh()
