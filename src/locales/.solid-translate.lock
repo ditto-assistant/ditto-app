@@ -52205,6 +52205,30 @@
     "When you switch spaces several times, Ditto now opens chats and agents from the space you selected instead of carrying over a view from the previous one.": {
       "hash": "fb7d4f392a5ce09f",
       "source": "When you switch spaces several times, Ditto now opens chats and agents from the space you selected instead of carrying over a view from the previous one."
+    },
+    "{{appName}} didn't connect because the sign-in wasn't finished. Connect it again to retry.": {
+      "hash": "815e0aad20d494d7",
+      "source": "{{appName}} didn't connect because the sign-in wasn't finished. Connect it again to retry."
+    },
+    "If an app sign-in is left unfinished, you can retry connecting it instead of waiting for the attempt to expire. The app remains available to manage while it is connecting, and Ditto shows a retryable error if the connection doesn't complete.": {
+      "hash": "006580304cf8d42a",
+      "source": "If an app sign-in is left unfinished, you can retry connecting it instead of waiting for the attempt to expire. The app remains available to manage while it is connecting, and Ditto shows a retryable error if the connection doesn't complete."
+    },
+    "Recover from an unfinished sign-in": {
+      "hash": "6ea9411f25961a2c",
+      "source": "Recover from an unfinished sign-in"
+    },
+    "Retry app connections": {
+      "hash": "0b930ffd4d7ffc03",
+      "source": "Retry app connections"
+    },
+    "Still signing you in. Press Stop again in a moment.": {
+      "hash": "f6795a9ac3b16b91",
+      "source": "Still signing you in. Press Stop again in a moment."
+    },
+    "This sign-in hasn't finished. If you closed the sign-in window, disconnect this attempt and connect another account to try again.": {
+      "hash": "0827bd0f8a2c7935",
+      "source": "This sign-in hasn't finished. If you closed the sign-in window, disconnect this attempt and connect another account to try again."
     }
   }
 }
