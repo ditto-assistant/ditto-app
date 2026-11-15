@@ -261,7 +261,7 @@ export default function DesktopCapabilities() {
         title={t(msg("Local memory"))}
         description={t(
           msg(
-            "Index code folders and coding-agent history on this computer for this account. The index stays on this computer until you export it."
+            "Index code folders and coding-agent history on this computer for this account. To recover Codex history from a backup, use Add folder to choose its Codex folder. The index stays on this computer until you export it."
           )
         )}
       >
