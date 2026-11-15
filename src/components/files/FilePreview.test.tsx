@@ -2022,6 +2022,31 @@ describe("FilePreview", () => {
     expect(screen.getByRole("button", { name: "Send feedback" })).toBeVisible()
   })
 
+  it("keeps a reason with no action even when it offers no feedback", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(451, "HTTP 451", {
+        payload: { code: "region_blocked", status: 451 },
+      }),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{ artifactId: "artifact-1", agentId: "all", artifact: null }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByText(
+        "Due to regulatory restrictions, Ditto can't be used from your current location."
+      )
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull()
+  })
+
   // A file preview must never run artifact HTML as the app: with
   // allow-scripts, allow-same-origin on an app-origin frame would let the file
   // read the app's storage, including the Firebase refresh token.
