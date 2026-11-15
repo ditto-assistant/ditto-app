@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry app connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recover from an unfinished sign-in",
+          "description": "If an app sign-in is left unfinished, you can retry connecting it instead of waiting for the attempt to expire. The app remains available to manage while it is connecting, and Ditto shows a retryable error if the connection doesn't complete."
+        }
+      ]
+    }
+  ]
+}
