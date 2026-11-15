@@ -20,9 +20,24 @@ type Pending = {
   started: number
   authorizing?: boolean
   name?: string
+  /** `startedAt` of the Google Workspace bundle run that minted this attempt. */
+  bundleRun?: number
 }
 const prefix = "apps:pending-composio:"
 const lifetime = 15 * 60_000
+/**
+ * How long an unreturned hosted window keeps blocking another attempt at the
+ * same app. Nothing reliably reports an abandoned consent screen: once the
+ * popup reaches Google, COOP hides whether it is still open, and the Google
+ * Workspace bundle never sees its window close at all. Without a bound, one
+ * consent screen someone walked away from refused every retry for the full
+ * verification lifetime (backend#4606). Verification itself keeps polling for
+ * `lifetime`; only the overlap guard lapses.
+ */
+export const COMPOSIO_AUTHORIZATION_HOLD_MS = 3 * 60_000
+const holdsAuthorization = (row: Pending) =>
+  row.authorizing !== false &&
+  Date.now() - row.started < COMPOSIO_AUTHORIZATION_HOLD_MS
 const [revision, setRevision] = createSignal(0)
 const memory = new Map<string, Pending[]>()
 const inFlight = new Set<string>()
@@ -157,7 +172,7 @@ export function pendingComposioAppReconnect(uid: string, slug: string) {
 export function assertNoPendingComposioConnection(uid: string, slug: string) {
   if (
     inFlight.has(JSON.stringify([uid, slug])) ||
-    read(uid).some((row) => row.slug === slug && row.authorizing !== false)
+    read(uid).some((row) => row.slug === slug && holdsAuthorization(row))
   ) {
     throw new Error(
       "Finish the current account connection before adding another."
@@ -191,9 +206,7 @@ export async function withComposioConnectionRequest<T>(
       async (lock) => {
         if (
           !lock ||
-          read(uid).some(
-            (row) => row.slug === slug && row.authorizing !== false
-          )
+          read(uid).some((row) => row.slug === slug && holdsAuthorization(row))
         )
           throw new Error(
             "Finish the current account connection before adding another."
@@ -214,6 +227,27 @@ export function releaseComposioAuthorization(uid: string, id: string) {
     read(uid).map((row) =>
       row.id === id ? { ...row, authorizing: false } : row
     )
+  )
+}
+
+/**
+ * Releases the authorizations one Google Workspace bundle run started, for a
+ * surface that cannot watch its window close (COOP severs the bundle's popup).
+ * Only attempts tagged with that run are released: another surface's attempt
+ * at the same app keeps its own guard. Verification stays queued, exactly as
+ * for a closed popup.
+ */
+export function releaseComposioAppAuthorizations(
+  uid: string,
+  bundleRun: number
+) {
+  if (!uid) return
+  const owned = (row: Pending) => row.bundleRun === bundleRun
+  const rows = read(uid)
+  if (!rows.some((row) => owned(row) && row.authorizing !== false)) return
+  write(
+    uid,
+    rows.map((row) => (owned(row) ? { ...row, authorizing: false } : row))
   )
 }
 
@@ -385,6 +419,19 @@ export function useComposioConnectionCompletion(
                 appName: pending.name ?? pending.slug,
               })
             )
+          else
+            // The provider ended this attempt without connecting it (the
+            // sign-in expired, failed or was left unfinished). Say so; a
+            // silent drop left the app looking stuck (backend#4606).
+            toast.error(
+              t(
+                msg(
+                  "{{appName}} didn't connect because the sign-in wasn't finished. Connect it again to retry."
+                ),
+                { appName: pending.name ?? pending.slug }
+              ),
+              { id: `composio-unfinished:${uid}:${pending.id}` }
+            )
           for (const queryKey of [
             ["composio-apps"],
             ["onboarding-journey"],
@@ -420,7 +467,8 @@ export function useComposioConnectionCompletion(
     id: string,
     name?: string,
     reconnect = false,
-    replyTarget?: ComposioReplyTarget
+    replyTarget?: ComposioReplyTarget,
+    bundleRun?: number
   ) => {
     const uid = user()?.uid
     if (!uid) return
@@ -434,6 +482,7 @@ export function useComposioConnectionCompletion(
         ...(reconnect ? { reconnect: true } : {}),
         ...(name ? { name: name.slice(0, 200) } : {}),
         ...(replyTarget ? { replyTarget: { ...replyTarget } } : {}),
+        ...(bundleRun !== undefined ? { bundleRun } : {}),
       },
     ])
     void refresh()

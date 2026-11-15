@@ -2049,6 +2049,48 @@ describe("AppCatalog", () => {
     )
   })
 
+  // backend#4606: a Google Docs sign-in nobody finished left the app reading
+  // "Connecting…" with its only button disabled until the provider expired
+  // the attempt, so there was no way to remove it or try again.
+  const pendingDocs = (): ComposioApp => ({
+    ...apps[3],
+    slug: "googledocs",
+    name: "Google Docs",
+    description: "Read and edit documents.",
+    connections: [{ id: "ca-docs-pending", status: "INITIATED", alias: "" }],
+    connectionStatus: "connecting",
+  })
+
+  it.each([
+    ["card", () => <AppCatalog />, "Connecting…"],
+    ["directory", () => <AppCatalog connectionDirectory />, "Open Google Docs"],
+  ] as const)(
+    "opens a pending sign-in's account manager from the %s view so it can be retried",
+    (_view, ui, name) => {
+      mocks.catalogApps = [pendingDocs()]
+      render(ui)
+      const open = screen.getByRole("button", { name })
+      expect(open).toBeEnabled()
+      fireEvent.click(open)
+      flush()
+      const dialog = screen.getByRole("dialog")
+      expect(
+        within(dialog).getByRole("heading", {
+          name: "Manage Google Docs accounts",
+        })
+      ).toBeInTheDocument()
+      expect(
+        within(dialog).getByText(/This sign-in hasn't finished/)
+      ).toBeInTheDocument()
+      expect(
+        within(dialog).getByRole("button", { name: /^Disconnect / })
+      ).toBeEnabled()
+      expect(
+        within(dialog).getByRole("button", { name: "Connect another account" })
+      ).toBeEnabled()
+    }
+  )
+
   it("keeps connected management independent of catalog search results", async () => {
     window.history.replaceState({}, "", "/settings/apps?connect=notion")
     mocks.lookupApps = apps.map((app) =>
