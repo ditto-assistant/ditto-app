@@ -1946,6 +1946,42 @@ describe("FilePreview", () => {
     ).toBeInTheDocument()
   })
 
+  it("says why a file opened by id does not exist (backend#4607)", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(404, "HTTP 404", {
+        payload: {
+          message:
+            "This file doesn't exist. It may have been deleted, or the link to it is broken.",
+          code: "artifact_not_found",
+          ref: "ref-4607",
+          status: 404,
+        },
+      }),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: "main:app_graph_uid00000a6",
+          agentId: "all",
+          artifact: null,
+        }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This file could not be opened."
+    )
+    expect(
+      screen.getByText("It may have been deleted, or the link to it is broken.")
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeVisible()
+  })
+
   // A file preview must never run artifact HTML as the app: with
   // allow-scripts, allow-same-origin on an app-origin frame would let the file
   // read the app's storage, including the Firebase refresh token.

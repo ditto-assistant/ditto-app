@@ -1901,6 +1901,12 @@ export default function FilePreview(props: {
                   <T>This file's content isn't available</T>
                 </Show>
               </p>
+              {/* The reason comes from the classifier (code/status), never
+                  from error text: a missing or broken-link file says so
+                  instead of a bare "could not be opened" (backend#4607). */}
+              <Show when={!artifact() && readFailure()?.message}>
+                {(reason) => <p>{reason()}</p>}
+              </Show>
               <Show when={readFailure()?.reportable}>
                 <button
                   type="button"
