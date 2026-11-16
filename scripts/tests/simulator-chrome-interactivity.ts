@@ -123,7 +123,18 @@ const OUT = process.env.CI_OUT
 const GATE = process.env.CI_GATE ?? "budget"
 if (!["budget", "held"].includes(GATE))
   throw new Error("CI_GATE must be budget or held")
-for (const [name, value] of Object.entries({ RUNS, CADENCE, BUDGET }))
+// Per-control give-up; unset means the profile default (measureContext).
+const CAP_OVERRIDE =
+  process.env.CI_CAP_MS === undefined
+    ? undefined
+    : Number(process.env.CI_CAP_MS)
+for (const [name, value] of Object.entries({
+  RUNS,
+  CADENCE,
+  BUDGET,
+  INPUT_DELAY_BUDGET,
+  ...(CAP_OVERRIDE === undefined ? {} : { CI_CAP_MS: CAP_OVERRIDE }),
+}))
   if (!Number.isFinite(value) || value < 1)
     throw new Error(`${name} must be a positive number`)
 
@@ -707,9 +718,7 @@ async function measureContext(
   control: ControlId
 ): Promise<ContextRecord> {
   const settings = PROFILE_SETTINGS[profile]
-  const cap = Number(
-    process.env.CI_CAP_MS ?? (profile === "native" ? 60_000 : 180_000)
-  )
+  const cap = CAP_OVERRIDE ?? (profile === "native" ? 60_000 : 180_000)
   const url = `${target.url}/?${scenarioQuery(scenario, profile)}`
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
