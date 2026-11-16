@@ -1,4 +1,4 @@
-import { AlertCircle, ExternalLink, Loader2 } from "lucide-solid"
+import { AlertCircle, Download, ExternalLink, Loader2 } from "lucide-solid"
 import * as pdfjs from "pdfjs-dist"
 // oxlint-disable-next-line import/default -- Vite ?url imports resolve to a URL string at build time.
 import pdfWorkerURL from "pdfjs-dist/build/pdf.worker.mjs?url"
@@ -12,7 +12,11 @@ import {
 } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
+import { downloadObjectURL, normalizeFilename } from "@/lib/artifactDownloads"
+import { saveRemoteFile } from "@/lib/artifactFileDownload"
 import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
+import { isDesktopApp } from "@/lib/platform"
+import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerURL
@@ -33,11 +37,13 @@ const PdfPreview: Component<{
   class?: string
 }> = (props) => {
   const t = useT()
+  const desktop = isDesktopApp()
   const [pages, setPages] = createSignal<PdfPagePreview[]>([])
   const [pageCount, setPageCount] = createSignal(0)
   const [renderedCount, setRenderedCount] = createSignal(0)
   const [error, setError] = createSignal<Error | null>(null)
   const [isLoading, setIsLoading] = createSignal(false)
+  const [saving, setSaving] = createSignal(false)
   const [containerWidth, setContainerWidth] = createSignal(0)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX.
   let containerRef: HTMLDivElement | undefined
@@ -157,6 +163,26 @@ const PdfPreview: Component<{
     window.open(props.url, "_blank", "noopener,noreferrer")
   }
 
+  const downloadPDF = async () => {
+    if (saving()) return
+    const { url } = props
+    const name = normalizeFilename(props.filename, "file.pdf") || "file.pdf"
+    const filename = /\.pdf$/i.test(name) ? name : `${name}.pdf`
+    setSaving(true)
+    try {
+      if (url.startsWith("blob:")) {
+        downloadObjectURL(url, filename)
+      } else {
+        await saveRemoteFile(url, filename)
+      }
+    } catch (error) {
+      console.error("Failed to save PDF:", error)
+      toast.error(t(msg("Failed to download file")))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <div ref={containerRef} class={cn("h-full min-h-0", props.class)}>
       <Show
@@ -179,17 +205,34 @@ const PdfPreview: Component<{
                 <p class="text-sm font-medium">
                   <T>PDF preview unavailable</T>
                 </p>
-                <p class="mt-1 max-w-sm text-xs text-muted-foreground">
-                  <T>
-                    Ditto could not render this PDF inline. You can still open
-                    the file directly.
-                  </T>
-                </p>
+                <Show when={!desktop}>
+                  <p class="mt-1 max-w-sm text-xs text-muted-foreground">
+                    <T>
+                      Ditto could not render this PDF inline. You can still open
+                      the file directly.
+                    </T>
+                  </p>
+                </Show>
               </div>
-              <Button size="sm" variant="outline" onClick={openPDF}>
-                <ExternalLink class="h-4 w-4" />
-                <T>Open PDF</T>
-              </Button>
+              <Show
+                when={desktop}
+                fallback={
+                  <Button size="sm" variant="outline" onClick={openPDF}>
+                    <ExternalLink class="h-4 w-4" />
+                    <T>Open PDF</T>
+                  </Button>
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={saving()}
+                  onClick={() => void downloadPDF()}
+                >
+                  <Download class="h-4 w-4" />
+                  <T>Download PDF</T>
+                </Button>
+              </Show>
             </Show>
           </div>
         }
