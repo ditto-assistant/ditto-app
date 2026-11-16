@@ -7,6 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FLAG_FOLD_THREADS } from "@/api/features"
+import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
@@ -321,6 +322,13 @@ export default function Shell(props: ShellProps) {
   )
   const desktopContextPaneVisible = (): boolean =>
     desktopShowsContextPane() && !desktopSidebarCollapsed()
+  // The folded pane's tools (New chat and the Launcher) read query-backed
+  // state as they mount: the feature flags, the agent directory, the unread
+  // counts. Mounting them in the fold's own flush entangled the click with
+  // any refetch holding that state, so the pane did not fold until it landed
+  // (~2 s at 4x CPU after a warm reload or a space switch, DITTO-2802). The
+  // fold commits on the click; the tools mount one task later.
+  const foldedToolsMounted = createDeferredOpen(desktopSidebarCollapsed)
   const desktopSidebarHasChatHistory = (): boolean =>
     panelShowsChats(mainSurface())
   const desktopSidebarCanResize = (): boolean =>
@@ -823,7 +831,7 @@ export default function Shell(props: ShellProps) {
             >
               <BrandIcon name="sidebar" />
             </button>
-            <Show when={desktopSidebarCollapsed()}>
+            <Show when={foldedToolsMounted()}>
               {/* One chat per agent under fold_threads (DITTO-2110). */}
               <Show when={!threadsFolded()}>
                 <button

@@ -264,3 +264,233 @@ can close the menu between a visibility read and a click, so a toggle can reopen
 it. This is a driver robustness correction, not an app performance improvement.
 Earlier launcher/space-switch timeouts remain incomplete; no app root cause is
 inferred from those timeouts alone. The frozen b2 matrix continues unchanged.
+
+## Chrome interactivity on load and space switch
+
+Target (Peyton, 2026-11-16): opening a space, the sidebar open/close button and
+the notifications bell ignored clicks for a noticeable number of seconds. The
+always-visible chrome must respond from the moment it can be clicked, whatever
+data is still landing.
+
+### Instrument
+
+`scripts/tests/simulator-chrome-interactivity.ts`, one control per fresh
+context, so one control's drawer never makes another inert. As soon as the real
+control (not a skeleton stand-in) is hit-testable it is clicked with a trusted
+CDP click, then again every 100 ms until a click produces its visible result.
+A toggle that is held flips back with the next click, as a user hammering it
+would see. Per attempt it records Event Timing input delay (unreported entries
+bounded at 16 ms), click-to-visible sampled after paint (rAF, then
+MessageChannel), and the long tasks overlapping the attempt. A response is a
+state change the after-paint sampler recorded; a state seen between two paints
+does not count. Every attempt without a visible result is classified:
+**blocked** (input delay > 50 ms, or long tasks over half the attempt window),
+**held** (dispatched promptly on the control, no DOM change: a transaction or
+boundary waiting on something else; the sidebar toggle's own localStorage write
+proves its handler ran), or **missed** (the click did not land on the control).
+
+| Control            | Selector                                      | Visible result                                                                         |
+| ------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Sidebar toggle     | `.shell-sidebar-toggle`                       | `aria-expanded`, `.desktop-sidebar[data-sidebar-state]`, the pane's box                |
+| Notifications bell | `.island-anchor button.card-indicator-toggle` | `aria-expanded`, `#header-notifications-drawer[data-active]`                           |
+| Memory switcher    | header `button[aria-label^='Memory:']`        | `aria-expanded`, the "Choose memory" list                                              |
+| Search             | `.studio-panel-search`                        | the header search panel (and whether its input is the disabled fallback)               |
+| Settings           | `.studio-footer-settings-icon`                | selected state, the Settings exit control                                              |
+| Composer           | Home or chat composer                         | a typed character landing (the app focuses it by itself, so focus is not attributable) |
+| Agent row          | a non-current `.bot-row__open`                | `aria-current="page"`                                                                  |
+
+For the bell and the sidebar it also records when the data-backed content
+behind the toggle is visible (the drawer's list or empty state, the folded
+pane's Launcher). Scenarios: `personal-cold` (no `?graph=`, the heavy personal
+directory), `company-20k-cold`, `company-50k-cold`, `personal-warm` (settle,
+let the persister write, reload: the restored cache renders, then refetches),
+and `switch-to-personal`, `switch-to-company-20k`, `switch-to-company-50k`
+(settle in the other space, switch, measure from the switch). Profiles as
+above: native, and 4x/6x CPU with CDP 400 ms / 50,000 B/s assets plus 1,500 ms
+Scenario Sim latency. `CI_SIM_SLOW` holds one mocked path longer, which makes
+a hold deterministic: `bun run test:simulator-chrome-hold:ci` is the regression
+check (warm reload, conversation history held 4 s, exit 1 on any held click).
+
+### Proposed budget
+
+Every control, every context, from the moment the real control is hit-testable:
+
+| Metric                                                                | Budget                                                                                     |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Held clicks (handler ran, visible result waited on unrelated data)    | 0                                                                                          |
+| Click-to-visible, every attempt, after paint (production Solid build) | <= 100 ms native; <= 250 ms at 4x/6x                                                       |
+| Input delay p95 / max over chrome clicks                              | <= 50 ms / <= 100 ms                                                                       |
+| Real chrome hit-testable after first contentful paint                 | <= 750 ms native; throttled reported, not gated until the cold asset path is fixed (below) |
+| Content behind a toggle (drawer list, folded tools) after the click   | <= 250 ms when nothing is held; while a hold runs it may wait for it, the toggle may not   |
+
+### Root causes
+
+1. **Held chrome toggles (fixed in ditto-app#4215).** On a warm reload, and
+   on a space switch under throttle, the restored or graph-scoped queries
+   refetch in one Solid transaction. It stays held until the slowest
+   _render-read_ refetch lands; every other result that lands meanwhile is
+   held with it (one record held 4,021 ms and ~250 writes). In Solid 2 a
+   flush that reads a node another transaction holds joins that transaction
+   (`joinFuture` in `@solidjs/signals`, rule A15). The sidebar fold mounted the
+   folded header tools, whose `<Launcher>` calls `useAgentPaneDirectory()`;
+   opening the bell mounted `NotificationList`, which creates query observers
+   and reads notification state. Both reads joined the hold, so the click's own
+   `aria-expanded` waited with it. Evidence (Solid observe build,
+   `attribution.history("hold")` plus a stack log in `joinFuture`, never
+   committed): with the conversation history held 4 s on a warm reload the
+   bell click's flush joined held transactions 617 times and the sidebar's 562
+   times on main, and 0 times with `createDeferredOpen`. Reverting only the
+   drawer-body deferral, or only the folded-tools deferral, brings its control's
+   joins back. Splitting the bell's class lists and `AppToaster`'s effects was
+   measured as unnecessary and is not part of the change.
+2. **The hold itself (open).** The transaction is held by projections that
+   render-read a _refetching_ query: `ConversationProvider`
+   (`useConversationHistory`, the conversation history) and `OnboardingGate`.
+   Until it lands, every refetched result on screen (counts, the notification
+   list, the folded tools) keeps the restored value. Reading those through the
+   settled cache (the `useActiveGraphState` pattern from #4203) would end it at
+   the source. Not changed here: `useConversationHistory` belongs to the
+   history paging work in ditto-app#4207.
+3. **Real chrome appears late under throttle (open, partly simulator cost).**
+   Before the shell mounts, `FullApp`'s outer `Loading` shows `AppSkeleton`,
+   whose header buttons are inert placeholders. At native the real chrome is
+   hit-testable 0.3-0.6 s after first contentful paint. At 4x/6x with slow 3G
+   it is ~39-41 s: a cold 250-file, 1.6 MB asset waterfall at 50,000 B/s,
+   then evaluation and the first render. At 6x CPU with no network throttle
+   the first render alone took 9.6 s between first paint and the chrome
+   (Solid runtime 3.4 s, the simulator-only `mockFetchDittoAPI` 1.4 s, zod
+   schemas 1.2 s, solid-query 1.2 s, DOM 1.2 s self time), and its longest
+   task at native is a forced style/layout of the first DOM from
+   `ContinueHome`'s `scrollParent()` (`getComputedStyle` walk) and the chat
+   scroll controller's `toLatest`. This delays the chrome's appearance, not its
+   clicks, and the simulator mock inflates it: INCONCLUSIVE for production.
+4. **Blocked clicks are rare once the chrome exists.** 0-3 blocked attempts
+   per three-context cell, on main and the change alike (the memory switcher
+   right after a warm reload is the only native cell above zero). The space
+   switch itself is one 340-620 ms long task at 6x, which delays the first
+   possible click equally on both sides. Input delay p95 is 16 ms in most
+   cells and at most 54 ms.
+
+### Before and after (2026-11-16)
+
+Main `3c0743a` against ditto-app#4215, production Solid simulator builds,
+alternating per context (order flipped every run) on one dedicated Boat VM per
+profile set: native and 4x on `bx_fqh2qxah`, 6x on `bx_zg2gvkyr`, both `large`
+(8 vCPU, Linux 6.8), three fresh contexts per cell and side. Native: the PR
+head's product code (`f3fcc8a`), with each preview server checked to serve its
+own tree's `main-*.js`. Throttled: `68af1fe`, whose product code differs from
+the head only in the drawer placeholder's close gating and translation. The
+throttled cells cover the sidebar toggle and the bell; the other five controls
+were measured at native only. Times are first visible response, measured from
+first contentful paint for loads and from the switch for switches: median
+(range). The middle number is blocked attempts; clicks is the median number of
+clicks until the control responded.
+
+| Profile | Side | Contexts (valid) | Held clicks | Blocked attempts | Click-to-visible of the responding click p50 / p95 / max ms | Input delay p95 / max ms | Real chrome after first paint p50 / max ms (loads) | Content after first click p50 / max ms | Load TBT p50 ms | Load long tasks p50 |
+| ------- | ---- | ---------------- | ----------- | ---------------- | ----------------------------------------------------------- | ------------------------ | -------------------------------------------------- | -------------------------------------- | --------------- | ------------------- |
+| native  | main | 147 (147)        | 0           | 3                | 34 / 141 / 181                                              | 54 / 85                  | 439 / 632                                          | 28 / 135                               | 281             | 3                   |
+| native  | PR   | 147 (147)        | 0           | 2                | 30 / 150 / 192                                              | 24 / 96                  | 432 / 630                                          | 25 / 146                               | 277             | 3                   |
+| 4x      | main | 30 (30)          | 111         | 5                | 85 / 302 / 343                                              | 43 / 79                  | 39298 / 41055                                      | 85 / 2316                              | 1501            | 6                   |
+| 4x      | PR   | 30 (30)          | 0           | 0                | 71 / 158 / 200                                              | 40 / 52                  | 39315 / 40911                                      | 108 / 2092                             | 1584            | 6                   |
+| 6x      | main | 30 (30)          | 132         | 2                | 100 / 303 / 316                                             | 42 / 67                  | 39346 / 41124                                      | 101 / 2189                             | 1896            | 9                   |
+| 6x      | PR   | 30 (30)          | 0           | 0                | 77 / 160 / 237                                              | 46 / 50                  | 39366 / 41194                                      | 124 / 2089                             | 1819            | 6                   |
+
+| Profile | Scenario           | Control       | First visible response, main | Held / blocked / clicks, main | First visible response, PR | Held / blocked / clicks, PR |
+| ------- | ------------------ | ------------- | ---------------------------- | ----------------------------- | -------------------------- | --------------------------- |
+| 4x      | personal-cold      | notifications | 40.69 s (40.66-40.75)        | 0 / 0 / 1                     | 40.62 s (40.62-40.75)      | 0 / 0 / 1                   |
+| 4x      | personal-cold      | sidebar       | 39.16 s (39.07-39.19)        | 0 / 0 / 1                     | 39.10 s (39.02-39.28)      | 0 / 0 / 1                   |
+| 4x      | company-20k-cold   | notifications | 40.69 s (40.45-41.05)        | 0 / 0 / 1                     | 40.84 s (40.59-40.90)      | 0 / 0 / 1                   |
+| 4x      | company-20k-cold   | sidebar       | 38.91 s (38.90-39.27)        | 0 / 0 / 1                     | 38.81 s (38.78-39.39)      | 0 / 0 / 1                   |
+| 4x      | company-50k-cold   | notifications | 40.98 s (40.88-41.18)        | 0 / 0 / 1                     | 40.88 s (40.71-41.00)      | 0 / 0 / 1                   |
+| 4x      | company-50k-cold   | sidebar       | 39.20 s (39.14-39.31)        | 0 / 0 / 1                     | 39.27 s (39.21-39.41)      | 0 / 0 / 1                   |
+| 4x      | personal-warm      | notifications | 41.56 s (41.18-41.70)        | 31 / 1 / 11                   | 39.34 s (39.25-39.44)      | 0 / 0 / 1                   |
+| 4x      | personal-warm      | sidebar       | 41.40 s (41.30-41.82)        | 30 / 2 / 12                   | 39.20 s (39.15-39.64)      | 0 / 0 / 1                   |
+| 4x      | switch-to-personal | notifications | 2.06 s (2.04-2.11)           | 23 / 1 / 9                    | 0.55 s (0.54-0.57)         | 0 / 0 / 1                   |
+| 4x      | switch-to-personal | sidebar       | 1.98 s (1.96-2.14)           | 27 / 1 / 11                   | 0.64 s (0.59-0.75)         | 0 / 0 / 1                   |
+| 6x      | personal-cold      | notifications | 41.21 s (41.05-41.21)        | 0 / 0 / 1                     | 41.24 s (41.07-41.27)      | 0 / 0 / 1                   |
+| 6x      | personal-cold      | sidebar       | 39.52 s (39.46-40.01)        | 0 / 0 / 1                     | 39.64 s (39.54-39.70)      | 0 / 0 / 1                   |
+| 6x      | company-20k-cold   | notifications | 41.01 s (40.91-41.23)        | 0 / 0 / 1                     | 41.04 s (40.94-41.11)      | 0 / 0 / 1                   |
+| 6x      | company-20k-cold   | sidebar       | 39.29 s (39.21-39.35)        | 0 / 0 / 1                     | 39.15 s (39.15-39.18)      | 0 / 0 / 1                   |
+| 6x      | company-50k-cold   | notifications | 41.08 s (41.03-41.08)        | 0 / 0 / 1                     | 41.15 s (40.94-41.29)      | 0 / 0 / 1                   |
+| 6x      | company-50k-cold   | sidebar       | 39.34 s (39.25-39.76)        | 0 / 0 / 1                     | 39.39 s (39.25-39.40)      | 0 / 0 / 1                   |
+| 6x      | personal-warm      | notifications | 41.30 s (41.30-41.49)        | 36 / 0 / 13                   | 39.26 s (39.24-39.33)      | 0 / 0 / 1                   |
+| 6x      | personal-warm      | sidebar       | 41.23 s (41.16-41.28)        | 41 / 0 / 15                   | 39.37 s (39.30-39.49)      | 0 / 0 / 1                   |
+| 6x      | switch-to-personal | notifications | 2.27 s (2.21-2.37)           | 27 / 1 / 11                   | 0.57 s (0.49-0.75)         | 0 / 0 / 1                   |
+| 6x      | switch-to-personal | sidebar       | 2.02 s (1.99-2.29)           | 28 / 1 / 11                   | 0.60 s (0.44-0.63)         | 0 / 0 / 1                   |
+
+| Profile | Scenario              | Control       | First visible response, main | Held / blocked / clicks, main | First visible response, PR | Held / blocked / clicks, PR |
+| ------- | --------------------- | ------------- | ---------------------------- | ----------------------------- | -------------------------- | --------------------------- |
+| native  | personal-cold         | agent         | 0.59 s (0.53-0.70)           | 0 / 0 / 1                     | 0.56 s (0.55-0.76)         | 0 / 0 / 1                   |
+| native  | personal-cold         | composer      | 0.63 s (0.60-0.65)           | 0 / 0 / 1                     | 0.63 s (0.62-0.69)         | 0 / 0 / 1                   |
+| native  | personal-cold         | notifications | 0.62 s (0.50-0.64)           | 0 / 0 / 1                     | 0.55 s (0.48-0.69)         | 0 / 0 / 1                   |
+| native  | personal-cold         | search        | 0.66 s (0.51-0.69)           | 0 / 0 / 1                     | 0.54 s (0.53-0.59)         | 0 / 0 / 1                   |
+| native  | personal-cold         | settings      | 0.53 s (0.53-0.60)           | 0 / 0 / 1                     | 0.56 s (0.54-0.68)         | 0 / 0 / 1                   |
+| native  | personal-cold         | sidebar       | 0.55 s (0.52-0.75)           | 0 / 0 / 1                     | 0.57 s (0.52-0.58)         | 0 / 0 / 1                   |
+| native  | personal-cold         | switcher      | 0.53 s (0.52-0.54)           | 0 / 0 / 1                     | 0.54 s (0.51-0.60)         | 0 / 0 / 1                   |
+| native  | company-20k-cold      | agent         | 0.56 s (0.56-0.60)           | 0 / 0 / 1                     | 0.59 s (0.58-0.60)         | 0 / 0 / 1                   |
+| native  | company-20k-cold      | composer      | 0.51 s (0.49-0.51)           | 0 / 0 / 1                     | 0.52 s (0.51-0.58)         | 0 / 0 / 1                   |
+| native  | company-20k-cold      | notifications | 0.49 s (0.46-0.51)           | 0 / 0 / 1                     | 0.45 s (0.45-0.49)         | 0 / 0 / 1                   |
+| native  | company-20k-cold      | search        | 0.44 s (0.41-0.50)           | 0 / 0 / 1                     | 0.42 s (0.42-0.45)         | 0 / 0 / 1                   |
+| native  | company-20k-cold      | settings      | 0.45 s (0.45-0.50)           | 0 / 0 / 1                     | 0.45 s (0.45-0.45)         | 0 / 0 / 1                   |
+| native  | company-20k-cold      | sidebar       | 0.51 s (0.48-0.61)           | 0 / 0 / 1                     | 0.46 s (0.44-0.51)         | 0 / 0 / 1                   |
+| native  | company-20k-cold      | switcher      | 0.43 s (0.42-0.48)           | 0 / 0 / 1                     | 0.45 s (0.44-0.50)         | 0 / 0 / 1                   |
+| native  | company-50k-cold      | agent         | 0.54 s (0.50-0.59)           | 0 / 0 / 1                     | 0.50 s (0.49-0.56)         | 0 / 0 / 1                   |
+| native  | company-50k-cold      | composer      | 0.51 s (0.50-0.53)           | 0 / 0 / 1                     | 0.52 s (0.50-0.56)         | 0 / 0 / 1                   |
+| native  | company-50k-cold      | notifications | 0.47 s (0.47-0.51)           | 0 / 0 / 1                     | 0.50 s (0.42-0.53)         | 0 / 0 / 1                   |
+| native  | company-50k-cold      | search        | 0.43 s (0.42-0.51)           | 0 / 0 / 1                     | 0.41 s (0.40-0.46)         | 0 / 0 / 1                   |
+| native  | company-50k-cold      | settings      | 0.43 s (0.42-0.47)           | 0 / 0 / 1                     | 0.44 s (0.42-0.46)         | 0 / 0 / 1                   |
+| native  | company-50k-cold      | sidebar       | 0.46 s (0.45-0.48)           | 0 / 0 / 1                     | 0.48 s (0.42-0.51)         | 0 / 0 / 1                   |
+| native  | company-50k-cold      | switcher      | 0.47 s (0.44-0.52)           | 0 / 0 / 1                     | 0.45 s (0.41-0.47)         | 0 / 0 / 1                   |
+| native  | personal-warm         | agent         | 0.47 s (0.43-0.61)           | 0 / 0 / 1                     | 0.49 s (0.42-0.50)         | 0 / 0 / 1                   |
+| native  | personal-warm         | composer      | 0.51 s (0.48-0.59)           | 0 / 0 / 1                     | 0.57 s (0.45-0.58)         | 0 / 0 / 1                   |
+| native  | personal-warm         | notifications | 0.44 s (0.43-0.51)           | 0 / 0 / 1                     | 0.48 s (0.40-0.54)         | 0 / 0 / 1                   |
+| native  | personal-warm         | search        | 0.48 s (0.37-0.49)           | 0 / 0 / 1                     | 0.47 s (0.47-0.50)         | 0 / 0 / 1                   |
+| native  | personal-warm         | settings      | 0.48 s (0.41-0.51)           | 0 / 0 / 1                     | 0.51 s (0.47-0.52)         | 0 / 0 / 1                   |
+| native  | personal-warm         | sidebar       | 0.41 s (0.40-0.48)           | 0 / 0 / 1                     | 0.50 s (0.37-0.52)         | 0 / 0 / 1                   |
+| native  | personal-warm         | switcher      | 0.65 s (0.62-0.67)           | 0 / 3 / 2                     | 0.63 s (0.42-0.67)         | 0 / 2 / 2                   |
+| native  | switch-to-personal    | agent         | 0.30 s (0.25-0.35)           | 0 / 0 / 1                     | 0.29 s (0.28-0.31)         | 0 / 0 / 1                   |
+| native  | switch-to-personal    | composer      | 0.26 s (0.26-0.32)           | 0 / 0 / 1                     | 0.27 s (0.26-0.29)         | 0 / 0 / 1                   |
+| native  | switch-to-personal    | notifications | 0.25 s (0.24-0.28)           | 0 / 0 / 1                     | 0.29 s (0.21-0.35)         | 0 / 0 / 1                   |
+| native  | switch-to-personal    | search        | 0.25 s (0.24-0.26)           | 0 / 0 / 1                     | 0.25 s (0.24-0.33)         | 0 / 0 / 1                   |
+| native  | switch-to-personal    | settings      | 0.26 s (0.25-0.28)           | 0 / 0 / 1                     | 0.30 s (0.26-0.35)         | 0 / 0 / 1                   |
+| native  | switch-to-personal    | sidebar       | 0.24 s (0.22-0.27)           | 0 / 0 / 1                     | 0.28 s (0.24-0.34)         | 0 / 0 / 1                   |
+| native  | switch-to-personal    | switcher      | 0.24 s (0.23-0.29)           | 0 / 0 / 1                     | 0.29 s (0.24-0.31)         | 0 / 0 / 1                   |
+| native  | switch-to-company-20k | agent         | 0.30 s (0.28-0.31)           | 0 / 0 / 1                     | 0.30 s (0.29-0.31)         | 0 / 0 / 1                   |
+| native  | switch-to-company-20k | composer      | 0.17 s (0.15-0.18)           | 0 / 0 / 1                     | 0.14 s (0.14-0.16)         | 0 / 0 / 1                   |
+| native  | switch-to-company-20k | notifications | 0.15 s (0.15-0.15)           | 0 / 0 / 1                     | 0.16 s (0.14-0.16)         | 0 / 0 / 1                   |
+| native  | switch-to-company-20k | search        | 0.14 s (0.13-0.16)           | 0 / 0 / 1                     | 0.14 s (0.13-0.15)         | 0 / 0 / 1                   |
+| native  | switch-to-company-20k | settings      | 0.18 s (0.16-0.19)           | 0 / 0 / 1                     | 0.16 s (0.16-0.19)         | 0 / 0 / 1                   |
+| native  | switch-to-company-20k | sidebar       | 0.16 s (0.15-0.18)           | 0 / 0 / 1                     | 0.16 s (0.13-0.19)         | 0 / 0 / 1                   |
+| native  | switch-to-company-20k | switcher      | 0.14 s (0.12-0.15)           | 0 / 0 / 1                     | 0.13 s (0.13-0.17)         | 0 / 0 / 1                   |
+| native  | switch-to-company-50k | agent         | 0.26 s (0.23-0.30)           | 0 / 0 / 1                     | 0.30 s (0.27-0.31)         | 0 / 0 / 1                   |
+| native  | switch-to-company-50k | composer      | 0.15 s (0.13-0.19)           | 0 / 0 / 1                     | 0.14 s (0.13-0.14)         | 0 / 0 / 1                   |
+| native  | switch-to-company-50k | notifications | 0.16 s (0.15-0.17)           | 0 / 0 / 1                     | 0.15 s (0.13-0.15)         | 0 / 0 / 1                   |
+| native  | switch-to-company-50k | search        | 0.14 s (0.14-0.16)           | 0 / 0 / 1                     | 0.16 s (0.15-0.17)         | 0 / 0 / 1                   |
+| native  | switch-to-company-50k | settings      | 0.19 s (0.18-0.21)           | 0 / 0 / 1                     | 0.19 s (0.16-0.20)         | 0 / 0 / 1                   |
+| native  | switch-to-company-50k | sidebar       | 0.15 s (0.14-0.15)           | 0 / 0 / 1                     | 0.14 s (0.13-0.17)         | 0 / 0 / 1                   |
+| native  | switch-to-company-50k | switcher      | 0.16 s (0.15-0.18)           | 0 / 0 / 1                     | 0.15 s (0.12-0.15)         | 0 / 0 / 1                   |
+
+Reading: **held clicks 111 (4x) and 132 (6x) on main, 0 with the change;**
+warm reloads lose their extra ~2 s, and the switch to the personal space goes
+from 2.0-2.3 s to 0.55-0.64 s. Cold loads hold nothing on either side and do
+not change. The content behind a toggle still waits for the hold (about 2 s
+throttled, both sides). That wait is root cause 2, unchanged here. **Removed
+work: none** (load TBT and long-task counts are equal within noise); the change
+moves the content's mount one task later and removes waiting.
+
+Budget status with the change: held clicks 0 (pass). Throttled
+click-to-visible max 237 ms (pass; main 343 ms). Input delay p95 / max within
+50 / 100 ms in every profile (pass; main 54 ms p95 native). Real chrome within
+750 ms of first paint at native (pass, both sides). Native click-to-visible p95
+is 150 ms against 100 ms (fail on both sides, unchanged), driven by the agent
+row's navigation (125-190 ms on both sides). Throttled real-chrome appearance
+is 39-41 s on both sides (not gated; root cause 3, INCONCLUSIVE for
+production).
+
+Instrument notes: the first native matrix (at `68af1fe`) is excluded. Its
+composer cell measured focus, which the app takes by itself. About 1 in 10
+contexts on both sides counted a state change that never reached a painted
+frame. Both are fixed in the probe, and the native table above is the rerun.
+Simulator stability and scroll harness parity: identical failure sets on main
+and the change (stability 3/13; scroll 2 tablet, 4 mobile, 2 desktop scenarios,
+all failing on main too).

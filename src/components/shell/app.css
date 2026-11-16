@@ -4561,6 +4561,16 @@ button.search-result {
   color: var(--app-muted);
 }
 
+/* The drawer body's one-task placeholder (DITTO-2802): same box as the empty
+   state, so the frame does not jump when the list lands. */
+.notifications-loading {
+  margin: 0;
+  padding: 36px 24px;
+  text-align: center;
+  color: var(--app-muted);
+  font-size: 14px;
+}
+
 .notifications-empty {
   display: flex;
   flex-direction: column;
