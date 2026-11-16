@@ -78,6 +78,50 @@ describe("native app OAuth completion", () => {
     ))
     return { ...hook, dispose: view.unmount }
   }
+  it("opens the issued TeamSnap URL directly in Electron before checking the receipt", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    try {
+      const url = "https://auth.teamsnap.com/oauth/authorize"
+      mocks.connect.mockResolvedValue({
+        authorizationUrl: url,
+        attemptId: "attempt-a",
+      })
+      const hook = mount()
+      await hook.connect("teamsnap", "teamsnap-native", { access: "read" })
+      expect(window.open).toHaveBeenCalledExactlyOnceWith(
+        url,
+        "_blank",
+        "popup,width=560,height=760"
+      )
+      expect(popup.location.href).toBe("")
+      expect(mocks.status).toHaveBeenCalledWith(
+        "teamsnap",
+        "teamsnap-native",
+        "attempt-a",
+        expect.anything()
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("lets a desktop TeamSnap connection retry when its popup is blocked", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    try {
+      vi.mocked(window.open).mockReturnValueOnce(null)
+      const hook = mount()
+      await hook.connect("teamsnap", "teamsnap-native")
+      expect(hook.busyApp()).toBe("")
+      expect(mocks.status).not.toHaveBeenCalled()
+
+      await hook.connect("teamsnap", "teamsnap-native")
+      expect(mocks.connect).toHaveBeenCalledTimes(2)
+      expect(mocks.status).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   const signal = (
     origin = "https://api.example.com",
     source: Window | null = popup as unknown as Window,

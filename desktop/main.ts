@@ -47,9 +47,12 @@ import {
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   isAllowedExternalURL,
+  isTeamSnapPopupNavigation,
+  isTrustedAppURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
+  teamSnapPopupCallback,
   withDesktopContentSecurityPolicy,
 } from "./security"
 import {
@@ -77,6 +80,7 @@ const desktopAppURL = resolveDesktopAppURL({
   runtimeOverride: process.env.DITTO_DESKTOP_URL,
 })
 const authNavigationWebContents = new WeakSet<WebContents>()
+const teamSnapPopups = new WeakMap<WebContents, URL>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
 const nativeRequire = createRequire(import.meta.url)
@@ -483,10 +487,13 @@ function secureChildWindowOptions() {
   }
 }
 
-function handleWindowOpen(url: string) {
+function handleWindowOpen(url: string, opener: WebContents) {
   const decision = classifyWindowOpenURL(url, desktopAppURL.origin)
 
-  if (decision === "allow-auth-popup") {
+  if (
+    decision === "allow-auth-popup" ||
+    (desktopAppWebContents.has(opener) && teamSnapPopupCallback(url))
+  ) {
     return {
       action: "allow" as const,
       overrideBrowserWindowOptions: secureChildWindowOptions(),
@@ -510,9 +517,16 @@ function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
 
-  contents.setWindowOpenHandler(({ url }) => handleWindowOpen(url))
+  contents.setWindowOpenHandler(({ url }) => handleWindowOpen(url, contents))
 
   contents.on("did-create-window", (window, details) => {
+    const callback = desktopAppWebContents.has(contents)
+      ? teamSnapPopupCallback(details.url)
+      : null
+    if (callback) {
+      teamSnapPopups.set(window.webContents, callback)
+      return
+    }
     if (
       classifyWindowOpenURL(details.url, desktopAppURL.origin) ===
       "allow-auth-popup"
@@ -521,7 +535,20 @@ function installNavigationGuards(contents: WebContents): void {
     }
   })
 
+  const canNavigateTeamSnap = (url: string, callback: URL) =>
+    isTeamSnapPopupNavigation(url, callback) ||
+    isTrustedAppURL(url, desktopAppURL.origin)
+
   contents.on("will-navigate", (event, navigationURL) => {
+    const callback = teamSnapPopups.get(contents)
+    if (callback) {
+      if (!canNavigateTeamSnap(navigationURL, callback)) {
+        event.preventDefault()
+        logDesktopError("Blocked TeamSnap popup navigation")
+      }
+      return
+    }
+
     const decision = classifyNavigationURL(
       navigationURL,
       desktopAppURL.origin,
@@ -543,6 +570,14 @@ function installNavigationGuards(contents: WebContents): void {
     }
 
     logDesktopError("Blocked navigation URL", navigationURL)
+  })
+
+  contents.on("will-redirect", (event, url, _isInPlace, isMainFrame) => {
+    const callback = teamSnapPopups.get(contents)
+    if (callback && isMainFrame && !canNavigateTeamSnap(url, callback)) {
+      event.preventDefault()
+      logDesktopError("Blocked TeamSnap popup redirect")
+    }
   })
 
   contents.on("will-attach-webview", (event) => {

@@ -9,11 +9,13 @@ import {
   isAllowedExternalURL,
   isAuthPopupNavigationURL,
   isAuthPopupURL,
+  isTeamSnapPopupNavigation,
   isTrustedAppURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
   shouldInjectDesktopContentSecurityPolicy,
+  teamSnapPopupCallback,
   withDesktopContentSecurityPolicy,
 } from "./security"
 
@@ -382,6 +384,47 @@ describe("desktop security policy", () => {
     expect(classifyWindowOpenURL("https://example.com", hostedOrigin)).toBe(
       "block"
     )
+  })
+
+  it("restricts the TeamSnap authorization popup to its registered callback and sign-in origins", () => {
+    const callback =
+      "https://api.heyditto.ai/api/v5/connected-apps/teamsnap/oauth/callback"
+    const authorization = (target: string) =>
+      "https://auth.teamsnap.com/oauth/authorize?redirect_uri=" +
+      encodeURIComponent(target)
+    const parsed = teamSnapPopupCallback(authorization(callback))
+    expect(parsed?.href).toBe(callback)
+    expect(
+      teamSnapPopupCallback(
+        authorization(
+          callback.replace("api.heyditto.ai", "staging-api.heyditto.ai")
+        )
+      )?.hostname
+    ).toBe("staging-api.heyditto.ai")
+    expect(teamSnapPopupCallback(authorization(callback + "/other"))).toBeNull()
+    expect(
+      teamSnapPopupCallback(authorization("https://example.org/oauth/callback"))
+    ).toBeNull()
+    expect(teamSnapPopupCallback("https://auth.teamsnap.com/login")).toBeNull()
+    expect(
+      teamSnapPopupCallback(authorization(callback) + "&redirect_uri=")
+    ).toBeNull()
+    expect(classifyNavigationURL(authorization(callback), hostedOrigin)).toBe(
+      "block"
+    )
+
+    expect(isTeamSnapPopupNavigation(callback + "?code=example", parsed!)).toBe(
+      true
+    )
+    expect(
+      isTeamSnapPopupNavigation("https://identity.teamsnap.com/login", parsed!)
+    ).toBe(true)
+    expect(
+      isTeamSnapPopupNavigation("https://api.heyditto.ai/other", parsed!)
+    ).toBe(false)
+    expect(
+      isTeamSnapPopupNavigation("https://example.org/login", parsed!)
+    ).toBe(false)
   })
 
   it("creates locked-down Electron webPreferences", () => {
