@@ -886,9 +886,12 @@ export const NotificationsPopover: Component = () => {
       <Show
         when={bodyReady()}
         fallback={
-          <p class="notifications-loading" role="status">
-            Loading notifications…
-          </p>
+          // Only while opening: a closing drawer shows no status.
+          <Show when={notificationsPopoverOpen()}>
+            <p class="notifications-loading" role="status">
+              Loading notifications…
+            </p>
+          </Show>
         }
       >
         <NotificationList
