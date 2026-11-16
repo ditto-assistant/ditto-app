@@ -778,6 +778,7 @@ export const NotificationList: Component<{
  * "View all" opens the full-screen notification surface.
  */
 export const NotificationsPopover: Component = () => {
+  const t = useT()
   let panelRef: HTMLElement | undefined
   let focusRevision = 0
   // The drawer frame is chrome; its body reads query-backed notification
@@ -889,7 +890,7 @@ export const NotificationsPopover: Component = () => {
           // Only while opening: a closing drawer shows no status.
           <Show when={notificationsPopoverOpen()}>
             <p class="notifications-loading" role="status">
-              Loading notifications…
+              {t(msg("Loading notifications…"))}
             </p>
           </Show>
         }
