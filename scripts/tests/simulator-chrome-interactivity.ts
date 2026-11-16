@@ -352,7 +352,9 @@ function installChromeProbe(control: string) {
             : "-",
         ].join("|")
       case "composer":
-        return document.activeElement === element ? "focused" : "blurred"
+        // Text landing, not focus: the app focuses the composer by itself,
+        // so focus cannot be attributed to a click.
+        return `chars:${(element as HTMLTextAreaElement).value.length}`
       case "agent":
         return element.getAttribute("aria-current") ?? "none"
     }
@@ -485,8 +487,7 @@ function installChromeProbe(control: string) {
   } as PerformanceObserverInit)
   new PerformanceObserver((entries) => {
     for (const entry of entries.getEntries())
-      if (entry.name === "first-contentful-paint")
-        data.fcp ??= entry.startTime
+      if (entry.name === "first-contentful-paint") data.fcp ??= entry.startTime
   }).observe({ type: "paint", buffered: true })
   window.addEventListener(
     "click",
@@ -508,13 +509,9 @@ function installChromeProbe(control: string) {
     control,
     data,
     snapshot,
-    // The Home composer can take focus on its own; an attempt starts from a
-    // blurred composer so "focused" is the click's visible result.
-    prepare: () => {
-      if (control !== "composer") return
-      const element = find()
-      if (element && document.activeElement === element) element.blur()
-    },
+    // Nothing to reset between attempts: every control's state is read
+    // relative to the moment before its own click.
+    prepare: () => {},
     waitChange: (from, ms) =>
       new Promise((resolve) => {
         const until = performance.now() + ms
@@ -811,7 +808,9 @@ async function measureContext(
     let snap: Snapshot | null = null
     // Wait for the real control (not a skeleton stand-in) to be hit-testable.
     while (Date.now() - startedAt < cap) {
-      snap = await page.evaluate(() => window.__ci!.snapshot()).catch(() => null)
+      snap = await page
+        .evaluate(() => window.__ci!.snapshot())
+        .catch(() => null)
       if (snap?.hittable) break
       await sleep(25)
     }
@@ -835,6 +834,8 @@ async function measureContext(
       }
       pending.push({ index, before: snap.state, driverAt: Date.now() })
       await page.mouse.click(snap.x, snap.y)
+      // The composer's visible result is a typed character landing.
+      if (control === "composer") await page.keyboard.type("x")
       const result = await page.evaluate(
         ({ from, ms }) => window.__ci!.waitChange(from, ms),
         { from: snap.state, ms: CADENCE }
@@ -878,7 +879,7 @@ async function measureContext(
     for (let i = 0; i < pending.length; i++) {
       const click = clicks[i]
       const next = clicks[i + 1]
-      const windowEnd = next?.at ?? (firstVisible?.at ?? click?.at ?? 0)
+      const windowEnd = next?.at ?? firstVisible?.at ?? click?.at ?? 0
       const visible =
         click && firstVisible && firstVisible.at >= click.at
           ? !next || firstVisible.at < next.at
@@ -893,7 +894,9 @@ async function measureContext(
         ? longTaskOverlap(data.tasks, click.at, click.at + windowMs)
         : 0
       const diagnosis = (
-        pending[i] as { diagnosis?: { fetching: string[]; fallbacks: string[] } }
+        pending[i] as {
+          diagnosis?: { fetching: string[]; fallbacks: string[] }
+        }
       ).diagnosis
       const handlerRan =
         control === "sidebar" && click
@@ -973,11 +976,11 @@ async function measureContext(
         entry.ms += script.ms
         byFn.set(key, entry)
       }
-    record.loafTop = [...byFn.values()]
-      .sort((a, b) => b.ms - a.ms)
-      .slice(0, 8)
+    record.loafTop = [...byFn.values()].sort((a, b) => b.ms - a.ms).slice(0, 8)
     record.ok = responded && record.timeToFirstResponseMs !== null
     if (!responded) record.error = "control never responded before the cap"
+    else if (!record.ok)
+      record.error = "a state change was not attributable to a click"
   } catch (error) {
     record.error = String(error).slice(0, 500)
   } finally {

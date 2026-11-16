@@ -866,11 +866,12 @@ describe("Shell desktop sidebar", () => {
       const controls = document.querySelector<HTMLElement>(
         ".shell-sidebar-controls"
       )!
+      // The folded tools mount one task after the fold (DITTO-2802).
       expect(
-        within(controls).getByRole("button", { name: "New chat" })
+        await within(controls).findByRole("button", { name: "New chat" })
       ).toBeVisible()
       expect(
-        within(controls).getByRole("button", {
+        await within(controls).findByRole("button", {
           name: /^Apps, code and tools/,
         })
       ).toBeVisible()
@@ -1012,8 +1013,10 @@ describe("Shell desktop sidebar", () => {
     // While folded, New chat and the launcher sit beside the toggle in the
     // top bar, so Library, Code and the other tools stay one click away.
     const controls = toggle.closest<HTMLElement>(".shell-sidebar-controls")!
+    // They mount one task after the fold, so the fold itself never waits on
+    // the data they read (DITTO-2802).
     await fireEvent.click(
-      within(controls).getByRole("button", { name: "New chat" })
+      await within(controls).findByRole("button", { name: "New chat" })
     )
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     const launcher = within(controls).getByRole("button", {
@@ -1047,11 +1050,14 @@ describe("Shell desktop sidebar", () => {
 
     await fireEvent.click(toggle)
 
+    // The fold itself is synchronous; its tools follow one task later.
     expect(sidebar).toHaveAttribute("data-sidebar-state", "collapsed")
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(toggle)
     expect(pane).not.toBeVisible()
     expect(
-      within(controls).getByRole("button", { name: "Apps, code and tools" })
+      await within(controls).findByRole("button", {
+        name: "Apps, code and tools",
+      })
     ).toBeVisible()
     await waitFor(() => expect(toggle).toHaveFocus())
   })

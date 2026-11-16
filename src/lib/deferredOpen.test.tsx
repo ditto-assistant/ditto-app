@@ -7,6 +7,7 @@ import {
 import { createRoot, createSignal, flush, Loading, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createDeferredOpen } from "./deferredOpen"
+import { queryData } from "./queryData"
 
 describe("createDeferredOpen", () => {
   afterEach(() => {
@@ -68,7 +69,9 @@ describe("a toggle that mounts query-backed content during an unrelated hold", (
 
   const setup = (mode: "direct" | "deferred") => {
     queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false, staleTime: 0, gcTime: Infinity } },
+      defaultOptions: {
+        queries: { retry: false, staleTime: 0, gcTime: Infinity },
+      },
     })
     // Restored data, as after a warm reload: both queries have an answer.
     queryClient.setQueryData(["slow"], "slow-v1")
@@ -87,7 +90,9 @@ describe("a toggle that mounts query-backed content during an unrelated hold", (
         queryKey: ["panel"],
         queryFn: async () => "panel-v2",
       }))
-      return <span data-testid={props.testId}>{panel.data}</span>
+      // queryData reads `.data` once the query has succeeded, as the app's
+      // optional reads do, so a held refetch result is still read here.
+      return <span data-testid={props.testId}>{queryData(panel)}</span>
     }
 
     function Harness() {
@@ -154,7 +159,9 @@ describe("a toggle that mounts query-backed content during an unrelated hold", (
     const toggle = await holdThenClick()
     expect(toggle.getAttribute("aria-expanded")).toBe("false")
     releaseSlow("slow-v2")
-    await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("true"))
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    )
   })
 
   it("a deferred mount keeps the toggle's flush to chrome state, which commits at once", async () => {
