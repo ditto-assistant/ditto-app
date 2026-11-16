@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -563,6 +564,8 @@ function installNavigationGuards(contents: WebContents): void {
       canUndo: params.editFlags.canUndo,
       hasSelection: params.selectionText.trim().length > 0,
       isEditable: params.isEditable,
+      linkURL: params.linkURL,
+      onCopyLink: (url) => clipboard.writeText(url),
     })
     if (template.length === 0) return
 

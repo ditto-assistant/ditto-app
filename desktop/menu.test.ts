@@ -192,6 +192,57 @@ describe("buildDesktopContextMenuTemplate", () => {
     expect(template).toEqual([])
   })
 
+  it.each([
+    "https://example.org/research?part=2&mode=copy#answer",
+    "http://localhost:3000/chat/example",
+  ])(
+    "copies the address of an HTTP link without requiring a selection",
+    (url) => {
+      const onCopyLink = vi.fn()
+      const template = buildDesktopContextMenuTemplate({
+        hasSelection: false,
+        isEditable: false,
+        linkURL: url,
+        onCopyLink,
+      })
+
+      expect(template.map((item) => item.label)).toEqual(["Copy Link Address"])
+      expect(onCopyLink).not.toHaveBeenCalled()
+      template[0]?.click?.(undefined as never, undefined, undefined as never)
+      expect(onCopyLink).toHaveBeenCalledExactlyOnceWith(url)
+    }
+  )
+
+  it("offers both selected text and the link address when a link is selected", () => {
+    const template = buildDesktopContextMenuTemplate({
+      canSelectAll: true,
+      hasSelection: true,
+      isEditable: false,
+      linkURL: "https://example.org/",
+      onCopyLink: vi.fn(),
+    })
+
+    expect(roles(template)).toEqual(["copy", "selectAll"])
+    expect(template.slice(-2)).toMatchObject([
+      { type: "separator" },
+      { label: "Copy Link Address" },
+    ])
+  })
+
+  it.each(["invalid URL", "file:///tmp/example", "data:text/plain,example"])(
+    "keeps the link action out of non-HTTP context menus (%s)",
+    (url) => {
+      const template = buildDesktopContextMenuTemplate({
+        hasSelection: false,
+        isEditable: false,
+        linkURL: url,
+        onCopyLink: vi.fn(),
+      })
+
+      expect(template).toEqual([])
+    }
+  )
+
   it("shows edit actions for editable fields", () => {
     const template = buildDesktopContextMenuTemplate({
       canCopy: true,

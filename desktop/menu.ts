@@ -21,6 +21,8 @@ interface DesktopContextMenuOptions {
   canUndo?: boolean
   hasSelection: boolean
   isEditable: boolean
+  linkURL?: string
+  onCopyLink?: (url: string) => void
 }
 
 export function buildDesktopMenuTemplate({
@@ -148,9 +150,12 @@ export function buildDesktopContextMenuTemplate({
   canUndo = false,
   hasSelection,
   isEditable,
+  linkURL,
+  onCopyLink,
 }: DesktopContextMenuOptions): MenuItemConstructorOptions[] {
+  const template: MenuItemConstructorOptions[] = []
   if (isEditable) {
-    return [
+    template.push(
       { enabled: canUndo, role: "undo" },
       { enabled: canRedo, role: "redo" },
       { type: "separator" },
@@ -159,15 +164,27 @@ export function buildDesktopContextMenuTemplate({
       { enabled: canPaste, role: "paste" },
       { enabled: canDelete, role: "delete" },
       { type: "separator" },
-      { enabled: canSelectAll, role: "selectAll" },
-    ]
+      { enabled: canSelectAll, role: "selectAll" }
+    )
+  } else if (hasSelection) {
+    template.push(
+      { enabled: canCopy || hasSelection, role: "copy" },
+      { type: "separator" },
+      { enabled: canSelectAll, role: "selectAll" }
+    )
   }
 
-  if (!hasSelection) return []
-
-  return [
-    { enabled: canCopy || hasSelection, role: "copy" },
-    { type: "separator" },
-    { enabled: canSelectAll, role: "selectAll" },
-  ]
+  const link = linkURL ? URL.parse(linkURL) : null
+  if (
+    link &&
+    onCopyLink &&
+    (link.protocol === "http:" || link.protocol === "https:")
+  ) {
+    if (template.length > 0) template.push({ type: "separator" })
+    template.push({
+      label: "Copy Link Address",
+      click: () => onCopyLink(link.href),
+    })
+  }
+  return template
 }
