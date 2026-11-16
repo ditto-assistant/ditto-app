@@ -225,6 +225,7 @@ export default function RecalledMemories(props: {
                       <li>
                         <button
                           type="button"
+                          data-testid="recalled-memory-row"
                           class="flex w-full min-w-0 flex-col items-start gap-0.5 rounded-md px-2.5 py-2 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                           onClick={() => openMemory(memory())}
                         >
