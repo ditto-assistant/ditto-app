@@ -1,3 +1,5 @@
+import { useInRouter, useNavigate } from "@solidjs/router"
+import { isDesktopApp } from "@/lib/platform"
 import { queryData } from "@/lib/queryData"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
 import { marked, Marked, type Tokens } from "marked"
@@ -876,6 +878,7 @@ interface MarkdownRendererProps {
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const t = useT()
+  const navigate = isDesktopApp() && useInRouter() ? useNavigate() : undefined
   const cssClass = () => props.class || props.className || ""
 
   // Use the shared viewer hooks for handling memory and subject links
@@ -955,6 +958,31 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   // Handle copy button clicks via event delegation
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
+
+    // Keep shared chat links in the signed-in desktop window. Using the router
+    // also runs the same leave guard as Back and Forward.
+    if (
+      navigate &&
+      !e.defaultPrevented &&
+      e.button === 0 &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey
+    ) {
+      const link = target.closest<HTMLAnchorElement>("a[href]")
+      if (
+        link?.origin === window.location.origin &&
+        link.protocol === window.location.protocol &&
+        !link.username &&
+        !link.password &&
+        /^\/chat\/[^/]+\/?$/.test(link.pathname)
+      ) {
+        e.preventDefault()
+        navigate(link.pathname + link.search + link.hash)
+        return
+      }
+    }
 
     // Check for artifact link button
     const artifactButton = target.closest(

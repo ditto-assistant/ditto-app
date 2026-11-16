@@ -1,4 +1,6 @@
 /// <reference lib="dom" />
+import { useLocation } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
 import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -512,6 +514,58 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer")
     expect(viewArtifactMock).not.toHaveBeenCalled()
   })
+
+  it.each([
+    { desktop: true, href: "/chat/thread-42?graph=team#answer", follow: true },
+    {
+      desktop: false,
+      href: "/chat/thread-42?graph=team#answer",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://example.com/chat/thread-42",
+      follow: false,
+    },
+    { desktop: true, href: "/settings/apps", follow: false },
+    { desktop: true, href: "/chat/thread-42", metaKey: true, follow: false },
+  ])(
+    "routes a markdown link in desktop only for a plain same-origin chat click (%j)",
+    async ({ desktop, href, follow, metaKey }) => {
+      vi.stubGlobal(
+        "dittoDesktop",
+        desktop ? { platform: "electron" } : undefined
+      )
+      try {
+        const Harness = () => {
+          const location = useLocation()
+          return (
+            <>
+              <MarkdownRenderer>{`[Open chat](${href})`}</MarkdownRenderer>
+              <output data-testid="location">
+                {location.pathname + location.search + location.hash}
+              </output>
+            </>
+          )
+        }
+        render(() => (
+          <TestRouter url="/" routes={[{ path: "*", component: Harness }]} />
+        ))
+        const link = screen.getByRole("link", { name: "Open chat" })
+        expect(link).toHaveAttribute("target", "_blank")
+        expect(fireEvent.click(link, { metaKey })).toBe(!follow)
+        if (follow) {
+          await waitFor(() =>
+            expect(screen.getByTestId("location")).toHaveTextContent(href)
+          )
+        } else {
+          expect(screen.getByTestId("location").textContent).toBe("/")
+        }
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
 
   it("blurs Ditto protocol artifact links before opening side panels", () => {
     render(() => (
