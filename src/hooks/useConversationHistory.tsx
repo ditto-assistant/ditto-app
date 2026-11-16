@@ -418,6 +418,12 @@ interface ConversationContextType {
   /** Automatic paging must not cancel an in-flight conversation refresh. */
   fetchNextPageIfIdle: () => Promise<boolean>
   /**
+   * The reader left before the older page arrived: abort that request and
+   * keep the pages already held. A head refresh is never cancelled here.
+   * Its `fetchNextPageIfIdle` then resolves false. True when one was aborted.
+   */
+  cancelOlderPageFetch: () => boolean
+  /**
    * The reader is back at the latest message: release history read far back
    * through, keeping the newest pages and every page from the head down to
    * the one holding `oldestVisibleMessageId`. False when nothing was released.
@@ -2373,6 +2379,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return visiblePageCount() < cachedPageCount()
   }
 
+  // The older page `loadMore` is waiting on; `cancelOlderPageFetch` marks it.
+  let olderPageInFlight: { cancelled: boolean } | undefined
   // Smart "load more" that reveals cached pages first, then fetches from server
   const loadMore = async (throwOnError = false): Promise<boolean> => {
     if (checkHasUnrevealedPages()) {
@@ -2423,13 +2431,57 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Fetch from server AND increment visiblePageCount so new page is shown
     // (slice handles visiblePageCount > pages.length gracefully)
     setVisiblePageCount((prev) => prev + 1)
-    await query.fetchNextPage({ cancelRefetch: false, throwOnError })
-    return true
+    const attempt = { cancelled: false }
+    olderPageInFlight = attempt
+    try {
+      await query.fetchNextPage({ cancelRefetch: false, throwOnError })
+    } finally {
+      if (olderPageInFlight === attempt) olderPageInFlight = undefined
+    }
+    if (!attempt.cancelled) return true
+    // The cancel put back the pages the cache held; reveal exactly those.
+    const held =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(
+        conversationKeys.list(
+          user()?.uid ?? "",
+          activeConversationGraphID(),
+          currentConversationSessionId()
+        )
+      )?.pages.length ?? 1
+    setVisiblePageCount((prev) => Math.min(prev, Math.max(1, held)))
+    return false
   }
 
   const loadMoreIfIdle = async (): Promise<boolean> => {
     if (query.isFetching) return false
     return loadMore(true)
+  }
+
+  // DITTO-2802: an older page nobody will see is not worth finishing. Only a
+  // page `loadMore` started (the query's own `fetchMore` meta says forward):
+  // a head refresh keeps the newest rows current. `cancelQueries` reverts to
+  // the cache as it stands, so pages already held, their cursors and every
+  // write made meanwhile (optimistic pairs, streamed rows) stay; the next
+  // request starts from the same cursor this one would have.
+  const cancelOlderPageFetch = (): boolean => {
+    const attempt = olderPageInFlight
+    const uid = user()?.uid
+    if (!attempt || !uid) return false
+    const queryKey = conversationKeys.list(
+      uid,
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
+    const feed = queryClient.getQueryCache().find({ queryKey, exact: true })
+    if (
+      !feed ||
+      feed.state.fetchStatus === "idle" ||
+      feed.state.fetchMeta?.fetchMore?.direction !== "forward"
+    )
+      return false
+    attempt.cancelled = true
+    void queryClient.cancelQueries({ queryKey, exact: true })
+    return true
   }
 
   // A feed nobody is showing keeps only its head page (DITTO-2802).
@@ -5292,6 +5344,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       await loadMore()
     },
     fetchNextPageIfIdle: loadMoreIfIdle,
+    cancelOlderPageFetch,
     releaseScrolledHistory,
     releaseBlocked: () =>
       hasActivePendingMessage() || query.fetchStatus !== "idle",

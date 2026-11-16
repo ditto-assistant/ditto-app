@@ -136,6 +136,13 @@ SIMULATOR_URL="$LARGE_ACCOUNT_URL" \
   bun run test:simulator-underfilled-history 2>&1 \
   | tee artifacts/simulator-underfilled-history-report.txt
 
+# DITTO-2802: nothing pages into a transcript the reader cannot see, and an
+# older page in flight when they leave is aborted. Exit 2 (a case whose
+# precondition did not hold) fails the gate too; it proved nothing.
+SIMULATOR_URL="$SIMULATOR_URL" \
+  bun run test:simulator-hidden-history 2>&1 \
+  | tee artifacts/simulator-hidden-history-report.txt
+
 SIMULATOR_URL="$LARGE_ACCOUNT_URL" \
   SCROLL_INPUT=touch bun run test:simulator-connector-auto-history 2>&1 \
   | tee artifacts/simulator-connector-auto-history-report.txt

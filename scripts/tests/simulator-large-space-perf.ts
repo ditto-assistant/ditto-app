@@ -232,6 +232,82 @@ declare global {
   }
 }
 
+/**
+ * DITTO-2802: was the chat transcript on screen when each conversation
+ * request started and when it ended? Marks the simulator's own request
+ * records. One geometry read per conversation request, none while idle.
+ */
+function installHistoryVisibilityProbe() {
+  const transcriptVisible = () => {
+    if (document.visibilityState === "hidden") return false
+    const view = document.querySelector<HTMLElement>(".messages-scroll-view")
+    if (!view?.isConnected || view.clientHeight <= 0) return false
+    if (view.closest('[aria-hidden="true"], [inert]')) return false
+    return !!view.querySelector(
+      ".message-pair[data-message-id], [data-turn-key]"
+    )
+  }
+  type Marked = Record<string, unknown> & { path?: unknown }
+  const log: Marked[] = []
+  const push = log.push.bind(log)
+  log.push = (...records: Marked[]) => {
+    for (const record of records) {
+      if (
+        typeof record?.path !== "string" ||
+        !record.path.includes("/conversations?")
+      )
+        continue
+      record.visibleAtStart = transcriptVisible()
+      let end: unknown
+      Object.defineProperty(record, "end", {
+        enumerable: true,
+        configurable: true,
+        get: () => end,
+        set: (value: unknown) => {
+          end = value
+          record.visibleAtEnd = transcriptVisible()
+        },
+      })
+    }
+    return push(...records)
+  }
+  ;(window as unknown as { __dittoSimRequests: Marked[] }).__dittoSimRequests =
+    log
+}
+
+type MarkedRequest = {
+  path: string
+  end?: number
+  aborted?: boolean
+  bodyBytes?: number
+  visibleAtStart?: boolean
+  visibleAtEnd?: boolean
+}
+/** Older-history pages (cursor reads) relative to the transcript's visibility. */
+function hiddenHistory(requests: MarkedRequest[]) {
+  const older = requests.filter(
+    (r) =>
+      /\/conversations\?/.test(r.path) &&
+      !!new URLSearchParams(r.path.split("?")[1] ?? "").get("cursor") &&
+      r.visibleAtStart !== undefined
+  )
+  const startedHidden = older.filter((r) => r.visibleAtStart === false)
+  const landedHidden = older.filter(
+    (r) => r.end !== undefined && !r.aborted && r.visibleAtEnd === false
+  )
+  return {
+    olderPages: older.length,
+    startedHidden: startedHidden.length,
+    startedHiddenBytes: startedHidden.reduce(
+      (n, r) => n + (r.bodyBytes ?? 0),
+      0
+    ),
+    landedHidden: landedHidden.length,
+    landedHiddenBytes: landedHidden.reduce((n, r) => n + (r.bodyBytes ?? 0), 0),
+    aborted: older.filter((r) => r.aborted).length,
+  }
+}
+
 function installProbe() {
   const keyRoles = new Map<number, boolean>()
   const probe: Probe = {
@@ -877,6 +953,7 @@ async function oneRun(
     viewport: { width: 1440, height: 900 },
   })
   await context.addInitScript(installProbe)
+  await context.addInitScript(installHistoryVisibilityProbe)
   if (PROFILE_DIR || CAPTURE_DIR)
     await context.addInitScript(installPersistProbe)
   let watchdogExpired = false
@@ -1649,6 +1726,12 @@ for (const name of new Set(all.flatMap((r) => r.phases.map((p) => p.name)))) {
   )
 }
 console.log("(ms, medians across measured runs)")
+for (const r of all) {
+  const requests = r.phases.at(-1)?.allRequests as MarkedRequest[] | undefined
+  console.log(
+    `HIDDEN-HISTORY #${r.run}: ${requests ? JSON.stringify(hiddenHistory(requests)) : "not measured (run captured no request log)"}`
+  )
+}
 if (OUT) {
   writeFileSync(OUT, JSON.stringify(all, null, 2))
 }
