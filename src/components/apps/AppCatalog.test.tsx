@@ -1753,6 +1753,47 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it.each([true, false])(
+    "hands new desktop connections to the system browser (open succeeds: %s)",
+    async (ok) => {
+      const openExternal = vi.fn().mockResolvedValue({ ok })
+      const open = vi.spyOn(window, "open").mockReturnValue(null)
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      vi.mocked(toast.error).mockClear()
+      try {
+        render(() => <AppCatalog connectionDirectory />)
+
+        fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+        flush()
+        fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+        flush()
+        fireEvent.click(
+          screen.getByRole("button", { name: "Continue to Notion" })
+        )
+
+        await waitFor(() =>
+          expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+            "https://connect.composio.dev/session"
+          )
+        )
+        expect(open).not.toHaveBeenCalled()
+        expect(mocks.connect).toHaveBeenCalledExactlyOnceWith({
+          slug: "notion",
+        })
+        if (!ok) {
+          await waitFor(() =>
+            expect(toast.error).toHaveBeenCalledWith(
+              "Couldn't start the Notion connection."
+            )
+          )
+        }
+      } finally {
+        vi.unstubAllGlobals()
+        open.mockRestore()
+      }
+    }
+  )
+
   it("opens a chat suggestion for Composio WhatsApp Business without managing personal WhatsApp", async () => {
     window.history.replaceState(
       {},

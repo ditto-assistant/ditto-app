@@ -382,6 +382,11 @@ export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
 
+  // Composio Connect Links open in the system browser for app authorization.
+  if (url.origin === "https://connect.composio.dev") {
+    return !url.username && !url.password
+  }
+
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)
   )

@@ -90,6 +90,8 @@ import {
   signalComposioConnectionComplete,
 } from "@/lib/composioConnectFlow"
 import { closeConnectionWindow } from "@/lib/connectionWindow"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { isDesktopApp } from "@/lib/platform"
 import { isGoogleWorkspaceSlug } from "./googleWorkspace"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
@@ -1251,14 +1253,17 @@ export const AppCatalog: Component<{
     )
       return
 
-    // The window is created inside the click's own call stack so popup blockers
-    // recognize it as user-initiated; the async mutation only decides where
-    // that already-open window navigates.
+    // Fresh connects already track completion by account ID. Desktop can use
+    // that tracker while authorization runs in the system browser. The web
+    // popup must still open synchronously within the click.
     const initiatingUID = authUser()?.uid
-    const popup = openComposioConnectPopup(app.slug, {
-      closeButtonText: t(msg("Cancel")),
-    })
-    if (!popup) {
+    const openInSystemBrowser = isDesktopApp() && !connection
+    const popup = openInSystemBrowser
+      ? null
+      : openComposioConnectPopup(app.slug, {
+          closeButtonText: t(msg("Cancel")),
+        })
+    if (!popup && !openInSystemBrowser) {
       toast.error(
         t(msg("Allow pop-ups to connect {{name}}."), { name: app.name })
       )
@@ -1271,7 +1276,21 @@ export const AppCatalog: Component<{
         ...(connection ? { connectionId: connection.id } : {}),
         ...(alias.trim() ? { alias: alias.trim() } : {}),
       })
-      .then(({ redirectUrl, connectedAccountId }) => {
+      .then(async ({ redirectUrl, connectedAccountId }) => {
+        if (!popup) {
+          if (!initiatingUID) return
+          if (authUser()?.uid !== initiatingUID) {
+            releaseComposioAuthorization(initiatingUID, connectedAccountId)
+            return
+          }
+          try {
+            await openURLForCurrentPlatform(redirectUrl)
+          } catch (error) {
+            releaseComposioAuthorization(initiatingUID, connectedAccountId)
+            throw error
+          }
+          return
+        }
         popup.location.href = redirectUrl
 
         const flow: ActiveConnectionPopup = {
@@ -1316,7 +1335,8 @@ export const AppCatalog: Component<{
       // as a second `.then` argument it would miss the second, leaving a blank
       // window open, no message, and an unhandled rejection (DITTO-1788).
       .catch(() => {
-        popup.close()
+        popup?.close()
+        if (authUser()?.uid !== initiatingUID) return
         toast.error(
           t(msg("Couldn't start the {{name}} connection."), {
             name: app.name,
