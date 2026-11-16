@@ -53,7 +53,6 @@ import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
-import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
@@ -702,7 +701,6 @@ const FullApp = () => {
                           <ModalProvider registry={modalRegistry}>
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
-                              <DesktopCommandController />
                               <Show
                                 when={
                                   window.dittoDesktop?.capabilities
@@ -754,11 +752,5 @@ function SimulatorSnapshotController() {
 
   onSettled(() => installSimulatorHooks(threads, queryClient, owner))
 
-  return null
-}
-
-function DesktopCommandController() {
-  const { setActiveThreadId } = useThreads()
-  onSettled(() => installDesktopCommandHandler({ setActiveThreadId }))
   return null
 }

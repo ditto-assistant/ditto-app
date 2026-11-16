@@ -112,6 +112,7 @@ const mocks = vi.hoisted(() => ({
   agents: [] as ChatAgent[],
   openMainAgent: vi.fn(),
   openNewChat: vi.fn(),
+  threadsFolded: false,
   openPrimary: vi.fn(),
   openSettings: vi.fn(),
   returnFromSettings: vi.fn(),
@@ -472,7 +473,8 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => false,
+  useFeature: (flag: string) => () =>
+    flag === "fold_threads" && mocks.threadsFolded,
   useFeatures: () => ({ dataUpdatedAt: 0 }),
 }))
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
@@ -676,6 +678,39 @@ describe("Shell desktop sidebar", () => {
     vi.clearAllMocks()
     mocks.openPrimary.mockReset()
   })
+
+  it.each([false, true])(
+    "routes desktop New Chat through the shell with folded threads=%s",
+    (threadsFolded) => {
+      let command: ((value: "new-chat" | "settings") => void) | undefined
+      mocks.threadsFolded = threadsFolded
+      vi.stubGlobal("dittoDesktop", {
+        platform: "electron",
+        onCommand: (listener: typeof command) => {
+          command = listener
+          return () => {
+            command = undefined
+          }
+        },
+      })
+      try {
+        const view = render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+        flush()
+
+        expect(command).toBeDefined()
+        command?.("new-chat")
+        command?.("settings")
+
+        expect(mocks.openNewChat).toHaveBeenCalledTimes(threadsFolded ? 0 : 1)
+        expect(mocks.openSettings).toHaveBeenCalledOnce()
+        view.unmount()
+        expect(command).toBeUndefined()
+      } finally {
+        vi.unstubAllGlobals()
+        mocks.threadsFolded = false
+      }
+    }
+  )
 
   it("finishes an active desktop edge drag when switching to mobile and can resize again", async () => {
     const storageKey = "ditto.v2.desktopSidebarWidth"
