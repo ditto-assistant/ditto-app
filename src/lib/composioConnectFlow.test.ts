@@ -75,6 +75,25 @@ describe("beginComposioBundleRun", () => {
     expect(readComposioBundleRun()?.slugs).toEqual(["gmail", "googlecalendar"])
   })
 
+  it("tells the minter which run each link belongs to, across a resume", async () => {
+    const win = fakeWindow()
+    const mintLink = vi.fn<ComposioLinkNavigator["mintLink"]>(
+      async (slug) => `https://connect.composio.dev/${slug}`
+    )
+    const navigator = { ...navigatorFor(win), mintLink }
+    const run = await beginComposioBundleRun(
+      ["googledocs", "googlesheets"],
+      navigator
+    )
+    await resumeComposioBundleRun(navigator)
+    expect(
+      mintLink.mock.calls.map(([slug, owner]) => [slug, owner.startedAt])
+    ).toEqual([
+      ["googledocs", run.startedAt],
+      ["googlesheets", run.startedAt],
+    ])
+  })
+
   it("skips a toolkit whose link will not mint instead of stalling the run", async () => {
     const win = fakeWindow()
 

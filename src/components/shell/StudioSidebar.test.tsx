@@ -207,7 +207,10 @@ vi.mock("@/lib/apiBase", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/apiBase")>()),
   isDevSettingsTabVisible: () => mocks.devVisible,
 }))
-vi.mock("@/hooks/activeGraphParam", () => ({ activeGraphAlias: () => "main" }))
+vi.mock("@/hooks/activeGraphParam", () => ({
+  activeGraphAlias: () => "main",
+  registerGraphScopedStateReset: () => () => {},
+}))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => undefined,
 }))

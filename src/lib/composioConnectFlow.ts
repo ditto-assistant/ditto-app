@@ -277,8 +277,12 @@ export function composioBundleStepStates(
 }
 
 export interface ComposioLinkNavigator {
-  /** Mints the hosted link for one toolkit and returns its redirect URL. */
-  mintLink: (slug: string) => Promise<string>
+  /**
+   * Mints the hosted link for one toolkit and returns its redirect URL. `run`
+   * is the run the link belongs to, so the attempt it starts can be tagged
+   * with it (see releaseComposioAppAuthorizations).
+   */
+  mintLink: (slug: string, run: ComposioBundleRun) => Promise<string>
   navigate: (url: string) => void
   close: () => void
 }
@@ -300,7 +304,7 @@ async function authorizeFromIndex(
     if (current.status !== "running") break
     const slug = current.slugs[current.index]
     try {
-      const url = await navigator.mintLink(slug)
+      const url = await navigator.mintLink(slug, current)
       navigator.navigate(url)
       return current
     } catch {

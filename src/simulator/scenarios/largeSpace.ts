@@ -413,6 +413,54 @@ export function largeSpaceFixture(
   return { agents, sessions, unread }
 }
 
+/** Both company spaces the large-space scenarios can switch between. */
+export const LARGE_SPACE_COMPANY_KGS = [
+  originalSpecs[LARGE_SPACE_DITTO_SCENARIO].kgID,
+  originalSpecs[LARGE_SPACE_SUBNET_SCENARIO].kgID,
+] as const
+
+/**
+ * Each company space's own Main (`main:<kg>`), as a real space has one once
+ * its Main was written. Switching away from a space while its Main is open
+ * is the DITTO-2802 stale-scope path: without a Main row there is nothing a
+ * switch could carry into the next space.
+ */
+export function largeSpaceCompanyMains(now = LARGE_SPACE_CLOCK): {
+  agents: SimulatorChatAgentRow[]
+  sessions: Session[]
+} {
+  const at = new Date(now - 30 * 24 * HOUR_MS)
+  const agents: SimulatorChatAgentRow[] = []
+  const sessions: Session[] = []
+  for (const kgID of LARGE_SPACE_COMPANY_KGS) {
+    const id = `main:${kgID}`
+    agents.push({
+      id,
+      // The pane leads with this row, the space's "Ditto" card.
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: id,
+      pinned: false,
+      kgId: kgID,
+      lastActivityAt: at,
+    })
+    sessions.push({
+      id,
+      agentId: id,
+      kgID,
+      type: "chat",
+      threadKind: "main",
+      title: "Main Ditto",
+      status: "active",
+      pinned: false,
+      metadata: { kgId: kgID },
+      createdAt: at.toISOString(),
+      updatedAt: at.toISOString(),
+    } as Session)
+  }
+  return { agents, sessions }
+}
+
 const TOOLS = ["Read", "Bash", "Grep", "Edit", "run_code"] as const
 /** About 0.9–1.2 KB per part, as in prod (30 KB over 25 parts at p50; 36 MB over 40,319 parts at the max). */
 const RESULT_BODY =

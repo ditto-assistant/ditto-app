@@ -67,3 +67,10 @@ if ! SIMULATOR_URL="$SIMULATOR_URL" bun run test:simulator-space-switch-refetch;
   dump_log
   exit 1
 fi
+
+# Repeated switches from a Space's Main must keep the active space's scope
+# (DITTO-2802): selection, lookups, agent pane and toasts.
+if ! SIMULATOR_URL="$SIMULATOR_URL" bun run test:simulator-space-switch-scope; then
+  dump_log
+  exit 1
+fi

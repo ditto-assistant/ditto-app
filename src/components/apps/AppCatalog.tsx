@@ -1410,8 +1410,11 @@ export const AppCatalog: Component<{
     signalComposioConnectionComplete()
     clearComposioCallbackParam()
     void resumeComposioBundleRun({
-      mintLink: async (slug) => {
-        const { redirectUrl } = await connect.mutate({ slug })
+      mintLink: async (slug, run) => {
+        const { redirectUrl } = await connect.mutate({
+          slug,
+          bundleRun: run.startedAt,
+        })
         return redirectUrl
       },
       navigate: (url) => {
@@ -2529,7 +2532,11 @@ const CatalogApp: Component<{
                     : "h-8 rounded-full px-3 text-xs shadow-none",
                   props.app.connections.length > 0 && "text-foreground"
                 )}
-                disabled={busy() || props.app.connectionStatus === "connecting"}
+                // A pending sign-in must not lock the app: an abandoned Google
+                // consent screen stays "connecting" until the provider expires
+                // it, and the account manager is where it can be removed or
+                // retried (backend#4606).
+                disabled={busy()}
                 onClick={() =>
                   props.app.connections.length > 0
                     ? props.onManage()
@@ -2621,7 +2628,7 @@ const CatalogApp: Component<{
               : t(msg("Connect {{name}}"), { name: props.app.name })
         }
         ariaHaspopup={props.app.connections.length > 0 ? "dialog" : false}
-        disabled={busy() || props.app.connectionStatus === "connecting"}
+        disabled={busy()}
         onOpen={canConnect() ? open : undefined}
       />
     </Show>
@@ -2857,6 +2864,19 @@ const ConnectionAccountRow: Component<{
             This account can't be used. Restoring access to this saved
             connection isn't available here yet. Adding another account below
             starts a separate connection.
+          </T>
+        </p>
+      </Show>
+      <Show
+        when={
+          !props.connection.needsReconnect &&
+          ["INITIATED", "INITIALIZING"].includes(props.connection.status)
+        }
+      >
+        <p class="text-xs leading-5 text-muted-foreground" role="status">
+          <T>
+            This sign-in hasn't finished. If you closed the sign-in window,
+            disconnect this attempt and connect another account to try again.
           </T>
         </p>
       </Show>

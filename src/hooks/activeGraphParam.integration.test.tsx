@@ -10,7 +10,9 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
 import ViewUrlSync from "@/components/ViewUrlSync"
+import { setSidebarDrill, sidebarDrill } from "@/components/shell/agentPane"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
 import {
   activeGraphAlias,
@@ -203,5 +205,74 @@ describe("graph switch routing", () => {
       expect(window.location.pathname).toBe("/settings/groups")
     )
     expect(window.location.search).toBe("?graph=main")
+  })
+
+  it("closes an agent's drill-in on a switch, but not an app's (DITTO-2802)", async () => {
+    const Harness = () => (
+      <>
+        <ViewUrlSync />
+        <button type="button" onClick={() => setActiveGraphAlias("main")}>
+          Switch to main
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setActiveGraphAlias("omniaura/feedback-triager-51e1d2")
+          }
+        >
+          Switch back
+        </button>
+      </>
+    )
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ThreadProvider>
+          <TestRouter
+            routes={[
+              {
+                path: "*",
+                component: () => (
+                  <GraphParamProvider>
+                    <Harness />
+                  </GraphParamProvider>
+                ),
+              },
+            ]}
+          />
+        </ThreadProvider>
+      </QueryClientProvider>
+    ))
+    await waitFor(() =>
+      expect(activeGraphAlias()).toBe("omniaura/feedback-triager-51e1d2")
+    )
+    const agent: ChatAgent = {
+      id: "external:feedback-triage-946a6b9b",
+      kind: "chat",
+      name: "Feedback triage",
+      mainThreadId: "external:feedback-triage-946a6b9b",
+      kgId: "app_feedback_triager",
+      status: "active",
+      pinned: false,
+      threadCount: 3,
+      lastActivityAt: null,
+      metadata: {},
+      connections: [],
+    }
+    try {
+      setSidebarDrill({ kind: "agent", agent })
+      fireEvent.click(screen.getByRole("button", { name: "Switch to main" }))
+      await waitFor(() => expect(activeGraphAlias()).toBe("main"))
+      // The pane is back on the new space's agents, not the old agent's chats.
+      expect(sidebarDrill()).toBeNull()
+
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      fireEvent.click(screen.getByRole("button", { name: "Switch back" }))
+      await waitFor(() =>
+        expect(activeGraphAlias()).toBe("omniaura/feedback-triager-51e1d2")
+      )
+      expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+    } finally {
+      setSidebarDrill(null)
+    }
   })
 })

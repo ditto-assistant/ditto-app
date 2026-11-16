@@ -52077,6 +52077,158 @@
     "You can now switch spaces even while Ditto refreshes which spaces you can access. The switch completes without getting stuck or interrupting your session.": {
       "hash": "d03b31e033e99ed4",
       "source": "You can now switch spaces even while Ditto refreshes which spaces you can access. The switch completes without getting stuck or interrupting your session."
+    },
+    "{{count}} more results not shown.": {
+      "hash": "b62f80e8da84ccba",
+      "source": "{{count}} more results not shown."
+    },
+    "Activity ({{count}})": {
+      "hash": "0a1dc2e2d891278e",
+      "source": "Activity ({{count}})"
+    },
+    "Agent activity browser": {
+      "hash": "590b5e6052699b62",
+      "source": "Agent activity browser"
+    },
+    "Arguments": {
+      "hash": "7f816072c1c6a23b",
+      "source": "Arguments"
+    },
+    "Conversation history now loads extra details when you open them or scroll to them. Expand activity, recalled memories, reasoning, or earlier items to see more, while the rest of the conversation stays ready to read.": {
+      "hash": "22dc7763fbe9b000",
+      "source": "Conversation history now loads extra details when you open them or scroll to them. Expand activity, recalled memories, reasoning, or earlier items to see more, while the rest of the conversation stays ready to read."
+    },
+    "Couldn't load recalled memories.": {
+      "hash": "9c4f221a40c53c05",
+      "source": "Couldn't load recalled memories."
+    },
+    "Couldn't load the whole message to copy it.": {
+      "hash": "bebc57f8bbff334e",
+      "source": "Couldn't load the whole message to copy it."
+    },
+    "Couldn't load the whole message to edit it.": {
+      "hash": "a406f24cc32537f7",
+      "source": "Couldn't load the whole message to edit it."
+    },
+    "Couldn't load the whole message.": {
+      "hash": "3f1a8d638b90161b",
+      "source": "Couldn't load the whole message."
+    },
+    "Couldn't load this.": {
+      "hash": "a7aa6c86e441699a",
+      "source": "Couldn't load this."
+    },
+    "Explore conversation details as needed": {
+      "hash": "68ae0f0cdee77054",
+      "source": "Explore conversation details as needed"
+    },
+    "Filter activity": {
+      "hash": "3b9995d82ed9ccab",
+      "source": "Filter activity"
+    },
+    "Filter by tool or activity": {
+      "hash": "2d87544219be2857",
+      "source": "Filter by tool or activity"
+    },
+    "Hide activity": {
+      "hash": "48c1eb7648df6d3f",
+      "source": "Hide activity"
+    },
+    "Load more ({{size}} KB left)": {
+      "hash": "2da44f847ac24d3e",
+      "source": "Load more ({{size}} KB left)"
+    },
+    "Loading activity…": {
+      "hash": "a389c395010ec404",
+      "source": "Loading activity…"
+    },
+    "Loading recalled memories…": {
+      "hash": "ebc995b4c0a045a0",
+      "source": "Loading recalled memories…"
+    },
+    "Loading result…": {
+      "hash": "8dee741b42973b68",
+      "source": "Loading result…"
+    },
+    "Loading the rest…": {
+      "hash": "d6a35f17e1486885",
+      "source": "Loading the rest…"
+    },
+    "No result recorded.": {
+      "hash": "245c69fe6e855818",
+      "source": "No result recorded."
+    },
+    "Open activity and earlier messages on demand": {
+      "hash": "13505acc08bcf95d",
+      "source": "Open activity and earlier messages on demand"
+    },
+    "Show {{count}} earlier items": {
+      "hash": "0a427afcfb953808",
+      "source": "Show {{count}} earlier items"
+    },
+    "Show 1 earlier item": {
+      "hash": "c8fceaee89b40cf2",
+      "source": "Show 1 earlier item"
+    },
+    "Show activity": {
+      "hash": "e0978c4b0ffe9733",
+      "source": "Show activity"
+    },
+    "Show more activity": {
+      "hash": "a9a6d95d12aebdf7",
+      "source": "Show more activity"
+    },
+    "This item can't be loaded.": {
+      "hash": "9c2f66216e0f7f41",
+      "source": "This item can't be loaded."
+    },
+    "This item is too large to show here ({{size}} KB).": {
+      "hash": "9ea1b519f50b286a",
+      "source": "This item is too large to show here ({{size}} KB)."
+    },
+    "Use full messages with confidence": {
+      "hash": "edb377181c3fb69a",
+      "source": "Use full messages with confidence"
+    },
+    "When you copy or edit a long message, Ditto loads its full text first instead of using an incomplete preview.": {
+      "hash": "7cbdc8e57de0621a",
+      "source": "When you copy or edit a long message, Ditto loads its full text first instead of using an incomplete preview."
+    },
+    "Open chats and agents in the selected space": {
+      "hash": "689cd7361e3b3cb1",
+      "source": "Open chats and agents in the selected space"
+    },
+    "Switch between spaces reliably": {
+      "hash": "9823b08cf6e86d11",
+      "source": "Switch between spaces reliably"
+    },
+    "When you switch spaces several times, Ditto now opens chats and agents from the space you selected instead of carrying over a view from the previous one.": {
+      "hash": "fb7d4f392a5ce09f",
+      "source": "When you switch spaces several times, Ditto now opens chats and agents from the space you selected instead of carrying over a view from the previous one."
+    },
+    "{{appName}} didn't connect because the sign-in wasn't finished. Connect it again to retry.": {
+      "hash": "815e0aad20d494d7",
+      "source": "{{appName}} didn't connect because the sign-in wasn't finished. Connect it again to retry."
+    },
+    "If an app sign-in is left unfinished, you can retry connecting it instead of waiting for the attempt to expire. The app remains available to manage while it is connecting, and Ditto shows a retryable error if the connection doesn't complete.": {
+      "hash": "006580304cf8d42a",
+      "source": "If an app sign-in is left unfinished, you can retry connecting it instead of waiting for the attempt to expire. The app remains available to manage while it is connecting, and Ditto shows a retryable error if the connection doesn't complete."
+    },
+    "Recover from an unfinished sign-in": {
+      "hash": "6ea9411f25961a2c",
+      "source": "Recover from an unfinished sign-in"
+    },
+    "Retry app connections": {
+      "hash": "0b930ffd4d7ffc03",
+      "source": "Retry app connections"
+    },
+    "Still signing you in. Press Stop again in a moment.": {
+      "hash": "f6795a9ac3b16b91",
+      "source": "Still signing you in. Press Stop again in a moment."
+    },
+    "This sign-in hasn't finished. If you closed the sign-in window, disconnect this attempt and connect another account to try again.": {
+      "hash": "0827bd0f8a2c7935",
+      "source": "This sign-in hasn't finished. If you closed the sign-in window, disconnect this attempt and connect another account to try again."
     }
   }
 }
