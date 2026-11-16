@@ -59,6 +59,8 @@
     "test:simulator-wide-csv-layout": "bun scripts/tests/simulator-wide-csv-layout.ts",
     "test:simulator-home-links-layout": "bun scripts/tests/simulator-home-links-layout.ts",
     "test:simulator-home-links-layout:ci": "bash scripts/tests/run-simulator-home-links-layout-ci.sh",
+    "test:simulator-touch-focus": "bun scripts/tests/simulator-touch-focus.ts",
+    "test:simulator-touch-focus:ci": "bash scripts/tests/run-simulator-touch-focus-ci.sh",
     "test:simulator-empty-account": "bun scripts/tests/simulator-empty-account.ts",
     "test:simulator-empty-account:ci": "bash scripts/tests/run-simulator-empty-account-ci.sh",
     "test:simulator-welcome-connect-layout": "bun scripts/tests/simulator-welcome-connect-layout.ts",
