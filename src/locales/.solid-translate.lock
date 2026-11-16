@@ -52241,6 +52241,18 @@
     "Pause older-message loading when you leave": {
       "hash": "a34bb69b4fe48b7f",
       "source": "Pause older-message loading when you leave"
+    },
+    "Keep controls responsive during refreshes": {
+      "hash": "e897ceff80bbfb31",
+      "source": "Keep controls responsive during refreshes"
+    },
+    "The sidebar fold and notifications drawer now respond without waiting for data to refresh after a reload or space switch. Their contents load just after the controls open, so you can use them sooner.": {
+      "hash": "422b02aee422a01b",
+      "source": "The sidebar fold and notifications drawer now respond without waiting for data to refresh after a reload or space switch. Their contents load just after the controls open, so you can use them sooner."
+    },
+    "Use the sidebar and notifications sooner": {
+      "hash": "6b6b818b60ec1c3e",
+      "source": "Use the sidebar and notifications sooner"
     }
   }
 }
