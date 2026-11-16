@@ -128,7 +128,8 @@ async function paint(page: Page, field: string, container?: string) {
             .filter(
               (layer) =>
                 layer !== "none" &&
-                !/rgba\([^)]*,\s*0\)/.test(layer) &&
+                // rgba(…, 0), oklab(… / 0), oklch(… / 0) or transparent.
+                !/(rgba\((?:[^,)]*,){3}|\/)\s*0\)/.test(layer) &&
                 !/transparent/.test(layer)
             )
             .join(", ") || "none"
