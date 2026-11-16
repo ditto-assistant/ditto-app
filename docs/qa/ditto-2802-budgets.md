@@ -264,3 +264,107 @@ can close the menu between a visibility read and a click, so a toggle can reopen
 it. This is a driver robustness correction, not an app performance improvement.
 Earlier launcher/space-switch timeouts remain incomplete; no app root cause is
 inferred from those timeouts alone. The frozen b2 matrix continues unchanged.
+
+## Chrome interactivity on load and space switch
+
+Target (Peyton, 2026-11-16): opening a space, the sidebar open/close button and
+the notifications bell ignored clicks for a noticeable number of seconds. The
+always-visible chrome must respond from the moment it can be clicked, whatever
+data is still landing.
+
+### Instrument
+
+`scripts/tests/simulator-chrome-interactivity.ts`, one control per fresh
+context, so one control's drawer never makes another inert. As soon as the real
+control (not a skeleton stand-in) is hit-testable it is clicked with a trusted
+CDP click, then again every 100 ms until a click produces its visible result.
+A toggle that is held flips back with the next click, as a user hammering it
+would see. Per attempt it records Event Timing input delay (unreported entries
+bounded at 16 ms), click-to-visible sampled after paint (rAF, then
+MessageChannel), and the long tasks overlapping the attempt. A response is a
+state change the after-paint sampler recorded; a state seen between two paints
+does not count. Every attempt without a visible result is classified:
+**blocked** (input delay > 50 ms, or long tasks over half the attempt window),
+**held** (dispatched promptly on the control, no DOM change: a transaction or
+boundary waiting on something else; the sidebar toggle's own localStorage write
+proves its handler ran), or **missed** (the click did not land on the control).
+
+| Control | Selector | Visible result |
+| --- | --- | --- |
+| Sidebar toggle | `.shell-sidebar-toggle` | `aria-expanded`, `.desktop-sidebar[data-sidebar-state]`, the pane's box |
+| Notifications bell | `.island-anchor button.card-indicator-toggle` | `aria-expanded`, `#header-notifications-drawer[data-active]` |
+| Memory switcher | header `button[aria-label^='Memory:']` | `aria-expanded`, the "Choose memory" list |
+| Search | `.studio-panel-search` | the header search panel (and whether its input is the disabled fallback) |
+| Settings | `.studio-footer-settings-icon` | selected state, the Settings exit control |
+| Composer | Home or chat composer | a typed character landing (the app focuses it by itself, so focus is not attributable) |
+| Agent row | a non-current `.bot-row__open` | `aria-current="page"` |
+
+For the bell and the sidebar it also records when the data-backed content
+behind the toggle is visible (the drawer's list or empty state, the folded
+pane's Launcher). Scenarios: `personal-cold` (no `?graph=`, the heavy personal
+directory), `company-20k-cold`, `company-50k-cold`, `personal-warm` (settle,
+let the persister write, reload: the restored cache renders, then refetches),
+and `switch-to-personal`, `switch-to-company-20k`, `switch-to-company-50k`
+(settle in the other space, switch, measure from the switch). Profiles as
+above: native, and 4x/6x CPU with CDP 400 ms / 50,000 B/s assets plus 1,500 ms
+Scenario Sim latency. `CI_SIM_SLOW` holds one mocked path longer, which makes
+a hold deterministic: `bun run test:simulator-chrome-hold:ci` is the regression
+check (warm reload, conversation history held 4 s, exit 1 on any held click).
+
+### Proposed budget
+
+Every control, every context, from the moment the real control is hit-testable:
+
+| Metric | Budget |
+| --- | --- |
+| Held clicks (handler ran, visible result waited on unrelated data) | 0 |
+| Click-to-visible, every attempt, after paint (production Solid build) | <= 100 ms native; <= 250 ms at 4x/6x |
+| Input delay p95 / max over chrome clicks | <= 50 ms / <= 100 ms |
+| Real chrome hit-testable after first contentful paint | <= 750 ms native; throttled reported, not gated until the cold asset path is fixed (below) |
+| Content behind a toggle (drawer list, folded tools) after the click | <= 250 ms when nothing is held; while a hold runs it may wait for it, the toggle may not |
+
+### Root causes
+
+1. **Held chrome toggles (fixed in ditto-app#4215).** On a warm reload, and
+   on a space switch under throttle, the restored or graph-scoped queries
+   refetch in one Solid transaction. It stays held until the slowest
+   *render-read* refetch lands; every other result that lands meanwhile is
+   held with it (one record held 4,021 ms and ~250 writes). In Solid 2 a
+   flush that reads a node another transaction holds joins that transaction
+   (`joinFuture` in `@solidjs/signals`, rule A15). The sidebar fold mounted the
+   folded header tools, whose `<Launcher>` calls `useAgentPaneDirectory()`;
+   opening the bell mounted `NotificationList`, which creates query observers
+   and reads notification state. Both reads joined the hold, so the click's own
+   `aria-expanded` waited with it. Evidence (Solid observe build,
+   `attribution.history("hold")` plus a stack log in `joinFuture`, never
+   committed): with the conversation history held 4 s on a warm reload the
+   bell click's flush joined held transactions 617 times and the sidebar's 562
+   times on main, and 0 times with `createDeferredOpen`. Reverting only the
+   drawer-body deferral, or only the folded-tools deferral, brings its control's
+   joins back. Splitting the bell's class lists and `AppToaster`'s effects was
+   measured as unnecessary and is not part of the change.
+2. **The hold itself (open).** The transaction is held by projections that
+   render-read a *refetching* query: `ConversationProvider`
+   (`useConversationHistory`, the conversation history) and `OnboardingGate`.
+   Until it lands, every refetched result on screen (counts, the notification
+   list, the folded tools) keeps the restored value. Reading those through the
+   settled cache (the `useActiveGraphState` pattern from #4203) would end it at
+   the source. Not changed here: `useConversationHistory` belongs to the
+   history paging work in ditto-app#4207.
+3. **Real chrome appears late under throttle (open, partly simulator cost).**
+   Before the shell mounts, `FullApp`'s outer `Loading` shows `AppSkeleton`,
+   whose header buttons are inert placeholders. At native the real chrome is
+   hit-testable 0.3-0.6 s after first contentful paint. At 4x/6x with slow 3G
+   it is ~39-41 s: a cold 250-file, 1.6 MB asset waterfall at 50,000 B/s,
+   then evaluation and the first render. At 6x CPU with no network throttle
+   the first render alone took 9.6 s between first paint and the chrome
+   (Solid runtime 3.4 s, the simulator-only `mockFetchDittoAPI` 1.4 s, zod
+   schemas 1.2 s, solid-query 1.2 s, DOM 1.2 s self time), and its longest
+   task at native is a forced style/layout of the first DOM from
+   `ContinueHome`'s `scrollParent()` (`getComputedStyle` walk) and the chat
+   scroll controller's `toLatest`. This delays the chrome's appearance, not its
+   clicks, and the simulator mock inflates it: INCONCLUSIVE for production.
+4. **Blocked clicks are rare once the chrome exists.** At native 0-2 blocked
+   attempts per three-context cell, on main and the change alike; throttled
+   cells measured none. Input delay p95 is 16 ms in most cells and 49-54 ms in
+   the worst.
