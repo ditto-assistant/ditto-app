@@ -55,6 +55,16 @@ const cases: FieldCase[] = [
     open: async () => {},
     field: "#main-content textarea",
   },
+  {
+    // A plain settings field: its focus ring is box-shadow: var(--app-focus-ring).
+    id: "account-first-name",
+    open: async (page) => {
+      await page.evaluate(() =>
+        window.__dittoSimulator!.openSettingsTab("general")
+      )
+    },
+    field: "input[name='firstName']",
+  },
 ]
 
 const failures: string[] = []
@@ -109,7 +119,20 @@ async function paint(page: Page, field: string, container?: string) {
           s.outlineStyle === "none" || parseFloat(s.outlineWidth) === 0
             ? "none"
             : `${s.outlineWidth} ${s.outlineStyle} ${s.outlineColor}`
-        return { outline, boxShadow: s.boxShadow }
+        // A fully transparent layer paints nothing: the touch rule resolves
+        // --app-focus-ring to one, which serializes differently from "none".
+        const boxShadow =
+          s.boxShadow
+            .split(/,(?![^(]*\))/)
+            .map((layer) => layer.trim())
+            .filter(
+              (layer) =>
+                layer !== "none" &&
+                !/rgba\([^)]*,\s*0\)/.test(layer) &&
+                !/transparent/.test(layer)
+            )
+            .join(", ") || "none"
+        return { outline, boxShadow }
       }
       return {
         field: read(field),
@@ -228,9 +251,12 @@ async function keyboardCase(browser: Browser, theme: Theme) {
       return
     }
     measured += 1
+    if (!focus.container) {
+      failures.push(`${label}: container ${test.container} not found`)
+      return
+    }
     const visible =
-      focus.container?.outline !== "none" ||
-      (focus.container?.boxShadow ?? "none") !== "none"
+      focus.container.outline !== "none" || focus.container.boxShadow !== "none"
     if (!visible)
       failures.push(`${label}: keyboard focus shows no indicator on the field`)
     if (focus.field?.outline !== "none")
