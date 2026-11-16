@@ -52229,6 +52229,18 @@
     "This sign-in hasn't finished. If you closed the sign-in window, disconnect this attempt and connect another account to try again.": {
       "hash": "0827bd0f8a2c7935",
       "source": "This sign-in hasn't finished. If you closed the sign-in window, disconnect this attempt and connect another account to try again."
+    },
+    "Ditto now loads older conversation pages only while the transcript is visible, avoiding unnecessary work after you leave a chat. If you leave while a page is loading, Ditto resumes the request when you return so you can keep browsing earlier messages.": {
+      "hash": "736224bc16cb2039",
+      "source": "Ditto now loads older conversation pages only while the transcript is visible, avoiding unnecessary work after you leave a chat. If you leave while a page is loading, Ditto resumes the request when you return so you can keep browsing earlier messages."
+    },
+    "Load chat history when you need it": {
+      "hash": "cc2899da3beff317",
+      "source": "Load chat history when you need it"
+    },
+    "Pause older-message loading when you leave": {
+      "hash": "a34bb69b4fe48b7f",
+      "source": "Pause older-message loading when you leave"
     }
   }
 }
