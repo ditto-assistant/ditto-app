@@ -21,7 +21,7 @@
  */
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { chromium, type Browser, type Page } from "playwright"
+import { type Browser, chromium, type Page } from "playwright"
 import { version } from "../../package.json"
 
 const base = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173/").replace(
@@ -91,7 +91,9 @@ async function load(page: Page, theme: Theme) {
     document.documentElement.classList.contains("dark")
   )
   if (dark !== (theme === "dark"))
-    throw new Error(`expected the ${theme} theme, the page rendered dark=${dark}`)
+    throw new Error(
+      `expected the ${theme} theme, the page rendered dark=${dark}`
+    )
 }
 
 /** Outline and box-shadow of the field and its container, as painted. */
@@ -150,7 +152,9 @@ async function touchCase(browser: Browser, theme: Theme, test: FieldCase) {
     const focus = await paint(page, test.field, test.container)
     if (shots) {
       mkdirSync(shots, { recursive: true })
-      await page.screenshot({ path: join(shots, `${label.replaceAll("/", "-")}.png`) })
+      await page.screenshot({
+        path: join(shots, `${label.replaceAll("/", "-")}.png`),
+      })
     }
     if (!focus.focused) {
       failures.push(`${label}: tapping the field did not focus it`)
@@ -158,7 +162,9 @@ async function touchCase(browser: Browser, theme: Theme, test: FieldCase) {
     }
     measured += 1
     if (focus.field?.outline !== "none")
-      failures.push(`${label}: focused field has outline ${focus.field?.outline}`)
+      failures.push(
+        `${label}: focused field has outline ${focus.field?.outline}`
+      )
     if (focus.field?.boxShadow !== rest.field?.boxShadow)
       failures.push(
         `${label}: focus changed the field's box-shadow from ${rest.field?.boxShadow} to ${focus.field?.boxShadow}`
@@ -196,7 +202,9 @@ async function keyboardCase(browser: Browser, theme: Theme) {
   try {
     await load(page, theme)
     await test.open(page)
-    await page.locator(test.field).waitFor({ state: "visible", timeout: 20_000 })
+    await page
+      .locator(test.field)
+      .waitFor({ state: "visible", timeout: 20_000 })
     // Tab from the element just before the field, so focus arrives by keyboard.
     await page.evaluate((selector) => {
       const input = document.querySelector<HTMLElement>(selector)!
@@ -211,7 +219,9 @@ async function keyboardCase(browser: Browser, theme: Theme) {
     const focus = await paint(page, test.field, test.container)
     if (shots) {
       mkdirSync(shots, { recursive: true })
-      await page.screenshot({ path: join(shots, `${label.replaceAll("/", "-")}.png`) })
+      await page.screenshot({
+        path: join(shots, `${label.replaceAll("/", "-")}.png`),
+      })
     }
     if (!focus.focused) {
       failures.push(`${label}: Tab did not reach the search field`)
@@ -247,7 +257,8 @@ try {
 
 const expected = cases.length * 2 + 2
 console.log(`measured=${measured}/${expected} failures=${failures.length}`)
-if (measured !== expected) failures.push(`only ${measured} of ${expected} cases measured`)
+if (measured !== expected)
+  failures.push(`only ${measured} of ${expected} cases measured`)
 if (failures.length) {
   for (const failure of failures) console.error(`FAIL ${failure}`)
   process.exit(1)

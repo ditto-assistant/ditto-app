@@ -181,21 +181,21 @@ body.platform-native.native-keyboard-animating
    Hardware keyboards on desktop keep the rings above. */
 @media (hover: none) and (pointer: coarse) {
   :where(
-      input:not(
-          [type="checkbox"],
-          [type="radio"],
-          [type="range"],
-          [type="button"],
-          [type="submit"],
-          [type="reset"],
-          [type="file"],
-          [type="color"],
-          [type="image"]
-        ),
-      textarea,
-      select,
-      [contenteditable]:not([contenteditable="false"])
-    ):focus {
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [type="file"],
+      [type="color"],
+      [type="image"]
+    ),
+    textarea,
+    select,
+    [contenteditable]:not([contenteditable="false"])
+  ):focus {
     --app-focus-ring: 0 0 #0000 !important;
     --tw-ring-shadow: 0 0 #0000 !important;
     --tw-ring-offset-shadow: 0 0 #0000 !important;
