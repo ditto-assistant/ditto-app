@@ -1574,6 +1574,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
+  const showRoast = createMemo(() => mainSurface() === "roast")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showArchive = createMemo(() => mainSurface() === "archived")
@@ -1827,6 +1828,16 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             <Loading fallback={<SurfaceSkeleton />}>
               <TemporaryChatSurface />
             </Loading>
+          </Match>
+
+          <Match when={showRoast()}>
+            <LazyShow
+              load={() => import("@/components/roast/RoastSurface")}
+              cacheKey="roast-surface"
+              fallback={<SurfaceSkeleton />}
+            >
+              {(RoastSurface) => <RoastSurface />}
+            </LazyShow>
           </Match>
 
           <Match when={showSettings()}>

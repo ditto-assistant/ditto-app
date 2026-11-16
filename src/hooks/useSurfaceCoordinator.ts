@@ -22,6 +22,7 @@ import {
   requestMainAgent,
   requestMemories,
   requestNewChat,
+  requestRoast,
   requestSettings,
   requestStudio,
   requestTemporaryChats,
@@ -123,6 +124,8 @@ export interface SurfaceCoordinator {
   /** Ditto Code mode: the agent-tasks surface's Code view (`/code`). */
   openCode: () => void
   openBrowser: () => void
+  /** Roast with receipts: a sourced roast of the person's own memory. */
+  openRoast: () => void
   applyView: (view: ParsedView) => void
 }
 
@@ -270,6 +273,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestFriends()
   }
 
+  const openRoast = (): void => {
+    leaveCardSurface()
+    requestRoast()
+  }
+
   const openFriendSearch = (): void => {
     {
       leaveCardSurface()
@@ -387,6 +395,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "temporary":
         openTemporaryChats()
         break
+      case "roast":
+        openRoast()
+        break
       case "settings":
         openSettings(view.settingsTab ?? undefined)
         break
@@ -456,6 +467,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openAgentTasks: guarded(openAgentTasks),
     openCode: guarded(openCode),
     openBrowser,
+    openRoast: guarded(openRoast),
     applyView: guarded(applyView),
   }
 }

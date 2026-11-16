@@ -1044,6 +1044,7 @@ const resolvedSimulatorFeatures = () => ({
     : {}),
   ...simulatorCodeRouterFeatures(),
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
+  roast_receipts: true,
   ...simulatorFlagOverrides(),
 })
 

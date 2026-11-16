@@ -1177,6 +1177,7 @@ function ShellHeader(props: {
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",
+        roast: "Roast",
         // Desktop renders SettingsHeaderSwitcher instead.
         settings: "Settings",
         archived: "Archive",

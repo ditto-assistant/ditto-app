@@ -23,6 +23,7 @@ import {
   simulatorTopSubjectDetails,
   simulatorTopSubjectMemories,
 } from "../mockFetchDittoAPI"
+import { simulatorRoastMemories } from "./roast"
 
 import {
   LARGE_SPACE_20K_SCENARIO,
@@ -181,6 +182,7 @@ function knownMemories(): SimulatorMemoryRecord[] {
     ...simulatorSearchMemories,
     ...subjectOnlyMemories,
     ...recalledMemories(),
+    ...simulatorRoastMemories(),
   ]
 }
 

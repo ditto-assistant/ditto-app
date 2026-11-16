@@ -35,6 +35,7 @@ import {
  *   /files/insights      memory insights
  *   /files/about-you     what Ditto knows about you
  *   /temporary           temporary chats (legacy /search redirects here)
+ *   /roast               Roast with receipts (a sourced roast of your memory)
  *   /settings[/:tab]     settings, including the pages that were Customize
  *                        (instructions, spaces, models, workflows, Ditto Code,
  *                        agents, apps, MCP)
@@ -101,6 +102,7 @@ export const VIEW_PATH_HEADS: ReadonlySet<string> = new Set([
   "browser",
   "search",
   "temporary",
+  "roast",
   // Retired Customize prefixes (DITTO-2472); they redirect into Settings.
   "ai",
   "connections",
@@ -221,6 +223,13 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
     case "temporary":
       return {
         surface: "temporary",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
+    case "roast":
+      return {
+        surface: "roast",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -363,6 +372,8 @@ export function buildViewPath(args: {
       return "/browser"
     case "temporary":
       return "/temporary"
+    case "roast":
+      return "/roast"
     case "settings":
       // Friends and Archive are pages of their own; every other tab, including
       // the former Customize pages, is /settings/<tab>.
