@@ -921,6 +921,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     let succeeded = false
     try {
       succeeded = await conversationHistory.fetchNextPageIfIdle()
+      if (succeeded && resumeOlderPage === scope) resumeOlderPage = undefined
       if (succeeded && underfill && feedKey() === scope)
         underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
     } catch (error) {
@@ -931,7 +932,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           where: "Chat history",
           onRetry: () => {
             autoLoadFailed.delete(scope)
-            if (feedKey() === scope) void fetchApproachingOlderMessages()
+            if (feedKey() !== scope) return
+            // A retry pressed away from the transcript runs on return.
+            if (canPageHistory()) void fetchApproachingOlderMessages()
+            else resumeOlderPage = scope
           },
         })
       }
@@ -1523,7 +1527,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // where nobody reads them. A head refresh is left alone, and the pages
   // already held stay (the cancel reverts to the cache as it stands). The
   // reader did ask for that page, so it is asked for again on their return;
-  // a reader parked at the oldest row has no scroll left to ask with.
+  // a reader parked at the oldest row has no scroll left to ask with. The
+  // ask is kept until a page for it has landed.
   let resumeOlderPage: string | undefined
   createEffect(transcriptShown, (shown, wasShown) => {
     if (
@@ -1545,10 +1550,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (!shown || fetching) return
       requestAnimationFrame(() => {
         if (feedKey() !== scope || !feedScroll?.element.isConnected) return
-        if (resumeOlderPage === scope) {
-          resumeOlderPage = undefined
-          void fetchApproachingOlderMessages()
-        } else if (
+        if (resumeOlderPage === scope) void fetchApproachingOlderMessages()
+        // Skipped by its own guard when the resumed page just started.
+        if (
           feedScroll.metrics().maxScroll === 0 &&
           feedScroll.element.querySelector(".message-pair[data-message-id]")
         )
