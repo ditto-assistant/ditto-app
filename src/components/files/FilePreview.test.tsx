@@ -597,6 +597,36 @@ describe("FilePreview", () => {
     }
   )
 
+  it.each([true, false])(
+    "downloads an unsupported file from its desktop preview with storage URL present %s",
+    async (withURL) => {
+      const binary = {
+        ...artifact,
+        title: "Workspace backup",
+        path: "uploads/workspace-backup.bin",
+        originalFilename: "workspace-backup.bin",
+        artifactType: "attachment",
+        fileType: "bin",
+        contentType: "application/octet-stream",
+        fileURL: withURL
+          ? "https://storage.example.com/workspace-backup.bin"
+          : "",
+        content: "",
+        editable: false,
+      }
+      mocks.read.data = { artifact: binary, content: "", revision: 3 }
+      vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      try {
+        renderPreview()
+        const download = screen.getByRole("button", { name: "Download file" })
+        await fireEvent.click(download)
+        expect(mocks.download).toHaveBeenCalledExactlyOnceWith(binary)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
+
   it("disables an in-flight Download and skips it in drawer keyboard navigation", async () => {
     mocks.downloading.mockReturnValue(true)
     renderPreview()

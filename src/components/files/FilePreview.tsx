@@ -107,6 +107,7 @@ import { useFriends } from "@/hooks/useFriends"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
+import { isDesktopApp } from "@/lib/platform"
 import {
   artifactDisplayKind,
   artifactOpenURL,
@@ -1987,6 +1988,8 @@ export default function FilePreview(props: {
                 displayKind={displayKind()}
                 plainText={isPlainText()}
                 docxEnabled={docxEnabled()}
+                onDownload={download}
+                downloading={fileDownload.downloading(file().id)}
                 onBack={props.onBack}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
@@ -2118,10 +2121,35 @@ function ArtifactPreview(props: {
   displayKind: ReturnType<typeof artifactDisplayKind> | "markdown"
   plainText: boolean
   docxEnabled: boolean
+  onDownload: () => Promise<void>
+  downloading: boolean
   onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
   const openURL = () => artifactOpenURL(props.artifact, props.attachment)
+  const FallbackFileAction = () => (
+    <Show
+      when={isDesktopApp()}
+      fallback={
+        <Show when={openURL()}>
+          {(url) => (
+            <a href={url()} target="_blank" rel="noreferrer">
+              Open file
+            </a>
+          )}
+        </Show>
+      }
+    >
+      <Button
+        type="button"
+        variant="outline"
+        disabled={props.downloading}
+        onClick={() => void props.onDownload()}
+      >
+        <T>Download file</T>
+      </Button>
+    </Show>
+  )
   const storedHtml = () =>
     props.displayKind === "html" && props.content.trim()
       ? extractHtmlDocument(props.content)
@@ -2154,13 +2182,7 @@ function ArtifactPreview(props: {
               ? props.artifact.contentType || "File"
               : "No browser preview is available for this file."}
           </small>
-          <Show when={openURL()}>
-            {(url) => (
-              <a href={url()} target="_blank" rel="noreferrer">
-                Open file
-              </a>
-            )}
-          </Show>
+          <FallbackFileAction />
         </div>
       }
     >
@@ -2297,13 +2319,7 @@ function ArtifactPreview(props: {
           <span class="file-kind">{fileKind(props.artifact)}</span>
           <strong>Word preview is in early access</strong>
           <small>DOCX preview is not enabled for this account yet.</small>
-          <Show when={openURL()}>
-            {(url) => (
-              <a href={url()} target="_blank" rel="noreferrer">
-                Open file
-              </a>
-            )}
-          </Show>
+          <FallbackFileAction />
         </div>
       </Match>
       <Match when={props.displayKind === "pdf" && !!openURL()}>
