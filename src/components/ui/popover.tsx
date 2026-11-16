@@ -1,6 +1,7 @@
 import { Popover as PopoverPrimitive } from "@kobalte/core/popover"
 import { omit } from "solid-js"
 
+import { useDialogOverlayMount } from "@/lib/overlayMount"
 import { cn } from "@/lib/utils"
 import type { ComponentProps } from "@solidjs/web"
 
@@ -14,8 +15,10 @@ function PopoverTrigger(
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
 }
 
+/** Inside a dialog, joins the dialog's layer (see overlayMount.ts). */
 function PopoverPortal(props: ComponentProps<typeof PopoverPrimitive.Portal>) {
-  return <PopoverPrimitive.Portal {...props} />
+  const dialogMount = useDialogOverlayMount()
+  return <PopoverPrimitive.Portal mount={dialogMount} {...props} />
 }
 
 function PopoverContent(
