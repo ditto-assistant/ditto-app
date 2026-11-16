@@ -28,9 +28,15 @@ vi.mock("@/lib/toast", () => ({
     error: feedback.error,
   },
 }))
-vi.mock("@/components/notifications/notificationList", () => ({
-  getNotificationScopeRevision: () => feedback.scope,
-}))
+vi.mock(
+  "@/components/notifications/notificationList",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/components/notifications/notificationList")
+    >()),
+    getNotificationScopeRevision: () => feedback.scope,
+  })
+)
 
 vi.mock("@/api/browserSessions", () => ({
   createBrowserSession: vi.fn(),
@@ -58,6 +64,7 @@ const disconnectLiveView = () =>
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.clearAllMocks()
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
@@ -210,6 +217,50 @@ describe("BrowserSurface chrome", () => {
     )
     expect(screen.queryByText("Pasted into remote browser")).toBeNull()
   })
+
+  it.each([true, false])(
+    "forwards desktop paste through the prompt only in the same account scope (%s)",
+    async (sameScope) => {
+      vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      const readText = vi.fn().mockRejectedValue(new Error("Permission denied"))
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { readText },
+      })
+      vi.mocked(createBrowserSession).mockResolvedValueOnce({
+        id: "qa",
+        viewUrl: "/view",
+        page: { url: "about:blank", title: "" },
+      })
+      vi.mocked(transferBrowserClipboard).mockResolvedValue({ text: "" })
+      render(() => <BrowserSurface />)
+      await screen.findByTitle("Remote browser control")
+
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Paste from clipboard into remote browser",
+        })
+      )
+      const input = await screen.findByRole("textbox", {
+        name: "Clipboard text",
+      })
+      if (!sameScope) feedback.scope += 1
+      await fireEvent.paste(input, {
+        clipboardData: { getData: () => "synthetic clipboard text" },
+      })
+
+      expect(readText).not.toHaveBeenCalled()
+      expect(input).toHaveValue("")
+      if (sameScope) {
+        expect(transferBrowserClipboard).toHaveBeenCalledExactlyOnceWith(
+          "paste",
+          "synthetic clipboard text"
+        )
+      } else {
+        expect(transferBrowserClipboard).not.toHaveBeenCalled()
+      }
+    }
+  )
 
   it("carries no chrome beyond the window controls", async () => {
     vi.mocked(createBrowserSession).mockResolvedValueOnce({

@@ -6,6 +6,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import {
   Clipboard,
@@ -26,8 +27,18 @@ import {
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import { closeBrowser } from "@/hooks/useHomeScreen"
+import { msg, useT } from "@/i18n"
+import { getPlatformInfo, isDesktopApp } from "@/lib/platform"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
 import type { JSX } from "@solidjs/web"
@@ -40,7 +51,14 @@ const WINDOW_SHADOW =
   " 0 2px 8px -2px color-mix(in oklch, var(--foreground) 10%, transparent)"
 
 export default function BrowserSurface() {
+  const t = useT()
+  const desktop = isDesktopApp()
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
+  const [pastePrompt, setPastePrompt] = createSignal<{
+    session: BrowserSession
+    scope: number
+  }>()
+  let restoreRemoteFocus = false
   let refreshingTabs = false
   let disposed = false
   const [generation, setGeneration] = createSignal(1)
@@ -163,14 +181,24 @@ export default function BrowserSurface() {
     else toast.info(message, receipt)
   }
 
-  const pasteClipboard = async () => {
-    const scope = getNotificationScopeRevision()
+  const pasteIntoBrowser = async (
+    readText: () => string | Promise<string>,
+    { scope, session } = {
+      scope: getNotificationScopeRevision(),
+      session: viewSession(),
+    }
+  ) => {
     try {
-      if (!navigator.clipboard?.readText)
-        throw new Error("Clipboard access unavailable")
-      // Read on the user's click, then forward directly to the focused remote
-      // page. The value is never placed in app state, logs, or chat history.
-      const text = await navigator.clipboard.readText()
+      // Forward directly without storing the text in UI state.
+      const text = await readText()
+      if (disposed || scope !== getNotificationScopeRevision()) return
+      if (session !== viewSession() || switchingTab()) {
+        clipboardNotice(
+          t(msg("Remote browser changed. Try pasting again.")),
+          scope
+        )
+        return
+      }
       if (!text) {
         clipboardNotice("Clipboard is empty", scope)
         return
@@ -185,9 +213,41 @@ export default function BrowserSurface() {
     } catch {
       clipboardNotice("Couldn’t paste", scope, {
         status: "error",
-        description: "Check clipboard permission and focus a field first.",
+        description: desktop
+          ? t(msg("Focus a field in the remote browser and try again."))
+          : "Check clipboard permission and focus a field first.",
       })
     }
+  }
+
+  const pasteClipboard = () => {
+    if (desktop) {
+      // Electron denies programmatic clipboard reads but allows user paste.
+      const session = viewSession()
+      if (session)
+        setPastePrompt({ session, scope: getNotificationScopeRevision() })
+      return
+    }
+    void pasteIntoBrowser(() => {
+      if (!navigator.clipboard?.readText)
+        throw new Error("Clipboard access unavailable")
+      return navigator.clipboard.readText()
+    })
+  }
+
+  const handleDesktopPaste: JSX.EventHandler<
+    HTMLInputElement,
+    ClipboardEvent
+  > = (event) => {
+    event.preventDefault()
+    const prompt = pastePrompt()
+    setPastePrompt(undefined)
+    if (!prompt) return
+    restoreRemoteFocus = true
+    void pasteIntoBrowser(
+      () => event.clipboardData?.getData("text/plain") ?? "",
+      prompt
+    )
   }
 
   const copySelection = async () => {
@@ -369,6 +429,7 @@ export default function BrowserSurface() {
               size="sm"
               class="h-7 gap-1 px-2 text-xs text-current"
               aria-label="Paste from clipboard into remote browser"
+              aria-haspopup={desktop ? "dialog" : undefined}
               title="Paste from clipboard"
               onClick={pasteClipboard}
             >
@@ -422,6 +483,47 @@ export default function BrowserSurface() {
           </Button>
         </div>
       </div>
+
+      <Show when={desktop}>
+        <Dialog
+          open={!!pastePrompt()}
+          onOpenChange={(open) => {
+            if (!open) setPastePrompt(undefined)
+          }}
+        >
+          <DialogContent
+            onCloseAutoFocus={(event) => {
+              if (!restoreRemoteFocus) return
+              restoreRemoteFocus = false
+              event.preventDefault()
+              untrack(liveViewFrame)?.focus()
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>{t(msg("Paste into remote browser"))}</DialogTitle>
+              <DialogDescription>
+                {t(
+                  msg(
+                    "Press {{shortcut}} to send clipboard text to the remote browser."
+                  ),
+                  {
+                    shortcut: `${getPlatformInfo().modKey}V`,
+                  }
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            <Input
+              aria-label={t(msg("Clipboard text"))}
+              autocomplete="off"
+              spellcheck={false}
+              onInput={(event) => {
+                event.currentTarget.value = ""
+              }}
+              onPaste={handleDesktopPaste}
+            />
+          </DialogContent>
+        </Dialog>
+      </Show>
 
       <Show when={!minimized() && disconnected()}>
         <div class="flex shrink-0 items-center justify-between gap-3 bg-destructive/5 px-3 py-1.5 text-xs">
