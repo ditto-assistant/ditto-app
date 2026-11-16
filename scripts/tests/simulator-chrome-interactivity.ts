@@ -231,10 +231,10 @@ declare global {
       data: PageState
       snapshot: () => Snapshot
       prepare: () => void
-      waitChange: (
-        from: string,
+      waitTransition: (
+        since: number,
         ms: number
-      ) => Promise<{ changed: boolean; now: number; state: string }>
+      ) => Promise<{ changed: boolean; now: number }>
       diagnose: () => { fetching: string[]; fallbacks: string[] }
     }
   }
@@ -512,20 +512,23 @@ function installChromeProbe(control: string) {
     // Nothing to reset between attempts: every control's state is read
     // relative to the moment before its own click.
     prepare: () => {},
-    waitChange: (from, ms) =>
+    // A response is a state change the after-paint sampler recorded, never a
+    // one-off read: a state seen between two paints and gone by the next one
+    // was not visible, and counting it ended attempts that had no result.
+    waitTransition: (since, ms) =>
       new Promise((resolve) => {
         const until = performance.now() + ms
         const check = () => {
-          const state = stateOf(find())
           const now = performance.now()
-          if (state !== from) resolve({ changed: true, now, state })
-          else if (now >= until) resolve({ changed: false, now, state })
+          if (data.transitions.length > since) resolve({ changed: true, now })
+          else if (now >= until) resolve({ changed: false, now })
           else
             requestAnimationFrame(() => {
               const after = new MessageChannel()
               after.port1.onmessage = () => {
                 after.port1.close()
-                check()
+                // The sampler's own message for this frame runs first.
+                setTimeout(check, 0)
               }
               after.port2.postMessage(null)
             })
@@ -817,13 +820,26 @@ async function measureContext(
     if (!snap?.hittable) throw new Error("control never became hit-testable")
 
     let responded = false
-    const pending: { index: number; before: string; driverAt: number }[] = []
+    const pending: {
+      index: number
+      before: string
+      driverAt: number
+      transitionsBefore: number
+    }[] = []
     for (let index = 0; Date.now() - startedAt < cap; index++) {
-      snap = await page.evaluate(() => {
+      const step = await page.evaluate(() => {
         window.__ci!.prepare()
-        return window.__ci!.snapshot()
+        return {
+          snap: window.__ci!.snapshot(),
+          transitions: window.__ci!.data.transitions.length,
+        }
       })
-      if (pending.length && snap.state !== pending.at(-1)!.before) {
+      snap = step.snap
+      // A late response to the previous click, recorded after paint.
+      if (
+        pending.length &&
+        step.transitions > pending.at(-1)!.transitionsBefore
+      ) {
         responded = true
         break
       }
@@ -832,13 +848,18 @@ async function measureContext(
         index--
         continue
       }
-      pending.push({ index, before: snap.state, driverAt: Date.now() })
+      pending.push({
+        index,
+        before: snap.state,
+        driverAt: Date.now(),
+        transitionsBefore: step.transitions,
+      })
       await page.mouse.click(snap.x, snap.y)
       // The composer's visible result is a typed character landing.
       if (control === "composer") await page.keyboard.type("x")
       const result = await page.evaluate(
-        ({ from, ms }) => window.__ci!.waitChange(from, ms),
-        { from: snap.state, ms: CADENCE }
+        ({ since, ms }) => window.__ci!.waitTransition(since, ms),
+        { since: step.transitions, ms: CADENCE }
       )
       if (result.changed) {
         responded = true
