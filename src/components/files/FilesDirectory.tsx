@@ -58,6 +58,7 @@ import {
   sortProjects,
 } from "@/components/files/filesState"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useCreateAgentArtifact,
@@ -126,6 +127,7 @@ interface FilesDirectory {
   filtersActive: Accessor<boolean>
   clearFilters: () => void
   selectedArtifact: Accessor<AgentArtifact | null>
+  fileDownload: ReturnType<typeof useArtifactFileDownload>
   query: Accessor<string>
   setQuery: (value: string) => void
   artifacts: Accessor<AgentArtifact[]>
@@ -286,6 +288,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
+  const fileDownload = useArtifactFileDownload({
+    entry: "file_row",
+    kg: activeGraphKgID,
+  })
   const { handleImageClick } = useImageViewerHandler()
   const [preferences, setPreferences] = createSignal(
     readFilePreferences("", "")
@@ -1344,6 +1350,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         filtersActive,
         clearFilters,
         selectedArtifact,
+        fileDownload,
         query,
         setQuery,
         artifacts,

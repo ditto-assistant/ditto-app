@@ -7,6 +7,7 @@ import {
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
 import { getArtifactKindLabel } from "@/lib/artifactTypes"
+import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { formatTimestamp } from "@/lib/time"
 import {
   DropdownMenu,
@@ -69,6 +70,7 @@ export default function FileRowMenu(props: {
   onToggleFavorite?: () => void
 }) {
   const t = useT()
+  const { fileDownload } = useFilesDirectory()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
 
   const openDetails = (): void => {
@@ -76,8 +78,10 @@ export default function FileRowMenu(props: {
     track("files", { action: "details" })
   }
 
-  const downloadURL = (): string =>
-    props.artifact.downloadURL || props.artifact.fileURL || ""
+  const download = () => {
+    track("files", { action: "download" })
+    void fileDownload.download(props.artifact)
+  }
 
   const copyPath = async (): Promise<void> => {
     const path = props.artifact.path || props.artifact.title || ""
@@ -126,22 +130,18 @@ export default function FileRowMenu(props: {
             <BrandIcon name="copy" />
             <span>Copy path</span>
           </DropdownMenuItem>
-          <Show when={downloadURL()}>
-            {(url) => (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => {
-                    track("files", { action: "download" })
-                    window.open(url(), "_blank", "noopener,noreferrer")
-                  }}
-                >
-                  <BrandIcon name="down" />
-                  <span>Download</span>
-                </DropdownMenuItem>
-              </>
-            )}
-          </Show>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            disabled={fileDownload.downloadingId() !== null}
+            onSelect={download}
+          >
+            <BrandIcon name="down" />
+            <span>
+              {fileDownload.downloading(props.artifact.id)
+                ? t(msg("Downloading…"))
+                : t(msg("Download"))}
+            </span>
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {/* Sibling of the menu, not a child: selecting an item closes the
