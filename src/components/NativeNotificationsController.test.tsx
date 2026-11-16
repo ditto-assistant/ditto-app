@@ -8,6 +8,7 @@ import {
   getNotification,
   isNotificationUnread,
   notificationPeekQueue,
+  notificationsPopoverOpen,
   resetNotificationsForTest,
   setVisibleThread,
   unreadNotificationCount,
@@ -156,6 +157,39 @@ describe("tapped notifications", () => {
       expect(unhandled).not.toHaveBeenCalled()
     } finally {
       process.off("unhandledRejection", unhandled)
+    }
+  })
+
+  it("opens the notifications list for a held tool call instead of following its console href", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    try {
+      await mount()
+      await waitFor(() =>
+        expect(mocks.listeners.has("notificationActionPerformed")).toBe(true)
+      )
+      expect(notificationsPopoverOpen()).toBe(false)
+      mocks.listeners.get("notificationActionPerformed")!({
+        notification: {
+          id: "n-approval",
+          title: "Approval needed: Create document",
+          body: "It has not run.",
+          data: {
+            notificationId: "n-approval",
+            kind: "tool_approval_requested",
+            type: "tool_approval_requested",
+            severity: "warning",
+            href: "/approvals?id=a5aade86-f875-4d6e-8bf2-eefb789b6b1d",
+            resourceType: "tool_approval",
+            resourceId: "a5aade86-f875-4d6e-8bf2-eefb789b6b1d",
+          },
+        },
+      })
+      await waitFor(() => expect(notificationsPopoverOpen()).toBe(true))
+      expect(assign).not.toHaveBeenCalled()
+      expect(mocks.markRead).toHaveBeenCalledWith("n-approval")
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 })
