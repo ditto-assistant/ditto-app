@@ -190,6 +190,7 @@ describe("shell chrome by stage", () => {
   it("shows everything, Personal Space included, once setup ends", () => {
     expect(shown("complete")).toEqual([...all].sort())
     expect(chromeShows("agents", "workspace")).toBe(false)
+    expect(chromeShows("agents", "settings")).toBe(false)
   })
 
   it("names exactly what a stage change reveals", () => {
@@ -197,11 +198,15 @@ describe("shell chrome by stage", () => {
       "chat-tools",
       "notifications",
     ])
-    expect(chromeRevealed("agents", "complete")).toEqual(["workspace"])
+    expect(chromeRevealed("agents", "complete").sort()).toEqual([
+      "settings",
+      "workspace",
+    ])
     expect(chromeRevealed("chat", "chat")).toEqual([])
     // Skipping setup reveals the rest at once.
     expect(chromeRevealed("chat", "complete").sort()).toEqual([
       "navigation",
+      "settings",
       "sidebar",
       "tools",
       "workspace",

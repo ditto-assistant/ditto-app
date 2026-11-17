@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { localServiceName, localServices } from "@/desktop/local-chat-state"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -53,6 +54,7 @@ export default function Launcher(props: {
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
+  const chrome = useShellChrome()
   const pane = useAgentPaneDirectory()
   const tools = () =>
     TOOL_DESTINATIONS.filter((id) =>
@@ -151,11 +153,14 @@ export default function Launcher(props: {
                 />
               )}
             </For>
-            <Cell
-              label={t(msg("Connect apps"))}
-              icon={() => <BrandIcon name="plus" size={18} />}
-              onSelect={() => go(() => surfaces.openSettings("apps"))}
-            />
+            {/* Settings stays shut during conversational onboarding. */}
+            <Show when={chrome.shows("settings")}>
+              <Cell
+                label={t(msg("Connect apps"))}
+                icon={() => <BrandIcon name="plus" size={18} />}
+                onSelect={() => go(() => surfaces.openSettings("apps"))}
+              />
+            </Show>
           </div>
         </DropdownMenuGroup>
         <Show when={window.dittoDesktop?.channels && localServices.length}>

@@ -1,0 +1,240 @@
+#!/usr/bin/env bun
+/**
+ * Conversational onboarding never sends anyone to Settings (DITTO-2778).
+ *
+ * Walks a brand-new account (`?scenario=empty`, `conversational_onboarding`
+ * on) through every onboarding stage on a desktop and a phone viewport:
+ * consent, chat, connect (inbox and messaging decided), agents. At each stage
+ * it opens every menu the stage reveals (the phone's app menu and chat menu,
+ * the account menu, the launcher, the create sheet), presses the Settings
+ * shortcut, and fails if anything on screen links to `/settings` or
+ * `/connections/apps`, offers a Settings entry, or navigated there.
+ *
+ * Then it skips setup and runs the same audit expecting the opposite: the
+ * Settings entries are back. That is the check's own negative control: an
+ * audit that cannot find them there could not have found them earlier.
+ *
+ * Run against `bun run simulator --host 127.0.0.1 --port 3001` (or set
+ * SIMULATOR_URL); `bun run test:simulator-onboarding-no-settings:ci` builds
+ * and serves the simulator itself.
+ */
+import { mkdir } from "node:fs/promises"
+import { chromium, type Page } from "playwright"
+
+const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001").replace(
+  /\/$/,
+  ""
+)
+const OUT =
+  process.env.NO_SETTINGS_ARTIFACTS ?? "artifacts/onboarding-no-settings"
+await mkdir(OUT, { recursive: true })
+
+const failures: string[] = []
+let inspected = 0
+
+type Audit = {
+  links: string[]
+  entries: string[]
+  navigations: string[]
+  settingsOpen: boolean
+}
+
+/** Record every same-document navigation the app makes. */
+const recordNavigations = () => {
+  const w = window as unknown as { __onbNavs?: string[] }
+  w.__onbNavs = []
+  for (const name of ["pushState", "replaceState"] as const) {
+    const original = history[name].bind(history)
+    history[name] = (
+      data: unknown,
+      unused: string,
+      url?: string | URL | null
+    ) => {
+      if (url != null) w.__onbNavs!.push(String(url))
+      return original(data, unused, url)
+    }
+  }
+}
+
+const audit = (page: Page): Promise<Audit> =>
+  page.evaluate(() => {
+    const isSettingsPath = (value: string) => {
+      const url = new URL(value, location.href)
+      return (
+        url.origin === location.origin &&
+        (url.pathname.startsWith("/settings") ||
+          url.pathname.startsWith("/connections/apps"))
+      )
+    }
+    const visible = (el: Element) => {
+      const box = el.getBoundingClientRect()
+      const style = getComputedStyle(el)
+      return box.width > 0 && box.height > 0 && style.visibility !== "hidden"
+    }
+    const links = [...document.querySelectorAll("a[href]")]
+      .map((a) => a.getAttribute("href") ?? "")
+      .filter(isSettingsPath)
+    const entries = [
+      ...document.querySelectorAll("button, a, [role='menuitem']"),
+    ]
+      .filter(visible)
+      .map((el) =>
+        (el.getAttribute("aria-label") || el.textContent || "").trim()
+      )
+      .filter(
+        (label) =>
+          label === "Settings" ||
+          label === "Account" ||
+          label === "More apps" ||
+          label.startsWith("Connect apps") ||
+          label.startsWith("ConnectionManage") ||
+          label === "Use Ditto in ChatGPT or Claude"
+      )
+    const w = window as unknown as { __onbNavs?: string[] }
+    const title =
+      document.querySelector("[data-header-page-title]")?.textContent ?? ""
+    return {
+      links,
+      entries,
+      navigations: (w.__onbNavs ?? []).filter(isSettingsPath),
+      settingsOpen:
+        isSettingsPath(location.href) || title.trim().startsWith("Settings"),
+    }
+  })
+
+async function check(page: Page, where: string, expectSettings = false) {
+  inspected += 1
+  const result = await audit(page)
+  const found =
+    result.links.length +
+    result.entries.length +
+    result.navigations.length +
+    (result.settingsOpen ? 1 : 0)
+  if (expectSettings ? found === 0 : found > 0) {
+    failures.push(`${where}: ${JSON.stringify(result)}`)
+  }
+  console.log(
+    `${expectSettings ? "control" : "audit"} ${where}: found=${found}`
+  )
+}
+
+async function closeMenus(page: Page) {
+  await page.keyboard.press("Escape").catch(() => undefined)
+  await page.waitForTimeout(200)
+  await page.keyboard.press("Escape").catch(() => undefined)
+  await page.waitForTimeout(200)
+}
+
+/**
+ * Open each menu the stage shows and audit it, then the shortcut. In
+ * `control` mode (after setup) only the places that must offer Settings again
+ * are asserted: the desktop pane, the account menu and the phone's app menu.
+ */
+async function walk(
+  page: Page,
+  where: string,
+  mode: "onboarding" | "control" = "onboarding",
+  desktop = true
+) {
+  const control = mode === "control"
+  if (!control) await check(page, `${where} (page)`)
+  else if (desktop) await check(page, `${where} (page)`, true)
+  const menus: [string, string][] = [
+    ["phone app menu", '.shell-header button[aria-label="Open app menu"]'],
+    ["chat menu", ".mobile-agent-menu-trigger"],
+    ["account menu", 'button[aria-label^="Account menu for"]'],
+    ["launcher", 'button[aria-label="Apps, code and tools"]'],
+    ["create", 'button[aria-label="Create"], .create-control'],
+  ]
+  for (const [name, selector] of menus) {
+    const trigger = page.locator(selector).first()
+    if (!(await trigger.isVisible().catch(() => false))) continue
+    await trigger.click().catch(() => undefined)
+    await page.waitForTimeout(400)
+    // Inside the phone's app menu, the account menu is one level deeper.
+    if (name === "phone app menu") {
+      const account = page
+        .locator('#mobile-sidebar button[aria-label^="Account menu for"]')
+        .first()
+      if (await account.isVisible().catch(() => false)) {
+        await account.click().catch(() => undefined)
+        await page.waitForTimeout(400)
+      }
+    }
+    if (!control) await check(page, `${where} › ${name}`)
+    else if (name === "account menu" || name === "phone app menu")
+      await check(page, `${where} › ${name}`, true)
+    await closeMenus(page)
+  }
+  if (!control) {
+    await page.keyboard.press("Meta+Comma").catch(() => undefined)
+    await page.keyboard.press("Control+Comma").catch(() => undefined)
+    await page.waitForTimeout(400)
+    await check(page, `${where} › settings shortcut`)
+    await closeMenus(page)
+  }
+}
+
+const browser = await chromium.launch({ headless: true })
+for (const [name, viewport] of [
+  ["desktop", { width: 1280, height: 800 }],
+  ["mobile", { width: 390, height: 844 }],
+] as const) {
+  const context = await browser.newContext({
+    viewport,
+    isMobile: name === "mobile",
+    hasTouch: name === "mobile",
+  })
+  const page = await context.newPage()
+  await page.addInitScript(recordNavigations)
+  await page.goto(`${BASE}/?scenario=empty`)
+  await page.waitForFunction(() => !!(window as any).__dittoSimulator, null, {
+    timeout: 60_000,
+  })
+  await page.evaluate(() =>
+    (window as any).__dittoSimulator.setFlags({
+      conversational_onboarding: true,
+      chat_onboarding: true,
+    })
+  )
+  await page.reload()
+  await page
+    .getByTestId("consent-card")
+    .waitFor({ state: "visible", timeout: 45_000 })
+
+  const desktop = name === "desktop"
+  await walk(page, `${name} consent`, "onboarding", desktop)
+  await page.getByTestId("consent-agree").click()
+  await page.getByTestId("consent-agreed").waitFor({ timeout: 20_000 })
+  await page.waitForTimeout(900)
+  await walk(page, `${name} chat`, "onboarding", desktop)
+
+  await page.evaluate(() =>
+    (window as any).__dittoSimulator.setOnboardingSteps({
+      inbox: "completed",
+      messaging: "skipped",
+    })
+  )
+  await page.waitForTimeout(900)
+  await walk(page, `${name} connect`, "onboarding", desktop)
+  await page.screenshot({ path: `${OUT}/${name}-connect.png` })
+
+  await page.evaluate(() =>
+    (window as any).__dittoSimulator.setOnboardingSteps({ agents: "completed" })
+  )
+  await page.waitForTimeout(900)
+  await walk(page, `${name} agents`, "onboarding", desktop)
+
+  // Control: once setup is skipped, the same audit finds Settings again.
+  await page.getByTestId("onboarding-skip").click()
+  await page.waitForTimeout(900)
+  await walk(page, `${name} after skip`, "control", desktop)
+  await context.close()
+}
+await browser.close()
+
+console.log(`inspected=${inspected} failures=${failures.length}`)
+if (failures.length) {
+  for (const failure of failures) console.error(`FAIL ${failure}`)
+  process.exit(1)
+}

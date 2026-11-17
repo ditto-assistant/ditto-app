@@ -35,6 +35,7 @@ import {
   settingsReturnSurface,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -69,6 +70,8 @@ export default function StudioSidebar(props: {
   onToggle?: () => void
   onNavigate?: () => void
 }) {
+  // Settings stays shut during conversational onboarding (DITTO-2778).
+  const chrome = useShellChrome()
   if (!props.mobile)
     return (
       <StudioDesktopSidebar
@@ -171,7 +174,9 @@ export default function StudioSidebar(props: {
         </Loading>
       </div>
       <footer class="studio-sidebar-footer studio-pane-foot">
-        <ConnectAppsCard onNavigate={props.onNavigate} />
+        <Show when={chrome.shows("settings")}>
+          <ConnectAppsCard onNavigate={props.onNavigate} />
+        </Show>
         <div class="studio-pane-account">
           <Loading
             fallback={
@@ -180,10 +185,12 @@ export default function StudioSidebar(props: {
           >
             <StudioAccount onNavigate={props.onNavigate} />
           </Loading>
-          <SettingsButton
-            active={settingsActive()}
-            onNavigate={props.onNavigate}
-          />
+          <Show when={chrome.shows("settings")}>
+            <SettingsButton
+              active={settingsActive()}
+              onNavigate={props.onNavigate}
+            />
+          </Show>
         </div>
       </footer>
     </div>
@@ -199,6 +206,8 @@ function StudioDesktopSidebar(props: {
   collapsed?: boolean
   onNavigate?: () => void
 }) {
+  // Settings stays shut during conversational onboarding (DITTO-2778).
+  const chrome = useShellChrome()
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
@@ -331,7 +340,9 @@ function StudioDesktopSidebar(props: {
           </div>
         </div>
         <footer class="studio-panel-foot studio-pane-foot">
-          <ConnectAppsCard onNavigate={props.onNavigate} />
+          <Show when={chrome.shows("settings")}>
+            <ConnectAppsCard onNavigate={props.onNavigate} />
+          </Show>
           <div class="studio-pane-account">
             <Loading
               fallback={
@@ -340,10 +351,12 @@ function StudioDesktopSidebar(props: {
             >
               <StudioAccount onNavigate={props.onNavigate} />
             </Loading>
-            <SettingsButton
-              active={settingsActive()}
-              onNavigate={props.onNavigate}
-            />
+            <Show when={chrome.shows("settings")}>
+              <SettingsButton
+                active={settingsActive()}
+                onNavigate={props.onNavigate}
+              />
+            </Show>
           </div>
         </footer>
       </section>
@@ -469,6 +482,8 @@ function StudioAccount(props: {
   collapsed?: boolean
   onNavigate?: () => void
 }) {
+  // Settings stays shut during conversational onboarding (DITTO-2778).
+  const chrome = useShellChrome()
   const t = useT()
   const identity = useProfileIdentity()
   const surfaces = useSurfaceCoordinator()
@@ -554,12 +569,14 @@ function StudioAccount(props: {
           onNavigate={props.onNavigate}
         />
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() => go(() => surfaces.openSettings("general"))}
-        >
-          <UserRound size={16} aria-hidden="true" />
-          <T>Account</T>
-        </DropdownMenuItem>
+        <Show when={chrome.shows("settings")}>
+          <DropdownMenuItem
+            onSelect={() => go(() => surfaces.openSettings("general"))}
+          >
+            <UserRound size={16} aria-hidden="true" />
+            <T>Account</T>
+          </DropdownMenuItem>
+        </Show>
         <DropdownMenuItem
           closeOnSelect={false}
           aria-label={dark() ? "Switch to light theme" : "Switch to dark theme"}

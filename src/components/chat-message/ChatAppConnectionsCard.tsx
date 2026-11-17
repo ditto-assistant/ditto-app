@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js"
+import { createMemo, createSignal, For, lazy, Loading, Show } from "solid-js"
 import { z } from "zod"
 import AppIcon from "@/components/apps/AppIcon"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
@@ -16,7 +16,11 @@ import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
+import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
+
+// Only conversational onboarding opens it, so it stays out of the chat bundle.
+const ChatAppDialogHost = lazy(() => import("./ChatAppDialogHost"))
 
 const AppSchema = z.object({
   setupInstructions: z.string().optional(),
@@ -96,6 +100,11 @@ export function ChatAppConnectionsCard(props: {
 }) {
   const enabled = useFeature(props.flag ?? "chat_app_discovery")
   const t = useT()
+  // During conversational onboarding nothing leaves the chat for Settings
+  // (DITTO-2778): a chat app's tile opens its connect dialog right here.
+  const onboardingPhase = useConversationalOnboarding()
+  const inOnboarding = () => onboardingPhase() !== null
+  const [dialogAppId, setDialogAppId] = createSignal<string | null>(null)
   const { user } = useAuth()
   const slugs = createMemo(() =>
     [
@@ -253,21 +262,39 @@ export function ChatAppConnectionsCard(props: {
                         </div>
                       }
                     >
-                      <Button
-                        as="a"
-                        variant="outline"
-                        href={
-                          app.connectionStatus === "available"
-                            ? app.connectUrl
-                            : undefined
+                      <Show
+                        when={inOnboarding()}
+                        fallback={
+                          <Button
+                            as="a"
+                            variant="outline"
+                            href={
+                              app.connectionStatus === "available"
+                                ? app.connectUrl
+                                : undefined
+                            }
+                            class={connectionTileClass}
+                            aria-label={t(msg("Connect {{appName}}"), {
+                              appName: app.name,
+                            })}
+                          >
+                            {identity()}
+                          </Button>
                         }
-                        class={connectionTileClass}
-                        aria-label={t(msg("Connect {{appName}}"), {
-                          appName: app.name,
-                        })}
                       >
-                        {identity()}
-                      </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          class={connectionTileClass}
+                          aria-label={t(msg("Connect {{appName}}"), {
+                            appName: app.name,
+                          })}
+                          aria-haspopup="dialog"
+                          onClick={() => setDialogAppId(app.slug)}
+                        >
+                          {identity()}
+                        </Button>
+                      </Show>
                     </Show>
                   }
                 >
@@ -302,6 +329,14 @@ export function ChatAppConnectionsCard(props: {
             </p>
           )}
         </For>
+        <Show when={dialogAppId()}>
+          <Loading fallback={null}>
+            <ChatAppDialogHost
+              appId={dialogAppId()}
+              onClose={() => setDialogAppId(null)}
+            />
+          </Loading>
+        </Show>
       </section>
     </Show>
   )

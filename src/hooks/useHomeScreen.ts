@@ -1,6 +1,7 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
 import { setSecretFormRequest } from "@/lib/secretFormRequest"
+import { settingsHeld } from "@/lib/settingsHold"
 import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
@@ -164,6 +165,8 @@ const requestArchive = () => setMainSurface("archived")
 // is not visible until the next flush, so `setSettingsSurfaceTab("apps");
 // requestSettings()` would otherwise open the previous tab.
 const requestSettings = (tab: SettingsSurfaceTab = latestSettingsTab) => {
+  // Conversational onboarding stays in the chat (src/lib/settingsHold.ts).
+  if (settingsHeld()) return
   if (tab === "friends") return requestFriends()
   if (tab === "archived") return requestArchive()
   const next = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
