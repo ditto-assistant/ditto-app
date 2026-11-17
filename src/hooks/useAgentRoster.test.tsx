@@ -108,3 +108,20 @@ it("keeps the newest card for recent rosters only", async () => {
   expect(kept.length).toBeGreaterThan(0)
   expect(kept.length).toBeLessThan(ids.length)
 })
+
+it("retries a refresh whose refetch failed when the update is replayed", async () => {
+  const { client, adopt, rosterRefreshes } = setup()
+  const id = rosterId(4)
+  const invalidate = vi.mocked(client.invalidateQueries)
+  invalidate.mockRejectedValueOnce(new Error("refetch failed"))
+  await adopt(update(id, 2))
+  await waitFor(() => expect(rosterRefreshes(id, "u1")).toBe(1))
+  // Let the failure settle, then replay: the refresh runs again and succeeds.
+  await Promise.resolve()
+  await adopt(update(id, 2))
+  await waitFor(() => expect(rosterRefreshes(id, "u1")).toBe(2))
+  // Refreshed now: another replay refetches nothing.
+  await adopt(update(id, 2))
+  await Promise.resolve()
+  expect(rosterRefreshes(id, "u1")).toBe(2)
+})

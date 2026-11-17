@@ -153,7 +153,11 @@ export function useAdoptRosterUpdate() {
       .map(String)
       .join("|")
     if (known || !firstRefresh(key)) return
-    void queryClient.invalidateQueries({ queryKey })
+    // A refetch that fails leaves the update unrefreshed, so a later replay of
+    // its marker tries again.
+    void queryClient
+      .invalidateQueries({ queryKey }, { throwOnError: true })
+      .catch(() => refreshed.delete(key))
     if (update.created.length > 0) {
       void queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       void queryClient.invalidateQueries({ queryKey: ["sessions"] })
