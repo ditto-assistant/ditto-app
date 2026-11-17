@@ -37,9 +37,6 @@ const AUTH_POPUP_NAVIGATION_HOSTS = new Set([
 
 const AUTH_CALLBACK_PATH_PREFIXES = ["/__/auth/"] as const
 
-const LINEAR_ISSUE_PATH =
-  /^\/[A-Za-z0-9-]+\/issue\/[A-Za-z][A-Za-z0-9]{0,9}-\d{1,7}(?:\/[^/]+)?\/?$/
-
 const EXTERNAL_LINK_DOMAINS = [
   // Ditto app, support, billing, auth, and source-control destinations.
   "heyditto.ai",
@@ -381,15 +378,36 @@ export function isAuthPopupNavigationURL(
   return AUTH_POPUP_NAVIGATION_HOSTS.has(url.hostname)
 }
 
+function isHomeLinkDestination(url: URL): boolean {
+  if (url.port || url.username || url.password) return false
+
+  switch (url.hostname) {
+    case "linear.app":
+      return /^\/[A-Za-z0-9-]+\/issue\/[A-Za-z][A-Za-z0-9]{0,9}-\d{1,7}(?:\/[^/]+)?\/?$/.test(
+        url.pathname
+      )
+    case "www.figma.com":
+      return /^\/(?:file|design|board|proto|slides|deck)\/[A-Za-z0-9]+(?:\/[^/]+)?\/?$/.test(
+        url.pathname
+      )
+    case "www.youtube.com":
+      return url.pathname === "/watch"
+        ? /^[A-Za-z0-9_-]{11}$/.test(url.searchParams.get("v") ?? "")
+        : /^\/shorts\/[A-Za-z0-9_-]{11}\/?$/.test(url.pathname)
+    default:
+      return (
+        /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.atlassian\.net$/.test(
+          url.hostname
+        ) && /^\/browse\/[A-Z][A-Z0-9_]{1,15}-\d{1,7}\/?$/.test(url.pathname)
+      )
+  }
+}
+
 export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
 
-  if (url.origin === "https://linear.app") {
-    return (
-      !url.username && !url.password && LINEAR_ISSUE_PATH.test(url.pathname)
-    )
-  }
+  if (isHomeLinkDestination(url)) return true
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)

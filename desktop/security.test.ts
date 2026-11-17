@@ -191,6 +191,72 @@ describe("desktop security policy", () => {
     )
   })
 
+  describe("desktop Home link handoffs", () => {
+    it("hands Linear issue links to the external browser", () => {
+      for (const url of [
+        "https://linear.app/ditto/issue/ENG-42",
+        "https://linear.app/ditto/issue/ENG-42/fix-sync?view=activity#comment",
+      ]) {
+        expect(isAllowedExternalURL(url), url).toBe(true)
+        expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe(
+          "open-external"
+        )
+      }
+    })
+
+    it("blocks other Linear routes and noncanonical issue origins", () => {
+      for (const url of [
+        "http://linear.app/ditto/issue/ENG-42",
+        "https://linear.app:8443/ditto/issue/ENG-42",
+        "https://user@linear.app/ditto/issue/ENG-42",
+        "https://linear.app.example.com/ditto/issue/ENG-42",
+        "https://workspace.linear.app/ditto/issue/ENG-42",
+        "https://linear.app/ditto/settings",
+        "https://linear.app/ditto/issue/",
+        "https://linear.app/ditto%2Fsettings/issue/ENG-42",
+      ]) {
+        expect(isAllowedExternalURL(url), url).toBe(false)
+        expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe("block")
+      }
+    })
+
+    it("hands Home's Jira issues, Figma files and YouTube videos to the browser", () => {
+      for (const url of [
+        "https://omniaura-team.atlassian.net/browse/DITTO-2397#comment-12",
+        "https://another-team.atlassian.net/browse/ENG-42",
+        "https://www.figma.com/design/AbC123/Home-Links-v2?node-id=1-2",
+        "https://www.figma.com/file/AbC123",
+        "https://www.figma.com/board/AbC123/Home-Links-v2",
+        "https://www.figma.com/proto/AbC123/Preview",
+        "https://www.figma.com/slides/AbC123/Slides",
+        "https://www.figma.com/deck/AbC123/Slides",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30",
+        "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+      ]) {
+        expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe(
+          "open-external"
+        )
+      }
+    })
+
+    it("limits those Home handoffs to known provider hosts and content routes", () => {
+      for (const url of [
+        "https://omniaura-team.atlassian.net.evil.example/browse/DITTO-2397",
+        "https://omniaura-team.atlassian.net/browse/not-an-issue",
+        "https://omniaura-team.atlassian.net/plugins/servlet/redirect",
+        "https://www.figma.com/settings",
+        "https://www.figma.com/design/",
+        "https://user@www.figma.com/design/AbC123/Home-Links-v2",
+        "https://www.figma.com:8443/design/AbC123/Home-Links-v2",
+        "http://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://www.youtube.com/redirect?v=dQw4w9WgXcQ",
+        "https://www.youtube.com/watch?v=not-a-video-id",
+      ]) {
+        expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe("block")
+      }
+    })
+  })
+
   it("allows only HTTPS OAuth popup routes and app URLs", () => {
     expect(
       isAuthPopupURL(
@@ -325,34 +391,6 @@ describe("desktop security policy", () => {
     expect(isAllowedExternalURL("https://claude.com.evil.example")).toBe(false)
     expect(isAllowedExternalURL("file:///etc/passwd")).toBe(false)
     expect(isAllowedExternalURL("ditto://auth/callback")).toBe(false)
-  })
-
-  it("hands Linear issue links to the external browser", () => {
-    for (const url of [
-      "https://linear.app/ditto/issue/ENG-42",
-      "https://linear.app/ditto/issue/ENG-42/fix-sync?view=activity#comment",
-    ]) {
-      expect(isAllowedExternalURL(url), url).toBe(true)
-      expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe(
-        "open-external"
-      )
-    }
-  })
-
-  it("blocks other Linear routes and noncanonical issue origins", () => {
-    for (const url of [
-      "http://linear.app/ditto/issue/ENG-42",
-      "https://linear.app:8443/ditto/issue/ENG-42",
-      "https://user@linear.app/ditto/issue/ENG-42",
-      "https://linear.app.example.com/ditto/issue/ENG-42",
-      "https://workspace.linear.app/ditto/issue/ENG-42",
-      "https://linear.app/ditto/settings",
-      "https://linear.app/ditto/issue/",
-      "https://linear.app/ditto%2Fsettings/issue/ENG-42",
-    ]) {
-      expect(isAllowedExternalURL(url), url).toBe(false)
-      expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe("block")
-    }
   })
 
   it("classifies main-window navigation separately from external handoffs", () => {
