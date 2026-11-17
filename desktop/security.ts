@@ -390,15 +390,18 @@ export function isAuthPopupNavigationURL(
 
 export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
+  if (
+    url?.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    OFFICIAL_MCP_AUTH_ENDPOINTS.has(url.origin + url.pathname)
+  ) {
+    return true
+  }
   if (!url || url.protocol !== "https:") return false
 
-  return (
-    (!url.username &&
-      !url.password &&
-      OFFICIAL_MCP_AUTH_ENDPOINTS.has(url.origin + url.pathname)) ||
-    EXTERNAL_LINK_DOMAINS.some((domain) =>
-      hostMatchesDomain(url.hostname, domain)
-    )
+  return EXTERNAL_LINK_DOMAINS.some((domain) =>
+    hostMatchesDomain(url.hostname, domain)
   )
 }
 
