@@ -52553,6 +52553,142 @@
     "Understand archived Spaces": {
       "hash": "a81bcb2651122c41",
       "source": "Understand archived Spaces"
+    },
+    "{0} keeps everything. {1} after its data moves.": {
+      "source": "{0} keeps everything. {1} after its data moves.",
+      "hash": "bd32ecfa5964f97a"
+    },
+    "Agree to the Terms to start chatting.": {
+      "source": "Agree to the Terms to start chatting.",
+      "hash": "6fb90acc9f1b156b"
+    },
+    "Before we start, a quick yes from you:": {
+      "source": "Before we start, a quick yes from you:",
+      "hash": "fda286bbd5374537"
+    },
+    "Ditto is still saving its latest memories": {
+      "source": "Ditto is still saving its latest memories",
+      "hash": "0bf3ac84f00a129d"
+    },
+    "Ditto is still saving the latest memories": {
+      "source": "Ditto is still saving the latest memories",
+      "hash": "a3d90d8d7c364dc2"
+    },
+    "Ditto is still saving this account's latest memories": {
+      "source": "Ditto is still saving this account's latest memories",
+      "hash": "bec5712798713d5e"
+    },
+    "Hey, I'm Ditto. I remember what matters to you and help in the apps you already use.": {
+      "source": "Hey, I'm Ditto. I remember what matters to you and help in the apps you already use.",
+      "hash": "cd115e1c96e7ee6c"
+    },
+    "I agree": {
+      "source": "I agree",
+      "hash": "99955b75e0544165"
+    },
+    "I use AI to process what you share, so I can help": {
+      "source": "I use AI to process what you share, so I can help",
+      "hash": "9d340a5222f2c028"
+    },
+    "Keeps everything": {
+      "source": "Keeps everything",
+      "hash": "e3b95137d50e42fa"
+    },
+    "Merge history": {
+      "source": "Merge history",
+      "hash": "a0d1f0485a5ca655"
+    },
+    "One personal Space with both histories. Topics with the same name are combined; all memories are kept. Its chats come over as their own agent, named after this Space, next to your Main agent.": {
+      "source": "One personal Space with both histories. Topics with the same name are combined; all memories are kept. Its chats come over as their own agent, named after this Space, next to your Main agent.",
+      "hash": "0536af4ee75fe81b"
+    },
+    "Review account merges with confidence": {
+      "source": "Review account merges with confidence",
+      "hash": "2717e78007ff5c22"
+    },
+    "See what Combine does and keep track of finished merges": {
+      "source": "See what Combine does and keep track of finished merges",
+      "hash": "22d38e6dddfecc81"
+    },
+    "Start with a prompt": {
+      "source": "Start with a prompt",
+      "hash": "71ede043d1f2795d"
+    },
+    "Thanks! Ask me anything to get started.": {
+      "source": "Thanks! Ask me anything to get started.",
+      "hash": "34267241ffd22240"
+    },
+    "The merge wizard explains that Combine brings the other account’s chats into their own agent, and clearly identifies which account keeps its data and which Ditto will delete. Completed merges now remain available in Merge history. If Ditto is still saving recent memories, wait and try again.": {
+      "source": "The merge wizard explains that Combine brings the other account’s chats into their own agent, and clearly identifies which account keeps its data and which Ditto will delete. Completed merges now remain available in Merge history. If Ditto is still saving recent memories, wait and try again.",
+      "hash": "89b66cba81cb2153"
+    },
+    "Wait a minute for its newest memories to finish saving, then try again, so none of them are left behind.": {
+      "source": "Wait a minute for its newest memories to finish saving, then try again, so none of them are left behind.",
+      "hash": "534d0d0510632537"
+    },
+    "Wait a minute for them to finish saving, then try again.": {
+      "source": "Wait a minute for them to finish saving, then try again.",
+      "hash": "47fbc5c68ce4a55f"
+    },
+    "We've updated our Terms. A quick yes to keep going:": {
+      "source": "We've updated our Terms. A quick yes to keep going:",
+      "hash": "a4082569f3f0c568"
+    },
+    "What's shared": {
+      "source": "What's shared",
+      "hash": "8ff4d52e95859d28"
+    },
+    "You agree to our Terms of Service": {
+      "source": "You agree to our Terms of Service",
+      "hash": "95af20154a458962"
+    },
+    "Accept Terms from a welcome chat": {
+      "hash": "3f44e4cba26132e7",
+      "source": "Accept Terms from a welcome chat"
+    },
+    "Attachment previews that use temporary file links now display correctly in the desktop app.": {
+      "hash": "d9fb846438585cfa",
+      "source": "Attachment previews that use temporary file links now display correctly in the desktop app."
+    },
+    "Expand recalled memories directly below the reply to browse the list in context. Open a memory to view it, and menus and other overlays opened from an agent message now stay above its details dialog.": {
+      "hash": "3b8ac30a4b9bd8c7",
+      "source": "Expand recalled memories directly below the reply to browse the list in context. Open a memory to view it, and menus and other overlays opened from an agent message now stay above its details dialog."
+    },
+    "Follow Ditto’s system updates in chat": {
+      "hash": "2d5a8d0a746b8ad9",
+      "source": "Follow Ditto’s system updates in chat"
+    },
+    "Open recalled memories without losing your place": {
+      "hash": "741927153b2fe8f2",
+      "source": "Open recalled memories without losing your place"
+    },
+    "Restore attachment previews": {
+      "hash": "5400b982c9ad96fc",
+      "source": "Restore attachment previews"
+    },
+    "Review consent with Ditto in chat": {
+      "hash": "346bb36a9707fb4e",
+      "source": "Review consent with Ditto in chat"
+    },
+    "See system notifications as chat markers": {
+      "hash": "0812d7815be64676",
+      "source": "See system notifications as chat markers"
+    },
+    "View attachments on desktop": {
+      "hash": "c4d5f7598ad404c9",
+      "source": "View attachments on desktop"
+    },
+    "When Ditto sends a system notification, its first line now appears as a marker above Ditto’s message instead of looking like something you wrote. Notifications without a marker remain hidden from the conversation.": {
+      "hash": "3deea0621ee41e11",
+      "source": "When Ditto sends a system notification, its first line now appears as a marker above Ditto’s message instead of looking like something you wrote. Notifications without a marker remain hidden from the conversation."
+    },
+    "When Ditto turns on conversational onboarding for your account, a new chat can welcome you with a consent card for the Terms and AI processing. Review the linked policies and choose whether to agree; you can also opt in to product emails. If you need to accept updated Terms, Ditto presents the consent card without restarting the rest of setup.": {
+      "hash": "dda5510af5effebe",
+      "source": "When Ditto turns on conversational onboarding for your account, a new chat can welcome you with a consent card for the Terms and AI processing. Review the linked policies and choose whether to agree; you can also opt in to product emails. If you need to accept updated Terms, Ditto presents the consent card without restarting the rest of setup."
+    },
+    "Work with recalled memories in chat": {
+      "hash": "ff1154edb21103f8",
+      "source": "Work with recalled memories in chat"
     }
   }
 }
