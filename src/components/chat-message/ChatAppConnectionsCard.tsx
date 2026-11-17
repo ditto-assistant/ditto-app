@@ -358,7 +358,13 @@ export function ChatAppConnectionsCard(props: {
               </div>
             }
           >
-            <Loading fallback={null}>
+            <Loading
+              fallback={
+                <p class="mt-3 text-sm text-muted-foreground" role="status">
+                  {t(msg("Opening…"))}
+                </p>
+              }
+            >
               <ChatAppDialogHost
                 appId={dialogAppId()}
                 onClose={() => setDialogAppId(null)}

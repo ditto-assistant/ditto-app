@@ -99,8 +99,12 @@ export default function ChatAppDialogHost(props: {
             clearOnboardingReturn()
             throw error
           }
+          // handleConnect has already sent the tab to the authorize page for an
+          // oauth challenge, so the marker is (re)set even if the dialog was
+          // closed while the connect was pending.
           leaving = step.kind === "challenge" && step.challenge.kind === "oauth"
-          if (!leaving) clearOnboardingReturn()
+          if (leaving) setOnboardingReturn("/")
+          else clearOnboardingReturn()
           if (step.kind === "done" && !signal?.aborted) props.onClose()
           return step
         }}

@@ -103,6 +103,22 @@ describe("ChatAppDialogHost", () => {
     expect(takeOnboardingReturn()).toBe("/")
   })
 
+  it("still returns to the chat when it closed while the connect was pending", async () => {
+    setApps([{ id: "slack", name: "Slack" }])
+    render(() => <ChatAppDialogHost appId="slack" onClose={vi.fn()} />)
+    await screen.findByTestId("app-dialog")
+    let resolve!: (step: unknown) => void
+    state.handleConnect = () => new Promise((r) => (resolve = r))
+    const pending = state.dialog!.onConnect("slack", {})
+    state.dialog!.onOpenChange(false)
+    resolve({
+      kind: "challenge",
+      challenge: { kind: "oauth", prompt: "https://x.test", state: "s" },
+    })
+    await pending
+    expect(takeOnboardingReturn()).toBe("/")
+  })
+
   it("clears the chat return when the dialog closes without leaving", async () => {
     setApps([{ id: "slack", name: "Slack" }])
     const onClose = vi.fn()

@@ -296,7 +296,8 @@ for (const [name, viewport] of [
       await page.screenshot({ path: `${OUT}/${name}-skip-opens-settings.png` })
     }
   } else {
-    await page.getByTestId("onboarding-skip").click()
+    inspected += 1
+    await open(page, '[data-testid="onboarding-skip"]', `${name} skip setup`)
   }
   await page.waitForTimeout(900)
   await walk(page, `${name} after skip`, "control", desktop)
