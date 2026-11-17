@@ -15,10 +15,15 @@ import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import CameraModal from "@/components/modals/CameraModal"
 import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
+import {
+  awaitingConsent,
+  useConversationalOnboarding,
+} from "@/components/onboarding/conversationalOnboardingState"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
 import { Eye } from "@/components/shell/AppIcons"
+import { BrandIcon } from "@/components/shell/Brand"
 import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
 import Shell from "@/components/shell/Shell"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -55,6 +60,10 @@ export default function HomeScreen() {
   const aiDataConsent = useAIDataConsent()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  // While Ditto's chat asks for consent (conversational onboarding), that
+  // card records it: no composer, and no AI-consent dialog of the shell's own.
+  const onboardingPhase = useConversationalOnboarding()
+  const consentInChat = () => awaitingConsent(onboardingPhase())
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
@@ -169,6 +178,7 @@ export default function HomeScreen() {
   createEffect(
     () =>
       !showTOS() &&
+      !consentInChat() &&
       !tosCheck.loading &&
       tosCheck.hasAccepted &&
       !aiDataConsent.isPromptOpen() &&
@@ -265,6 +275,17 @@ export default function HomeScreen() {
                     }
                     sendMessage={
                       <Switch>
+                        <Match when={consentInChat()}>
+                          <div
+                            class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
+                            data-testid="composer-awaiting-consent"
+                          >
+                            <BrandIcon name="lock" size={16} />
+                            <span>
+                              <T>Agree to the Terms to start chatting.</T>
+                            </span>
+                          </div>
+                        </Match>
                         <Match when={activeGraph().status === "loading"}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                             <span>

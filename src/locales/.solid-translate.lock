@@ -52537,6 +52537,22 @@
     "Your last export expired": {
       "hash": "b0dd0d9c74310bac",
       "source": "Your last export expired"
+    },
+    "Its owner archived this Space, so it's left out of memory search. It comes back if they restore it.": {
+      "hash": "facdf50721abcfd5",
+      "source": "Its owner archived this Space, so it's left out of memory search. It comes back if they restore it."
+    },
+    "Know when the owner archives a subscribed Space": {
+      "hash": "551224a01da20220",
+      "source": "Know when the owner archives a subscribed Space"
+    },
+    "Settings now marks the Space as archived and explains that it stays out of memory search until its owner restores it.": {
+      "hash": "0cda8095e271ca44",
+      "source": "Settings now marks the Space as archived and explains that it stays out of memory search until its owner restores it."
+    },
+    "Understand archived Spaces": {
+      "hash": "a81bcb2651122c41",
+      "source": "Understand archived Spaces"
     }
   }
 }

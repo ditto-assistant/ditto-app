@@ -109,6 +109,8 @@ describe("MemorySchema", () => {
       "chat_platform",
       "approval_outcome",
       "workflow_authoring",
+      "away_digest",
+      "system_notification",
     ]) {
       expect(
         MemorySchema.parse({ ...makeMemory(), messageOrigin }).messageOrigin
