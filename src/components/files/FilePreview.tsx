@@ -1987,6 +1987,8 @@ export default function FilePreview(props: {
                 displayKind={displayKind()}
                 plainText={isPlainText()}
                 docxEnabled={docxEnabled()}
+                onDownload={download}
+                downloading={fileDownload.downloading(file().id)}
                 onBack={props.onBack}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
@@ -2118,6 +2120,8 @@ function ArtifactPreview(props: {
   displayKind: ReturnType<typeof artifactDisplayKind> | "markdown"
   plainText: boolean
   docxEnabled: boolean
+  onDownload: () => Promise<void>
+  downloading: boolean
   onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
@@ -2319,6 +2323,8 @@ function ArtifactPreview(props: {
           <PdfPreview
             url={openURL()}
             filename={props.artifact.title || props.artifact.path}
+            onDownload={props.onDownload}
+            downloading={props.downloading}
             class="pdf-preview"
           />
         </Loading>

@@ -18,10 +18,14 @@ class ResizeObserverStub {
 
 const objectURL = "blob:http://localhost/connected-attachment"
 
-function renderPreview() {
+function renderPreview(onDownload?: () => Promise<void>) {
   return render(() => (
     <AppTranslationProvider>
-      <PdfPreview url={objectURL} filename="Report.PDF" />
+      <PdfPreview
+        url={objectURL}
+        filename="Report.PDF"
+        onDownload={onDownload}
+      />
     </AppTranslationProvider>
   ))
 }
@@ -57,6 +61,22 @@ describe("PDF preview fallback", () => {
       download: "Report.PDF",
     })
     expect(fetchPdfPreviewBlob).toHaveBeenCalledOnce()
+  })
+
+  it("uses the owning file surface's download action on desktop", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    const download = vi.fn(async () => {})
+    const save = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {})
+    renderPreview(download)
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Download PDF" })
+    )
+
+    expect(download).toHaveBeenCalledOnce()
+    expect(save).not.toHaveBeenCalled()
   })
 
   it("opens the original PDF in a new tab on web", async () => {

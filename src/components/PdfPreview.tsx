@@ -34,6 +34,8 @@ const MAX_RENDER_WIDTH = 1400
 const PdfPreview: Component<{
   url: string
   filename: string
+  onDownload?: () => Promise<void>
+  downloading?: boolean
   class?: string
 }> = (props) => {
   const t = useT()
@@ -164,12 +166,16 @@ const PdfPreview: Component<{
   }
 
   const downloadPDF = async () => {
-    if (saving()) return
-    const { url } = props
-    const name = normalizeFilename(props.filename, "file.pdf") || "file.pdf"
-    const filename = /\.pdf$/i.test(name) ? name : `${name}.pdf`
+    if (saving() || props.downloading) return
+    const { url, onDownload } = props
     setSaving(true)
     try {
+      if (onDownload) {
+        await onDownload()
+        return
+      }
+      const name = normalizeFilename(props.filename, "file.pdf") || "file.pdf"
+      const filename = /\.pdf$/i.test(name) ? name : `${name}.pdf`
       if (url.startsWith("blob:")) {
         downloadObjectURL(url, filename)
       } else {
@@ -226,7 +232,7 @@ const PdfPreview: Component<{
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={saving()}
+                  disabled={saving() || props.downloading}
                   onClick={() => void downloadPDF()}
                 >
                   <Download class="h-4 w-4" />
