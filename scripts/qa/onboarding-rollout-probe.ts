@@ -1,0 +1,169 @@
+// Release QA probe for conversational onboarding (DITTO-2676 / DITTO-2776).
+// Drives a preview with minted accounts and prints PASS/FAIL/INCONCLUSIVE lines.
+// Env: BASE (preview origin), SCOPE (e.g. pr4280), PW_FILE (per-PR password file), OUT (screenshot dir).
+// Accounts (handle -> role): fresh, fresh-mobile (flag on, never accepted Terms), fresh-noflag (flag off),
+// established (flag on, Terms accepted, onboarding complete).
+import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright"
+import { mkdirSync, readFileSync } from "node:fs"
+
+const BASE = process.env.BASE!
+const SCOPE = process.env.SCOPE!
+const PW = readFileSync(process.env.PW_FILE!, "utf8").trim()
+const OUT = process.env.OUT ?? "shots"
+mkdirSync(OUT, { recursive: true })
+const email = (handle: string) => `${SCOPE}-${handle}@preview-test.heyditto.ai`
+
+const results: string[] = []
+const rec = (ok: boolean | null, name: string, detail = "") =>
+  results.push(`${ok === null ? "INCONCLUSIVE" : ok ? "PASS" : "FAIL"} ${name}${detail ? ` | ${detail}` : ""}`)
+
+const DESKTOP: BrowserContextOptions = { viewport: { width: 1440, height: 900 } }
+const MOBILE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+
+type Net = { profilePatches: string[]; profileGets: string[]; accepts: number[]; acks: number[]; api: number }
+
+function watchNet(page: Page): Net {
+  const net: Net = { profilePatches: [], profileGets: [], accepts: [], acks: [], api: 0 }
+  page.on("request", (r) => {
+    if (r.url().includes("/api/v5/onboarding/profile") && r.method() === "PATCH") net.profilePatches.push(r.postData() ?? "")
+  })
+  page.on("response", async (r) => {
+    const u = r.url()
+    if (u.includes("/api/")) net.api++
+    if (u.includes("/terms-of-service/accept")) net.accepts.push(r.status())
+    if (u.includes("/user-acknowledgements") && r.request().method() === "PUT") net.acks.push(r.status())
+    if (u.includes("/api/v5/onboarding/profile") && r.request().method() === "GET" && r.ok())
+      net.profileGets.push(await r.text().catch(() => ""))
+  })
+  return net
+}
+
+async function login(page: Page, handle: string) {
+  await page.goto(`${BASE}/login?method=email`, { waitUntil: "domcontentloaded" })
+  await page.waitForSelector('input[type="email"]', { timeout: 60_000 })
+  await page.fill('input[type="email"]', email(handle))
+  await page.fill('input[type="password"]', PW)
+  await page.getByRole("button", { name: /sign in/i }).first().click()
+  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 60_000 })
+  await page.waitForTimeout(6_000)
+}
+
+async function meetDittoModalVisible(page: Page) {
+  return page.getByRole("dialog").filter({ hasText: /Meet Ditto/i }).first().isVisible().catch(() => false)
+}
+
+async function freshFlow(browser: Browser, handle: string, label: string, opts: BrowserContextOptions) {
+  const ctx = await browser.newContext(opts)
+  const page = await ctx.newPage()
+  const net = watchNet(page)
+  try {
+    await login(page, handle)
+    rec(net.api > 0, `${label}: real /api traffic`, `responses=${net.api} url=${page.url()}`)
+    const card = page.getByTestId("consent-card")
+    let shown = true
+    try { await card.waitFor({ state: "visible", timeout: 25_000 }) } catch { shown = false }
+    await page.screenshot({ path: `${OUT}/${label}-1-consent.png` })
+    rec(shown, `${label}: consent card in the chat`, page.url())
+    rec(!(await meetDittoModalVisible(page)), `${label}: no Meet Ditto modal`)
+    rec(!(await page.getByText(/A new version of Ditto is ready/i).first().isVisible().catch(() => false)), `${label}: no update banner over consent`)
+    if (!shown) return
+    const box = card.locator('input[type="checkbox"]').first()
+    const hasBox = (await box.count()) > 0
+    rec(hasBox && !(await box.isChecked()), `${label}: optional newsletter box present and unticked`, `present=${hasBox}`)
+    const cardBox = await card.boundingBox()
+    const agreeBox = await page.getByTestId("consent-agree").boundingBox()
+    if (cardBox && agreeBox) {
+      const leftGap = agreeBox.x - cardBox.x
+      rec(leftGap < 48 && agreeBox.width < cardBox.width * 0.6, `${label}: agree button right-sized and left-aligned`,
+        `leftGap=${Math.round(leftGap)} width=${Math.round(agreeBox.width)}/${Math.round(cardBox.width)}`)
+    } else rec(null, `${label}: button geometry`, "no boxes")
+    for (const name of [/terms/i, /privacy/i]) {
+      const link = card.getByRole("link", { name }).first()
+      const b = await link.boundingBox().catch(() => null)
+      rec(!!b && b.height >= 20, `${label}: ${name.source} link tappable`, b ? `h=${Math.round(b.height)}` : "missing")
+    }
+    // Agree.
+    await page.getByTestId("consent-agree").click()
+    let agreed = true
+    try { await page.getByTestId("consent-agreed").waitFor({ state: "visible", timeout: 30_000 }) } catch { agreed = false }
+    await page.waitForTimeout(2_000)
+    await page.screenshot({ path: `${OUT}/${label}-2-agreed.png` })
+    rec(agreed, `${label}: agreeing collapses the card to an Agreed reply`)
+    rec(net.accepts.some((s) => s >= 200 && s < 300), `${label}: Terms accept recorded`, `statuses=${net.accepts.join(",")}`)
+    rec(net.acks.some((s) => s >= 200 && s < 300), `${label}: AI consent acknowledgement recorded`, `statuses=${net.acks.join(",")}`)
+    const patched = net.profilePatches.join(" ")
+    rec(/chat-consent/.test(patched) && /"terms"/.test(patched), `${label}: profile PATCH writes terms + chat-consent`, patched.slice(0, 200))
+    // First message and reply.
+    const composer = page.getByPlaceholder(/Message Ditto/i).first()
+    try {
+      await composer.waitFor({ state: "visible", timeout: 20_000 })
+      await composer.click()
+      await composer.pressSequentially("Hi Ditto! In one sentence, what can you help me with?", { delay: 15 })
+      await page.keyboard.press("Enter")
+      await page.locator('[data-turn-phase="finished"]').first().waitFor({ state: "visible", timeout: 120_000 })
+      await page.waitForTimeout(1_500)
+      await page.screenshot({ path: `${OUT}/${label}-3-first-reply.png` })
+      rec(true, `${label}: first message gets a finished reply`)
+    } catch (e) {
+      await page.screenshot({ path: `${OUT}/${label}-3-first-reply-fail.png` })
+      rec(false, `${label}: first message gets a finished reply`, String(e).slice(0, 200))
+    }
+    // Reload: consent must not come back; server profile carries the steps.
+    net.profileGets.length = 0
+    await page.reload({ waitUntil: "domcontentloaded" })
+    await page.waitForTimeout(8_000)
+    await page.screenshot({ path: `${OUT}/${label}-4-reload.png` })
+    rec(!(await page.getByTestId("consent-card").isVisible().catch(() => false)) && !(await meetDittoModalVisible(page)),
+      `${label}: reload does not ask for consent again`)
+    const prof = net.profileGets.at(-1) ?? ""
+    rec(/chat-consent/.test(prof) && /"terms"\s*:\s*"completed"/.test(prof), `${label}: server profile after reload has terms + chat-consent`, prof.slice(0, 220))
+  } catch (e) {
+    rec(false, `${label}: probe error`, String(e).slice(0, 300))
+    await page.screenshot({ path: `${OUT}/${label}-error.png` }).catch(() => {})
+  } finally {
+    await ctx.close()
+  }
+  // Second device: a brand-new context must not see consent again.
+  const ctx2 = await browser.newContext(opts)
+  const p2 = await ctx2.newPage()
+  try {
+    await login(p2, handle)
+    await p2.waitForTimeout(4_000)
+    await p2.screenshot({ path: `${OUT}/${label}-5-second-device.png` })
+    rec(!(await p2.getByTestId("consent-card").isVisible().catch(() => false)) && !(await meetDittoModalVisible(p2)),
+      `${label}: second device does not ask for consent again`)
+  } catch (e) {
+    rec(false, `${label}: second device error`, String(e).slice(0, 200))
+  } finally {
+    await ctx2.close()
+  }
+}
+
+async function observe(browser: Browser, handle: string, label: string, expect: "no-consent" | "flag-off") {
+  const ctx = await browser.newContext(DESKTOP)
+  const page = await ctx.newPage()
+  try {
+    await login(page, handle)
+    await page.waitForTimeout(4_000)
+    await page.screenshot({ path: `${OUT}/${label}.png` })
+    const card = await page.getByTestId("consent-card").isVisible().catch(() => false)
+    const modal = await meetDittoModalVisible(page)
+    const onb = new URL(page.url()).pathname.startsWith("/onboarding")
+    if (expect === "no-consent")
+      rec(!card && !modal && !onb, `${label}: established account is not pulled back into onboarding`, `card=${card} modal=${modal} url=${page.url()}`)
+    else rec(!card && (modal || onb), `${label}: flag off keeps today's consent path`, `card=${card} modal=${modal} onboardingRoute=${onb}`)
+  } catch (e) {
+    rec(false, `${label}: probe error`, String(e).slice(0, 200))
+  } finally {
+    await ctx.close()
+  }
+}
+
+const browser = await chromium.launch()
+await observe(browser, "established", "established", "no-consent")
+await observe(browser, "fresh-noflag", "fresh-noflag", "flag-off")
+await freshFlow(browser, "fresh", "fresh-desktop", DESKTOP)
+await freshFlow(browser, "fresh-mobile", "fresh-mobile", MOBILE)
+await browser.close()
+console.log(results.join("\n"))
+console.log(`checks=${results.length} fail=${results.filter((r) => r.startsWith("FAIL")).length} inconclusive=${results.filter((r) => r.startsWith("INCONCLUSIVE")).length}`)
