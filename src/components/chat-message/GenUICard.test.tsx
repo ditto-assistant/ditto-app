@@ -19,7 +19,10 @@ vi.mock("./GenUIBillingControl", () => ({
 
 // Drafts are keyed by uiId and outlive the component on purpose, so they
 // outlive a test too unless the suite says otherwise.
-afterEach(() => clearAllGenUIDrafts())
+afterEach(() => {
+  clearAllGenUIDrafts()
+  vi.unstubAllGlobals()
+})
 
 const reviewCard: GenUICardValue = {
   kind: "gen_ui",
@@ -90,6 +93,31 @@ it("never renders a free-text agent reply for a pending billing card", async () 
   expect(screen.queryByRole("textbox")).toBeNull()
 })
 describe("GenUICard", () => {
+  it("hands suggested resource links to the desktop shell", () => {
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    const url = "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
+    render(() => (
+      <GenUICard
+        value={{
+          ...reviewCard,
+          sections: [
+            {
+              ...reviewCard.sections[0],
+              type: "links",
+              items: [{ ...reviewCard.sections[0].items[0], value: url }],
+            },
+          ],
+        }}
+      />
+    ))
+
+    expect(fireEvent.click(screen.getByRole("link", { name: "Open" }))).toBe(
+      false
+    )
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+  })
+
   it("submits through the composer seam and resolves its deck lifecycle", async () => {
     const submitted = vi.fn()
     const stop = onGenUIResponse(async (request) => {

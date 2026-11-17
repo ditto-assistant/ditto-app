@@ -8,6 +8,7 @@ import {
 } from "lucide-solid"
 import { createSignal, Show } from "solid-js"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -37,6 +38,7 @@ interface MemoryResultCardProps {
 
 export function MemoryResultCard(props: MemoryResultCardProps) {
   const t = useT()
+  const followDesktopExternalLink = useDesktopExternalLink()
   const { viewMemory, isLoading } = useMemoryViewer()
   const [isExpanded, setIsExpanded] = createSignal(false)
 
@@ -155,6 +157,7 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
               href={href()}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={followDesktopExternalLink}
               class="text-xs text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 flex-1 break-all"
             >
               {props.result.title || props.result.url}
