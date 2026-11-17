@@ -1038,7 +1038,6 @@ describe("ChatContactsSidebar", () => {
         { target: { value: "Code" } }
       )
       flush()
-      await new Promise((done) => setTimeout(done, 50))
       expect(screen.queryByText("Code endpoint")).toBeNull()
       expect(screen.queryByText("Code legacy work")).toBeNull()
     }
