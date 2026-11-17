@@ -52253,6 +52253,42 @@
     "Use the sidebar and notifications sooner": {
       "hash": "6b6b818b60ec1c3e",
       "source": "Use the sidebar and notifications sooner"
+    },
+    "Keep tapped fields clear": {
+      "hash": "ad711ce3d0788cee",
+      "source": "Keep tapped fields clear"
+    },
+    "Make text fields easier to use on touch screens": {
+      "hash": "04b918a23ce8c81d",
+      "source": "Make text fields easier to use on touch screens"
+    },
+    "On touch screens, tapping a text field no longer adds a dark focus box inside its border. Keyboard focus remains clearly visible on desktop, including around search fields.": {
+      "hash": "de7a595a3d10587f",
+      "source": "On touch screens, tapping a text field no longer adds a dark focus box inside its border. Keyboard focus remains clearly visible on desktop, including around search fields."
+    },
+    "Choosing Camera from the composer menu no longer leaves the menu active while the camera opens. When you return from the camera or a file picker, an extra tap will no longer trigger another composer action.": {
+      "hash": "f6f1a26a8d6653b5",
+      "source": "Choosing Camera from the composer menu no longer leaves the menu active while the camera opens. When you return from the camera or a file picker, an extra tap will no longer trigger another composer action."
+    },
+    "Prevent extra actions after taking a photo": {
+      "hash": "e5b1bd39b6a621e4",
+      "source": "Prevent extra actions after taking a photo"
+    },
+    "Use the camera from the composer": {
+      "hash": "7a936652604e7d8e",
+      "source": "Use the camera from the composer"
+    },
+    "Clearer focus in Settings": {
+      "hash": "9e00c2b6c31d3b7d",
+      "source": "Clearer focus in Settings"
+    },
+    "Focus rings around Settings fields and controls are no longer clipped at the edge of the scroll area. Keyboard navigation stays clear across Settings pages and screen sizes.": {
+      "hash": "1aeea5a91a4cdf8a",
+      "source": "Focus rings around Settings fields and controls are no longer clipped at the edge of the scroll area. Keyboard navigation stays clear across Settings pages and screen sizes."
+    },
+    "Keep keyboard focus rings visible": {
+      "hash": "ea7d7d58eedc9ca8",
+      "source": "Keep keyboard focus rings visible"
     }
   }
 }
