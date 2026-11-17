@@ -1131,10 +1131,14 @@ export function HomeChatWorkspace(props: {
           class={
             docked()
               ? "hidden"
-              : "mt-4 flex items-center gap-2 sm:justify-center"
+              : // Phones scroll the prompts in one row; wider screens wrap
+                // the prompts and Customize as one centered group, so no
+                // width clips either edge (DITTO-2922).
+                "mt-4 flex items-center gap-2 sm:flex-wrap sm:justify-center sm:gap-1.5"
           }
+          data-home-prompts
         >
-          <div class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)] sm:flex-none sm:flex-wrap sm:justify-center">
+          <div class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)] sm:contents">
             <For each={examples}>
               {(example) => (
                 <button
