@@ -387,6 +387,34 @@ export function isAllowedExternalURL(value: string): boolean {
   )
 }
 
+export function isAccountExportDownloadNavigation(
+  sourceURL: string,
+  targetURL: string,
+  desktopAppOrigin: string
+): boolean {
+  if (!isTrustedAppURL(sourceURL, desktopAppOrigin)) return false
+
+  const exportID = parseURL(sourceURL)?.pathname.match(
+    /^\/account-export\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i
+  )?.[1]
+  const target = parseURL(targetURL)
+  if (!exportID || !target || target.protocol !== "https:") return false
+
+  // The export service returns a single-use ticket on the API origin.
+  const apiHost =
+    /^(?:api|staging-api|(?:pr|be|br)-[1-9]\d*-api)\.heyditto\.ai$/
+  return (
+    apiHost.test(target.hostname) &&
+    !target.port &&
+    !target.username &&
+    !target.password &&
+    !target.hash &&
+    target.pathname === `/api/v5/account-export-archives/${exportID}` &&
+    target.searchParams.size === 1 &&
+    /^[\w-]+$/.test(target.searchParams.get("ticket") ?? "")
+  )
+}
+
 export function classifyNavigationURL(
   value: string,
   desktopAppOrigin: string,

@@ -5,6 +5,7 @@ import {
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   getDesktopContentSecurityPolicy,
+  isAccountExportDownloadNavigation,
   isAllowedDesktopAppURL,
   isAllowedExternalURL,
   isAuthPopupNavigationURL,
@@ -358,6 +359,65 @@ describe("desktop security policy", () => {
         }
       )
     ).toBe("allow-in-app")
+  })
+
+  it("accepts a ticket for the export open in the trusted desktop app", () => {
+    const id = "00000000-0000-4000-8000-000000000001"
+    const page = `${hostedOrigin}/account-export/${id}`
+    for (const host of [
+      "api.heyditto.ai",
+      "staging-api.heyditto.ai",
+      "pr-4159-api.heyditto.ai",
+      "be-4559-api.heyditto.ai",
+      "br-4159-api.heyditto.ai",
+    ]) {
+      expect(
+        isAccountExportDownloadNavigation(
+          page,
+          `https://${host}/api/v5/account-export-archives/${id}?ticket=ab_c-123`,
+          hostedOrigin
+        ),
+        host
+      ).toBe(true)
+    }
+  })
+
+  it("rejects archive URLs outside the matching export, API hosts and ticket format", () => {
+    const id = "00000000-0000-4000-8000-000000000001"
+    const page = `${hostedOrigin}/account-export/${id}`
+    const archive = `https://api.heyditto.ai/api/v5/account-export-archives/${id}`
+    for (const [source, target] of [
+      [`${hostedOrigin}/chat`, `${archive}?ticket=fixture`],
+      [
+        `https://untrusted.test/account-export/${id}`,
+        `${archive}?ticket=fixture`,
+      ],
+      [page, `${archive.replace(/1$/, "2")}?ticket=fixture`],
+      [page, archive],
+      [page, `${archive}?ticket=`],
+      [page, `${archive}?ticket=un%20safe`],
+      [page, `${archive}?ticket=fixture&ticket=second`],
+      [page, `${archive}?ticket=fixture#unexpected`],
+      [page, `${archive.replace("https:", "http:")}?ticket=fixture`],
+      [page, `${archive.replace(".ai/", ".ai:4433/")}?ticket=fixture`],
+      [
+        page,
+        `${archive.replace("api.heyditto.ai", "user@api.heyditto.ai")}?ticket=fixture`,
+      ],
+      [
+        page,
+        `${archive.replace("api.heyditto.ai", "files.heyditto.ai")}?ticket=fixture`,
+      ],
+      [
+        page,
+        `${archive.replace(".ai/", ".ai.lookalike.test/")}?ticket=fixture`,
+      ],
+    ]) {
+      expect(
+        isAccountExportDownloadNavigation(source, target, hostedOrigin),
+        target
+      ).toBe(false)
+    }
   })
 
   it("allows OAuth popups but hands normal external windows to the browser", () => {

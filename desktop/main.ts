@@ -46,6 +46,7 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  isAccountExportDownloadNavigation,
   isAllowedExternalURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
@@ -522,6 +523,19 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("will-navigate", (event, navigationURL) => {
+    if (
+      desktopAppWebContents.has(contents) &&
+      isAccountExportDownloadNavigation(
+        contents.getURL(),
+        navigationURL,
+        desktopAppURL.origin
+      )
+    ) {
+      event.preventDefault()
+      contents.downloadURL(navigationURL)
+      return
+    }
+
     const decision = classifyNavigationURL(
       navigationURL,
       desktopAppURL.origin,
