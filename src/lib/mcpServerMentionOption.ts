@@ -47,8 +47,9 @@ export function mcpServerMentionOption(
  * Options for all of the person's servers. The composer maps a mention's
  * visible text back to the option it came from, so no two options may share a
  * label: two servers on one connector (two Leadpoet workspaces, say) are
- * qualified by their own names, and any label still shared (two custom
- * servers with one name, or branded servers with one name) by a short id.
+ * qualified by their own names, any label still shared (two custom servers
+ * with one name, or branded servers with one name) by a short id, and by the
+ * whole id if even that collides.
  */
 export function mcpServerMentionOptions(
   servers: readonly MCPServer[],
@@ -73,11 +74,25 @@ export function mcpServerMentionOptions(
   const labelCount = new Map<string, number>()
   for (const option of options)
     labelCount.set(option.label, (labelCount.get(option.label) ?? 0) + 1)
-  return options.map((option, i) => {
+  const qualified = options.map((option, i) => {
     if ((labelCount.get(option.label) ?? 0) < 2) return option
     const server = servers[i]!
     return server.connector
       ? mcpServerMentionOption(server, t, shortId(server))
       : { ...option, label: `${option.label} (${shortId(server)})` }
+  })
+  // Ids that share their first characters as well: the whole id is unique.
+  const qualifiedCount = new Map<string, number>()
+  for (const option of qualified)
+    qualifiedCount.set(
+      option.label,
+      (qualifiedCount.get(option.label) ?? 0) + 1
+    )
+  return qualified.map((option, i) => {
+    if ((qualifiedCount.get(option.label) ?? 0) < 2) return option
+    const server = servers[i]!
+    return server.connector
+      ? mcpServerMentionOption(server, t, server.id)
+      : { ...option, label: `${server.name.trim() || "Server"} (${server.id})` }
   })
 }
