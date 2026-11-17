@@ -564,6 +564,15 @@ function installNavigationGuards(contents: WebContents): void {
       hasSelection: params.selectionText.trim().length > 0,
       isEditable: params.isEditable,
     })
+    if (params.mediaType === "image" && params.hasImageContents) {
+      if (template.length > 0) template.push({ type: "separator" })
+      template.push({
+        label: "Copy Image",
+        click: () => {
+          if (!contents.isDestroyed()) contents.copyImageAt(params.x, params.y)
+        },
+      })
+    }
     if (template.length === 0) return
 
     Menu.buildFromTemplate(template).popup({
