@@ -172,6 +172,18 @@ describe("buildDesktopMenuTemplate", () => {
 })
 
 describe("buildDesktopContextMenuTemplate", () => {
+  it("disables plain-text paste when paste is unavailable", () => {
+    const template = buildDesktopContextMenuTemplate({
+      canPaste: false,
+      hasSelection: false,
+      isEditable: true,
+    })
+
+    expect(
+      template.find((item) => item.role === "pasteAndMatchStyle")?.enabled
+    ).toBe(false)
+  })
+
   it("shows copy affordances for selected page text", () => {
     const template = buildDesktopContextMenuTemplate({
       canCopy: true,
@@ -211,10 +223,14 @@ describe("buildDesktopContextMenuTemplate", () => {
       "cut",
       "copy",
       "paste",
+      "pasteAndMatchStyle",
       "delete",
       "selectAll",
     ])
     expect(template.find((item) => item.role === "redo")?.enabled).toBe(false)
     expect(template.find((item) => item.role === "paste")?.enabled).toBe(true)
+    expect(
+      template.find((item) => item.role === "pasteAndMatchStyle")?.enabled
+    ).toBe(true)
   })
 })
