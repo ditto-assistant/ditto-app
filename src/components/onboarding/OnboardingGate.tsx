@@ -111,9 +111,10 @@ export default function OnboardingGate() {
     retry: 1,
   })
 
-  // The account the gate last decided for. The gate stays mounted across an
-  // in-app account switch, so a decision is per account, not per mount.
-  let decidedUid: string | undefined
+  // Accounts the gate has decided for during this mount. The gate stays
+  // mounted across in-app account switches, so a decision is per account:
+  // switching back to an account never repeats its decision.
+  const decidedUids = new Set<string>()
   createEffect(
     () => {
       const uid = user()?.uid ?? ""
@@ -159,8 +160,8 @@ export default function OnboardingGate() {
     (result) => {
       const decision = result?.decision
       if (!result || !decision || decision.kind === "wait") return
-      if (!isNewGateDecision(decidedUid, result.uid)) return
-      decidedUid = result.uid
+      if (!isNewGateDecision(decidedUids, result.uid)) return
+      decidedUids.add(result.uid)
       noteOnboardingGateSettled(result.uid, decision.kind === "conversational")
       if (decision.kind === "conversational" || decision.kind === "reconsent") {
         // Ditto's own chat is where setup happens: open it, so the welcome

@@ -99,13 +99,14 @@ export function decideOnboardingGate(input: {
 
 /**
  * Whether a settled gate decision for `uid` should be acted on. The gate
- * decides once per account: a repeat result for the account it already
- * decided is ignored, but a different account (an in-app switch, with the
- * gate still mounted) gets its own decision and settlement.
+ * decides once per account per mount: any account it already decided is
+ * ignored, including after switching away and back, while an account it has
+ * not decided for (an in-app switch, with the gate still mounted) gets its
+ * own decision and settlement.
  */
 export function isNewGateDecision(
-  decidedUid: string | undefined,
+  decidedUids: ReadonlySet<string>,
   uid: string
 ): boolean {
-  return uid !== "" && uid !== decidedUid
+  return uid !== "" && !decidedUids.has(uid)
 }

@@ -249,15 +249,23 @@ describe("decideOnboardingGate", () => {
 
 describe("isNewGateDecision", () => {
   it("acts on the first decision for an account", () => {
-    expect(isNewGateDecision(undefined, "uid-a")).toBe(true)
+    expect(isNewGateDecision(new Set(), "uid-a")).toBe(true)
   })
   it("ignores a repeat decision for the account already decided", () => {
-    expect(isNewGateDecision("uid-a", "uid-a")).toBe(false)
+    expect(isNewGateDecision(new Set(["uid-a"]), "uid-a")).toBe(false)
   })
   it("settles a different account after an in-app switch", () => {
-    expect(isNewGateDecision("uid-a", "uid-b")).toBe(true)
+    expect(isNewGateDecision(new Set(["uid-a"]), "uid-b")).toBe(true)
+  })
+  it("does not repeat an account's decision after switching away and back", () => {
+    const decided = new Set<string>()
+    for (const uid of ["uid-a", "uid-b"]) {
+      expect(isNewGateDecision(decided, uid)).toBe(true)
+      decided.add(uid)
+    }
+    expect(isNewGateDecision(decided, "uid-a")).toBe(false)
   })
   it("never acts on a signed-out result", () => {
-    expect(isNewGateDecision(undefined, "")).toBe(false)
+    expect(isNewGateDecision(new Set(), "")).toBe(false)
   })
 })
