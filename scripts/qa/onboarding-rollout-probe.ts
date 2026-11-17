@@ -78,9 +78,10 @@ async function freshFlow(browser: Browser, handle: string, label: string, opts: 
         `leftGap=${Math.round(leftGap)} width=${Math.round(agreeBox.width)}/${Math.round(cardBox.width)}`)
     } else rec(null, `${label}: button geometry`, "no boxes")
     for (const name of [/terms/i, /privacy/i]) {
-      const link = card.getByRole("link", { name }).first()
-      const b = await link.boundingBox().catch(() => null)
-      rec(!!b && b.height >= 20, `${label}: ${name.source} link tappable`, b ? `h=${Math.round(b.height)}` : "missing")
+      // Terms of Service opens in-app (a button); Privacy is a link.
+      const control = card.locator("a, button").filter({ hasText: name }).first()
+      const b = await control.boundingBox().catch(() => null)
+      rec(!!b && b.height >= 20, `${label}: ${name.source} control tappable`, b ? `h=${Math.round(b.height)}` : "missing")
     }
     // Agree.
     await page.getByTestId("consent-agree").click()
@@ -100,7 +101,7 @@ async function freshFlow(browser: Browser, handle: string, label: string, opts: 
       await composer.click()
       await composer.pressSequentially("Hi Ditto! In one sentence, what can you help me with?", { delay: 15 })
       await page.keyboard.press("Enter")
-      await page.locator('[data-turn-phase="finished"]').first().waitFor({ state: "visible", timeout: 120_000 })
+      await page.locator('[data-turn-phase="final"]').first().waitFor({ state: "visible", timeout: 120_000 })
       await page.waitForTimeout(1_500)
       await page.screenshot({ path: `${OUT}/${label}-3-first-reply.png` })
       rec(true, `${label}: first message gets a finished reply`)
