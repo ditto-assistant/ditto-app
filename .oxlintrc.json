@@ -1,7 +1,17 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "import", "react"],
-  "jsPlugins": ["./scripts/lint/ditto-solid-query-plugin.mjs"],
+  "jsPlugins": [
+    "./scripts/lint/ditto-solid-query-plugin.mjs",
+    {
+      "name": "landmines-testing",
+      "specifier": "@interfere/landmines/testing"
+    },
+    {
+      "name": "landmines-structure",
+      "specifier": "@interfere/landmines/structure"
+    }
+  ],
   "env": {
     "browser": true,
     "es2024": true
@@ -32,12 +42,157 @@
         "allowSeparatedGroups": true,
         "ignoreDeclarationSort": true
       }
-    ]
+    ],
+    "landmines-testing/strict-msw": "error",
+    "landmines-testing/no-unsignaled-poll": "error",
+    "landmines-testing/no-fixed-sleep": [
+      "error",
+      {
+        "allow": {
+          "desktop/browserSignIn.test.ts": 1,
+          "desktop/computerLive.test.ts": 1,
+          "desktop/runtime/tests/memory.node-test.cjs": 1,
+          "desktop/runtime/tests/omnisynth-relay.node-test.cjs": 1,
+          "desktop/runtime/tests/omnisynth.node-test.cjs": 1,
+          "src/components/DocxArtifactViewer.test.tsx": 1,
+          "src/components/GraphSwitcher.test.tsx": 1,
+          "src/components/LiveActionBridge.agents.test.tsx": 2,
+          "src/components/NativeNotificationsController.test.tsx": 1,
+          "src/components/RemoteControlComposer.test.tsx": 17,
+          "src/components/ViewUrlSync.transactions.test.tsx": 1,
+          "src/components/agents/AgentSkillsDialog.test.tsx": 2,
+          "src/components/artifacts/DocumentAssistantSheet.test.tsx": 2,
+          "src/components/auth/BittensorSignInButton.test.tsx": 1,
+          "src/components/auth/BittensorWalletFlow.test.tsx": 2,
+          "src/components/chat-message/ChatAppConnectionsCard.lifecycle.test.tsx": 1,
+          "src/components/chat-message/ChatComposioConnectButton.lifecycle.test.tsx": 1,
+          "src/components/chat-message/ChatMessage.feedText.test.tsx": 1,
+          "src/components/chat-message/ComposioActionApprovalCard.outcome.test.tsx": 1,
+          "src/components/chat-message/FeedLazy.test.tsx": 3,
+          "src/components/chat-message/GenUICard.test.tsx": 1,
+          "src/components/chat-message/MessageActions.test.tsx": 2,
+          "src/components/chat-message/MessagePartsRenderer.test.tsx": 1,
+          "src/components/chat-message/useTaskCards.test.tsx": 1,
+          "src/components/continuity/ContinueHome.test.tsx": 1,
+          "src/components/modals/Settings/InstructionExtensionsSection.test.tsx": 1,
+          "src/components/modals/Settings/OrgSpendControlsCard.test.tsx": 1,
+          "src/components/modals/Settings/PassportWorkspaceSafety.test.tsx": 4,
+          "src/components/onboarding/ConsentGate.test.tsx": 2,
+          "src/components/onboarding/steps/AppsStep.test.tsx": 2,
+          "src/components/recipes/RecipeDetail.guide.test.tsx": 2,
+          "src/components/shell/BotSidebar.test.tsx": 2,
+          "src/components/shell/ChatContactsSidebar.test.tsx": 1,
+          "src/components/shell/ChatMemorySavingToggle.test.tsx": 1,
+          "src/components/shell/GroupMeConversationTools.test.tsx": 15,
+          "src/components/shell/GroupMeMessageText.test.tsx": 2,
+          "src/components/ui/switch.test.tsx": 1,
+          "src/components/workflows/WorkflowEditor.rehearsal.test.tsx": 3,
+          "src/components/workflows/WorkflowsNavCount.test.tsx": 3,
+          "src/components/workflows/WorkflowsSurface.test.tsx": 1,
+          "src/desktop/DesktopMusicController.test.tsx": 1,
+          "src/hooks/groupMePagination.test.tsx": 1,
+          "src/hooks/useAIDataConsent.test.tsx": 1,
+          "src/hooks/useAuth.test.tsx": 2,
+          "src/hooks/useAutomations.mainScope.test.tsx": 1,
+          "src/hooks/useComposioConnectionCompletion.test.tsx": 1,
+          "src/hooks/useConnectorMessages.owner.test.tsx": 3,
+          "src/hooks/useRemoteControlDeliveryPreference.test.tsx": 1,
+          "src/hooks/useRemoteSession.test.tsx": 1,
+          "src/hooks/useThreads.test.tsx": 5,
+          "src/hooks/useTimezoneSync.test.tsx": 5,
+          "src/lib/haptics.test.ts": 1,
+          "src/lib/queryClient.test.ts": 2,
+          "src/lib/untrackedQueryData.test.tsx": 2,
+          "src/screens/CampaignReward.test.tsx": 3,
+          "src/screens/DesktopSignInHandoff.render.test.tsx": 2,
+          "src/simulator/routes/chatToWorkflow.test.ts": 2
+        }
+      }
+    ],
+    "landmines-testing/no-flake-masking": [
+      "error",
+      {
+        "allow": {
+          "desktop/runtime/tests/browser-agent.node-test.cjs": 1,
+          "desktop/runtime/tests/local-continuation.node-test.cjs": 1,
+          "desktop/runtime/tests/local-task.node-test.cjs": 3,
+          "desktop/runtime/tests/pi-local-tools.node-test.cjs": 1,
+          "desktop/runtime/tests/provider-runtime.node-test.cjs": 3,
+          "scripts/ci/preview-database-policy.test.ts": 1,
+          "scripts/simulator-coverage/probe.simcov.ts": 1,
+          "src/components/ArtifactsModal.editor.test.ts": 1,
+          "src/components/RemoteControlComposer.test.tsx": 2,
+          "src/components/SendMessage.test.tsx": 13,
+          "src/components/artifacts/documentEditorEngine.test.ts": 1,
+          "src/components/chat-message/ComposioActionApprovalCard.outcome.test.tsx": 3,
+          "src/components/modals/Settings/AutoTopUpOffer.test.tsx": 1,
+          "src/components/workbook/WorkbookEditor.test.tsx": 6,
+          "src/components/workbook/workbookStress.test.ts": 1,
+          "src/components/workflows/WorkflowsSurface.test.tsx": 2,
+          "src/simulator/conversationFeed.test.ts": 3,
+          "src/simulator/mockSpaceMain.test.ts": 1
+        }
+      }
+    ],
+    "landmines-structure/colocated-tests": "error",
+    "landmines-structure/package-exports": "error"
   },
   "overrides": [
     {
-      "files": ["desktop/runtime/**/*.cjs"],
-      "rules": { "import/no-commonjs": "off" }
+      "files": ["desktop/runtime/**/*.cjs", "scripts/**/*.cjs"],
+      "rules": {
+        "import/no-commonjs": "off"
+      }
+    },
+    {
+      "files": ["src/a2ui/a2ui.test.ts"],
+      "rules": {
+        "landmines-structure/colocated-tests": "off"
+      }
+    },
+    {
+      "files": [
+        "desktop/update.test.ts",
+        "src/api/chatSocket.test.ts",
+        "src/api/userContent.test.ts",
+        "src/components/InlineVoiceRecorder.test.tsx",
+        "src/components/SendMessage.test.tsx",
+        "src/components/agent-tasks/NewAgentModal.test.tsx",
+        "src/components/apps/useOfficialMcpApps.test.tsx",
+        "src/components/auth/EmailLinkPanels.test.tsx",
+        "src/components/chat-message/ChatMessage.feedText.test.tsx",
+        "src/components/chat-message/MessagePartsRenderer.test.tsx",
+        "src/components/chat-message/RecipeApprovalCard.consent.test.tsx",
+        "src/components/chat-message/SaveAsWorkflowButton.test.tsx",
+        "src/components/chat-message/ViewCard.test.tsx",
+        "src/components/chat-message/WorkflowSuggestionChip.test.tsx",
+        "src/components/chat-message/feedChanged.test.tsx",
+        "src/components/modals/Settings/DiscordBYOBPanel.test.tsx",
+        "src/components/modals/Settings/DiscordTokenField.test.tsx",
+        "src/components/modals/Settings/MCPServersTabContent.test.tsx",
+        "src/components/onboarding/steps/AppsStep.test.tsx",
+        "src/components/shell/BotSidebar.test.tsx",
+        "src/components/shell/ExternalChatAvatar.test.tsx",
+        "src/components/threads/NewThreadModal.test.tsx",
+        "src/components/workflows/WorkflowsSurface.test.tsx",
+        "src/contexts/LiveModeContext.test.ts",
+        "src/hooks/agentDirectoryHead.test.ts",
+        "src/hooks/useAudioInputAvailability.test.ts",
+        "src/hooks/useAutomations.mainScope.test.tsx",
+        "src/hooks/useConversationHistory.test.tsx",
+        "src/hooks/useHomePanels.test.tsx",
+        "src/hooks/useLiveModeAudio.test.ts",
+        "src/hooks/useMoveConversation.test.tsx",
+        "src/hooks/useSpaceArchive.test.tsx",
+        "src/hooks/useSpaceTemplates.test.tsx",
+        "src/hooks/useTemporaryChatTurn.attachments.test.ts",
+        "src/lib/composerDraftAccountBoundary.test.ts",
+        "src/lib/fetch.test.ts",
+        "src/lib/vaultRecoveryPdf.test.ts"
+      ],
+      "rules": {
+        "landmines-testing/no-unsignaled-poll": "off"
+      }
     }
   ],
   "ignorePatterns": [
