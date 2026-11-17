@@ -38,7 +38,7 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
   { id: "discord", kind: "discord", name: "Discord" },
 ]
 
-let slackHistoryPopup: Window | null = null
+const connectorAuthorizationPopups = new Map<string, Window>()
 
 /**
  * The chat-app half of Settings → Apps: the connector catalog, the user's live
@@ -297,9 +297,13 @@ export function useChatApps(
     if (challenge) {
       if (challenge.kind !== "oauth") return { kind: "challenge", challenge }
 
-      const oauthInPopup = provider === "slack" && isDesktopApp()
-      if (oauthInPopup && slackHistoryPopup && !slackHistoryPopup.closed) {
-        slackHistoryPopup.focus()
+      const oauthInPopup =
+        (provider === "slack" || provider === "discord") && isDesktopApp()
+      const activePopup = oauthInPopup
+        ? connectorAuthorizationPopups.get(provider)
+        : undefined
+      if (activePopup && !activePopup.closed) {
+        activePopup.focus()
         return { kind: "challenge", challenge, oauthInPopup }
       }
 
@@ -310,16 +314,22 @@ export function useChatApps(
         return { kind: "challenge", challenge }
       }
 
-      slackHistoryPopup = window.open(
+      const popup = window.open(
         challenge.prompt,
         "_blank",
         "popup,width=600,height=700"
       )
-      if (!slackHistoryPopup) {
+      if (!popup) {
         takePendingConnectorOAuth(provider)
-        toast.error(t(msg("Couldn't open Slack authorization. Try again.")))
+        const name = provider === "slack" ? "Slack" : "Discord"
+        toast.error(
+          t(msg("Couldn't open {{provider}} authorization. Try again."), {
+            provider: name,
+          })
+        )
         return { kind: "error" }
       }
+      connectorAuthorizationPopups.set(provider, popup)
       return { kind: "challenge", challenge, oauthInPopup }
     }
     // Both fields are optional on ConnectOutcome: no challenge AND no connection

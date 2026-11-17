@@ -44,9 +44,10 @@ import {
 import {
   classifyNavigationURL,
   classifyWindowOpenURL,
+  type ConnectorAuthorizationProvider,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
-  getSlackAuthorizationCallback,
+  getConnectorAuthorizationCallback,
   isAllowedExternalURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
@@ -80,7 +81,10 @@ const desktopAppURL = resolveDesktopAppURL({
 const authNavigationWebContents = new WeakSet<WebContents>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
-const slackInstallPopups = new WeakSet<WebContents>()
+const connectorAuthorizationPopups = new WeakMap<
+  WebContents,
+  ConnectorAuthorizationProvider
+>()
 const nativeRequire = createRequire(import.meta.url)
 let localRuntime:
   | {
@@ -508,16 +512,17 @@ function handleWindowOpen(url: string) {
   return { action: "deny" as const }
 }
 
-function installSlackAuthorizationGuards(
+function installConnectorAuthorizationGuards(
   opener: WebContents,
   popup: BrowserWindow,
   {
     callback,
+    provider,
     returnToOpener,
-  }: NonNullable<ReturnType<typeof getSlackAuthorizationCallback>>
+  }: NonNullable<ReturnType<typeof getConnectorAuthorizationCallback>>
 ): void {
   const child = popup.webContents
-  slackInstallPopups.add(child)
+  connectorAuthorizationPopups.set(child, provider)
 
   let returning = false
   const returnHistoryCallback = (
@@ -547,9 +552,7 @@ function installSlackAuthorizationGuards(
         URL.parse(opener.getURL())?.origin === callback.origin
       ) {
         void opener.loadURL(url.href).catch(() => {
-          logDesktopError(
-            "Could not return Slack history authorization to Ditto"
-          )
+          logDesktopError("Could not return connector authorization to Ditto")
         })
       }
       if (!popup.isDestroyed()) popup.close()
@@ -564,11 +567,11 @@ function installSlackAuthorizationGuards(
       !returnHistoryCallback(event, url) &&
       classifyNavigationURL(url, desktopAppURL.origin, {
         allowAuthNavigation: true,
-        allowSlackInstallNavigation: true,
+        allowConnectorAuthorizationNavigation: provider,
       }) !== "allow-in-app"
     ) {
       event.preventDefault()
-      logDesktopError("Blocked Slack install popup redirect")
+      logDesktopError("Blocked connector authorization popup redirect")
     }
   })
 }
@@ -585,11 +588,12 @@ function installNavigationGuards(contents: WebContents): void {
       "allow-auth-popup"
     ) {
       authNavigationWebContents.add(window.webContents)
-      const slack = getSlackAuthorizationCallback(
+      const authorization = getConnectorAuthorizationCallback(
         new URL(details.url),
         desktopAppURL.origin
       )
-      if (slack) installSlackAuthorizationGuards(contents, window, slack)
+      if (authorization)
+        installConnectorAuthorizationGuards(contents, window, authorization)
     }
   })
 
@@ -599,7 +603,8 @@ function installNavigationGuards(contents: WebContents): void {
       desktopAppURL.origin,
       {
         allowAuthNavigation: authNavigationWebContents.has(contents),
-        allowSlackInstallNavigation: slackInstallPopups.has(contents),
+        allowConnectorAuthorizationNavigation:
+          connectorAuthorizationPopups.get(contents),
       }
     )
 

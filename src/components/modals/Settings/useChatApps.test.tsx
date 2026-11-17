@@ -109,62 +109,65 @@ describe("useChatApps error handling", () => {
     mocks.listConnectors.mockResolvedValue(err)
     mocks.listConnections.mockResolvedValue(err)
   })
-  it("keeps one desktop Slack history popup and preserves its pending challenge", async () => {
-    vi.stubGlobal("dittoDesktop", { platform: "electron" })
-    const popup = { closed: false, focus: vi.fn() }
-    const open = vi
-      .spyOn(window, "open")
-      .mockReturnValue(popup as unknown as Window)
-    try {
-      mocks.billing = resourcesFixture({ status: "legacy" })
-      const challenge = {
-        kind: "oauth",
-        field: "code",
-        prompt: "https://slack.com/oauth/v2/authorize",
-        state: "test-envelope",
-      }
-      mocks.connectProvider.mockResolvedValueOnce({ ok: { challenge } })
-      mocks.connectProvider
-        .mockResolvedValueOnce({
-          ok: { challenge: { ...challenge, state: "second-envelope" } },
+  it.each(["slack", "discord"])(
+    "keeps one desktop %s history popup and preserves its pending challenge",
+    async (provider) => {
+      vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      const popup = { closed: false, focus: vi.fn() }
+      const open = vi
+        .spyOn(window, "open")
+        .mockReturnValue(popup as unknown as Window)
+      try {
+        mocks.billing = resourcesFixture({ status: "legacy" })
+        const challenge = {
+          kind: "oauth",
+          field: "code",
+          prompt: `https://${provider}.example/authorize`,
+          state: "test-envelope",
+        }
+        mocks.connectProvider.mockResolvedValueOnce({ ok: { challenge } })
+        mocks.connectProvider
+          .mockResolvedValueOnce({
+            ok: { challenge: { ...challenge, state: "second-envelope" } },
+          })
+          .mockResolvedValueOnce({ ok: { challenge } })
+        let chatApps: ReturnType<typeof useChatApps> | undefined
+        render(() => {
+          chatApps = useChatApps()
+          return <p>ready</p>
         })
-        .mockResolvedValueOnce({ ok: { challenge } })
-      let chatApps: ReturnType<typeof useChatApps> | undefined
-      render(() => {
-        chatApps = useChatApps()
-        return <p>ready</p>
-      })
-      flush()
-      const begin = () => chatApps!.handleConnect("slack", {})
+        flush()
+        const begin = () => chatApps!.handleConnect(provider, {})
 
-      expect(await begin()).toMatchObject({
-        kind: "challenge",
-        oauthInPopup: true,
-      })
-      expect(open).toHaveBeenCalledWith(
-        challenge.prompt,
-        "_blank",
-        expect.stringContaining("popup")
-      )
-      expect(savePendingConnectorOAuth).toHaveBeenCalledWith("slack", {
-        state: challenge.state,
-      })
-      await begin()
-      expect(open).toHaveBeenCalledOnce()
-      expect(popup.focus).toHaveBeenCalledOnce()
-      expect(savePendingConnectorOAuth).toHaveBeenCalledOnce()
-      popup.closed = true
+        expect(await begin()).toMatchObject({
+          kind: "challenge",
+          oauthInPopup: true,
+        })
+        expect(open).toHaveBeenCalledWith(
+          challenge.prompt,
+          "_blank",
+          expect.stringContaining("popup")
+        )
+        expect(savePendingConnectorOAuth).toHaveBeenCalledWith(provider, {
+          state: challenge.state,
+        })
+        await begin()
+        expect(open).toHaveBeenCalledOnce()
+        expect(popup.focus).toHaveBeenCalledOnce()
+        expect(savePendingConnectorOAuth).toHaveBeenCalledOnce()
+        popup.closed = true
 
-      open.mockReturnValue(null)
-      expect(await begin()).toEqual({ kind: "error" })
-      expect(open).toHaveBeenCalledTimes(2)
-      expect(takePendingConnectorOAuth).toHaveBeenCalledWith("slack")
-    } finally {
-      popup.closed = true
-      open.mockRestore()
-      vi.unstubAllGlobals()
+        open.mockReturnValue(null)
+        expect(await begin()).toEqual({ kind: "error" })
+        expect(open).toHaveBeenCalledTimes(2)
+        expect(takePendingConnectorOAuth).toHaveBeenCalledWith(provider)
+      } finally {
+        popup.closed = true
+        open.mockRestore()
+        vi.unstubAllGlobals()
+      }
     }
-  })
+  )
 
   it("exposes a failed initial billing read and retries without connecting", async () => {
     mocks.billingError = true
