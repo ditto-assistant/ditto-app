@@ -1,14 +1,21 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { HomeLinksSchema, homeLinksURL, markHomeLink } from "@/api/homeLinks"
-import type { HomeLinks } from "@/api/homeLinks"
+import type { HomeLink, HomeLinks } from "@/api/homeLinks"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
 import {
   createPreviewPoll,
+  homeLinkHref,
   linkWrites,
   recordLinkWrite,
   withLinkDismissed,
   withLinkOpened,
 } from "@/lib/homeLinks"
+import { isDesktopApp } from "@/lib/platform"
+import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const homeLinksKey = (kgID: string | undefined) => ["home-links", kgID] as const
@@ -20,6 +27,8 @@ const writeScope = (kgID: unknown) => String(kgID ?? "")
  * response with pending previews is refetched for a bounded time, then left.
  */
 export function useHomeLinks() {
+  const t = useT()
+  const { activeAccountID, isCurrentPrincipal } = useAuth()
   const graph = useActiveGraphState()
   const queryClient = useQueryClient()
   const kg = () => (graph().ready ? graph().kgID : undefined)
@@ -64,11 +73,45 @@ export function useHomeLinks() {
       () => markHomeLink(id, action)
     )
 
-  // Fire-and-forget: a failed open record must never block opening the link.
-  // An opened link leaves "missed" (and loses its unread dot) at once.
-  const opened = (id: string) => {
-    void record(id, "opened", withLinkOpened).catch(() => undefined)
+  const open = async (link: HomeLink, event?: MouseEvent) => {
+    const href = homeLinkHref(link)
+    if (!href) return
+
+    if (isDesktopApp()) {
+      event?.preventDefault()
+      const account = activeAccountID()
+      const graphId = kg()
+      const stillActive = () =>
+        isCurrentPrincipal() &&
+        activeAccountID() === account &&
+        kg() === graphId
+
+      try {
+        await openURLForCurrentPlatform(href)
+      } catch {
+        if (!stillActive()) return
+        toast.error(t(msg("Couldn't open this link.")), {
+          action: {
+            label: t(msg("Copy link")),
+            onClick: async () => {
+              if (!stillActive()) return
+              if (await copyTextToClipboard(href))
+                toast.success(t(msg("Link copied")))
+              else toast.error(t(msg("Could not copy the link")))
+            },
+          },
+        })
+        return
+      }
+      if (!stillActive()) return
+    } else if (!event) {
+      // Row anchors handle their own navigation, including modified clicks.
+      window.open(href, "_blank", "noopener,noreferrer")
+    }
+
+    void record(link.id, "opened", withLinkOpened).catch(() => undefined)
   }
+
   const dismiss = (id: string) => record(id, "dismiss", withLinkDismissed)
-  return { query, opened, dismiss }
+  return { query, open, dismiss }
 }
