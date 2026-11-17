@@ -7,6 +7,7 @@ import {
 import {
   earningDirection,
   PeerEarningsResponseSchema,
+  PeerEarningEntrySchema,
 } from "@/api/peerEarnings"
 import { DittoBackendError } from "@/types/errors"
 
@@ -119,6 +120,7 @@ describe("PeerEarningsResponseSchema", () => {
         {
           at: "2026-11-17T16:00:00Z",
           kind: "fee_earned",
+          direction: "in",
           credits: 1_000_000,
           price: price(1_000_000, "$0.001", "1,000,000 credits (≈ $0.001)"),
           label: "Earned from @alice messaging Travel agent",
@@ -128,6 +130,7 @@ describe("PeerEarningsResponseSchema", () => {
         {
           at: "2026-11-17T16:01:00Z",
           kind: "something_new",
+          direction: "out",
           credits: 1,
           price: price(1, "$0.000000001", "1 credit"),
           label: "x",
@@ -151,13 +154,23 @@ describe("PeerEarningsResponseSchema", () => {
 })
 
 describe("earningDirection", () => {
-  it("counts earnings, refunds and reimbursements as credits in", () => {
-    expect(earningDirection({ kind: "fee_earned" })).toBe("in")
-    expect(earningDirection({ kind: "turn_reimbursed" })).toBe("in")
-    expect(earningDirection({ kind: "fee_paid" })).toBe("out")
-    expect(earningDirection({ kind: "turn_paid" })).toBe("out")
-    // A refund goes either way; the backend's direction decides.
-    expect(earningDirection({ kind: "turn_refund", direction: "in" })).toBe("in")
-    expect(earningDirection({ kind: "turn_refund", direction: "out" })).toBe("out")
+  it("follows the backend's direction, which a refund needs", () => {
+    // A refund goes either way, so only the backend can say which.
+    expect(earningDirection({ direction: "in" })).toBe("in")
+    expect(earningDirection({ direction: "out" })).toBe("out")
+  })
+
+  it("refuses an entry without a direction instead of guessing its sign", () => {
+    const entry = {
+      at: "2026-11-17T16:00:00Z",
+      kind: "turn_refund",
+      credits: 1,
+      price: { fee_credits: 1, fee_usd: "", fee_label: "1 credit" },
+      label: "Refund",
+    }
+    expect(PeerEarningEntrySchema.safeParse(entry).success).toBe(false)
+    expect(
+      PeerEarningEntrySchema.safeParse({ ...entry, direction: "in" }).success
+    ).toBe(true)
   })
 })

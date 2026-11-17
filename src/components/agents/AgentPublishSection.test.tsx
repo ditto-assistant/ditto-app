@@ -192,6 +192,21 @@ describe("AgentPublishSection", () => {
     )
   })
 
+  it("keeps unsaved details when the toggle is flipped", async () => {
+    renderSection()
+    const name = await screen.findByLabelText("Public name")
+    fireEvent.input(name, { target: { value: "Trip planner" } })
+    flush()
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Anyone on Ditto can message this agent",
+      })
+    )
+    await waitFor(() => expect(requests.at(-1)?.body).toEqual({ public: true }))
+    expect(await screen.findByText("Talk link")).toBeInTheDocument()
+    expect(screen.getByLabelText("Public name")).toHaveValue("Trip planner")
+  })
+
   it("marks the field a peer_publish_invalid points at", async () => {
     renderSection()
     const name = await screen.findByLabelText("Public name")

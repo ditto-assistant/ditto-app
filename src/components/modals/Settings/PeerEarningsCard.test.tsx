@@ -55,6 +55,7 @@ beforeEach(() => {
       {
         at: "2026-11-17T16:00:00Z",
         kind: "fee_earned",
+        direction: "in",
         credits: 1_000_000,
         price: price(1_000_000, "$0.001"),
         label: "Earned from @alice messaging Travel agent",
@@ -64,6 +65,7 @@ beforeEach(() => {
       {
         at: "2026-11-17T15:00:00Z",
         kind: "fee_paid",
+        direction: "out",
         credits: 2_000_000,
         price: price(2_000_000, "$0.002"),
         label: "Paid @bob's Research agent",

@@ -28,7 +28,7 @@ export const PeerEarningEntrySchema = z.object({
   agent: z.string().optional().default(""),
   counterparty: z.string().optional().default(""),
   /** Whether the entry added credits to this account; the backend decides. */
-  direction: z.enum(["in", "out"]).optional(),
+  direction: z.enum(["in", "out"]),
 })
 export type PeerEarningEntry = z.infer<typeof PeerEarningEntrySchema>
 
@@ -42,17 +42,12 @@ export const PeerEarningsResponseSchema = z.object({
 export type PeerEarningsResponse = z.infer<typeof PeerEarningsResponseSchema>
 
 /**
- * Whether an entry added credits to this account (+) or took them (-). The
- * backend's `direction` decides: a refund is incoming for the account that
- * paid and outgoing for the owner returning it. The kind is a fallback for an
- * entry without one.
+ * Whether an entry added credits to this account (+) or took them (-). Only
+ * the backend's `direction` decides: a refund is incoming for the account that
+ * paid and outgoing for the owner returning it, so the kind cannot tell.
  */
 export function earningDirection(entry: {
-  kind: string
-  direction?: "in" | "out"
+  direction: "in" | "out"
 }): "in" | "out" {
-  if (entry.direction) return entry.direction
-  return entry.kind === "fee_earned" || entry.kind === "turn_reimbursed"
-    ? "in"
-    : "out"
+  return entry.direction
 }

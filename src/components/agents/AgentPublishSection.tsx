@@ -81,15 +81,19 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
   const [draft, setDraft] = createSignal<Draft | null>(null)
   const [fieldError, setFieldError] = createSignal<PublishField | "form">()
   const [needsUsername, setNeedsUsername] = createSignal(false)
-  // The form is seeded once per agent from the first answer, and again from
-  // every save; a background refetch never overwrites what is being typed.
+  // The form is seeded once per account and agent from the first answer, and
+  // again from a save of the details; a background refetch never overwrites
+  // what is being typed, and another account never inherits it.
   let seededFor: string | undefined
   createEffect(
-    () => ({ id: props.agentId, s: settings() }),
-    ({ id, s }) => {
-      if (!s || seededFor === id) return
-      seededFor = id
+    () => ({ id: props.agentId, uid: auth.user()?.uid, s: settings() }),
+    ({ id, uid, s }) => {
+      const key = `${uid ?? ""}:${id}`
+      if (!s || seededFor === key) return
+      seededFor = key
       setDraft(draftFrom(s))
+      setFieldError(undefined)
+      setNeedsUsername(false)
     }
   )
 
@@ -129,12 +133,16 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
     },
   }))
 
-  const submit = async (update: AgentPublishUpdate): Promise<boolean> => {
+  const submit = async (
+    update: AgentPublishUpdate,
+    keepEdits = false
+  ): Promise<boolean> => {
     setFieldError(undefined)
     setNeedsUsername(false)
     try {
       const { next } = await save.mutate(update)
-      if (next.settings) setDraft(draftFrom(next.settings))
+      // Flipping the toggle saves only `public`: unsaved details stay.
+      if (next.settings && !keepEdits) setDraft(draftFrom(next.settings))
       return true
     } catch (error) {
       const refusal = publishRefusal(error)
@@ -156,7 +164,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
 
   const togglePublic = async (next: boolean) => {
     if (save.isPending) return
-    const ok = await submit({ public: next })
+    const ok = await submit({ public: next }, dirty())
     if (ok) {
       toast.success(
         next
