@@ -387,6 +387,21 @@ export function isAllowedExternalURL(value: string): boolean {
   )
 }
 
+export function isAllowedDesktopImageDownloadURL(
+  value: string,
+  desktopAppOrigin: string
+): boolean {
+  if (/^data:image\/[a-z0-9.+-]+[;,]/i.test(value)) return true
+
+  const url = parseURL(value)
+  if (!url || url.username || url.password) return false
+  return (
+    url.protocol === "https:" ||
+    ((url.protocol === "http:" || url.protocol === "blob:") &&
+      url.origin === desktopAppOrigin)
+  )
+}
+
 export function classifyNavigationURL(
   value: string,
   desktopAppOrigin: string,

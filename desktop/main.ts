@@ -46,6 +46,7 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  isAllowedDesktopImageDownloadURL,
   isAllowedExternalURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
@@ -572,6 +573,16 @@ function installNavigationGuards(contents: WebContents): void {
           if (!contents.isDestroyed()) contents.copyImageAt(params.x, params.y)
         },
       })
+      if (
+        isAllowedDesktopImageDownloadURL(params.srcURL, desktopAppURL.origin)
+      ) {
+        template.push({
+          label: "Save Image As…",
+          click: () => {
+            if (!contents.isDestroyed()) contents.downloadURL(params.srcURL)
+          },
+        })
+      }
     }
     if (template.length === 0) return
 

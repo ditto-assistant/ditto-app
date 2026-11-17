@@ -6,6 +6,7 @@ import {
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   getDesktopContentSecurityPolicy,
   isAllowedDesktopAppURL,
+  isAllowedDesktopImageDownloadURL,
   isAllowedExternalURL,
   isAuthPopupNavigationURL,
   isAuthPopupURL,
@@ -325,6 +326,37 @@ describe("desktop security policy", () => {
     expect(isAllowedExternalURL("https://claude.com.evil.example")).toBe(false)
     expect(isAllowedExternalURL("file:///etc/passwd")).toBe(false)
     expect(isAllowedExternalURL("ditto://auth/callback")).toBe(false)
+  })
+
+  it("allows loaded images from HTTPS, inline data and the app's own blobs", () => {
+    for (const value of [
+      "https://storage.example.com/diagram.png",
+      "data:image/png;base64,placeholder",
+      `blob:${hostedOrigin}/fixture`,
+    ]) {
+      expect(isAllowedDesktopImageDownloadURL(value, hostedOrigin)).toBe(true)
+    }
+    const localOrigin = "http://127.0.0.1:3000"
+    expect(
+      isAllowedDesktopImageDownloadURL(
+        localOrigin + "/diagram.png",
+        localOrigin
+      )
+    ).toBe(true)
+  })
+
+  it("keeps the native image save command limited to image source URLs", () => {
+    for (const value of [
+      "",
+      "file:///images/diagram.png",
+      "javascript:alert(1)",
+      "http://storage.example.com/diagram.png",
+      "https://user@storage.example.com/diagram.png",
+      "data:text/html,placeholder",
+      "blob:https://example.com/fixture",
+    ]) {
+      expect(isAllowedDesktopImageDownloadURL(value, hostedOrigin)).toBe(false)
+    }
   })
 
   it("classifies main-window navigation separately from external handoffs", () => {
