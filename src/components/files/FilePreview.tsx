@@ -1741,7 +1741,7 @@ export default function FilePreview(props: {
               disabled={fileDownload.downloading(artifact()?.id ?? "")}
               onSelect={() => void download()}
             />
-            <Show when={openURL()}>
+            <Show when={!isDesktopApp() && openURL()}>
               {(url) => (
                 <DrawerAction
                   icon={<ExternalLink size={16} aria-hidden="true" />}

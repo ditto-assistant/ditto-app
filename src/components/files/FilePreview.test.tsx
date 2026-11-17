@@ -627,6 +627,33 @@ describe("FilePreview", () => {
     }
   )
 
+  it("offers Download in desktop file actions when a storage link exists", async () => {
+    const file = {
+      ...artifact,
+      fileURL: "https://files.example.test/project-brief.md",
+    }
+    mocks.read.data = { artifact: file, content: "# Brief", revision: 3 }
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    try {
+      renderPreview()
+      await fireEvent.click(
+        screen.getByRole("button", {
+          name: "More file actions for Project brief",
+        })
+      )
+      const drawer = screen.getByRole("menu", { name: "File actions" })
+      expect(
+        within(drawer).queryByRole("menuitem", { name: "Open in new tab" })
+      ).not.toBeInTheDocument()
+      await fireEvent.click(
+        within(drawer).getByRole("menuitem", { name: "Download" })
+      )
+      expect(mocks.download).toHaveBeenCalledExactlyOnceWith(file)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("disables an in-flight Download and skips it in drawer keyboard navigation", async () => {
     mocks.downloading.mockReturnValue(true)
     renderPreview()
