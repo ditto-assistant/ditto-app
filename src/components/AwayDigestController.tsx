@@ -49,22 +49,30 @@ export default function AwayDigestController() {
     })
     if (seq !== inflight) return
     if (!res) {
-      settleAwayDigest(uid, undefined)
       // The answer may have been lost after the backend wrote a message; ask
       // once more. The period mark has moved, so a retry replays that message
-      // (state "recent") rather than writing another.
+      // (state "recent") rather than writing another. The open stays pending
+      // until the retry answers, so nothing treats a lost answer as "Ditto
+      // said nothing" and focuses the composer in between; focus waits are
+      // bounded separately (AWAY_DIGEST_MAX_WAIT_MS).
       if (!retry) {
         window.clearTimeout(retryTimer)
         retryTimer = window.setTimeout(() => {
           if (seq === inflight) void open(uid, true)
-        }, 5_000)
+        }, 2_000)
+        return
       }
+      settleAwayDigest(uid, undefined)
       return
     }
     if (res.state === "new" || res.state === "recent") {
-      // A "recent" without a message keeps what is on screen.
-      settleAwayDigest(uid, res.message ?? undefined)
-      if (res.state === "new") {
+      // A "recent" without a message keeps what is on screen; a "new" one
+      // without a message clears it.
+      settleAwayDigest(
+        uid,
+        res.message ?? (res.state === "recent" ? undefined : null)
+      )
+      if (res.state === "new" || res.message) {
         void client.invalidateQueries({ queryKey: ["conversations", uid] })
       }
       return
