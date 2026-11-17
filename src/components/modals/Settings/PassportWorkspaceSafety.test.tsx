@@ -148,7 +148,10 @@ beforeEach(() => {
   })
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 describe("passport workspace safety", () => {
   it("keeps export estimates beside the download and discloses technical details", async () => {
@@ -433,6 +436,7 @@ describe("passport workspace safety", () => {
   })
 
   it("keeps the sample row and focused Cancel button through a preview poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const poll = deferred<{ ok: PassportJob }>()
     const initial: PassportJob = {
       id: "import-focus",
@@ -475,7 +479,7 @@ describe("passport workspace safety", () => {
     const row = document.querySelector('[data-session-id="session-focus"]')
     const cancel = screen.getByRole("button", { name: "Cancel" })
     cancel.focus()
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     poll.resolve({
       ok: {
         ...initial,
@@ -498,6 +502,7 @@ describe("passport workspace safety", () => {
   })
 
   it("does not resurrect a cancelled preview from a late in-flight poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const latePoll = deferred<{ ok: PassportJob }>()
     passportMocks.upload.mockResolvedValueOnce({
       ok: {
@@ -521,7 +526,7 @@ describe("passport workspace safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
     flush()
     await screen.findByText("Preview")
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     await waitFor(() => expect(passportMocks.getJob).toHaveBeenCalledOnce())
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
@@ -588,6 +593,7 @@ describe("passport workspace safety", () => {
   })
 
   it("polls a new job while the cancelled job's request is still unresolved", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const oldPoll = deferred<{ ok: PassportJob }>()
     const newPoll = deferred<{ ok: PassportJob }>()
     const job = (id: string, title: string): PassportJob => ({
@@ -626,7 +632,7 @@ describe("passport workspace safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
     flush()
     await screen.findByText("Old")
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     await waitFor(() =>
       expect(passportMocks.getJob).toHaveBeenCalledWith("job-a")
     )
@@ -639,7 +645,7 @@ describe("passport workspace safety", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
     flush()
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     await waitFor(() =>
       expect(passportMocks.getJob).toHaveBeenCalledWith("job-b")
     )
