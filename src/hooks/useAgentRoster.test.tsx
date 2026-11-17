@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web"
 import { createSignal } from "solid-js"
 import { afterEach, expect, it, vi } from "vitest"
 import type { AgentRosterCard, AgentRosterUpdate } from "@/api/agentRosters"
+import { CHAT_AGENTS_QUERY_KEY } from "@/hooks/useChatAgents"
 
 const [uid, setUid] = createSignal<string | undefined>("u1")
 vi.mock("@/hooks/useAuth", () => ({
@@ -122,6 +123,32 @@ it("retries a refresh whose refetch failed when the update is replayed", async (
   await waitFor(() => expect(rosterRefreshes(id, "u1")).toBe(2))
   // Refreshed now: another replay refetches nothing.
   await adopt(update(id, 2))
+  await Promise.resolve()
+  expect(rosterRefreshes(id, "u1")).toBe(2)
+})
+
+it("retries a refresh whose agent-list refetch failed when the update is replayed", async () => {
+  const { client, adopt, rosterRefreshes } = setup()
+  const id = rosterId(5)
+  const callThrough = QueryClient.prototype.invalidateQueries.bind(client)
+  let agentListFails = true
+  vi.mocked(client.invalidateQueries).mockImplementation((filters, options) => {
+    if (agentListFails && filters?.queryKey?.[0] === CHAT_AGENTS_QUERY_KEY) {
+      agentListFails = false
+      return Promise.reject(new Error("agent list refetch failed"))
+    }
+    return callThrough(filters, options)
+  })
+  // The roster refetch succeeds but the agent list does not.
+  await adopt(update(id, 2, ["Scout"]))
+  await new Promise((settle) => setTimeout(settle, 0))
+  expect(agentListFails).toBe(false)
+  expect(rosterRefreshes(id, "u1")).toBe(1)
+  // Replaying the update refreshes again, this time in full.
+  await adopt(update(id, 2, ["Scout"]))
+  await waitFor(() => expect(rosterRefreshes(id, "u1")).toBe(2))
+  // Refreshed now: another replay refetches nothing.
+  await adopt(update(id, 2, ["Scout"]))
   await Promise.resolve()
   expect(rosterRefreshes(id, "u1")).toBe(2)
 })

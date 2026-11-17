@@ -153,15 +153,17 @@ export function useAdoptRosterUpdate() {
       .map(String)
       .join("|")
     if (known || !firstRefresh(key)) return
-    // A refetch that fails leaves the update unrefreshed, so a later replay of
-    // its marker tries again.
-    void queryClient
-      .invalidateQueries({ queryKey }, { throwOnError: true })
-      .catch(() => refreshed.delete(key))
-    if (update.created.length > 0) {
-      void queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
-      void queryClient.invalidateQueries({ queryKey: ["sessions"] })
-    }
+    // Agents the change created also appear in the agent list and the chats.
+    const keys = [queryKey]
+    if (update.created.length > 0)
+      keys.push([CHAT_AGENTS_QUERY_KEY], ["sessions"])
+    // Any refetch that fails leaves the update unrefreshed, so a later replay
+    // of its marker tries again.
+    void Promise.all(
+      keys.map((k) =>
+        queryClient.invalidateQueries({ queryKey: k }, { throwOnError: true })
+      )
+    ).catch(() => refreshed.delete(key))
   }
 
   createEffect(
