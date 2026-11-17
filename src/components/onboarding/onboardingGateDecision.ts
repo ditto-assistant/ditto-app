@@ -97,6 +97,9 @@ export function decideOnboardingGate(input: {
     : { kind: "stay" }
 }
 
+/** The conversational setup mode the gate chose for an account. */
+export type GateConversationalMode = "onboarding" | "reconsent"
+
 /**
  * Whether a settled gate decision for `uid` should be acted on. The gate
  * decides once per account per mount: any account it already decided is
@@ -109,4 +112,25 @@ export function isNewGateDecision(
   uid: string
 ): boolean {
   return uid !== "" && !decidedUids.has(uid)
+}
+
+/**
+ * What the gate does with a settled result for `uid`.
+ * - `decide`: first result for this account in the mount; run the decision.
+ * - `restore`: the account was already decided into Ditto's chat setup;
+ *   reopen that setup (a switch away moved it to another account) without
+ *   repeating one-time effects such as the welcome or a navigation.
+ * - `ignore`: already decided, with nothing to restore.
+ */
+export function nextGateAction(
+  decidedUids: ReadonlySet<string>,
+  conversationalModes: ReadonlyMap<string, GateConversationalMode>,
+  uid: string
+):
+  | { kind: "decide" }
+  | { kind: "restore"; mode: GateConversationalMode }
+  | { kind: "ignore" } {
+  if (isNewGateDecision(decidedUids, uid)) return { kind: "decide" }
+  const mode = conversationalModes.get(uid)
+  return mode ? { kind: "restore", mode } : { kind: "ignore" }
 }

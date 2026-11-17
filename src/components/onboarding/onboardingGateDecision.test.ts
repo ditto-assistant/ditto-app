@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   decideOnboardingGate,
   isNewGateDecision,
+  nextGateAction,
 } from "./onboardingGateDecision"
 
 const base = {
@@ -267,5 +268,36 @@ describe("isNewGateDecision", () => {
   })
   it("never acts on a signed-out result", () => {
     expect(isNewGateDecision(new Set(), "")).toBe(false)
+  })
+})
+
+describe("nextGateAction", () => {
+  it("decides an account the first time", () => {
+    expect(nextGateAction(new Set(), new Map(), "uid-a")).toEqual({
+      kind: "decide",
+    })
+  })
+  it("restores a returning account's chat setup without deciding again", () => {
+    const decided = new Set(["uid-a", "uid-b"])
+    const modes = new Map([
+      ["uid-a", "onboarding" as const],
+      ["uid-b", "reconsent" as const],
+    ])
+    expect(nextGateAction(decided, modes, "uid-a")).toEqual({
+      kind: "restore",
+      mode: "onboarding",
+    })
+    expect(nextGateAction(decided, modes, "uid-b")).toEqual({
+      kind: "restore",
+      mode: "reconsent",
+    })
+  })
+  it("ignores a returning account with nothing to restore, so a dismissed welcome stays closed", () => {
+    expect(nextGateAction(new Set(["uid-a"]), new Map(), "uid-a")).toEqual({
+      kind: "ignore",
+    })
+  })
+  it("never acts on a signed-out result", () => {
+    expect(nextGateAction(new Set(), new Map(), "")).toEqual({ kind: "ignore" })
   })
 })

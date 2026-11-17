@@ -25,7 +25,8 @@ import ConversationalOnboardingController from "./ConversationalOnboardingContro
 import { noteOnboardingGateSettled } from "./conversationalOnboardingState"
 import {
   decideOnboardingGate,
-  isNewGateDecision,
+  type GateConversationalMode,
+  nextGateAction,
 } from "./onboardingGateDecision"
 
 // Only a brand-new account ever opens it, so it stays out of the shell bundle.
@@ -111,10 +112,13 @@ export default function OnboardingGate() {
     retry: 1,
   })
 
-  // Accounts the gate has decided for during this mount. The gate stays
-  // mounted across in-app account switches, so a decision is per account:
-  // switching back to an account never repeats its decision.
+  // Accounts the gate has decided for during this mount, and the
+  // conversational mode it chose for those in Ditto's chat setup. The gate
+  // stays mounted across in-app account switches: switching back to an
+  // account never repeats its one-time effects (welcome, navigation), but
+  // does restore its conversational setup.
   const decidedUids = new Set<string>()
+  const conversationalModes = new Map<string, GateConversationalMode>()
   createEffect(
     () => {
       const uid = user()?.uid ?? ""
@@ -160,15 +164,25 @@ export default function OnboardingGate() {
     (result) => {
       const decision = result?.decision
       if (!result || !decision || decision.kind === "wait") return
-      if (!isNewGateDecision(decidedUids, result.uid)) return
+      const action = nextGateAction(
+        decidedUids,
+        conversationalModes,
+        result.uid
+      )
+      if (action.kind === "restore") {
+        setConversationalMode(action.mode)
+        setConversationalUid(result.uid)
+        return
+      }
+      if (action.kind === "ignore") return
       decidedUids.add(result.uid)
       noteOnboardingGateSettled(result.uid, decision.kind === "conversational")
       if (decision.kind === "conversational" || decision.kind === "reconsent") {
         // Ditto's own chat is where setup happens: open it, so the welcome
         // is the first thing on screen rather than Home.
-        setConversationalMode(
-          decision.kind === "reconsent" ? "reconsent" : "onboarding"
-        )
+        const mode = decision.kind === "reconsent" ? "reconsent" : "onboarding"
+        conversationalModes.set(result.uid, mode)
+        setConversationalMode(mode)
         setConversationalUid(result.uid)
       } else if (decision.kind === "onboarding") {
         setWelcome({ needsTerms: decision.needsTerms, chat: chatOnboarding() })
