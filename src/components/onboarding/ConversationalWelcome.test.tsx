@@ -105,12 +105,12 @@ describe("ConversationalWelcome", () => {
     )
   })
 
-  it("records the Terms step on agree without finishing setup", async () => {
+  it("records the Terms step and the flow's marker on agree, without finishing setup", async () => {
     render(() => <ConversationalWelcome phase="consent" />)
     await fireEvent.click(screen.getByRole("button", { name: "I agree" }))
     await waitFor(() =>
       expect(patch.mutate).toHaveBeenCalledWith({
-        steps: { terms: "completed" },
+        steps: { terms: "completed", "chat-consent": "completed" },
       })
     )
     expect(patch.mutate).not.toHaveBeenCalledWith(
@@ -133,6 +133,23 @@ describe("ConversationalWelcome", () => {
     render(() => <ConversationalWelcome phase="consent" />)
     await fireEvent.click(screen.getByRole("button", { name: "Not now" }))
     expect(terms.decline).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks an account owing a newer version with the card alone", async () => {
+    terms.status = { has_accepted: false, ever_accepted: true }
+    render(() => <ConversationalWelcome phase="reconsent" />)
+    expect(
+      screen.getByRole("heading", {
+        name: "We've updated our Terms. A quick yes to keep going:",
+      })
+    ).toBeInTheDocument()
+    // No first-run greeting, no email choices.
+    expect(screen.queryByText(/Hey, I'm Ditto/)).toBeNull()
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "I agree" }))
+    await waitFor(() => expect(terms.accept).toHaveBeenCalledTimes(1))
+    // Only the Terms: nothing of setup is recorded for this account.
+    expect(patch.mutate).not.toHaveBeenCalled()
   })
 
   it("never sends signup choices for a re-acceptance", () => {

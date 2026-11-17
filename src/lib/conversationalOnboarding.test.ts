@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  CONVERSATIONAL_ONBOARDING_MARKER,
   CONVERSATIONAL_ONBOARDING_STEPS,
   inConversationalOnboarding,
 } from "./conversationalOnboarding"
@@ -12,6 +13,10 @@ describe("CONVERSATIONAL_ONBOARDING_STEPS", () => {
     for (const id of CONVERSATIONAL_ONBOARDING_STEPS)
       expect(id).toMatch(/^[a-z0-9-]{1,40}$/)
     expect(CONVERSATIONAL_ONBOARDING_STEPS[0]).toBe("terms")
+    expect(CONVERSATIONAL_ONBOARDING_MARKER).toMatch(/^[a-z0-9-]{1,40}$/)
+    expect(CONVERSATIONAL_ONBOARDING_STEPS).not.toContain(
+      CONVERSATIONAL_ONBOARDING_MARKER
+    )
   })
 })
 
@@ -27,7 +32,13 @@ describe("inConversationalOnboarding", () => {
   })
 
   it("keeps an account that agreed in this flow until setup ends", () => {
-    const agreed = { exists: true, steps: { terms: "completed" as const } }
+    const agreed = {
+      exists: true,
+      steps: {
+        terms: "completed" as const,
+        "chat-consent": "completed" as const,
+      },
+    }
     expect(
       inConversationalOnboarding({
         everAcceptedTerms: true,
@@ -40,7 +51,7 @@ describe("inConversationalOnboarding", () => {
         everAcceptedTerms: true,
         profile: {
           exists: true,
-          steps: { terms: "completed", inbox: "skipped", agents: "completed" },
+          steps: { ...agreed.steps, inbox: "skipped", agents: "completed" },
         },
         finished: false,
       })
@@ -51,6 +62,18 @@ describe("inConversationalOnboarding", () => {
         everAcceptedTerms: true,
         profile: agreed,
         finished: true,
+      })
+    ).toBe(false)
+  })
+
+  it("leaves out a terms-only record the retired /onboarding setup left", () => {
+    // That screen wrote `terms` before its later steps; closing the tab
+    // there leaves exactly this. Without the flow's marker it is not ours.
+    expect(
+      inConversationalOnboarding({
+        everAcceptedTerms: true,
+        profile: { exists: true, steps: { terms: "completed" } },
+        finished: false,
       })
     ).toBe(false)
   })

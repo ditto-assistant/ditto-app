@@ -1,4 +1,10 @@
-import { type Accessor, createEffect, onCleanup, onSettled } from "solid-js"
+import {
+  type Accessor,
+  createEffect,
+  onCleanup,
+  onSettled,
+  untrack,
+} from "solid-js"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -20,9 +26,14 @@ import {
  *   AI-consent dialog away, while it is still saving.
  * - Until Ditto's setup conversation lands (DITTO-2777), the first message
  *   the person sends finishes onboarding.
+ *
+ * `reconsent` (an account owing a newer Terms version) is the consent card
+ * alone, in a new chat so it is the first thing on screen whatever the
+ * account's history; it ends once both consents are on record.
  */
 export default function ConversationalOnboardingController(props: {
   uid: string
+  mode: "onboarding" | "reconsent"
   termsAccepted: Accessor<boolean>
   setupFinished: Accessor<boolean>
 }) {
@@ -30,18 +41,24 @@ export default function ConversationalOnboardingController(props: {
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
 
+  // Fixed for this mount: the gate decides once.
+  const reconsent = untrack(() => props.mode) === "reconsent"
+
   onSettled(() => {
-    surfaces.openMainAgent()
+    if (reconsent) surfaces.openNewChat()
+    else surfaces.openMainAgent()
   })
 
   createEffect(
     (): { uid: string; phase: ConversationalOnboardingPhase } | null => {
-      if (props.setupFinished()) return null
       // Unknown AI status reads as given once the Terms are, so a returning
       // account never flashes the card while that status loads.
       const consented =
         props.termsAccepted() &&
         (aiConsent.isLoading() || aiConsent.hasAccepted())
+      if (reconsent)
+        return consented ? null : { uid: props.uid, phase: "reconsent" }
+      if (props.setupFinished()) return null
       return { uid: props.uid, phase: consented ? "agreed" : "consent" }
     },
     (next) => {
@@ -54,6 +71,7 @@ export default function ConversationalOnboardingController(props: {
   // turn, which it accepts only from an account with both consents.
   createEffect(
     () =>
+      !reconsent &&
       !props.setupFinished() &&
       props.termsAccepted() &&
       (aiConsent.isLoading() || aiConsent.hasAccepted()),

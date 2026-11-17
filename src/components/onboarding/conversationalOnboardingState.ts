@@ -6,13 +6,21 @@ import { useAuth } from "@/hooks/useAuth"
  *
  * - `consent`: Ditto's chat is asking for the Terms; the composer waits.
  * - `agreed`: the Terms are recorded and setup is still open.
+ * - `reconsent`: an account that accepted an earlier Terms version is asked
+ *   for the current one with the consent card alone; the composer waits.
+ *   Nothing of setup follows, and the phase ends once it agrees.
  *
  * OnboardingGate is the one writer. It latches membership once per mount and
  * derives the phase from the Terms status and the setup record, so the chat,
  * the composer and the shell all read the same answer without each opening
  * its own queries. `null` is everyone else, and the flag being off.
  */
-export type ConversationalOnboardingPhase = "consent" | "agreed"
+export type ConversationalOnboardingPhase = "consent" | "agreed" | "reconsent"
+
+/** The chat is waiting on the consent card: no composer, no starters. */
+export const awaitingConsent = (
+  phase: ConversationalOnboardingPhase | null
+): boolean => phase === "consent" || phase === "reconsent"
 
 type State = { uid: string; phase: ConversationalOnboardingPhase }
 

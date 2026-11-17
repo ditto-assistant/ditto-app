@@ -14,6 +14,11 @@ export type OnboardingGateDecision =
    * still owed) and carries setup. No modal.
    */
   | { kind: "conversational" }
+  /**
+   * An account that accepted an earlier Terms version owes the current one:
+   * Ditto's chat shows only the consent card, nothing of setup.
+   */
+  | { kind: "reconsent" }
 
 /**
  * Pure decision for the gate, so every branch is testable without a router.
@@ -27,11 +32,13 @@ export type OnboardingGateDecision =
  * - An account that arrived from a paid ad and has not finished (or skipped)
  *   that setup → back to /onboarding from a home path, which also collects
  *   the Terms if they are still owed (DITTO-2748).
- * - With conversational onboarding on, on a home path: an account that has
- *   never accepted any Terms and has no conversations, or one already in
- *   that flow with the Terms accepted, is met in Ditto's chat instead of the
- *   modal. Everything else (an established account owing a new Terms
- *   version, a deep link, an account with history) is decided as before.
+ * - With conversational onboarding on there is no welcome modal. On a home
+ *   path, an account that has never accepted any Terms and has no
+ *   conversations, or one already in that flow, is met in Ditto's chat; one
+ *   that accepted an earlier Terms version and owes the current one sees
+ *   only the consent card there. Deep links and an account that never
+ *   accepted but has history accept on `/onboarding`, as before; anyone else
+ *   stays.
  */
 export function decideOnboardingGate(input: {
   tosKnown: boolean
@@ -49,38 +56,41 @@ export function decideOnboardingGate(input: {
   inConversationalOnboarding?: boolean
   /** tos-status says this account has never accepted any Terms version. */
   neverAcceptedTerms?: boolean
+  /** tos-status says it accepted an earlier version, not the current one. */
+  reacceptance?: boolean
 }): OnboardingGateDecision {
   if (!input.tosKnown || !input.profileSettled) return { kind: "wait" }
   const home = HOME_PATHS.has(input.path)
   const here = input.path + input.search
   if (input.crossTool && !input.finished && home) return { kind: "cross-tool" }
-  if (
-    input.conversational &&
-    input.inConversationalOnboarding &&
-    home &&
-    !input.finished
-  ) {
-    // Already agreed in this flow: carry on in the chat, history or not.
-    if (input.tosAccepted) return { kind: "conversational" }
-    // Owing a newer version mid-setup is a re-acceptance: /onboarding, as
-    // for every established account.
-    if (input.neverAcceptedTerms) {
+  if (input.conversational && home) {
+    if (input.inConversationalOnboarding && !input.finished) {
+      // Agreed in this flow before: carry on in the chat, history or not.
+      // A newer Terms version is asked for there first.
+      if (!input.neverAcceptedTerms) return { kind: "conversational" }
       if (input.conversationCount === null) return { kind: "wait" }
       // A never-accepted account with history predates the Terms; it accepts
       // them on /onboarding like any established account.
       if (input.conversationCount === 0) return { kind: "conversational" }
+    } else if (input.reacceptance) {
+      return { kind: "reconsent" }
     }
   }
   if (!input.tosAccepted) {
     // A deep link (an invite, a settings page) keeps its destination: accept
     // the terms and go there. Full setup waits for the next visit home.
     if (input.finished || !home) return { kind: "terms", returnTo: here }
+    // No welcome modal with conversational onboarding on.
+    if (input.conversational) return { kind: "terms", returnTo: here }
     if (input.conversationCount === null) return { kind: "wait" }
     return input.conversationCount > 0
       ? { kind: "terms", returnTo: here }
       : { kind: "onboarding", needsTerms: true }
   }
   if (input.finished || !home) return { kind: "stay" }
+  // No welcome modal with conversational onboarding on: an account outside
+  // the flow simply stays in the app.
+  if (input.conversational) return { kind: "stay" }
   if (input.conversationCount === null) return { kind: "wait" }
   return input.conversationCount === 0
     ? { kind: "onboarding", needsTerms: false }

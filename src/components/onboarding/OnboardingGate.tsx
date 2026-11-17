@@ -62,6 +62,9 @@ export default function OnboardingGate() {
   const [conversationalUid, setConversationalUid] = createSignal<string | null>(
     null
   )
+  const [conversationalMode, setConversationalMode] = createSignal<
+    "onboarding" | "reconsent"
+  >("onboarding")
   const [welcome, setWelcome] = createSignal<{
     needsTerms: boolean
     chat: boolean
@@ -143,6 +146,7 @@ export default function OnboardingGate() {
           finished: effective.finished,
         }),
         neverAcceptedTerms: !tosAccepted && tos.status?.ever_accepted === false,
+        reacceptance: !tosAccepted && tos.status?.ever_accepted === true,
       })
       return { uid, decision }
     },
@@ -150,9 +154,12 @@ export default function OnboardingGate() {
       const decision = result?.decision
       if (decided || !result || !decision || decision.kind === "wait") return
       decided = true
-      if (decision.kind === "conversational") {
+      if (decision.kind === "conversational" || decision.kind === "reconsent") {
         // Ditto's own chat is where setup happens: open it, so the welcome
         // is the first thing on screen rather than Home.
+        setConversationalMode(
+          decision.kind === "reconsent" ? "reconsent" : "onboarding"
+        )
         setConversationalUid(result.uid)
       } else if (decision.kind === "onboarding") {
         setWelcome({ needsTerms: decision.needsTerms, chat: chatOnboarding() })
@@ -199,6 +206,7 @@ export default function OnboardingGate() {
         {(uid) => (
           <ConversationalOnboardingController
             uid={uid()}
+            mode={conversationalMode()}
             termsAccepted={termsAccepted}
             setupFinished={setupFinished}
           />

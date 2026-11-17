@@ -15,7 +15,10 @@ import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import CameraModal from "@/components/modals/CameraModal"
 import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
-import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import {
+  awaitingConsent,
+  useConversationalOnboarding,
+} from "@/components/onboarding/conversationalOnboardingState"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
@@ -60,7 +63,7 @@ export default function HomeScreen() {
   // While Ditto's chat asks for consent (conversational onboarding), that
   // card records it: no composer, and no AI-consent dialog of the shell's own.
   const onboardingPhase = useConversationalOnboarding()
-  const consentInChat = () => onboardingPhase() === "consent"
+  const consentInChat = () => awaitingConsent(onboardingPhase())
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)

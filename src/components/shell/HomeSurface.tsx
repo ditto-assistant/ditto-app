@@ -5,6 +5,7 @@ import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
 import {
+  awaitingConsent,
   markWelcomeOnScreen,
   useConversationalOnboarding,
 } from "@/components/onboarding/conversationalOnboardingState"
@@ -192,7 +193,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   const drafting = () => !!compose.message().trim()
   // While the chat asks for consent there is no composer to fill.
   const starterRow = () => (
-    <Show when={onboardingPhase() !== "consent"}>
+    <Show when={!awaitingConsent(onboardingPhase())}>
       {/* Starters step aside while a draft exists but keep their space,
       so the greeting does not jump on the first keystroke. */}
       <div

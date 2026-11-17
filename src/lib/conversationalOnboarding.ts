@@ -15,22 +15,24 @@ export const CONVERSATIONAL_ONBOARDING_STEPS = [
   "agents",
 ] as const
 
-const STEP_IDS: ReadonlySet<string> = new Set(CONVERSATIONAL_ONBOARDING_STEPS)
+/**
+ * The step this flow writes, with `terms`, when the person agrees in Ditto's
+ * chat. It is what tells this flow's setup record from a terms-only record
+ * the retired `/onboarding` setup left behind: that screen also wrote
+ * `terms` first, so an account that closed the tab right after it carries
+ * the same step without this one.
+ */
+export const CONVERSATIONAL_ONBOARDING_MARKER = "chat-consent"
 
 /**
  * Whether an account belongs in conversational onboarding.
  *
  * - An account that has never accepted any Terms version is new, and is in.
- * - Otherwise only a setup record this flow wrote keeps it in: one that
- *   exists, is neither completed nor dismissed, has the Terms recorded, and
- *   holds no step but this flow's own. The flow writes `terms` the moment the
- *   person agrees, so its records always have it.
- *
- * The step check is what keeps established accounts out. Other code also
- * writes unfinished records: a visit with landing context (`acquisition`
- * only, no steps) and the retired multi-step setup (`role`, `handle`, `done`,
- * `ct-*`). Either would otherwise drop someone with years of history back
- * into first-run.
+ * - Otherwise only a setup record this flow wrote keeps it in: one that is
+ *   neither completed nor dismissed and carries the flow's marker step.
+ *   Records other code wrote (a visit's landing context, the retired
+ *   multi-step setup, a paid-ad cross-tool setup) never carry it, so an
+ *   established account is never dropped back into first-run.
  */
 export function inConversationalOnboarding(input: {
   /** tos-status `ever_accepted`; undefined when the backend did not say. */
@@ -42,9 +44,5 @@ export function inConversationalOnboarding(input: {
   if (input.finished) return false
   if (input.everAcceptedTerms === false) return true
   if (!input.profile.exists) return false
-  const ids = Object.keys(input.profile.steps)
-  return (
-    input.profile.steps.terms === "completed" &&
-    ids.every((id) => STEP_IDS.has(id))
-  )
+  return input.profile.steps[CONVERSATIONAL_ONBOARDING_MARKER] === "completed"
 }

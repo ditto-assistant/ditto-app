@@ -10,7 +10,6 @@ import {
   readPendingReleaseNotesVersion,
   replacePendingReleaseNotesVersion,
 } from "@/components/WhatsNew/releaseNotesOffer"
-import { welcomeOnScreen } from "@/components/onboarding/conversationalOnboardingState"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import {
@@ -61,10 +60,6 @@ export default function UpdateNotification() {
       const outdated = state.status === "outdated"
       const applying = updateApplying()
       const applyError = updateApplyError()
-      // Ditto's welcome and consent are never covered by an update notice
-      // (DITTO-2769): a waiting update is published once the welcome is gone.
-      // One the server requires, or one already applying, is not held.
-      const held = welcomeOnScreen() && !outdated && !applying && !applyError
       const pendingTitle = applying
         ? t(msg("Updating Ditto"))
         : applyError
@@ -92,7 +87,6 @@ export default function UpdateNotification() {
       return {
         scope,
         state,
-        held,
         outdated,
         applying,
         applyError,
@@ -111,7 +105,6 @@ export default function UpdateNotification() {
     ({
       scope,
       state,
-      held,
       outdated,
       applying,
       applyError,
@@ -124,18 +117,6 @@ export default function UpdateNotification() {
       versionBody,
       readyTitle,
     }) => {
-      if (held) {
-        // Nothing about updates shows over Ditto's welcome: not the waiting
-        // update, not "Ditto updated", not release notes. This effect runs
-        // again when the welcome leaves and publishes them then.
-        untrack(() => {
-          setNotificationScope(scope)
-          removeNotification("app-update:pending")
-          removeNotification(`app-updated:${state.currentVersion}`)
-          removeNotification(`release-notes-ready:${state.currentVersion}`)
-        })
-        return
-      }
       // Write only a real change, and only over the value this decision read,
       // so it cannot overwrite a version another tab stored in between.
       if (notesOffer.pendingVersion !== pendingVersion) {

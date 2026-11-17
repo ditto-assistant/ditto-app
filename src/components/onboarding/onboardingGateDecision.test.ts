@@ -157,19 +157,76 @@ describe("decideOnboardingGate", () => {
           conversationCount: 9,
         }).kind
       ).toBe("stay")
-      // Owing a newer version mid-setup re-accepts on /onboarding.
-      expect(
-        decideOnboardingGate({
-          ...fresh,
-          neverAcceptedTerms: false,
-          conversationCount: 4,
-        })
-      ).toEqual({ kind: "terms", returnTo: "/" })
       // A never-accepted account with history predates the Terms.
       expect(decideOnboardingGate({ ...fresh, conversationCount: 3 })).toEqual({
         kind: "terms",
         returnTo: "/",
       })
+    })
+
+    it("never opens the welcome modal with the flag on", () => {
+      // Terms accepted, setup never finished, no conversations: today's
+      // modal; with the flag on the account just stays.
+      expect(
+        decideOnboardingGate({
+          ...base,
+          conversational: true,
+          inConversationalOnboarding: false,
+        })
+      ).toEqual({ kind: "stay" })
+      // Terms owed and the backend did not say whether ever accepted.
+      expect(
+        decideOnboardingGate({
+          ...base,
+          tosAccepted: false,
+          conversational: true,
+          inConversationalOnboarding: false,
+        })
+      ).toEqual({ kind: "terms", returnTo: "/" })
+    })
+
+    it("asks an account owing a newer Terms version in the chat", () => {
+      const owing = {
+        ...base,
+        tosAccepted: false,
+        conversational: true,
+        inConversationalOnboarding: false,
+        neverAcceptedTerms: false,
+        reacceptance: true,
+      }
+      // Finished setup or not, history or not: the consent card at home.
+      expect(decideOnboardingGate(owing)).toEqual({ kind: "reconsent" })
+      expect(
+        decideOnboardingGate({
+          ...owing,
+          finished: true,
+          conversationCount: 40,
+        })
+      ).toEqual({ kind: "reconsent" })
+      expect(
+        decideOnboardingGate({ ...owing, conversationCount: null })
+      ).toEqual({ kind: "reconsent" })
+      // A deep link still accepts on /onboarding and returns there.
+      expect(decideOnboardingGate({ ...owing, path: "/settings" })).toEqual({
+        kind: "terms",
+        returnTo: "/settings",
+      })
+      // Flag off: today's re-acceptance.
+      expect(
+        decideOnboardingGate({
+          ...owing,
+          conversational: false,
+          finished: true,
+        })
+      ).toEqual({ kind: "terms", returnTo: "/" })
+      // Mid-setup in this flow: the flow's own card asks again.
+      expect(
+        decideOnboardingGate({
+          ...owing,
+          inConversationalOnboarding: true,
+          conversationCount: 4,
+        })
+      ).toEqual({ kind: "conversational" })
     })
 
     it("respects deep links, cross-tool setups and finished setups", () => {

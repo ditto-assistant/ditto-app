@@ -119,7 +119,9 @@ import {
   isEmptyAccountScenario,
   isNewUserScenario,
   simulatorScenario,
+  simulatorTermsState,
 } from "./simulatorScenario"
+import { createSimulatorTerms, SIMULATOR_TERMS } from "./termsState"
 import {
   WIDE_CSV_ARTIFACT_ID,
   WIDE_CSV_PATH,
@@ -744,8 +746,11 @@ function simulatorArtifactMatchesKind(
 }
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
-// The completely empty account has not accepted anything yet; onboarding asks.
-let simulatorTOSAccepted = !isEmptyAccountScenario()
+// The completely empty account has not accepted anything yet; onboarding
+// asks. `?terms=outdated` is an account owing a newer version.
+const simulatorTerms = createSimulatorTerms(
+  SIMULATOR_TERMS[simulatorTermsState()]
+)
 let simulatorTOSAcceptFailures = 0
 
 /** Make the next `count` Terms acceptances answer 500 (see simulatorControls). */
@@ -5757,7 +5762,7 @@ const handleSimulatorRequest = (
       }
     }
 
-    simulatorTOSAccepted = true
+    simulatorTerms.accept()
     return {
       handled: true,
       status: 200,
@@ -5882,13 +5887,7 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: {
-        has_accepted: simulatorTOSAccepted,
-        // The empty account is a real signup's first second: no version ever.
-        ever_accepted: simulatorTOSAccepted,
-        tos_version: simulatorTOSAccepted ? "2.0-simulator" : undefined,
-        accepted_at: simulatorTOSAccepted ? simulatorTimestamp : undefined,
-      },
+      body: simulatorTerms.status("2.0-simulator", simulatorTimestamp),
     }
   }
 

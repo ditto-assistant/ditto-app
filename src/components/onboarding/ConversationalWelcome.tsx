@@ -14,7 +14,11 @@ import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
-import type { ConversationalOnboardingPhase } from "./conversationalOnboardingState"
+import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
+import {
+  awaitingConsent,
+  type ConversationalOnboardingPhase,
+} from "./conversationalOnboardingState"
 import { initialSignupEmailChoices } from "./SignupEmailChoices"
 import { useAcceptTerms } from "./useAcceptTerms"
 import "./conversationalWelcome.css"
@@ -53,15 +57,20 @@ const POINTS: Point[] = [
  *
  * After consent there is always a quiet way out of setup, so nobody is held
  * in it.
+ *
+ * `reconsent` is an established account owing a newer Terms version: the
+ * card alone, with no greeting, no email choices and nothing of setup.
  */
 export default function ConversationalWelcome(props: {
   phase: ConversationalOnboardingPhase
 }) {
   const t = useT()
-  // Only an account that never accepted any version reaches the card (see
-  // decideOnboardingGate), but a re-acceptance must never send signup email
-  // choices: the backend refuses them with a 400.
-  const updateOnly = () => terms.tos.status?.ever_accepted === true
+  const reconsent = () => props.phase === "reconsent"
+  // A re-acceptance (an account that accepted an earlier version, here or
+  // mid-setup) must never send signup email choices: the backend refuses
+  // them with a 400.
+  const updateOnly = () =>
+    reconsent() || terms.tos.status?.ever_accepted === true
   const terms = useAcceptTerms({ updateOnly })
   const patch = usePatchOnboardingProfile()
   const [newsletter, setNewsletter] = createSignal(false)
@@ -90,10 +99,20 @@ export default function ConversationalWelcome(props: {
       flush()
       return
     }
-    // The Terms step is done; setup is not. Later steps finish it. A failed
-    // write is kept in this browser's mirror (usePatchOnboardingProfile), so
-    // nothing here waits on it.
-    void patch.mutate({ steps: { terms: "completed" } }).catch(() => undefined)
+    // A re-acceptance is only the Terms; setup is not this account's.
+    if (reconsent()) return
+    // The Terms step is done; setup is not. Later steps finish it. The
+    // marker is what keeps this account in the flow on its next visit (see
+    // inConversationalOnboarding). A failed write is kept in this browser's
+    // mirror (usePatchOnboardingProfile), so nothing here waits on it.
+    void patch
+      .mutate({
+        steps: {
+          terms: "completed",
+          [CONVERSATIONAL_ONBOARDING_MARKER]: "completed",
+        },
+      })
+      .catch(() => undefined)
   }
 
   const skipSetup = () => {
@@ -106,14 +125,16 @@ export default function ConversationalWelcome(props: {
       <div class="ditto-welcome__group">
         <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
         <div class="ditto-welcome__bubbles">
-          <p class="ditto-welcome__bubble">
-            <T>
-              Hey, I'm Ditto. I remember what matters to you and help in the
-              apps you already use.
-            </T>
-          </p>
+          <Show when={!reconsent()}>
+            <p class="ditto-welcome__bubble">
+              <T>
+                Hey, I'm Ditto. I remember what matters to you and help in the
+                apps you already use.
+              </T>
+            </p>
+          </Show>
           <Show
-            when={props.phase === "consent"}
+            when={awaitingConsent(props.phase)}
             fallback={
               <p class="ditto-welcome__bubble is-last">
                 <T>Before we start, a quick yes from you:</T>
@@ -126,7 +147,12 @@ export default function ConversationalWelcome(props: {
               data-testid="consent-card"
             >
               <h2 id={ids.title} class="ditto-welcome__card-title">
-                <T>Before we start, a quick yes from you:</T>
+                <Show
+                  when={reconsent()}
+                  fallback={<T>Before we start, a quick yes from you:</T>}
+                >
+                  <T>We've updated our Terms. A quick yes to keep going:</T>
+                </Show>
               </h2>
               <ul class="ditto-welcome__points" role="list">
                 <For each={POINTS}>
