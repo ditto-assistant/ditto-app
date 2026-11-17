@@ -56,7 +56,13 @@ html .product-shell.studio-shell :is(button, label, summary, [role="tab"]) {
 }
 html
   .product-shell.studio-shell
-  :is(button, a, input, select, textarea):focus-visible {
+  :is(
+    button,
+    a,
+    input:not(.directory-search-input),
+    select,
+    textarea
+  ):focus-visible {
   outline: 2px solid var(--app-action);
   outline-offset: 3px;
 }
@@ -65,6 +71,17 @@ html
   :is(.directory-search, .directory-search-input) {
   border-radius: 8px;
   box-shadow: none;
+}
+/* The search field, not its bare input, carries the keyboard outline so the
+   icon sits inside it (DITTO-2861). Touch screens keep only the border change
+   from .directory-search:focus-within. */
+@media not all and (hover: none) and (pointer: coarse) {
+  html
+    .product-shell.studio-shell
+    .directory-search:has(.directory-search-input:focus-visible) {
+    outline: 2px solid var(--app-action);
+    outline-offset: 3px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-shell,
