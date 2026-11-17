@@ -52289,6 +52289,22 @@
     "Keep keyboard focus rings visible": {
       "hash": "ea7d7d58eedc9ca8",
       "source": "Keep keyboard focus rings visible"
+    },
+    "Get a note from Ditto after time away": {
+      "hash": "ee0c5571df842267",
+      "source": "Get a note from Ditto after time away"
+    },
+    "Reply in chat": {
+      "hash": "7824e53cb3c7f7d7",
+      "source": "Reply in chat"
+    },
+    "When this feature is available for your account, Ditto can leave you an opening message when you return after time away. Reply in chat to continue the conversation, or dismiss the message if you're all caught up.": {
+      "hash": "396c6edb523ced7d",
+      "source": "When this feature is available for your account, Ditto can leave you an opening message when you return after time away. Reply in chat to continue the conversation, or dismiss the message if you're all caught up."
+    },
+    "While you were away": {
+      "hash": "f55eaca07cdde997",
+      "source": "While you were away"
     }
   }
 }
