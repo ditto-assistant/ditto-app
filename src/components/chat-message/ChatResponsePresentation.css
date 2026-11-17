@@ -530,8 +530,12 @@
   transform: rotate(90deg);
 }
 /* The expanded list opens in place under the line, set off by a rule, so it
-   reads as part of the reply in the feed and in any dialog it is shown in. */
+   reads as part of the reply in the feed and in any dialog it is shown in.
+   Positioned so it paints above the label's 44px hit area (::after), which
+   reaches 11px below the line and would otherwise take clicks on the top of
+   the first row and collapse the list. */
 .chat-recalled-memories-list {
+  position: relative;
   max-height: 18rem;
   margin: 6px 0 12px;
   padding-left: 10px;

@@ -11,8 +11,12 @@
  *
  * Checks, at desktop and phone widths:
  * - the reply's "Recalled N memories" list opens and every row is the
- *   topmost element at its own centre;
- * - the reply's "More actions" menu opens and every item is topmost.
+ *   topmost element at its centre and 2px inside its top and bottom edges
+ *   (the label's 44px hit area must not reach over the first row);
+ * - the reply's "More actions" menu opens and every item is topmost;
+ * - Playwright can click a recalled row (its actionability check fails when
+ *   another element would take the pointer), and doing so opens the memory
+ *   viewer, which is itself topmost.
  *
  * SCREENSHOT_DIR=<dir> saves screenshots. Exits non-zero on any failure and
  * on an empty match: a probe that inspected no rows must not read as a pass.
@@ -30,7 +34,11 @@ const VIEWPORTS = [
 
 type Hit = { label: string; topmost: boolean; covering: string }
 
-/** Every match's centre must hit the match itself (or something inside it). */
+/**
+ * Every match must be hit (itself or something inside it) at its centre and
+ * 2px inside its top and bottom edges; one entry per match, naming the first
+ * point that was covered.
+ */
 async function topmost(page: Page, selector: string): Promise<Hit[]> {
   return page.evaluate((sel) => {
     const describe = (el: Element | null) => {
@@ -44,14 +52,24 @@ async function topmost(page: Page, selector: string): Promise<Hit[]> {
       .map((el) => {
         el.scrollIntoView({ block: "nearest" })
         const rect = el.getBoundingClientRect()
-        const hit = document.elementFromPoint(
-          rect.left + rect.width / 2,
-          rect.top + rect.height / 2
-        )
+        const x = rect.left + rect.width / 2
+        const points = [
+          ["centre", rect.top + rect.height / 2],
+          ["top", rect.top + 2],
+          ["bottom", rect.bottom - 2],
+        ] as const
+        let covering = ""
+        for (const [where, y] of points) {
+          const hit = document.elementFromPoint(x, y)
+          if (!hit || !(hit === el || el.contains(hit))) {
+            covering = `${describe(hit)} at ${where}`
+            break
+          }
+        }
         return {
           label: (el.textContent ?? "").trim().slice(0, 40),
-          topmost: !!hit && (hit === el || el.contains(hit)),
-          covering: describe(hit),
+          topmost: covering === "",
+          covering,
         }
       })
   }, selector)
@@ -109,8 +127,17 @@ try {
           `${viewport.name}: recalled row "${hit.label}" covered by ${hit.covering}`
         )
     }
-    // Opening a recalled memory still works from inside the dialog.
     console.log(viewport.name, "recalled", JSON.stringify(recalledHits))
+    // Playwright's own hit-target check, without clicking yet.
+    for (const [i, row] of (await page.locator(rows).all()).entries()) {
+      await row
+        .click({ trial: true, timeout: 3000 })
+        .catch((error: Error) =>
+          failures.push(
+            `${viewport.name}: recalled row ${i} not clickable: ${error.message.split("\n")[0]}`
+          )
+        )
+    }
 
     // 2. The reply's "More actions" menu, opened from inside the dialog.
     await page.keyboard.press("Escape").catch(() => {})
@@ -120,7 +147,13 @@ try {
       await dialog.waitFor({ timeout: 5000 })
     }
     const more = dialog.getByRole("button", { name: "More actions" }).last()
-    await more.click({ timeout: 5000 })
+    await more
+      .click({ timeout: 5000 })
+      .catch((error: Error) =>
+        failures.push(
+          `${viewport.name}: More actions not clickable: ${error.message.split("\n")[0]}`
+        )
+      )
     const items = '[data-slot="dropdown-menu-content"] [role="menuitem"]'
     await page
       .locator(items)
@@ -140,6 +173,47 @@ try {
         )
     }
     console.log(viewport.name, "menu", JSON.stringify(menuHits))
+
+    // 3. Opening a recalled memory from inside the dialog shows its viewer.
+    await page.keyboard.press("Escape").catch(() => {})
+    await page.waitForTimeout(200)
+    if (!(await dialog.isVisible())) {
+      await trigger.click()
+      await dialog.waitFor({ timeout: 5000 })
+    }
+    if (!(await page.locator(rows).first().isVisible()))
+      await dialog
+        .locator('[data-testid="recalled-memories-trigger"]')
+        .click({ timeout: 5000 })
+    const viewer = page
+      .locator('[role="dialog"][data-modal-root="true"]')
+      .filter({ has: page.getByRole("heading", { name: /^(Memory|Your Prompt)$/ }) })
+    try {
+      await page.locator(rows).first().click({ timeout: 5000 })
+      await viewer.first().waitFor({ timeout: 8000 })
+      await page.waitForTimeout(300)
+      if (dir)
+        await page.screenshot({ path: `${dir}/${viewport.name}-viewer.png` })
+      const viewerHits = await topmost(
+        page,
+        '[role="dialog"][data-modal-root="true"] h2'
+      )
+      const title = viewerHits.find((hit) =>
+        /^(Memory|Your Prompt)$/.test(hit.label)
+      )
+      inspected++
+      if (!title)
+        failures.push(`${viewport.name}: memory viewer title not found`)
+      else if (!title.topmost)
+        failures.push(
+          `${viewport.name}: memory viewer covered by ${title.covering}`
+        )
+      console.log(viewport.name, "viewer", JSON.stringify(title ?? null))
+    } catch (error) {
+      failures.push(
+        `${viewport.name}: opening a recalled memory failed: ${String(error).split("\n")[0]}`
+      )
+    }
 
     if (pageErrors.length)
       failures.push(`${viewport.name}: page errors ${pageErrors.join("; ")}`)
