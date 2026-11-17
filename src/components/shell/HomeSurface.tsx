@@ -277,21 +277,23 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
         </section>
       }
     >
-      <Show when={welcomeConversation()}>
-        <section
-          class="thread-zero-welcome"
-          aria-label={t(msg("Welcome to Ditto"))}
-        >
-          <Loading fallback={null}>
-            <ConversationalWelcome phase={onboardingPhase() ?? "consent"} />
-          </Loading>
-          {/* Nothing to start until the person has agreed. */}
-          <Show when={onboardingPhase() === "agreed"}>
-            <div class="thread-zero-welcome-starters">{starterRow()}</div>
-          </Show>
-        </section>
-      </Show>
-      <Show when={!welcomeConversation()}>
+      <Show
+        when={!welcomeConversation()}
+        fallback={
+          <section
+            class="thread-zero-welcome"
+            aria-label={t(msg("Welcome to Ditto"))}
+          >
+            <Loading fallback={null}>
+              <ConversationalWelcome phase={onboardingPhase() ?? "consent"} />
+            </Loading>
+            {/* Nothing to start until the person has agreed. */}
+            <Show when={onboardingPhase() === "agreed"}>
+              <div class="thread-zero-welcome-starters">{starterRow()}</div>
+            </Show>
+          </section>
+        }
+      >
         <section class="thread-zero" aria-label="Start a conversation">
           <div class="thread-zero-compact">
             {/* The connect greeting is Ditto speaking, so it carries Ditto's

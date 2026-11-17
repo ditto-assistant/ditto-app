@@ -67,6 +67,18 @@ export default function OnboardingGate() {
     chat: boolean
   } | null>(null)
 
+  // The account's setup record as this browser should act on it, and whether
+  // it has accepted the current Terms. Read in tracked scopes only.
+  const effectiveProfile = () =>
+    effectiveOnboardingProfile(
+      user()?.uid ?? "",
+      profile.profile(),
+      profile.unavailable()
+    )
+  const termsAccepted = () =>
+    skipTOSForLocalTesting() ||
+    hasAcceptedCurrentTOS(tos.status, tos.tos, user()?.uid)
+
   // A plain signal written from an effect, not a getter or memo over the
   // profile query: the count query's options must not depend on another
   // query's fetch state. Reading it there made a restored profile cache refetch
@@ -76,11 +88,7 @@ export default function OnboardingGate() {
     () => {
       const uid = user()?.uid ?? ""
       if (!uid || !profile.settled()) return false
-      return !effectiveOnboardingProfile(
-        uid,
-        profile.profile(),
-        profile.unavailable()
-      ).finished
+      return !effectiveProfile().finished
     },
     (next) => {
       setNeedsCount(next)
@@ -107,11 +115,7 @@ export default function OnboardingGate() {
       if (!flagsCurrent()) return
       const skipTOS = skipTOSForLocalTesting()
       const tosKnown = skipTOS || (!!tos.status && !!tos.tos)
-      const effective = effectiveOnboardingProfile(
-        uid,
-        profile.profile(),
-        profile.unavailable()
-      )
+      const effective = effectiveProfile()
       const countValue = count.isSuccess
         ? (untrackedQueryData(count)?.count ?? 0)
         : count.isError
@@ -119,8 +123,7 @@ export default function OnboardingGate() {
             1
           : null
       const recorded = profile.profile()
-      const tosAccepted =
-        skipTOS || hasAcceptedCurrentTOS(tos.status, tos.tos, uid)
+      const tosAccepted = termsAccepted()
       const decision = decideOnboardingGate({
         crossTool:
           isCrossToolIntent(recorded.lastTouch.intent) ||
@@ -166,19 +169,11 @@ export default function OnboardingGate() {
     }
   )
 
-  // Live answers for the conversational flow's controller. The setup
-  // record's optimistic writes keep the server's clock, so the local mirror's
-  // revision is what announces a skip or a finish at once.
-  const termsAccepted = () =>
-    skipTOSForLocalTesting() ||
-    hasAcceptedCurrentTOS(tos.status, tos.tos, user()?.uid)
+  // The setup record's optimistic writes keep the server's clock, so the
+  // local mirror's revision is what announces a skip or a finish at once.
   const setupFinished = () => {
     onboardingLocalRevision()
-    return effectiveOnboardingProfile(
-      user()?.uid ?? "",
-      profile.profile(),
-      profile.unavailable()
-    ).finished
+    return effectiveProfile().finished
   }
 
   return (

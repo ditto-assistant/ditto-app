@@ -117,7 +117,7 @@ export default function ConversationalWelcome(props: {
             when={props.phase === "consent"}
             fallback={
               <p class="ditto-welcome__bubble is-last">
-                <T>Before we start, a quick yes from you.</T>
+                <T>Before we start, a quick yes from you:</T>
               </p>
             }
           >
