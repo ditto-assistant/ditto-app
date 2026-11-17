@@ -876,6 +876,11 @@ interface MarkdownRendererProps {
   math?: boolean
 }
 
+const productionChatOrigins = new Set([
+  "https://app.heyditto.ai",
+  "https://assistant.heyditto.ai",
+])
+
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const t = useT()
   const navigate = isDesktopApp() && useInRouter() ? useNavigate() : undefined
@@ -971,9 +976,13 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       !e.shiftKey
     ) {
       const link = target.closest<HTMLAnchorElement>("a[href]")
+      const { origin, protocol } = window.location
       if (
-        link?.origin === window.location.origin &&
-        link.protocol === window.location.protocol &&
+        link &&
+        link.protocol === protocol &&
+        (link.origin === origin ||
+          (productionChatOrigins.has(origin) &&
+            productionChatOrigins.has(link.origin))) &&
         !link.username &&
         !link.password &&
         /^\/chat\/[^/]+\/?$/.test(link.pathname)

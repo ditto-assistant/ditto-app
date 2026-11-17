@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+// @vitest-environment-options {"url":"https://assistant.heyditto.ai/"}
 import { useLocation } from "@solidjs/router"
 import { TestRouter } from "@/test/renderWithRouter"
 import { createSignal, flush } from "solid-js"
@@ -524,13 +525,28 @@ describe("MarkdownRenderer link text formatting", () => {
     },
     {
       desktop: true,
+      href: "https://app.heyditto.ai/chat/thread-42?graph=team#answer",
+      follow: true,
+    },
+    {
+      desktop: false,
+      href: "https://app.heyditto.ai/chat/thread-42",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://staging-app.heyditto.ai/chat/thread-42",
+      follow: false,
+    },
+    {
+      desktop: true,
       href: "https://example.com/chat/thread-42",
       follow: false,
     },
     { desktop: true, href: "/settings/apps", follow: false },
     { desktop: true, href: "/chat/thread-42", metaKey: true, follow: false },
   ])(
-    "routes a markdown link in desktop only for a plain same-origin chat click (%j)",
+    "routes plain desktop chat clicks within the current deployment (%j)",
     async ({ desktop, href, follow, metaKey }) => {
       vi.stubGlobal(
         "dittoDesktop",
@@ -555,8 +571,11 @@ describe("MarkdownRenderer link text formatting", () => {
         expect(link).toHaveAttribute("target", "_blank")
         expect(fireEvent.click(link, { metaKey })).toBe(!follow)
         if (follow) {
+          const { pathname, search, hash } = new URL(href, window.location.href)
           await waitFor(() =>
-            expect(screen.getByTestId("location")).toHaveTextContent(href)
+            expect(screen.getByTestId("location")).toHaveTextContent(
+              pathname + search + hash
+            )
           )
         } else {
           expect(screen.getByTestId("location").textContent).toBe("/")
