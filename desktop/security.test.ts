@@ -16,6 +16,7 @@ import {
   shouldInjectDesktopContentSecurityPolicy,
   withDesktopContentSecurityPolicy,
 } from "./security"
+import { emailInboxLinks } from "../src/lib/emailInboxProviders"
 
 const hostedOrigin = "https://assistant.heyditto.ai"
 
@@ -325,6 +326,30 @@ describe("desktop security policy", () => {
     expect(isAllowedExternalURL("https://claude.com.evil.example")).toBe(false)
     expect(isAllowedExternalURL("file:///etc/passwd")).toBe(false)
     expect(isAllowedExternalURL("ditto://auth/callback")).toBe(false)
+  })
+
+  it("hands all verification inbox links to the system browser", () => {
+    for (const email of ["person@example.test", "person@outlook.com"]) {
+      for (const { url } of emailInboxLinks(email)) {
+        expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe(
+          "open-external"
+        )
+      }
+    }
+  })
+
+  it("limits extra inbox access to the exact verification destinations", () => {
+    for (const url of [
+      "http://outlook.live.com/mail/",
+      "https://outlook.office.com/",
+      "https://outlook.live.com:444/mail/",
+      "https://mail.yahoo.com/other",
+      "https://example@mail.yahoo.com/",
+      "https://www.icloud.com/mail/?redirect=elsewhere",
+      "https://www.icloud.com.evil.example/mail/",
+    ]) {
+      expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe("block")
+    }
   })
 
   it("classifies main-window navigation separately from external handoffs", () => {
