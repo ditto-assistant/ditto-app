@@ -161,6 +161,9 @@ async function walk(
         await page.waitForTimeout(400)
       }
     }
+    await page.screenshot({
+      path: `${OUT}/${`${where}-${name}`.replace(/[^a-z0-9]+/gi, "-")}.png`,
+    })
     if (!control) await check(page, `${where} › ${name}`)
     else if (name === "account menu" || name === "phone app menu")
       await check(page, `${where} › ${name}`, true)

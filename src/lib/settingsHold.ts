@@ -18,3 +18,24 @@ export const settingsHeld = held
 export const setSettingsHeld = (value: boolean): void => {
   setHeld(value)
 }
+
+type HeldRequest = (tab: string | undefined) => void
+let heldRequest: HeldRequest | null = null
+
+/**
+ * Who answers a Settings request made while held, so an action that still
+ * asks for Settings (a failed prompt's "Manage provider keys", say) is told
+ * why nothing opened and offered the way out, instead of doing nothing.
+ * Returns the unregister.
+ */
+export function answerHeldSettingsRequests(handler: HeldRequest): () => void {
+  heldRequest = handler
+  return () => {
+    if (heldRequest === handler) heldRequest = null
+  }
+}
+
+/** requestSettings only: a request arrived while held. */
+export function noteHeldSettingsRequest(tab: string | undefined): void {
+  heldRequest?.(tab)
+}

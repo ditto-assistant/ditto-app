@@ -13,7 +13,11 @@ import {
   requestSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
-import { settingsHeld, setSettingsHeld } from "@/lib/settingsHold"
+import {
+  answerHeldSettingsRequests,
+  settingsHeld,
+  setSettingsHeld,
+} from "@/lib/settingsHold"
 import { setTestFlags } from "@/test/featureFlags"
 import { setConversationalOnboarding } from "./conversationalOnboardingState"
 
@@ -87,6 +91,28 @@ describe("Settings during conversational onboarding", () => {
     expect(mainSurface()).toBe("settings")
     setMainSurface("chat")
     flush()
+  })
+
+  it("tells whoever asked, instead of doing nothing, while held", () => {
+    const asked: (string | undefined)[] = []
+    const stop = answerHeldSettingsRequests((tab) => asked.push(tab))
+    try {
+      setSettingsHeld(true)
+      flush()
+      requestSettings("models")
+      expect(asked).toEqual(["models"])
+      // Released: no notice, Settings simply opens.
+      setSettingsHeld(false)
+      flush()
+      requestSettings("models")
+      flush()
+      expect(asked).toEqual(["models"])
+      expect(mainSurface()).toBe("settings")
+    } finally {
+      stop()
+      setMainSurface("chat")
+      flush()
+    }
   })
 
   it("connects a chat app in place instead of linking to Settings", async () => {

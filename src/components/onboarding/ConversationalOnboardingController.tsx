@@ -11,6 +11,10 @@ import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { onboardingStage } from "@/lib/onboardingStage"
 import { onPromptSent } from "@/lib/promptSent"
+import { answerHeldSettingsRequests } from "@/lib/settingsHold"
+import { toast } from "@/lib/toast"
+import { requestSettings, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { msg, useT } from "@/i18n"
 import { setConversationalOnboarding } from "./conversationalOnboardingState"
 
 /**
@@ -38,6 +42,7 @@ export default function ConversationalOnboardingController(props: {
   setupFinished: Accessor<boolean>
   steps: Accessor<Readonly<Record<string, OnboardingStepResolution>>>
 }) {
+  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
@@ -52,6 +57,23 @@ export default function ConversationalOnboardingController(props: {
     if (reconsent || !untrack(props.termsAccepted)) surfaces.openNewChat()
     else surfaces.openMainAgent()
   })
+
+  // Settings stays shut during setup (DITTO-2778). An action that still asks
+  // for it says so and offers the way out: skipping setup, then Settings.
+  onCleanup(
+    answerHeldSettingsRequests((tab) => {
+      toast(t(msg("Settings opens once setup is done")), {
+        action: {
+          label: t(msg("Skip setup")),
+          onClick: () => {
+            void patch.mutate({ dismissed: true }).catch(() => undefined)
+            // The hold lifts with the stage; open what was asked for then.
+            setTimeout(() => requestSettings(tab as SettingsSurfaceTab), 0)
+          },
+        },
+      })
+    })
+  )
 
   createEffect(
     () => {
