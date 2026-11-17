@@ -122,6 +122,7 @@ const summary = {
   agents: 1,
   sharedSubjects: 30,
   encrypted: false,
+  templatesDeleted: 0,
 }
 
 const gmailPreview = (

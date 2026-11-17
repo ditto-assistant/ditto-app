@@ -24,6 +24,10 @@ export const SpaceMergeSummarySchema = z.object({
   // Subjects the target already has: they are combined, not duplicated.
   sharedSubjects: count,
   encrypted: z.boolean().catch(false),
+  // Space templates published from the source that cannot follow it (into
+  // the personal Space, or into a Space that publishes its own) and are
+  // deleted with it. Older backends omit it, which reads as 0.
+  templatesDeleted: count,
 })
 export type SpaceMergeSummary = z.infer<typeof SpaceMergeSummarySchema>
 
@@ -35,6 +39,7 @@ export const EMPTY_SPACE_MERGE_SUMMARY: SpaceMergeSummary = {
   agents: 0,
   sharedSubjects: 0,
   encrypted: false,
+  templatesDeleted: 0,
 }
 
 const SpaceMergeSideSchema = z.object({

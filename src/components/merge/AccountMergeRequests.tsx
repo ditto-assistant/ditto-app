@@ -417,6 +417,7 @@ function ApproveMergeDialog(props: {
               agents: 0,
               sharedSubjects: 0,
               encrypted: false,
+              templatesDeleted: 0,
             },
           }))
     return moveItems(t, {

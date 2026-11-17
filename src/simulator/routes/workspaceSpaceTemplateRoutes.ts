@@ -310,6 +310,11 @@ let templateCounter = 0
 /** Spawns by Idempotency-Key, as the backend's ledger replays them. */
 let spawns = new Map<string, { fingerprint: string; result: unknown }>()
 
+/** Does a template name this Space as its source (space merge preview)? */
+export function simSpacePublishesTemplate(appID: string): boolean {
+  return templates.some((t) => t.sourceAppID === appID)
+}
+
 /** Restore the seeds (tests). */
 export function resetSpaceTemplateSimulatorState(): void {
   templates = seedTemplates()

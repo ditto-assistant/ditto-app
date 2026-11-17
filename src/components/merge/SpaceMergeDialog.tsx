@@ -379,6 +379,24 @@ function SpaceMergeDialog(props: {
                               )}
                         </p>
                       </Show>
+                      <Show when={p().summary.templatesDeleted > 0}>
+                        <p
+                          class="mt-2 flex items-start gap-1.5 text-xs text-destructive"
+                          data-testid="space-merge-template-warning"
+                        >
+                          <TriangleAlert
+                            class="mt-0.5 size-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {t(
+                              msg(
+                                "The template published from this Space is deleted, with all its versions, because it can't move into the Space you chose. Spaces already created from it are not affected."
+                              )
+                            )}
+                          </span>
+                        </p>
+                      </Show>
                       <p class="mt-1 text-xs text-muted-foreground">
                         <T>
                           Agents and their chats move too. Sharing settings on{" "}

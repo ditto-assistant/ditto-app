@@ -24,6 +24,7 @@ import {
 } from "../simulatorAccounts"
 import { reply, route, type RouteContext, type SimulatorRoute } from "./router"
 import { personalGraphs, removeApp, workspace } from "./workspaceState"
+import { simSpacePublishesTemplate } from "./workspaceSpaceTemplateRoutes"
 
 const USD = 1_000_000_000
 const FINISH_AFTER_MS = 6000
@@ -36,6 +37,7 @@ interface SimSummary {
   agents: number
   sharedSubjects: number
   encrypted: boolean
+  templatesDeleted: number
 }
 
 interface SimSourceSpace {
@@ -103,6 +105,7 @@ const summary = (
   agents,
   sharedSubjects,
   encrypted: false,
+  templatesDeleted: 0,
 })
 
 /** Counts for the simulator account's own Spaces, by app id. */
@@ -525,7 +528,16 @@ export const accountMergeRoutes: SimulatorRoute[] = [
             name: "Personal Space",
             main: true,
           },
-      summary: spaceSummary(source.appID),
+      summary: {
+        ...spaceSummary(source.appID),
+        // As graphmerge: a template follows its Space only into another
+        // Space that publishes none.
+        templatesDeleted:
+          simSpacePublishesTemplate(source.appID) &&
+          (!target || simSpacePublishesTemplate(target.appID))
+            ? 1
+            : 0,
+      },
     }
   }),
   route("POST", "/api/v5/graphs/:appId/merge", ({ params, body }) => {
