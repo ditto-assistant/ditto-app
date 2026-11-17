@@ -515,6 +515,52 @@ describe("live roster (Peyton steer 2026-11-17)", () => {
     release()
   })
 
+  it("keeps Create all in progress, and Not now off, until the last add settles", async () => {
+    setServerState(liveState(card))
+    const releases: Array<() => void> = []
+    const done = new Set<string>()
+    addImpl = (a) =>
+      new Promise((resolve) => {
+        releases.push(() => {
+          done.add(a.id)
+          resolve(
+            liveState(card, {
+              entries: card.agents.map((x) => ({
+                entryId: x.id,
+                status: done.has(x.id)
+                  ? ("added" as const)
+                  : ("available" as const),
+              })),
+            })
+          )
+        })
+      })
+    render(() => <AgentRosterCard card={card} />)
+    fireEvent.click(screen.getByRole("button", { name: "Create all" }))
+    for (let i = 0; i < card.agents.length - 1; i++) {
+      await waitFor(() => expect(releases).toHaveLength(i + 1))
+      releases[i]()
+    }
+    // The last add is in flight and nothing is queued any more: the run is
+    // still not over.
+    await waitFor(() => expect(releases).toHaveLength(card.agents.length))
+    await waitFor(() =>
+      expect(rows().at(-1)?.dataset.entryStatus).toBe("adding")
+    )
+    expect(
+      screen.getByRole("button", { name: /Creating your team/ })
+    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Not now" })).toBeDisabled()
+    releases.at(-1)?.()
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Your team is ready. Each agent says hello in its own chat."
+        )
+      ).toBeInTheDocument()
+    )
+  })
+
   it("keeps an add in flight and its error across a remount", async () => {
     setServerState(liveState(card))
     let fail!: () => void

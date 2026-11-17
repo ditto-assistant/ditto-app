@@ -49,6 +49,10 @@ import { queryData } from "@/lib/queryData"
  */
 type RowState = { pending?: boolean; queued?: boolean; error?: string }
 const [rows, setRows] = createStore<Record<string, RowState>>({})
+// A Create all run in progress, by roster: set before its first add and
+// cleared only once its last add has settled, so the card stays in progress
+// (and Create all and Not now stay disabled) through the final request.
+const [runs, setRuns] = createStore<Record<string, true>>({})
 // Guards are plain values, not the store above: Solid applies a store write
 // at the next flush, so a second tap in the same tick would still read the
 // old value and send a second request.
@@ -71,6 +75,9 @@ export function resetAgentRosterRows(): void {
   creatingAll.clear()
   dismissing.clear()
   setRows((draft) => {
+    for (const key of Object.keys(draft)) delete draft[key]
+  })
+  setRuns((draft) => {
     for (const key of Object.keys(draft)) delete draft[key]
   })
 }
@@ -141,10 +148,7 @@ export function AgentRosterCard(props: {
     (card()?.agents ?? []).filter((a) => statusOf(a) === "available")
   const addedCount = () =>
     (card()?.agents ?? []).filter((a) => statusOf(a) === "added").length
-  const runningAll = () => {
-    const id = rosterId()
-    return (card()?.agents ?? []).some((a) => rows[rowKey(id, a.id)]?.queued)
-  }
+  const runningAll = () => !!runs[rosterId()]
 
   const addAgent = async (agent: AgentRosterAgent): Promise<void> => {
     const id = rosterId()
@@ -176,12 +180,18 @@ export function AgentRosterCard(props: {
     const id = rosterId()
     if (creatingAll.has(id)) return
     creatingAll.add(id)
+    setRuns((draft) => {
+      draft[id] = true
+    })
     const queue = available()
     for (const agent of queue) setRow(rowKey(id, agent.id), { queued: true })
     try {
       for (const agent of queue) await addAgent(agent)
     } finally {
       creatingAll.delete(id)
+      setRuns((draft) => {
+        delete draft[id]
+      })
       for (const agent of queue) {
         if (rows[rowKey(id, agent.id)]?.queued)
           setRow(rowKey(id, agent.id), undefined)
