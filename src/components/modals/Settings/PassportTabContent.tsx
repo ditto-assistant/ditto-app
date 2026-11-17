@@ -40,6 +40,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { analyticsSizeBucket } from "@/lib/analyticsLabels"
+import FullAccountExportCard from "./FullAccountExportCard"
 import { formatBytes } from "./passport/formatters"
 
 /**
@@ -109,6 +110,8 @@ export default function PassportTabContent() {
       />
 
       <ExportPassportCard />
+
+      <FullAccountExportCard />
 
       <PassportStructureGroup />
     </SettingsPage>
