@@ -11,6 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HomeTurn } from "@/hooks/useHomePanels"
 import type { HomePanelsResult } from "@/lib/homePanels"
 import { HomeChatWorkspace } from "./HomeChatWorkspace"
+import {
+  resetAwayDigest,
+  setAwayDigestPending,
+  settleAwayDigest,
+} from "@/lib/awayDigest"
 
 const mocks = vi.hoisted(() => ({
   fail: false,
@@ -21,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   hidden: vi.fn(),
   focus: vi.fn(),
   reset: vi.fn(),
+  openMain: vi.fn(),
   answer: "One conversation to return to.",
   restored: null as null | {
     result: HomePanelsResult | null
@@ -59,6 +65,9 @@ vi.mock("@/api/homeMemorySearch", () => ({
     memories: [],
     query: "garden plans",
   }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openMainChat: mocks.openMain }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "alice" }) }),
@@ -587,5 +596,66 @@ describe("Home after a reload (DITTO-2146)", () => {
     mount()
     expect(screen.getByRole("textbox")).toHaveValue("")
     expect(screen.queryByRole("button", { name: "Back to Home" })).toBeNull()
+  })
+})
+
+// Ditto speaks first (DITTO-2887): on a fine pointer Home normally takes
+// composer focus at launch. While the away-digest open is in flight it waits,
+// and when Ditto spoke it leaves the keyboard alone and shows Ditto's turn.
+describe("Home when Ditto speaks first", () => {
+  const realMatchMedia = window.matchMedia
+  const digest = {
+    pairId: "away-1",
+    text: "Sam is waiting on you in Telegram. Want help replying?",
+    createdAt: "2026-11-17T08:00:00Z",
+  }
+  beforeEach(() => {
+    resetAwayDigest()
+    sessionStorage.clear()
+    window.matchMedia = ((query: string) => ({
+      ...realMatchMedia(query),
+      matches: query === "(pointer: fine)",
+    })) as typeof window.matchMedia
+  })
+  afterEach(() => {
+    window.matchMedia = realMatchMedia
+    resetAwayDigest()
+  })
+  const frames = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))
+    )
+
+  it("focuses the composer at launch when there is nothing to say (control)", async () => {
+    mount()
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus())
+  })
+
+  it("holds focus while the open is in flight and keeps it off when Ditto speaks", async () => {
+    setAwayDigestPending("alice")
+    mount()
+    await frames()
+    expect(screen.getByRole("textbox")).not.toHaveFocus()
+    settleAwayDigest("alice", digest)
+    await waitFor(() =>
+      expect(screen.getByText(digest.text)).toBeInTheDocument()
+    )
+    await frames()
+    expect(screen.getByRole("textbox")).not.toHaveFocus()
+    await fireEvent.click(screen.getByRole("button", { name: /Reply in chat/ }))
+    expect(mocks.openMain).toHaveBeenCalledOnce()
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    await waitFor(() =>
+      expect(screen.queryByText(digest.text)).not.toBeInTheDocument()
+    )
+  })
+
+  it("takes focus once the open settles with nothing new", async () => {
+    setAwayDigestPending("alice")
+    mount()
+    await frames()
+    expect(screen.getByRole("textbox")).not.toHaveFocus()
+    settleAwayDigest("alice", undefined)
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus())
   })
 })
