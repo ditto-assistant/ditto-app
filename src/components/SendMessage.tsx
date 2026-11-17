@@ -75,6 +75,7 @@ import {
 import { createStore } from "solid-js"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { toast } from "@/lib/toast"
+import { notePromptSent } from "@/lib/promptSent"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
   composerModeFor,
@@ -7952,6 +7953,9 @@ export default function SendMessage(props: SendMessageProps) {
           }
           ownedSubmission.acked = true
           ownedSubmission.ackedTurnID = result.command.turnID
+          // The server has the turn: a first message finishes
+          // conversational onboarding (ConversationalOnboardingController).
+          notePromptSent()
           adoptAcceptedTurn(result.command.turnID)
           // The server queued it behind another turn after all: show it.
           if (result.command.disposition === "starting")
@@ -8033,6 +8037,9 @@ export default function SendMessage(props: SendMessageProps) {
           voiceAgent,
           onOpen: () => {
             ownedSubmission.streamOpened = true
+            // The server has the turn: a first message finishes
+            // conversational onboarding (ConversationalOnboardingController).
+            if (sameSubmissionAccount()) notePromptSent()
           },
           textCallback: (chunk) => {
             if (!sameSubmissionAccount()) return
@@ -8325,6 +8332,9 @@ export default function SendMessage(props: SendMessageProps) {
             // one row either way, never both.
             if (acceptedTurnID && adoptAcceptedTurn)
               adoptAcceptedTurn(acceptedTurnID)
+            // The server has the turn here too: a first message finishes
+            // conversational onboarding, as on the ack and stream-open paths.
+            if (!ownedSubmission.streamOpened) notePromptSent()
             if (holdStop) {
               if (acceptedTurnID) setActiveCommandTurnID(acceptedTurnID)
               setThreadWaiting(targetAgentID, true, undefined, target.kgID)
