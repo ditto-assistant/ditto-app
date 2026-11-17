@@ -400,6 +400,21 @@ describe("desktop security policy", () => {
     })
   })
 
+  it.each([
+    "https://mcp-auth.granola.ai/oauth2/authorize",
+    "https://netlify-mcp.netlify.app/oauth-server/auth",
+    "https://mcp-auth.wisprflow.com/oauth2/authorize",
+    "https://marketplace.leadconnectorhq.com/oauth/chooselocation",
+    "https://marketplace.gohighlevel.com/oauth/chooselocation",
+    "https://leadpoet.com/oauth/authorize",
+  ])("hands off the official MCP authorization endpoint %s", (endpoint) => {
+    const url = new URL(endpoint)
+    expect(isAllowedExternalURL(url.href + "?state=synthetic")).toBe(true)
+    expect(isAllowedExternalURL(url.origin + "/other")).toBe(false)
+    url.username = "other"
+    expect(isAllowedExternalURL(url.href)).toBe(false)
+  })
+
   it("allows trusted main-frame audio media permission requests for live mode", () => {
     expect(
       shouldGrantDesktopPermissionRequest({

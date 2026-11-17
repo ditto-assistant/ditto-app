@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   requestSettings: vi.fn(),
   toastSuccess: vi.fn(),
+  toastError: vi.fn(),
   plugins: undefined as PluginList | undefined,
 }))
 
@@ -58,12 +59,19 @@ vi.mock("@/hooks/usePlugins", () => ({
     },
   }),
 }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/lib/toast", () => ({
-  toast: { success: mocks.toastSuccess, error: vi.fn(), info: vi.fn() },
+  toast: {
+    success: mocks.toastSuccess,
+    error: mocks.toastError,
+    info: vi.fn(),
+  },
 }))
 
 const granolaServer = (overrides: Partial<MCPServer> = {}): MCPServer => ({
@@ -156,6 +164,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -373,6 +382,47 @@ describe("useOfficialMcpApps", () => {
     expect(mocks.requestSettings).toHaveBeenCalledWith("mcp")
     expect(window.open).not.toHaveBeenCalled()
     expect(mocks.startOAuth).not.toHaveBeenCalled()
+  })
+
+  it("hands sign-in to the desktop browser and watches the server receipt", async () => {
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    mocks.servers = [granolaServer()]
+    render(() => <Harness />)
+    const connect = screen.getByRole("button", { name: "Connect Granola" })
+    await fireEvent.click(connect)
+    await vi.waitFor(() =>
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+        "https://mcp-auth.granola.ai/oauth2/authorize?x=1"
+      )
+    )
+    expect(window.open).not.toHaveBeenCalled()
+    expect(localStorage.getItem("ditto.officialMcp.pendingRedirect")).toBeNull()
+    await vi.waitFor(() => {
+      window.dispatchEvent(new Event("focus"))
+      expect(mocks.refetch).toHaveBeenCalled()
+    })
+    mocks.servers = [granolaServer({ oauth_status: "connected" })]
+    window.dispatchEvent(new Event("focus"))
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Granola connected")
+  })
+
+  it("shows an actionable error when Electron refuses the provider URL", async () => {
+    const openExternal = vi
+      .fn()
+      .mockResolvedValue({ ok: false, error: "Blocked" })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    mocks.servers = [granolaServer()]
+    render(() => <Harness />)
+    const connect = screen.getByRole("button", { name: "Connect Granola" })
+    await fireEvent.click(connect)
+    await vi.waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Could not open the sign-in window. Try again."
+      )
+    )
+    expect(connect).toBeEnabled()
+    expect(window.open).not.toHaveBeenCalled()
   })
 
   it("remembers a full-page sign-in when the window is blocked", async () => {

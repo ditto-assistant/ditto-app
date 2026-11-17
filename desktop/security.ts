@@ -68,6 +68,16 @@ const EXTERNAL_LINK_DOMAINS = [
   "perplexity.ai",
 ] as const
 
+// Authorization endpoints of the MCP vendors offered in the app catalog.
+const OFFICIAL_MCP_AUTH_ENDPOINTS = new Set([
+  "https://mcp-auth.granola.ai/oauth2/authorize",
+  "https://netlify-mcp.netlify.app/oauth-server/auth",
+  "https://mcp-auth.wisprflow.com/oauth2/authorize",
+  "https://marketplace.leadconnectorhq.com/oauth/chooselocation",
+  "https://marketplace.gohighlevel.com/oauth/chooselocation",
+  "https://leadpoet.com/oauth/authorize",
+])
+
 export type NavigationPolicyDecision =
   | "allow-in-app"
   | "block"
@@ -382,8 +392,13 @@ export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
 
-  return EXTERNAL_LINK_DOMAINS.some((domain) =>
-    hostMatchesDomain(url.hostname, domain)
+  return (
+    (!url.username &&
+      !url.password &&
+      OFFICIAL_MCP_AUTH_ENDPOINTS.has(url.origin + url.pathname)) ||
+    EXTERNAL_LINK_DOMAINS.some((domain) =>
+      hostMatchesDomain(url.hostname, domain)
+    )
   )
 }
 

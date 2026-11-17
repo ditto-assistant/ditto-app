@@ -8,6 +8,7 @@ import {
 import type { MCPServer } from "@/api/mcpServers"
 import { ACCOUNT_PLUGIN_SCOPE } from "@/api/plugins"
 import type { NativeCatalogApp } from "@/components/apps/AppCatalog"
+import { useAuth } from "@/hooks/useAuth"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
   useCreateMCPServer,
@@ -16,6 +17,8 @@ import {
 } from "@/hooks/useMCPServers"
 import { usePluginList } from "@/hooks/usePlugins"
 import { msg, useT } from "@/i18n"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { isDesktopApp } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { bundleForApp, installForApp } from "@/lib/pluginSkills"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
@@ -52,6 +55,7 @@ export type OfficialMcpApps = {
  */
 export function useOfficialMcpApps(): OfficialMcpApps {
   const t = useT()
+  const { user } = useAuth()
   const serversQuery = useMCPServersList()
   const createServer = useCreateMCPServer()
   const startOAuth = useStartMCPServerOAuth()
@@ -61,7 +65,9 @@ export function useOfficialMcpApps(): OfficialMcpApps {
   const plugins = usePluginList(() => ACCOUNT_PLUGIN_SCOPE)
   const [skillsReview, setSkillsReview] = createSignal<OfficialMcpApp>()
   const stops = new Map<string, () => void>()
+  let mounted = true
   onCleanup(() => {
+    mounted = false
     for (const stop of stops.values()) stop()
     stops.clear()
   })
@@ -160,9 +166,14 @@ export function useOfficialMcpApps(): OfficialMcpApps {
       requestSettings("mcp")
       return
     }
-    // Open the window inside the click: popup blockers allow nothing later.
-    const popup =
-      window.open("about:blank", "_blank", "width=600,height=720") ?? undefined
+    const desktop = isDesktopApp()
+    const owner = desktop ? user()?.uid : undefined
+    if (desktop && !owner) return
+    // The browser needs a popup reserved within the originating click.
+    const popup = desktop
+      ? undefined
+      : (window.open("about:blank", "_blank", "width=600,height=720") ??
+        undefined)
     setBusySlug(app.slug)
     try {
       track("apps", { action: "official_mcp_connect", app: app.slug })
@@ -175,7 +186,16 @@ export function useOfficialMcpApps(): OfficialMcpApps {
         await serversQuery.refetch()
       }
       const result = await startOAuth.mutate(server.id)
-      if (popup && !popup.closed) {
+      if (desktop) {
+        if (!mounted || user()?.uid !== owner) return
+        try {
+          await openURLForCurrentPlatform(result.authorization_url)
+        } catch {
+          toast.error(t(msg("Could not open the sign-in window. Try again.")))
+          return
+        }
+        if (mounted && user()?.uid === owner) watch(app)
+      } else if (popup && !popup.closed) {
         popup.location.href = result.authorization_url
         watch(app)
       } else {
