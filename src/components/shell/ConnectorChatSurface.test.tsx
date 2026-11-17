@@ -983,7 +983,7 @@ describe("ConnectorChatSurface attachments", () => {
         attachments: [
           {
             type: "image",
-            name: "",
+            name: "launch photo.png",
             url: "/api/v5/users/u/connector-threads/t/messages/1/attachments/0",
           },
         ],
@@ -991,7 +991,7 @@ describe("ConnectorChatSurface attachments", () => {
     ]
 
     const view = render(() => <ConnectorChatSurface session={session()} />)
-    const image = await screen.findByRole("img", { name: "Image attachment" })
+    const image = await screen.findByRole("img", { name: "launch photo.png" })
     expect(image.getAttribute("src")).toBe("blob:telegram-photo")
     expect(mocks.attachmentFetch).toHaveBeenCalledWith(
       "/api/v5/users/u/connector-threads/t/messages/1/attachments/0",
@@ -1004,7 +1004,9 @@ describe("ConnectorChatSurface attachments", () => {
       screen.getByRole("button", { name: "Open image attachment" })
     )
     flush()
-    expect(mocks.setMediaUrl).toHaveBeenCalledWith("blob:telegram-photo")
+    expect(mocks.setMediaUrl).toHaveBeenCalledWith("blob:telegram-photo", {
+      filename: "launch photo.png",
+    })
     expect(mocks.openModal).toHaveBeenCalledWith("imageViewer")
     expect(
       document.querySelector(
@@ -4736,7 +4738,12 @@ describe("ConnectorChatSurface touch gestures", () => {
 
       // One-shot: a later click still reaches the actual attachment handler.
       expect(clickAt(view.image).defaultPrevented).toBe(false)
-      expect(mocks.setMediaUrl).toHaveBeenCalledExactlyOnceWith("blob:neighbor")
+      expect(mocks.setMediaUrl).toHaveBeenCalledExactlyOnceWith(
+        "blob:neighbor",
+        {
+          filename: "Neighbor",
+        }
+      )
       expect(mocks.openModal).toHaveBeenCalledExactlyOnceWith("imageViewer")
     })
 
