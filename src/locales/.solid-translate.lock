@@ -52277,6 +52277,18 @@
     "Use the camera from the composer": {
       "hash": "7a936652604e7d8e",
       "source": "Use the camera from the composer"
+    },
+    "Clearer focus in Settings": {
+      "hash": "9e00c2b6c31d3b7d",
+      "source": "Clearer focus in Settings"
+    },
+    "Focus rings around Settings fields and controls are no longer clipped at the edge of the scroll area. Keyboard navigation stays clear across Settings pages and screen sizes.": {
+      "hash": "1aeea5a91a4cdf8a",
+      "source": "Focus rings around Settings fields and controls are no longer clipped at the edge of the scroll area. Keyboard navigation stays clear across Settings pages and screen sizes."
+    },
+    "Keep keyboard focus rings visible": {
+      "hash": "ea7d7d58eedc9ca8",
+      "source": "Keep keyboard focus rings visible"
     }
   }
 }
