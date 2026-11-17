@@ -208,7 +208,12 @@ async function desktopGate(browser: Browser, handle: string, label: string) {
     await page.waitForTimeout(6_000)
     await page.screenshot({ path: `${OUT}/${label}-3-deep-link.png` })
     const path = new URL(page.url()).pathname
-    rec(path.startsWith("/onboarding") || (await cardShown()), `${label}: a deep link asks for consent first`, `url=${page.url()}`)
+    // /onboarding, the chat card, or a standalone page's ConsentGate step; and
+    // the page's own input (here, Add a to-do) is not there to use.
+    const consentStep = await page.getByRole("checkbox", { name: /I agree to the Terms of Service/i }).first().isVisible().catch(() => false)
+    const todoBox = await page.getByPlaceholder(/Add a to-do/i).first().isVisible().catch(() => false)
+    rec((path.startsWith("/onboarding") || (await cardShown()) || consentStep) && !todoBox, `${label}: a deep link asks for consent first`,
+      `url=${page.url()} consentStep=${consentStep} todoBox=${todoBox}`)
     rec(sends.length === 0, `${label}: nothing sent before consent`, sends.join(", ") || "no send requests")
   } catch (e) {
     rec(false, `${label}: probe error`, String(e).slice(0, 300))
@@ -220,11 +225,17 @@ async function desktopGate(browser: Browser, handle: string, label: string) {
 
 const browser = await chromium.launch()
 const handle = (name: string, fallback: string) => process.env[name] || fallback
-await observe(browser, handle("ESTABLISHED", "established"), "established", "no-consent")
-await observe(browser, handle("FRESH_NOFLAG", "fresh-noflag"), "fresh-noflag", "flag-off")
+// ONLY=gate reruns just the never-agreeing desktop gate (it consumes no account).
+const only = process.env.ONLY
+if (!only) {
+  await observe(browser, handle("ESTABLISHED", "established"), "established", "no-consent")
+  await observe(browser, handle("FRESH_NOFLAG", "fresh-noflag"), "fresh-noflag", "flag-off")
+}
 await desktopGate(browser, handle("FRESH_GATE", "fresh-gate"), "gate-desktop")
-await freshFlow(browser, handle("FRESH_DESKTOP", "fresh"), "fresh-desktop", DESKTOP)
-await freshFlow(browser, handle("FRESH_MOBILE", "fresh-mobile"), "fresh-mobile", MOBILE)
+if (!only) {
+  await freshFlow(browser, handle("FRESH_DESKTOP", "fresh"), "fresh-desktop", DESKTOP)
+  await freshFlow(browser, handle("FRESH_MOBILE", "fresh-mobile"), "fresh-mobile", MOBILE)
+}
 await browser.close()
 console.log(results.join("\n"))
 console.log(`checks=${results.length} fail=${results.filter((r) => r.startsWith("FAIL")).length} inconclusive=${results.filter((r) => r.startsWith("INCONCLUSIVE")).length}`)
