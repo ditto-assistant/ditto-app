@@ -1127,8 +1127,14 @@ export function HomeChatWorkspace(props: {
             )}
           </p>
         </Show>
-        <div class={docked() ? "hidden" : "mt-3 flex items-center gap-2"}>
-          <div class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)] sm:flex-wrap sm:justify-center">
+        <div
+          class={
+            docked()
+              ? "hidden"
+              : "mt-4 flex items-center gap-2 sm:justify-center"
+          }
+        >
+          <div class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)] sm:flex-none sm:flex-wrap sm:justify-center">
             <For each={examples}>
               {(example) => (
                 <button
