@@ -30,8 +30,17 @@ vi.mock("@/lib/platform", () => ({
 // contract (which items, which files, which callback) is what this file is
 // about, so the primitives are stubbed the same way SendMessage's suite does.
 vi.mock("@/components/ui/dropdown-menu", () => ({
-  DropdownMenu: (props: { children: JSX.Element }) => (
-    <div>{props.children}</div>
+  DropdownMenu: (props: {
+    children: JSX.Element
+    onOpenChange?: (open: boolean) => void
+  }) => (
+    <div>
+      <button
+        data-testid="reopen-menu"
+        onClick={() => props.onOpenChange?.(true)}
+      />
+      {props.children}
+    </div>
   ),
   // "close-menu" stands in for Kobalte unmounting the content, which is when
   // it reports onCloseAutoFocus.
@@ -207,6 +216,65 @@ describe("ComposerAttachMenu", () => {
 
     fireEvent.click(screen.getByTestId("close-menu"))
     expect(onCamera).toHaveBeenCalledOnce()
+  })
+
+  it("drops a camera request when the menu reopens before its close reports", () => {
+    vi.useFakeTimers()
+    const onCamera = vi.fn()
+    render(() => <ComposerAttachMenu onFiles={vi.fn()} onCamera={onCamera} />)
+    fireEvent.click(screen.getByTestId("composer-attach-camera"))
+
+    fireEvent.click(screen.getByTestId("reopen-menu"))
+    fireEvent.click(screen.getByTestId("close-menu"))
+    vi.advanceTimersByTime(CAMERA_AFTER_CLOSE_FALLBACK_MS)
+    expect(onCamera).not.toHaveBeenCalled()
+  })
+
+  it("keeps focus off the trigger when the close reports after the fallback", () => {
+    vi.useFakeTimers()
+    const onCloseAutoFocus = vi.fn()
+    render(() => (
+      <ComposerAttachMenu
+        onFiles={vi.fn()}
+        onCamera={vi.fn()}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+    ))
+    fireEvent.click(screen.getByTestId("composer-attach-camera"))
+    vi.advanceTimersByTime(CAMERA_AFTER_CLOSE_FALLBACK_MS)
+
+    fireEvent.click(screen.getByTestId("close-menu"))
+    expect((onCloseAutoFocus.mock.calls[0][0] as Event).defaultPrevented).toBe(
+      true
+    )
+
+    // The next, unrelated session restores focus normally.
+    fireEvent.click(screen.getByTestId("reopen-menu"))
+    fireEvent.click(screen.getByTestId("close-menu"))
+    expect((onCloseAutoFocus.mock.calls[1][0] as Event).defaultPrevented).toBe(
+      false
+    )
+  })
+
+  it("guards a native picker dismissed without change or cancel", () => {
+    mocks.native = true
+    const strayClick = vi.fn()
+    render(() => (
+      <>
+        <ComposerAttachMenu onFiles={vi.fn()} />
+        <button data-testid="under-finger" onClick={strayClick} />
+      </>
+    ))
+    const input = document.querySelector<HTMLInputElement>(
+      'input[type="file"]:not([accept])'
+    )!
+    vi.spyOn(input, "click").mockImplementation(() => {})
+    fireEvent.click(screen.getByTestId("composer-attach-files"))
+
+    // An old WebView only reports the return as the window regaining focus.
+    window.dispatchEvent(new Event("focus"))
+    fireEvent.click(screen.getByTestId("under-finger"))
+    expect(strayClick).not.toHaveBeenCalled()
   })
 
   it("swallows the tap that dismisses the OS picker in the native app", () => {

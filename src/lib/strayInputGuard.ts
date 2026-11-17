@@ -28,7 +28,7 @@ let releaseTimer: ReturnType<typeof setTimeout> | undefined
 let installed = false
 
 function swallow(event: Event): void {
-  if (Date.now() >= guardUntil) return
+  if (performance.now() >= guardUntil) return
   event.preventDefault()
   event.stopImmediatePropagation()
 }
@@ -55,7 +55,7 @@ function uninstall(): void {
  */
 export function guardStrayInput(ms: number = STRAY_INPUT_GUARD_MS): void {
   if (typeof window === "undefined") return
-  guardUntil = Math.max(guardUntil, Date.now() + ms)
+  guardUntil = Math.max(guardUntil, performance.now() + ms)
   install()
   if (releaseTimer !== undefined) clearTimeout(releaseTimer)
   releaseTimer = setTimeout(
@@ -63,7 +63,7 @@ export function guardStrayInput(ms: number = STRAY_INPUT_GUARD_MS): void {
       releaseTimer = undefined
       uninstall()
     },
-    Math.max(0, guardUntil - Date.now())
+    Math.max(0, guardUntil - performance.now())
   )
 }
 

@@ -33,6 +33,19 @@ describe("guardStrayInput", () => {
     expect(onClick).toHaveBeenCalledOnce()
   })
 
+  it("measures the window on the monotonic clock, not the wall clock", () => {
+    vi.useFakeTimers()
+    const { element, onClick } = button()
+
+    guardStrayInput(400)
+    // The wall clock jumps back an hour; the window must not grow with it.
+    vi.setSystemTime(Date.now() - 3_600_000)
+    guardStrayInput(400)
+    vi.advanceTimersByTime(400)
+    element.click()
+    expect(onClick).toHaveBeenCalledOnce()
+  })
+
   it("extends an active window instead of cutting it short", () => {
     vi.useFakeTimers()
     const { element, onClick } = button()
