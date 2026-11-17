@@ -29,21 +29,31 @@ type BrandedServer = {
 // from the person's server rows, so surfaces that only hold a key or a
 // serialized mention (logos by key, sent messages) can still draw the brand.
 // The maps are always current; `version` is what a reactive reader tracks, so
-// a mention or logo drawn before its data arrived redraws when it does.
-const byId = new Map<string, BrandedConnector>()
-// A sent message keeps an MCP mention as `@mcp:<name>-<id>`. Keyed by the id
-// part, so a mention written before the server was renamed still resolves.
-const byMentionId = new Map<string, BrandedConnector>()
+// a mention or logo drawn before its data arrived redraws when it does. Ids
+// are stored lowercase (the registry's are already lowercase slugs).
+const catalogById = new Map<string, BrandedConnector>()
+const serversById = new Map<string, BrandedConnector>()
+// A sent message keeps an MCP mention as `@mcp:<name>-<id>`, where <id> is the
+// first eight characters of the server id. The exact token resolves first;
+// the id part alone is the fallback, so a mention written before the server
+// was renamed still resolves, unless two servers share that id part.
+const byMentionToken = new Map<string, BrandedConnector>()
+const byMentionId = new Map<string, BrandedConnector | null>()
 const [version, setVersion] = createSignal(0)
 const changed = () => setVersion((v) => v + 1)
 
 const mentionIdOf = (token: string) => token.slice(token.lastIndexOf("-") + 1)
 
-/** Index the catalog (GET /api/v5/branded-connectors) as it loads. */
+/**
+ * Index the catalog (GET /api/v5/branded-connectors) as it loads. Each load
+ * replaces the last: a connector the registry drops stops being drawn.
+ */
 export function rememberBrandedConnectors(
   connectors: readonly BrandedConnector[]
 ) {
-  for (const connector of connectors) byId.set(connector.id, connector)
+  catalogById.clear()
+  for (const connector of connectors)
+    catalogById.set(connector.id.toLowerCase(), connector)
   changed()
 }
 
@@ -53,12 +63,26 @@ export function rememberBrandedConnectors(
  * keep the brand they were written with.
  */
 export function rememberBrandedMcpServers(servers: readonly BrandedServer[]) {
+  serversById.clear()
   for (const server of servers) {
-    const key = mentionIdOf(mcpServerMentionToken(server.name, server.id))
-    if (server.connector) {
-      byMentionId.set(key, server.connector)
-      byId.set(server.connector.id, server.connector)
-    } else byMentionId.delete(key)
+    const token = mcpServerMentionToken(server.name, server.id).slice(
+      "@mcp:".length
+    )
+    const id = mentionIdOf(token)
+    const connector = server.connector
+    if (!connector) {
+      byMentionToken.delete(token)
+      if (byMentionId.has(id)) byMentionId.set(id, null)
+      continue
+    }
+    serversById.set(connector.id.toLowerCase(), connector)
+    byMentionToken.set(token, connector)
+    // Two servers sharing an id part make that fallback ambiguous: drop it.
+    const known = byMentionId.get(id)
+    byMentionId.set(
+      id,
+      known === undefined || known?.id === connector.id ? connector : null
+    )
   }
   changed()
 }
@@ -71,7 +95,7 @@ export function brandedConnectorForMcpMention(
   id: string
 ): BrandedConnector | undefined {
   version()
-  return byMentionId.get(mentionIdOf(id))
+  return byMentionToken.get(id) ?? byMentionId.get(mentionIdOf(id)) ?? undefined
 }
 
 /**
@@ -84,5 +108,9 @@ export function brandedConnectorForKey(
   version()
   const normalized = key?.trim().toLowerCase()
   if (!normalized) return undefined
-  return byId.get(normalized) ?? byId.get(normalized.replace(/^mcp-/, ""))
+  for (const id of [normalized, normalized.replace(/^mcp-/, "")]) {
+    const found = catalogById.get(id) ?? serversById.get(id)
+    if (found) return found
+  }
+  return undefined
 }

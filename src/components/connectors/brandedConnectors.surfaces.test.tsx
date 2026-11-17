@@ -11,6 +11,7 @@ import ConnectorLogo, { hasConnectorBrand } from "./ConnectorLogo"
 import { ContextMentionText } from "@/components/ContextMentionText"
 import {
   type BrandedConnector,
+  brandedConnectorForKey,
   rememberBrandedConnectors,
   rememberBrandedMcpServers,
 } from "@/lib/brandedConnectors"
@@ -258,7 +259,10 @@ describe("the branded connector index", () => {
   })
 
   it("keeps a mention branded after its server is renamed", () => {
-    const server = serverFor(withLogo)
+    const server = {
+      ...serverFor(withLogo),
+      id: "5a7e1d00-0000-4000-8000-000000000003",
+    }
     const before = mcpServerMentionOption(server, t).token
     rememberBrandedMcpServers([{ ...server, name: "a brand new name" }])
     expect(
@@ -317,5 +321,62 @@ describe("two servers on one branded connector", () => {
     expect(
       mcpServerMentionOptions([server("aaaaaa-1", "Work")], t)[0]!.label
     ).toBe(connector.name)
+  })
+})
+
+describe("the branded connector index, kept honest", () => {
+  it("stops drawing a connector the catalog drops", () => {
+    rememberBrandedMcpServers([])
+    rememberBrandedConnectors(FIXTURE_CONNECTORS)
+    expect(brandedConnectorForKey(withLogo.id)?.id).toBe(withLogo.id)
+    rememberBrandedConnectors(
+      FIXTURE_CONNECTORS.filter((c) => c.id !== withLogo.id)
+    )
+    expect(brandedConnectorForKey(withLogo.id)).toBeUndefined()
+    rememberBrandedConnectors(FIXTURE_CONNECTORS)
+  })
+
+  it("resolves an id in any case", () => {
+    rememberBrandedConnectors(FIXTURE_CONNECTORS)
+    expect(brandedConnectorForKey(withLogo.id.toUpperCase())?.id).toBe(
+      withLogo.id
+    )
+  })
+
+  it("does not guess between two servers that share a mention id part", () => {
+    const other = FIXTURE_CONNECTORS.find((c) => c.id !== withLogo.id)!
+    const a = { ...serverFor(withLogo), id: "c0ffee00-a", name: "Alpha" }
+    const b = { ...serverFor(other), id: "c0ffee00-b", name: "Beta" }
+    rememberBrandedMcpServers([a, b])
+    const token = (server: MCPServer) =>
+      mcpServerMentionOption(server, t).token.slice("@mcp:".length)
+    // Exact tokens still resolve to their own connector.
+    expect(resolveContextMentionDisplay("mcp_server", token(a)).label).toBe(
+      withLogo.name
+    )
+    expect(resolveContextMentionDisplay("mcp_server", token(b)).label).toBe(
+      other.name
+    )
+    // A renamed mention of either is ambiguous by id part: no brand.
+    expect(
+      resolveContextMentionDisplay("mcp_server", "old-name-c0ffee00")
+        .accessibleLabel
+    ).toMatch(/^MCP server: /)
+  })
+})
+
+describe("custom servers with one name", () => {
+  it("get mention labels that tell them apart", () => {
+    const custom = (id: string) => ({
+      ...serverFor(undefined),
+      id,
+      name: "Notes",
+    })
+    const labels = mcpServerMentionOptions(
+      [custom("aaaaaa-1"), custom("bbbbbb-2")],
+      t
+    ).map((option) => option.label)
+    expect(new Set(labels).size).toBe(2)
+    expect(labels[0]).toMatch(/^Notes \(/)
   })
 })

@@ -44,31 +44,40 @@ export function mcpServerMentionOption(
 }
 
 /**
- * Options for all of the person's servers. Two servers on one connector (two
- * Leadpoet workspaces, say) would otherwise share a label, and the composer
- * maps a mention's visible text back to the option it came from, so each is
- * qualified by its own name, or by its id when the names match too.
+ * Options for all of the person's servers. The composer maps a mention's
+ * visible text back to the option it came from, so no two options may share a
+ * label: two servers on one connector (two Leadpoet workspaces, say) are
+ * qualified by their own names, and any label still shared (two custom
+ * servers with one name, or branded servers with one name) by a short id.
  */
 export function mcpServerMentionOptions(
   servers: readonly MCPServer[],
   t: TranslateFn
 ): MentionOption[] {
-  const count = (values: readonly string[], value: string) =>
-    values.filter((each) => each === value).length
-  const connectorIds = servers.map((server) => server.connector?.id ?? "")
-  const names = servers.map((server) => server.name.trim())
-  return servers.map((server, i) => {
-    const id = connectorIds[i]
-    if (!id || count(connectorIds, id) < 2)
-      return mcpServerMentionOption(server, t)
-    const sameConnector = servers.filter((_, j) => connectorIds[j] === id)
-    const nameIsUnique =
-      names[i] !== "" &&
-      count(
-        sameConnector.map((each) => each.name.trim()),
-        names[i]
-      ) === 1
-    const qualifier = nameIsUnique ? names[i] : server.id.slice(0, 6)
-    return mcpServerMentionOption(server, t, qualifier)
+  const shortId = (server: MCPServer) => server.id.slice(0, 6)
+  const perConnector = new Map<string, number>()
+  for (const server of servers) {
+    const id = server.connector?.id
+    if (id) perConnector.set(id, (perConnector.get(id) ?? 0) + 1)
+  }
+  const options = servers.map((server) => {
+    const shared = server.connector
+      ? (perConnector.get(server.connector.id) ?? 0) > 1
+      : false
+    return mcpServerMentionOption(
+      server,
+      t,
+      shared ? server.name.trim() || shortId(server) : undefined
+    )
+  })
+  const labelCount = new Map<string, number>()
+  for (const option of options)
+    labelCount.set(option.label, (labelCount.get(option.label) ?? 0) + 1)
+  return options.map((option, i) => {
+    if ((labelCount.get(option.label) ?? 0) < 2) return option
+    const server = servers[i]!
+    return server.connector
+      ? mcpServerMentionOption(server, t, shortId(server))
+      : { ...option, label: `${option.label} (${shortId(server)})` }
   })
 }
