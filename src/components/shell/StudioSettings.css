@@ -1803,6 +1803,12 @@ html
   & .account-scroll {
     max-width: calc(760px + 2 * var(--settings-focus-gutter));
   }
+  /* So does the desktop heading's, so its strip matches that column. */
+  @media (min-width: 1024px) {
+    & .settings-page-head {
+      max-width: calc(760px + 2 * var(--settings-focus-gutter));
+    }
+  }
 
   /* These clips only rounded a card's corners; the sections are flat here. */
   & .personalization-settings .interface-settings-group-body,
@@ -1824,6 +1830,15 @@ html
     & .settings-surface-scroll {
       /* Responsive rows still measure the padded content width. */
       container: settings-pane / inline-size;
+      padding-inline: clamp(20px, 4vw, 28px);
+    }
+
+    /* The heading takes the same inset, so the title keeps the content's
+       edge. */
+    &
+      .studio-settings-content:has(.settings-surface-scroll)
+      .settings-page-head {
+      margin-inline: 0;
       padding-inline: clamp(20px, 4vw, 28px);
     }
   }

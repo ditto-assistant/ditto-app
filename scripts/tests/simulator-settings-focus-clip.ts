@@ -66,6 +66,7 @@ const tabs: SettingsSurfaceTab[] = [
   "import",
   "passport",
   "dev",
+  "danger",
   "about",
 ]
 const FIELDS =
@@ -251,7 +252,7 @@ try {
         )
         for (const clip of clips) {
           const sides = Object.entries(clip.clipped)
-            .filter(([, px]) => px > 0.5)
+            .filter(([, px]) => px > 0)
             .map(([side, px]) => `${side} ${px.toFixed(1)}px`)
             .join(", ")
           failures.push(
