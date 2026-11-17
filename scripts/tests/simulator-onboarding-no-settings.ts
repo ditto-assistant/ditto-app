@@ -285,6 +285,14 @@ for (const [name, viewport] of [
       )
       if (!opened)
         failures.push(`${name}: Skip setup on the notice did not open Settings`)
+      // ...and the notice that offered it is gone, not left over Settings.
+      const stale = await page
+        .getByText("Settings opens once setup is done")
+        .first()
+        .isVisible()
+        .catch(() => false)
+      if (stale)
+        failures.push(`${name}: the Settings notice outlived Skip setup`)
       await page.screenshot({ path: `${OUT}/${name}-skip-opens-settings.png` })
     }
   } else {

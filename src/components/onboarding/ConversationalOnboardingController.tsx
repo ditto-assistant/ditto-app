@@ -83,16 +83,24 @@ export default function ConversationalOnboardingController(props: {
     flush()
     if (!settingsHeld()) requestSettings(tab as SettingsSurfaceTab)
   }
-  onCleanup(
-    answerHeldSettingsRequests((tab) => {
-      toast(t(msg("Settings opens once setup is done")), {
-        action: {
-          label: t(msg("Skip setup")),
-          onClick: () => void skipSetupThenOpen(tab),
+  // One notice however often Settings is asked for, gone once it is answered.
+  const heldNotice = "onboarding:settings-held"
+  const stopAnswering = answerHeldSettingsRequests((tab) => {
+    toast(t(msg("Settings opens once setup is done")), {
+      id: heldNotice,
+      action: {
+        label: t(msg("Skip setup")),
+        onClick: () => {
+          toast.dismiss(heldNotice)
+          void skipSetupThenOpen(tab)
         },
-      })
+      },
     })
-  )
+  })
+  onCleanup(() => {
+    stopAnswering()
+    toast.dismiss(heldNotice)
+  })
 
   createEffect(
     () => {
@@ -113,6 +121,7 @@ export default function ConversationalOnboardingController(props: {
     },
     (next) => {
       setConversationalOnboarding(next)
+      if (next === null) toast.dismiss(heldNotice)
     }
   )
   // Unmounting (sign-out, account switch) is not setup ending.
