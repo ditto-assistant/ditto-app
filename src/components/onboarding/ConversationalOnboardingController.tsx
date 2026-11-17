@@ -1,6 +1,7 @@
 import {
   type Accessor,
   createEffect,
+  flush,
   onCleanup,
   onSettled,
   untrack,
@@ -11,7 +12,8 @@ import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { onboardingStage } from "@/lib/onboardingStage"
 import { onPromptSent } from "@/lib/promptSent"
-import { answerHeldSettingsRequests } from "@/lib/settingsHold"
+import { notifyError } from "@/lib/errors"
+import { answerHeldSettingsRequests, settingsHeld } from "@/lib/settingsHold"
 import { toast } from "@/lib/toast"
 import { requestSettings, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
@@ -60,16 +62,33 @@ export default function ConversationalOnboardingController(props: {
 
   // Settings stays shut during setup (DITTO-2778). An action that still asks
   // for it says so and offers the way out: skipping setup, then Settings.
+  const skipSetupThenOpen = async (tab: string | undefined) => {
+    try {
+      await patch.mutate({ dismissed: true })
+    } catch (error) {
+      // The local mirror records the dismissal before the write, so setup
+      // usually ends in this browser anyway. Only a dismissal that did not
+      // take at all is reported, with a retry.
+      flush()
+      if (settingsHeld()) {
+        notifyError(error, t, {
+          operation: t(msg("Couldn't skip setup")),
+          where: "Onboarding › Skip setup",
+          onRetry: () => void skipSetupThenOpen(tab),
+        })
+        return
+      }
+    }
+    // The hold lifts with the stage, which the dismissal has now moved.
+    flush()
+    if (!settingsHeld()) requestSettings(tab as SettingsSurfaceTab)
+  }
   onCleanup(
     answerHeldSettingsRequests((tab) => {
       toast(t(msg("Settings opens once setup is done")), {
         action: {
           label: t(msg("Skip setup")),
-          onClick: () => {
-            void patch.mutate({ dismissed: true }).catch(() => undefined)
-            // The hold lifts with the stage; open what was asked for then.
-            setTimeout(() => requestSettings(tab as SettingsSurfaceTab), 0)
-          },
+          onClick: () => void skipSetupThenOpen(tab),
         },
       })
     })

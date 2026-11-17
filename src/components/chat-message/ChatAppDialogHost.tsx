@@ -1,4 +1,4 @@
-import { createMemo, Show } from "solid-js"
+import { createMemo, Match, Show, Switch } from "solid-js"
 import { ChatAppDialog } from "@/components/modals/Settings/ChatAppDialog"
 import { useChatApps } from "@/components/modals/Settings/useChatApps"
 import { Button } from "@/components/ui/button"
@@ -28,39 +28,54 @@ export default function ChatAppDialogHost(props: {
   const app = createMemo(
     () => chat.apps().find((entry) => entry.id === props.appId) ?? null
   )
+  // The chat return is only for the trip to an authorize page, which leaves
+  // this tab. Anything else that ends the dialog clears it, so it never
+  // lingers for a later Settings › Apps trip to pick up.
+  let leaving = false
+  const close = () => {
+    if (!leaving) clearOnboardingReturn()
+    props.onClose()
+  }
+  const onOpenChange = (open: boolean) => {
+    if (!open) close()
+  }
   return (
     <Show
       when={app()}
       fallback={
-        // The catalog is still loading, or failed: say so, never an empty
-        // dialog (or nothing at all) after a tap.
-        <Dialog
-          open={props.appId !== null}
-          onOpenChange={(open) => {
-            if (!open) props.onClose()
-          }}
-        >
+        // Still loading, failed, or loaded without this app: say which,
+        // never an empty dialog (or nothing at all) after a tap.
+        <Dialog open={props.appId !== null} onOpenChange={onOpenChange}>
           <DialogContent class="sm:max-w-sm">
             <DialogTitle>
               <T>Connect an app</T>
             </DialogTitle>
-            <Show
-              when={chat.error()}
-              fallback={
+            <Switch>
+              <Match when={chat.error()}>
+                <DialogDescription>
+                  <T>
+                    Your apps couldn't load. Check your connection and try
+                    again.
+                  </T>
+                </DialogDescription>
+                <Button type="button" onClick={() => void chat.retryLists()}>
+                  <T>Try again</T>
+                </Button>
+              </Match>
+              <Match when={chat.loading()}>
                 <DialogDescription>
                   <T>Loading your apps…</T>
                 </DialogDescription>
-              }
-            >
-              <DialogDescription>
-                <T>
-                  Your apps couldn't load. Check your connection and try again.
-                </T>
-              </DialogDescription>
-              <Button type="button" onClick={() => void chat.retryLists()}>
-                <T>Try again</T>
-              </Button>
-            </Show>
+              </Match>
+              <Match when>
+                <DialogDescription>
+                  <T>This app can't be connected right now.</T>
+                </DialogDescription>
+                <Button type="button" variant="outline" onClick={close}>
+                  <T>Close</T>
+                </Button>
+              </Match>
+            </Switch>
           </DialogContent>
         </Dialog>
       }
@@ -72,17 +87,20 @@ export default function ChatAppDialogHost(props: {
         billingError={chat.billingError()}
         onRetryBilling={() => void chat.retryBilling()}
         onRefresh={chat.refreshConnections}
-        onOpenChange={(open) => {
-          if (!open) props.onClose()
-        }}
+        onOpenChange={onOpenChange}
         onConnect={async (provider, creds, signal) => {
           // A same-tab OAuth connector leaves this page; come back to the chat.
+          leaving = false
           setOnboardingReturn("/")
-          const step = await chat.handleConnect(provider, creds, signal)
-          // Kept only for a trip that leaves this tab; anything else would
-          // leave a marker a later Settings › Apps trip could pick up.
-          if (step.kind !== "challenge" || step.challenge.kind !== "oauth")
+          let step: Awaited<ReturnType<typeof chat.handleConnect>>
+          try {
+            step = await chat.handleConnect(provider, creds, signal)
+          } catch (error) {
             clearOnboardingReturn()
+            throw error
+          }
+          leaving = step.kind === "challenge" && step.challenge.kind === "oauth"
+          if (!leaving) clearOnboardingReturn()
           if (step.kind === "done" && !signal?.aborted) props.onClose()
           return step
         }}

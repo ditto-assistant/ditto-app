@@ -1,4 +1,12 @@
-import { createMemo, createSignal, For, lazy, Loading, Show } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  Errored,
+  For,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import { z } from "zod"
 import AppIcon from "@/components/apps/AppIcon"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
@@ -329,13 +337,34 @@ export function ChatAppConnectionsCard(props: {
             </p>
           )}
         </For>
+        {/* Its own boundaries: a dialog that fails to load says so here and
+            can be dismissed, instead of taking the chat down with it. */}
         <Show when={dialogAppId()}>
-          <Loading fallback={null}>
-            <ChatAppDialogHost
-              appId={dialogAppId()}
-              onClose={() => setDialogAppId(null)}
-            />
-          </Loading>
+          <Errored
+            fallback={
+              <div class="mt-3" role="alert">
+                <p class="text-sm">
+                  {t(msg("Couldn't open this app. Try again in a moment."))}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="mt-2"
+                  onClick={() => setDialogAppId(null)}
+                >
+                  {t(msg("Dismiss"))}
+                </Button>
+              </div>
+            }
+          >
+            <Loading fallback={null}>
+              <ChatAppDialogHost
+                appId={dialogAppId()}
+                onClose={() => setDialogAppId(null)}
+              />
+            </Loading>
+          </Errored>
         </Show>
       </section>
     </Show>

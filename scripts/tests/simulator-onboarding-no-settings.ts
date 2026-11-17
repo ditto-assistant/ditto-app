@@ -83,7 +83,8 @@ const audit = (page: Page): Promise<Audit> =>
       )
       .filter(
         (label) =>
-          label === "Settings" ||
+          // Any label naming Settings ("Open Settings", "Settings › Apps").
+          /\bsettings\b/i.test(label) ||
           label === "Account" ||
           label === "More apps" ||
           label.startsWith("Connect apps") ||
@@ -91,12 +92,15 @@ const audit = (page: Page): Promise<Audit> =>
           label === "Use Ditto in ChatGPT or Claude"
       )
     const w = window as unknown as { __onbNavs?: string[] }
+    // Drain: each audit reports only the navigations since the last one.
+    const navigations = (w.__onbNavs ?? []).filter(isSettingsPath)
+    w.__onbNavs = []
     const title =
       document.querySelector("[data-header-page-title]")?.textContent ?? ""
     return {
       links,
       entries,
-      navigations: (w.__onbNavs ?? []).filter(isSettingsPath),
+      navigations,
       settingsOpen:
         isSettingsPath(location.href) || title.trim().startsWith("Settings"),
     }
@@ -116,6 +120,18 @@ async function check(page: Page, where: string, expectSettings = false) {
   console.log(
     `${expectSettings ? "control" : "audit"} ${where}: found=${found}`
   )
+}
+
+/** A trigger that is on screen must open; a failed click fails the walk. */
+async function open(page: Page, selector: string, where: string) {
+  try {
+    await page.locator(selector).first().click({ timeout: 5_000 })
+    await page.waitForTimeout(400)
+    return true
+  } catch (error) {
+    failures.push(`${where}: could not open (${String(error).split("\n")[0]})`)
+    return false
+  }
 }
 
 async function closeMenus(page: Page) {
@@ -149,16 +165,23 @@ async function walk(
   for (const [name, selector] of menus) {
     const trigger = page.locator(selector).first()
     if (!(await trigger.isVisible().catch(() => false))) continue
-    await trigger.click().catch(() => undefined)
-    await page.waitForTimeout(400)
+    if (!(await open(page, selector, `${where} › ${name}`))) {
+      await closeMenus(page)
+      continue
+    }
     // Inside the phone's app menu, the account menu is one level deeper.
     if (name === "phone app menu") {
-      const account = page
-        .locator('#mobile-sidebar button[aria-label^="Account menu for"]')
-        .first()
-      if (await account.isVisible().catch(() => false)) {
-        await account.click().catch(() => undefined)
-        await page.waitForTimeout(400)
+      const account = '#mobile-sidebar button[aria-label^="Account menu for"]'
+      if (
+        (await page
+          .locator(account)
+          .first()
+          .isVisible()
+          .catch(() => false)) &&
+        !(await open(page, account, `${where} › ${name} › account menu`))
+      ) {
+        await closeMenus(page)
+        continue
       }
     }
     await page.screenshot({
@@ -229,7 +252,44 @@ for (const [name, viewport] of [
   await walk(page, `${name} agents`, "onboarding", desktop)
 
   // Control: once setup is skipped, the same audit finds Settings again.
-  await page.getByTestId("onboarding-skip").click()
+  if (desktop) {
+    // Asking for Settings mid-setup explains the wait and offers Skip setup;
+    // taking it must actually open Settings, after the dismissal has lifted
+    // the hold (not on a timer that can beat it).
+    await page.keyboard.press("Control+Comma").catch(() => undefined)
+    await page.keyboard.press("Meta+Comma").catch(() => undefined)
+    inspected += 1
+    if (
+      await open(
+        page,
+        '.notification-action:has-text("Skip setup")',
+        `${name} skip from the Settings notice`
+      )
+    ) {
+      const opened = await page
+        .waitForFunction(
+          () =>
+            (
+              document.querySelector("[data-header-page-title]")?.textContent ??
+              ""
+            )
+              .trim()
+              .startsWith("Settings"),
+          null,
+          { timeout: 10_000 }
+        )
+        .then(() => true)
+        .catch(() => false)
+      console.log(
+        `control ${name} skip from the notice opens Settings: ${opened}`
+      )
+      if (!opened)
+        failures.push(`${name}: Skip setup on the notice did not open Settings`)
+      await page.screenshot({ path: `${OUT}/${name}-skip-opens-settings.png` })
+    }
+  } else {
+    await page.getByTestId("onboarding-skip").click()
+  }
   await page.waitForTimeout(900)
   await walk(page, `${name} after skip`, "control", desktop)
   await context.close()
