@@ -52689,6 +52689,18 @@
     "Work with recalled memories in chat": {
       "hash": "ff1154edb21103f8",
       "source": "Work with recalled memories in chat"
+    },
+    "Branded integrations now show their app name and logo in the composer, connection settings, and tool pickers. When you connect more than one server for an app, each option is clearly identified so you can choose the one you want.": {
+      "hash": "c1cdd944a10bba32",
+      "source": "Branded integrations now show their app name and logo in the composer, connection settings, and tool pickers. When you connect more than one server for an app, each option is clearly identified so you can choose the one you want."
+    },
+    "Recognize your connected apps": {
+      "hash": "8c074aa2536d2c3e",
+      "source": "Recognize your connected apps"
+    },
+    "See branded connectors throughout Ditto": {
+      "hash": "0fc238eb3b9f3857",
+      "source": "See branded connectors throughout Ditto"
     }
   }
 }
