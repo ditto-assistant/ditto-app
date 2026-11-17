@@ -27,6 +27,7 @@ import {
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { Button } from "@/components/ui/button"
 import {
+  latestUpdatedCard,
   useAddRosterAgent,
   useAdoptRosterUpdate,
   useAgentRoster,
@@ -106,13 +107,23 @@ export function AgentRosterCard(props: {
   const { registerThreadMetadata } = useThreads()
 
   const state = () => queryData(roster)
-  // The roster's newest text: the server's, unless the result this card was
-  // drawn from is newer than what has been read so far.
+  // The roster's newest text: the server's, unless a later update result or
+  // the result this card was drawn from is newer than what has been read.
+  // On a tie the server's copy wins.
   const card = (): AgentRosterCardData | undefined => {
-    const live = state()?.card
-    const given = props.card
-    if (!live || !given) return live ?? given
-    return (live.revision ?? 1) >= (given.revision ?? 1) ? live : given
+    let best: AgentRosterCardData | undefined
+    for (const candidate of [
+      state()?.card,
+      latestUpdatedCard(rosterId()),
+      props.card,
+    ]) {
+      if (
+        candidate &&
+        (!best || (candidate.revision ?? 1) > (best.revision ?? 1))
+      )
+        best = candidate
+    }
+    return best
   }
   const serverEntries = createMemo(() => {
     const byId = new Map<string, AgentRosterEntry>()

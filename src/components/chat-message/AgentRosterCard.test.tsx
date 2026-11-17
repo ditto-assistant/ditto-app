@@ -37,6 +37,9 @@ const refetch = vi.fn()
 const openThread = vi.fn()
 const registerThreadMetadata = vi.fn()
 const adopted: AgentRosterUpdate[] = []
+const [updatedCards, setUpdatedCards] = createSignal<
+  Record<string, AgentRosterCardData>
+>({})
 
 vi.mock(
   "@/hooks/useFeatures",
@@ -66,7 +69,9 @@ vi.mock("@/hooks/useAgentRoster", () => ({
   }),
   useAdoptRosterUpdate: () => async (update: AgentRosterUpdate) => {
     adopted.push(update)
+    setUpdatedCards((all) => ({ ...all, [update.card.rosterId]: update.card }))
   },
+  latestUpdatedCard: (rosterId: string) => updatedCards()[rosterId],
   useDismissAgentRoster: () => ({
     mutate: async (rosterId: string) => {
       dismissCalls.push(rosterId)
@@ -148,6 +153,7 @@ beforeEach(() => {
   openThread.mockReset()
   registerThreadMetadata.mockReset()
   adopted.length = 0
+  setUpdatedCards({})
   resetAgentRosterRows()
   // By default each add succeeds and the server reports it added.
   addImpl = async (a) => {
@@ -571,6 +577,21 @@ describe("AgentRosterUpdateMarker", () => {
         JSON.stringify({ ...result, updated: false })
       )
     ).toBeNull()
+  })
+
+  it("redraws a card whose roster has not loaded yet from a newer update", async () => {
+    const update = parseAgentRosterUpdate("update_agent_roster", {
+      ...result,
+      agents: [{ ...card.agents[0], name: "Scout" }, ...card.agents.slice(1)],
+    })!
+    render(() => (
+      <>
+        <AgentRosterCard card={card} />
+        <AgentRosterUpdateMarker update={update} />
+      </>
+    ))
+    await waitFor(() => expect(screen.getByText("Scout")).toBeInTheDocument())
+    expect(screen.queryByText("Lead Follow-up")).toBeNull()
   })
 
   it("marks what changed and hands the newer team to the card", async () => {
