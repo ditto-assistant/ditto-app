@@ -7717,9 +7717,6 @@ export default function SendMessage(props: SendMessageProps) {
         // check and its message would stall on an empty skeleton (dropped).
         const interactiveClientMessageID = newClientMessageID()
         let optimisticPairID = ""
-        // The turn is drawn from here on: a first message finishes
-        // conversational onboarding (OnboardingGate).
-        notePromptSent()
         if (commandDrivenSubmit) {
           // Draw the turn now, in the frame the composer clears and turns
           // Submitting, keyed by the clientMessageID the server will echo. The
@@ -7956,6 +7953,9 @@ export default function SendMessage(props: SendMessageProps) {
           }
           ownedSubmission.acked = true
           ownedSubmission.ackedTurnID = result.command.turnID
+          // The server has the turn: a first message finishes
+          // conversational onboarding (ConversationalOnboardingController).
+          notePromptSent()
           adoptAcceptedTurn(result.command.turnID)
           // The server queued it behind another turn after all: show it.
           if (result.command.disposition === "starting")
@@ -8128,6 +8128,7 @@ export default function SendMessage(props: SendMessageProps) {
           },
         })
         if (!sameSubmissionAccount()) return { status: "completed" }
+        notePromptSent()
         // Immediately reset waiting state when prompt completes
         finishSubmissionWaiting()
         // Refocus the textarea on desktop so the user can type their next

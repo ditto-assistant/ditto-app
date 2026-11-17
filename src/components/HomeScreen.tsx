@@ -279,7 +279,7 @@ export default function HomeScreen() {
                           >
                             <BrandIcon name="lock" size={16} />
                             <span>
-                              <T>Agree to the Terms above to start chatting.</T>
+                              <T>Agree to the Terms to start chatting.</T>
                             </span>
                           </div>
                         </Match>

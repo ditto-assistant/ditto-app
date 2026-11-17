@@ -59,7 +59,9 @@ export default function ConversationalOnboardingController(props: {
       if (!agreed) return
       const stop = onPromptSent(() => {
         stop()
-        patch.mutate({ completed: true })
+        // Optimistic: the local mirror records it first, so setup ends in
+        // this browser even when the write fails and is retried nowhere.
+        void patch.mutate({ completed: true }).catch(() => undefined)
       })
       return stop
     }

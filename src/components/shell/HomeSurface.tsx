@@ -4,7 +4,10 @@ import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
-import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import {
+  markWelcomeOnScreen,
+  useConversationalOnboarding,
+} from "@/components/onboarding/conversationalOnboardingState"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -26,6 +29,7 @@ import {
   type StarterChip,
 } from "./botStarters"
 import AgentAvatar from "./AgentAvatar"
+import type { JSX } from "@solidjs/web"
 
 const ContinueHome = lazy(() => import("@/components/continuity/ContinueHome"))
 // Only an account in its first run ever sees it.
@@ -193,7 +197,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
       <div
         class="chat-starters"
         role="group"
-        aria-label="Start with a prompt"
+        aria-label={t(msg("Start with a prompt"))}
         data-drafting={drafting() ? "true" : undefined}
         aria-hidden={drafting() ? "true" : undefined}
         inert={drafting()}
@@ -280,18 +284,20 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
       <Show
         when={!welcomeConversation()}
         fallback={
-          <section
-            class="thread-zero-welcome"
-            aria-label={t(msg("Welcome to Ditto"))}
-          >
-            <Loading fallback={null}>
-              <ConversationalWelcome phase={onboardingPhase() ?? "consent"} />
-            </Loading>
-            {/* Nothing to start until the person has agreed. */}
-            <Show when={onboardingPhase() === "agreed"}>
-              <div class="thread-zero-welcome-starters">{starterRow()}</div>
-            </Show>
-          </section>
+          <WelcomeHold>
+            <section
+              class="thread-zero-welcome"
+              aria-label={t(msg("Welcome to Ditto"))}
+            >
+              <Loading fallback={null}>
+                <ConversationalWelcome phase={onboardingPhase() ?? "consent"} />
+              </Loading>
+              {/* Nothing to start until the person has agreed. */}
+              <Show when={onboardingPhase() === "agreed"}>
+                <div class="thread-zero-welcome-starters">{starterRow()}</div>
+              </Show>
+            </section>
+          </WelcomeHold>
         }
       >
         <section class="thread-zero" aria-label="Start a conversation">
@@ -388,4 +394,13 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
       </Show>
     </Show>
   )
+}
+
+/**
+ * Holds the app-update notice from the moment the welcome's place in the
+ * chat mounts, not once its lazy chunk has loaded (see AppToaster).
+ */
+function WelcomeHold(props: { children: JSX.Element }) {
+  markWelcomeOnScreen()
+  return <>{props.children}</>
 }

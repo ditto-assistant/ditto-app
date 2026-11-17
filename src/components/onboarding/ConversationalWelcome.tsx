@@ -14,10 +14,7 @@ import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
-import {
-  type ConversationalOnboardingPhase,
-  markWelcomeOnScreen,
-} from "./conversationalOnboardingState"
+import type { ConversationalOnboardingPhase } from "./conversationalOnboardingState"
 import { initialSignupEmailChoices } from "./SignupEmailChoices"
 import { useAcceptTerms } from "./useAcceptTerms"
 import "./conversationalWelcome.css"
@@ -60,7 +57,6 @@ const POINTS: Point[] = [
 export default function ConversationalWelcome(props: {
   phase: ConversationalOnboardingPhase
 }) {
-  markWelcomeOnScreen()
   const t = useT()
   // Only an account that never accepted any version reaches the card (see
   // decideOnboardingGate), but a re-acceptance must never send signup email
@@ -94,12 +90,15 @@ export default function ConversationalWelcome(props: {
       flush()
       return
     }
-    // The Terms step is done; setup is not. Later steps finish it.
-    patch.mutate({ steps: { terms: "completed" } })
+    // The Terms step is done; setup is not. Later steps finish it. A failed
+    // write is kept in this browser's mirror (usePatchOnboardingProfile), so
+    // nothing here waits on it.
+    void patch.mutate({ steps: { terms: "completed" } }).catch(() => undefined)
   }
 
   const skipSetup = () => {
-    patch.mutate({ dismissed: true })
+    // Same: this browser treats setup as skipped even if the write fails.
+    void patch.mutate({ dismissed: true }).catch(() => undefined)
   }
 
   return (

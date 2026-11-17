@@ -1,17 +1,8 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@solidjs/testing-library"
-import { createSignal, flush } from "solid-js"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import ConversationalWelcome from "./ConversationalWelcome"
-import {
-  type ConversationalOnboardingPhase,
-  welcomeOnScreen,
-} from "./conversationalOnboardingState"
+import type { ConversationalOnboardingPhase } from "./conversationalOnboardingState"
 import { SIGNUP_EMAIL_NOTICE_VERSION } from "./SignupEmailChoices"
 
 const terms = vi.hoisted(() => ({
@@ -35,7 +26,9 @@ vi.mock("@/components/onboarding/useAcceptTerms", () => ({
     decline: terms.decline,
   }),
 }))
-const patch = vi.hoisted(() => ({ mutate: vi.fn() }))
+const patch = vi.hoisted(() => ({
+  mutate: vi.fn(async (_patch: unknown) => ({})),
+}))
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   usePatchOnboardingProfile: () => patch,
 }))
@@ -52,6 +45,7 @@ vi.mock("@/components/MarkdownRenderer", () => ({
 describe("ConversationalWelcome", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    patch.mutate.mockImplementation(async () => ({}))
     terms.accept.mockReset().mockImplementation(async () => true)
     terms.status = { has_accepted: false, ever_accepted: false }
     terms.saveError = null
@@ -156,17 +150,5 @@ describe("ConversationalWelcome", () => {
     expect(screen.getByTestId("consent-agreed")).toHaveTextContent("I agree")
     await fireEvent.click(screen.getByTestId("onboarding-skip"))
     expect(patch.mutate).toHaveBeenCalledWith({ dismissed: true })
-  })
-
-  it("tells the shell it is on screen for as long as it is", () => {
-    cleanup()
-    flush()
-    expect(welcomeOnScreen()).toBe(false)
-    const { unmount } = render(() => <ConversationalWelcome phase="consent" />)
-    flush()
-    expect(welcomeOnScreen()).toBe(true)
-    unmount()
-    flush()
-    expect(welcomeOnScreen()).toBe(false)
   })
 })
