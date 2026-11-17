@@ -70,6 +70,11 @@ export function mergeRefusal(
           )
         )
       )
+    case "space_merge_saving":
+      return refused(
+        t(msg("Ditto is still saving this Space's latest memories")),
+        t(msg("Wait a minute for them to finish saving, then try again."))
+      )
     case "space_merge_team_space":
       return refused(
         t(msg("Team Spaces can't be merged here")),

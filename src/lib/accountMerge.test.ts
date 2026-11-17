@@ -17,6 +17,7 @@ import {
   planIssues,
   runAccountMerge,
   spaceNameMatches,
+  mergeHistory,
   visibleMergeRequests,
   type WizardGate,
 } from "./accountMerge"
@@ -294,7 +295,7 @@ describe("runAccountMerge", () => {
 
 describe("visibleMergeRequests", () => {
   const now = Date.parse("2026-11-10T12:00:00Z")
-  it("shows live requests and ones finished this week only", () => {
+  it("shows live requests and recent failures; finished merges are history", () => {
     const shown = visibleMergeRequests(
       [
         request({ id: "live", expiresAt: "2026-11-11T00:00:00Z" }),
@@ -314,7 +315,23 @@ describe("visibleMergeRequests", () => {
       ],
       now
     )
-    expect(shown.map((r) => r.id)).toEqual(["live", "running", "done"])
+    expect(shown.map((r) => r.id)).toEqual(["live", "running"])
+  })
+  it("keeps every finished merge in the history, newest first", () => {
+    const history = mergeHistory([
+      request({
+        id: "old",
+        status: "completed",
+        completedAt: "2026-10-01T00:00:00Z",
+      }),
+      request({ id: "live", expiresAt: "2026-11-11T00:00:00Z" }),
+      request({
+        id: "done",
+        status: "completed",
+        completedAt: "2026-11-08T00:00:00Z",
+      }),
+    ])
+    expect(history.map((r) => r.id)).toEqual(["done", "old"])
   })
 })
 
