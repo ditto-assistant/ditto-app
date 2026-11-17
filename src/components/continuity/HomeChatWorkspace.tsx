@@ -1056,7 +1056,7 @@ export function HomeChatWorkspace(props: {
             placeholder={
               docked()
                 ? t(msg("Ask a follow-up"))
-                : t(msg("Ask Ditto anything — answers appear as cards"))
+                : t(msg("Ask Ditto anything. Answers appear as cards."))
             }
             rows={1}
             maxlength={4000}
