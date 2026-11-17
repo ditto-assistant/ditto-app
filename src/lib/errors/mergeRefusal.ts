@@ -21,6 +21,15 @@ const refused = (title: string, message: string): Verdict => ({
   reportable: false,
 })
 
+// Nothing is wrong: the merge only has to wait a moment, then can run.
+const wait = (title: string, message: string): Verdict => ({
+  title,
+  message,
+  action: "wait",
+  retryable: true,
+  reportable: false,
+})
+
 // Also what a failed retry of the finishing step answers, after the data
 // has moved, so it doesn't claim nothing changed.
 const failed = (t: TranslateFn): Verdict => ({
@@ -71,8 +80,13 @@ export function mergeRefusal(
         )
       )
     case "space_merge_saving":
-      return refused(
-        t(msg("Ditto is still saving this Space's latest memories")),
+      return wait(
+        t(msg("Ditto is still saving the latest memories")),
+        t(msg("Wait a minute for them to finish saving, then try again."))
+      )
+    case "account_merge_saving":
+      return wait(
+        t(msg("Ditto is still saving this account's latest memories")),
         t(msg("Wait a minute for them to finish saving, then try again."))
       )
     case "space_merge_team_space":
