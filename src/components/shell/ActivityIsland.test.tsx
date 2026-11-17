@@ -107,7 +107,8 @@ describe("ActivityIsland", () => {
     await fireEvent.click(bell)
     flush()
     expect(notificationsPopoverOpen()).toBe(true)
-    expect(screen.getByText("You're all caught up")).toBeInTheDocument()
+    // The drawer's body follows its frame by one task (DITTO-2802).
+    expect(await screen.findByText("You're all caught up")).toBeInTheDocument()
 
     await fireEvent.click(bell)
     flush()
@@ -132,7 +133,7 @@ describe("ActivityIsland", () => {
 
     await fireEvent.click(bell)
     flush()
-    expect(screen.getByText("Nightly digest")).toBeInTheDocument()
+    expect(await screen.findByText("Nightly digest")).toBeInTheDocument()
     expect(screen.getByText("Task completed")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "View all" })).toBeInTheDocument()
   })
@@ -305,7 +306,7 @@ describe("ActivityIsland", () => {
       screen.getByRole("button", { name: "Notifications, 1 unread" })
     )
     flush()
-    expect(screen.getByText("Friend request")).toBeInTheDocument()
+    expect(await screen.findByText("Friend request")).toBeInTheDocument()
     expect(container.querySelector(".v2-island-notification")).toBeNull()
     expect(
       document.querySelectorAll("#header-notifications-drawer")

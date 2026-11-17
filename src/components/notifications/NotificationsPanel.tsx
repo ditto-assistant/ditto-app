@@ -67,6 +67,7 @@ import {
   declineToolApproval,
 } from "@/hooks/toolApprovalDecisions"
 import { msg, useT } from "@/i18n"
+import { createDeferredOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { openMCPReconnect } from "@/lib/mcpReconnect"
 import {
@@ -777,8 +778,15 @@ export const NotificationList: Component<{
  * "View all" opens the full-screen notification surface.
  */
 export const NotificationsPopover: Component = () => {
+  const t = useT()
   let panelRef: HTMLElement | undefined
   let focusRevision = 0
+  // The drawer frame is chrome; its body reads query-backed notification
+  // state. Mounting the body in the bell's own flush entangled the click with
+  // whatever refetch held that state, so the drawer did not open until it
+  // landed (DITTO-2802). The frame opens on the click; the body follows one
+  // task later behind a status line.
+  const bodyReady = createDeferredOpen(notificationsPopoverOpen)
   const closeAndRestoreFocus = () => {
     const trigger =
       document.querySelector<HTMLElement>(
@@ -855,7 +863,7 @@ export const NotificationsPopover: Component = () => {
           <X size={18} aria-hidden="true" />
         </button>
         <div class="notifications-header-actions">
-          <Show when={unreadNotificationCount() > 0}>
+          <Show when={bodyReady() && unreadNotificationCount() > 0}>
             <button
               type="button"
               class="notifications-view-all"
@@ -876,11 +884,23 @@ export const NotificationsPopover: Component = () => {
           </button>
         </div>
       </header>
-      <NotificationList
-        onDismiss={(entry) =>
-          entry.serverId && dismissInboxNotification(entry.serverId)
+      <Show
+        when={bodyReady()}
+        fallback={
+          // Only while opening: a closing drawer shows no status.
+          <Show when={notificationsPopoverOpen()}>
+            <p class="notifications-loading" role="status">
+              {t(msg("Loading notifications…"))}
+            </p>
+          </Show>
         }
-      />
+      >
+        <NotificationList
+          onDismiss={(entry) =>
+            entry.serverId && dismissInboxNotification(entry.serverId)
+          }
+        />
+      </Show>
     </section>
   )
 }
