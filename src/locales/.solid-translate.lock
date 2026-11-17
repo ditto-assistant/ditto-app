@@ -52305,6 +52305,18 @@
     "While you were away": {
       "hash": "f55eaca07cdde997",
       "source": "While you were away"
+    },
+    "Auto now uses the Ditto Router mark in the model picker, composer, and current-model details, making it easier to tell when Ditto is choosing a model for you.": {
+      "hash": "4dc2a8a1774f26a2",
+      "source": "Auto now uses the Ditto Router mark in the model picker, composer, and current-model details, making it easier to tell when Ditto is choosing a model for you."
+    },
+    "Recognize Ditto Auto": {
+      "hash": "a348b0aa7c49c93b",
+      "source": "Recognize Ditto Auto"
+    },
+    "See Ditto Router branding for Auto": {
+      "hash": "77c2ba2312646f9a",
+      "source": "See Ditto Router branding for Auto"
     }
   }
 }
