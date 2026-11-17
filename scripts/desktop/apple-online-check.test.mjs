@@ -37,10 +37,11 @@ process.exit(codes[Math.min(n, codes.length - 1)])
   }
 }
 
-const check = (tool) =>
+const check = (tool, env = {}) =>
   spawnSync("bash", [helper, ...tool.run], {
     encoding: "utf8",
-    env: { ...process.env, APPLE_CHECK_DELAY_SECONDS: "0" },
+    env: { ...process.env, APPLE_CHECK_DELAY_SECONDS: "0", ...env },
+    timeout: 30_000,
   })
 
 test("retries a check that lost its connection to Apple, then passes", () => {
@@ -89,4 +90,21 @@ test("passes a successful check through unchanged, once", () => {
     result.stdout,
     /^Ditto.app: accepted\nsource=Notarized Developer ID$/m
   )
+})
+
+test("a non-numeric retry limit falls back to four attempts", () => {
+  const tool = fakeTool([lost], [68])
+  const result = check(tool, { APPLE_CHECK_ATTEMPTS: "abc" })
+  assert.equal(result.status, 68)
+  assert.equal(tool.calls(), 4)
+})
+
+test("does not retry a rejection that only mentions CloudKit", () => {
+  const tool = fakeTool(
+    ["CloudKit ticket lookup: the ticket for Ditto.app was revoked"],
+    [65]
+  )
+  const result = check(tool)
+  assert.equal(result.status, 65)
+  assert.equal(tool.calls(), 1)
 })

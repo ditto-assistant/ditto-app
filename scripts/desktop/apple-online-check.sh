@@ -20,7 +20,12 @@ set -uo pipefail
 }
 attempts="${APPLE_CHECK_ATTEMPTS:-4}"
 delay="${APPLE_CHECK_DELAY_SECONDS:-20}"
-transient='NSURLErrorDomain|network connection was lost|The request timed out|Internet connection appears to be offline|CloudKit|kCFErrorDomainCFNetwork'
+# A non-numeric bound would make the comparison below fail and retry forever.
+case "$attempts" in '' | *[!0-9]* | 0) attempts=4 ;; esac
+case "$delay" in '' | *[!0-9]*) delay=20 ;; esac
+# Network failures only. A bare "CloudKit" is not enough: a genuine rejection
+# can mention it and must not be retried.
+transient="NSURLErrorDomain|network connection was lost|The request timed out|Internet connection appears to be offline|CloudKit's response is inconsistent|kCFErrorDomainCFNetwork"
 
 for ((attempt = 1; ; attempt++)); do
   output="$("$@" 2>&1)"
