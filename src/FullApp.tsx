@@ -514,7 +514,10 @@ const FullAppRouter = createRouter({
             <Loading fallback={<PageLoader />}>
               <AuthenticatedRoute>
                 <Layout class="device-auth-layout">
-                  <PeerTalk />
+                  {/* Sending runs AI on the visitor's account: consent first. */}
+                  <ConsentGate>
+                    <PeerTalk />
+                  </ConsentGate>
                 </Layout>
               </AuthenticatedRoute>
             </Loading>

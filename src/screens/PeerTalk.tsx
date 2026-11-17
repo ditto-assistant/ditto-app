@@ -16,6 +16,7 @@ import {
   PEER_TALK_POLL_CAP_MS,
   peerMessageBytes,
   peerTalkFailure,
+  peerUsername,
   type PeerTalkFailure,
   type PeerTalkMessage,
 } from "@/api/peerTalk"
@@ -147,8 +148,14 @@ export default function PeerTalk() {
     }
   }
 
+  // A link with no username names no agent: the lookup never runs, so say
+  // it is unavailable instead of loading forever.
   const loadFailure = () =>
-    agentQuery.isError && !agent() ? peerTalkFailure(agentQuery.error) : null
+    !peerUsername(handle())
+      ? ("unavailable" as const)
+      : agentQuery.isError && !agent()
+        ? peerTalkFailure(agentQuery.error)
+        : null
   const loadError = () =>
     agentQuery.isError
       ? toUserFacingError(agentQuery.error, t, {

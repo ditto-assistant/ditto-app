@@ -155,6 +155,15 @@ describe("PeerTalk", () => {
     expect(screen.queryByPlaceholderText("Write a message")).toBeNull()
   })
 
+  it("says the agent isn't available when the link has no username", () => {
+    // The lookup is disabled for an empty username, so it never errors.
+    mocks.params = { handle: "@" }
+    render(() => <PeerTalk />)
+    flush()
+    expect(screen.getByText("This agent isn't available")).toBeTruthy()
+    expect(screen.queryByText("Opening the agent…")).toBeNull()
+  })
+
   it("shows the answering state while the last sent message is open", () => {
     loaded()
     mocks.messagesQuery.data = { messages: [sentMessage("agent_answering")] }
