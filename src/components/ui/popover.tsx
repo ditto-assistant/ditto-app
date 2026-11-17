@@ -15,10 +15,19 @@ function PopoverTrigger(
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
 }
 
-/** Inside a dialog, joins the dialog's layer (see overlayMount.ts). */
+/**
+ * Inside a dialog, joins the dialog's layer unless `mount` says otherwise
+ * (see overlayMount.ts). Outside one, no mount is passed at all, exactly as
+ * before.
+ */
 function PopoverPortal(props: ComponentProps<typeof PopoverPrimitive.Portal>) {
   const dialogMount = useDialogOverlayMount()
-  return <PopoverPrimitive.Portal mount={dialogMount} {...props} />
+  return (
+    <PopoverPrimitive.Portal
+      {...(dialogMount ? { mount: dialogMount } : {})}
+      {...props}
+    />
+  )
 }
 
 function PopoverContent(

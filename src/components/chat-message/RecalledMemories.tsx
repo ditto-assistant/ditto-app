@@ -198,7 +198,6 @@ export default function RecalledMemories(props: {
                     class="chat-recalled-memories-pill chat-recalled-memories-more"
                     data-testid="recalled-memories-more"
                     aria-label={t(msg("Show all recalled memories"))}
-                    aria-controls={listId}
                     onClick={() => setOpen(true)}
                   >
                     {t(msg("+{{count}}"), { count: rest() })}

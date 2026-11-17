@@ -16,10 +16,17 @@ function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive>) {
   return <DropdownMenuPrimitive {...props} />
 }
 
+/** Inside a dialog, joins the dialog's layer unless `mount` says otherwise. */
 function DropdownMenuPortal(
   props: ComponentProps<typeof DropdownMenuPrimitive.Portal>
 ) {
-  return <DropdownMenuPrimitive.Portal {...props} />
+  const dialogMount = useDialogOverlayMount()
+  return (
+    <DropdownMenuPrimitive.Portal
+      {...(dialogMount ? { mount: dialogMount } : {})}
+      {...props}
+    />
+  )
 }
 
 function DropdownMenuTrigger(
