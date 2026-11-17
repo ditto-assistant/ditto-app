@@ -66,17 +66,14 @@ const EXTERNAL_LINK_DOMAINS = [
   "openrouter.ai",
   "parallel.ai",
   "perplexity.ai",
+  // Official MCP providers are restricted to their authorization endpoints.
+  new URL("https://mcp-auth.granola.ai/oauth2/authorize"),
+  new URL("https://netlify-mcp.netlify.app/oauth-server/auth"),
+  new URL("https://mcp-auth.wisprflow.com/oauth2/authorize"),
+  new URL("https://marketplace.leadconnectorhq.com/oauth/chooselocation"),
+  new URL("https://marketplace.gohighlevel.com/oauth/chooselocation"),
+  new URL("https://leadpoet.com/oauth/authorize"),
 ] as const
-
-// Authorization endpoints of the MCP vendors offered in the app catalog.
-const OFFICIAL_MCP_AUTH_ENDPOINTS = new Set([
-  "https://mcp-auth.granola.ai/oauth2/authorize",
-  "https://netlify-mcp.netlify.app/oauth-server/auth",
-  "https://mcp-auth.wisprflow.com/oauth2/authorize",
-  "https://marketplace.leadconnectorhq.com/oauth/chooselocation",
-  "https://marketplace.gohighlevel.com/oauth/chooselocation",
-  "https://leadpoet.com/oauth/authorize",
-])
 
 export type NavigationPolicyDecision =
   | "allow-in-app"
@@ -390,18 +387,15 @@ export function isAuthPopupNavigationURL(
 
 export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
-  if (
-    url?.protocol === "https:" &&
-    !url.username &&
-    !url.password &&
-    OFFICIAL_MCP_AUTH_ENDPOINTS.has(url.origin + url.pathname)
-  ) {
-    return true
-  }
   if (!url || url.protocol !== "https:") return false
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
-    hostMatchesDomain(url.hostname, domain)
+    typeof domain === "string"
+      ? hostMatchesDomain(url.hostname, domain)
+      : !url.username &&
+        !url.password &&
+        url.origin === domain.origin &&
+        url.pathname === domain.pathname
   )
 }
 
