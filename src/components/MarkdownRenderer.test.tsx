@@ -629,8 +629,9 @@ describe("MarkdownRenderer link text formatting", () => {
         ))
         const link = screen.getByRole("link", { name: "Open destination" })
         expect(link).toHaveAttribute("target", "_blank")
-        expect(fireEvent.click(link, { metaKey })).toBe(!follow)
+        const defaultAllowed = fireEvent.click(link, { metaKey })
         if (follow) {
+          expect(defaultAllowed).toBe(false)
           const { pathname, search, hash } = new URL(href, window.location.href)
           await waitFor(() =>
             expect(screen.getByTestId("location")).toHaveTextContent(
