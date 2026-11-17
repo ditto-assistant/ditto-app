@@ -5,7 +5,8 @@
 
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { resetStrayInputGuard } from "@/lib/strayInputGuard"
 
 const mocks = vi.hoisted(() => ({
   hasCamera: undefined as unknown as ReturnType<typeof createSignal<boolean>>,
@@ -32,8 +33,21 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: (props: { children: JSX.Element }) => (
     <div>{props.children}</div>
   ),
-  DropdownMenuContent: (props: { children: JSX.Element }) => (
-    <div>{props.children}</div>
+  // "close-menu" stands in for Kobalte unmounting the content, which is when
+  // it reports onCloseAutoFocus.
+  DropdownMenuContent: (props: {
+    children: JSX.Element
+    onCloseAutoFocus?: (event: Event) => void
+  }) => (
+    <div>
+      {props.children}
+      <button
+        data-testid="close-menu"
+        onClick={() =>
+          props.onCloseAutoFocus?.(new Event("focus", { cancelable: true }))
+        }
+      />
+    </div>
   ),
   DropdownMenuItem: (props: {
     children: JSX.Element
@@ -77,7 +91,10 @@ vi.mock("@/components/shell/Brand", () => ({
   ),
 }))
 
-import { ComposerAttachMenu } from "./ComposerAttachMenu"
+import {
+  CAMERA_AFTER_CLOSE_FALLBACK_MS,
+  ComposerAttachMenu,
+} from "./ComposerAttachMenu"
 import type { JSX } from "@solidjs/web"
 
 const png = (name = "shot.png") =>
@@ -93,6 +110,11 @@ const pick = (accept: string | null, files: File[]) => {
   fireEvent.change(input)
   return input
 }
+
+afterEach(() => {
+  vi.useRealTimers()
+  resetStrayInputGuard()
+})
 
 beforeEach(() => {
   mocks.hasCamera = createSignal(true)
@@ -152,15 +174,70 @@ describe("ComposerAttachMenu", () => {
     expect(onFiles).not.toHaveBeenCalled()
   })
 
-  it("opens the host camera surface when there is one", () => {
+  it("opens the host camera surface once the menu has closed", () => {
     const onCamera = vi.fn()
     render(() => <ComposerAttachMenu onFiles={vi.fn()} onCamera={onCamera} />)
     fireEvent.click(screen.getByTestId("composer-attach"))
     fireEvent.click(screen.getByTestId("composer-attach-camera"))
 
+    // A native camera launched while the menu is still mounted leaves it
+    // there on resume, under the user's next tap.
+    expect(onCamera).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId("close-menu"))
+    expect(onCamera).toHaveBeenCalledOnce()
+
+    // A later close (the menu opened again for something else) is not a
+    // second camera request.
+    fireEvent.click(screen.getByTestId("close-menu"))
     expect(onCamera).toHaveBeenCalledOnce()
     // With a host surface there is no capture input to leave lying around.
     expect(document.querySelector("input[capture]")).toBeNull()
+  })
+
+  it("opens the host camera anyway if the close never reports", () => {
+    vi.useFakeTimers()
+    const onCamera = vi.fn()
+    render(() => <ComposerAttachMenu onFiles={vi.fn()} onCamera={onCamera} />)
+    fireEvent.click(screen.getByTestId("composer-attach-camera"))
+
+    vi.advanceTimersByTime(CAMERA_AFTER_CLOSE_FALLBACK_MS - 1)
+    expect(onCamera).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(onCamera).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByTestId("close-menu"))
+    expect(onCamera).toHaveBeenCalledOnce()
+  })
+
+  it("swallows the tap that dismisses the OS picker in the native app", () => {
+    mocks.native = true
+    const onFiles = vi.fn()
+    const strayClick = vi.fn()
+    render(() => (
+      <>
+        <ComposerAttachMenu onFiles={onFiles} />
+        <button data-testid="under-finger" onClick={strayClick} />
+      </>
+    ))
+
+    pick(null, [png()])
+    fireEvent.click(screen.getByTestId("under-finger"))
+    expect(onFiles).toHaveBeenCalledOnce()
+    expect(strayClick).not.toHaveBeenCalled()
+  })
+
+  it("keeps the next tap after a browser file dialog", () => {
+    const strayClick = vi.fn()
+    render(() => (
+      <>
+        <ComposerAttachMenu onFiles={vi.fn()} />
+        <button data-testid="under-finger" onClick={strayClick} />
+      </>
+    ))
+
+    pick(null, [png()])
+    fireEvent.click(screen.getByTestId("under-finger"))
+    expect(strayClick).toHaveBeenCalledOnce()
   })
 
   it("falls back to a capture input when the host has no camera surface", () => {
