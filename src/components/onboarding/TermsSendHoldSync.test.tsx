@@ -124,6 +124,36 @@ describe("TermsSendHoldSync", () => {
     expect(refetch).toHaveBeenCalledTimes(6)
   })
 
+  it("stays `error` while a failed read is re-read, and its backoff grows", () => {
+    vi.useFakeTimers()
+    let terms: () => string = () => ""
+    render(() => {
+      terms = useTermsSendState()
+      return <TermsSendHoldSync />
+    })
+    setReadError("HTTP 500")
+    flush()
+    expect(terms()).toBe("error")
+    // A re-read starts: the query is pending again, its error cleared, with
+    // still no answer. That is not "loading" (Home's skeleton): still error.
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS[0])
+    setReadError(null)
+    flush()
+    expect(terms()).toBe("error")
+    // It fails again: still error, and the chain was not restarted.
+    setReadError("HTTP 500")
+    flush()
+    expect(terms()).toBe("error")
+    const calls = refetch.mock.calls.length
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS[1])
+    expect(refetch.mock.calls.length).toBe(calls + 2)
+    // Only an answer ends it.
+    setReadError(null)
+    setStatus({ has_accepted: false })
+    flush()
+    expect(terms()).toBe("owed")
+  })
+
   it("does not hold an account whose Terms are current (control)", () => {
     setUid("established")
     setStatus({ has_accepted: true, tos_version: "2.0" })

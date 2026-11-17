@@ -41,6 +41,13 @@ export default function TermsSendHoldSync() {
   }
   onCleanup(answerTermsRetry(retry))
 
+  // A failed read stays `error` through its own re-reads until an answer
+  // (accepted or owed) arrives. A query with no data goes back to pending,
+  // its error cleared, while it refetches; reading that as `unknown` swapped
+  // Home's dashboard for its skeleton on every retry (remounting it, losing
+  // a typed question) and restarted the backoff each time.
+  let erroredFor: string | null = null
+
   // A primitive key, so the effect (and its backoff) runs again only when the
   // account or its Terms state changes, not on every refetch in between.
   createEffect(
@@ -53,11 +60,15 @@ export default function TermsSendHoldSync() {
       const status = tos.status
       const current = tos.tos
       let terms: TermsSendState
-      if (status && current)
+      if (status && current) {
+        erroredFor = null
         terms = hasAcceptedCurrentTOS(status, current, uid)
           ? "accepted"
           : "owed"
-      else terms = tos.error ? "error" : "unknown"
+      } else if (tos.error) {
+        erroredFor = uid
+        terms = "error"
+      } else terms = erroredFor === uid ? "error" : "unknown"
       return `${terms}:${uid}`
     },
     (key) => {
