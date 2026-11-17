@@ -158,6 +158,7 @@ import {
   AGENT_WELCOME_ORIGIN,
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
+import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
@@ -2683,6 +2684,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (origin !== AGENT_WELCOME_ORIGIN && !ownTurn) return null
     return agentWelcomeMarker(getMemoryText(props.message).prompt, origin)
   })
+  // Ditto speaking first after time away (DITTO-2887): the pair's input is a
+  // fixed marker, the output is Ditto's message. Origin only, no text fallback.
+  const awayDigest = createMemo(
+    () => props.message.messageOrigin === AWAY_DIGEST_ORIGIN
+  )
   const workflowAuthoring = createMemo(() =>
     workflowAuthoringMarker(
       getMemoryText(props.message).prompt,
@@ -2904,6 +2910,12 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
+      <Show when={awayDigest()}>
+        <p class="app-connected-marker" data-away-digest-marker>
+          <BotIcon size={14} aria-hidden="true" />
+          <span>{t(msg("While you were away"))}</span>
+        </p>
+      </Show>
       <Show when={workflowAuthoring()}>
         {(marker) => (
           <p class="app-connected-marker" data-workflow-authoring-marker>
@@ -2918,6 +2930,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           !appConnected() &&
           !approvalOutcome() &&
           !agentWelcome() &&
+          !awayDigest() &&
           !workflowAuthoring() &&
           props.message.input &&
           props.message.input.length > 0

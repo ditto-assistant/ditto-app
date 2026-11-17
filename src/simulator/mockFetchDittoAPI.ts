@@ -1044,8 +1044,23 @@ const resolvedSimulatorFeatures = () => ({
     : {}),
   ...simulatorCodeRouterFeatures(),
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
+  away_digest: simulatorAwayDigestMode() !== null,
   ...simulatorFlagOverrides(),
 })
+
+/**
+ * `?awayDigest` (or `?awayDigest=quiet`) turns Ditto-speaks-first on in the
+ * simulator (DITTO-2887): the first open answers with a message, later ones
+ * replay it; `quiet` answers that nothing happened.
+ */
+function simulatorAwayDigestMode(): "speak" | "quiet" | null {
+  if (typeof window === "undefined") return null
+  const params = new URLSearchParams(window.location.search)
+  if (!params.has("awayDigest")) return null
+  return params.get("awayDigest") === "quiet" ? "quiet" : "speak"
+}
+
+let simulatorAwayDigestSpoken = false
 
 const cloneSimulatorFeatureFlags = () =>
   simulatorFeatureFlags.map((flag) => ({
@@ -6985,6 +7000,28 @@ const handleSimulatorRequest = (
     if (linkWrite[2] === "opened") simulatorOpenedLinks.add(id)
     else simulatorDismissedLinks.add(id)
     return { handled: true, status: 204 }
+  }
+
+  // Ditto speaks first (DITTO-2887). Off unless ?awayDigest is set; it must
+  // never reach a real backend from a harness.
+  if (path === "/api/v5/home/away-digest" && method === "POST") {
+    const event = ((options.body ?? {}) as { event?: string }).event
+    if (event === "seen") return { handled: true, status: 204 }
+    const mode = simulatorAwayDigestMode()
+    if (mode === null)
+      return { handled: true, status: 200, body: { state: "off" } }
+    if (mode === "quiet")
+      return { handled: true, status: 200, body: { state: "quiet" } }
+    const message = {
+      pairId: "sim-away-digest-1",
+      text: "Sam and Priya are waiting on you in Telegram, and one email draft needs your OK. I also finished the Q4 planning summary you asked for. Want help replying to Sam first?",
+      awaySince: new Date(Date.now() - 3 * 3600_000).toISOString(),
+      createdAt: new Date().toISOString(),
+      counts: { finishedJobs: 1, agentSends: 0, waitingChats: 2, needsYou: 1 },
+    }
+    const state = simulatorAwayDigestSpoken ? "recent" : "new"
+    simulatorAwayDigestSpoken = true
+    return { handled: true, status: 200, body: { state, message } }
   }
 
   // Engagement batches (src/lib/engagement.ts) leave every chat surface; the

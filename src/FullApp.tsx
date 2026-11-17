@@ -11,6 +11,7 @@ import {
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
+import AwayDigestController from "@/components/AwayDigestController"
 import WebPushNotificationsController from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
@@ -719,6 +720,7 @@ const FullApp = () => {
                                 </Loading>
                               </Show>
                               <NativeNotificationsController />
+                              <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
                               <ReferralClaimSync />
