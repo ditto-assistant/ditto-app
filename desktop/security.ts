@@ -115,8 +115,6 @@ interface DesktopPermissionCheckPolicyOptions extends DesktopPermissionPolicyBas
 type ResponseHeaders = Record<string, string | string[]>
 
 const DISCORD_ORIGIN = "https://discord.com"
-const DISCORD_INSTALL_PATH = "/oauth2/authorize"
-const DISCORD_CALLBACK_PATH = "/discord/callback"
 
 export const DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS = [
   DISCORD_ORIGIN,
@@ -349,6 +347,9 @@ export function shouldGrantDesktopPermissionCheck({
     webContentsUrl,
   })
 }
+
+const DISCORD_INSTALL_PATH = "/oauth2/authorize"
+const DISCORD_CALLBACK_PATH = "/discord/callback"
 
 function isDiscordInstallAuthorizationURL(
   url: URL,
