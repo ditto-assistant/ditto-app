@@ -161,6 +161,18 @@ describe("parseAgentRosterResult", () => {
     expect(parseAgentRosterResult(undefined, output)).toBeNull()
   })
 
+  it("drops one malformed agent instead of hiding the team", () => {
+    const parsed = parseAgentRosterResult("suggest_agents", {
+      ...card,
+      agents: [
+        card.agents[0],
+        { ...card.agents[1], avatar: { ...card.agents[1].avatar, tint: 5 } },
+        card.agents[2],
+      ],
+    })
+    expect(parsed?.agents.map((a) => a.id)).toEqual(["aaaa1111", "cccc3333"])
+  })
+
   it("refuses a malformed roster", () => {
     for (const bad of [
       { ...card, rosterId: "ros_nothex" },

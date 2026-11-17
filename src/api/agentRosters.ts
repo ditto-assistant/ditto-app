@@ -48,7 +48,17 @@ const AgentRosterCardSchema = z.object({
   title: z.string().trim().min(1).max(60),
   source: z.enum(["chat", "onboarding", "offer"]).catch("chat"),
   fromTemplates: z.boolean().optional(),
-  agents: z.array(AgentRosterAgentSchema).min(1).max(6),
+  // One malformed agent is dropped rather than hiding the others.
+  agents: z
+    .array(z.unknown())
+    .max(6)
+    .transform((agents) =>
+      agents.flatMap((agent) => {
+        const parsed = AgentRosterAgentSchema.safeParse(agent)
+        return parsed.success ? [parsed.data] : []
+      })
+    )
+    .pipe(z.array(AgentRosterAgentSchema).min(1)),
 })
 export type AgentRosterCard = z.infer<typeof AgentRosterCardSchema>
 

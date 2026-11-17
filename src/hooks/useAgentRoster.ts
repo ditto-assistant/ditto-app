@@ -33,17 +33,20 @@ export function useAgentRoster(
   })
 }
 
-/** Writes a roster answer the server returned into the shared cache. */
+/**
+ * Writes a roster answer the server returned into the shared cache. A read
+ * still in flight is cancelled first: it was asked before this answer and
+ * would otherwise land on top of it, showing an added agent as addable.
+ */
 function useStoreRoster() {
   const queryClient = useQueryClient()
   const { user } = useAuth()
-  return (state: AgentRosterState) => {
+  return async (state: AgentRosterState) => {
     const uid = user()?.uid
     if (!uid) return
-    queryClient.setQueryData(
-      [AGENT_ROSTER_QUERY_KEY, state.rosterId, uid],
-      AgentRosterStateSchema.parse(state)
-    )
+    const queryKey = [AGENT_ROSTER_QUERY_KEY, state.rosterId, uid]
+    await queryClient.cancelQueries({ queryKey })
+    queryClient.setQueryData(queryKey, AgentRosterStateSchema.parse(state))
   }
 }
 
@@ -57,8 +60,8 @@ export function useAddRosterAgent() {
   return useMutation(() => ({
     mutationFn: (vars: { rosterId: string; agent: AgentRosterAgent }) =>
       addRosterAgent(vars.rosterId, vars.agent),
-    onSuccess: (state) => {
-      store(state)
+    onSuccess: async (state) => {
+      await store(state)
       void queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       void queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
