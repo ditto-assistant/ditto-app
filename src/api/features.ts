@@ -58,6 +58,11 @@ export const FLAG_CHAT_PLACEMENT = "chat_placement"
 // cannot be started. Fails closed to the thread UI while flags are unresolved.
 export const FLAG_FOLD_THREADS = "fold_threads"
 
+// Ditto speaks first (DITTO-2887): on open after time away, Home shows the
+// "while you were away" message the backend wrote into Main and leaves the
+// keyboard closed. Fails closed while flags are unresolved.
+export const FLAG_AWAY_DIGEST = "away_digest"
+
 // Streamed prompt continuations and suggested follow-ups. Ships off; the
 // account preference is a second gate, not a substitute for rollout access.
 export const FLAG_PROMPT_AUTOCOMPLETE = "prompt_autocomplete"

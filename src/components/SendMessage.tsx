@@ -15,6 +15,12 @@ import { useThreadCompactions } from "@/hooks/useThreadCompaction"
 import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@/lib/hotkeys"
+import {
+  AWAY_DIGEST_MAX_WAIT_MS,
+  awayDigestHoldsFocus,
+  awayDigestMessage,
+  awayDigestPending,
+} from "@/lib/awayDigest"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
 import {
@@ -9855,6 +9861,33 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // Coming back to the app re-focuses the composer on some mobile builds. The
+  // away-digest controller marks its open on the same visibility event, so
+  // decide on the next task, after every listener has run: when Ditto is about
+  // to speak first, or just did, the keyboard stays closed (DITTO-2887).
+  let surfaceReturnFocusTimer: number | undefined
+  const scheduleSurfaceReturnFocus = () => {
+    if (surfaceReturnFocusTimer !== undefined)
+      window.clearTimeout(surfaceReturnFocusTimer)
+    const startedAt = Date.now()
+    const decide = () => {
+      surfaceReturnFocusTimer = undefined
+      const uid = authUser()?.uid
+      // Wait (bounded) for an open in flight, then focus only if Ditto said
+      // nothing: a quiet return still gets its keyboard.
+      if (
+        awayDigestPending(uid) &&
+        Date.now() - startedAt < AWAY_DIGEST_MAX_WAIT_MS
+      ) {
+        surfaceReturnFocusTimer = window.setTimeout(decide, 100)
+        return
+      }
+      if (awayDigestMessage(uid) && awayDigestHoldsFocus(uid)) return
+      scheduleMobileTextareaFocusAfterSurfaceReturn()
+    }
+    surfaceReturnFocusTimer = window.setTimeout(decide, 0)
+  }
+
   const scheduleTextareaFocusForExplicitRequest = () => {
     if (!shouldAutoFocusTextarea()) return
     if (textAreaRef && document.activeElement === textAreaRef) return
@@ -9918,6 +9951,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scheduleInitialTextareaFocus = () => {
     if (window.__dittoDesktopInitialComposerAutofocusDone) return
+    let awayDigestWaitSince: number | undefined
     const nativeIOSLaunch = isNativeApp && isIOS
     // Opening the software keyboard before the cold shell has placed its
     // composer starts an animation that a DOM move immediately interrupts.
@@ -9974,6 +10008,20 @@ export default function SendMessage(props: SendMessageProps) {
     const attempt = () => {
       initialFocusFrame = null
       if (window.__dittoDesktopInitialComposerAutofocusDone) return
+      // Ditto speaks first after time away (DITTO-2887): while that open is
+      // in flight, wait; once Ditto has spoken, the launch focus is spent so
+      // the keyboard does not cover the message.
+      if (awayDigestMessage(authUser()?.uid)) {
+        finish()
+        return
+      }
+      if (awayDigestPending(authUser()?.uid)) {
+        awayDigestWaitSince ??= Date.now()
+        if (Date.now() - awayDigestWaitSince < AWAY_DIGEST_MAX_WAIT_MS) {
+          initialFocusFrame = requestAnimationFrame(attempt)
+          return
+        }
+      }
       if (
         mainSurface() !== request.surface ||
         activeThreadId() !== request.threadId ||
@@ -10084,7 +10132,7 @@ export default function SendMessage(props: SendMessageProps) {
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        scheduleMobileTextareaFocusAfterSurfaceReturn()
+        scheduleSurfaceReturnFocus()
       }
     }
 
@@ -10113,27 +10161,17 @@ export default function SendMessage(props: SendMessageProps) {
     document.addEventListener("pointerdown", handlePointerDown, true)
     window.addEventListener("blur", clearComposerFocusLease)
     document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener(
-      "focus",
-      scheduleMobileTextareaFocusAfterSurfaceReturn
-    )
-    window.addEventListener(
-      "pageshow",
-      scheduleMobileTextareaFocusAfterSurfaceReturn
-    )
+    window.addEventListener("focus", scheduleSurfaceReturnFocus)
+    window.addEventListener("pageshow", scheduleSurfaceReturnFocus)
 
     return () => {
       document.removeEventListener("visibilitychange", onVisible)
       document.removeEventListener("pointerdown", handlePointerDown, true)
       window.removeEventListener("blur", clearComposerFocusLease)
-      window.removeEventListener(
-        "focus",
-        scheduleMobileTextareaFocusAfterSurfaceReturn
-      )
-      window.removeEventListener(
-        "pageshow",
-        scheduleMobileTextareaFocusAfterSurfaceReturn
-      )
+      window.removeEventListener("focus", scheduleSurfaceReturnFocus)
+      window.removeEventListener("pageshow", scheduleSurfaceReturnFocus)
+      if (surfaceReturnFocusTimer !== undefined)
+        window.clearTimeout(surfaceReturnFocusTimer)
       unregisterReturnFocusCallback()
       clearPendingFocusTimeouts()
     }

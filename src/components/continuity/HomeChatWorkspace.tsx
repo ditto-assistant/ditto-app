@@ -59,6 +59,8 @@ import {
 } from "@/lib/homeLayout"
 import { homeImageURL } from "@/lib/continueHome"
 import { msg, useT } from "@/i18n"
+import { awayDigestHoldsFocus, awayDigestPending } from "@/lib/awayDigest"
+import { AwayDigestTurn } from "./AwayDigestTurn"
 
 export interface HomeVisualSource extends HomeSource {
   imageURL?: string
@@ -766,10 +768,43 @@ export function HomeChatWorkspace(props: {
   const [draft, setDraft] = createSignal(restoredDraft)
   useAutoResizeTextarea(() => input ?? null, { value: draft, maxHeight: 200 })
   // The composer is the page's primary action: take focus where that cannot
-  // raise a soft keyboard over the dashboard.
+  // raise a soft keyboard over the dashboard. When Ditto is about to speak
+  // first, or just did (DITTO-2887), its turn is the primary thing on the
+  // page: wait for the open, and take focus only if Ditto said nothing.
+  const holdsFocus = () => awayDigestHoldsFocus(auth.user()?.uid)
+  let launchFocusPending = true
+  const cancelLaunchFocus = () => {
+    launchFocusPending = false
+  }
   onSettled(() => {
-    if (finePointer()) focusComposer()
+    if (!finePointer()) return
+    if (!holdsFocus()) {
+      launchFocusPending = false
+      focusComposer()
+      return
+    }
+    document.addEventListener("pointerdown", cancelLaunchFocus, true)
+    document.addEventListener("keydown", cancelLaunchFocus, true)
+    return () => {
+      document.removeEventListener("pointerdown", cancelLaunchFocus, true)
+      document.removeEventListener("keydown", cancelLaunchFocus, true)
+    }
   })
+  createEffect(
+    () => awayDigestPending(auth.user()?.uid),
+    (pending, wasPending) => {
+      if (pending || !wasPending || !launchFocusPending) return
+      launchFocusPending = false
+      // The open settled. Focus only if Ditto did not speak and nothing else
+      // took focus meanwhile.
+      if (
+        finePointer() &&
+        !holdsFocus() &&
+        (!document.activeElement || document.activeElement === document.body)
+      )
+        focusComposer()
+    }
+  )
   createEffect(
     () => props.scope,
     (_scope, previous) => {
@@ -949,6 +984,9 @@ export function HomeChatWorkspace(props: {
       data-home-chat
       data-home-focused={docked()}
     >
+      <Show when={!docked()}>
+        <AwayDigestTurn />
+      </Show>
       <section
         ref={(element) => {
           composer = element
