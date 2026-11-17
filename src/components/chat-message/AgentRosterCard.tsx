@@ -300,6 +300,20 @@ export function AgentRosterCard(props: {
 
           <footer class="flex flex-wrap items-center gap-2 border-t border-border pt-3">
             <Switch>
+              <Match when={!loaded() && roster.isError}>
+                <p class="text-xs text-muted-foreground" role="status">
+                  {t(msg("Couldn't load this team."))}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="h-11 sm:h-8"
+                  onClick={() => void roster.refetch()}
+                >
+                  <RotateCcw class="size-3.5" aria-hidden="true" />
+                  {t(msg("Try again"))}
+                </Button>
+              </Match>
               <Match when={loaded() && available().length === 0}>
                 <p class="text-xs text-muted-foreground" role="status">
                   {addedCount() > 0

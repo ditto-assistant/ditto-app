@@ -26,6 +26,8 @@ const [serverState, setServerState] = createSignal<
 const addCalls: string[] = []
 let addImpl: (agent: AgentRosterAgent) => Promise<AgentRosterState>
 const dismissCalls: string[] = []
+const [loadError, setLoadError] = createSignal(false)
+const refetch = vi.fn()
 const openThread = vi.fn()
 const registerThreadMetadata = vi.fn()
 
@@ -41,6 +43,10 @@ vi.mock("@/hooks/useAgentRoster", () => ({
     get isSuccess() {
       return serverState() !== undefined
     },
+    get isError() {
+      return loadError()
+    },
+    refetch,
     isRefetchError: false,
   }),
   useAddRosterAgent: () => ({
@@ -123,6 +129,8 @@ const row = (name: string) =>
 beforeEach(() => {
   setTestFlags({ suggest_agents: true })
   setServerState(undefined)
+  setLoadError(false)
+  refetch.mockReset()
   addCalls.length = 0
   dismissCalls.length = 0
   openThread.mockReset()
@@ -320,6 +328,15 @@ describe("AgentRosterCard", () => {
     expect(
       screen.getByText("A starter team while Ditto gets to know you")
     ).toBeInTheDocument()
+  })
+
+  it("says when the team could not be loaded and offers to try again", () => {
+    setLoadError(true)
+    render(() => <AgentRosterCard card={card} />)
+    expect(screen.getByText("Couldn't load this team.")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Create all" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(refetch).toHaveBeenCalledOnce()
   })
 
   it("draws nothing when the feature is off", () => {

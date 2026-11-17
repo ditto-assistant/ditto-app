@@ -906,8 +906,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     )
   // A suggested team (DITTO-2785) is a card with its own Add buttons, drawn
   // only for suggest_agents' own result.
+  // With the flag off the card draws nothing, so the result falls back to the
+  // ordinary tool row instead of disappearing.
+  const suggestAgentsEnabled = useFeature("suggest_agents")
   const agentRosterOf = (part: ContentV2) =>
-    part.type === "tool_result" && part.toolCallResponse
+    suggestAgentsEnabled() &&
+    part.type === "tool_result" &&
+    part.toolCallResponse
       ? parseAgentRosterResult(
           toolCallNames().get(part.toolCallResponse.id) ??
             part.toolCallResponse.originToolName,
