@@ -1,0 +1,234 @@
+/// <reference lib="dom" />
+import { cleanup, render, screen, within } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { automationToolSection } from "@/api/automations"
+import type { MCPServer } from "@/api/mcpServers"
+import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
+import { RepoMentionPopover } from "@/components/RepoMentionPopover"
+import { AgentToolPicker } from "@/components/threads/AgentToolPicker"
+import {
+  type BrandedConnector,
+  rememberBrandedMcpServers,
+} from "@/lib/brandedConnectors"
+import { resolveContextMentionDisplay } from "@/lib/contextMentionPresentation"
+import { mcpServerMentionOption } from "@/lib/mcpServerMentionOption"
+import {
+  mentionAllowedByPolicy,
+  mentionPolicyTarget,
+} from "@/lib/mentionToolPolicy"
+import { FIXTURE_CONNECTORS } from "./brandedConnectorsFixture"
+
+vi.mock("@/lib/apiBase", async (original) => ({
+  ...(await original<typeof import("@/lib/apiBase")>()),
+  getAPIBaseURL: () => "https://api.example.com",
+}))
+
+const t = (key: string) => key
+
+const serverFor = (connector?: BrandedConnector): MCPServer => ({
+  id: "3f9a2c71-0000-4000-8000-000000000001",
+  user_id: "u1",
+  // What the person happened to call it; a branded server is never shown
+  // under this name.
+  name: "my renamed server",
+  transport: "sse",
+  config: {
+    url: connector?.url ?? "https://mcp.example.com/mcp",
+    auth_type: "oauth",
+  },
+  enabled: true,
+  created_at: new Date(0),
+  updated_at: new Date(0),
+  oauth_status: "connected",
+  connector,
+})
+
+const logoOf = (connector: BrandedConnector) =>
+  connector.logo_url
+    ? `https://api.example.com${connector.logo_url}`
+    : undefined
+
+afterEach(cleanup)
+
+// Every branded connector the backend registry serves (the fixture is its
+// catalog) draws as the partner's app on every surface that shows a server,
+// a mention or a tool, and never as an MCP server. Adding a partner to the
+// registry adds it to every case here.
+describe.each(FIXTURE_CONNECTORS.map((c) => [c.id, c] as const))(
+  "branded connector %s",
+  (_, connector) => {
+    it("is offered under Apps in the composer picker (web, desktop and the phone sheet)", () => {
+      const option = mcpServerMentionOption(serverFor(connector), t)
+      expect(option).toMatchObject({
+        kind: "app",
+        label: connector.name,
+        detail: connector.description,
+        iconUrl: logoOf(connector),
+      })
+      for (const mode of ["popover", "sheet"] as const) {
+        render(() => (
+          <RepoMentionPopover
+            mode={mode}
+            items={[option]}
+            isLoading={false}
+            visible
+            selectedIndex={0}
+            onSelect={vi.fn()}
+          />
+        ))
+        expect(screen.getByText("Apps")).toBeInTheDocument()
+        expect(screen.queryByText("MCP servers")).toBeNull()
+        expect(screen.queryByText("my renamed server")).toBeNull()
+        const row = screen.getByRole("option", {
+          name: new RegExp(connector.name),
+        })
+        if (connector.logo_url)
+          expect(row.querySelector("img")?.getAttribute("src")).toBe(
+            logoOf(connector)
+          )
+        cleanup()
+      }
+    })
+
+    it("still sends, and is allowed, as a mention of the person's server", () => {
+      const server = serverFor(connector)
+      const option = mcpServerMentionOption(server, t)
+      expect(option.contextMention).toMatchObject({
+        type: "mcp_server",
+        id: server.id,
+      })
+      expect(mentionPolicyTarget(option)).toEqual({
+        kind: "mcp_server",
+        id: server.id,
+      })
+      const restricted = (ids: string[]) => ({
+        kind: "restricted" as const,
+        connections: new Set(ids),
+      })
+      expect(
+        mentionAllowedByPolicy(
+          mentionPolicyTarget(option),
+          restricted([server.id])
+        )
+      ).toBe(true)
+      expect(
+        mentionAllowedByPolicy(mentionPolicyTarget(option), restricted([]))
+      ).toBe(false)
+    })
+
+    it("reads as its app in a sent message", () => {
+      const server = serverFor(connector)
+      rememberBrandedMcpServers([server])
+      const token = mcpServerMentionOption(server, t).token
+      const display = resolveContextMentionDisplay(
+        "mcp_server",
+        token.slice("@mcp:".length)
+      )
+      expect(display.label).toBe(connector.name)
+      expect(display.accessibleLabel).toBe(`App: ${connector.name}`)
+      if (connector.logo_url)
+        expect(display.iconMarkup).toContain(
+          `src="${logoOf(connector)!.replace(/&/g, "&amp;")}"`
+        )
+    })
+
+    it("groups its tools under its app in the agent tool picker", () => {
+      render(() => (
+        <AgentToolPicker
+          catalog={{
+            workspaceKind: "personal",
+            personalConnectionPolicy: "allow_all",
+            companyId: "",
+            companyRole: "",
+            connections: [],
+            tools: [
+              {
+                name: "my_renamed_server__search",
+                label: "Search",
+                description: "",
+                group: "mcp",
+                connectionId: "server-1",
+                connectionName: "my renamed server",
+                connector,
+                personalConnection: true,
+                available: true,
+                blockedReason: "",
+              },
+            ],
+          }}
+          loading={false}
+          error={false}
+          mode="custom"
+          selected={[]}
+          onModeChange={() => undefined}
+          onSelectedChange={vi.fn()}
+        />
+      ))
+      const group = screen.getByRole("button", {
+        name: new RegExp(connector.name),
+      })
+      expect(screen.queryByText("my renamed server")).toBeNull()
+      if (connector.logo_url)
+        expect(group.querySelector("img")?.getAttribute("src")).toBe(
+          logoOf(connector)
+        )
+    })
+
+    it("lists its tools as its own app for workflows and Code Mode", () => {
+      const tool = {
+        name: "my_renamed_server__search",
+        label: "Search",
+        group: "mcp",
+        toolkit: connector.name,
+        connector: connector.id,
+      }
+      expect(automationToolSection(tool)).toEqual({
+        key: `connector:${connector.id}`,
+        appName: connector.name,
+        rankAs: "app",
+      })
+      render(() => (
+        <ToolAccessMatrix
+          catalog={[tool]}
+          allowed=""
+          autoApprove=""
+          onAllowedChange={vi.fn()}
+          onAutoApproveChange={vi.fn()}
+        />
+      ))
+      expect(screen.getByText(connector.name)).toBeInTheDocument()
+      expect(screen.queryByText("Connected MCP servers")).toBeNull()
+    })
+  }
+)
+
+describe("a custom MCP server", () => {
+  it("is still offered, mentioned and listed as an MCP server", () => {
+    const server = serverFor(undefined)
+    const option = mcpServerMentionOption(server, t)
+    expect(option).toMatchObject({
+      kind: "mcp_server",
+      label: "my renamed server",
+    })
+    rememberBrandedMcpServers([server])
+    expect(
+      resolveContextMentionDisplay(
+        "mcp_server",
+        option.token.slice("@mcp:".length)
+      ).accessibleLabel
+    ).toMatch(/^MCP server: /)
+    render(() => (
+      <RepoMentionPopover
+        items={[option]}
+        isLoading={false}
+        visible
+        selectedIndex={0}
+        onSelect={vi.fn()}
+      />
+    ))
+    expect(within(document.body).getByText("MCP servers")).toBeInTheDocument()
+    expect(
+      automationToolSection({ name: "x__y", label: "Y", group: "mcp" })
+    ).toEqual({ key: "mcp", rankAs: "mcp" })
+  })
+})

@@ -9,6 +9,11 @@ import {
 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { AgentTool, AgentToolsResponse } from "@/api/agentTools"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import {
+  type BrandedConnector,
+  brandedConnectorLogoURL,
+} from "@/lib/brandedConnectors"
 import { Switch } from "@/components/ui/switch"
 import { msg, T, useT, Var } from "@/i18n"
 
@@ -18,7 +23,27 @@ type ToolGroup = {
   id: string
   label: string
   source: AgentTool["group"]
+  /** The branded connector the group's connection belongs to, if any. */
+  connector?: BrandedConnector
   tools: AgentTool[]
+}
+
+/** A group or connection's mark: the partner's logo, else a generic tool. */
+function SourceIcon(props: { connector?: BrandedConnector }) {
+  return (
+    <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+      <Show when={props.connector} fallback={<Wrench class="h-3.5 w-3.5" />}>
+        {(connector) => (
+          <ConnectorLogo
+            logoKey={connector().id}
+            logoUrl={brandedConnectorLogoURL(connector())}
+            size={18}
+            decorative
+          />
+        )}
+      </Show>
+    </span>
+  )
 }
 
 type ToolCategory = { id: string; label: string; tools: AgentTool[] }
@@ -114,7 +139,8 @@ const groupLabel = (tool: AgentTool) => {
   if (tool.group === "google") return "Google Workspace"
   if (tool.group === "github") return "GitHub"
   if (tool.group === "composio" || tool.group === "app") return "Connected apps"
-  if (tool.group === "mcp") return tool.connectionName || "MCP connections"
+  if (tool.group === "mcp")
+    return tool.connector?.name || tool.connectionName || "MCP connections"
   return tool.connectionName || tool.group || "Other tools"
 }
 
@@ -206,6 +232,7 @@ export function AgentToolPicker(props: {
         id,
         label,
         source: tool.group,
+        connector: connectedApp ? undefined : tool.connector,
         tools: [],
       }
       group.tools.push(tool)
@@ -490,12 +517,10 @@ export function AgentToolPicker(props: {
           >
             {(connection) => (
               <div class="flex min-h-14 items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0">
-                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                  <Wrench class="h-3.5 w-3.5" />
-                </span>
+                <SourceIcon connector={connection.connector} />
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-xs font-medium text-foreground">
-                    {connection.name}
+                    {connection.connector?.name ?? connection.name}
                   </span>
                   <span class="block truncate text-[11px] text-muted-foreground">
                     <Show
@@ -622,9 +647,7 @@ export function AgentToolPicker(props: {
                               onClick={() => openGroup(group.id)}
                               class="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 text-left"
                             >
-                              <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                                <Wrench class="h-3.5 w-3.5" />
-                              </span>
+                              <SourceIcon connector={group.connector} />
                               <span class="min-w-0 flex-1">
                                 <span class="block truncate text-xs font-medium text-foreground">
                                   {group.label}

@@ -119,13 +119,11 @@ it.each([
   expect(container.querySelector("svg.text-muted-foreground")).toBeNull()
 })
 
-it.each([
-  [{ logoKey: "leadpoet", provider: "mcp-leadpoet" }],
-  [{ provider: "mcp-leadpoet" }],
-])("shows Leadpoet's own mark for %o", (props) => {
-  const { container } = render(() => ConnectorLogo(props))
-  expect(container.querySelector("img")?.getAttribute("src")).toBe(
-    "/assets/integrations/leadpoet-mark.svg"
+it("draws a branded connector's API-served logo over any bundled mark", () => {
+  const url = "https://api.example/api/v5/branded-connectors/acme/logo?v=1"
+  const { container } = render(() =>
+    ConnectorLogo({ logoKey: "slack", logoUrl: url })
   )
+  expect(container.querySelector("img")?.getAttribute("src")).toBe(url)
   expect(container.querySelector("svg.text-muted-foreground")).toBeNull()
 })

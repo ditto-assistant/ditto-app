@@ -56,10 +56,8 @@ const BRAND_IMAGES: Record<string, string> = {
   // `mcp-highlevel` is its Connectors entry and chat discovery slug.
   highlevel: "/assets/integrations/highlevel-mark.svg",
   "mcp-highlevel": "/assets/integrations/highlevel-mark.svg",
-  // Leadpoet's own favicon mark (see public/assets/integrations/README.md).
-  // `mcp-leadpoet` is its Connectors entry.
-  leadpoet: "/assets/integrations/leadpoet-mark.svg",
-  "mcp-leadpoet": "/assets/integrations/leadpoet-mark.svg",
+  // Other branded connectors' logos come from the API (`logoUrl`), never
+  // from here: see lib/brandedConnectors.ts.
 }
 
 /**
@@ -145,6 +143,11 @@ interface ConnectorLogoProps {
   swayable?: boolean
   /** Brand key: a connector's logoKey, falling back to its provider/id. */
   logoKey?: string
+  /**
+   * A logo the API serves (a branded connector's, lib/brandedConnectors.ts).
+   * Drawn in preference to any bundled mark.
+   */
+  logoUrl?: string
   provider?: string
   /** Pixel size of the inner glyph (default 24). */
   size?: number
@@ -165,12 +168,15 @@ interface ConnectorLogoProps {
  */
 const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   const svg = (): string | undefined =>
-    resolveBrandSvg(props.logoKey, props.mcpClient) ??
-    resolveBrandSvg(props.provider, props.mcpClient)
+    props.logoUrl
+      ? undefined
+      : (resolveBrandSvg(props.logoKey, props.mcpClient) ??
+        resolveBrandSvg(props.provider, props.mcpClient))
   const label = (): string =>
     props["aria-label"] ?? `${props.provider ?? props.logoKey ?? "app"} logo`
   const glyphSize = (): number => props.size ?? 24
   const image = (): string | undefined => {
+    if (props.logoUrl) return props.logoUrl
     for (const value of [props.logoKey, props.provider]) {
       const key = value?.trim().toLowerCase()
       if (key && Object.hasOwn(BRAND_IMAGES, key)) return BRAND_IMAGES[key]

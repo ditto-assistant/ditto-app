@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
 import type { PluginList } from "@/api/plugins"
+import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
 import { useOfficialMcpApps } from "./useOfficialMcpApps"
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +45,19 @@ vi.mock("@/hooks/useMCPServers", () => ({
     mutate: mocks.startOAuth,
   }),
 }))
+vi.mock("@/api/brandedConnectors", async () => {
+  const { FIXTURE_CONNECTORS } =
+    await import("@/components/connectors/brandedConnectorsFixture")
+  return {
+    useBrandedConnectors: () => ({
+      isSuccess: true,
+      isRefetchError: false,
+      isError: false,
+      data: { connectors: FIXTURE_CONNECTORS },
+      refetch: vi.fn(),
+    }),
+  }
+})
 vi.mock("@/hooks/usePlugins", () => ({
   usePluginList: () => ({
     get isSuccess() {
@@ -85,7 +99,7 @@ function Harness() {
     <>
       <output data-testid="list-error">{String(official.isError())}</output>
       <output data-testid="skills-review">
-        {official.skillsReview()?.slug ?? ""}
+        {official.skillsReview()?.id ?? ""}
       </output>
       <button type="button" onClick={() => official.retry()}>
         Retry list
@@ -96,6 +110,8 @@ function Harness() {
             data-testid={app.slug}
             data-status={app.status}
             data-logo={app.logoKey}
+            data-logo-url={app.logoUrl ?? ""}
+            data-description={app.description}
           >
             {app.name}
             {app.onConnect ? (
@@ -228,10 +244,24 @@ describe("useOfficialMcpApps", () => {
     expect(screen.getByTestId("mcp-highlevel").dataset.logo).toBe("highlevel")
   })
 
-  it("brands Leadpoet with its own logo key", () => {
-    render(() => <Harness />)
-    expect(screen.getByTestId("mcp-leadpoet").dataset.logo).toBe("leadpoet")
-  })
+  // Every branded connector the backend registry serves is offered as its
+  // own app: its name, its translated copy and, when it has one, the
+  // API-served logo. A partner added to the registry is covered here without
+  // a test of its own.
+  it.each(FIXTURE_CONNECTORS.map((c) => [c.id, c] as const))(
+    "offers %s as a branded app from the backend catalog",
+    (_, connector) => {
+      render(() => <Harness />)
+      const row = screen.getByTestId(`mcp-${connector.id}`)
+      expect(row).toHaveTextContent(connector.name)
+      expect(row.dataset.logo).toBe(connector.id)
+      expect(row.dataset.description).toBe(connector.description)
+      if (connector.logo_url)
+        expect(row.dataset.logoUrl).toMatch(
+          new RegExp(`${connector.logo_url.replace(/[?.]/g, "\\$&")}$`)
+        )
+    }
+  )
 
   it("gives a connected app no link connect action", () => {
     mocks.servers = [granolaServer({ oauth_status: "connected" })]

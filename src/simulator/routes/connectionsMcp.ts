@@ -8,6 +8,9 @@
  * MCP tab from that state (server form, cold query reset), and a seeded list
  * would shift the panel it measures.
  */
+import { normalizeMcpServerURL } from "@/components/apps/officialMcpApps"
+import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
+import type { BrandedConnector } from "@/lib/brandedConnectorSchema"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
 
@@ -30,6 +33,26 @@ export type SimulatorMcpServer = {
   last_used_at?: string | null
   metadata?: Record<string, unknown>
   oauth_status?: "not_connected" | "connected" | "expired"
+  connector?: BrandedConnector
+}
+
+/**
+ * The backend's branded connector catalog, without logos: the simulator has
+ * no API host to serve them from, so tiles fall back to the partner's
+ * initial rather than a broken image.
+ */
+export const simulatorBrandedConnectors = (): BrandedConnector[] =>
+  FIXTURE_CONNECTORS.map(({ logo_url: _logo, ...connector }) => connector)
+
+// As the backend does: a server on a branded connector's URL carries it.
+const withConnector = (server: SimulatorMcpServer): SimulatorMcpServer => {
+  const url = server.config.url
+  const connector = url
+    ? simulatorBrandedConnectors().find(
+        (c) => normalizeMcpServerURL(c.url) === normalizeMcpServerURL(url)
+      )
+    : undefined
+  return connector ? { ...server, connector } : server
 }
 
 type McpTool = {
@@ -86,7 +109,7 @@ const withOAuthStatus = (server: SimulatorMcpServer): SimulatorMcpServer => {
 }
 
 export function listSimulatorMcpServers(): SimulatorMcpServer[] {
-  return mcpServers.map(cloneServer)
+  return mcpServers.map((server) => withConnector(cloneServer(server)))
 }
 
 export function createSimulatorMcpServer(
@@ -281,6 +304,9 @@ const toolsFor = (server: SimulatorMcpServer): McpTool[] => {
 }
 
 export const mcpServerRoutes: SimulatorRoute[] = [
+  route("GET", "/api/v5/branded-connectors", () => ({
+    connectors: simulatorBrandedConnectors(),
+  })),
   // The default demo has no external saved history to reorganize. Answer the
   // gated review surface locally so it never contacts a real workspace.
   route("GET", "/api/v5/mcp/cleanup", () => ({ proposals: [] })),
