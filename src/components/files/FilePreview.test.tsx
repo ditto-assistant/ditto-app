@@ -1041,6 +1041,57 @@ describe("FilePreview", () => {
     expect(editor).toHaveTextContent("Revised brief")
   })
 
+  it.each([false, true])(
+    "opens Find from the document toolbar with editable=%s",
+    async (editable) => {
+      mocks.read.data = {
+        artifact: { ...artifact, editable },
+        content: "# Brief",
+        revision: 3,
+      }
+      renderPreview()
+      const control = editable
+        ? screen.getByRole("button", { name: "Find in document" })
+        : screen.getByRole("combobox", { name: "Document zoom" })
+      control.focus()
+
+      await fireEvent.keyDown(control, {
+        key: "f",
+        ...(editable ? { ctrlKey: true } : { metaKey: true }),
+      })
+
+      const search = await screen.findByRole("textbox", {
+        name: "Find in document",
+      })
+      await waitFor(() => expect(search).toHaveFocus())
+    }
+  )
+
+  it("leaves other document toolbar key combinations to their existing handlers", async () => {
+    mocks.read.data = {
+      artifact: { ...artifact, editable: false },
+      content: "# Brief",
+      revision: 3,
+    }
+    renderPreview()
+    const control = screen.getByRole("combobox", { name: "Document zoom" })
+
+    for (const modifiers of [
+      { metaKey: true, ctrlKey: true },
+      { metaKey: true, altKey: true },
+      { ctrlKey: true, shiftKey: true },
+      { ctrlKey: true, isComposing: true },
+      {},
+    ]) {
+      expect(await fireEvent.keyDown(control, { key: "f", ...modifiers })).toBe(
+        true
+      )
+    }
+    expect(
+      screen.queryByRole("textbox", { name: "Find in document" })
+    ).toBeNull()
+  })
+
   it("closes a narrow outline with Escape while focus remains on its toggle", async () => {
     renderPreview()
     const toggle = screen.getByRole("button", { name: "Show document outline" })
