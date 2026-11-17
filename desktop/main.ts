@@ -46,9 +46,9 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
-  isAccountExportDownloadNavigation,
   isAllowedExternalURL,
   resolveDesktopAppURL,
+  shouldDownloadAccountExport,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
   withDesktopContentSecurityPolicy,
@@ -523,19 +523,6 @@ function installNavigationGuards(contents: WebContents): void {
   })
 
   contents.on("will-navigate", (event, navigationURL) => {
-    if (
-      desktopAppWebContents.has(contents) &&
-      isAccountExportDownloadNavigation(
-        contents.getURL(),
-        navigationURL,
-        desktopAppURL.origin
-      )
-    ) {
-      event.preventDefault()
-      contents.downloadURL(navigationURL)
-      return
-    }
-
     const decision = classifyNavigationURL(
       navigationURL,
       desktopAppURL.origin,
@@ -550,6 +537,18 @@ function installNavigationGuards(contents: WebContents): void {
 
     event.preventDefault()
     if (decision === "open-external") {
+      if (
+        desktopAppWebContents.has(contents) &&
+        shouldDownloadAccountExport(
+          contents.getURL(),
+          navigationURL,
+          desktopAppURL.origin
+        )
+      ) {
+        contents.downloadURL(navigationURL)
+        return
+      }
+
       openExternalAllowlisted(navigationURL).catch((error) => {
         logDesktopError("Failed to open external navigation URL", error)
       })

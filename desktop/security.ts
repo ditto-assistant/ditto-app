@@ -387,7 +387,7 @@ export function isAllowedExternalURL(value: string): boolean {
   )
 }
 
-export function isAccountExportDownloadNavigation(
+export function shouldDownloadAccountExport(
   sourceURL: string,
   targetURL: string,
   desktopAppOrigin: string
