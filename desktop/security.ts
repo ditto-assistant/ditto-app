@@ -37,6 +37,9 @@ const AUTH_POPUP_NAVIGATION_HOSTS = new Set([
 
 const AUTH_CALLBACK_PATH_PREFIXES = ["/__/auth/"] as const
 
+const LINEAR_ISSUE_PATH =
+  /^\/[A-Za-z0-9-]+\/issue\/[A-Za-z][A-Za-z0-9]{0,9}-\d{1,7}(?:\/[^/]+)?\/?$/
+
 const EXTERNAL_LINK_DOMAINS = [
   // Ditto app, support, billing, auth, and source-control destinations.
   "heyditto.ai",
@@ -381,6 +384,12 @@ export function isAuthPopupNavigationURL(
 export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
+
+  if (url.origin === "https://linear.app") {
+    return (
+      !url.username && !url.password && LINEAR_ISSUE_PATH.test(url.pathname)
+    )
+  }
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)

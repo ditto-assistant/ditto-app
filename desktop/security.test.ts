@@ -327,6 +327,34 @@ describe("desktop security policy", () => {
     expect(isAllowedExternalURL("ditto://auth/callback")).toBe(false)
   })
 
+  it("hands Linear issue links to the external browser", () => {
+    for (const url of [
+      "https://linear.app/ditto/issue/ENG-42",
+      "https://linear.app/ditto/issue/ENG-42/fix-sync?view=activity#comment",
+    ]) {
+      expect(isAllowedExternalURL(url), url).toBe(true)
+      expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe(
+        "open-external"
+      )
+    }
+  })
+
+  it("blocks other Linear routes and noncanonical issue origins", () => {
+    for (const url of [
+      "http://linear.app/ditto/issue/ENG-42",
+      "https://linear.app:8443/ditto/issue/ENG-42",
+      "https://user@linear.app/ditto/issue/ENG-42",
+      "https://linear.app.example.com/ditto/issue/ENG-42",
+      "https://workspace.linear.app/ditto/issue/ENG-42",
+      "https://linear.app/ditto/settings",
+      "https://linear.app/ditto/issue/",
+      "https://linear.app/ditto%2Fsettings/issue/ENG-42",
+    ]) {
+      expect(isAllowedExternalURL(url), url).toBe(false)
+      expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe("block")
+    }
+  })
+
   it("classifies main-window navigation separately from external handoffs", () => {
     expect(
       classifyNavigationURL("https://assistant.heyditto.ai/chat", hostedOrigin)
