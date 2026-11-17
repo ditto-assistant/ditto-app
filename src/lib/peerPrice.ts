@@ -60,7 +60,10 @@ export function parseCreditsInput(
   if (cleaned === "") return { ok: true, credits: 0 }
   if (!/^\d+$/.test(cleaned)) return { ok: false, reason: "invalid" }
   const credits = Number(cleaned)
-  if (!Number.isSafeInteger(credits)) return { ok: false, reason: "max" }
+  // Past the safe-integer range is over any limit there is, and with no limit
+  // it is simply not a number of credits this page can send.
+  if (!Number.isSafeInteger(credits))
+    return { ok: false, reason: max > 0 ? "max" : "invalid" }
   if (max > 0 && credits > max) return { ok: false, reason: "max" }
   return { ok: true, credits }
 }

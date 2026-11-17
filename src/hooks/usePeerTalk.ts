@@ -56,6 +56,8 @@ export function usePeerTalkMessages(
       if (!last) return false
       const now = Date.now()
       if (!waitingSince.has(last.message_id)) {
+        // Only the last message is waited on; forget the ones before it.
+        waitingSince.clear()
         waitingSince.set(last.message_id, now)
       }
       return peerTalkPollInterval(
