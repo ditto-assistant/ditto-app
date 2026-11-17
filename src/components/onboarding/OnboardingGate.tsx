@@ -22,6 +22,7 @@ import {
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
+import { noteOnboardingGateSettled } from "./conversationalOnboardingState"
 import { decideOnboardingGate } from "./onboardingGateDecision"
 
 // Only a brand-new account ever opens it, so it stays out of the shell bundle.
@@ -154,6 +155,7 @@ export default function OnboardingGate() {
       const decision = result?.decision
       if (decided || !result || !decision || decision.kind === "wait") return
       decided = true
+      noteOnboardingGateSettled(result.uid, decision.kind === "conversational")
       if (decision.kind === "conversational" || decision.kind === "reconsent") {
         // Ditto's own chat is where setup happens: open it, so the welcome
         // is the first thing on screen rather than Home.
@@ -209,6 +211,12 @@ export default function OnboardingGate() {
             mode={conversationalMode()}
             termsAccepted={termsAccepted}
             setupFinished={setupFinished}
+            steps={() => {
+              // A step recorded only in this browser (a failed write) still
+              // moves the stage.
+              onboardingLocalRevision()
+              return effectiveProfile().steps
+            }}
           />
         )}
       </Show>

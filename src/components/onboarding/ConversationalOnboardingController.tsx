@@ -5,23 +5,23 @@ import {
   onSettled,
   untrack,
 } from "solid-js"
+import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { onboardingStage } from "@/lib/onboardingStage"
 import { onPromptSent } from "@/lib/promptSent"
-import {
-  type ConversationalOnboardingPhase,
-  setConversationalOnboarding,
-} from "./conversationalOnboardingState"
+import { setConversationalOnboarding } from "./conversationalOnboardingState"
 
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
  * Ditto's chat (DITTO-2676). Renders nothing.
  *
  * - Opens Ditto's own chat, where the welcome and the consent card live.
- * - Publishes the phase: `consent` until both the Terms and the AI-processing
- *   consent are on record, then `agreed` until setup is completed or
- *   dismissed (here or on another device). Both writes come from the card, so
+ * - Publishes the stage (src/lib/onboardingStage.ts): `consent` until both
+ *   the Terms and the AI-processing consent are on record, then one stage
+ *   per group of setup steps resolved, until setup is completed or dismissed
+ *   (here or on another device). Both writes come from the card, so
  *   waiting for the second keeps the composer locked, and the shell's own
  *   AI-consent dialog away, while it is still saving.
  * - Until Ditto's setup conversation lands (DITTO-2777), the first message
@@ -36,6 +36,7 @@ export default function ConversationalOnboardingController(props: {
   mode: "onboarding" | "reconsent"
   termsAccepted: Accessor<boolean>
   setupFinished: Accessor<boolean>
+  steps: Accessor<Readonly<Record<string, OnboardingStepResolution>>>
 }) {
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
@@ -53,22 +54,28 @@ export default function ConversationalOnboardingController(props: {
   })
 
   createEffect(
-    (): { uid: string; phase: ConversationalOnboardingPhase } | null => {
+    () => {
       // Unknown AI status reads as given once the Terms are, so a returning
       // account never flashes the card while that status loads.
       const consented =
         props.termsAccepted() &&
         (aiConsent.isLoading() || aiConsent.hasAccepted())
       if (reconsent)
-        return consented ? null : { uid: props.uid, phase: "reconsent" }
-      if (props.setupFinished()) return null
-      return { uid: props.uid, phase: consented ? "agreed" : "consent" }
+        return consented ? null : { uid: props.uid, reconsent: true as const }
+      const stage = onboardingStage({
+        inOnboarding: true,
+        consented,
+        steps: props.steps(),
+        finished: props.setupFinished(),
+      })
+      return stage === "complete" ? null : { uid: props.uid, stage }
     },
     (next) => {
       setConversationalOnboarding(next)
     }
   )
-  onCleanup(() => setConversationalOnboarding(null))
+  // Unmounting (sign-out, account switch) is not setup ending.
+  onCleanup(() => setConversationalOnboarding(null, { teardown: true }))
 
   // Same rule as the phase. The notice only fires once the server has the
   // turn, which it accepts only from an account with both consents.

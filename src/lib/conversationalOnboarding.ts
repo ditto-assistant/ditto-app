@@ -15,6 +15,9 @@ export const CONVERSATIONAL_ONBOARDING_STEPS = [
   "agents",
 ] as const
 
+export type ConversationalOnboardingStep =
+  (typeof CONVERSATIONAL_ONBOARDING_STEPS)[number]
+
 /**
  * The step this flow writes, with `terms`, when the person agrees in Ditto's
  * chat. It is what tells this flow's setup record from a terms-only record

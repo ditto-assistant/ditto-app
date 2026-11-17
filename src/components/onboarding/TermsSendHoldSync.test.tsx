@@ -143,7 +143,7 @@ describe("TermsSendHoldSync", () => {
 
   it("is only the consent card outside the app shell (no sync mounted)", () => {
     expect(chatHeldForConsent("fresh")).toBe(false)
-    setConversationalOnboarding({ uid: "fresh", phase: "consent" })
+    setConversationalOnboarding({ uid: "fresh", stage: "consent" })
     flush()
     expect(chatHeldForConsent("fresh")).toBe(true)
   })

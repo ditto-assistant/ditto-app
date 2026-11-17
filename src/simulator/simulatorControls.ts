@@ -29,6 +29,7 @@ import { setSimulatorDisconnectedApps } from "./simulatorConnectedApps"
 import { setSimulatorFlags } from "./simulatorFlags"
 import { bumpSimulatorPairRevision } from "./conversationFeed"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
+import { patchOnboardingProfile } from "@/api/onboardingProfile"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { forgetConnectorScrollAnchors } from "@/components/shell/connectorScrollMemory"
@@ -266,6 +267,15 @@ declare global {
       ) => Promise<void>
       refetchAppReview: () => Promise<void>
       refetchFeatures: () => Promise<void>
+      /**
+       * Record conversational-onboarding steps on the simulated account's
+       * setup record, as a step's own card will (DITTO-2676), and reload the
+       * record, so later stages (and the chrome they reveal) can be walked
+       * before the slice that writes each step has landed.
+       */
+      setOnboardingSteps: (
+        steps: Record<string, "completed" | "skipped">
+      ) => Promise<void>
       /**
        * Push a typing notice into a connector thread, as the realtime socket
        * would. The simulator is offline, so this is the only way to drive the
@@ -1439,6 +1449,10 @@ export function installSimulatorControls(
     },
     refetchAppReview: async () => {
       await queryClient.refetchQueries({ queryKey: ["appReview"] })
+    },
+    setOnboardingSteps: async (steps) => {
+      await patchOnboardingProfile({ steps })
+      await queryClient.refetchQueries({ queryKey: ["onboarding-profile"] })
     },
     refetchFeatures: async () => {
       await queryClient.refetchQueries({ queryKey: ["features"] })

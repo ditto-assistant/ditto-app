@@ -1,19 +1,30 @@
 import { type Accessor, createSignal, onCleanup, untrack } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  chromeRevealed,
+  chromeShows,
+  type OnboardingStage,
+  type ShellChrome,
+} from "@/lib/onboardingStage"
 
 /**
- * Where an account is in conversational onboarding (DITTO-2676):
+ * Where an account is in conversational onboarding (DITTO-2676), as one
+ * stage (src/lib/onboardingStage.ts): `consent` while Ditto's chat asks for
+ * the Terms, then a stage per step group until setup is completed or
+ * dismissed. An account that accepted an earlier Terms version and owes the
+ * current one is `reconsent` instead: the consent card alone, with all of
+ * its chrome, and nothing of setup.
  *
+ * ConversationalOnboardingController is the one writer. OnboardingGate
+ * latches membership once per mount and the controller derives the stage
+ * from the Terms status and the setup record, so the chat, the composer and
+ * the shell all read the same answer without each opening its own queries.
+ * `null` is everyone else, and the flag being off: all chrome.
+ *
+ * The phase the chat and composer read:
  * - `consent`: Ditto's chat is asking for the Terms; the composer waits.
  * - `agreed`: the Terms are recorded and setup is still open.
- * - `reconsent`: an account that accepted an earlier Terms version is asked
- *   for the current one with the consent card alone; the composer waits.
- *   Nothing of setup follows, and the phase ends once it agrees.
- *
- * OnboardingGate is the one writer. It latches membership once per mount and
- * derives the phase from the Terms status and the setup record, so the chat,
- * the composer and the shell all read the same answer without each opening
- * its own queries. `null` is everyone else, and the flag being off.
+ * - `reconsent`: the consent card alone; the composer waits.
  */
 export type ConversationalOnboardingPhase = "consent" | "agreed" | "reconsent"
 
@@ -22,9 +33,19 @@ export const awaitingConsent = (
   phase: ConversationalOnboardingPhase | null
 ): boolean => phase === "consent" || phase === "reconsent"
 
-type State = { uid: string; phase: ConversationalOnboardingPhase }
+type Stage = Exclude<OnboardingStage, "complete">
+type State =
+  | { uid: string; stage: Stage; reconsent?: undefined }
+  | { uid: string; reconsent: true; stage?: undefined }
 
 const [state, setState] = createSignal<State | null>(null)
+
+/** The phase an account's onboarding state stands for. */
+function phaseOf(current: State | null): ConversationalOnboardingPhase | null {
+  if (!current) return null
+  if (current.reconsent) return "reconsent"
+  return current.stage === "consent" ? "consent" : "agreed"
+}
 
 // Whether each account has accepted the current Terms, as TermsSendHoldSync
 // last read it. It holds sends even before OnboardingGate has decided (it
@@ -94,9 +115,7 @@ export function useTermsSendState(): Accessor<TermsSendState> {
 export function useChatHeldForConsent(): Accessor<boolean> {
   const { user } = useAuth()
   return () =>
-    awaitingConsent(
-      state()?.uid === user()?.uid ? (state()?.phase ?? null) : null
-    ) ||
+    awaitingConsent(state()?.uid === user()?.uid ? phaseOf(state()) : null) ||
     termsSendState(user()?.uid, termsHold(), termsHoldSyncs()) !== "accepted"
 }
 
@@ -112,7 +131,7 @@ export function useChatHeldForConsent(): Accessor<boolean> {
  *   consent on prompts yet (DITTO-2938), so a failed read holds too.
  */
 export function chatHeldForConsent(uid?: string): boolean {
-  if (awaitingConsent(untrack(state)?.phase ?? null)) return true
+  if (awaitingConsent(phaseOf(untrack(state)))) return true
   return (
     termsSendState(uid, untrack(termsHold), untrack(termsHoldSyncs)) !==
     "accepted"
@@ -139,13 +158,95 @@ export function homeSurfaceView(input: {
   return "dashboard"
 }
 
-/** OnboardingGate only. */
-export function setConversationalOnboarding(next: State | null): void {
-  setState((current) =>
-    current?.uid === next?.uid && current?.phase === next?.phase
-      ? current
-      : next
+// The chrome the last stage change revealed, for a moment: the shell animates
+// only what appears during onboarding, never every later mount.
+const [revealed, setRevealed] = createSignal<ReadonlySet<ShellChrome>>(
+  new Set()
+)
+let revealTimer: ReturnType<typeof setTimeout> | undefined
+const REVEAL_MS = 700
+
+// Until OnboardingGate has decided for an account (it waits on the flags,
+// the Terms and the setup record), the stage this browser last saw stands
+// in, so a reload mid-setup does not show every piece of chrome and then
+// take it away. A per-browser hint only: the gate's answer replaces it.
+const hintKey = (uid: string) => `ditto:onboarding-stage:${uid}`
+function readHint(uid: string): Stage | null {
+  try {
+    const value = globalThis.localStorage?.getItem(hintKey(uid))
+    return value === "consent" ||
+      value === "chat" ||
+      value === "connect" ||
+      value === "agents"
+      ? value
+      : null
+  } catch {
+    return null
+  }
+}
+function writeHint(uid: string, stage: Stage | null): void {
+  try {
+    if (stage) globalThis.localStorage?.setItem(hintKey(uid), stage)
+    else globalThis.localStorage?.removeItem(hintKey(uid))
+  } catch {
+    // Storage unavailable: the gate's answer still arrives.
+  }
+}
+const [settledUid, setSettledUid] = createSignal<string | null>(null)
+
+/**
+ * OnboardingGate only: it has decided for this account. One it did not meet
+ * in the flow drops any hint this browser kept for it.
+ */
+export function noteOnboardingGateSettled(uid: string, inFlow: boolean): void {
+  if (!inFlow) writeHint(uid, null)
+  setSettledUid(uid)
+}
+
+/**
+ * ConversationalOnboardingController only. `teardown` is the controller
+ * unmounting (sign-out, account switch) rather than setup ending: nothing is
+ * revealed and the hint is kept for the account's next visit.
+ */
+export function setConversationalOnboarding(
+  next: State | null,
+  options: { teardown?: boolean } = {}
+): void {
+  const current = untrack(state)
+  if (
+    current?.uid === next?.uid &&
+    current?.stage === next?.stage &&
+    current?.reconsent === next?.reconsent
   )
+    return
+  if (
+    current?.stage &&
+    !options.teardown &&
+    (next === null || (next.uid === current.uid && next.stage))
+  ) {
+    const fresh = chromeRevealed(current.stage, next?.stage ?? "complete")
+    if (fresh.length) {
+      setRevealed(new Set(fresh))
+      clearTimeout(revealTimer)
+      revealTimer = setTimeout(() => setRevealed(new Set()), REVEAL_MS)
+    }
+  }
+  if (next?.stage) writeHint(next.uid, next.stage)
+  else if (current?.stage && !options.teardown) writeHint(current.uid, null)
+  setState(next)
+}
+
+/** The signed-in account's stage; `complete` when it is not in the flow. */
+function useOnboardingStage(): Accessor<OnboardingStage> {
+  const { user } = useAuth()
+  return () => {
+    const uid = user()?.uid
+    const current = state()
+    if (uid && current?.uid === uid)
+      return current.reconsent ? "complete" : current.stage
+    if (uid && settledUid() !== uid) return readHint(uid) ?? "complete"
+    return "complete"
+  }
 }
 
 /** The signed-in account's phase, or null when it is not in the flow. */
@@ -153,7 +254,23 @@ export function useConversationalOnboarding(): Accessor<ConversationalOnboarding
   const { user } = useAuth()
   return () => {
     const current = state()
-    return current && current.uid === user()?.uid ? current.phase : null
+    if (!current || current.uid !== user()?.uid) return null
+    if (current.reconsent) return "reconsent"
+    return current.stage === "consent" ? "consent" : "agreed"
+  }
+}
+
+/**
+ * Which shell chrome shows for the signed-in account, and whether it has only
+ * just appeared (to fade it in rather than pop it into place).
+ */
+export function useShellChrome() {
+  const stage = useOnboardingStage()
+  return {
+    shows: (chrome: ShellChrome): boolean => chromeShows(stage(), chrome),
+    revealing: (chrome: ShellChrome): boolean => revealed().has(chrome),
+    /** Every piece just revealed, space-separated, for a CSS `~=` match. */
+    revealingList: (): string => [...revealed()].join(" "),
   }
 }
 
