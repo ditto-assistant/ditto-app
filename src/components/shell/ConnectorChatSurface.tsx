@@ -2243,15 +2243,16 @@ const PlatformMessageRow: Component<{
     if (activeMenuDismiss === closeContext) activeMenuDismiss = null
     activePointerId = null
   })
+  // Keep the attachment groups and their observers live through transcript reconciliation.
   const renderAttachments = () => (
-    <Key
+    <For
       each={groupConnectorAttachments(
         connectorMessageAttachments(item().message).filter(
           (attachment) =>
             props.platform !== "groupme" || attachment.type !== "emoji"
         )
       )}
-      by={(group) =>
+      keyed={(group) =>
         `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
       }
     >
@@ -2296,7 +2297,7 @@ const PlatformMessageRow: Component<{
           />
         )
       }}
-    </Key>
+    </For>
   )
   return (
     <div
