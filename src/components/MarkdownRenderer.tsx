@@ -1076,7 +1076,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       return
     }
 
-    await followDesktopExternalLink(e)
+    followDesktopExternalLink(e)
   }
 
   // SolidJS: Use Show for reactive conditional rendering instead of early return

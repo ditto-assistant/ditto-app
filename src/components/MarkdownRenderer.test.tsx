@@ -837,6 +837,7 @@ describe("MarkdownRenderer desktop external links", () => {
 
   it.each([
     ["/chat/123", {}, true],
+    ["https://app.heyditto.ai/chat/123", {}, true],
     ["mailto:team@example.com", {}, true],
     ["https://accounts.google.com/o/oauth2/v2/auth", {}, true],
     [url, { metaKey: true }, true],

@@ -319,6 +319,43 @@ describe("FilePreview", () => {
   })
 
   it.each([
+    ["document", ""],
+    ["compatibility reader", "<p><mark>Keep this highlight</mark></p>\n\n"],
+  ])(
+    "hands external links in the %s to the desktop shell",
+    async (_, prefix) => {
+      const openExternal = vi.fn().mockResolvedValue({ ok: true })
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      try {
+        const url =
+          "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
+        const file = { ...artifact, editable: false }
+        mocks.read.data = {
+          artifact: file,
+          content: prefix + `[Read source](${url})`,
+          revision: 3,
+        }
+        render(() => (
+          <FilePreview
+            target={{
+              artifactId: file.id,
+              agentId: file.agentId,
+              artifact: file,
+            }}
+            onBack={vi.fn()}
+          />
+        ))
+
+        const link = await screen.findByRole("link", { name: "Read source" })
+        await fireEvent.click(link)
+        expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
+
+  it.each([
     ["video/mp4", "video"],
     ["audio/mp4", "audio"],
     ["application/octet-stream", "audio"],
