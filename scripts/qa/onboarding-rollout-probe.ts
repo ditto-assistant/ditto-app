@@ -1,6 +1,8 @@
 // Release QA probe for conversational onboarding (DITTO-2676 / DITTO-2776).
 // Drives a preview with minted accounts and prints PASS/FAIL/INCONCLUSIVE lines.
 // Env: BASE (preview origin), SCOPE (e.g. pr4280), PW_FILE (per-PR password file), OUT (screenshot dir).
+// Optional handle overrides, for a rerun on accounts nothing else has touched:
+// FRESH_DESKTOP, FRESH_MOBILE, FRESH_GATE, FRESH_NOFLAG, ESTABLISHED.
 // Accounts (handle -> role): fresh, fresh-mobile, fresh-gate (flag on, never accepted Terms), fresh-noflag
 // (flag off), established (flag on, Terms accepted, onboarding complete). fresh-gate never agrees: it proves
 // nothing can be sent before consent from Home's dashboard, Home, or a deep link (desktop).
@@ -217,11 +219,12 @@ async function desktopGate(browser: Browser, handle: string, label: string) {
 }
 
 const browser = await chromium.launch()
-await observe(browser, "established", "established", "no-consent")
-await observe(browser, "fresh-noflag", "fresh-noflag", "flag-off")
-await desktopGate(browser, "fresh-gate", "gate-desktop")
-await freshFlow(browser, "fresh", "fresh-desktop", DESKTOP)
-await freshFlow(browser, "fresh-mobile", "fresh-mobile", MOBILE)
+const handle = (name: string, fallback: string) => process.env[name] || fallback
+await observe(browser, handle("ESTABLISHED", "established"), "established", "no-consent")
+await observe(browser, handle("FRESH_NOFLAG", "fresh-noflag"), "fresh-noflag", "flag-off")
+await desktopGate(browser, handle("FRESH_GATE", "fresh-gate"), "gate-desktop")
+await freshFlow(browser, handle("FRESH_DESKTOP", "fresh"), "fresh-desktop", DESKTOP)
+await freshFlow(browser, handle("FRESH_MOBILE", "fresh-mobile"), "fresh-mobile", MOBILE)
 await browser.close()
 console.log(results.join("\n"))
 console.log(`checks=${results.length} fail=${results.filter((r) => r.startsWith("FAIL")).length} inconclusive=${results.filter((r) => r.startsWith("INCONCLUSIVE")).length}`)
