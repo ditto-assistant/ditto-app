@@ -14,11 +14,16 @@ const mocks = vi.hoisted(() => ({
   backend: "https://api.test",
   putTurn: vi.fn(),
   getSession: vi.fn(),
+  memories: vi.fn(),
 }))
 vi.mock(import("@/api/homeChatSession"), async (importOriginal) => ({
   ...(await importOriginal()),
   putHomeChatTurn: (...args: unknown[]) => mocks.putTurn(...args),
   getHomeChatSession: (...args: unknown[]) => mocks.getSession(...args),
+}))
+vi.mock(import("@/api/homeMemorySearch"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  searchHomeMemories: (...args: unknown[]) => mocks.memories(...args),
 }))
 vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => mocks.backend }))
 vi.mock(import("@/api/homeData"), async (importOriginal) => ({
@@ -847,6 +852,107 @@ describe("Home chat is a session in the main agent (DITTO-2915)", () => {
     await h.hook().submit("Show launch")
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(mocks.putTurn).not.toHaveBeenCalled()
+  })
+
+  // The shape the preview backend returned for a real two-turn Home session
+  // (DITTO-2915 preview QA): a null filter and memory recipes, no datasets.
+  it("keeps a session restored from the main agent on this device and refreshes its evidence", async () => {
+    const brief = (id: string, title: string, sourceIds: string[]) => ({
+      id,
+      body: "- The photo archive migration is in progress.",
+      title,
+      layout: "brief",
+      sourceIds,
+    })
+    mocks.memories.mockResolvedValue(undefined)
+    mocks.getSession.mockResolvedValueOnce({
+      sessionId: "a4190f15-72f0-428d-9e92-ed0507b57134",
+      turns: [
+        {
+          turnId: "c9ab26c1-ab29-44ef-abce-d5547efb320d",
+          question: "What have I been working on lately?",
+          answer: "Here's a summary of your recent work.",
+          view: {
+            plan: {
+              filter: null,
+              panels: [
+                brief("latest-projects", "Recent Projects", [
+                  "memory:a",
+                  "memory:b",
+                ]),
+              ],
+              message: "Here's a summary of your recent work.",
+            },
+            requests: [],
+            dataRecipes: [],
+            memoryRecipe: {
+              query: "recent projects",
+              window: {
+                since: "2026-11-10T23:13:33.129Z",
+                until: "2026-11-17T23:13:33.129Z",
+              },
+              additionalQueries: ["recent accomplishments and progress"],
+            },
+          },
+        },
+        {
+          turnId: "ef2114e8-627c-4527-8b4c-6f4c1ff484d8",
+          question: "Which of those is most urgent?",
+          answer: "The photo archive migration.\n\nOther things can wait.",
+          view: {
+            plan: {
+              filter: null,
+              panels: [
+                brief("top_projects_urgency", "Most Urgent", ["memory:b"]),
+              ],
+              message: "The photo archive migration.\n\nOther things can wait.",
+            },
+            requests: [],
+            dataRecipes: [],
+            memoryRecipe: { query: "photo archive migration urgent" },
+          },
+        },
+      ],
+    })
+    // On Home the graph comes from a query: after the session request's
+    // await it can be pending, and reading a pending value throws.
+    let graphPending = false
+    let hook!: ReturnType<typeof useHomePanels>
+    const Harness = () => {
+      hook = useHomePanels({
+        scopeKey: () => "graph-a",
+        user: () => ({ uid: "user-a" }) as User,
+        sources: () => [source()],
+        graphId: () => {
+          if (graphPending) throw new Error("pending graph read")
+          return "graph-a"
+        },
+        timezone: () => "UTC",
+      })
+      return <div>{hook.result()?.message}</div>
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    graphPending = true
+    await waitFor(() => expect(hook.turns()).toHaveLength(2))
+    // The evidence behind each restored answer is fetched again, in the
+    // graph the session was asked for.
+    await waitFor(() => expect(mocks.memories).toHaveBeenCalledTimes(2))
+    expect(mocks.memories.mock.calls[0][0]).toMatchObject({
+      graphId: "graph-a",
+    })
+    // And the thread is now this device's copy, so a reload is instant.
+    const saved: string[] = []
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index)
+      if (key?.startsWith("ditto:home-session"))
+        saved.push(localStorage.getItem(key) ?? "")
+    }
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toContain("a4190f15-72f0-428d-9e92-ed0507b57134")
   })
 
   it("brings the session back from the main agent when this device has none", async () => {

@@ -174,8 +174,11 @@ export function useHomePanels(options: {
   }
 
   /** A saved session, from this device or the main agent, as a state. */
-  const restoredState = (saved: RestoredHomeSession): HomeState => ({
-    identity: identity(),
+  const restoredState = (
+    saved: RestoredHomeSession,
+    forIdentity: string = identity()
+  ): HomeState => ({
+    identity: forIdentity,
     sessionId: saved.sessionId ?? newHomeChatId(),
     busy: false,
     progress: null,
@@ -220,8 +223,14 @@ export function useHomePanels(options: {
     pending,
   })
 
-  const persist = (state: HomeState | null, pending: string | null = null) => {
-    const scope = sessionScope()
+  const persist = (
+    state: HomeState | null,
+    pending: string | null = null,
+    // Callers that write after an await pass the scope they captured before
+    // it: the accessors behind it may be pending by then, and reading a
+    // pending value throws.
+    scope: string | null = sessionScope()
+  ) => {
     if (!scope) return
     if (!state) {
       clearHomeSession(scope)
@@ -276,10 +285,18 @@ export function useHomePanels(options: {
   }
 
   /** Fetch again the evidence restored answers showed. Read-only. */
-  const refreshEvidence = (saved: RestoredHomeSession, forIdentity: string) => {
+  const refreshEvidence = (
+    saved: RestoredHomeSession,
+    forIdentity: string,
+    // Captured before an await, for the same reason as persist's scope.
+    context: { user: User | null; graphId: string } = {
+      user: options.user(),
+      graphId: options.graphId?.() ?? "",
+    }
+  ) => {
     restoreController?.abort()
     restoreController = null
-    const user = options.user()
+    const user = context.user
     if (!user?.uid) return
     const owed = saved.turns.filter(
       (turn) => turn.dataRecipes.length || turn.memoryRecipe
@@ -287,7 +304,7 @@ export function useHomePanels(options: {
     if (!owed.length) return
     const controller = new AbortController()
     restoreController = controller
-    const graphId = options.graphId?.() ?? ""
+    const graphId = context.graphId
     const backendURL = getAPIBaseURL()
     const live = () =>
       !disposed && !controller.signal.aborted && identity() === forIdentity
@@ -385,9 +402,14 @@ export function useHomePanels(options: {
     const controller = new AbortController()
     serverController = controller
     const forIdentity = identity()
+    // Everything the callback needs from the accessors, read now: after the
+    // await a query-backed accessor (the graph) can be pending, and that read
+    // throws — which skipped the local copy and the evidence refresh.
+    const scope = sessionScope()
+    const graphId = options.graphId?.() ?? ""
     void getHomeChatSession({
       user,
-      graphId: options.graphId?.() ?? "",
+      graphId,
       backendURL: getAPIBaseURL(),
       signal: controller.signal,
     })
@@ -431,13 +453,15 @@ export function useHomePanels(options: {
           memoryRecipe: latest.memoryRecipe,
           interrupted: null,
         }
-        const next = restoredState(saved)
+        const next = restoredState(saved, forIdentity)
         setState(next)
-        persist(next)
-        refreshEvidence(saved, next.identity)
+        persist(next, null, scope)
+        refreshEvidence(saved, forIdentity, { user, graphId })
       })
-      .catch(() => {
+      .catch((cause: unknown) => {
         // The main agent's copy is a convenience here; Home still works.
+        if (!controller.signal.aborted)
+          console.warn("[home] could not restore the Home session", cause)
       })
   }
   if (!initial) restoreFromMainAgent()
