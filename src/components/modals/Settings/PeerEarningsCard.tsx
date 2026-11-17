@@ -5,10 +5,12 @@ import {
   PeerEarningsResponseSchema,
 } from "@/api/peerEarnings"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
+import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
+import { getErrorStatus } from "@/types/errors"
 
 export const PEER_EARNINGS_QUERY_KEY = "peerEarnings"
 
@@ -20,8 +22,9 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 /**
  * Agent earnings on Plans & usage (DITTO-2182): what published agents earned
  * from people messaging them, and what this account paid other people's
- * agents. Shown only once there is something to list; an account without the
- * feature gets an error or an empty list, and sees nothing.
+ * agents. Shown only once there is something to list: an account without the
+ * feature sees nothing. An unexpected failed load is said, with a retry,
+ * rather than looking like no earnings.
  */
 export const PeerEarningsCard: Component = () => {
   const t = useT()
@@ -34,9 +37,40 @@ export const PeerEarningsCard: Component = () => {
   })
   const data = () => queryData(query)
   const entries = () => data()?.entries ?? []
+  // A refusal (signed out, feature off) shows nothing, like no earnings; any
+  // other failed load is said, so it never looks like an empty history.
+  const failed = () => {
+    if (!query.isError || data()) return false
+    const status = getErrorStatus(query.error)
+    return status !== 401 && status !== 403 && status !== 404
+  }
 
   return (
-    <Show when={entries().length > 0}>
+    <Show
+      when={entries().length > 0}
+      fallback={
+        <Show when={failed()}>
+          <SettingsGroup class="peer-earnings" title={<T>Agent earnings</T>}>
+            <div
+              class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+              role="alert"
+              data-testid="peer-earnings-error"
+            >
+              <span class="text-muted-foreground">
+                <T>Your agent earnings couldn't be loaded.</T>
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void query.refetch()}
+              >
+                <T>Try again</T>
+              </Button>
+            </div>
+          </SettingsGroup>
+        </Show>
+      }
+    >
       <SettingsGroup
         class="peer-earnings"
         title={<T>Agent earnings</T>}

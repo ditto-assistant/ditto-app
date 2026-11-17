@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { render, screen, waitFor } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import PeerEarningsCard from "./PeerEarningsCard"
@@ -118,5 +118,35 @@ describe("PeerEarningsCard", () => {
     await waitFor(() => expect(urls).toHaveLength(2))
     flush()
     expect(screen.queryByText("Agent earnings")).toBeNull()
+  })
+
+  it("says a failed load and retries it, instead of showing nothing", async () => {
+    status = 500
+    body = { status: 500, message: "boom", code: "unknown" }
+    renderCard()
+    expect(await screen.findByTestId("peer-earnings-error")).toBeInTheDocument()
+    expect(screen.getByText("Agent earnings")).toBeInTheDocument()
+    status = 200
+    body = {
+      balance_effect: {
+        earned: price(1_000_000, "$0.001"),
+        spent: price(0, "$0.00"),
+      },
+      entries: [
+        {
+          at: "2026-11-17T16:00:00Z",
+          kind: "fee_earned",
+          direction: "in",
+          credits: 1_000_000,
+          price: price(1_000_000, "$0.001"),
+          label: "Earned from @alice messaging Travel agent",
+        },
+      ],
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(
+      await screen.findByText("Earned from @alice messaging Travel agent")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("peer-earnings-error")).toBeNull()
   })
 })
