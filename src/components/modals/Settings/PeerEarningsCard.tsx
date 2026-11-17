@@ -1,0 +1,104 @@
+import { type Component, For, Show } from "solid-js"
+import {
+  earningDirection,
+  PEER_EARNINGS_URL,
+  PeerEarningsResponseSchema,
+} from "@/api/peerEarnings"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
+import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { cn } from "@/lib/utils"
+
+export const PEER_EARNINGS_QUERY_KEY = "peerEarnings"
+
+const dateFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+})
+
+/**
+ * Agent earnings on Plans & usage (DITTO-2182): what published agents earned
+ * from people messaging them, and what this account paid other people's
+ * agents. Shown only once there is something to list; an account without the
+ * feature gets an error or an empty list, and sees nothing.
+ */
+export const PeerEarningsCard: Component = () => {
+  const t = useT()
+  const query = useDittoQuery({
+    queryKey: PEER_EARNINGS_QUERY_KEY,
+    url: PEER_EARNINGS_URL,
+    schema: PeerEarningsResponseSchema,
+    retry: false,
+    staleTime: 60_000,
+  })
+  const data = () => queryData(query)
+  const entries = () => data()?.entries ?? []
+
+  return (
+    <Show when={entries().length > 0}>
+      <SettingsGroup
+        class="peer-earnings"
+        title={<T>Agent earnings</T>}
+        description={
+          <T>
+            Earned credits can be spent in Ditto. Cash-out isn't available yet.
+          </T>
+        }
+      >
+        <div
+          class="flex flex-wrap gap-x-6 gap-y-1 px-4 py-3 text-sm"
+          data-testid="peer-earnings-summary"
+        >
+          <span>
+            <T>
+              Earned:{" "}
+              <Var name="earned">{data()?.balance_effect.earned.fee_label}</Var>
+            </T>
+          </span>
+          <span class="text-muted-foreground">
+            <T>
+              Spent:{" "}
+              <Var name="spent">{data()?.balance_effect.spent.fee_label}</Var>
+            </T>
+          </span>
+        </div>
+        <ul
+          class="divide-y divide-border"
+          aria-label={t(msg("Agent earnings"))}
+        >
+          <For
+            each={entries()}
+            keyed={(e) => `${e.at.getTime()}:${e.kind}:${e.credits}:${e.label}`}
+          >
+            {(entry) => (
+              <li class="flex min-w-0 items-start justify-between gap-3 px-4 py-3 text-sm">
+                <div class="min-w-0">
+                  <div class="break-words">{entry().label}</div>
+                  <div class="text-xs text-muted-foreground">
+                    {dateFormat.format(entry().at)}
+                  </div>
+                </div>
+                <div
+                  class={cn(
+                    "shrink-0 text-right tabular-nums",
+                    earningDirection(entry()) === "in"
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-muted-foreground"
+                  )}
+                  title={entry().price.fee_label}
+                  data-testid="peer-earnings-amount"
+                >
+                  {earningDirection(entry()) === "in" ? "+" : "−"}
+                  {entry().price.fee_usd}
+                </div>
+              </li>
+            )}
+          </For>
+        </ul>
+      </SettingsGroup>
+    </Show>
+  )
+}
+
+export default PeerEarningsCard
