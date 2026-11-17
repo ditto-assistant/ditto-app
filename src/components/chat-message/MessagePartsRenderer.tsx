@@ -31,6 +31,7 @@ import {
   Search,
   SlidersHorizontal,
   Terminal,
+  Users,
   Volume2,
   Waypoints,
   Wrench,
@@ -135,6 +136,8 @@ import {
   ChatAccountConnectionCard,
   parseConnectorAccountAction,
 } from "./ChatAccountConnectionCard"
+import { AgentRosterCard } from "./AgentRosterCard"
+import { parseAgentRosterResult } from "@/api/agentRosters"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
@@ -179,6 +182,11 @@ const TOOL_META: Record<
     icon: Plug,
     activeLabel: msg("Preparing app connections..."),
     doneLabel: msg("Presented app connections"),
+  },
+  suggest_agents: {
+    icon: Users,
+    activeLabel: msg("Putting a team together..."),
+    doneLabel: msg("Suggested a team"),
   },
   list_connected_accounts: {
     icon: Plug,
@@ -896,10 +904,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         part.toolCallResponse.originToolName,
       part.toolCallResponse.output
     )
+  // A suggested team (DITTO-2785) is a card with its own Add buttons, drawn
+  // only for suggest_agents' own result.
+  const agentRosterOf = (part: ContentV2) =>
+    part.type === "tool_result" && part.toolCallResponse
+      ? parseAgentRosterResult(
+          toolCallNames().get(part.toolCallResponse.id) ??
+            part.toolCallResponse.originToolName,
+          part.toolCallResponse.output
+        )
+      : null
   const isGenerativeToolResult = (part: ContentV2) =>
     isOtherGenerativeToolResult(part) ||
     hasConnectionOffers(part) ||
-    hasAccountAction(part)
+    hasAccountAction(part) ||
+    !!agentRosterOf(part)
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
@@ -2188,6 +2207,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </Show>
           )
         }
+
+        const agentRoster = agentRosterOf(part)
+        if (agentRoster) return <AgentRosterCard card={agentRoster} />
 
         // Huge generic payloads are deferred until asked for; rendering them
         // inline stalls the transcript.
