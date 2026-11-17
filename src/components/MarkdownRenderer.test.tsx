@@ -517,6 +517,15 @@ describe("MarkdownRenderer link text formatting", () => {
   })
 
   it.each([
+    { desktop: true, href: "/chat?graph=team#answer", follow: true },
+    { desktop: true, href: "/chat/", follow: true },
+    { desktop: true, href: "/chat/thread-42/edit", follow: false },
+    { desktop: false, href: "/chat", follow: false },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/chat?graph=team#answer",
+      follow: true,
+    },
     { desktop: true, href: "/chat/thread-42?graph=team#answer", follow: true },
     {
       desktop: false,

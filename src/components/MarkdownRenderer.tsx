@@ -885,7 +885,7 @@ const productionAppOrigins = new Set([
 function isChatOrArtifactPath(link: HTMLAnchorElement): boolean {
   const { pathname, search } = link
   return (
-    /^\/chat\/[^/]+\/?$/.test(pathname) ||
+    /^\/chat(?:\/[^/]+)?\/?$/.test(pathname) ||
     (/^\/files(?:\/[^/]+)?\/?$/.test(pathname) &&
       !!parsePathToView(pathname, search).artifactId?.trim())
   )
