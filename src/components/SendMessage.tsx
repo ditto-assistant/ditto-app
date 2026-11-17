@@ -75,6 +75,7 @@ import {
 import { createStore } from "solid-js"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { toast } from "@/lib/toast"
+import { notePromptSent } from "@/lib/promptSent"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
   composerModeFor,
@@ -7716,6 +7717,9 @@ export default function SendMessage(props: SendMessageProps) {
         // check and its message would stall on an empty skeleton (dropped).
         const interactiveClientMessageID = newClientMessageID()
         let optimisticPairID = ""
+        // The turn is drawn from here on: a first message finishes
+        // conversational onboarding (OnboardingGate).
+        notePromptSent()
         if (commandDrivenSubmit) {
           // Draw the turn now, in the frame the composer clears and turns
           // Submitting, keyed by the clientMessageID the server will echo. The

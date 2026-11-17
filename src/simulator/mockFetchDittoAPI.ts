@@ -5884,6 +5884,8 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         has_accepted: simulatorTOSAccepted,
+        // The empty account is a real signup's first second: no version ever.
+        ever_accepted: simulatorTOSAccepted,
         tos_version: simulatorTOSAccepted ? "2.0-simulator" : undefined,
         accepted_at: simulatorTOSAccepted ? simulatorTimestamp : undefined,
       },

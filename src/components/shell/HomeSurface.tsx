@@ -4,6 +4,7 @@ import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
+import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -27,6 +28,10 @@ import {
 import AgentAvatar from "./AgentAvatar"
 
 const ContinueHome = lazy(() => import("@/components/continuity/ContinueHome"))
+// Only an account in its first run ever sees it.
+const ConversationalWelcome = lazy(
+  () => import("@/components/onboarding/ConversationalWelcome")
+)
 
 export default function HomeSurface() {
   const t = useT()
@@ -110,6 +115,13 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
     nudgeConnectApps() &&
     chatOnboarding()
+  // Conversational onboarding (DITTO-2776): Ditto's own chat greets a new
+  // account and asks for consent in place of the heading and starters.
+  const onboardingPhase = useConversationalOnboarding()
+  const welcomeConversation = () =>
+    onboardingPhase() !== null &&
+    !bot() &&
+    (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId))
   const chatConnectors = useFeature(FLAG_CHAT_CONNECTORS)
   const loadOnboardingConnectors = createMemo(
     () => greetNewUser() && chatConnectors()
@@ -174,6 +186,85 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   })
   const starterIcons = ["memory-dropdown", "doc", "search"] as const
   const drafting = () => !!compose.message().trim()
+  const starterRow = () => (
+    <>
+      {/* Starters step aside while a draft exists but keep their space,
+      so the greeting does not jump on the first keystroke. */}
+      <div
+        class="chat-starters"
+        role="group"
+        aria-label="Start with a prompt"
+        data-drafting={drafting() ? "true" : undefined}
+        aria-hidden={drafting() ? "true" : undefined}
+        inert={drafting()}
+      >
+        <For each={starters()}>
+          {(starter, index) => {
+            const detailID = createUniqueId()
+            return (
+              <button
+                type="button"
+                // The app-free first task is the one thing to do here,
+                // so it is drawn as the primary action.
+                data-primary-starter={starter.detail ? "" : undefined}
+                // Named by the task alone; the detail line is read as
+                // its description rather than run into the name.
+                aria-label={starter.detail ? starter.label : undefined}
+                aria-describedby={starter.detail ? detailID : undefined}
+                onClick={() => {
+                  // User supplies the subject; nothing is sent until they submit.
+                  if (compose.message().trim()) return
+                  compose.setMessage(starter.prompt)
+                  compose.focusMainInput()
+                }}
+              >
+                <BrandIcon
+                  name={starterIcons[index()] ?? "memory-dropdown"}
+                  size={16}
+                />
+                <span class="chat-starter-text">
+                  <span class="chat-starter-label">{starter.label}</span>
+                  <Show when={starter.detail}>
+                    {(detail) => (
+                      <span id={detailID} class="chat-starter-detail">
+                        {detail()}
+                      </span>
+                    )}
+                  </Show>
+                </span>
+              </button>
+            )
+          }}
+        </For>
+        <Show when={suggestedWorkflow()}>
+          {(recommendation) => (
+            // One chip, two buttons: the prompt, and a small × that
+            // closes it for good (remembered for this suggestion).
+            <span class="chat-starter-dismissible">
+              <button
+                type="button"
+                data-workflow-starter
+                onClick={() => workflowStarter.open(recommendation())}
+              >
+                <BrandIcon name="workflow" size={16} />
+                <span>{starterLabel(recommendation().title, t)}</span>
+              </button>
+              <button
+                type="button"
+                class="chat-starter-dismiss"
+                data-workflow-starter-dismiss
+                aria-label={t(msg("Don't show this suggestion"))}
+                title={t(msg("Don't show this suggestion"))}
+                onClick={() => workflowStarter.dismiss(recommendation())}
+              >
+                <BrandIcon name="close" size={12} />
+              </button>
+            </span>
+          )}
+        </Show>
+      </div>
+    </>
+  )
 
   return (
     <Show
@@ -186,167 +277,113 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
         </section>
       }
     >
-      <section class="thread-zero" aria-label="Start a conversation">
-        <div class="thread-zero-compact">
-          {/* The connect greeting is Ditto speaking, so it carries Ditto's
+      <Show when={welcomeConversation()}>
+        <section
+          class="thread-zero-welcome"
+          aria-label={t(msg("Welcome to Ditto"))}
+        >
+          <Loading fallback={null}>
+            <ConversationalWelcome phase={onboardingPhase() ?? "consent"} />
+          </Loading>
+          {/* Nothing to start until the person has agreed. */}
+          <Show when={onboardingPhase() === "agreed"}>
+            <div class="thread-zero-welcome-starters">{starterRow()}</div>
+          </Show>
+        </section>
+      </Show>
+      <Show when={!welcomeConversation()}>
+        <section class="thread-zero" aria-label="Start a conversation">
+          <div class="thread-zero-compact">
+            {/* The connect greeting is Ditto speaking, so it carries Ditto's
               mark in a Space Main too; otherwise only the personal Main
               draft does, as before. */}
-          <Show
-            when={
-              !pendingAgentThread() ||
-              pendingAgentThread()?.agentId === "main" ||
-              greetNewUser()
-            }
-          >
             <Show
-              when={bot()}
-              fallback={
-                <span class="studio-home-mark" role="img" aria-label="Ditto" />
+              when={
+                !pendingAgentThread() ||
+                pendingAgentThread()?.agentId === "main" ||
+                greetNewUser()
               }
             >
-              {(bot) => <AgentAvatar agent={bot()} size={56} />}
-            </Show>
-          </Show>
-          <div class="thread-zero-copy">
-            <h2>{heading()}</h2>
-            <Show when={botDescription()}>
-              <p class="thread-zero-bot">{botDescription()}</p>
-            </Show>
-            {/* Starters step aside while a draft exists but keep their space,
-              so the greeting does not jump on the first keystroke. */}
-            <div
-              class="chat-starters"
-              role="group"
-              aria-label="Start with a prompt"
-              data-drafting={drafting() ? "true" : undefined}
-              aria-hidden={drafting() ? "true" : undefined}
-              inert={drafting()}
-            >
-              <For each={starters()}>
-                {(starter, index) => {
-                  const detailID = createUniqueId()
-                  return (
-                    <button
-                      type="button"
-                      // The app-free first task is the one thing to do here,
-                      // so it is drawn as the primary action.
-                      data-primary-starter={starter.detail ? "" : undefined}
-                      // Named by the task alone; the detail line is read as
-                      // its description rather than run into the name.
-                      aria-label={starter.detail ? starter.label : undefined}
-                      aria-describedby={starter.detail ? detailID : undefined}
-                      onClick={() => {
-                        // User supplies the subject; nothing is sent until they submit.
-                        if (compose.message().trim()) return
-                        compose.setMessage(starter.prompt)
-                        compose.focusMainInput()
-                      }}
-                    >
-                      <BrandIcon
-                        name={starterIcons[index()] ?? "memory-dropdown"}
-                        size={16}
-                      />
-                      <span class="chat-starter-text">
-                        <span class="chat-starter-label">{starter.label}</span>
-                        <Show when={starter.detail}>
-                          {(detail) => (
-                            <span id={detailID} class="chat-starter-detail">
-                              {detail()}
-                            </span>
-                          )}
-                        </Show>
-                      </span>
-                    </button>
-                  )
-                }}
-              </For>
-              <Show when={suggestedWorkflow()}>
-                {(recommendation) => (
-                  // One chip, two buttons: the prompt, and a small × that
-                  // closes it for good (remembered for this suggestion).
-                  <span class="chat-starter-dismissible">
-                    <button
-                      type="button"
-                      data-workflow-starter
-                      onClick={() => workflowStarter.open(recommendation())}
-                    >
-                      <BrandIcon name="workflow" size={16} />
-                      <span>{starterLabel(recommendation().title, t)}</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="chat-starter-dismiss"
-                      data-workflow-starter-dismiss
-                      aria-label={t(msg("Don't show this suggestion"))}
-                      title={t(msg("Don't show this suggestion"))}
-                      onClick={() => workflowStarter.dismiss(recommendation())}
-                    >
-                      <BrandIcon name="close" size={12} />
-                    </button>
-                  </span>
-                )}
+              <Show
+                when={bot()}
+                fallback={
+                  <span
+                    class="studio-home-mark"
+                    role="img"
+                    aria-label="Ditto"
+                  />
+                }
+              >
+                {(bot) => <AgentAvatar agent={bot()} size={56} />}
               </Show>
-            </div>
-            {/* Setup is optional and comes after the first task: the app
+            </Show>
+            <div class="thread-zero-copy">
+              <h2>{heading()}</h2>
+              <Show when={botDescription()}>
+                <p class="thread-zero-bot">{botDescription()}</p>
+              </Show>
+              {starterRow()}
+              {/* Setup is optional and comes after the first task: the app
                 tiles stay folded, and the two Settings links are drawn as
                 quiet secondary actions rather than as more starters. */}
-            <Show when={nudgeConnectApps()}>
-              <div
-                class="thread-zero-optional"
-                role="group"
-                aria-label={t(msg("Optional setup"))}
-                data-optional-setup
-              >
-                <Show when={greetNewUser()}>
-                  <details
-                    class="thread-zero-connect"
-                    data-chat-onboarding-apps
-                  >
-                    <summary>{t(msg("Connect an app (optional)"))}</summary>
-                    <ChatAppConnectionsCard
-                      apps={onboardingApps()}
-                      flag={FLAG_CHAT_ONBOARDING}
-                      title={t(msg("Available apps"))}
-                    />
-                  </details>
-                </Show>
-                {/* These step aside with the starters while drafting. */}
+              <Show when={nudgeConnectApps()}>
                 <div
-                  class="thread-zero-optional-links"
-                  data-drafting={drafting() ? "true" : undefined}
-                  aria-hidden={drafting() ? "true" : undefined}
-                  inert={drafting()}
+                  class="thread-zero-optional"
+                  role="group"
+                  aria-label={t(msg("Optional setup"))}
+                  data-optional-setup
                 >
-                  {/* Same destination as Connect apps in the launcher. */}
-                  <button
-                    type="button"
-                    data-connect-apps-starter
-                    onClick={() => surfaces.openSettings("apps")}
+                  <Show when={greetNewUser()}>
+                    <details
+                      class="thread-zero-connect"
+                      data-chat-onboarding-apps
+                    >
+                      <summary>{t(msg("Connect an app (optional)"))}</summary>
+                      <ChatAppConnectionsCard
+                        apps={onboardingApps()}
+                        flag={FLAG_CHAT_ONBOARDING}
+                        title={t(msg("Available apps"))}
+                      />
+                    </details>
+                  </Show>
+                  {/* These step aside with the starters while drafting. */}
+                  <div
+                    class="thread-zero-optional-links"
+                    data-drafting={drafting() ? "true" : undefined}
+                    aria-hidden={drafting() ? "true" : undefined}
+                    inert={drafting()}
                   >
-                    <BrandIcon name="plug" size={16} />
-                    <span>
-                      {greetNewUser()
-                        ? t(msg("More apps"))
-                        : t(msg("Connect apps"))}
-                    </span>
-                  </button>
-                  {/* The other way round: Ditto's memory inside the AI app
+                    {/* Same destination as Connect apps in the launcher. */}
+                    <button
+                      type="button"
+                      data-connect-apps-starter
+                      onClick={() => surfaces.openSettings("apps")}
+                    >
+                      <BrandIcon name="plug" size={16} />
+                      <span>
+                        {greetNewUser()
+                          ? t(msg("More apps"))
+                          : t(msg("Connect apps"))}
+                      </span>
+                    </button>
+                    {/* The other way round: Ditto's memory inside the AI app
                       someone already uses. Without it the only way in was two
                       levels down in Settings (DITTO-2651). */}
-                  <button
-                    type="button"
-                    data-use-ditto-elsewhere-starter
-                    onClick={() => surfaces.openSettings("ditto-mcp")}
-                  >
-                    <BrandIcon name="link" size={16} />
-                    <span>{t(msg("Use Ditto in ChatGPT or Claude"))}</span>
-                  </button>
+                    <button
+                      type="button"
+                      data-use-ditto-elsewhere-starter
+                      onClick={() => surfaces.openSettings("ditto-mcp")}
+                    >
+                      <BrandIcon name="link" size={16} />
+                      <span>{t(msg("Use Ditto in ChatGPT or Claude"))}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </Show>
+              </Show>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </Show>
     </Show>
   )
 }

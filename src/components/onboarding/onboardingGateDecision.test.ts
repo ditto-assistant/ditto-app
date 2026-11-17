@@ -102,4 +102,87 @@ describe("decideOnboardingGate", () => {
       decideOnboardingGate({ ...crossTool, profileSettled: false }).kind
     ).toBe("wait")
   })
+
+  describe("conversational onboarding", () => {
+    const fresh = {
+      ...base,
+      tosAccepted: false,
+      conversational: true,
+      inConversationalOnboarding: true,
+      neverAcceptedTerms: true,
+    }
+
+    it("meets a brand-new account in Ditto's chat instead of the modal", () => {
+      expect(decideOnboardingGate(fresh)).toEqual({ kind: "conversational" })
+      expect(
+        decideOnboardingGate({ ...fresh, conversationCount: null }).kind
+      ).toBe("wait")
+    })
+
+    it("carries on in the chat once the Terms are agreed", () => {
+      expect(
+        decideOnboardingGate({
+          ...fresh,
+          tosAccepted: true,
+          neverAcceptedTerms: false,
+        })
+      ).toEqual({ kind: "conversational" })
+      // The first message leaves history behind; setup still continues.
+      expect(
+        decideOnboardingGate({
+          ...fresh,
+          tosAccepted: true,
+          neverAcceptedTerms: false,
+          conversationCount: 2,
+        })
+      ).toEqual({ kind: "conversational" })
+    })
+
+    it("is exactly today's flow with the flag off", () => {
+      expect(decideOnboardingGate({ ...fresh, conversational: false })).toEqual(
+        decideOnboardingGate({ ...base, tosAccepted: false })
+      )
+      expect(
+        decideOnboardingGate({ ...fresh, conversational: false }).kind
+      ).toBe("onboarding")
+    })
+
+    it("never takes in an account that is not in the flow", () => {
+      // Established: Terms accepted earlier, not a member.
+      expect(
+        decideOnboardingGate({
+          ...base,
+          conversational: true,
+          inConversationalOnboarding: false,
+          conversationCount: 9,
+        }).kind
+      ).toBe("stay")
+      // Owing a newer version mid-setup re-accepts on /onboarding.
+      expect(
+        decideOnboardingGate({
+          ...fresh,
+          neverAcceptedTerms: false,
+          conversationCount: 4,
+        })
+      ).toEqual({ kind: "terms", returnTo: "/" })
+      // A never-accepted account with history predates the Terms.
+      expect(decideOnboardingGate({ ...fresh, conversationCount: 3 })).toEqual({
+        kind: "terms",
+        returnTo: "/",
+      })
+    })
+
+    it("respects deep links, cross-tool setups and finished setups", () => {
+      expect(
+        decideOnboardingGate({ ...fresh, path: "/companies/join/abc" })
+      ).toEqual({ kind: "terms", returnTo: "/companies/join/abc" })
+      expect(decideOnboardingGate({ ...fresh, crossTool: true })).toEqual({
+        kind: "cross-tool",
+      })
+      expect(
+        decideOnboardingGate({ ...fresh, tosAccepted: true, finished: true })
+          .kind
+      ).toBe("stay")
+    })
+  })
 })

@@ -1,6 +1,9 @@
 import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect, createSignal, lazy, Loading, Show } from "solid-js"
-import { FLAG_CHAT_ONBOARDING } from "@/api/features"
+import {
+  FLAG_CHAT_ONBOARDING,
+  FLAG_CONVERSATIONAL_ONBOARDING,
+} from "@/api/features"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
@@ -11,9 +14,14 @@ import {
 } from "@/hooks/useTermsOfService"
 import { isCrossToolIntent } from "@/api/crossTool"
 import { readCrossToolIntent } from "@/lib/crossToolIntent"
-import { effectiveOnboardingProfile } from "@/lib/onboardingLocalState"
+import { inConversationalOnboarding } from "@/lib/conversationalOnboarding"
+import {
+  effectiveOnboardingProfile,
+  onboardingLocalRevision,
+} from "@/lib/onboardingLocalState"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import { decideOnboardingGate } from "./onboardingGateDecision"
 
 // Only a brand-new account ever opens it, so it stays out of the shell bundle.
@@ -49,6 +57,11 @@ export default function OnboardingGate() {
   const profile = useOnboardingProfile()
   const flagsCurrent = useFeaturesCurrent()
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  const conversational = useFeature(FLAG_CONVERSATIONAL_ONBOARDING)
+  // The account this mount met in Ditto's chat (conversational onboarding).
+  const [conversationalUid, setConversationalUid] = createSignal<string | null>(
+    null
+  )
   const [welcome, setWelcome] = createSignal<{
     needsTerms: boolean
     chat: boolean
@@ -106,24 +119,39 @@ export default function OnboardingGate() {
             1
           : null
       const recorded = profile.profile()
-      return decideOnboardingGate({
+      const tosAccepted =
+        skipTOS || hasAcceptedCurrentTOS(tos.status, tos.tos, uid)
+      const decision = decideOnboardingGate({
         crossTool:
           isCrossToolIntent(recorded.lastTouch.intent) ||
           isCrossToolIntent(recorded.acquisition.intent) ||
           !!readCrossToolIntent(uid),
         tosKnown,
-        tosAccepted: skipTOS || hasAcceptedCurrentTOS(tos.status, tos.tos, uid),
+        tosAccepted,
         profileSettled: profile.settled(),
         finished: effective.finished,
         conversationCount: countValue,
         path: location.pathname,
         search: location.search,
+        conversational: conversational(),
+        inConversationalOnboarding: inConversationalOnboarding({
+          everAcceptedTerms: tos.status?.ever_accepted,
+          profile: effective,
+          finished: effective.finished,
+        }),
+        neverAcceptedTerms: !tosAccepted && tos.status?.ever_accepted === false,
       })
+      return { uid, decision }
     },
-    (decision) => {
-      if (decided || !decision || decision.kind === "wait") return
+    (result) => {
+      const decision = result?.decision
+      if (decided || !result || !decision || decision.kind === "wait") return
       decided = true
-      if (decision.kind === "onboarding") {
+      if (decision.kind === "conversational") {
+        // Ditto's own chat is where setup happens: open it, so the welcome
+        // is the first thing on screen rather than Home.
+        setConversationalUid(result.uid)
+      } else if (decision.kind === "onboarding") {
         setWelcome({ needsTerms: decision.needsTerms, chat: chatOnboarding() })
       } else if (decision.kind === "cross-tool") {
         navigate("/onboarding", { replace: true })
@@ -138,17 +166,49 @@ export default function OnboardingGate() {
     }
   )
 
+  // Live answers for the conversational flow's controller. The setup
+  // record's optimistic writes keep the server's clock, so the local mirror's
+  // revision is what announces a skip or a finish at once.
+  const termsAccepted = () =>
+    skipTOSForLocalTesting() ||
+    hasAcceptedCurrentTOS(tos.status, tos.tos, user()?.uid)
+  const setupFinished = () => {
+    onboardingLocalRevision()
+    return effectiveOnboardingProfile(
+      user()?.uid ?? "",
+      profile.profile(),
+      profile.unavailable()
+    ).finished
+  }
+
   return (
-    <Show when={welcome()}>
-      {(state) => (
-        <Loading fallback={null}>
-          <WelcomeGateModal
-            needsTerms={state().needsTerms}
-            chat={state().chat}
-            onClosed={() => setWelcome(null)}
+    <>
+      <Show when={welcome()}>
+        {(state) => (
+          <Loading fallback={null}>
+            <WelcomeGateModal
+              needsTerms={state().needsTerms}
+              chat={state().chat}
+              onClosed={() => setWelcome(null)}
+            />
+          </Loading>
+        )}
+      </Show>
+      <Show
+        when={
+          conversationalUid() && conversationalUid() === user()?.uid
+            ? conversationalUid()
+            : null
+        }
+      >
+        {(uid) => (
+          <ConversationalOnboardingController
+            uid={uid()}
+            termsAccepted={termsAccepted}
+            setupFinished={setupFinished}
           />
-        </Loading>
-      )}
-    </Show>
+        )}
+      </Show>
+    </>
   )
 }

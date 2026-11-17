@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -18,7 +18,9 @@ import {
   notificationList,
   notificationPeek,
   resetNotificationsForTest,
+  upsertNotification,
 } from "@/components/notifications/notificationList"
+import { markWelcomeOnScreen } from "@/components/onboarding/conversationalOnboardingState"
 
 vi.unmock("@/lib/toast")
 vi.stubGlobal(
@@ -125,6 +127,73 @@ describe("shared top notification drawer", () => {
     )
     flush()
     await waitFor(() => expect(action).toHaveBeenCalledTimes(1))
+  })
+
+  it("holds an app update while Ditto's welcome is on screen (DITTO-2769)", async () => {
+    const [welcome, setWelcome] = createSignal(true)
+    const Welcome = () => {
+      markWelcomeOnScreen()
+      return null
+    }
+    render(() => (
+      <>
+        <Show when={welcome()}>
+          <Welcome />
+        </Show>
+        <AppToaster />
+      </>
+    ))
+    upsertNotification({
+      id: "app-update:pending",
+      kind: "system",
+      title: "Update available",
+      body: "New version ready. Drafts are kept.",
+      timestamp: Date.now(),
+      action: "apply_update",
+      severity: "info",
+      feedback: {
+        status: "info",
+        retention: "history",
+        duration: 6000,
+        dismissible: true,
+      },
+    })
+    flush()
+    expect(screen.queryByText("Update available")).toBeNull()
+    // Waiting, not dropped: it shows once the welcome is gone.
+    setWelcome(false)
+    flush()
+    expect(await screen.findByText("Update available")).toBeInTheDocument()
+  })
+
+  it("still shows an update the server requires over the welcome", async () => {
+    const Welcome = () => {
+      markWelcomeOnScreen()
+      return null
+    }
+    render(() => (
+      <>
+        <Welcome />
+        <AppToaster />
+      </>
+    ))
+    upsertNotification({
+      id: "app-update:pending",
+      kind: "system",
+      title: "Update required",
+      body: "Drafts are saved.",
+      timestamp: Date.now(),
+      action: "apply_update",
+      severity: "critical",
+      feedback: {
+        status: "warning",
+        retention: "history",
+        duration: Infinity,
+        dismissible: false,
+      },
+    })
+    flush()
+    expect(await screen.findByText("Update required")).toBeInTheDocument()
   })
 
   it("queues passive receipts behind decisions", async () => {
