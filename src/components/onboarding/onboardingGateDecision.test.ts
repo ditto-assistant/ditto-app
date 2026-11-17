@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  conversationalModeFor,
   decideOnboardingGate,
   isNewGateDecision,
   nextGateAction,
@@ -273,31 +274,38 @@ describe("isNewGateDecision", () => {
 
 describe("nextGateAction", () => {
   it("decides an account the first time", () => {
-    expect(nextGateAction(new Set(), new Map(), "uid-a")).toEqual({
+    expect(nextGateAction(new Set(), "uid-a", "onboarding")).toEqual({
       kind: "decide",
     })
   })
-  it("restores a returning account's chat setup without deciding again", () => {
+  it("restores a returning account whose fresh decision is still chat setup", () => {
     const decided = new Set(["uid-a", "uid-b"])
-    const modes = new Map([
-      ["uid-a", "onboarding" as const],
-      ["uid-b", "reconsent" as const],
-    ])
-    expect(nextGateAction(decided, modes, "uid-a")).toEqual({
+    expect(nextGateAction(decided, "uid-a", "onboarding")).toEqual({
       kind: "restore",
       mode: "onboarding",
     })
-    expect(nextGateAction(decided, modes, "uid-b")).toEqual({
+    expect(nextGateAction(decided, "uid-b", "reconsent")).toEqual({
       kind: "restore",
       mode: "reconsent",
     })
   })
-  it("ignores a returning account with nothing to restore, so a dismissed welcome stays closed", () => {
-    expect(nextGateAction(new Set(["uid-a"]), new Map(), "uid-a")).toEqual({
+  it("does not restore a returning account whose setup has since finished or which should stay", () => {
+    expect(nextGateAction(new Set(["uid-a"]), "uid-a", null)).toEqual({
       kind: "ignore",
     })
   })
   it("never acts on a signed-out result", () => {
-    expect(nextGateAction(new Set(), new Map(), "")).toEqual({ kind: "ignore" })
+    expect(nextGateAction(new Set(), "", "onboarding")).toEqual({
+      kind: "ignore",
+    })
+  })
+})
+
+describe("conversationalModeFor", () => {
+  it("maps chat setup decisions to their mode and everything else to null", () => {
+    expect(conversationalModeFor("conversational")).toBe("onboarding")
+    expect(conversationalModeFor("reconsent")).toBe("reconsent")
+    for (const kind of ["stay", "onboarding", "terms", "cross-tool"])
+      expect(conversationalModeFor(kind)).toBeNull()
   })
 })

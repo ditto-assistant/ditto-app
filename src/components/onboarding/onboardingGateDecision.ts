@@ -115,22 +115,36 @@ export function isNewGateDecision(
 }
 
 /**
- * What the gate does with a settled result for `uid`.
+ * The conversational setup mode a gate decision asks for, or null when the
+ * decision is not Ditto's chat setup.
+ */
+export function conversationalModeFor(
+  kind: string
+): GateConversationalMode | null {
+  if (kind === "conversational") return "onboarding"
+  if (kind === "reconsent") return "reconsent"
+  return null
+}
+
+/**
+ * What the gate does with a settled result for `uid`, given the mode the
+ * account's FRESH decision asks for.
  * - `decide`: first result for this account in the mount; run the decision.
- * - `restore`: the account was already decided into Ditto's chat setup;
- *   reopen that setup (a switch away moved it to another account) without
- *   repeating one-time effects such as the welcome or a navigation.
- * - `ignore`: already decided, with nothing to restore.
+ * - `restore`: an account decided earlier in the mount whose fresh decision
+ *   still asks for Ditto's chat setup (a switch away moved the setup to
+ *   another account); reopen it without repeating one-time effects.
+ * - `ignore`: decided earlier and the fresh decision is anything else
+ *   (finished, stay, the welcome): nothing is restored or repeated.
  */
 export function nextGateAction(
   decidedUids: ReadonlySet<string>,
-  conversationalModes: ReadonlyMap<string, GateConversationalMode>,
-  uid: string
+  uid: string,
+  freshMode: GateConversationalMode | null
 ):
   | { kind: "decide" }
   | { kind: "restore"; mode: GateConversationalMode }
   | { kind: "ignore" } {
   if (isNewGateDecision(decidedUids, uid)) return { kind: "decide" }
-  const mode = conversationalModes.get(uid)
-  return mode ? { kind: "restore", mode } : { kind: "ignore" }
+  if (uid === "" || !freshMode) return { kind: "ignore" }
+  return { kind: "restore", mode: freshMode }
 }

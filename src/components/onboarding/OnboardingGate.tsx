@@ -24,8 +24,8 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import { noteOnboardingGateSettled } from "./conversationalOnboardingState"
 import {
+  conversationalModeFor,
   decideOnboardingGate,
-  type GateConversationalMode,
   nextGateAction,
 } from "./onboardingGateDecision"
 
@@ -112,13 +112,11 @@ export default function OnboardingGate() {
     retry: 1,
   })
 
-  // Accounts the gate has decided for during this mount, and the
-  // conversational mode it chose for those in Ditto's chat setup. The gate
-  // stays mounted across in-app account switches: switching back to an
-  // account never repeats its one-time effects (welcome, navigation), but
-  // does restore its conversational setup.
+  // Accounts the gate has decided for during this mount. The gate stays
+  // mounted across in-app account switches: switching back to an account
+  // never repeats its one-time effects (welcome, navigation, settlement),
+  // but reopens Ditto's chat setup if its fresh decision still asks for it.
   const decidedUids = new Set<string>()
-  const conversationalModes = new Map<string, GateConversationalMode>()
   createEffect(
     () => {
       const uid = user()?.uid ?? ""
@@ -166,8 +164,8 @@ export default function OnboardingGate() {
       if (!result || !decision || decision.kind === "wait") return
       const action = nextGateAction(
         decidedUids,
-        conversationalModes,
-        result.uid
+        result.uid,
+        conversationalModeFor(decision.kind)
       )
       if (action.kind === "restore") {
         setConversationalMode(action.mode)
@@ -177,11 +175,10 @@ export default function OnboardingGate() {
       if (action.kind === "ignore") return
       decidedUids.add(result.uid)
       noteOnboardingGateSettled(result.uid, decision.kind === "conversational")
-      if (decision.kind === "conversational" || decision.kind === "reconsent") {
+      const mode = conversationalModeFor(decision.kind)
+      if (mode) {
         // Ditto's own chat is where setup happens: open it, so the welcome
         // is the first thing on screen rather than Home.
-        const mode = decision.kind === "reconsent" ? "reconsent" : "onboarding"
-        conversationalModes.set(result.uid, mode)
         setConversationalMode(mode)
         setConversationalUid(result.uid)
       } else if (decision.kind === "onboarding") {
