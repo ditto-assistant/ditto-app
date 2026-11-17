@@ -5,6 +5,7 @@ import {
   type AgentRosterAgent,
   type AgentRosterState,
   AgentRosterStateSchema,
+  type AgentRosterUpdate,
   dismissAgentRoster,
 } from "@/api/agentRosters"
 import { useAuth } from "@/hooks/useAuth"
@@ -75,4 +76,43 @@ export function useDismissAgentRoster() {
     mutationFn: (rosterId: string) => dismissAgentRoster(rosterId),
     onSuccess: (state) => store(state),
   }))
+}
+
+/**
+ * Takes a roster change from an `update_agent_roster` result: the card already
+ * in the chat redraws with the newer text at once, then the server's entry
+ * states are read again (the change may have created agents). An older
+ * revision than the one already shown is ignored, so replaying the chat never
+ * draws an earlier team over a later one.
+ */
+export function useAdoptRosterUpdate() {
+  const queryClient = useQueryClient()
+  const { user } = useAuth()
+  return async (update: AgentRosterUpdate) => {
+    const uid = user()?.uid
+    if (!uid) return
+    const queryKey = [AGENT_ROSTER_QUERY_KEY, update.card.rosterId, uid]
+    const cached = queryClient.getQueryData<AgentRosterState>(queryKey)
+    const newer = (update.card.revision ?? 1) > (cached?.revision ?? 0)
+    if (cached && newer) {
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData(
+        queryKey,
+        AgentRosterStateSchema.parse({
+          ...cached,
+          card: update.card,
+          revision: update.card.revision ?? cached.revision,
+        })
+      )
+    }
+    if (newer || update.created.length > 0) {
+      void queryClient.invalidateQueries({ queryKey })
+      if (update.created.length > 0) {
+        void queryClient.invalidateQueries({
+          queryKey: [CHAT_AGENTS_QUERY_KEY],
+        })
+        void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+      }
+    }
+  }
 }

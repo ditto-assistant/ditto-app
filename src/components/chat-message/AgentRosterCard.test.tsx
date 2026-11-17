@@ -12,11 +12,17 @@ import {
   type AgentRosterAgent,
   type AgentRosterCard as AgentRosterCardData,
   type AgentRosterState,
+  type AgentRosterUpdate,
   parseAgentRosterResult,
+  parseAgentRosterUpdate,
 } from "@/api/agentRosters"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import { setTestFlags } from "@/test/featureFlags"
-import { AgentRosterCard } from "./AgentRosterCard"
+import {
+  AgentRosterCard,
+  AgentRosterUpdateMarker,
+  resetAgentRosterRows,
+} from "./AgentRosterCard"
 
 // The roster's server state, the add and dismiss calls, and navigation are
 // faked; everything the card decides is real.
@@ -30,6 +36,7 @@ const [loadError, setLoadError] = createSignal(false)
 const refetch = vi.fn()
 const openThread = vi.fn()
 const registerThreadMetadata = vi.fn()
+const adopted: AgentRosterUpdate[] = []
 
 vi.mock(
   "@/hooks/useFeatures",
@@ -57,6 +64,9 @@ vi.mock("@/hooks/useAgentRoster", () => ({
       return next
     },
   }),
+  useAdoptRosterUpdate: () => async (update: AgentRosterUpdate) => {
+    adopted.push(update)
+  },
   useDismissAgentRoster: () => ({
     mutate: async (rosterId: string) => {
       dismissCalls.push(rosterId)
@@ -102,6 +112,8 @@ const state = (
   rosterId: ROSTER_ID,
   source: "chat",
   dismissedAt: null,
+  revision: 1,
+  inSetup: false,
   entries: card.agents.map((a) =>
     added[a.id]
       ? {
@@ -135,6 +147,8 @@ beforeEach(() => {
   dismissCalls.length = 0
   openThread.mockReset()
   registerThreadMetadata.mockReset()
+  adopted.length = 0
+  resetAgentRosterRows()
   // By default each add succeeds and the server reports it added.
   addImpl = async (a) => {
     const done = new Set([
@@ -260,7 +274,8 @@ describe("AgentRosterCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create all" }))
     await waitFor(() => expect(addCalls).toEqual(["aaaa1111"]))
     expect(row("Lead Follow-up").dataset.entryStatus).toBe("adding")
-    expect(row("Pipeline Watch").dataset.entryStatus).toBe("available")
+    // The agents it has not reached yet show they are queued.
+    expect(row("Pipeline Watch").dataset.entryStatus).toBe("queued")
     expect(
       screen.getByRole("button", { name: /Creating your team/ })
     ).toBeDisabled()
@@ -374,5 +389,198 @@ describe("AgentRosterCard", () => {
     setServerState(state())
     render(() => <AgentRosterCard card={card} />)
     expect(screen.queryByTestId("agent-roster")).toBeNull()
+  })
+})
+
+describe("live roster (Peyton steer 2026-11-17)", () => {
+  const edited = (): AgentRosterCardData => ({
+    ...card,
+    revision: 2,
+    agents: [
+      { ...card.agents[0], name: "Scout" },
+      agent("dddd4444", "Recruiter"),
+      card.agents[2],
+      agent("eeee5555", "GitHub Watcher"),
+    ],
+  })
+  const liveState = (
+    next: AgentRosterCardData,
+    extra: Partial<AgentRosterState> = {}
+  ): AgentRosterState => ({
+    rosterId: ROSTER_ID,
+    source: "chat",
+    dismissedAt: null,
+    card: next,
+    revision: next.revision ?? 1,
+    inSetup: false,
+    entries: next.agents.map((a) => ({
+      entryId: a.id,
+      status: "available" as const,
+    })),
+    ...extra,
+  })
+
+  it("redraws the same card in place when the team changes, keeping each row", async () => {
+    setServerState(liveState(card))
+    render(() => <AgentRosterCard card={card} />)
+    const first = row("Lead Follow-up")
+    const kept = row("Deal Notes")
+
+    setServerState(liveState(edited()))
+    await waitFor(() => expect(screen.getByText("Scout")).toBeInTheDocument())
+    expect(screen.getAllByTestId("agent-roster")).toHaveLength(1)
+    expect(rows().map((r) => r.dataset.entryId)).toEqual([
+      "aaaa1111",
+      "dddd4444",
+      "cccc3333",
+      "eeee5555",
+    ])
+    // The renamed and the untouched rows are the same DOM nodes as before.
+    expect(row("Scout")).toBe(first)
+    expect(row("Deal Notes")).toBe(kept)
+    expect(screen.queryByText("Pipeline Watch")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Add GitHub Watcher" })
+    ).toBeEnabled()
+  })
+
+  it("never draws an older tool result over a newer team", () => {
+    setServerState(liveState(edited()))
+    render(() => <AgentRosterCard card={card} />)
+    expect(screen.getByText("Scout")).toBeInTheDocument()
+    expect(screen.queryByText("Lead Follow-up")).toBeNull()
+  })
+
+  it("in setup, confirms an added agent in place and never opens it", () => {
+    setServerState(
+      liveState(card, {
+        inSetup: true,
+        entries: card.agents.map((a, i) => ({
+          entryId: a.id,
+          status: i === 0 ? ("added" as const) : ("available" as const),
+          agentId: i === 0 ? "agent-aaaa1111" : undefined,
+        })),
+      })
+    )
+    render(() => <AgentRosterCard card={card} />)
+    const first = row("Lead Follow-up")
+    expect(
+      within(first).getByText("Ready. Chat with Lead Follow-up after setup.")
+    ).toBeInTheDocument()
+    expect(
+      within(first).getByText("Hello from Lead Follow-up.")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Open / })).toBeNull()
+    expect(openThread).not.toHaveBeenCalled()
+  })
+
+  it("marks the agents Create all has not reached yet as queued", async () => {
+    setServerState(liveState(card))
+    let release!: () => void
+    addImpl = (a) =>
+      new Promise((resolve) => {
+        release = () =>
+          resolve(
+            liveState(card, {
+              entries: [
+                { entryId: a.id, status: "added" as const },
+                ...card.agents
+                  .filter((x) => x.id !== a.id)
+                  .map((x) => ({
+                    entryId: x.id,
+                    status: "available" as const,
+                  })),
+              ],
+            })
+          )
+      })
+    render(() => <AgentRosterCard card={card} />)
+    fireEvent.click(screen.getByRole("button", { name: "Create all" }))
+    await waitFor(() =>
+      expect(rows().map((r) => r.dataset.entryStatus)).toEqual([
+        "adding",
+        "queued",
+        "queued",
+      ])
+    )
+    expect(
+      screen.getByRole("button", { name: "Add Pipeline Watch" })
+    ).toBeDisabled()
+    release()
+  })
+
+  it("keeps an add in flight and its error across a remount", async () => {
+    setServerState(liveState(card))
+    let fail!: () => void
+    addImpl = () =>
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("boom"))
+      })
+    render(() => <AgentRosterCard card={card} />)
+    fireEvent.click(screen.getByRole("button", { name: "Add Lead Follow-up" }))
+    await waitFor(() =>
+      expect(row("Lead Follow-up").dataset.entryStatus).toBe("adding")
+    )
+
+    // The saved reply replaces the streamed one: the card is drawn again.
+    cleanup()
+    render(() => <AgentRosterCard card={card} />)
+    expect(row("Lead Follow-up").dataset.entryStatus).toBe("adding")
+    fail()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Try adding Lead Follow-up again" })
+      ).toBeInTheDocument()
+    )
+    cleanup()
+    render(() => <AgentRosterCard card={card} />)
+    expect(
+      screen.getByRole("button", { name: "Try adding Lead Follow-up again" })
+    ).toBeInTheDocument()
+  })
+})
+
+describe("AgentRosterUpdateMarker", () => {
+  const result = {
+    ...card,
+    revision: 2,
+    updated: true,
+    changes: [
+      {
+        op: "rename",
+        entryId: "aaaa1111",
+        summary: "Renamed Lead Follow-up to Scout",
+      },
+      { op: "add", entryId: "eeee5555", summary: "Added GitHub Watcher" },
+    ],
+    created: ["Deal Notes"],
+    note: "for the model",
+  }
+
+  it("reads only update_agent_roster's own result", () => {
+    expect(
+      parseAgentRosterUpdate("update_agent_roster", JSON.stringify(result))
+        ?.card.revision
+    ).toBe(2)
+    expect(
+      parseAgentRosterUpdate("suggest_agents", JSON.stringify(result))
+    ).toBeNull()
+    expect(
+      parseAgentRosterUpdate(
+        "update_agent_roster",
+        JSON.stringify({ ...result, updated: false })
+      )
+    ).toBeNull()
+  })
+
+  it("marks what changed and hands the newer team to the card", async () => {
+    const update = parseAgentRosterUpdate("update_agent_roster", result)!
+    render(() => <AgentRosterUpdateMarker update={update} />)
+    const marker = screen.getByTestId("agent-roster-update")
+    expect(marker).toHaveTextContent("Updated the team")
+    expect(marker).toHaveTextContent("Renamed Lead Follow-up to Scout")
+    expect(marker).toHaveTextContent("Created Deal Notes")
+    await waitFor(() => expect(adopted).toHaveLength(1))
+    expect(adopted[0].card.revision).toBe(2)
   })
 })

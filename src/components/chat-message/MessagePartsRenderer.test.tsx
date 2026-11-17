@@ -50,6 +50,13 @@ vi.mock("./AgentRosterCard", () => ({
   AgentRosterCard: (props: { card: { title: string } }) => (
     <div data-testid="agent-roster">{props.card.title}</div>
   ),
+  AgentRosterUpdateMarker: (props: {
+    update: { changes: { summary: string }[] }
+  }) => (
+    <div data-testid="agent-roster-update">
+      {props.update.changes.map((c) => c.summary).join(" | ")}
+    </div>
+  ),
 }))
 const mockHandleImageClick = vi.fn()
 const platformMock = vi.hoisted(() => ({
@@ -4803,4 +4810,44 @@ describe("suggested team", () => {
       )
     }
   )
+
+  // A later change is one marker; the team stays one card (the card itself
+  // redraws from the roster's live state).
+  it("draws a later update_agent_roster result as a marker, not a second card", () => {
+    setTestFlags({ suggest_agents: true })
+    const update = {
+      ...roster,
+      revision: 2,
+      updated: true,
+      changes: [
+        {
+          op: "rename",
+          entryId: "aaaa0000",
+          summary: "Renamed Agent 0 to Scout",
+        },
+      ],
+    }
+    const turns: ContentV2[] = [
+      ...parts,
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "edit",
+          name: "update_agent_roster",
+          args: '{"rosterId":"x","changes":[]}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "edit", output: JSON.stringify(update) },
+      },
+    ]
+    render(() => <MessagePartsRenderer parts={turns} keyPrefix="roster-edit" />)
+    expect(screen.getAllByTestId("agent-roster")).toHaveLength(1)
+    expect(screen.getByTestId("agent-roster-update")).toHaveTextContent(
+      "Renamed Agent 0 to Scout"
+    )
+  })
 })
