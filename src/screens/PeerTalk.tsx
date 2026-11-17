@@ -81,6 +81,30 @@ export default function PeerTalk() {
       return () => clearTimeout(timer)
     }
   )
+  // The conversation follows its newest message, and an answer as it lands,
+  // unless the visitor has scrolled up to read an earlier one.
+  let list: HTMLOListElement | undefined
+  let followLatest = true
+  const onListScroll = () => {
+    if (!list) return
+    followLatest = list.scrollHeight - list.scrollTop - list.clientHeight < 48
+  }
+  createEffect(
+    () => {
+      const last = messages().at(-1)
+      return last
+        ? `${messages().length}:${last.message_id}:${last.status}`
+        : ""
+    },
+    (key) => {
+      if (!key || !followLatest) return
+      // The list renders the new row after this effect; scroll once it has.
+      queueMicrotask(() => {
+        if (list) list.scrollTop = list.scrollHeight
+      })
+    }
+  )
+
   const answering = () => !!waitingFor() && gaveUpOn() !== waitingFor()
   const stillWaiting = () => !!waitingFor() && gaveUpOn() === waitingFor()
 
@@ -96,6 +120,8 @@ export default function PeerTalk() {
     }
     setSending(true)
     setProblem(null)
+    // Sending brings the visitor back to the end of the conversation.
+    followLatest = true
     try {
       await send.mutate({ body, clientMessageID: pendingSend.id })
       pendingSend = null
@@ -254,6 +280,8 @@ export default function PeerTalk() {
               </header>
 
               <ol
+                ref={(el) => (list = el)}
+                onScroll={onListScroll}
                 class="flex max-h-[55vh] min-h-40 min-w-0 flex-col gap-3 overflow-y-auto"
                 aria-live="polite"
                 aria-label={t(msg("Conversation"))}
