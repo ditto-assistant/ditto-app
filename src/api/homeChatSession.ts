@@ -35,7 +35,9 @@ export const HomeChatSessionSchema = z.object({
 export type HomeChatSession = z.infer<typeof HomeChatSessionSchema>
 export type HomeChatSessionTurn = z.infer<typeof turnSchema>
 
-const MAX_VIEW_BYTES = 64 * 1024
+// The backend caps a whole PUT body at 96 KiB (the view itself at 12 KiB,
+// which homeTurnView keeps to).
+const MAX_BODY_BYTES = 96 * 1024
 
 /** Record one answered Home turn in the main agent's Home session. */
 export async function putHomeChatTurn(input: {
@@ -58,7 +60,7 @@ export async function putHomeChatTurn(input: {
     answer: input.answer.trim().slice(0, 8_000) || input.question.trim(),
     view: input.view,
   })
-  if (body.length > MAX_VIEW_BYTES + 16_000)
+  if (new TextEncoder().encode(body).length > MAX_BODY_BYTES)
     throw new Error("Home turn is too large to save")
   const response = await fetchWithDittoHeadersForUser(
     input.user,

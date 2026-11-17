@@ -201,19 +201,62 @@ function savedResult(
  */
 export function homeTurnView(
   result: HomePanelsResult,
-  recipes?: HomeSessionRecipes | null
+  recipes?: HomeSessionRecipes | null,
+  maxBytes: number = HOME_TURN_VIEW_MAX_BYTES
 ): unknown {
-  return savedResult(result, recipes)
+  const full = savedResult(result, recipes)
+  if (viewBytes(full) <= maxBytes) return full
+  // Too large for the main agent's copy: keep the answer as a brief card, so
+  // the turn is still recorded and still comes back as what Ditto said.
+  return answerOnlyView(result.message)
 }
 
-/** A stored view read back as a turn; null when it is not a valid view. */
+/**
+ * The most a turn's view may take in the main agent's session (DITTO-2915).
+ * The backend refuses more (12 KiB; pair metadata is bounded at 16 KiB).
+ */
+export const HOME_TURN_VIEW_MAX_BYTES = 12_000
+
+function viewBytes(view: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(view)).length
+}
+
+function answerOnlyView(answer: string): SavedResult | null {
+  const text = answer.trim().slice(0, 2_000)
+  const parsed = savedResultSchema.safeParse({
+    plan: {
+      message: text,
+      filter: null,
+      panels: [
+        {
+          id: "home-answer",
+          title: "Ditto",
+          layout: "brief",
+          body: text,
+          sourceIds: [],
+        },
+      ],
+    },
+    requests: [],
+    dataRecipes: [],
+  })
+  return parsed.success ? parsed.data : null
+}
+
+/**
+ * A stored view read back as a turn. A view that is missing or no longer
+ * valid comes back as its answer text, when there is one; otherwise null.
+ */
 export function restoreHomeTurnView(
   id: string,
   question: string,
-  view: unknown
+  view: unknown,
+  answer?: string
 ): RestoredHomeTurn | null {
   const parsed = savedResultSchema.safeParse(view)
-  return parsed.success ? restoredTurn(id, question, parsed.data) : null
+  if (parsed.success) return restoredTurn(id, question, parsed.data)
+  const fallback = answer ? answerOnlyView(answer) : null
+  return fallback ? restoredTurn(id, question, fallback) : null
 }
 
 /** The storable part of a live Home state; null when nothing is worth keeping. */

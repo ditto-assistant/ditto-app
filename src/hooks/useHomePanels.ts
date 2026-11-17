@@ -404,7 +404,8 @@ export function useHomePanels(options: {
           const restored = restoreHomeTurnView(
             turn.turnId,
             turn.question,
-            turn.view
+            turn.view,
+            turn.answer
           )
           return restored ? [restored] : []
         })
