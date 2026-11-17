@@ -55,6 +55,20 @@ const withConnector = (server: SimulatorMcpServer): SimulatorMcpServer => {
   return connector ? { ...server, connector } : server
 }
 
+// Every server the routes hand out carries its branded connector, as the
+// backend's do.
+const cloneServer = (server: SimulatorMcpServer): SimulatorMcpServer =>
+  withConnector({
+    ...server,
+    config: {
+      ...server.config,
+      ...(server.config.headers
+        ? { headers: { ...server.config.headers } }
+        : {}),
+    },
+    ...(server.metadata ? { metadata: { ...server.metadata } } : {}),
+  })
+
 type McpTool = {
   name: string
   description: string
@@ -70,15 +84,6 @@ let mcpClockTicks = 0
 /** Advances a fixed demo clock so created/updated stamps stay deterministic. */
 const nextMcpTimestamp = () =>
   new Date(MCP_BASE_TIME + ++mcpClockTicks * 60_000).toISOString()
-
-const cloneServer = (server: SimulatorMcpServer): SimulatorMcpServer => ({
-  ...server,
-  config: {
-    ...server.config,
-    ...(server.config.headers ? { headers: { ...server.config.headers } } : {}),
-  },
-  ...(server.metadata ? { metadata: { ...server.metadata } } : {}),
-})
 
 const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {}
@@ -109,7 +114,7 @@ const withOAuthStatus = (server: SimulatorMcpServer): SimulatorMcpServer => {
 }
 
 export function listSimulatorMcpServers(): SimulatorMcpServer[] {
-  return mcpServers.map((server) => withConnector(cloneServer(server)))
+  return mcpServers.map(cloneServer)
 }
 
 export function createSimulatorMcpServer(

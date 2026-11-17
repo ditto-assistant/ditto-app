@@ -1,5 +1,14 @@
-import { BrandedConnectorsResponseSchema } from "@/lib/brandedConnectors"
+import {
+  BrandedConnectorsResponseSchema,
+  rememberBrandedConnectors,
+} from "@/lib/brandedConnectors"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+
+// Every loaded catalog feeds the index logos and mentions draw from.
+const CatalogSchema = BrandedConnectorsResponseSchema.transform((catalog) => {
+  rememberBrandedConnectors(catalog.connectors)
+  return catalog
+})
 
 /**
  * The branded connector catalog (backend pkg/mcp/connectors). The Connect
@@ -9,7 +18,7 @@ export function useBrandedConnectors() {
   return useDittoQuery({
     queryKey: "brandedConnectors",
     url: "/api/v5/branded-connectors",
-    schema: BrandedConnectorsResponseSchema,
+    schema: CatalogSchema,
     staleTime: 10 * 60 * 1000,
   })
 }

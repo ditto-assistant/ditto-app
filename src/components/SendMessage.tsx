@@ -299,7 +299,7 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
-import { mcpServerMentionOption } from "@/lib/mcpServerMentionOption"
+import { mcpServerMentionOptions } from "@/lib/mcpServerMentionOption"
 import {
   mentionAllowedByPolicy,
   mentionPolicyTarget,
@@ -2805,9 +2805,10 @@ export default function SendMessage(props: SendMessageProps) {
           ])?.servers ?? [])
     // A branded connector's server is offered as its app (under Apps, with
     // its logo); a custom server under MCP servers.
-    const servers = cachedMCPServers
-      .filter((server) => server.enabled)
-      .map((server) => mcpServerMentionOption(server, t))
+    const servers = mcpServerMentionOptions(
+      cachedMCPServers.filter((server) => server.enabled),
+      t
+    )
     const repos =
       githubRepos.isPending || githubRepos.status !== "success"
         ? []

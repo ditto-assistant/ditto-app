@@ -257,9 +257,7 @@ describe("useOfficialMcpApps", () => {
       expect(row.dataset.logo).toBe(connector.id)
       expect(row.dataset.description).toBe(connector.description)
       if (connector.logo_url)
-        expect(row.dataset.logoUrl).toMatch(
-          new RegExp(`${connector.logo_url.replace(/[?.]/g, "\\$&")}$`)
-        )
+        expect(row.dataset.logoUrl?.endsWith(connector.logo_url)).toBe(true)
     }
   )
 

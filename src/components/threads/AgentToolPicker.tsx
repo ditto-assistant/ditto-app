@@ -548,7 +548,7 @@ export function AgentToolPicker(props: {
                 >
                   <button
                     type="button"
-                    aria-label={`${connection.accessStatus === "denied" ? "Request access again" : "Request access"} for ${connection.name}`}
+                    aria-label={`${connection.accessStatus === "denied" ? "Request access again" : "Request access"} for ${connection.connector?.name ?? connection.name}`}
                     disabled={Boolean(props.requestingConnectionId)}
                     onClick={() => props.onRequestConnection?.(connection.id)}
                     class="shrink-0 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"

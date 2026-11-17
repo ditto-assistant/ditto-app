@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { brandedConnectorForKey } from "@/lib/brandedConnectors"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 import { getErrorStatus } from "@/types/errors"
@@ -219,7 +220,10 @@ export function automationToolSection(tool: AutomationTool): {
   if (tool.group === "mcp" && tool.connector)
     return {
       key: `connector:${tool.connector}`,
-      appName: tool.toolkit || tool.connector,
+      appName:
+        brandedConnectorForKey(tool.connector)?.name ||
+        tool.toolkit ||
+        tool.connector,
       rankAs: "app",
     }
   const group = tool.group || "other"

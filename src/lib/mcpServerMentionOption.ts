@@ -15,7 +15,9 @@ import { mcpServerMentionToken } from "@/lib/contextMentions"
  */
 export function mcpServerMentionOption(
   server: MCPServer,
-  t: TranslateFn
+  t: TranslateFn,
+  /** Set when several servers share this connector: what tells them apart. */
+  qualifier?: string
 ): MentionOption {
   const token = mcpServerMentionToken(server.name, server.id)
   const base = {
@@ -28,7 +30,7 @@ export function mcpServerMentionOption(
     return {
       ...base,
       kind: "app",
-      label: connector.name,
+      label: qualifier ? `${connector.name} (${qualifier})` : connector.name,
       detail: t(connector.description),
       iconUrl: brandedConnectorLogoURL(connector),
     }
@@ -39,4 +41,34 @@ export function mcpServerMentionOption(
     label: server.name,
     detail: server.description?.trim() || "Connected MCP server",
   }
+}
+
+/**
+ * Options for all of the person's servers. Two servers on one connector (two
+ * Leadpoet workspaces, say) would otherwise share a label, and the composer
+ * maps a mention's visible text back to the option it came from, so each is
+ * qualified by its own name, or by its id when the names match too.
+ */
+export function mcpServerMentionOptions(
+  servers: readonly MCPServer[],
+  t: TranslateFn
+): MentionOption[] {
+  const count = (values: readonly string[], value: string) =>
+    values.filter((each) => each === value).length
+  const connectorIds = servers.map((server) => server.connector?.id ?? "")
+  const names = servers.map((server) => server.name.trim())
+  return servers.map((server, i) => {
+    const id = connectorIds[i]
+    if (!id || count(connectorIds, id) < 2)
+      return mcpServerMentionOption(server, t)
+    const sameConnector = servers.filter((_, j) => connectorIds[j] === id)
+    const nameIsUnique =
+      names[i] !== "" &&
+      count(
+        sameConnector.map((each) => each.name.trim()),
+        names[i]
+      ) === 1
+    const qualifier = nameIsUnique ? names[i] : server.id.slice(0, 6)
+    return mcpServerMentionOption(server, t, qualifier)
+  })
 }

@@ -6,12 +6,19 @@ import type { MCPServer } from "@/api/mcpServers"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
 import { RepoMentionPopover } from "@/components/RepoMentionPopover"
 import { AgentToolPicker } from "@/components/threads/AgentToolPicker"
+import { flush } from "solid-js"
+import ConnectorLogo, { hasConnectorBrand } from "./ConnectorLogo"
+import { ContextMentionText } from "@/components/ContextMentionText"
 import {
   type BrandedConnector,
+  rememberBrandedConnectors,
   rememberBrandedMcpServers,
 } from "@/lib/brandedConnectors"
 import { resolveContextMentionDisplay } from "@/lib/contextMentionPresentation"
-import { mcpServerMentionOption } from "@/lib/mcpServerMentionOption"
+import {
+  mcpServerMentionOption,
+  mcpServerMentionOptions,
+} from "@/lib/mcpServerMentionOption"
 import {
   mentionAllowedByPolicy,
   mentionPolicyTarget,
@@ -230,5 +237,85 @@ describe("a custom MCP server", () => {
     expect(
       automationToolSection({ name: "x__y", label: "Y", group: "mcp" })
     ).toEqual({ key: "mcp", rankAs: "mcp" })
+  })
+})
+
+const withLogo = FIXTURE_CONNECTORS.find((c) => c.logo_url)!
+
+describe("the branded connector index", () => {
+  it("draws a key's logo once the catalog names it", () => {
+    rememberBrandedConnectors(FIXTURE_CONNECTORS)
+    for (const key of [withLogo.id, `mcp-${withLogo.id}`]) {
+      expect(hasConnectorBrand(key)).toBe(true)
+      const { container } = render(() =>
+        ConnectorLogo({ logoKey: key, size: 20 })
+      )
+      expect(container.querySelector("img")?.getAttribute("src")).toBe(
+        logoOf(withLogo)
+      )
+      cleanup()
+    }
+  })
+
+  it("keeps a mention branded after its server is renamed", () => {
+    const server = serverFor(withLogo)
+    const before = mcpServerMentionOption(server, t).token
+    rememberBrandedMcpServers([{ ...server, name: "a brand new name" }])
+    expect(
+      resolveContextMentionDisplay("mcp_server", before.slice("@mcp:".length))
+        .label
+    ).toBe(withLogo.name)
+  })
+
+  it("redraws a sent mention whose server list loads after it", () => {
+    const server = {
+      ...serverFor(withLogo),
+      id: "9e1d0c55-0000-4000-8000-000000000002",
+    }
+    const token = mcpServerMentionOption(server, t).token
+    render(() => <ContextMentionText text={`ask ${token}`} />)
+    expect(screen.queryByLabelText(`App: ${withLogo.name}`)).toBeNull()
+    rememberBrandedMcpServers([server])
+    flush()
+    expect(screen.getByLabelText(`App: ${withLogo.name}`)).toBeInTheDocument()
+  })
+
+  it("names a connector's tool section from the catalog without a toolkit", () => {
+    rememberBrandedConnectors(FIXTURE_CONNECTORS)
+    expect(
+      automationToolSection({
+        name: "x__y",
+        label: "Y",
+        group: "mcp",
+        connector: withLogo.id,
+      }).appName
+    ).toBe(withLogo.name)
+  })
+})
+
+describe("two servers on one branded connector", () => {
+  it("get mention labels that tell them apart", () => {
+    const connector = FIXTURE_CONNECTORS[0]!
+    const server = (id: string, name: string) => ({
+      ...serverFor(connector),
+      id,
+      name,
+    })
+    const named = mcpServerMentionOptions(
+      [server("aaaaaa-1", "Work"), server("bbbbbb-2", "Personal")],
+      t
+    ).map((option) => option.label)
+    expect(named).toEqual([
+      `${connector.name} (Work)`,
+      `${connector.name} (Personal)`,
+    ])
+    const sameName = mcpServerMentionOptions(
+      [server("aaaaaa-1", connector.name), server("bbbbbb-2", connector.name)],
+      t
+    ).map((option) => option.label)
+    expect(new Set(sameName).size).toBe(2)
+    expect(
+      mcpServerMentionOptions([server("aaaaaa-1", "Work")], t)[0]!.label
+    ).toBe(connector.name)
   })
 })
