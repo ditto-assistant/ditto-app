@@ -28,7 +28,7 @@ function AwayDigestTurnBody(props: { message: () => AwayDigestMessage }) {
   const m = props.message
   return (
     <section
-      class="mx-auto mb-5 mt-3 w-full max-w-[720px] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-300 sm:mt-6"
+      class="mx-auto mb-8 w-full max-w-[720px] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-safe:duration-300"
       aria-label={t(msg("Ditto"))}
       data-away-digest-turn
     >
