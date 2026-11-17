@@ -1,6 +1,7 @@
 import { createSignal, flush } from "solid-js"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { isWorkflowsPath } from "@/lib/viewRoutes"
 import type { PendingWorkflowDraft } from "./workflowDraft"
 
 /**
@@ -69,18 +70,6 @@ const linksHere = (target: URL): boolean =>
   target.host === window.location.host
 
 /**
- * Every path that opens Workflows. The backend writes /ai/workflows (and once
- * wrote /settings/recipes); Workflows is a Settings page now (DITTO-2472), so
- * its own URL and the /customize alias count too.
- */
-const WORKFLOWS_PATHS = new Set([
-  "/settings/workflows",
-  "/settings/recipes",
-  "/ai/workflows",
-  "/customize/workflows",
-])
-
-/**
  * The run a workflow link points at (the backend's workflowRunHref:
  * /settings/recipes?r=<workflow>&run=<run>, or the same under any Workflows
  * path), when the link is to this app; undefined for any other link.
@@ -88,8 +77,7 @@ const WORKFLOWS_PATHS = new Set([
 export function workflowRunFromHref(
   target: URL
 ): { recipeId: string; runId: string } | undefined {
-  if (!linksHere(target) || !WORKFLOWS_PATHS.has(target.pathname))
-    return undefined
+  if (!linksHere(target) || !isWorkflowsPath(target.pathname)) return undefined
   const recipeId = target.searchParams.get("r")
   const runId = target.searchParams.get("run")
   return recipeId && runId ? { recipeId, runId } : undefined
@@ -101,7 +89,6 @@ export function workflowRunFromHref(
  * link is to this app; undefined for any other link.
  */
 export function workflowDraftFromHref(target: URL): string | undefined {
-  if (!linksHere(target) || !WORKFLOWS_PATHS.has(target.pathname))
-    return undefined
+  if (!linksHere(target) || !isWorkflowsPath(target.pathname)) return undefined
   return target.searchParams.get("draft") || undefined
 }

@@ -123,6 +123,18 @@ export function isKnownViewPath(pathname: string): boolean {
   return VIEW_PATH_HEADS.has(head)
 }
 
+const WORKFLOWS_PATHS = new Set([
+  "/settings/workflows",
+  "/settings/recipes",
+  "/ai/workflows",
+  "/customize/workflows",
+])
+
+/** Workflows URLs used by notifications and shared links. */
+export function isWorkflowsPath(pathname: string): boolean {
+  return WORKFLOWS_PATHS.has(pathname)
+}
+
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
 export function parsePathToView(pathname: string, search = ""): ParsedView {
   const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")

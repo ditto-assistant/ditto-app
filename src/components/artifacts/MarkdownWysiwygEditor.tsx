@@ -10,7 +10,7 @@ import {
   renderSafeStyledHtml,
 } from "@/components/MarkdownRenderer"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { useDesktopChatOrFileLink } from "@/hooks/useDesktopChatOrFileLink"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { parseDittoLink } from "@/lib/ditto-links"
@@ -1619,7 +1619,7 @@ export const MarkdownWysiwygEditor: Component<{
   // a subject/memory/artifact link in the editor opens the corresponding
   // panel.
   const { viewArtifact } = useArtifactViewer()
-  const followDesktopLink = useDesktopChatOrFileLink()
+  const followDesktopLink = useDesktopAppLink()
   const { viewMemory } = useMemoryViewer()
   const { viewSubjectById } = useSubjectViewer()
 

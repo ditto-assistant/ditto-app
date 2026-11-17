@@ -11,7 +11,7 @@ import {
 import { Search } from "lucide-solid"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { useDesktopChatOrFileLink } from "@/hooks/useDesktopChatOrFileLink"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import {
@@ -51,7 +51,7 @@ export default function DocumentEditor(props: {
 }) {
   const t = useT()
   const { viewArtifact } = useArtifactViewer()
-  const followDesktopLink = useDesktopChatOrFileLink()
+  const followDesktopLink = useDesktopAppLink()
   const { viewMemory } = useMemoryViewer()
   const { viewSubjectById } = useSubjectViewer()
   const [editor, setEditor] = createSignal<Editor>()

@@ -19,7 +19,7 @@ import {
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { useDesktopChatOrFileLink } from "@/hooks/useDesktopChatOrFileLink"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -877,7 +877,7 @@ interface MarkdownRendererProps {
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const t = useT()
-  const followDesktopLink = useDesktopChatOrFileLink()
+  const followDesktopLink = useDesktopAppLink()
   const cssClass = () => props.class || props.className || ""
 
   // Use the shared viewer hooks for handling memory and subject links

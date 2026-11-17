@@ -569,9 +569,44 @@ describe("MarkdownRenderer link text formatting", () => {
     },
     { desktop: true, href: "/files/docs", follow: false },
     { desktop: true, href: "/settings/apps", follow: false },
+    {
+      desktop: true,
+      href: "/settings/workflows?r=weekly&run=run-42#review",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/ai/workflows?draft=weekly",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: "/settings/recipes?r=weekly&run=run-42",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: "/customize/workflows?r=weekly",
+      follow: true,
+    },
+    {
+      desktop: false,
+      href: "/settings/workflows?r=weekly&run=run-42",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://staging-app.heyditto.ai/settings/workflows?r=weekly",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/settings/workflows/edit",
+      follow: false,
+    },
     { desktop: true, href: "/chat/thread-42", metaKey: true, follow: false },
   ])(
-    "routes plain desktop clicks on chat and file links in the current deployment (%j)",
+    "routes supported plain desktop link clicks in the current deployment (%j)",
     async ({ desktop, href, follow, metaKey }) => {
       vi.stubGlobal(
         "dittoDesktop",
@@ -582,7 +617,7 @@ describe("MarkdownRenderer link text formatting", () => {
           const location = useLocation()
           return (
             <>
-              <MarkdownRenderer>{`[Open chat](${href})`}</MarkdownRenderer>
+              <MarkdownRenderer>{`[Open destination](${href})`}</MarkdownRenderer>
               <output data-testid="location">
                 {location.pathname + location.search + location.hash}
               </output>
@@ -592,7 +627,7 @@ describe("MarkdownRenderer link text formatting", () => {
         render(() => (
           <TestRouter url="/" routes={[{ path: "*", component: Harness }]} />
         ))
-        const link = screen.getByRole("link", { name: "Open chat" })
+        const link = screen.getByRole("link", { name: "Open destination" })
         expect(link).toHaveAttribute("target", "_blank")
         expect(fireEvent.click(link, { metaKey })).toBe(!follow)
         if (follow) {

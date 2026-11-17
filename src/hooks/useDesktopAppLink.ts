@@ -1,23 +1,24 @@
 import { useInRouter, useNavigate } from "@solidjs/router"
 import { isDesktopApp } from "@/lib/platform"
-import { parsePathToView } from "@/lib/viewRoutes"
+import { isWorkflowsPath, parsePathToView } from "@/lib/viewRoutes"
 
 const productionAppOrigins = new Set([
   "https://app.heyditto.ai",
   "https://assistant.heyditto.ai",
 ])
 
-function isChatOrArtifactPath(link: HTMLAnchorElement): boolean {
+function isSupportedPath(link: HTMLAnchorElement): boolean {
   const { pathname, search } = link
   return (
     /^\/chat(?:\/[^/]+)?\/?$/.test(pathname) ||
+    isWorkflowsPath(pathname) ||
     (/^\/files(?:\/[^/]+)?\/?$/.test(pathname) &&
       !!parsePathToView(pathname, search).artifactId?.trim())
   )
 }
 
-/** Follow chat and file links through the signed-in desktop router and its leave guard. */
-export function useDesktopChatOrFileLink(): (event: MouseEvent) => boolean {
+/** Follow supported links through the signed-in Desktop router and its leave guard. */
+export function useDesktopAppLink(): (event: MouseEvent) => boolean {
   const navigate = isDesktopApp() && useInRouter() ? useNavigate() : undefined
 
   return (event) => {
@@ -46,7 +47,7 @@ export function useDesktopChatOrFileLink(): (event: MouseEvent) => boolean {
         )) ||
       link.username ||
       link.password ||
-      !isChatOrArtifactPath(link)
+      !isSupportedPath(link)
     ) {
       return false
     }
