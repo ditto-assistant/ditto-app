@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, onCleanup } from "solid-js"
+import { createEffect, createMemo, onCleanup } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import {
   hasAcceptedCurrentTOS,
@@ -48,56 +48,55 @@ export default function TermsSendHoldSync() {
   // a typed question) and restarted the backoff each time.
   let erroredFor: string | null = null
 
-  // A primitive key, so the effect (and its backoff) runs again only when the
-  // account or its Terms state changes, not on every refetch in between.
-  createEffect(
-    (): string | null => {
-      const uid = user()?.uid
-      if (!uid) return null
-      if (skipTOSForLocalTesting()) return `accepted:${uid}`
-      // `status` is null until it is known for this account (a cached
-      // acceptance counts at once; a cached refusal is re-checked first).
-      const status = tos.status
-      const current = tos.tos
-      let terms: TermsSendState
-      if (status && current) {
-        erroredFor = null
-        terms = hasAcceptedCurrentTOS(status, current, uid)
-          ? "accepted"
-          : "owed"
-      } else if (tos.error) {
-        erroredFor = uid
-        terms = "error"
-      } else terms = erroredFor === uid ? "error" : "unknown"
-      return `${terms}:${uid}`
-    },
-    (key) => {
-      if (!key) {
-        publishTermsSendHold(null)
-        return
-      }
-      const split = key.indexOf(":")
-      const terms = key.slice(0, split) as TermsSendState
-      publishTermsSendHold({ uid: key.slice(split + 1), terms })
-      if (terms !== "error") return
-      // Re-read with backoff while the read keeps failing; an answer stops it.
-      let attempt = 0
-      let timer: ReturnType<typeof setTimeout>
-      const schedule = () => {
-        const delay =
-          TERMS_RETRY_DELAYS_MS[
-            Math.min(attempt, TERMS_RETRY_DELAYS_MS.length - 1)
-          ]
-        timer = setTimeout(() => {
-          attempt += 1
-          retry()
-          schedule()
-        }, delay)
-      }
-      schedule()
-      return () => clearTimeout(timer)
+  // A memo, so the effect below (and its backoff) wakes only when the account
+  // or its Terms state changes. A Solid 2 effect has no equality check: fed
+  // straight from this compute, it re-ran on every refetch, and its cleanup
+  // restarted the backoff at the first delay each time.
+  const key = createMemo((): string | null => {
+    const uid = user()?.uid
+    if (!uid) return null
+    if (skipTOSForLocalTesting()) return `accepted:${uid}`
+    // `status` is null until it is known for this account (a cached
+    // acceptance counts at once; a cached refusal is re-checked first).
+    const status = tos.status
+    const current = tos.tos
+    let terms: TermsSendState
+    if (status && current) {
+      erroredFor = null
+      terms = hasAcceptedCurrentTOS(status, current, uid) ? "accepted" : "owed"
+    } else if (tos.error) {
+      erroredFor = uid
+      terms = "error"
+    } else terms = erroredFor === uid ? "error" : "unknown"
+    return `${terms}:${uid}`
+  })
+
+  createEffect(key, (key) => {
+    if (!key) {
+      publishTermsSendHold(null)
+      return
     }
-  )
+    const split = key.indexOf(":")
+    const terms = key.slice(0, split) as TermsSendState
+    publishTermsSendHold({ uid: key.slice(split + 1), terms })
+    if (terms !== "error") return
+    // Re-read with backoff while the read keeps failing; an answer stops it.
+    let attempt = 0
+    let timer: ReturnType<typeof setTimeout>
+    const schedule = () => {
+      const delay =
+        TERMS_RETRY_DELAYS_MS[
+          Math.min(attempt, TERMS_RETRY_DELAYS_MS.length - 1)
+        ]
+      timer = setTimeout(() => {
+        attempt += 1
+        retry()
+        schedule()
+      }, delay)
+    }
+    schedule()
+    return () => clearTimeout(timer)
+  })
   onCleanup(() => publishTermsSendHold(null))
   return null
 }
