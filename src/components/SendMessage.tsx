@@ -16,6 +16,7 @@ import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@/lib/hotkeys"
 import {
+  AWAY_DIGEST_MAX_WAIT_MS,
   awayDigestHoldsFocus,
   awayDigestMessage,
   awayDigestPending,
@@ -9868,11 +9869,23 @@ export default function SendMessage(props: SendMessageProps) {
   const scheduleSurfaceReturnFocus = () => {
     if (surfaceReturnFocusTimer !== undefined)
       window.clearTimeout(surfaceReturnFocusTimer)
-    surfaceReturnFocusTimer = window.setTimeout(() => {
+    const startedAt = Date.now()
+    const decide = () => {
       surfaceReturnFocusTimer = undefined
-      if (awayDigestHoldsFocus(authUser()?.uid)) return
+      const uid = authUser()?.uid
+      // Wait (bounded) for an open in flight, then focus only if Ditto said
+      // nothing: a quiet return still gets its keyboard.
+      if (
+        awayDigestPending(uid) &&
+        Date.now() - startedAt < AWAY_DIGEST_MAX_WAIT_MS
+      ) {
+        surfaceReturnFocusTimer = window.setTimeout(decide, 100)
+        return
+      }
+      if (awayDigestMessage(uid) && awayDigestHoldsFocus(uid)) return
       scheduleMobileTextareaFocusAfterSurfaceReturn()
-    }, 0)
+    }
+    surfaceReturnFocusTimer = window.setTimeout(decide, 0)
   }
 
   const scheduleTextareaFocusForExplicitRequest = () => {
@@ -9938,6 +9951,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scheduleInitialTextareaFocus = () => {
     if (window.__dittoDesktopInitialComposerAutofocusDone) return
+    let awayDigestWaitSince: number | undefined
     const nativeIOSLaunch = isNativeApp && isIOS
     // Opening the software keyboard before the cold shell has placed its
     // composer starts an animation that a DOM move immediately interrupts.
@@ -10002,8 +10016,11 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
       if (awayDigestPending(authUser()?.uid)) {
-        initialFocusFrame = requestAnimationFrame(attempt)
-        return
+        awayDigestWaitSince ??= Date.now()
+        if (Date.now() - awayDigestWaitSince < AWAY_DIGEST_MAX_WAIT_MS) {
+          initialFocusFrame = requestAnimationFrame(attempt)
+          return
+        }
       }
       if (
         mainSurface() !== request.surface ||

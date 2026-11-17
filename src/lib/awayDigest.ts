@@ -26,6 +26,12 @@ export const AWAY_DIGEST_MIN_AWAY_KEY = "ditto.awayDigest.minAwaySeconds"
 
 const DISMISSED_KEY = "ditto.awayDigest.dismissed"
 
+/**
+ * Longest automatic composer focus waits for an open to answer. A stalled
+ * request must not leave the composer unfocusable for the whole visit.
+ */
+export const AWAY_DIGEST_MAX_WAIT_MS = 8_000
+
 /** How long after a message arrives automatic composer focus stays off. */
 export const AWAY_DIGEST_FOCUS_HOLD_MS = 2 * 60_000
 
@@ -137,7 +143,10 @@ function readDismissed(): Set<string> {
     const raw = sessionStorage.getItem(DISMISSED_KEY)
     if (raw) {
       const ids = JSON.parse(raw)
-      if (Array.isArray(ids)) dismissedMemory = new Set(ids.map(String))
+      // Merge: a dismissal kept only in memory (a failed write) survives a
+      // later successful read of the older stored list.
+      if (Array.isArray(ids))
+        dismissedMemory = new Set([...dismissedMemory, ...ids.map(String)])
     }
   } catch {
     // Storage unavailable: the in-memory set is the record for this page.

@@ -38,7 +38,8 @@ export default function AwayDigestController() {
   }
 
   let inflight = 0
-  const open = async (uid: string) => {
+  let retryTimer: number | undefined
+  const open = async (uid: string, retry = false) => {
     if (document.visibilityState === "hidden") return
     const seq = ++inflight
     setAwayDigestPending(uid)
@@ -49,10 +50,20 @@ export default function AwayDigestController() {
     if (seq !== inflight) return
     if (!res) {
       settleAwayDigest(uid, undefined)
+      // The answer may have been lost after the backend wrote a message; ask
+      // once more. The period mark has moved, so a retry replays that message
+      // (state "recent") rather than writing another.
+      if (!retry) {
+        window.clearTimeout(retryTimer)
+        retryTimer = window.setTimeout(() => {
+          if (seq === inflight) void open(uid, true)
+        }, 5_000)
+      }
       return
     }
     if (res.state === "new" || res.state === "recent") {
-      settleAwayDigest(uid, res.message ?? null)
+      // A "recent" without a message keeps what is on screen.
+      settleAwayDigest(uid, res.message ?? undefined)
       if (res.state === "new") {
         void client.invalidateQueries({ queryKey: ["conversations", uid] })
       }
@@ -84,6 +95,7 @@ export default function AwayDigestController() {
     }, AWAY_DIGEST_HEARTBEAT_MS)
     return () => {
       inflight++
+      window.clearTimeout(retryTimer)
       document.removeEventListener("visibilitychange", onVisibility)
       window.removeEventListener("pagehide", onPageHide)
       window.clearInterval(timer)
