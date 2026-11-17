@@ -44,8 +44,11 @@ export default function ConversationalOnboardingController(props: {
   // Fixed for this mount: the gate decides once.
   const reconsent = untrack(() => props.mode) === "reconsent"
 
+  // While consent is owed, a new Main chat: its empty state is where the
+  // card is, whatever the account's Main holds. An existing Main can land on
+  // Home's dashboard instead (desktop), which has no card.
   onSettled(() => {
-    if (reconsent) surfaces.openNewChat()
+    if (reconsent || !untrack(props.termsAccepted)) surfaces.openNewChat()
     else surfaces.openMainAgent()
   })
 

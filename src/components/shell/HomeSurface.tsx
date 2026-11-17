@@ -6,8 +6,10 @@ import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
 import {
   awaitingConsent,
+  homeSurfaceView,
   markWelcomeOnScreen,
   useConversationalOnboarding,
+  useTermsSendState,
 } from "@/components/onboarding/conversationalOnboardingState"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -40,9 +42,30 @@ const ConversationalWelcome = lazy(
 
 export default function HomeSurface() {
   const t = useT()
+  const onboardingPhase = useConversationalOnboarding()
+  const terms = useTermsSendState()
+  const view = () =>
+    homeSurfaceView({
+      pendingThread: !!pendingAgentThread(),
+      phase: onboardingPhase(),
+      terms: terms(),
+    })
+  const loadingHome = () => (
+    <div
+      class="mx-auto w-full max-w-[1180px] space-y-7 px-4 py-10 sm:px-7 lg:px-9"
+      role="status"
+      aria-label={t(msg("Loading your home"))}
+    >
+      <div class="h-9 w-52 animate-pulse rounded-xl bg-muted" />
+      <div class="grid gap-5 md:grid-cols-2">
+        <div class="h-64 animate-pulse rounded-3xl bg-muted" />
+        <div class="h-64 animate-pulse rounded-3xl bg-muted" />
+      </div>
+    </div>
+  )
   return (
     <Show
-      when={!pendingAgentThread()}
+      when={view() !== "chat"}
       fallback={
         <section class="home-surface" aria-label={t(msg("Chats home"))}>
           <ThreadEmptyState
@@ -61,23 +84,13 @@ export default function HomeSurface() {
         class="absolute inset-0 overflow-y-auto overscroll-contain bg-background"
         data-continue-home-scroll
       >
-        <Loading
-          fallback={
-            <div
-              class="mx-auto w-full max-w-[1180px] space-y-7 px-4 py-10 sm:px-7 lg:px-9"
-              role="status"
-              aria-label={t(msg("Loading your home"))}
-            >
-              <div class="h-9 w-52 animate-pulse rounded-xl bg-muted" />
-              <div class="grid gap-5 md:grid-cols-2">
-                <div class="h-64 animate-pulse rounded-3xl bg-muted" />
-                <div class="h-64 animate-pulse rounded-3xl bg-muted" />
-              </div>
-            </div>
-          }
-        >
-          <ContinueHome />
-        </Loading>
+        {/* Terms not known yet: Home's own loading state, never the
+            dashboard and its composer (DITTO-2776). */}
+        <Show when={view() === "dashboard"} fallback={loadingHome()}>
+          <Loading fallback={loadingHome()}>
+            <ContinueHome />
+          </Loading>
+        </Show>
       </div>
     </Show>
   )
