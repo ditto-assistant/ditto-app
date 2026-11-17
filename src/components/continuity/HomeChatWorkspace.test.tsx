@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HomeTurn } from "@/hooks/useHomePanels"
 import type { HomePanelsResult } from "@/lib/homePanels"
+import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { HomeChatWorkspace } from "./HomeChatWorkspace"
 import {
   resetAwayDigest,
@@ -286,6 +287,33 @@ describe("Home conversation UI", () => {
     expect(composer).toHaveAttribute("data-home-composer", "centered")
     await waitFor(() => expect(input).toHaveFocus())
   })
+  it("asks nothing while the account still owes consent (DITTO-2776)", async () => {
+    setConversationalOnboarding({ uid: "alice", phase: "consent" })
+    try {
+      mount()
+      const input = screen.getByRole("textbox", {
+        name: "Ask Ditto about your Home",
+      })
+      await fireEvent.input(input, { target: { value: "Show my plans" } })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Send to Home" })
+      )
+      await fireEvent.keyDown(input, { key: "Enter" })
+      // Not asked: no turn, and the question is still in the box.
+      expect(
+        screen.queryByRole("region", { name: "Home conversation" })
+      ).toBeNull()
+      expect(screen.queryByText("One conversation to return to.")).toBeNull()
+      expect(input).toHaveValue("Show my plans")
+    } finally {
+      setConversationalOnboarding(null)
+    }
+    // Control: the same question goes once consent is given.
+    cleanup()
+    mount()
+    await send()
+  })
+
   it("asks a follow-up as a second turn and keeps the first one", async () => {
     mount()
     await send()

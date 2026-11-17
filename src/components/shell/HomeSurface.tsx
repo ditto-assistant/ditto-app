@@ -6,6 +6,7 @@ import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
 import {
   awaitingConsent,
+  homeShowsDashboard,
   markWelcomeOnScreen,
   useConversationalOnboarding,
 } from "@/components/onboarding/conversationalOnboardingState"
@@ -40,9 +41,13 @@ const ConversationalWelcome = lazy(
 
 export default function HomeSurface() {
   const t = useT()
+  const onboardingPhase = useConversationalOnboarding()
   return (
     <Show
-      when={!pendingAgentThread()}
+      when={homeShowsDashboard({
+        pendingThread: !!pendingAgentThread(),
+        phase: onboardingPhase(),
+      })}
       fallback={
         <section class="home-surface" aria-label={t(msg("Chats home"))}>
           <ThreadEmptyState

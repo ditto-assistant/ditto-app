@@ -2,6 +2,8 @@ import { cleanup, render } from "@solidjs/testing-library"
 import { createSignal, flush, Show } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import {
+  chatHeldForConsent,
+  homeShowsDashboard,
   markWelcomeOnScreen,
   setConversationalOnboarding,
   useConversationalOnboarding,
@@ -51,5 +53,39 @@ describe("conversationalOnboardingState", () => {
     setConversationalOnboarding(null)
     flush()
     expect(read()).toBeNull()
+  })
+})
+
+describe("consent before anything is sent (DITTO-2776)", () => {
+  it("shows Home's dashboard only once consent is not owed", () => {
+    // Today: the dashboard unless a chat draft is open.
+    expect(homeShowsDashboard({ pendingThread: false, phase: null })).toBe(true)
+    expect(homeShowsDashboard({ pendingThread: true, phase: null })).toBe(false)
+    expect(homeShowsDashboard({ pendingThread: false, phase: "agreed" })).toBe(
+      true
+    )
+    // Owed (first time or a newer version): always Ditto's chat, with the card.
+    expect(homeShowsDashboard({ pendingThread: false, phase: "consent" })).toBe(
+      false
+    )
+    expect(
+      homeShowsDashboard({ pendingThread: false, phase: "reconsent" })
+    ).toBe(false)
+  })
+
+  it("holds every send exactly while the card is waiting", () => {
+    expect(chatHeldForConsent()).toBe(false)
+    setConversationalOnboarding({ uid: "u1", phase: "consent" })
+    flush()
+    expect(chatHeldForConsent()).toBe(true)
+    setConversationalOnboarding({ uid: "u1", phase: "reconsent" })
+    flush()
+    expect(chatHeldForConsent()).toBe(true)
+    setConversationalOnboarding({ uid: "u1", phase: "agreed" })
+    flush()
+    expect(chatHeldForConsent()).toBe(false)
+    setConversationalOnboarding(null)
+    flush()
+    expect(chatHeldForConsent()).toBe(false)
   })
 })

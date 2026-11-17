@@ -1,4 +1,4 @@
-import { type Accessor, createSignal, onCleanup } from "solid-js"
+import { type Accessor, createSignal, onCleanup, untrack } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 
 /**
@@ -25,6 +25,28 @@ export const awaitingConsent = (
 type State = { uid: string; phase: ConversationalOnboardingPhase }
 
 const [state, setState] = createSignal<State | null>(null)
+
+/**
+ * Whether the signed-in account's chat is waiting on the consent card right
+ * now, for the handlers that send (SendMessage, Home's composer): nothing
+ * leaves before the person agrees, whatever surface it was typed on. Only
+ * the controller of the signed-in account publishes, so no uid is needed.
+ */
+export function chatHeldForConsent(): boolean {
+  return awaitingConsent(untrack(state)?.phase ?? null)
+}
+
+/**
+ * Home's dashboard (ContinueHome) or Ditto's chat. While consent is owed it
+ * is always the chat, where the consent card is: the dashboard has its own
+ * composer and every way into the app (DITTO-2776).
+ */
+export function homeShowsDashboard(input: {
+  pendingThread: boolean
+  phase: ConversationalOnboardingPhase | null
+}): boolean {
+  return !input.pendingThread && !awaitingConsent(input.phase)
+}
 
 /** OnboardingGate only. */
 export function setConversationalOnboarding(next: State | null): void {

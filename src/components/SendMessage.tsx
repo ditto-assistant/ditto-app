@@ -153,6 +153,7 @@ import {
   type UploadedAudio,
   type UploadedDocument,
 } from "@/lib/composerAttachmentUploads"
+import { chatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
@@ -6799,6 +6800,14 @@ export default function SendMessage(props: SendMessageProps) {
       (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
     )
       return { status: "blocked", reason: "The account is still switching." }
+    // Consent first (DITTO-2776): no surface sends before the person agrees
+    // in Ditto's chat. The chat's own composer is replaced while it waits;
+    // this holds for every other composer too.
+    if (chatHeldForConsent())
+      return {
+        status: "blocked",
+        reason: "Agree to the Terms to start chatting.",
+      }
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
     if (composerField.composing()) await composerField.commitComposition()

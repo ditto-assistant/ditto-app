@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-solid"
 import { useAuth } from "@/hooks/useAuth"
+import { chatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
 import { LiveModeButton } from "@/components/live/LiveModeDock"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
@@ -897,6 +898,8 @@ export function HomeChatWorkspace(props: {
   const submit = async (text = draft()) => {
     const question = text.trim()
     if (!question || assistant.busy() || props.loading) return
+    // Nothing is asked before the person agrees to the Terms (DITTO-2776).
+    if (chatHeldForConsent()) return
     const followUp = docked()
     if (!followUp) changeView(true)
     // The box is ready for the next question as soon as this one is sent.
