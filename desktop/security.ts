@@ -382,6 +382,12 @@ export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
 
+  if (
+    url.href === "https://dev.groupme.com/" ||
+    url.href === "https://auth.teamsnap.com/oauth/authorized_applications"
+  )
+    return true
+
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)
   )

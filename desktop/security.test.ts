@@ -629,3 +629,30 @@ describe("desktop security policy", () => {
     })
   })
 })
+
+describe("native connector management links", () => {
+  it("hands native connector management links to the system browser", () => {
+    for (const url of [
+      "https://dev.groupme.com/",
+      "https://auth.teamsnap.com/oauth/authorized_applications",
+    ]) {
+      expect(isAllowedDesktopAppURL(new URL(url))).toBe(false)
+      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("open-external")
+    }
+  })
+
+  it("requires the exact native connector management destinations", () => {
+    for (const url of [
+      "https://dev.groupme.com/session/new",
+      "https://www.dev.groupme.com/",
+      "https://dev.groupme.com.example.org/",
+      "https://dev.groupme.com/?return_to=other",
+      "http://dev.groupme.com/",
+      "https://auth.teamsnap.com/",
+      "https://auth.teamsnap.com:8443/oauth/authorized_applications",
+      "https://user@auth.teamsnap.com/oauth/authorized_applications",
+    ]) {
+      expect(isAllowedExternalURL(url)).toBe(false)
+    }
+  })
+})
