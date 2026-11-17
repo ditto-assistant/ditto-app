@@ -34,9 +34,10 @@ type BrandedServer = {
 const catalogById = new Map<string, BrandedConnector>()
 const serversById = new Map<string, BrandedConnector>()
 // A sent message keeps an MCP mention as `@mcp:<name>-<id>`, where <id> is the
-// first eight characters of the server id. The exact token resolves first;
-// the id part alone is the fallback, so a mention written before the server
-// was renamed still resolves, unless two servers share that id part.
+// first eight characters of the server id. Both maps are rebuilt from the
+// current server list on every load: the exact token resolves first, and the
+// id part alone (a mention written before a rename) only when exactly one
+// current server has it.
 const byMentionToken = new Map<string, BrandedConnector>()
 const byMentionId = new Map<string, BrandedConnector | null>()
 const [version, setVersion] = createSignal(0)
@@ -57,32 +58,22 @@ export function rememberBrandedConnectors(
   changed()
 }
 
-/**
- * Index the person's servers as their list loads. A server that is no longer
- * branded (its URL changed) is forgotten; a deleted server's old mentions
- * keep the brand they were written with.
- */
+/** Index the person's current servers as their list loads. */
 export function rememberBrandedMcpServers(servers: readonly BrandedServer[]) {
   serversById.clear()
+  byMentionToken.clear()
+  byMentionId.clear()
   for (const server of servers) {
     const token = mcpServerMentionToken(server.name, server.id).slice(
       "@mcp:".length
     )
     const id = mentionIdOf(token)
     const connector = server.connector
-    if (!connector) {
-      byMentionToken.delete(token)
-      if (byMentionId.has(id)) byMentionId.set(id, null)
-      continue
-    }
+    // A second server with this id part, branded or not, makes it ambiguous.
+    byMentionId.set(id, byMentionId.has(id) || !connector ? null : connector)
+    if (!connector) continue
     serversById.set(connector.id.toLowerCase(), connector)
     byMentionToken.set(token, connector)
-    // Two servers sharing an id part make that fallback ambiguous: drop it.
-    const known = byMentionId.get(id)
-    byMentionId.set(
-      id,
-      known === undefined || known?.id === connector.id ? connector : null
-    )
   }
   changed()
 }

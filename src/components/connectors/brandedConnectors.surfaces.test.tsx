@@ -365,6 +365,49 @@ describe("the branded connector index, kept honest", () => {
   })
 })
 
+describe("the mention index follows the current servers", () => {
+  it("forgets a renamed server's old mention once it is no longer branded", () => {
+    const server = {
+      ...serverFor(withLogo),
+      id: "0dd5e700-0000-4000-8000-000000000004",
+    }
+    const old = mcpServerMentionOption(server, t).token.slice("@mcp:".length)
+    rememberBrandedMcpServers([{ ...server, name: "renamed" }])
+    expect(resolveContextMentionDisplay("mcp_server", old).label).toBe(
+      withLogo.name
+    )
+    rememberBrandedMcpServers([
+      { ...server, name: "renamed", connector: undefined },
+    ])
+    expect(
+      resolveContextMentionDisplay("mcp_server", old).accessibleLabel
+    ).toMatch(/^MCP server: /)
+  })
+
+  it("treats an id part shared with an unbranded server as ambiguous", () => {
+    const branded = {
+      ...serverFor(withLogo),
+      id: "abcdef12-a",
+      name: "Lead",
+    }
+    const custom = {
+      ...serverFor(undefined),
+      id: "abcdef12-b",
+      name: "Other",
+    }
+    for (const order of [
+      [custom, branded],
+      [branded, custom],
+    ]) {
+      rememberBrandedMcpServers(order)
+      expect(
+        resolveContextMentionDisplay("mcp_server", "old-name-abcdef12")
+          .accessibleLabel
+      ).toMatch(/^MCP server: /)
+    }
+  })
+})
+
 describe("custom servers with one name", () => {
   it("get mention labels that tell them apart", () => {
     const custom = (id: string) => ({
@@ -378,5 +421,11 @@ describe("custom servers with one name", () => {
     ).map((option) => option.label)
     expect(new Set(labels).size).toBe(2)
     expect(labels[0]).toMatch(/^Notes \(/)
+    // Ids that share their first six characters fall back to the whole id.
+    const twins = mcpServerMentionOptions(
+      [custom("abcdef-1"), custom("abcdef-2")],
+      t
+    ).map((option) => option.label)
+    expect(new Set(twins).size).toBe(2)
   })
 })
