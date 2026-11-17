@@ -10,6 +10,7 @@ import {
   readPendingReleaseNotesVersion,
   replacePendingReleaseNotesVersion,
 } from "@/components/WhatsNew/releaseNotesOffer"
+import { welcomeOnScreen } from "@/components/onboarding/conversationalOnboardingState"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import {
@@ -60,6 +61,10 @@ export default function UpdateNotification() {
       const outdated = state.status === "outdated"
       const applying = updateApplying()
       const applyError = updateApplyError()
+      // Ditto's welcome and consent are never covered by an update notice
+      // (DITTO-2769): a waiting update is published once the welcome is gone.
+      // One the server requires, or one already applying, is not held.
+      const held = welcomeOnScreen() && !outdated && !applying && !applyError
       const pendingTitle = applying
         ? t(msg("Updating Ditto"))
         : applyError
@@ -87,6 +92,7 @@ export default function UpdateNotification() {
       return {
         scope,
         state,
+        held,
         outdated,
         applying,
         applyError,
@@ -105,6 +111,7 @@ export default function UpdateNotification() {
     ({
       scope,
       state,
+      held,
       outdated,
       applying,
       applyError,
@@ -130,7 +137,10 @@ export default function UpdateNotification() {
         // The controller can mount before the chat shell; bind the same account
         // now so the shell does not subsequently clear an early update event.
         setNotificationScope(scope)
-        if (state.needsRefresh || outdated) {
+        if ((state.needsRefresh || outdated) && held) {
+          // Waiting for the welcome to leave; the bell has no row either.
+          removeNotification("app-update:pending")
+        } else if (state.needsRefresh || outdated) {
           upsertNotification({
             id: "app-update:pending",
             kind: "system",

@@ -190,8 +190,9 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   })
   const starterIcons = ["memory-dropdown", "doc", "search"] as const
   const drafting = () => !!compose.message().trim()
+  // While the chat asks for consent there is no composer to fill.
   const starterRow = () => (
-    <>
+    <Show when={onboardingPhase() !== "consent"}>
       {/* Starters step aside while a draft exists but keep their space,
       so the greeting does not jump on the first keystroke. */}
       <div
@@ -267,7 +268,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
           )}
         </Show>
       </div>
-    </>
+    </Show>
   )
 
   return (

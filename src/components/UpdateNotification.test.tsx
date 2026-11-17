@@ -1,6 +1,7 @@
-import { flush } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { markWelcomeOnScreen } from "@/components/onboarding/conversationalOnboardingState"
 import UpdateNotification from "./UpdateNotification"
 
 const mocks = vi.hoisted(() => ({
@@ -51,6 +52,57 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("update notifications", () => {
+  // DITTO-2769: an update notice never covers Ditto's welcome or consent.
+  it("holds a waiting update while the welcome is on screen, then publishes it", () => {
+    Object.assign(mocks.state, { needsRefresh: true })
+    const [welcome, setWelcome] = createSignal(true)
+    const Welcome = () => {
+      markWelcomeOnScreen()
+      return null
+    }
+    render(() => (
+      <>
+        <Show when={welcome()}>
+          <Welcome />
+        </Show>
+        <UpdateNotification />
+      </>
+    ))
+    flush()
+    expect(mocks.upsert).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: "app-update:pending" })
+    )
+    setWelcome(false)
+    flush()
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "app-update:pending",
+        action: "apply_update",
+      })
+    )
+  })
+
+  it("still publishes an update the server requires over the welcome", () => {
+    Object.assign(mocks.state, { status: "outdated", needsRefresh: true })
+    const Welcome = () => {
+      markWelcomeOnScreen()
+      return null
+    }
+    render(() => (
+      <>
+        <Welcome />
+        <UpdateNotification />
+      </>
+    ))
+    flush()
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "app-update:pending",
+        severity: "critical",
+      })
+    )
+  })
+
   it("clears an earlier pending update on an ordinary same-version load", () => {
     render(() => <UpdateNotification />)
     flush()

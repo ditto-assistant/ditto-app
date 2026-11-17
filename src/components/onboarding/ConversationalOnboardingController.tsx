@@ -50,11 +50,13 @@ export default function ConversationalOnboardingController(props: {
   )
   onCleanup(() => setConversationalOnboarding(null))
 
+  // Same rule as the phase. The notice only fires once the server has the
+  // turn, which it accepts only from an account with both consents.
   createEffect(
     () =>
       !props.setupFinished() &&
       props.termsAccepted() &&
-      aiConsent.hasAccepted(),
+      (aiConsent.isLoading() || aiConsent.hasAccepted()),
     (agreed) => {
       if (!agreed) return
       const stop = onPromptSent(() => {

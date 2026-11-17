@@ -32,7 +32,6 @@ import {
   NotificationsPopover,
 } from "@/components/notifications/NotificationsPanel"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
-import { welcomeOnScreen } from "@/components/onboarding/conversationalOnboardingState"
 import {
   applyUpdate,
   updateApplyError,
@@ -59,22 +58,10 @@ export function AppToaster(_props: {
     const entry = notificationPeek()
     return entry ? getNotificationPresentationId(entry.id) : undefined
   })
-  // An app update waits while Ditto's welcome is on screen, so it never
-  // covers the welcome or the consent (DITTO-2769); it stays queued and shows
-  // once the welcome is gone. One the server requires still shows.
-  const updateHeld = () => {
-    const entry = notificationPeek()
-    return (
-      entry?.action === "apply_update" &&
-      entry.severity !== "critical" &&
-      welcomeOnScreen()
-    )
-  }
   const visible = () =>
     !topDrawerDialogOpen() &&
     !topDrawerHeaderBusy() &&
-    !notificationsPopoverOpen() &&
-    !updateHeld()
+    !notificationsPopoverOpen()
   const [hovered, setHovered] = createSignal(false)
   const [focused, setFocused] = createSignal(false)
   const hasInteractiveFeedback = () => {
