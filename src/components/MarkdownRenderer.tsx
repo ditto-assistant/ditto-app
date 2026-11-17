@@ -22,6 +22,10 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { isDesktopApp } from "@/lib/platform"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
+import { isAuthPopupURL } from "../../desktop/security"
 import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
@@ -952,7 +956,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     (node) => node.dataset.contextFileId!
   )
 
-  // Handle copy button clicks via event delegation
+  // Handle links and copy buttons via event delegation
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
 
@@ -1063,6 +1067,58 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
           button.setAttribute("aria-label", originalLabel)
           button.classList.remove("copied")
         }, 2000)
+      })
+      return
+    }
+
+    if (
+      !isDesktopApp() ||
+      e.defaultPrevented ||
+      e.button !== 0 ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey
+    ) {
+      return
+    }
+
+    const link = target.closest<HTMLAnchorElement>('a[href][target="_blank"]')
+    const appOrigin = window.location.origin
+    if (
+      !link ||
+      (link.protocol !== "http:" && link.protocol !== "https:") ||
+      link.origin === appOrigin ||
+      link.username ||
+      link.password ||
+      isAuthPopupURL(link.href, appOrigin)
+    ) {
+      return
+    }
+
+    // The desktop popup guard cannot report a denied handoff to the message.
+    e.preventDefault()
+    const url = link.href
+    const scope = getNotificationScopeRevision()
+    try {
+      await openURLForCurrentPlatform(url)
+    } catch {
+      if (scope !== getNotificationScopeRevision()) return
+      toast.error(t(msg("Couldn't open this link.")), {
+        retention: "transient",
+        action: {
+          label: t(msg("Copy link")),
+          onClick: async () => {
+            if (scope !== getNotificationScopeRevision()) return
+            const copied = await copyTextToClipboard(url)
+            if (scope !== getNotificationScopeRevision()) return
+            if (copied) toast.success(t(msg("Link copied")))
+            else
+              toast.error(t(msg("Failed to copy to clipboard")), {
+                retention: "transient",
+              })
+          },
+        },
       })
     }
   }
