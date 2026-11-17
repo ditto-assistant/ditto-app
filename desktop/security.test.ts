@@ -348,6 +348,14 @@ describe("desktop security policy", () => {
     )
   })
 
+  it("opens the region-blocked screen's fixed support address outside Electron", () => {
+    const support = "mailto:support@heyditto.ai"
+    expect(classifyNavigationURL(support, hostedOrigin)).toBe("open-external")
+    expect(isAllowedExternalURL("mailto:someone@example.com")).toBe(false)
+    expect(isAllowedExternalURL(support + "?subject=Support")).toBe(false)
+    expect(isAllowedExternalURL(support + ",someone@example.com")).toBe(false)
+  })
+
   it("allows OAuth provider navigation only inside auth popup windows", () => {
     expect(
       classifyNavigationURL(
