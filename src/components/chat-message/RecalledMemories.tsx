@@ -168,7 +168,9 @@ export default function RecalledMemories(props: {
                 class="chat-recalled-memories-label"
                 data-testid="recalled-memories-trigger"
                 aria-expanded={open() ? "true" : "false"}
-                aria-controls={listId}
+                // The list is unmounted while collapsed: point at it only
+                // while it exists.
+                aria-controls={open() ? listId : undefined}
                 onClick={() => setOpen((shown) => !shown)}
               >
                 {label(recalled().count)}

@@ -89,6 +89,7 @@ describe("RecalledMemories", () => {
     ))
     const trigger = screen.getByTestId("recalled-memories-trigger")
     expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).not.toHaveAttribute("aria-controls")
     expect(screen.queryByTestId("recalled-memories-list")).toBeNull()
 
     fireEvent.click(trigger)

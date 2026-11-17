@@ -184,22 +184,23 @@ try {
     console.log(viewport.name, "menu", JSON.stringify(menuHits))
 
     // 3. Opening a recalled memory from inside the dialog shows its viewer.
-    await page.keyboard.press("Escape").catch(() => {})
-    await page.waitForTimeout(200)
-    if (!(await dialog.isVisible())) {
-      await trigger.click()
-      await dialog.waitFor({ timeout: 5000 })
-    }
-    if (!(await page.locator(rows).first().isVisible()))
-      await dialog
-        .locator('[data-testid="recalled-memories-trigger"]')
-        .click({ timeout: 5000 })
     // Match the title by text, not role: a viewer opened under the dialog is
     // aria-hidden by its background lock, which a role query cannot see.
     const viewer = page
       .locator('[data-modal-root="true"] h2')
       .filter({ hasText: /^(Memory|Your Prompt)$/ })
+    // Setup failures are recorded too, so the sweep reaches every viewport.
     try {
+      await page.keyboard.press("Escape").catch(() => {})
+      await page.waitForTimeout(200)
+      if (!(await dialog.isVisible())) {
+        await trigger.click()
+        await dialog.waitFor({ timeout: 5000 })
+      }
+      if (!(await page.locator(rows).first().isVisible()))
+        await dialog
+          .locator('[data-testid="recalled-memories-trigger"]')
+          .click({ timeout: 5000 })
       await page.locator(rows).first().click({ timeout: 5000 })
       await viewer.first().waitFor({ timeout: 8000 })
       await page.waitForTimeout(500)
