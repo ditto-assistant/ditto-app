@@ -11495,7 +11495,8 @@ export default function SendMessage(props: SendMessageProps) {
                               currentModelDetails()?.provider as
                                 | Vendor
                                 | undefined,
-                              "size-4"
+                              "size-4",
+                              currentModelName()
                             ) ?? <Bot class="size-4" />}
                           </span>
                           <span class="composer-model-name">
@@ -11637,7 +11638,8 @@ export default function SendMessage(props: SendMessageProps) {
                               currentModelDetails()?.provider as
                                 | Vendor
                                 | undefined,
-                              "size-5"
+                              "size-5",
+                              currentModelName()
                             ) ?? <Bot class="size-5" />}
                           </span>
                           <span class="composer-model-choice-name">
@@ -11954,7 +11956,8 @@ export default function SendMessage(props: SendMessageProps) {
                                             currentModelDetails()?.provider as
                                               | Vendor
                                               | undefined,
-                                            "h-5 w-5 shrink-0"
+                                            "h-5 w-5 shrink-0",
+                                            currentModelName()
                                           ) ?? <Bot class="h-5 w-5 shrink-0" />}
                                         </Match>
                                       </Switch>
