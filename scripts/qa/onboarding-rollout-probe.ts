@@ -176,6 +176,13 @@ async function desktopGate(browser: Browser, handle: string, label: string, opts
   page.on("request", (r) => {
     if (isSend(r.method(), r.url())) sends.push(`${r.method()} ${new URL(r.url()).pathname}`)
   })
+  // Chat turns go over the chat socket (the turn.submit command), not HTTP.
+  page.on("websocket", (ws) => {
+    ws.on("framesent", ({ payload }) => {
+      const text = typeof payload === "string" ? payload : payload.toString()
+      if (/turn\.(submit|queue)|"prompt"/.test(text)) sends.push(`ws ${text.slice(0, 80)}`)
+    })
+  })
   const cardShown = () => page.getByTestId("consent-card").isVisible().catch(() => false)
   const dashboardComposer = () =>
     page.getByRole("textbox", { name: /Ask Ditto about your Home/i }).first().isVisible().catch(() => false)
