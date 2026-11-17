@@ -1038,6 +1038,7 @@ describe("ChatContactsSidebar", () => {
         { target: { value: "Code" } }
       )
       flush()
+      expect(screen.getByText('No chats found for "Code".')).toBeTruthy()
       expect(screen.queryByText("Code endpoint")).toBeNull()
       expect(screen.queryByText("Code legacy work")).toBeNull()
     }
