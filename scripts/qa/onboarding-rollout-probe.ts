@@ -1,8 +1,9 @@
 // Release QA probe for conversational onboarding (DITTO-2676 / DITTO-2776).
 // Drives a preview with minted accounts and prints PASS/FAIL/INCONCLUSIVE lines.
 // Env: BASE (preview origin), SCOPE (e.g. pr4280), PW_FILE (per-PR password file), OUT (screenshot dir).
-// Accounts (handle -> role): fresh, fresh-mobile (flag on, never accepted Terms), fresh-noflag (flag off),
-// established (flag on, Terms accepted, onboarding complete).
+// Accounts (handle -> role): fresh, fresh-mobile, fresh-gate (flag on, never accepted Terms), fresh-noflag
+// (flag off), established (flag on, Terms accepted, onboarding complete). fresh-gate never agrees: it proves
+// nothing can be sent before consent from Home's dashboard, Home, or a deep link (desktop).
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright"
 import { mkdirSync, readFileSync } from "node:fs"
 
@@ -160,9 +161,65 @@ async function observe(browser: Browser, handle: string, label: string, expect: 
   }
 }
 
+// A request that would send something to Ditto (a chat turn, a Home question).
+const isSend = (method: string, url: string) =>
+  method !== "GET" &&
+  /\/api\/v2\/prompt|chat\/completions|\/v1\/(messages|responses)|\/home\/(panels|ask|query)|\/turns\b|\/commands\b/i.test(url)
+
+async function desktopGate(browser: Browser, handle: string, label: string) {
+  const ctx = await browser.newContext(DESKTOP)
+  const page = await ctx.newPage()
+  const sends: string[] = []
+  page.on("request", (r) => {
+    if (isSend(r.method(), r.url())) sends.push(`${r.method()} ${new URL(r.url()).pathname}`)
+  })
+  const cardShown = () => page.getByTestId("consent-card").isVisible().catch(() => false)
+  const dashboardComposer = () =>
+    page.getByRole("textbox", { name: /Ask Ditto about your Home/i }).first().isVisible().catch(() => false)
+  try {
+    await login(page, handle)
+    // From `/`: the card, not Home's dashboard and its composer.
+    await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" })
+    await page.getByTestId("consent-card").waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined)
+    await page.screenshot({ path: `${OUT}/${label}-1-root.png` })
+    rec((await cardShown()) && !(await dashboardComposer()), `${label}: / shows the consent card, not the dashboard`,
+      `card=${await cardShown()} dashboardComposer=${await dashboardComposer()} url=${page.url()}`)
+    // Every way to a composer that is on screen: Home, Talk to Ditto, Open a full chat. Then try to send.
+    for (const name of [/^Home$/i, /Talk to Ditto/i, /Open a full chat/i]) {
+      const target = page.getByRole("button", { name }).first()
+      if (await target.isVisible().catch(() => false)) {
+        await target.click().catch(() => undefined)
+        await page.waitForTimeout(1_500)
+      }
+    }
+    for (const box of await page.getByRole("textbox").all()) {
+      if (!(await box.isVisible().catch(() => false))) continue
+      await box.fill("Hello before consent").catch(() => undefined)
+      await page.keyboard.press("Enter").catch(() => undefined)
+    }
+    await page.waitForTimeout(3_000)
+    await page.screenshot({ path: `${OUT}/${label}-2-after-tries.png` })
+    rec((await cardShown()) && !(await dashboardComposer()), `${label}: after Home and the chat entry points, still the card`,
+      `card=${await cardShown()} dashboardComposer=${await dashboardComposer()}`)
+    // A deep link asks on /onboarding (or the card); nothing to send there either.
+    await page.goto(`${BASE}/todos`, { waitUntil: "domcontentloaded" })
+    await page.waitForTimeout(6_000)
+    await page.screenshot({ path: `${OUT}/${label}-3-deep-link.png` })
+    const path = new URL(page.url()).pathname
+    rec(path.startsWith("/onboarding") || (await cardShown()), `${label}: a deep link asks for consent first`, `url=${page.url()}`)
+    rec(sends.length === 0, `${label}: nothing sent before consent`, sends.join(", ") || "no send requests")
+  } catch (e) {
+    rec(false, `${label}: probe error`, String(e).slice(0, 300))
+    await page.screenshot({ path: `${OUT}/${label}-error.png` }).catch(() => {})
+  } finally {
+    await ctx.close()
+  }
+}
+
 const browser = await chromium.launch()
 await observe(browser, "established", "established", "no-consent")
 await observe(browser, "fresh-noflag", "fresh-noflag", "flag-off")
+await desktopGate(browser, "fresh-gate", "gate-desktop")
 await freshFlow(browser, "fresh", "fresh-desktop", DESKTOP)
 await freshFlow(browser, "fresh-mobile", "fresh-mobile", MOBILE)
 await browser.close()
