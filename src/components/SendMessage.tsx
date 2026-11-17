@@ -6800,10 +6800,11 @@ export default function SendMessage(props: SendMessageProps) {
       (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
     )
       return { status: "blocked", reason: "The account is still switching." }
-    // Consent first (DITTO-2776): no surface sends before the person agrees
-    // in Ditto's chat. The chat's own composer is replaced while it waits;
-    // this holds for every other composer too.
-    if (chatHeldForConsent())
+    // Consent first (DITTO-2776): no surface sends before the person agrees,
+    // including before the onboarding gate has decided (the Terms status
+    // alone holds it). The chat's own composer is replaced while the card
+    // waits; this holds for every other composer too.
+    if (chatHeldForConsent(codeComposerAuth.user()?.uid))
       return {
         status: "blocked",
         reason: "Agree to the Terms to start chatting.",

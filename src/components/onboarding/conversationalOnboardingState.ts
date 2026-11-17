@@ -26,14 +26,44 @@ type State = { uid: string; phase: ConversationalOnboardingPhase }
 
 const [state, setState] = createSignal<State | null>(null)
 
+// Whether each account has accepted the current Terms, as TermsSendHoldSync
+// last read it. It holds sends even before OnboardingGate has decided (it
+// waits on the flags and the setup record too), so a fresh account cannot
+// send in the moments before the consent card appears.
+type TermsHold = { uid: string; held: boolean }
+const [termsHold, setTermsHold] = createSignal<TermsHold | null>(null)
+let termsHoldSyncs = 0
+
+/** TermsSendHoldSync only: counts its lifetime. */
+export function markTermsSendHoldSync(): void {
+  termsHoldSyncs += 1
+  onCleanup(() => {
+    termsHoldSyncs -= 1
+  })
+}
+
+/** TermsSendHoldSync only. */
+export function publishTermsSendHold(next: TermsHold | null): void {
+  setTermsHold(next)
+}
+
 /**
- * Whether the signed-in account's chat is waiting on the consent card right
- * now, for the handlers that send (SendMessage, Home's composer): nothing
- * leaves before the person agrees, whatever surface it was typed on. Only
- * the controller of the signed-in account publishes, so no uid is needed.
+ * Whether a send must wait for consent, for the handlers that send
+ * (SendMessage, Home's composer): nothing leaves before the person agrees,
+ * whatever surface it was typed on (DITTO-2776).
+ *
+ * - The chat is waiting on the consent card (first time or re-acceptance).
+ * - Or, with TermsSendHoldSync mounted (the signed-in app), the account's
+ *   Terms status says the current Terms are not accepted, or is not known
+ *   yet (still loading, or not published for this account): never open.
+ *
+ * Outside the app shell, where no sync is mounted, only the card holds.
  */
-export function chatHeldForConsent(): boolean {
-  return awaitingConsent(untrack(state)?.phase ?? null)
+export function chatHeldForConsent(uid?: string): boolean {
+  if (awaitingConsent(untrack(state)?.phase ?? null)) return true
+  if (termsHoldSyncs === 0) return false
+  const hold = untrack(termsHold)
+  return !uid || !hold || hold.uid !== uid || hold.held
 }
 
 /**

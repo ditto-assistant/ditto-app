@@ -899,7 +899,7 @@ export function HomeChatWorkspace(props: {
     const question = text.trim()
     if (!question || assistant.busy() || props.loading) return
     // Nothing is asked before the person agrees to the Terms (DITTO-2776).
-    if (chatHeldForConsent()) return
+    if (chatHeldForConsent(auth.user()?.uid)) return
     const followUp = docked()
     if (!followUp) changeView(true)
     // The box is ready for the next question as soon as this one is sent.
