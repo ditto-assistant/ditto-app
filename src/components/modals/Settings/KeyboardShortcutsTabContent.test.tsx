@@ -12,50 +12,6 @@ const mocks = vi.hoisted(() => ({
   isMac: false,
   isSafari: false,
   success: vi.fn(),
-  recorderHandler: undefined as ((event: KeyboardEvent) => void) | undefined,
-}))
-
-vi.mock("@/lib/hotkeys", () => ({
-  createHotkeyRecorder: (options: {
-    onRecord: (binding: string) => void
-    onCancel: () => void
-  }) => {
-    const stopRecording = () => {
-      if (!mocks.recorderHandler) return
-      document.removeEventListener("keydown", mocks.recorderHandler, true)
-      mocks.recorderHandler = undefined
-    }
-    const startRecording = () => {
-      stopRecording()
-      mocks.recorderHandler = (event: KeyboardEvent) => {
-        event.preventDefault()
-        event.stopPropagation()
-        if (event.key === "Escape") {
-          stopRecording()
-          options.onCancel()
-          return
-        }
-        if (["Alt", "Control", "Meta", "Shift"].includes(event.key)) return
-
-        const modifiers = [
-          event.ctrlKey || event.metaKey ? "Mod" : "",
-          event.altKey ? "Alt" : "",
-          event.shiftKey ? "Shift" : "",
-        ].filter(Boolean)
-        const key = event.key.length === 1 ? event.key.toUpperCase() : event.key
-        stopRecording()
-        options.onRecord([...modifiers, key].join("+"))
-      }
-      document.addEventListener("keydown", mocks.recorderHandler, true)
-    }
-    return {
-      startRecording,
-      cancelRecording: () => {
-        stopRecording()
-        options.onCancel()
-      },
-    }
-  },
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -80,10 +36,6 @@ vi.mock("@/i18n", () => ({
 
 describe("KeyboardShortcutsTabContent", () => {
   beforeEach(() => {
-    if (mocks.recorderHandler) {
-      document.removeEventListener("keydown", mocks.recorderHandler, true)
-      mocks.recorderHandler = undefined
-    }
     resetAllKeyboardShortcuts()
     flush()
     mocks.isMac = false
@@ -98,10 +50,10 @@ describe("KeyboardShortcutsTabContent", () => {
       screen.getByRole("button", { name: /Change Quick search shortcut/i })
     )
     flush()
-    fireEvent.keyDown(document, { key: "j", ctrlKey: true })
+    fireEvent.keyDown(document, { key: "j", code: "KeyJ", altKey: true })
     flush()
 
-    expect(keyboardShortcut("quick-search")).toBe("Mod+J")
+    expect(keyboardShortcut("quick-search")).toBe("Alt+[KeyJ]")
     expect(
       screen.getByRole("button", { name: "Reset Quick search shortcut" })
     ).toBeInTheDocument()
@@ -113,14 +65,14 @@ describe("KeyboardShortcutsTabContent", () => {
     expect(keyboardShortcut("quick-search")).toBe("Mod+K")
   })
 
-  it("keeps recording when a binding conflicts with another action", async () => {
+  it("keeps recording when a physical key conflicts with a logical default", () => {
     render(() => <KeyboardShortcutsTabContent />)
 
     fireEvent.click(
       screen.getByRole("button", { name: /Change Quick search shortcut/i })
     )
     flush()
-    fireEvent.keyDown(document, { key: "n", altKey: true })
+    fireEvent.keyDown(document, { key: "n", code: "KeyN", altKey: true })
     flush()
 
     expect(
@@ -128,10 +80,12 @@ describe("KeyboardShortcutsTabContent", () => {
     ).toBeInTheDocument()
     expect(keyboardShortcut("quick-search")).toBe("Mod+K")
 
-    await Promise.resolve()
-    fireEvent.keyDown(document, { key: "Escape" })
+    fireEvent.keyDown(document, { key: "j", code: "KeyJ", altKey: true })
     flush()
-    expect(screen.queryByText(/Hold at least one modifier/)).toBeNull()
+    expect(keyboardShortcut("quick-search")).toBe("Alt+[KeyJ]")
+    expect(
+      screen.queryByText("Already used by New chat. Try another.")
+    ).toBeNull()
   })
 
   it("shows Apple modifier symbols without an OS explanation banner", () => {

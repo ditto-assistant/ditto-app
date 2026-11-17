@@ -1,4 +1,9 @@
-import type { RawHotkeyChord } from "@tanstack/hotkeys"
+import {
+  detectPlatform,
+  matchesKeyboardEvent,
+  parseHotkey,
+  type RawHotkeyChord,
+} from "@tanstack/hotkeys"
 import { createSignal } from "solid-js"
 import { getPlatformInfo } from "@/lib/platform"
 
@@ -250,12 +255,17 @@ export function isKeyboardShortcutCustomized(
 
 export function findKeyboardShortcutConflict(
   action: KeyboardShortcutAction,
-  binding: string
+  event: KeyboardEvent
 ): KeyboardShortcutDefinition | undefined {
-  const normalized = normalizeBinding(binding)
+  const platform = detectPlatform()
   return KEYBOARD_SHORTCUT_DEFINITIONS.find(
-    (shortcut) =>
-      shortcut.id !== action && keyboardShortcut(shortcut.id) === normalized
+    ({ id }) =>
+      id !== action &&
+      matchesKeyboardEvent(
+        event,
+        parseHotkey(registerableKeyboardShortcut(id), platform),
+        platform
+      )
   )
 }
 

@@ -111,28 +111,27 @@ const KeyboardShortcutsTabContent: Component = () => {
   )
 
   const recorder = createHotkeyRecorder({
+    validate: (binding, { event }) => {
+      const action = editingAction()
+      if (!action) return false
+
+      if (!isCompleteKeyboardShortcut(binding)) {
+        return t(msg("Add Command, Ctrl, Alt, or Shift to the shortcut."))
+      }
+
+      const conflict = findKeyboardShortcutConflict(action, event)
+      return conflict
+        ? t(msg("Already used by {{label}}. Try another."), {
+            label: t(shortcutCopy[conflict.id][0]),
+          })
+        : true
+    },
+    onReject: ({ reason, message }) => {
+      if (reason === "validation") setRecordingError(message)
+    },
     onRecord: (binding) => {
       const action = editingAction()
       if (!action) return
-
-      if (!binding || !isCompleteKeyboardShortcut(binding)) {
-        setRecordingError(
-          t(msg("Add Command, Ctrl, Alt, or Shift to the shortcut."))
-        )
-        queueMicrotask(() => recorder.startRecording())
-        return
-      }
-
-      const conflict = findKeyboardShortcutConflict(action, binding)
-      if (conflict) {
-        setRecordingError(
-          t(msg("Already used by {{label}}. Try another."), {
-            label: t(shortcutCopy[conflict.id][0]),
-          })
-        )
-        queueMicrotask(() => recorder.startRecording())
-        return
-      }
 
       setKeyboardShortcut(action, binding)
       const shortcut = KEYBOARD_SHORTCUT_DEFINITIONS.find(
