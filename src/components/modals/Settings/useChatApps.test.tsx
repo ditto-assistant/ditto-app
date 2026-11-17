@@ -8,6 +8,10 @@ import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./resourceBilling.test.fixtures"
 import { toast } from "@/lib/toast"
 import { DittoBackendError } from "@/types/errors"
+import {
+  savePendingConnectorOAuth,
+  takePendingConnectorOAuth,
+} from "@/lib/connectorOAuth"
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
@@ -83,6 +87,7 @@ vi.mock("@/hooks/useFeatures", () => ({
 
 vi.mock("@/lib/connectorOAuth", () => ({
   savePendingConnectorOAuth: vi.fn(),
+  takePendingConnectorOAuth: vi.fn(),
 }))
 
 /**
@@ -104,6 +109,63 @@ describe("useChatApps error handling", () => {
     mocks.listConnectors.mockResolvedValue(err)
     mocks.listConnections.mockResolvedValue(err)
   })
+  it("keeps one desktop Slack history popup and preserves its pending challenge", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    const popup = { closed: false, focus: vi.fn() }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    try {
+      mocks.billing = resourcesFixture({ status: "legacy" })
+      const challenge = {
+        kind: "oauth",
+        field: "code",
+        prompt: "https://slack.com/oauth/v2/authorize",
+        state: "test-envelope",
+      }
+      mocks.connectProvider.mockResolvedValueOnce({ ok: { challenge } })
+      mocks.connectProvider
+        .mockResolvedValueOnce({
+          ok: { challenge: { ...challenge, state: "second-envelope" } },
+        })
+        .mockResolvedValueOnce({ ok: { challenge } })
+      let chatApps: ReturnType<typeof useChatApps> | undefined
+      render(() => {
+        chatApps = useChatApps()
+        return <p>ready</p>
+      })
+      flush()
+      const begin = () => chatApps!.handleConnect("slack", {})
+
+      expect(await begin()).toMatchObject({
+        kind: "challenge",
+        oauthInPopup: true,
+      })
+      expect(open).toHaveBeenCalledWith(
+        challenge.prompt,
+        "_blank",
+        expect.stringContaining("popup")
+      )
+      expect(savePendingConnectorOAuth).toHaveBeenCalledWith("slack", {
+        state: challenge.state,
+      })
+      await begin()
+      expect(open).toHaveBeenCalledOnce()
+      expect(popup.focus).toHaveBeenCalledOnce()
+      expect(savePendingConnectorOAuth).toHaveBeenCalledOnce()
+      popup.closed = true
+
+      open.mockReturnValue(null)
+      expect(await begin()).toEqual({ kind: "error" })
+      expect(open).toHaveBeenCalledTimes(2)
+      expect(takePendingConnectorOAuth).toHaveBeenCalledWith("slack")
+    } finally {
+      popup.closed = true
+      open.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("exposes a failed initial billing read and retries without connecting", async () => {
     mocks.billingError = true
     let chatApps: ReturnType<typeof useChatApps> | undefined

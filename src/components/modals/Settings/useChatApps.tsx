@@ -23,7 +23,11 @@ import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
-import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
+import {
+  savePendingConnectorOAuth,
+  takePendingConnectorOAuth,
+} from "@/lib/connectorOAuth"
+import { isDesktopApp } from "@/lib/platform"
 import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
 
 // Apps whose Ditto bot lives inside the chat app itself, in the order they
@@ -33,6 +37,8 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
   { id: "slack", kind: "slack", name: "Slack" },
   { id: "discord", kind: "discord", name: "Discord" },
 ]
+
+let slackHistoryPopup: Window | null = null
 
 /**
  * The chat-app half of Settings → Apps: the connector catalog, the user's live
@@ -289,15 +295,32 @@ export function useChatApps(
     }
     const challenge = result.ok.challenge
     if (challenge) {
-      // An "oauth" challenge is a redirect, not an input: stash the encrypted
-      // state for the callback screen, then leave for the authorize page.
-      // Same-tab on purpose, since popups are unreliable on mobile and the
-      // callback lands the user back on this tab's Apps view.
-      if (challenge.kind === "oauth") {
-        savePendingConnectorOAuth(provider, { state: challenge.state })
-        window.location.href = challenge.prompt
+      if (challenge.kind !== "oauth") return { kind: "challenge", challenge }
+
+      const oauthInPopup = provider === "slack" && isDesktopApp()
+      if (oauthInPopup && slackHistoryPopup && !slackHistoryPopup.closed) {
+        slackHistoryPopup.focus()
+        return { kind: "challenge", challenge, oauthInPopup }
       }
-      return { kind: "challenge", challenge }
+
+      savePendingConnectorOAuth(provider, { state: challenge.state })
+      if (!oauthInPopup) {
+        // The browser uses a same-tab callback so mobile need not open a popup.
+        window.location.href = challenge.prompt
+        return { kind: "challenge", challenge }
+      }
+
+      slackHistoryPopup = window.open(
+        challenge.prompt,
+        "_blank",
+        "popup,width=600,height=700"
+      )
+      if (!slackHistoryPopup) {
+        takePendingConnectorOAuth(provider)
+        toast.error(t(msg("Couldn't open Slack authorization. Try again.")))
+        return { kind: "error" }
+      }
+      return { kind: "challenge", challenge, oauthInPopup }
     }
     // Both fields are optional on ConnectOutcome: no challenge AND no connection
     // means the flow neither advanced nor completed. Treating that as success

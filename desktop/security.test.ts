@@ -317,6 +317,18 @@ describe("desktop security policy", () => {
       ).toBe("block")
     })
 
+    it.each([hostedOrigin, "https://app.heyditto.ai", "http://localhost:3000"])(
+      "opens Slack history authorization on %s when it requests user scopes",
+      (origin) => {
+        const url = authorization(origin + "/connect/oauth/slack")
+        url.searchParams.delete("scope")
+        expect(classifyWindowOpenURL(url.href, origin)).toBe("allow-auth-popup")
+        expect(classifyNavigationURL(url.href, origin)).toBe("block")
+        url.searchParams.delete("user_scope")
+        expect(classifyWindowOpenURL(url.href, origin)).toBe("block")
+      }
+    )
+
     it("requires state and an unambiguous redirect URL", () => {
       const url = authorization(hostedOrigin + "/slack/callback")
       url.searchParams.delete("state")

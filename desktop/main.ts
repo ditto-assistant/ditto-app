@@ -42,11 +42,11 @@ import {
   type DesktopCommand,
 } from "./menu"
 import {
-  canOpenSlackInstallPopup,
   classifyNavigationURL,
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  getSlackAuthorizationCallback,
   isAllowedExternalURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
@@ -508,6 +508,71 @@ function handleWindowOpen(url: string) {
   return { action: "deny" as const }
 }
 
+function installSlackAuthorizationGuards(
+  opener: WebContents,
+  popup: BrowserWindow,
+  {
+    callback,
+    returnToOpener,
+  }: NonNullable<ReturnType<typeof getSlackAuthorizationCallback>>
+): void {
+  const child = popup.webContents
+  slackInstallPopups.add(child)
+
+  let returning = false
+  const returnHistoryCallback = (
+    event: Electron.Event,
+    value: string
+  ): boolean => {
+    if (!returnToOpener) return false
+    const url = URL.parse(value)
+    if (
+      !url ||
+      url.origin !== callback.origin ||
+      url.pathname !== callback.pathname ||
+      url.username ||
+      url.password
+    ) {
+      return false
+    }
+
+    event.preventDefault()
+    if (returning) return true
+    returning = true
+    // Consume the pending connector challenge in the originating app window.
+    setImmediate(() => {
+      if (
+        !opener.isDestroyed() &&
+        desktopAppWebContents.has(opener) &&
+        URL.parse(opener.getURL())?.origin === callback.origin
+      ) {
+        void opener.loadURL(url.href).catch(() => {
+          logDesktopError(
+            "Could not return Slack history authorization to Ditto"
+          )
+        })
+      }
+      if (!popup.isDestroyed()) popup.close()
+    })
+    return true
+  }
+
+  if (returnToOpener) child.on("will-navigate", returnHistoryCallback)
+  child.on("will-redirect", (event, url, _isInPlace, isMainFrame) => {
+    if (
+      isMainFrame &&
+      !returnHistoryCallback(event, url) &&
+      classifyNavigationURL(url, desktopAppURL.origin, {
+        allowAuthNavigation: true,
+        allowSlackInstallNavigation: true,
+      }) !== "allow-in-app"
+    ) {
+      event.preventDefault()
+      logDesktopError("Blocked Slack install popup redirect")
+    }
+  })
+}
+
 function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
@@ -520,27 +585,11 @@ function installNavigationGuards(contents: WebContents): void {
       "allow-auth-popup"
     ) {
       authNavigationWebContents.add(window.webContents)
-      if (
-        canOpenSlackInstallPopup(new URL(details.url), desktopAppURL.origin)
-      ) {
-        const popupContents = window.webContents
-        slackInstallPopups.add(popupContents)
-        popupContents.on(
-          "will-redirect",
-          (event, url, _isInPlace, isMainFrame) => {
-            if (
-              isMainFrame &&
-              classifyNavigationURL(url, desktopAppURL.origin, {
-                allowAuthNavigation: true,
-                allowSlackInstallNavigation: true,
-              }) !== "allow-in-app"
-            ) {
-              event.preventDefault()
-              logDesktopError("Blocked Slack install popup redirect")
-            }
-          }
-        )
-      }
+      const slack = getSlackAuthorizationCallback(
+        new URL(details.url),
+        desktopAppURL.origin
+      )
+      if (slack) installSlackAuthorizationGuards(contents, window, slack)
     }
   })
 

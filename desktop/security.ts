@@ -239,10 +239,10 @@ function isFirebaseAuthWidgetURL(url: URL, desktopAppOrigin: string): boolean {
   )
 }
 
-export function canOpenSlackInstallPopup(
+export function getSlackAuthorizationCallback(
   url: URL,
   desktopAppOrigin: string
-): boolean {
+): { callback: URL; returnToOpener: boolean } | null {
   if (
     url.origin !== "https://slack.com" ||
     url.pathname !== "/oauth/v2/authorize" ||
@@ -250,27 +250,40 @@ export function canOpenSlackInstallPopup(
     url.password ||
     url.hash
   ) {
-    return false
+    return null
   }
 
   const params = url.searchParams
   const [redirect, duplicateRedirect] = params.getAll("redirect_uri")
   const callback = redirect ? parseURL(redirect) : null
-  return (
-    /^\d+\.\d+$/.test(params.get("client_id") ?? "") &&
-    !!params.get("scope")?.trim() &&
-    !!params.get("state")?.trim() &&
-    duplicateRedirect === undefined &&
-    !!callback &&
-    isAllowedDesktopAppURL(callback) &&
-    (callback.origin === desktopAppOrigin ||
-      (callback.protocol === "https:" && !callback.port)) &&
-    callback.pathname === "/slack/callback" &&
-    !callback.username &&
-    !callback.password &&
-    !callback.search &&
-    !callback.hash
-  )
+  if (
+    !/^\d+\.\d+$/.test(params.get("client_id") ?? "") ||
+    !params.get("state")?.trim() ||
+    duplicateRedirect !== undefined ||
+    !callback ||
+    !isAllowedDesktopAppURL(callback) ||
+    (callback.origin !== desktopAppOrigin &&
+      (callback.protocol !== "https:" || callback.port)) ||
+    callback.username ||
+    callback.password ||
+    callback.search ||
+    callback.hash
+  ) {
+    return null
+  }
+
+  const botScope = params.get("scope")?.trim()
+  if (callback.pathname === "/slack/callback" && botScope)
+    return { callback, returnToOpener: false }
+
+  if (
+    callback.pathname === "/connect/oauth/slack" &&
+    !botScope &&
+    params.get("user_scope")?.trim()
+  ) {
+    return { callback, returnToOpener: true }
+  }
+  return null
 }
 
 function isSlackInstallNavigationURL(value: string): boolean {
@@ -412,7 +425,7 @@ export function isAuthPopupURL(
     )
   }
 
-  return canOpenSlackInstallPopup(url, desktopAppOrigin)
+  return getSlackAuthorizationCallback(url, desktopAppOrigin) !== null
 }
 
 export function isAuthPopupNavigationURL(
