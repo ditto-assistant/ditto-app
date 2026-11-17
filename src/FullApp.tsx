@@ -579,14 +579,18 @@ const FullAppRouter = createRouter({
 
         {
           // Ditto to-dos (DITTO-2398); the "Ditto found a to-do" notification
-          // links here.
+          // links here. A standalone page outside the app shell's onboarding
+          // gate, so it asks for the Terms itself before anything can be
+          // added (DITTO-2776).
           path: "/todos",
           component: () => (
             <Loading fallback={<PageLoader />}>
               <AuthenticatedRoute>
-                <Layout class="device-auth-layout">
-                  <Todos />
-                </Layout>
+                <ConsentGate>
+                  <Layout class="device-auth-layout">
+                    <Todos />
+                  </Layout>
+                </ConsentGate>
               </AuthenticatedRoute>
             </Loading>
           ),
