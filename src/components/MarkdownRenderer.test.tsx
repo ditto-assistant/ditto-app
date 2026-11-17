@@ -543,10 +543,26 @@ describe("MarkdownRenderer link text formatting", () => {
       href: "https://example.com/chat/thread-42",
       follow: false,
     },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/files/docs?artifact=file-42&owner=main#notes",
+      follow: true,
+    },
+    {
+      desktop: false,
+      href: "/files/docs?artifact=file-42&owner=main",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/files/tasks?artifact=file-42",
+      follow: false,
+    },
+    { desktop: true, href: "/files/docs", follow: false },
     { desktop: true, href: "/settings/apps", follow: false },
     { desktop: true, href: "/chat/thread-42", metaKey: true, follow: false },
   ])(
-    "routes plain desktop chat clicks within the current deployment (%j)",
+    "routes plain desktop clicks on chat and file links in the current deployment (%j)",
     async ({ desktop, href, follow, metaKey }) => {
       vi.stubGlobal(
         "dittoDesktop",

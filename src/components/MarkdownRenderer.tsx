@@ -1,5 +1,6 @@
 import { useInRouter, useNavigate } from "@solidjs/router"
 import { isDesktopApp } from "@/lib/platform"
+import { parsePathToView } from "@/lib/viewRoutes"
 import { queryData } from "@/lib/queryData"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
 import { marked, Marked, type Tokens } from "marked"
@@ -876,10 +877,19 @@ interface MarkdownRendererProps {
   math?: boolean
 }
 
-const productionChatOrigins = new Set([
+const productionAppOrigins = new Set([
   "https://app.heyditto.ai",
   "https://assistant.heyditto.ai",
 ])
+
+function isChatOrArtifactPath(link: HTMLAnchorElement): boolean {
+  const { pathname, search } = link
+  return (
+    /^\/chat\/[^/]+\/?$/.test(pathname) ||
+    (/^\/files(?:\/[^/]+)?\/?$/.test(pathname) &&
+      !!parsePathToView(pathname, search).artifactId?.trim())
+  )
+}
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const t = useT()
@@ -964,7 +974,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
 
-    // Keep shared chat links in the signed-in desktop window. Using the router
+    // Keep chat and file links in the signed-in desktop window. Using the router
     // also runs the same leave guard as Back and Forward.
     if (
       navigate &&
@@ -981,11 +991,11 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
         link &&
         link.protocol === protocol &&
         (link.origin === origin ||
-          (productionChatOrigins.has(origin) &&
-            productionChatOrigins.has(link.origin))) &&
+          (productionAppOrigins.has(origin) &&
+            productionAppOrigins.has(link.origin))) &&
         !link.username &&
         !link.password &&
-        /^\/chat\/[^/]+\/?$/.test(link.pathname)
+        isChatOrArtifactPath(link)
       ) {
         e.preventDefault()
         navigate(link.pathname + link.search + link.hash)
