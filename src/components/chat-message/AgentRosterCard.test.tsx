@@ -231,6 +231,24 @@ describe("AgentRosterCard", () => {
     expect(openThread).toHaveBeenCalledWith("agent-aaaa1111")
   })
 
+  it("opens an added agent's main thread when its id differs from the agent's", () => {
+    const withMain = state(added(["aaaa1111"]))
+    const entry = withMain.entries[0]
+    if (entry.status !== "added" || !entry.agent) throw new Error("fixture")
+    entry.agent = { ...entry.agent, mainThreadId: "thread-main-1" }
+    setServerState(withMain)
+    render(() => <AgentRosterCard card={card} />)
+    fireEvent.click(screen.getByRole("button", { name: "Open Lead Follow-up" }))
+    expect(registerThreadMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "thread-main-1",
+        agentId: "agent-aaaa1111",
+      }),
+      [expect.objectContaining({ id: "agent-aaaa1111" })]
+    )
+    expect(openThread).toHaveBeenCalledWith("thread-main-1")
+  })
+
   it("creates the whole team one agent at a time, each row showing its own progress", async () => {
     setServerState(state())
     const releases: Array<() => void> = []

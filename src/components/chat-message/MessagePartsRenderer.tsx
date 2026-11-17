@@ -2213,9 +2213,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           )
         }
 
-        const agentRoster = agentRosterOf(part)
-        if (agentRoster) return <AgentRosterCard card={agentRoster} />
-
         // Huge generic payloads are deferred until asked for; rendering them
         // inline stalls the transcript.
         if (isOversizedToolResult(output)) {
@@ -3731,6 +3728,34 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // A component boundary keeps derived tool maps from subscribing the parent
   // list's JSX fallback and recreating a focused approval as other parts append.
+  const PartBody = (bodyProps: {
+    part: ContentV2
+    index: number
+    isVisible: () => boolean
+  }) => renderPart(bodyProps.part, bodyProps.index, bodyProps.isVisible)
+
+  // A suggested team is chosen here, reactively, so a result drawn before the
+  // suggest_agents flag loaded becomes the card once it does. Everything else
+  // stays behind PartBody's untracked boundary.
+  const PartOrRoster = (bodyProps: {
+    part: ContentV2
+    index: number
+    isVisible: () => boolean
+  }) => (
+    <Show
+      when={agentRosterOf(bodyProps.part)}
+      fallback={
+        <PartBody
+          part={bodyProps.part}
+          index={bodyProps.index}
+          isVisible={bodyProps.isVisible}
+        />
+      }
+    >
+      {(roster) => <AgentRosterCard card={roster()} />}
+    </Show>
+  )
+
   const RenderedPart = (partProps: {
     part: ContentV2
     index: number
@@ -3742,19 +3767,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           address={props.feed.address}
           part={partProps.part}
           side={props.feed.side}
-          render={(full) =>
-            renderPart(
-              full,
-              partProps.index,
-              partProps.isVisible ?? (() => true)
-            )
-          }
+          render={(full) => (
+            <PartOrRoster
+              part={full}
+              index={partProps.index}
+              isVisible={partProps.isVisible ?? (() => true)}
+            />
+          )}
         />
       )
-    return renderPart(
-      partProps.part,
-      partProps.index,
-      partProps.isVisible ?? (() => true)
+    return (
+      <PartOrRoster
+        part={partProps.part}
+        index={partProps.index}
+        isVisible={partProps.isVisible ?? (() => true)}
+      />
     )
   }
 

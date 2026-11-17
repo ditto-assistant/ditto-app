@@ -140,8 +140,9 @@ export function AgentRosterCard(props: {
   const openAgent = (entry: AgentRosterEntry | undefined): void => {
     const agent = entry?.agent
     if (agent) {
-      registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
-      surfaces.openThread(agent.id)
+      const main = synthesizeAgentMainThread(agent)
+      registerThreadMetadata(main, [agent])
+      surfaces.openThread(main.id)
     } else if (entry?.agentId) {
       surfaces.openThread(entry.agentId)
     }

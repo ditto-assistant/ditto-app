@@ -46,6 +46,11 @@ const mockViewArtifact = vi.fn()
 vi.mock("./GenUIBillingControl", () => ({
   GenUIBillingControl: () => <button>Local billing consent controls</button>,
 }))
+vi.mock("./AgentRosterCard", () => ({
+  AgentRosterCard: (props: { card: { title: string } }) => (
+    <div data-testid="agent-roster">{props.card.title}</div>
+  ),
+}))
 const mockHandleImageClick = vi.fn()
 const platformMock = vi.hoisted(() => ({
   info: {
@@ -4730,4 +4735,72 @@ describe("MessagePartsRenderer connected-chat read results", () => {
     expect(container.querySelector("[data-tool-result-transcript]")).toBeNull()
     expect(container.textContent).toContain('"#miners"')
   })
+})
+
+describe("suggested team", () => {
+  const roster = {
+    kind: "agent_roster",
+    version: 1,
+    rosterId: "ros_" + "a".repeat(32),
+    title: "Your launch crew",
+    source: "chat",
+    agents: [0, 1, 2].map((i) => ({
+      id: `aaaa000${i}`,
+      name: `Agent ${i}`,
+      role: "Helps with the launch",
+      description: "Keeps the launch on track.",
+      why: "You asked for help with your launch.",
+      welcome: "Hi. Where should we start?",
+      avatar: { body: i, tint: 1, eyewear: 0, headwear: 0, extra: 0 },
+    })),
+  }
+  const parts: ContentV2[] = [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "team",
+        name: "suggest_agents",
+        args: '{"focus":"launch"}',
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "team", output: JSON.stringify(roster) },
+    },
+  ]
+  // A feed turn keeps the card result without its call; the result carries
+  // the call's name instead.
+  const feedParts: ContentV2[] = [{ ...parts[1], callName: "suggest_agents" }]
+  afterEach(() => setTestFlags({}))
+
+  // In a compact reply with no answer text the result is a standalone row
+  // with the flag off (the only tool output) and on (a card), so the row keeps
+  // its display identity and only a reactive choice draws the card.
+  it.each([
+    ["in the activity log", parts, false],
+    ["as a compact reply's only output", parts, true],
+    ["as a compact feed result without its call", feedParts, true],
+  ] as const)(
+    "draws the team card once the suggest_agents flag loads after the transcript (%s)",
+    (_, shape, compact) => {
+      setTestFlags({})
+      const list: ContentV2[] = [...shape]
+      render(() => (
+        <MessagePartsRenderer
+          parts={list}
+          keyPrefix="roster"
+          compactAssistant={compact}
+        />
+      ))
+      expect(screen.queryByTestId("agent-roster")).toBeNull()
+
+      setTestFlags({ suggest_agents: true })
+      flush()
+      expect(screen.getByTestId("agent-roster")).toHaveTextContent(
+        "Your launch crew"
+      )
+    }
+  )
 })
