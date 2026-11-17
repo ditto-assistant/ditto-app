@@ -192,6 +192,32 @@ describe("desktop security policy", () => {
   })
 
   describe("desktop Home link handoffs", () => {
+    it("opens Slack message permalinks from workspace hosts", () => {
+      for (const url of [
+        "https://heyditto.slack.com/archives/C08QW3RTY7ZK/p1762560431227839?thread_ts=1762560012.112939&cid=C08QW3RTY7ZK",
+        "https://another-workspace.slack.com/archives/D01234567/p1762560431227839",
+      ]) {
+        expect(classifyWindowOpenURL(url, hostedOrigin), url).toBe(
+          "open-external"
+        )
+        expect(classifyNavigationURL(url, hostedOrigin), url).toBe(
+          "open-external"
+        )
+      }
+    })
+
+    it("blocks other Slack routes and lookalike workspace hosts", () => {
+      for (const url of [
+        "https://heyditto.slack.com/archives/C08QW3RTY7ZK",
+        "https://heyditto.slack.com/archives/C08QW3RTY7ZK/not-a-message",
+        "https://heyditto.slack.com/redirect",
+        "https://heyditto.slack.com.example/archives/C08QW3RTY7ZK/p1762560431227839",
+        "https://heyditto.slack.com:8443/archives/C08QW3RTY7ZK/p1762560431227839",
+      ]) {
+        expect(isAllowedExternalURL(url), url).toBe(false)
+      }
+    })
+
     it("hands Linear issue links to the external browser", () => {
       for (const url of [
         "https://linear.app/ditto/issue/ENG-42",

@@ -395,6 +395,9 @@ function isHomeLinkDestination(url: URL): boolean {
         ? /^[A-Za-z0-9_-]{11}$/.test(url.searchParams.get("v") ?? "")
         : /^\/shorts\/[A-Za-z0-9_-]{11}\/?$/.test(url.pathname)
     default:
+      if (/^[a-z0-9][a-z0-9-]*\.slack\.com$/.test(url.hostname)) {
+        return /^\/archives\/[A-Z][A-Z0-9]+\/p\d{16}\/?$/.test(url.pathname)
+      }
       return (
         /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.atlassian\.net$/.test(
           url.hostname
