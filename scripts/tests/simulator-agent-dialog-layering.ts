@@ -90,7 +90,9 @@ try {
       .locator(rows)
       .first()
       .waitFor({ timeout: 5000 })
-      .catch(() => failures.push(`${viewport.name}: recalled rows never rendered`))
+      .catch(() =>
+        failures.push(`${viewport.name}: recalled rows never rendered`)
+      )
     await page.waitForTimeout(300)
     const dir = process.env.SCREENSHOT_DIR
     if (dir) {
@@ -128,7 +130,8 @@ try {
     await page.waitForTimeout(300)
     if (dir) await page.screenshot({ path: `${dir}/${viewport.name}-menu.png` })
     const menuHits = await topmost(page, items)
-    if (menuHits.length === 0) failures.push(`${viewport.name}: menu inspected=0`)
+    if (menuHits.length === 0)
+      failures.push(`${viewport.name}: menu inspected=0`)
     for (const hit of menuHits) {
       inspected++
       if (!hit.topmost)

@@ -113,8 +113,8 @@ describe("overlays opened inside a dialog", () => {
     )
     press(screen.getByText("Recalled"))
     const row = screen.getByText("Memory row")
-    expect(document.getElementById("v2-top-drawer-root")?.contains(row)).not.toBe(
-      true
-    )
+    expect(
+      document.getElementById("v2-top-drawer-root")?.contains(row)
+    ).not.toBe(true)
   })
 })

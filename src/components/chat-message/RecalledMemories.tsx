@@ -17,8 +17,8 @@ import {
 } from "./memory-result-preview"
 import {
   type RetrievalInfo,
-  type SeedMemory,
   SeedMemoriesDisplay,
+  type SeedMemory,
 } from "./SeedMemoriesDisplay"
 
 /** How many memories a starting reply names inline before "+N". */
