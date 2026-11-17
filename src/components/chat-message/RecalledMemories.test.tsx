@@ -91,6 +91,7 @@ describe("RecalledMemories", () => {
     expect(screen.queryByTestId("recalled-memories-list")).toBeNull()
 
     fireEvent.click(trigger)
+    flush()
     const list = screen.getByTestId("recalled-memories-list")
     // Inline in the reply, not portalled to a floating layer.
     expect(container.contains(list)).toBe(true)
@@ -99,11 +100,13 @@ describe("RecalledMemories", () => {
     expect(screen.getAllByTestId("recalled-memory-row")).toHaveLength(3)
 
     fireEvent.click(screen.getByText("Memory number 3"))
+    flush()
     expect(viewMemory).toHaveBeenCalledWith("memory-3")
     // Opening a memory leaves the list where it was.
     expect(screen.getByTestId("recalled-memories-list")).toBe(list)
 
     fireEvent.click(trigger)
+    flush()
     expect(screen.queryByTestId("recalled-memories-list")).toBeNull()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
   })
@@ -111,6 +114,7 @@ describe("RecalledMemories", () => {
   it("expands the rest in place from +N while the reply starts", () => {
     render(() => <RecalledMemories parts={[seed(5)]} starting />)
     fireEvent.click(screen.getByTestId("recalled-memories-more"))
+    flush()
     expect(screen.getAllByTestId("recalled-memory-row")).toHaveLength(5)
     // The list replaces the pills rather than repeating them.
     expect(screen.queryByTestId("recalled-memory-pill")).toBeNull()
