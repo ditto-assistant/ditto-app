@@ -30,16 +30,18 @@ const [state, setState] = createSignal<State | null>(null)
 // last read it. It holds sends even before OnboardingGate has decided (it
 // waits on the flags and the setup record too), so a fresh account cannot
 // send in the moments before the consent card appears.
-type TermsHold = { uid: string; held: boolean }
+/** `unknown`: still loading, failed, or not read for this account yet. */
+export type TermsSendState = "accepted" | "owed" | "unknown"
+type TermsHold = { uid: string; terms: TermsSendState }
 const [termsHold, setTermsHold] = createSignal<TermsHold | null>(null)
-let termsHoldSyncs = 0
+const [termsHoldSyncs, setTermsHoldSyncs] = createSignal(0, {
+  ownedWrite: true,
+})
 
 /** TermsSendHoldSync only: counts its lifetime. */
 export function markTermsSendHoldSync(): void {
-  termsHoldSyncs += 1
-  onCleanup(() => {
-    termsHoldSyncs -= 1
-  })
+  setTermsHoldSyncs((count) => count + 1)
+  onCleanup(() => setTermsHoldSyncs((count) => Math.max(0, count - 1)))
 }
 
 /** TermsSendHoldSync only. */
@@ -48,34 +50,59 @@ export function publishTermsSendHold(next: TermsHold | null): void {
 }
 
 /**
- * Whether a send must wait for consent, for the handlers that send
- * (SendMessage, Home's composer): nothing leaves before the person agrees,
- * whatever surface it was typed on (DITTO-2776).
- *
- * - The chat is waiting on the consent card (first time or re-acceptance).
- * - Or, with TermsSendHoldSync mounted (the signed-in app), the account's
- *   Terms status says the current Terms are not accepted, or is not known
- *   yet (still loading, or not published for this account): never open.
- *
- * Outside the app shell, where no sync is mounted, only the card holds.
+ * The account's Terms as the send hold sees them. Outside the app shell,
+ * where no TermsSendHoldSync is mounted, the hold does not apply: `accepted`.
  */
-export function chatHeldForConsent(uid?: string): boolean {
-  if (awaitingConsent(untrack(state)?.phase ?? null)) return true
-  if (termsHoldSyncs === 0) return false
-  const hold = untrack(termsHold)
-  return !uid || !hold || hold.uid !== uid || hold.held
+function termsSendState(
+  uid: string | undefined,
+  hold: TermsHold | null,
+  syncs: number
+): TermsSendState {
+  if (syncs === 0) return "accepted"
+  if (!uid || !hold || hold.uid !== uid) return "unknown"
+  return hold.terms
+}
+
+/** Reactive: the signed-in account's Terms, for what Home shows. */
+export function useTermsSendState(): Accessor<TermsSendState> {
+  const { user } = useAuth()
+  return () => termsSendState(user()?.uid, termsHold(), termsHoldSyncs())
 }
 
 /**
- * Home's dashboard (ContinueHome) or Ditto's chat. While consent is owed it
- * is always the chat, where the consent card is: the dashboard has its own
- * composer and every way into the app (DITTO-2776).
+ * Whether a send must wait for consent, for every path that sends
+ * (SendMessage's consentHold, Home's composer): nothing leaves before the
+ * person agrees, whatever surface it was typed on (DITTO-2776).
+ *
+ * - The chat is waiting on the consent card (first time or re-acceptance).
+ * - Or, with TermsSendHoldSync mounted (the signed-in app), the account's
+ *   Terms are owed or not known yet (still loading, failed, or not read for
+ *   this account): never open.
  */
-export function homeShowsDashboard(input: {
+export function chatHeldForConsent(uid?: string): boolean {
+  if (awaitingConsent(untrack(state)?.phase ?? null)) return true
+  return (
+    termsSendState(uid, untrack(termsHold), untrack(termsHoldSyncs)) !==
+    "accepted"
+  )
+}
+
+/**
+ * What Home shows. While consent is owed it is always Ditto's chat, where
+ * the consent card is: the dashboard has its own composer and every way
+ * into the app (DITTO-2776). While the Terms are not known yet, Home's own
+ * loading state, so an account whose Terms are current never sees the chat
+ * flash in place of its dashboard.
+ */
+export function homeSurfaceView(input: {
   pendingThread: boolean
   phase: ConversationalOnboardingPhase | null
-}): boolean {
-  return !input.pendingThread && !awaitingConsent(input.phase)
+  terms: TermsSendState
+}): "dashboard" | "chat" | "loading" {
+  if (input.pendingThread || awaitingConsent(input.phase)) return "chat"
+  if (input.terms === "owed") return "chat"
+  if (input.terms === "unknown") return "loading"
+  return "dashboard"
 }
 
 /** OnboardingGate only. */

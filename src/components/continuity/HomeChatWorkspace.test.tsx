@@ -299,12 +299,19 @@ describe("Home conversation UI", () => {
         screen.getByRole("button", { name: "Send to Home" })
       )
       await fireEvent.keyDown(input, { key: "Enter" })
-      // Not asked: no turn, and the question is still in the box.
+      // Not asked: no turn, the question is still in the box, and the
+      // composer says why, in place.
       expect(
         screen.queryByRole("region", { name: "Home conversation" })
       ).toBeNull()
       expect(screen.queryByText("One conversation to return to.")).toBeNull()
       expect(input).toHaveValue("Show my plans")
+      expect(screen.getByTestId("home-consent-hint")).toHaveTextContent(
+        "Agree to the Terms to start. Your question will wait here."
+      )
+      // Typing again clears the line.
+      await fireEvent.input(input, { target: { value: "Show my plans today" } })
+      expect(screen.queryByTestId("home-consent-hint")).toBeNull()
     } finally {
       setConversationalOnboarding(null)
     }

@@ -30,15 +30,17 @@ export default function TermsSendHoldSync() {
     () => {
       const uid = user()?.uid
       if (!uid) return null
-      if (skipTOSForLocalTesting()) return { uid, held: false }
+      if (skipTOSForLocalTesting()) return { uid, terms: "accepted" as const }
       // `status` is null until it is known for this account (a cached
       // acceptance counts at once; a cached refusal is re-checked first).
       const status = tos.status
       const current = tos.tos
+      if (!status || !current) return { uid, terms: "unknown" as const }
       return {
         uid,
-        held:
-          !status || !current || !hasAcceptedCurrentTOS(status, current, uid),
+        terms: hasAcceptedCurrentTOS(status, current, uid)
+          ? ("accepted" as const)
+          : ("owed" as const),
       }
     },
     (next) => {

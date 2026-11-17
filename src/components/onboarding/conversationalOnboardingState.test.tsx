@@ -3,7 +3,7 @@ import { createSignal, flush, Show } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import {
   chatHeldForConsent,
-  homeShowsDashboard,
+  homeSurfaceView,
   markWelcomeOnScreen,
   setConversationalOnboarding,
   useConversationalOnboarding,
@@ -57,20 +57,24 @@ describe("conversationalOnboardingState", () => {
 })
 
 describe("consent before anything is sent (DITTO-2776)", () => {
-  it("shows Home's dashboard only once consent is not owed", () => {
+  it("shows Home's dashboard only once the Terms are accepted and consent is not waiting", () => {
+    const view = (
+      pendingThread: boolean,
+      phase: Parameters<typeof homeSurfaceView>[0]["phase"],
+      terms: Parameters<typeof homeSurfaceView>[0]["terms"]
+    ) => homeSurfaceView({ pendingThread, phase, terms })
     // Today: the dashboard unless a chat draft is open.
-    expect(homeShowsDashboard({ pendingThread: false, phase: null })).toBe(true)
-    expect(homeShowsDashboard({ pendingThread: true, phase: null })).toBe(false)
-    expect(homeShowsDashboard({ pendingThread: false, phase: "agreed" })).toBe(
-      true
-    )
-    // Owed (first time or a newer version): always Ditto's chat, with the card.
-    expect(homeShowsDashboard({ pendingThread: false, phase: "consent" })).toBe(
-      false
-    )
-    expect(
-      homeShowsDashboard({ pendingThread: false, phase: "reconsent" })
-    ).toBe(false)
+    expect(view(false, null, "accepted")).toBe("dashboard")
+    expect(view(true, null, "accepted")).toBe("chat")
+    expect(view(false, "agreed", "accepted")).toBe("dashboard")
+    // The card waiting (first time or a newer version): Ditto's chat.
+    expect(view(false, "consent", "owed")).toBe("chat")
+    expect(view(false, "reconsent", "owed")).toBe("chat")
+    // Terms owed before the gate has decided (no phase yet): the chat too,
+    // never the dashboard and its composer.
+    expect(view(false, null, "owed")).toBe("chat")
+    // Terms not known yet: Home's loading state, not the dashboard.
+    expect(view(false, null, "unknown")).toBe("loading")
   })
 
   it("holds every send exactly while the card is waiting", () => {

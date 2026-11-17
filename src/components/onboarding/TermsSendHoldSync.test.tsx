@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   chatHeldForConsent,
   setConversationalOnboarding,
+  useTermsSendState,
 } from "./conversationalOnboardingState"
 import TermsSendHoldSync from "./TermsSendHoldSync"
 
@@ -57,6 +58,22 @@ describe("TermsSendHoldSync", () => {
     setStatus({ has_accepted: true, tos_version: "2.0" })
     flush()
     expect(chatHeldForConsent("fresh")).toBe(false)
+  })
+
+  it("tells Home unknown, then owed, then accepted", () => {
+    let terms: () => string = () => ""
+    render(() => {
+      terms = useTermsSendState()
+      return <TermsSendHoldSync />
+    })
+    flush()
+    expect(terms()).toBe("unknown")
+    setStatus({ has_accepted: false })
+    flush()
+    expect(terms()).toBe("owed")
+    setStatus({ has_accepted: true, tos_version: "2.0" })
+    flush()
+    expect(terms()).toBe("accepted")
   })
 
   it("does not hold an account whose Terms are current (control)", () => {
