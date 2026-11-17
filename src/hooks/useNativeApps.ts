@@ -281,6 +281,13 @@ export function useConnectNativeApp() {
   ) => {
     const signedInUser = user()
     if (busyApp() || !signedInUser) return
+    const desktop = isDesktopApp()
+    const groupMeDesktop =
+      desktop && appId === "groupme" && providerId === "groupme-native"
+    if (groupMeDesktop && !window.dittoDesktop?.auth?.groupMeConnectionPopup) {
+      toast.error(t(msg("Update Ditto Desktop to connect a GroupMe account.")))
+      return
+    }
     if (
       attempt?.id &&
       current(attempt) &&
@@ -302,10 +309,11 @@ export function useConnectNativeApp() {
     clearTimeout(settle)
     settle = undefined
     popup = null
-    const teamSnapDesktop =
-      isDesktopApp() && appId === "teamsnap" && providerId === "teamsnap-native"
+    const openIssuedDesktopPopup =
+      groupMeDesktop ||
+      (desktop && appId === "teamsnap" && providerId === "teamsnap-native")
     const popupFeatures = "popup,width=560,height=760"
-    if (!teamSnapDesktop) {
+    if (!openIssuedDesktopPopup) {
       popup = window.open("", "_blank", popupFeatures)
       if (!popup) {
         toast.error(t(msg("Allow pop-ups to connect this app.")))
@@ -347,9 +355,9 @@ export function useConnectNativeApp() {
       candidate.request = undefined
       candidate.id = result.attemptId
       candidate.ready = true
-      if (teamSnapDesktop) {
-        // Electron allows the provider's authorization URL once the API has
-        // issued it. The initial blank popup used on web is blocked there.
+      if (openIssuedDesktopPopup) {
+        // Keep the authorization in the session that received the binding
+        // cookie. Electron can validate the issued URL before opening it.
         popup = window.open(result.authorizationUrl, "_blank", popupFeatures)
         if (!popup) {
           forget()

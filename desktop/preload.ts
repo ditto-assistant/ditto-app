@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerLive: computerLivePreload,
   edgeNode: edgeNodePreload,
   auth: {
+    groupMeConnectionPopup: true,
     browserSignInProviders: Object.keys(BROWSER_SIGN_IN_PROVIDERS),
     browserSignIn: (options: { provider: string; pairingCode: string }) =>
       ipcRenderer.invoke("desktop:browser-sign-in", {
