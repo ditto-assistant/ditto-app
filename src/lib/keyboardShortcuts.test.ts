@@ -1,3 +1,4 @@
+import { normalizeHotkey } from "@tanstack/hotkeys"
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -73,6 +74,15 @@ describe("keyboard shortcuts", () => {
       alt: false,
       meta: false,
     })
+  })
+
+  it("registers a recorded physical key as a code", () => {
+    setKeyboardShortcut("open-settings", "Mod+Shift+[KeyY]")
+    flush()
+
+    expect(
+      normalizeHotkey(registerableKeyboardShortcut("open-settings"), "mac")
+    ).toBe("Mod+Shift+[KeyY]")
   })
 
   it("uses Option and comma to open settings in Safari", () => {
