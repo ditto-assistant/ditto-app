@@ -30,8 +30,11 @@ const [state, setState] = createSignal<State | null>(null)
 // last read it. It holds sends even before OnboardingGate has decided (it
 // waits on the flags and the setup record too), so a fresh account cannot
 // send in the moments before the consent card appears.
-/** `unknown`: still loading, failed, or not read for this account yet. */
-export type TermsSendState = "accepted" | "owed" | "unknown"
+/**
+ * `unknown`: still loading, or not read for this account yet. `error`: the
+ * read failed with nothing cached to go on; TermsSendHoldSync keeps retrying.
+ */
+export type TermsSendState = "accepted" | "owed" | "unknown" | "error"
 type TermsHold = { uid: string; terms: TermsSendState }
 const [termsHold, setTermsHold] = createSignal<TermsHold | null>(null)
 const [termsHoldSyncs, setTermsHoldSyncs] = createSignal(0, {
@@ -47,6 +50,21 @@ export function markTermsSendHoldSync(): void {
 /** TermsSendHoldSync only. */
 export function publishTermsSendHold(next: TermsHold | null): void {
   setTermsHold(next)
+}
+
+let termsRetry: (() => void) | null = null
+
+/** TermsSendHoldSync only: what Retry does. Returns the unregister. */
+export function answerTermsRetry(retry: () => void): () => void {
+  termsRetry = retry
+  return () => {
+    if (termsRetry === retry) termsRetry = null
+  }
+}
+
+/** Read the account's Terms status again now (the hint's Retry). */
+export function retryTermsStatus(): void {
+  termsRetry?.()
 }
 
 /**
@@ -70,14 +88,28 @@ export function useTermsSendState(): Accessor<TermsSendState> {
 }
 
 /**
+ * Reactive chatHeldForConsent for the signed-in account: for a composer that
+ * clears its "why" line once nothing holds it any more.
+ */
+export function useChatHeldForConsent(): Accessor<boolean> {
+  const { user } = useAuth()
+  return () =>
+    awaitingConsent(
+      state()?.uid === user()?.uid ? (state()?.phase ?? null) : null
+    ) ||
+    termsSendState(user()?.uid, termsHold(), termsHoldSyncs()) !== "accepted"
+}
+
+/**
  * Whether a send must wait for consent, for every path that sends
  * (SendMessage's consentHold, Home's composer): nothing leaves before the
  * person agrees, whatever surface it was typed on (DITTO-2776).
  *
  * - The chat is waiting on the consent card (first time or re-acceptance).
  * - Or, with TermsSendHoldSync mounted (the signed-in app), the account's
- *   Terms are owed or not known yet (still loading, failed, or not read for
- *   this account): never open.
+ *   Terms are owed or not known yet (still loading, not read for this
+ *   account, or the read failed): never open. The backend does not enforce
+ *   consent on prompts yet (DITTO-2938), so a failed read holds too.
  */
 export function chatHeldForConsent(uid?: string): boolean {
   if (awaitingConsent(untrack(state)?.phase ?? null)) return true
@@ -92,7 +124,8 @@ export function chatHeldForConsent(uid?: string): boolean {
  * the consent card is: the dashboard has its own composer and every way
  * into the app (DITTO-2776). While the Terms are not known yet, Home's own
  * loading state, so an account whose Terms are current never sees the chat
- * flash in place of its dashboard.
+ * flash in place of its dashboard. When the read failed, the dashboard: Home
+ * stays usable (its sends stay held, with a Retry) instead of loading forever.
  */
 export function homeSurfaceView(input: {
   pendingThread: boolean
@@ -102,6 +135,7 @@ export function homeSurfaceView(input: {
   if (input.pendingThread || awaitingConsent(input.phase)) return "chat"
   if (input.terms === "owed") return "chat"
   if (input.terms === "unknown") return "loading"
+  // "accepted", or "error": never stuck on the skeleton.
   return "dashboard"
 }
 

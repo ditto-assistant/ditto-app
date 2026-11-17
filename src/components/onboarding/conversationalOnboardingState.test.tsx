@@ -75,6 +75,11 @@ describe("consent before anything is sent (DITTO-2776)", () => {
     expect(view(false, null, "owed")).toBe("chat")
     // Terms not known yet: Home's loading state, not the dashboard.
     expect(view(false, null, "unknown")).toBe("loading")
+    // The read failed: the dashboard, never stuck on the skeleton (its sends
+    // stay held, with a Retry).
+    expect(view(false, null, "error")).toBe("dashboard")
+    // The card still wins over a failed read.
+    expect(view(false, "consent", "error")).toBe("chat")
   })
 
   it("holds every send exactly while the card is waiting", () => {

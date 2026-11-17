@@ -10,7 +10,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HomeTurn } from "@/hooks/useHomePanels"
 import type { HomePanelsResult } from "@/lib/homePanels"
-import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import {
+  answerTermsRetry,
+  markTermsSendHoldSync,
+  publishTermsSendHold,
+  setConversationalOnboarding,
+} from "@/components/onboarding/conversationalOnboardingState"
 import { HomeChatWorkspace } from "./HomeChatWorkspace"
 import {
   resetAwayDigest,
@@ -319,6 +324,99 @@ describe("Home conversation UI", () => {
     cleanup()
     mount()
     await send()
+  })
+
+  it("keeps a typed draft over a held example chip, and says why (DITTO-2776)", async () => {
+    setConversationalOnboarding({ uid: "alice", phase: "consent" })
+    try {
+      mount()
+      const input = screen.getByRole("textbox", {
+        name: "Ask Ditto about your Home",
+      })
+      await fireEvent.input(input, { target: { value: "my own words" } })
+      // A chip cannot be tapped over a draft: it is disabled while the box
+      // holds text, so it can never drop or replace what was typed.
+      const chip = screen.getByRole("button", {
+        name: /What needs my attention\?/,
+      })
+      expect(chip).toBeDisabled()
+      await fireEvent.click(chip)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Send to Home" })
+      )
+      expect(input).toHaveValue("my own words")
+      expect(screen.getByTestId("home-consent-hint")).toBeInTheDocument()
+      expect(
+        screen.queryByRole("region", { name: "Home conversation" })
+      ).toBeNull()
+    } finally {
+      setConversationalOnboarding(null)
+    }
+  })
+
+  it("clears the consent line once the Terms are accepted, not only on typing", async () => {
+    setConversationalOnboarding({ uid: "alice", phase: "consent" })
+    mount()
+    const input = screen.getByRole("textbox", {
+      name: "Ask Ditto about your Home",
+    })
+    await fireEvent.input(input, { target: { value: "Show my plans" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Send to Home" }))
+    expect(screen.getByTestId("home-consent-hint")).toBeInTheDocument()
+    // Agreed elsewhere (the card): the hold lifts and the line goes, with
+    // the question still waiting in the box.
+    setConversationalOnboarding(null)
+    await waitFor(() =>
+      expect(screen.queryByTestId("home-consent-hint")).toBeNull()
+    )
+    expect(input).toHaveValue("Show my plans")
+  })
+
+  it("says the Terms could not be read, holds the question, and retries (DITTO-2776)", async () => {
+    const retry = vi.fn()
+    const stopRetry = answerTermsRetry(retry)
+    render(() => {
+      markTermsSendHoldSync()
+      return null
+    })
+    publishTermsSendHold({ uid: "alice", terms: "error" })
+    try {
+      mount()
+      const hint = await screen.findByTestId("terms-read-hint")
+      expect(hint).toHaveTextContent(
+        "We couldn't confirm your Terms. Retrying…"
+      )
+      const input = screen.getByRole("textbox", {
+        name: "Ask Ditto about your Home",
+      })
+      await fireEvent.input(input, { target: { value: "Show my plans" } })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Send to Home" })
+      )
+      // Held: no turn, the question waits.
+      expect(
+        screen.queryByRole("region", { name: "Home conversation" })
+      ).toBeNull()
+      expect(input).toHaveValue("Show my plans")
+      await fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+      expect(retry).toHaveBeenCalledOnce()
+      // Recovered: accepted, so the line goes and the same question sends.
+      publishTermsSendHold({ uid: "alice", terms: "accepted" })
+      await waitFor(() =>
+        expect(screen.queryByTestId("terms-read-hint")).toBeNull()
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Send to Home" })
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByText("One conversation to return to.")
+        ).toBeInTheDocument()
+      )
+    } finally {
+      stopRetry()
+      publishTermsSendHold(null)
+    }
   })
 
   it("asks a follow-up as a second turn and keeps the first one", async () => {

@@ -32,7 +32,12 @@ import {
   X,
 } from "lucide-solid"
 import { useAuth } from "@/hooks/useAuth"
-import { chatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
+import {
+  chatHeldForConsent,
+  useChatHeldForConsent,
+  useTermsSendState,
+} from "@/components/onboarding/conversationalOnboardingState"
+import TermsReadHint from "@/components/onboarding/TermsReadHint"
 import { LiveModeButton } from "@/components/live/LiveModeDock"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
@@ -768,8 +773,14 @@ export function HomeChatWorkspace(props: {
   })
   const [draft, setDraft] = createSignal(restoredDraft)
   // A question asked before the Terms are accepted waits in the box, with a
-  // line saying why (DITTO-2776); typing again clears it.
+  // line saying why (DITTO-2776); typing again, or the hold lifting (the
+  // Terms accepted), clears it. A Terms read that failed has its own line.
   const [consentHint, setConsentHint] = createSignal(false)
+  const consentHeld = useChatHeldForConsent()
+  const termsState = useTermsSendState()
+  createEffect(consentHeld, (held) => {
+    if (!held) setConsentHint(false)
+  })
   useAutoResizeTextarea(() => input ?? null, { value: draft, maxHeight: 200 })
   // The composer is the page's primary action: take focus where that cannot
   // raise a soft keyboard over the dashboard. When Ditto is about to speak
@@ -1096,7 +1107,10 @@ export function HomeChatWorkspace(props: {
             </Show>
           </div>
         </form>
-        <Show when={consentHint()}>
+        <Show when={termsState() === "error"}>
+          <TermsReadHint class="mx-auto mt-2 max-w-[720px] px-2 text-sm text-muted-foreground" />
+        </Show>
+        <Show when={consentHint() && termsState() !== "error"}>
           <p
             role="status"
             data-testid="home-consent-hint"

@@ -18,7 +18,9 @@ import NativeNotificationPermissionPrompt from "@/components/NativeNotificationP
 import {
   awaitingConsent,
   useConversationalOnboarding,
+  useTermsSendState,
 } from "@/components/onboarding/conversationalOnboardingState"
+import TermsReadHint from "@/components/onboarding/TermsReadHint"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
@@ -64,6 +66,9 @@ export default function HomeScreen() {
   // card records it: no composer, and no AI-consent dialog of the shell's own.
   const onboardingPhase = useConversationalOnboarding()
   const consentInChat = () => awaitingConsent(onboardingPhase())
+  // The account's Terms could not be read: sends wait (DITTO-2776), so the
+  // composer says why and offers Retry while it is re-read with backoff.
+  const termsSendState = useTermsSendState()
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
@@ -285,6 +290,9 @@ export default function HomeScreen() {
                               <T>Agree to the Terms to start chatting.</T>
                             </span>
                           </div>
+                        </Match>
+                        <Match when={termsSendState() === "error"}>
+                          <TermsReadHint class="flex w-full items-center justify-center gap-1 border-t border-border px-3 py-3 text-sm text-muted-foreground" />
                         </Match>
                         <Match when={activeGraph().status === "loading"}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">

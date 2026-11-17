@@ -3,10 +3,11 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   chatHeldForConsent,
+  retryTermsStatus,
   setConversationalOnboarding,
   useTermsSendState,
 } from "./conversationalOnboardingState"
-import TermsSendHoldSync from "./TermsSendHoldSync"
+import TermsSendHoldSync, { TERMS_RETRY_DELAYS_MS } from "./TermsSendHoldSync"
 
 // DITTO-2776: no composer sends before the account has accepted the current
 // Terms, even before OnboardingGate has decided (no consent card yet).
@@ -14,6 +15,12 @@ import TermsSendHoldSync from "./TermsSendHoldSync"
 type Status = { has_accepted: boolean; tos_version?: string } | null
 const [uid, setUid] = createSignal("fresh")
 const [status, setStatus] = createSignal<Status>(null)
+const [readError, setReadError] = createSignal<string | null>(null)
+const refetch = vi.hoisted(() => vi.fn())
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQueryClient: () => ({ refetchQueries: refetch }),
+}))
 const current = { id: 2, version: "2.0", content: "", published_at: "" }
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -31,6 +38,9 @@ vi.mock("@/hooks/useTermsOfService", async (importOriginal) => {
       get tos() {
         return current
       },
+      get error() {
+        return readError()
+      },
     }),
   }
 })
@@ -40,6 +50,9 @@ afterEach(() => {
   setConversationalOnboarding(null)
   setUid("fresh")
   setStatus(null)
+  setReadError(null)
+  refetch.mockReset()
+  vi.useRealTimers()
   flush()
 })
 
@@ -74,6 +87,41 @@ describe("TermsSendHoldSync", () => {
     setStatus({ has_accepted: true, tos_version: "2.0" })
     flush()
     expect(terms()).toBe("accepted")
+  })
+
+  it("a failed read is `error`: held, re-read with backoff, released on recovery", () => {
+    vi.useFakeTimers()
+    let terms: () => string = () => ""
+    render(() => {
+      terms = useTermsSendState()
+      return <TermsSendHoldSync />
+    })
+    flush()
+    expect(terms()).toBe("unknown")
+    // The read fails with nothing cached: not loading any more.
+    setReadError("HTTP 500")
+    flush()
+    expect(terms()).toBe("error")
+    expect(chatHeldForConsent("fresh")).toBe(true)
+    // Re-read with backoff: once after the first delay, again after the next.
+    expect(refetch).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS[0])
+    expect(refetch).toHaveBeenCalledTimes(2) // status and the Terms document
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS[1] - 1)
+    expect(refetch).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(1)
+    expect(refetch).toHaveBeenCalledTimes(4)
+    // Retry reads it now.
+    retryTermsStatus()
+    expect(refetch).toHaveBeenCalledTimes(6)
+    // Recovered and accepted: released, and the re-reads stop.
+    setReadError(null)
+    setStatus({ has_accepted: true, tos_version: "2.0" })
+    flush()
+    expect(terms()).toBe("accepted")
+    expect(chatHeldForConsent("fresh")).toBe(false)
+    vi.advanceTimersByTime(120_000)
+    expect(refetch).toHaveBeenCalledTimes(6)
   })
 
   it("does not hold an account whose Terms are current (control)", () => {
