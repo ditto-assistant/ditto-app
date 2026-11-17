@@ -52713,6 +52713,26 @@
     "Older app mentions continue to resolve after you rename a connection when it is the only matching one. If you remove a connection or Ditto finds more than one match, it avoids showing a stale or incorrect app name.": {
       "hash": "d6c2a12586322e07",
       "source": "Older app mentions continue to resolve after you rename a connection when it is the only matching one. If you remove a connection or Ditto finds more than one match, it avoids showing a stale or incorrect app name."
+    },
+    "Accept the current Terms before sending": {
+      "hash": "64dc929c074a7fe6",
+      "source": "Accept the current Terms before sending"
+    },
+    "Agree to the Terms to start. Your question will wait here.": {
+      "hash": "a7732608b94c656e",
+      "source": "Agree to the Terms to start. Your question will wait here."
+    },
+    "If you need to accept the current Terms, Ditto shows you the consent card and holds messages until you do. This applies from Home and chat, and the To-dos page asks you to accept before you use it. If Ditto can't confirm your Terms status, it explains the issue and lets you retry.": {
+      "hash": "3113203f1c4628e5",
+      "source": "If you need to accept the current Terms, Ditto shows you the consent card and holds messages until you do. This applies from Home and chat, and the To-dos page asks you to accept before you use it. If Ditto can't confirm your Terms status, it explains the issue and lets you retry."
+    },
+    "Review Terms before chatting": {
+      "hash": "552f2c6d1a69f8b8",
+      "source": "Review Terms before chatting"
+    },
+    "We couldn't confirm your Terms. Retrying…": {
+      "hash": "319ad334c9e25966",
+      "source": "We couldn't confirm your Terms. Retrying…"
     }
   }
 }
