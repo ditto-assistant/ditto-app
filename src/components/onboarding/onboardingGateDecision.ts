@@ -96,3 +96,16 @@ export function decideOnboardingGate(input: {
     ? { kind: "onboarding", needsTerms: false }
     : { kind: "stay" }
 }
+
+/**
+ * Whether a settled gate decision for `uid` should be acted on. The gate
+ * decides once per account: a repeat result for the account it already
+ * decided is ignored, but a different account (an in-app switch, with the
+ * gate still mounted) gets its own decision and settlement.
+ */
+export function isNewGateDecision(
+  decidedUid: string | undefined,
+  uid: string
+): boolean {
+  return uid !== "" && uid !== decidedUid
+}

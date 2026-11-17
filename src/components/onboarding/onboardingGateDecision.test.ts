@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { decideOnboardingGate } from "./onboardingGateDecision"
+import {
+  decideOnboardingGate,
+  isNewGateDecision,
+} from "./onboardingGateDecision"
 
 const base = {
   tosKnown: true,
@@ -241,5 +244,20 @@ describe("decideOnboardingGate", () => {
           .kind
       ).toBe("stay")
     })
+  })
+})
+
+describe("isNewGateDecision", () => {
+  it("acts on the first decision for an account", () => {
+    expect(isNewGateDecision(undefined, "uid-a")).toBe(true)
+  })
+  it("ignores a repeat decision for the account already decided", () => {
+    expect(isNewGateDecision("uid-a", "uid-a")).toBe(false)
+  })
+  it("settles a different account after an in-app switch", () => {
+    expect(isNewGateDecision("uid-a", "uid-b")).toBe(true)
+  })
+  it("never acts on a signed-out result", () => {
+    expect(isNewGateDecision(undefined, "")).toBe(false)
   })
 })

@@ -23,7 +23,10 @@ import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import { noteOnboardingGateSettled } from "./conversationalOnboardingState"
-import { decideOnboardingGate } from "./onboardingGateDecision"
+import {
+  decideOnboardingGate,
+  isNewGateDecision,
+} from "./onboardingGateDecision"
 
 // Only a brand-new account ever opens it, so it stays out of the shell bundle.
 const WelcomeGateModal = lazy(() =>
@@ -108,7 +111,9 @@ export default function OnboardingGate() {
     retry: 1,
   })
 
-  let decided = false
+  // The account the gate last decided for. The gate stays mounted across an
+  // in-app account switch, so a decision is per account, not per mount.
+  let decidedUid: string | undefined
   createEffect(
     () => {
       const uid = user()?.uid ?? ""
@@ -153,8 +158,9 @@ export default function OnboardingGate() {
     },
     (result) => {
       const decision = result?.decision
-      if (decided || !result || !decision || decision.kind === "wait") return
-      decided = true
+      if (!result || !decision || decision.kind === "wait") return
+      if (!isNewGateDecision(decidedUid, result.uid)) return
+      decidedUid = result.uid
       noteOnboardingGateSettled(result.uid, decision.kind === "conversational")
       if (decision.kind === "conversational" || decision.kind === "reconsent") {
         // Ditto's own chat is where setup happens: open it, so the welcome
