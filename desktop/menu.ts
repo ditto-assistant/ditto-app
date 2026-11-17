@@ -7,6 +7,7 @@ interface DesktopMenuOptions {
   isMac: boolean
   isPackaged: boolean
   onCommand: (command: DesktopCommand) => void
+  onTraverseHistory: (offset: -1 | 1, windowId?: number) => void
   onOpenDocs: () => void
   onCheckUpdates?: () => void
 }
@@ -28,6 +29,7 @@ export function buildDesktopMenuTemplate({
   isMac,
   isPackaged,
   onCommand,
+  onTraverseHistory,
   onOpenDocs,
   onCheckUpdates,
 }: DesktopMenuOptions): MenuItemConstructorOptions[] {
@@ -98,6 +100,17 @@ export function buildDesktopMenuTemplate({
     {
       label: "View",
       submenu: [
+        {
+          label: "Back",
+          accelerator: isMac ? "Cmd+[" : "Alt+Left",
+          click: (_item, window) => onTraverseHistory(-1, window?.id),
+        },
+        {
+          label: "Forward",
+          accelerator: isMac ? "Cmd+]" : "Alt+Right",
+          click: (_item, window) => onTraverseHistory(1, window?.id),
+        },
+        { type: "separator" },
         ...(isPackaged
           ? []
           : ([
