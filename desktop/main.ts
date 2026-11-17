@@ -42,6 +42,7 @@ import {
   type DesktopCommand,
 } from "./menu"
 import {
+  canOpenSlackInstallPopup,
   classifyNavigationURL,
   classifyWindowOpenURL,
   createSecureWebPreferences,
@@ -79,6 +80,7 @@ const desktopAppURL = resolveDesktopAppURL({
 const authNavigationWebContents = new WeakSet<WebContents>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
+const slackInstallPopups = new WeakSet<WebContents>()
 const nativeRequire = createRequire(import.meta.url)
 let localRuntime:
   | {
@@ -518,6 +520,27 @@ function installNavigationGuards(contents: WebContents): void {
       "allow-auth-popup"
     ) {
       authNavigationWebContents.add(window.webContents)
+      if (
+        canOpenSlackInstallPopup(new URL(details.url), desktopAppURL.origin)
+      ) {
+        const popupContents = window.webContents
+        slackInstallPopups.add(popupContents)
+        popupContents.on(
+          "will-redirect",
+          (event, url, _isInPlace, isMainFrame) => {
+            if (
+              isMainFrame &&
+              classifyNavigationURL(url, desktopAppURL.origin, {
+                allowAuthNavigation: true,
+                allowSlackInstallNavigation: true,
+              }) !== "allow-in-app"
+            ) {
+              event.preventDefault()
+              logDesktopError("Blocked Slack install popup redirect")
+            }
+          }
+        )
+      }
     }
   })
 
@@ -527,6 +550,7 @@ function installNavigationGuards(contents: WebContents): void {
       desktopAppURL.origin,
       {
         allowAuthNavigation: authNavigationWebContents.has(contents),
+        allowSlackInstallNavigation: slackInstallPopups.has(contents),
       }
     )
 

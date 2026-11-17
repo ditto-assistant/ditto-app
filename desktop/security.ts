@@ -80,6 +80,7 @@ export type WindowOpenPolicyDecision =
 
 interface NavigationPolicyOptions {
   allowAuthNavigation?: boolean
+  allowSlackInstallNavigation?: boolean
 }
 
 interface DesktopAppURLOptions {
@@ -122,6 +123,7 @@ export const DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS = [
   "https://api.x.com",
   "https://twitter.com",
   "https://x.com",
+  "https://slack.com",
 ] as const
 
 const DESKTOP_CONTENT_SECURITY_POLICY = [
@@ -234,6 +236,53 @@ function isFirebaseAuthWidgetURL(url: URL, desktopAppOrigin: string): boolean {
     AUTH_CALLBACK_PATH_PREFIXES.some((pathPrefix) =>
       url.pathname.startsWith(pathPrefix)
     )
+  )
+}
+
+export function canOpenSlackInstallPopup(
+  url: URL,
+  desktopAppOrigin: string
+): boolean {
+  if (
+    url.origin !== "https://slack.com" ||
+    url.pathname !== "/oauth/v2/authorize" ||
+    url.username ||
+    url.password ||
+    url.hash
+  ) {
+    return false
+  }
+
+  const params = url.searchParams
+  const [redirect, duplicateRedirect] = params.getAll("redirect_uri")
+  const callback = redirect ? parseURL(redirect) : null
+  return (
+    /^\d+\.\d+$/.test(params.get("client_id") ?? "") &&
+    !!params.get("scope")?.trim() &&
+    !!params.get("state")?.trim() &&
+    duplicateRedirect === undefined &&
+    !!callback &&
+    isAllowedDesktopAppURL(callback) &&
+    (callback.origin === desktopAppOrigin ||
+      (callback.protocol === "https:" && !callback.port)) &&
+    callback.pathname === "/slack/callback" &&
+    !callback.username &&
+    !callback.password &&
+    !callback.search &&
+    !callback.hash
+  )
+}
+
+function isSlackInstallNavigationURL(value: string): boolean {
+  const url = parseURL(value)
+  return (
+    !!url &&
+    url.protocol === "https:" &&
+    !url.port &&
+    !url.username &&
+    !url.password &&
+    hostMatchesDomain(url.hostname, "slack.com") &&
+    /^\/(?:oauth\/?$|sign_?in(?:\/|$))/.test(url.pathname)
   )
 }
 
@@ -363,7 +412,7 @@ export function isAuthPopupURL(
     )
   }
 
-  return false
+  return canOpenSlackInstallPopup(url, desktopAppOrigin)
 }
 
 export function isAuthPopupNavigationURL(
@@ -390,15 +439,19 @@ export function isAllowedExternalURL(value: string): boolean {
 export function classifyNavigationURL(
   value: string,
   desktopAppOrigin: string,
-  { allowAuthNavigation = false }: NavigationPolicyOptions = {}
+  {
+    allowAuthNavigation = false,
+    allowSlackInstallNavigation = false,
+  }: NavigationPolicyOptions = {}
 ): NavigationPolicyDecision {
   if (isTrustedAppURL(value, desktopAppOrigin)) {
     return "allow-in-app"
   }
 
   if (
-    allowAuthNavigation &&
-    isAuthPopupNavigationURL(value, desktopAppOrigin)
+    (allowAuthNavigation &&
+      isAuthPopupNavigationURL(value, desktopAppOrigin)) ||
+    (allowSlackInstallNavigation && isSlackInstallNavigationURL(value))
   ) {
     return "allow-in-app"
   }

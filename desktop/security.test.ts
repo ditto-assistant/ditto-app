@@ -281,6 +281,90 @@ describe("desktop security policy", () => {
     ).toBe("open-external")
   })
 
+  describe("Slack bot installation", () => {
+    const authorization = (callback: string) =>
+      new URL(
+        "https://slack.com/oauth/v2/authorize?" +
+          new URLSearchParams({
+            client_id: "123456789.987654321",
+            scope: "commands,chat:write",
+            user_scope: "search:read",
+            redirect_uri: callback,
+            state: "fixture-state",
+          })
+      )
+
+    it.each([hostedOrigin, "https://app.heyditto.ai", "http://localhost:3000"])(
+      "opens workspace authorization for an app callback on %s",
+      (origin) => {
+        const url = authorization(origin + "/slack/callback")
+        expect(classifyWindowOpenURL(url.href, origin)).toBe("allow-auth-popup")
+        expect(classifyNavigationURL(url.href, origin)).toBe("block")
+      }
+    )
+
+    it.each([
+      "https://example.com/slack/callback",
+      "https://assistant.heyditto.ai.evil.example/slack/callback",
+      "https://assistant.heyditto.ai:444/slack/callback",
+      "https://user@assistant.heyditto.ai/slack/callback",
+      hostedOrigin + "/connect/oauth/slack",
+      hostedOrigin + "/slack/callback?next=unauthorized",
+      "http://localhost:9999/slack/callback",
+    ])("blocks a Slack install popup with callback %s", (callback) => {
+      expect(
+        classifyWindowOpenURL(authorization(callback).href, hostedOrigin)
+      ).toBe("block")
+    })
+
+    it("requires state and an unambiguous redirect URL", () => {
+      const url = authorization(hostedOrigin + "/slack/callback")
+      url.searchParams.delete("state")
+      expect(classifyWindowOpenURL(url.href, hostedOrigin)).toBe("block")
+      url.searchParams.set("state", "fixture-state")
+      url.searchParams.append(
+        "redirect_uri",
+        "https://example.com/slack/callback"
+      )
+      expect(classifyWindowOpenURL(url.href, hostedOrigin)).toBe("block")
+    })
+
+    it.each([
+      "https://workspace.slack.com/oauth?selected_team_id=T0TEST",
+      "https://slack.com/signin",
+      "https://workspace.slack.com/sign_in",
+    ])("keeps %s in an active Slack install popup", (url) => {
+      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowAuthNavigation: true,
+        })
+      ).toBe("block")
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowAuthNavigation: true,
+          allowSlackInstallNavigation: true,
+        })
+      ).toBe("allow-in-app")
+    })
+
+    it.each([
+      "http://workspace.slack.com/oauth",
+      "https://workspace.slack.com:444/oauth",
+      "https://user@workspace.slack.com/oauth",
+      "https://workspace.slack.com.example.com/oauth",
+      "https://workspace.slack.com/archives",
+      "https://example.com/signin",
+    ])("blocks %s even inside a Slack install popup", (url) => {
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowAuthNavigation: true,
+          allowSlackInstallNavigation: true,
+        })
+      ).toBe("block")
+    })
+  })
+
   it("allowlists trusted HTTPS external domains and subdomains", () => {
     for (const url of [
       "https://checkout.stripe.com/session/test",
@@ -555,6 +639,7 @@ describe("desktop security policy", () => {
       "https://api.x.com",
       "https://twitter.com",
       "https://x.com",
+      "https://slack.com",
     ])
     expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).not.toContain(hostedOrigin)
   })
