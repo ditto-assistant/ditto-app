@@ -124,6 +124,16 @@ export default function UpdateNotification() {
       versionBody,
       readyTitle,
     }) => {
+      if (held) {
+        // Nothing about updates shows over Ditto's welcome: not the waiting
+        // update, not "Ditto updated", not release notes. This effect runs
+        // again when the welcome leaves and publishes them then.
+        untrack(() => {
+          setNotificationScope(scope)
+          removeNotification("app-update:pending")
+        })
+        return
+      }
       // Write only a real change, and only over the value this decision read,
       // so it cannot overwrite a version another tab stored in between.
       if (notesOffer.pendingVersion !== pendingVersion) {
@@ -137,10 +147,7 @@ export default function UpdateNotification() {
         // The controller can mount before the chat shell; bind the same account
         // now so the shell does not subsequently clear an early update event.
         setNotificationScope(scope)
-        if ((state.needsRefresh || outdated) && held) {
-          // Waiting for the welcome to leave; the bell has no row either.
-          removeNotification("app-update:pending")
-        } else if (state.needsRefresh || outdated) {
+        if (state.needsRefresh || outdated) {
           upsertNotification({
             id: "app-update:pending",
             kind: "system",

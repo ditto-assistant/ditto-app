@@ -8037,6 +8037,9 @@ export default function SendMessage(props: SendMessageProps) {
           voiceAgent,
           onOpen: () => {
             ownedSubmission.streamOpened = true
+            // The server has the turn: a first message finishes
+            // conversational onboarding (ConversationalOnboardingController).
+            if (sameSubmissionAccount()) notePromptSent()
           },
           textCallback: (chunk) => {
             if (!sameSubmissionAccount()) return
@@ -8128,7 +8131,6 @@ export default function SendMessage(props: SendMessageProps) {
           },
         })
         if (!sameSubmissionAccount()) return { status: "completed" }
-        notePromptSent()
         // Immediately reset waiting state when prompt completes
         finishSubmissionWaiting()
         // Refocus the textarea on desktop so the user can type their next

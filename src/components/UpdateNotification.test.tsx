@@ -82,6 +82,30 @@ describe("update notifications", () => {
     )
   })
 
+  it("holds the 'Ditto updated' notice over the welcome too", () => {
+    Object.assign(mocks.state, { justUpdated: true, currentVersion: "2.2.0" })
+    const [welcome, setWelcome] = createSignal(true)
+    const Welcome = () => {
+      markWelcomeOnScreen()
+      return null
+    }
+    render(() => (
+      <>
+        <Show when={welcome()}>
+          <Welcome />
+        </Show>
+        <UpdateNotification />
+      </>
+    ))
+    flush()
+    expect(mocks.upsert).not.toHaveBeenCalled()
+    setWelcome(false)
+    flush()
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "app-updated:2.2.0" })
+    )
+  })
+
   it("still publishes an update the server requires over the welcome", () => {
     Object.assign(mocks.state, { status: "outdated", needsRefresh: true })
     const Welcome = () => {
