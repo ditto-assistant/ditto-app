@@ -13,6 +13,7 @@ import {
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
+  shouldHandOffMCPReconnectURL,
   shouldInjectDesktopContentSecurityPolicy,
   withDesktopContentSecurityPolicy,
 } from "./security"
@@ -34,6 +35,37 @@ describe("desktop security policy", () => {
         isPackaged: false,
       }).toString()
     ).toBe("http://localhost:3000/")
+  })
+
+  it("allows the custom MCP reconnect page on the desktop development hosts", () => {
+    for (const host of [
+      "ditto-app-dev.web.app",
+      "ditto-app-dev.firebaseapp.com",
+    ]) {
+      expect(
+        shouldHandOffMCPReconnectURL(
+          `https://${host}/settings/mcp?reconnect=server-1`
+        )
+      ).toBe(true)
+      expect(shouldHandOffMCPReconnectURL(`https://${host}/settings/mcp`)).toBe(
+        false
+      )
+      expect(
+        shouldHandOffMCPReconnectURL(
+          `https://${host}/settings/apps?reconnect=server-1`
+        )
+      ).toBe(false)
+      expect(
+        shouldHandOffMCPReconnectURL(
+          `https://${host}:8443/settings/mcp?reconnect=server-1`
+        )
+      ).toBe(false)
+    }
+    expect(
+      shouldHandOffMCPReconnectURL(
+        "https://unrelated.web.app/settings/mcp?reconnect=server-1"
+      )
+    ).toBe(false)
   })
 
   it("allows an explicit desktop URL override", () => {

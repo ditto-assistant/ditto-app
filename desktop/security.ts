@@ -227,6 +227,22 @@ export function isTrustedAppURL(
   return false
 }
 
+// The trusted renderer can hand off this settings page on the Firebase
+// development hosts, where the normal external-link policy allows no pages.
+export function shouldHandOffMCPReconnectURL(value: string): boolean {
+  const url = parseURL(value)
+  return Boolean(
+    url &&
+    url.protocol === "https:" &&
+    TRUSTED_APP_HOSTS.has(url.hostname) &&
+    !url.port &&
+    !url.username &&
+    !url.password &&
+    url.pathname === "/settings/mcp" &&
+    url.searchParams.get("reconnect")
+  )
+}
+
 function isFirebaseAuthWidgetURL(url: URL, desktopAppOrigin: string): boolean {
   return (
     (url.origin === desktopAppOrigin ||

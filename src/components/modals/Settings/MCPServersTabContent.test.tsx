@@ -222,6 +222,26 @@ describe("MCP reconnect deep link", () => {
     expect(popup.close).not.toHaveBeenCalled()
   })
 
+  it("hands a desktop reconnect to the same server in Ditto web", async () => {
+    const open = vi.fn()
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("open", open)
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+
+    openMCPReconnect("/connections/mcp?reconnect=srv-1")
+    renderTab()
+    flush()
+
+    await vi.waitFor(() => expect(openExternal).toHaveBeenCalledOnce())
+    const url = new URL(openExternal.mock.calls[0][0])
+    expect(url.origin).toBe(window.location.origin)
+    expect(url.pathname).toBe("/settings/mcp")
+    expect(url.searchParams.get("reconnect")).toBe("srv-1")
+    expect(url.searchParams.get("apiBase")).toBe("https://api.example.com")
+    expect(open).not.toHaveBeenCalled()
+    expect(mocks.startOAuth).not.toHaveBeenCalled()
+  })
+
   it("closes the reserved window without starting OAuth for an unknown server", () => {
     const popup = { close: vi.fn() }
     vi.stubGlobal(
