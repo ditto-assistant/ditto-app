@@ -7,7 +7,11 @@ import {
   For,
   Show,
 } from "solid-js"
-import type { AutomationTool, JSONSchema } from "@/api/automations"
+import {
+  type AutomationTool,
+  automationToolSection,
+  type JSONSchema,
+} from "@/api/automations"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
 import { JsCodeBlock } from "./JsCodeBlock"
@@ -39,7 +43,8 @@ export const CodeModeReference: Component<{
     () =>
       [...props.catalog].sort(
         (a, b) =>
-          GROUP_RANK(a.group) - GROUP_RANK(b.group) ||
+          GROUP_RANK(automationToolSection(a).rankAs) -
+            GROUP_RANK(automationToolSection(b).rankAs) ||
           a.name.localeCompare(b.name)
       ),
     [],
@@ -66,17 +71,30 @@ export const CodeModeReference: Component<{
     }[]
   >(
     () => {
-      const byGroup = new Map<string, AutomationTool[]>()
+      // A branded connector's tools are their own app section.
+      const byGroup = new Map<
+        string,
+        {
+          section: ReturnType<typeof automationToolSection>
+          items: AutomationTool[]
+        }
+      >()
       for (const tool of visible()) {
-        const items = byGroup.get(tool.group) ?? []
+        const section = automationToolSection(tool)
+        const items = byGroup.get(section.key)?.items ?? []
         items.push(tool)
-        byGroup.set(tool.group, items)
+        byGroup.set(section.key, { section, items })
       }
       return [...byGroup.entries()]
-        .sort(([a], [b]) => GROUP_RANK(a) - GROUP_RANK(b))
-        .map(([group, items]) => ({
+        .sort(
+          ([, a], [, b]) =>
+            GROUP_RANK(a.section.rankAs) - GROUP_RANK(b.section.rankAs)
+        )
+        .map(([group, { section, items }]) => ({
           group,
-          label: GROUP_LABELS[group] ? t(GROUP_LABELS[group]) : group,
+          label:
+            section.appName ??
+            (GROUP_LABELS[group] ? t(GROUP_LABELS[group]) : group),
           items,
         }))
     },

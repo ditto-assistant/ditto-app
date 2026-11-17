@@ -300,8 +300,10 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
+import { mcpServerMentionOptions } from "@/lib/mcpServerMentionOption"
 import {
   mentionAllowedByPolicy,
+  mentionPolicyTarget,
   mentionToolPolicy,
   mergeAppMentionOptions,
 } from "@/lib/mentionToolPolicy"
@@ -421,7 +423,6 @@ import {
   composerMentionDisplayToken,
   fuzzyFileScore,
   githubRepoMentionToken,
-  mcpServerMentionToken,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
   workflowMentionToken,
@@ -2803,23 +2804,12 @@ export default function SendMessage(props: SendMessageProps) {
             "mcpServers",
             authUser()?.uid,
           ])?.servers ?? [])
-    const servers = cachedMCPServers
-      .filter((server) => server.enabled)
-      .map((server) => {
-        const token = mcpServerMentionToken(server.name, server.id)
-        return {
-          key: `mcp:${server.id}`,
-          kind: "mcp_server" as const,
-          label: server.name,
-          detail: server.description?.trim() || "Connected MCP server",
-          token,
-          contextMention: {
-            type: "mcp_server" as const,
-            id: server.id,
-            token,
-          },
-        }
-      })
+    // A branded connector's server is offered as its app (under Apps, with
+    // its logo); a custom server under MCP servers.
+    const servers = mcpServerMentionOptions(
+      cachedMCPServers.filter((server) => server.enabled),
+      t
+    )
     const repos =
       githubRepos.isPending || githubRepos.status !== "success"
         ? []
@@ -2897,10 +2887,7 @@ export default function SendMessage(props: SendMessageProps) {
       ...servers,
       ...repos,
     ].filter((item) =>
-      mentionAllowedByPolicy(
-        { kind: item.kind, id: item.contextMention?.id ?? "" },
-        policy
-      )
+      mentionAllowedByPolicy(mentionPolicyTarget(item), policy)
     )
     return retainedMentionItems
   })
