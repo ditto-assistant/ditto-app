@@ -151,6 +151,10 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
       } else if (refusal?.kind === "needs_username") {
         setNeedsUsername(true)
       } else if (refusal?.kind === "unavailable") {
+        // The section hides once the refetch says so; say why first.
+        toast.error(
+          t(msg("Publishing agents isn't available on your account right now."))
+        )
         void query.refetch()
       } else {
         notifyError(error, t, {

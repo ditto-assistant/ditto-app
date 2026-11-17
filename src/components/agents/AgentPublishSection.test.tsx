@@ -4,6 +4,7 @@ import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
 import { notifyError } from "@/lib/errors"
+import { toast } from "@/lib/toast"
 
 const price = (credits: number) => ({
   fee_credits: credits,
@@ -227,6 +228,23 @@ describe("AgentPublishSection", () => {
       await screen.findByText("Check this name and try again.")
     ).toBeInTheDocument()
     expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it("says why when publishing is refused as unavailable", async () => {
+    renderSection()
+    await screen.findByTestId("agent-publish-section")
+    refuse = { status: 403, body: { code: "peer_publish_unavailable" } }
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Anyone on Ditto can message this agent",
+      })
+    )
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Publishing agents isn't available on your account right now."
+      )
+    )
     expect(notifyError).not.toHaveBeenCalled()
   })
 

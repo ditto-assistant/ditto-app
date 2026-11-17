@@ -7,7 +7,9 @@ import { PeerPriceSchema } from "@/lib/peerPrice"
  * can only be spent in Ditto.
  */
 
-export const PEER_EARNINGS_URL = "/api/v5/peer/earnings?limit=50"
+/** How many of the most recent entries the card lists; the totals count all. */
+export const PEER_EARNINGS_LIMIT = 50
+export const PEER_EARNINGS_URL = `/api/v5/peer/earnings?limit=${PEER_EARNINGS_LIMIT}`
 
 export const PeerEarningKindSchema = z.enum([
   "fee_earned",

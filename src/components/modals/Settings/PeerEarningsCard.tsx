@@ -1,6 +1,7 @@
-import { type Component, For, Show } from "solid-js"
+import { type Component, createMemo, For, Show } from "solid-js"
 import {
   earningDirection,
+  PEER_EARNINGS_LIMIT,
   PEER_EARNINGS_URL,
   PeerEarningsResponseSchema,
 } from "@/api/peerEarnings"
@@ -37,6 +38,18 @@ export const PeerEarningsCard: Component = () => {
   })
   const data = () => queryData(query)
   const entries = () => data()?.entries ?? []
+  // Rows keyed by what they show; two identical moves in the same
+  // millisecond are numbered, so every row keeps a key of its own and an
+  // entry arriving on top does not remount the others.
+  const rows = createMemo(() => {
+    const seen = new Map<string, number>()
+    return entries().map((entry) => {
+      const base = `${entry.at.getTime()}:${entry.kind}:${entry.credits}:${entry.label}`
+      const n = (seen.get(base) ?? 0) + 1
+      seen.set(base, n)
+      return { entry, key: n === 1 ? base : `${base}#${n}` }
+    })
+  })
   // A refusal (signed out, feature off) shows nothing, like no earnings; any
   // other failed load is said, so it never looks like an empty history.
   const failed = () => {
@@ -101,35 +114,46 @@ export const PeerEarningsCard: Component = () => {
           class="divide-y divide-border"
           aria-label={t(msg("Agent earnings"))}
         >
-          <For
-            each={entries()}
-            keyed={(e) => `${e.at.getTime()}:${e.kind}:${e.credits}:${e.label}`}
-          >
-            {(entry) => (
-              <li class="flex min-w-0 items-start justify-between gap-3 px-4 py-3 text-sm">
-                <div class="min-w-0">
-                  <div class="break-words">{entry().label}</div>
-                  <div class="text-xs text-muted-foreground">
-                    {dateFormat.format(entry().at)}
+          <For each={rows()} keyed={(row) => row.key}>
+            {(row) => {
+              const entry = () => row().entry
+              return (
+                <li class="flex min-w-0 items-start justify-between gap-3 px-4 py-3 text-sm">
+                  <div class="min-w-0">
+                    <div class="break-words">{entry().label}</div>
+                    <div class="text-xs text-muted-foreground">
+                      {dateFormat.format(entry().at)}
+                    </div>
                   </div>
-                </div>
-                <div
-                  class={cn(
-                    "shrink-0 text-right tabular-nums",
-                    earningDirection(entry()) === "in"
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-muted-foreground"
-                  )}
-                  title={entry().price.fee_label}
-                  data-testid="peer-earnings-amount"
-                >
-                  {earningDirection(entry()) === "in" ? "+" : "−"}
-                  {entry().price.fee_usd}
-                </div>
-              </li>
-            )}
+                  <div
+                    class={cn(
+                      "shrink-0 text-right tabular-nums",
+                      earningDirection(entry()) === "in"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-muted-foreground"
+                    )}
+                    title={entry().price.fee_label}
+                    data-testid="peer-earnings-amount"
+                  >
+                    {earningDirection(entry()) === "in" ? "+" : "−"}
+                    {entry().price.fee_usd}
+                  </div>
+                </li>
+              )
+            }}
           </For>
         </ul>
+        <Show when={entries().length >= PEER_EARNINGS_LIMIT}>
+          <p
+            class="px-4 py-3 text-xs text-muted-foreground"
+            data-testid="peer-earnings-capped"
+          >
+            <T>
+              Your latest <Var name="count">{PEER_EARNINGS_LIMIT}</Var>. The
+              totals above count all of them.
+            </T>
+          </p>
+        </Show>
       </SettingsGroup>
     </Show>
   )

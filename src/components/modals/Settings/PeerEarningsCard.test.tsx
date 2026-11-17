@@ -120,6 +120,38 @@ describe("PeerEarningsCard", () => {
     expect(screen.queryByText("Agent earnings")).toBeNull()
   })
 
+  it("lists two identical moves separately and says when the list is capped", async () => {
+    const same = {
+      at: "2026-11-17T16:00:00Z",
+      kind: "fee_earned",
+      direction: "in",
+      credits: 1_000_000,
+      price: price(1_000_000, "$0.001"),
+      label: "Earned from @alice messaging Travel agent",
+    }
+    const rest = Array.from({ length: 48 }, (_, i) => ({
+      ...same,
+      at: new Date(Date.UTC(2026, 10, 16, 0, i)).toISOString(),
+      label: `Earned from @bob #${i}`,
+    }))
+    body = {
+      balance_effect: {
+        earned: price(50_000_000, "$0.05"),
+        spent: price(0, "$0.00"),
+      },
+      entries: [same, { ...same }, ...rest],
+    }
+    renderCard()
+    expect(await screen.findByText("Agent earnings")).toBeInTheDocument()
+    expect(
+      screen.getAllByText("Earned from @alice messaging Travel agent")
+    ).toHaveLength(2)
+    expect(screen.getAllByTestId("peer-earnings-amount")).toHaveLength(50)
+    expect(screen.getByTestId("peer-earnings-capped")).toHaveTextContent(
+      "Your latest 50"
+    )
+  })
+
   it("says a failed load and retries it, instead of showing nothing", async () => {
     status = 500
     body = { status: 500, message: "boom", code: "unknown" }
