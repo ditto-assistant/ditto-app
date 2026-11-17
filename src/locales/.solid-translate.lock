@@ -52553,6 +52553,94 @@
     "Understand archived Spaces": {
       "hash": "a81bcb2651122c41",
       "source": "Understand archived Spaces"
+    },
+    "{0} keeps everything. {1} after its data moves.": {
+      "hash": "bd32ecfa5964f97a",
+      "source": "{0} keeps everything. {1} after its data moves."
+    },
+    "Agree to the Terms to start chatting.": {
+      "hash": "6fb90acc9f1b156b",
+      "source": "Agree to the Terms to start chatting."
+    },
+    "Before we start, a quick yes from you:": {
+      "hash": "fda286bbd5374537",
+      "source": "Before we start, a quick yes from you:"
+    },
+    "Ditto is still saving its latest memories": {
+      "hash": "0bf3ac84f00a129d",
+      "source": "Ditto is still saving its latest memories"
+    },
+    "Ditto is still saving the latest memories": {
+      "hash": "a3d90d8d7c364dc2",
+      "source": "Ditto is still saving the latest memories"
+    },
+    "Ditto is still saving this account's latest memories": {
+      "hash": "bec5712798713d5e",
+      "source": "Ditto is still saving this account's latest memories"
+    },
+    "Hey, I'm Ditto. I remember what matters to you and help in the apps you already use.": {
+      "hash": "cd115e1c96e7ee6c",
+      "source": "Hey, I'm Ditto. I remember what matters to you and help in the apps you already use."
+    },
+    "I agree": {
+      "hash": "99955b75e0544165",
+      "source": "I agree"
+    },
+    "I use AI to process what you share, so I can help": {
+      "hash": "9d340a5222f2c028",
+      "source": "I use AI to process what you share, so I can help"
+    },
+    "Keeps everything": {
+      "hash": "e3b95137d50e42fa",
+      "source": "Keeps everything"
+    },
+    "Merge history": {
+      "hash": "a0d1f0485a5ca655",
+      "source": "Merge history"
+    },
+    "One personal Space with both histories. Topics with the same name are combined; all memories are kept. Its chats come over as their own agent, named after this Space, next to your Main agent.": {
+      "hash": "0536af4ee75fe81b",
+      "source": "One personal Space with both histories. Topics with the same name are combined; all memories are kept. Its chats come over as their own agent, named after this Space, next to your Main agent."
+    },
+    "Review account merges with confidence": {
+      "hash": "2717e78007ff5c22",
+      "source": "Review account merges with confidence"
+    },
+    "See what Combine does and keep track of finished merges": {
+      "hash": "22d38e6dddfecc81",
+      "source": "See what Combine does and keep track of finished merges"
+    },
+    "Start with a prompt": {
+      "hash": "71ede043d1f2795d",
+      "source": "Start with a prompt"
+    },
+    "Thanks! Ask me anything to get started.": {
+      "hash": "34267241ffd22240",
+      "source": "Thanks! Ask me anything to get started."
+    },
+    "The merge wizard explains that Combine brings the other account’s chats into their own agent, and clearly identifies which account keeps its data and which Ditto will delete. Completed merges now remain available in Merge history. If Ditto is still saving recent memories, wait and try again.": {
+      "hash": "89b66cba81cb2153",
+      "source": "The merge wizard explains that Combine brings the other account’s chats into their own agent, and clearly identifies which account keeps its data and which Ditto will delete. Completed merges now remain available in Merge history. If Ditto is still saving recent memories, wait and try again."
+    },
+    "Wait a minute for its newest memories to finish saving, then try again, so none of them are left behind.": {
+      "hash": "534d0d0510632537",
+      "source": "Wait a minute for its newest memories to finish saving, then try again, so none of them are left behind."
+    },
+    "Wait a minute for them to finish saving, then try again.": {
+      "hash": "47fbc5c68ce4a55f",
+      "source": "Wait a minute for them to finish saving, then try again."
+    },
+    "We've updated our Terms. A quick yes to keep going:": {
+      "hash": "a4082569f3f0c568",
+      "source": "We've updated our Terms. A quick yes to keep going:"
+    },
+    "What's shared": {
+      "hash": "8ff4d52e95859d28",
+      "source": "What's shared"
+    },
+    "You agree to our Terms of Service": {
+      "hash": "95af20154a458962",
+      "source": "You agree to our Terms of Service"
     }
   }
 }
