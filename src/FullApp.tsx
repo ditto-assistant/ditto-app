@@ -33,6 +33,7 @@ import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import ConsentGate, {
   LinkedAPIConsentGate,
 } from "@/components/onboarding/ConsentGate"
+import { captureAccountExportLinkToken } from "@/lib/accountExportLink"
 import {
   ImageViewerProvider,
   MediaViewerModalScope,
@@ -101,6 +102,9 @@ const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
+const AccountExportDownload = lazy(
+  () => import("@/screens/AccountExportDownload")
+)
 const Todos = lazy(() => import("@/screens/Todos"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
@@ -538,6 +542,25 @@ const FullAppRouter = createRouter({
               </AuthenticatedRoute>
             </Loading>
           ),
+        },
+
+        {
+          // Where the full account export email lands (DITTO-2790). The
+          // link's secret is in the fragment, which the sign-in redirect does
+          // not keep, so it is captured before AuthenticatedRoute runs.
+          path: "/account-export/:id",
+          component: (props: RouteSectionProps) => {
+            captureAccountExportLinkToken(props.params.id ?? "")
+            return (
+              <Loading fallback={<PageLoader />}>
+                <AuthenticatedRoute>
+                  <Layout class="device-auth-layout">
+                    <AccountExportDownload />
+                  </Layout>
+                </AuthenticatedRoute>
+              </Loading>
+            )
+          },
         },
 
         {

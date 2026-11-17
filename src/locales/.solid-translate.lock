@@ -52305,6 +52305,238 @@
     "While you were away": {
       "hash": "f55eaca07cdde997",
       "source": "While you were away"
+    },
+    "Auto now uses the Ditto Router mark in the model picker, composer, and current-model details, making it easier to tell when Ditto is choosing a model for you.": {
+      "hash": "4dc2a8a1774f26a2",
+      "source": "Auto now uses the Ditto Router mark in the model picker, composer, and current-model details, making it easier to tell when Ditto is choosing a model for you."
+    },
+    "Recognize Ditto Auto": {
+      "hash": "a348b0aa7c49c93b",
+      "source": "Recognize Ditto Auto"
+    },
+    "See Ditto Router branding for Auto": {
+      "hash": "77c2ba2312646f9a",
+      "source": "See Ditto Router branding for Auto"
+    },
+    "A copy of everything in your account, including chats, memories, to-dos, settings and receipts, as files you can keep. We email you a download link when it's ready.": {
+      "hash": "8d72c83aab027a64",
+      "source": "A copy of everything in your account, including chats, memories, to-dos, settings and receipts, as files you can keep. We email you a download link when it's ready."
+    },
+    "A few items couldn't be included. The README in the download lists them and why.": {
+      "hash": "0bdcee3c02c4d155",
+      "source": "A few items couldn't be included. The README in the download lists them and why."
+    },
+    "Account, settings and consent": {
+      "hash": "6aa230a3609bea45",
+      "source": "Account, settings and consent"
+    },
+    "An export is already being prepared. We'll email you when it's ready.": {
+      "hash": "ea4c7f81cd3be93e",
+      "source": "An export is already being prepared. We'll email you when it's ready."
+    },
+    "Automations, recipes and workflows": {
+      "hash": "f1972fff12161b0b",
+      "source": "Automations, recipes and workflows"
+    },
+    "Billing receipts": {
+      "hash": "cfc7ae38f5a6516d",
+      "source": "Billing receipts"
+    },
+    "Connected chat apps: messages and contacts": {
+      "hash": "709b70884daf385b",
+      "source": "Connected chat apps: messages and contacts"
+    },
+    "Couldn't load your exports": {
+      "hash": "b525f9dfaa92d1f0",
+      "source": "Couldn't load your exports"
+    },
+    "Couldn't open your export": {
+      "hash": "a40b8515c47273a2",
+      "source": "Couldn't open your export"
+    },
+    "Couldn't start the download": {
+      "hash": "3385c64a32d51d48",
+      "source": "Couldn't start the download"
+    },
+    "Couldn't start your export": {
+      "hash": "38228b38477282d2",
+      "source": "Couldn't start your export"
+    },
+    "Ditto Router endpoints and traces": {
+      "hash": "ea607a8c5e70ffeb",
+      "source": "Ditto Router endpoints and traces"
+    },
+    "Email me a full export": {
+      "hash": "3ce5cfb07f44263c",
+      "source": "Email me a full export"
+    },
+    "Export your account by email": {
+      "hash": "89ca435545f4eb07",
+      "source": "Export your account by email"
+    },
+    "Feedback you sent": {
+      "hash": "91e209bbf36137ef",
+      "source": "Feedback you sent"
+    },
+    "Full exports aren't available right now. Try again later.": {
+      "hash": "41137a31a6c5d95e",
+      "source": "Full exports aren't available right now. Try again later."
+    },
+    "Full exports can't be prepared at the moment. Try again later.": {
+      "hash": "13b37d5a551abcb7",
+      "source": "Full exports can't be prepared at the moment. Try again later."
+    },
+    "Get a full account export download link": {
+      "hash": "4ca574c783fb17db",
+      "source": "Get a full account export download link"
+    },
+    "In Settings → Export & backup, request a full account export and receive an email when it’s ready. Open the link and sign in to download your files, connected apps, automations, and Router data; the download link is one-time and expires.": {
+      "hash": "9ae5736d51995f40",
+      "source": "In Settings → Export & backup, request a full account export and receive an email when it’s ready. Open the link and sign in to download your files, connected apps, automations, and Router data; the download link is one-time and expires."
+    },
+    "It was deleted on {0}. Ask for a new one any time.": {
+      "hash": "a058dad462cb70ae",
+      "source": "It was deleted on {0}. Ask for a new one any time."
+    },
+    "Memory spaces: memories, subjects, links and facts": {
+      "hash": "5fb5ba4901ddb93e",
+      "source": "Memory spaces: memories, subjects, links and facts"
+    },
+    "Not available right now": {
+      "hash": "64833438f39ec81d",
+      "source": "Not available right now"
+    },
+    "Not started": {
+      "hash": "ba35f0c47d862763",
+      "source": "Not started"
+    },
+    "Nothing was sent. You can ask for a new one now.": {
+      "hash": "06b08f58ef9b48c5",
+      "source": "Nothing was sent. You can ask for a new one now."
+    },
+    "Open the download link from your export email to download this file.": {
+      "hash": "167d8fabd222ea60",
+      "source": "Open the download link from your export email to download this file."
+    },
+    "Open the link we sent to {0} to download it. You'll be asked to sign in to this account.": {
+      "hash": "9f5617e4a9fe3981",
+      "source": "Open the link we sent to {0} to download it. You'll be asked to sign in to this account."
+    },
+    "Prepared {0}. The link works until {1}.": {
+      "hash": "32d2c8587cca2ed0",
+      "source": "Prepared {0}. The link works until {1}."
+    },
+    "Preparing your export": {
+      "hash": "12611bc17e43e8f5",
+      "source": "Preparing your export"
+    },
+    "Sending the email": {
+      "hash": "785116ff8608f8d6",
+      "source": "Sending the email"
+    },
+    "Sent to your email": {
+      "hash": "673ff645b46003a8",
+      "source": "Sent to your email"
+    },
+    "Sign in to the Ditto app to export your data.": {
+      "hash": "95c22cf321278502",
+      "source": "Sign in to the Ditto app to export your data."
+    },
+    "Size: {0}.": {
+      "hash": "c49ac632121023a8",
+      "source": "Size: {0}."
+    },
+    "That download link was already used. Press Download again.": {
+      "hash": "ae104a9b50ed64db",
+      "source": "That download link was already used. Press Download again."
+    },
+    "The link goes to {0} and expires after 7 days. One export a day.": {
+      "hash": "7d035ce87e0d5774",
+      "source": "The link goes to {0} and expires after 7 days. One export a day."
+    },
+    "The link goes to your account's verified email address.": {
+      "hash": "ad52a0d761ddad12",
+      "source": "The link goes to your account's verified email address."
+    },
+    "The link works until {0}.": {
+      "hash": "e9a3b7d0ca3cf326",
+      "source": "The link works until {0}."
+    },
+    "This export didn't finish, so there's nothing to download. You can ask for a new one in Settings, under Export & backup.": {
+      "hash": "3450b2b2a51d148c",
+      "source": "This export didn't finish, so there's nothing to download. You can ask for a new one in Settings, under Export & backup."
+    },
+    "This export has expired and was deleted. You can ask for a new one in Settings, under Export & backup.": {
+      "hash": "f11814049fc65c0f",
+      "source": "This export has expired and was deleted. You can ask for a new one in Settings, under Export & backup."
+    },
+    "This export is still being prepared. We'll email you when it's ready.": {
+      "hash": "ff37d165c8938517",
+      "source": "This export is still being prepared. We'll email you when it's ready."
+    },
+    "This export isn't ready to download yet.": {
+      "hash": "3b85957f21a73eb0",
+      "source": "This export isn't ready to download yet."
+    },
+    "This export wasn't found. It may belong to a different account: sign in to the account that asked for it.": {
+      "hash": "46196ef7a2e83be7",
+      "source": "This export wasn't found. It may belong to a different account: sign in to the account that asked for it."
+    },
+    "To download, open the link from your export email on this device. For your security the download needs that link and this account.": {
+      "hash": "6ea5ad6a4c852edd",
+      "source": "To download, open the link from your export email on this device. For your security the download needs that link and this account."
+    },
+    "Verify your email address first. The export link is sent there.": {
+      "hash": "5ce802463f162b60",
+      "source": "Verify your email address first. The export link is sent there."
+    },
+    "We'll email {0} when it's ready. This can take a few minutes; you can close this page.": {
+      "hash": "4cc8f5541bbfd9e7",
+      "source": "We'll email {0} when it's ready. This can take a few minutes; you can close this page."
+    },
+    "What's included": {
+      "hash": "9f05cde557b18609",
+      "source": "What's included"
+    },
+    "Where it goes": {
+      "hash": "4d1ca74fb716ec7b",
+      "source": "Where it goes"
+    },
+    "You've already asked for an export today. You can ask again tomorrow.": {
+      "hash": "9adbd158c7663a35",
+      "source": "You've already asked for an export today. You can ask again tomorrow."
+    },
+    "Your account holds more than one export can carry right now, so there's nothing to download. Nothing in your account changed.": {
+      "hash": "3e5a0ac97d51b2e2",
+      "source": "Your account holds more than one export can carry right now, so there's nothing to download. Nothing in your account changed."
+    },
+    "Your account is being deleted, so a new export can't be made.": {
+      "hash": "2a3cd5f30146ba27",
+      "source": "Your account is being deleted, so a new export can't be made."
+    },
+    "Your Ditto data export": {
+      "hash": "4648a6e0a81128d6",
+      "source": "Your Ditto data export"
+    },
+    "Your download should start now. If it doesn't, press Download again.": {
+      "hash": "607dc20b96062475",
+      "source": "Your download should start now. If it doesn't, press Download again."
+    },
+    "Your export is ready. We're emailing the link to {0}.": {
+      "hash": "5dd645950fa3a2fb",
+      "source": "Your export is ready. We're emailing the link to {0}."
+    },
+    "Your files: uploads, attachments, artifacts and images": {
+      "hash": "bc48c6d19101eb07",
+      "source": "Your files: uploads, attachments, artifacts and images"
+    },
+    "Your last export didn't finish": {
+      "hash": "dcd0dd22eae33bd0",
+      "source": "Your last export didn't finish"
+    },
+    "Your last export expired": {
+      "hash": "b0dd0d9c74310bac",
+      "source": "Your last export expired"
     }
   }
 }

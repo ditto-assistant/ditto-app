@@ -79,6 +79,19 @@ vi.mock("@/api/passport", async (importOriginal) => {
   }
 })
 
+// The full-export card (DITTO-2790) has its own tests; here it only has to
+// render beside the Passport card without reaching the network.
+vi.mock("@/hooks/useAccountExports", () => ({
+  useAccountExports: () => ({
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    isRefetchError: false,
+    error: null,
+    data: { exports: [], available: true },
+  }),
+  useRequestAccountExport: () => ({ isPending: false, mutate: vi.fn() }),
+}))
 vi.mock("@/components/GraphSwitcher", () => ({
   default: () => <button type="button">Choose workspace</button>,
 }))
@@ -143,7 +156,11 @@ describe("passport workspace safety", () => {
 
     await screen.findByText("100 B")
 
-    expect(container.querySelectorAll(".settings-group")).toHaveLength(2)
+    // The Passport download, the emailed full export, and the details.
+    expect(container.querySelectorAll(".settings-group")).toHaveLength(3)
+    expect(
+      screen.getByRole("button", { name: "Email me a full export" })
+    ).toBeEnabled()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(container.querySelector(".grid.grid-cols-2")).not.toBeNull()
 
