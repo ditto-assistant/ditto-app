@@ -78,7 +78,13 @@ export function onboardingStage(input: {
   if (!input.consented) return "consent"
   let stage: OnboardingStage = "consent"
   for (const candidate of ONBOARDING_STAGES) {
-    if (!candidate.steps.every((id) => resolved(input.steps, id))) break
+    // Consent is recorded (checked above), so it stands in for the chat
+    // stage's Terms step even when that step's write failed; later recorded
+    // decisions can still reveal their chrome.
+    const satisfied =
+      candidate.id === "chat" ||
+      candidate.steps.every((id) => resolved(input.steps, id))
+    if (!satisfied) break
     stage = candidate.id
   }
   // Consent is recorded even when the Terms step's own write is still on its

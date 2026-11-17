@@ -167,12 +167,21 @@ export default function OnboardingGate() {
         result.uid,
         conversationalModeFor(decision.kind)
       )
-      if (action.kind === "restore") {
-        setConversationalMode(action.mode)
-        setConversationalUid(result.uid)
+      if (action.kind !== "decide") {
+        // A returning account: settle its stage hint from the fresh decision
+        // (a setup that finished while switched away clears its stale hint),
+        // but never repeat one-time effects such as the welcome or a
+        // navigation.
+        noteOnboardingGateSettled(
+          result.uid,
+          decision.kind === "conversational"
+        )
+        if (action.kind === "restore") {
+          setConversationalMode(action.mode)
+          setConversationalUid(result.uid)
+        }
         return
       }
-      if (action.kind === "ignore") return
       decidedUids.add(result.uid)
       noteOnboardingGateSettled(result.uid, decision.kind === "conversational")
       const mode = conversationalModeFor(decision.kind)

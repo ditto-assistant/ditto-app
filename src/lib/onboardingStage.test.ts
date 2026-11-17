@@ -55,6 +55,31 @@ describe("onboardingStage", () => {
     )
   })
 
+  it("lets recorded consent stand in for a missing Terms step so later stages still advance", () => {
+    expect(
+      onboardingStage({
+        ...member,
+        steps: {
+          inbox: "skipped",
+          messaging: "completed",
+          "ai-apps": "skipped",
+        },
+      })
+    ).toBe("connect")
+    expect(
+      onboardingStage({
+        ...member,
+        steps: {
+          inbox: "completed",
+          messaging: "completed",
+          "ai-apps": "completed",
+          encryption: "skipped",
+          agents: "completed",
+        },
+      })
+    ).toBe("agents")
+  })
+
   it("advances one stage per group of resolved steps, skipped or done", () => {
     expect(
       onboardingStage({
