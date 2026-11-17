@@ -381,7 +381,7 @@ export function isAuthPopupNavigationURL(
 const TEAMSNAP_AUTH_ORIGIN = "https://auth.teamsnap.com"
 const TEAMSNAP_IDENTITY_ORIGIN = "https://identity.teamsnap.com"
 const TEAMSNAP_CALLBACK_PATH = "/api/v5/connected-apps/teamsnap/oauth/callback"
-const TEAMSNAP_CALLBACK_ORIGINS = new Set([
+const NATIVE_APP_API_ORIGINS = new Set([
   "https://api.heyditto.ai",
   "https://staging-api.heyditto.ai",
 ])
@@ -404,7 +404,7 @@ export function teamSnapPopupCallback(value: string): URL | null {
   const callback = target && duplicate === undefined ? parseURL(target) : null
   return callback &&
     callback.protocol === "https:" &&
-    TEAMSNAP_CALLBACK_ORIGINS.has(callback.origin) &&
+    NATIVE_APP_API_ORIGINS.has(callback.origin) &&
     callback.pathname === TEAMSNAP_CALLBACK_PATH &&
     !callback.username &&
     !callback.password &&
@@ -428,6 +428,54 @@ export function isTeamSnapPopupNavigation(
       url.origin === TEAMSNAP_IDENTITY_ORIGIN ||
       (url.origin === callback.origin && url.pathname === callback.pathname))
   )
+}
+
+const GROUPME_AUTH_ORIGIN = "https://oauth.groupme.com"
+const GROUPME_API_PATH = "/api/v5/connected-apps/groupme"
+const GROUPME_START_PATH = GROUPME_API_PATH + "/authorize"
+const GROUPME_BROWSER_PATHS = new Set([
+  GROUPME_START_PATH,
+  GROUPME_API_PATH + "/oauth/callback",
+  GROUPME_API_PATH + "/confirm",
+])
+
+export function nativeAppPopupNavigation(
+  value: string,
+  desktopAppOrigin: string
+): ((target: string) => boolean) | null {
+  const teamSnapCallback = teamSnapPopupCallback(value)
+  if (teamSnapCallback) {
+    return (target) =>
+      isTeamSnapPopupNavigation(target, teamSnapCallback) ||
+      isTrustedAppURL(target, desktopAppOrigin)
+  }
+
+  const start = parseURL(value)
+  if (
+    !start ||
+    !NATIVE_APP_API_ORIGINS.has(start.origin) ||
+    start.pathname !== GROUPME_START_PATH ||
+    start.username ||
+    start.password ||
+    start.hash ||
+    start.searchParams.size !== 1 ||
+    !/^[a-f0-9]{64}$/.test(start.searchParams.get("state") ?? "")
+  )
+    return null
+
+  return (target) => {
+    const url = parseURL(target)
+    return (
+      !!url &&
+      !url.username &&
+      !url.password &&
+      (url.origin === GROUPME_AUTH_ORIGIN ||
+        (url.origin === start.origin &&
+          GROUPME_BROWSER_PATHS.has(url.pathname)) ||
+        (url.pathname === "/connections/apps" &&
+          isTrustedAppURL(target, desktopAppOrigin)))
+    )
+  }
 }
 
 export function isAllowedExternalURL(value: string): boolean {

@@ -11,6 +11,7 @@ import {
   isAuthPopupURL,
   isTeamSnapPopupNavigation,
   isTrustedAppURL,
+  nativeAppPopupNavigation,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
@@ -425,6 +426,55 @@ describe("desktop security policy", () => {
     expect(
       isTeamSnapPopupNavigation("https://example.org/login", parsed!)
     ).toBe(false)
+  })
+
+  it("keeps GroupMe authorization and confirmation on the initiating API origin", () => {
+    const base = "https://api.heyditto.ai/api/v5/connected-apps/groupme"
+    const authorize = base + "/authorize?state=" + "a".repeat(64)
+    const navigate = nativeAppPopupNavigation(authorize, hostedOrigin)
+    expect(navigate).not.toBeNull()
+    expect(
+      nativeAppPopupNavigation(
+        authorize.replace("api.", "staging-api."),
+        hostedOrigin
+      )
+    ).not.toBeNull()
+    expect(
+      nativeAppPopupNavigation(
+        authorize.replace("api.heyditto.ai", "other.example"),
+        hostedOrigin
+      )
+    ).toBeNull()
+    expect(
+      nativeAppPopupNavigation(authorize + "&state=other", hostedOrigin)
+    ).toBeNull()
+    expect(nativeAppPopupNavigation(base + "/confirm", hostedOrigin)).toBeNull()
+    expect(
+      nativeAppPopupNavigation(
+        authorize.replace("https:", "http:"),
+        hostedOrigin
+      )
+    ).toBeNull()
+    expect(
+      nativeAppPopupNavigation(
+        authorize.replace("https://", "https://name@"),
+        hostedOrigin
+      )
+    ).toBeNull()
+
+    expect(navigate?.("https://oauth.groupme.com/oauth/authorize")).toBe(true)
+    expect(navigate?.(base + "/oauth/callback?access_token=placeholder")).toBe(
+      true
+    )
+    expect(navigate?.(base + "/confirm?state=example")).toBe(true)
+    expect(navigate?.(hostedOrigin + "/connections/apps")).toBe(true)
+    expect(navigate?.(hostedOrigin + "/chat")).toBe(false)
+    expect(navigate?.(base + "/providers/groupme-native/connect")).toBe(false)
+    expect(navigate?.(base.replace("api.", "staging-api.") + "/confirm")).toBe(
+      false
+    )
+    expect(navigate?.("https://oauth.groupme.com.other.example/")).toBe(false)
+    expect(navigate?.("https://user@oauth.groupme.com/")).toBe(false)
   })
 
   it("creates locked-down Electron webPreferences", () => {

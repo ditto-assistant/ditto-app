@@ -32,6 +32,8 @@ export type DittoDesktopGoogleSignInResult =
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
 export interface DittoDesktopAuthAPI {
+  /** Whether this shell can keep GroupMe authorization in its own session. */
+  groupMeConnectionPopup?: boolean
   /**
    * Providers this shell's browser sign-in accepts. Shells before Microsoft
    * sign-in (DITTO-2113) do not publish it.

@@ -78,28 +78,57 @@ describe("native app OAuth completion", () => {
     ))
     return { ...hook, dispose: view.unmount }
   }
-  it("opens the issued TeamSnap URL directly in Electron before checking the receipt", async () => {
+  it.each([
+    [
+      "teamsnap",
+      "teamsnap-native",
+      "https://auth.teamsnap.com/oauth/authorize",
+    ],
+    [
+      "groupme",
+      "groupme-native",
+      "https://api.heyditto.ai/api/v5/connected-apps/groupme/authorize",
+    ],
+  ])(
+    "opens the issued %s URL in Electron before checking the receipt",
+    async (app, provider, url) => {
+      vi.stubGlobal("dittoDesktop", {
+        platform: "electron",
+        auth: { groupMeConnectionPopup: true },
+      })
+      try {
+        mocks.connect.mockResolvedValue({
+          authorizationUrl: url,
+          attemptId: "attempt-a",
+        })
+        const hook = mount()
+        await hook.connect(app, provider)
+        expect(window.open).toHaveBeenCalledExactlyOnceWith(
+          url,
+          "_blank",
+          "popup,width=560,height=760"
+        )
+        expect(popup.location.href).toBe("")
+        expect(mocks.status).toHaveBeenCalledWith(
+          app,
+          provider,
+          "attempt-a",
+          expect.anything()
+        )
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
+
+  it("asks for a Desktop update before starting GroupMe on an older shell", async () => {
     vi.stubGlobal("dittoDesktop", { platform: "electron" })
     try {
-      const url = "https://auth.teamsnap.com/oauth/authorize"
-      mocks.connect.mockResolvedValue({
-        authorizationUrl: url,
-        attemptId: "attempt-a",
-      })
       const hook = mount()
-      await hook.connect("teamsnap", "teamsnap-native", { access: "read" })
-      expect(window.open).toHaveBeenCalledExactlyOnceWith(
-        url,
-        "_blank",
-        "popup,width=560,height=760"
-      )
-      expect(popup.location.href).toBe("")
-      expect(mocks.status).toHaveBeenCalledWith(
-        "teamsnap",
-        "teamsnap-native",
-        "attempt-a",
-        expect.anything()
-      )
+      await hook.connect("groupme", "groupme-native")
+      expect(mocks.toast).toHaveBeenCalledOnce()
+      expect(mocks.connect).not.toHaveBeenCalled()
+      expect(window.open).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
     }
