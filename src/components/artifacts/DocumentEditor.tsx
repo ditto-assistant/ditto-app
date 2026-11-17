@@ -11,6 +11,7 @@ import {
 import { Search } from "lucide-solid"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useDesktopChatOrFileLink } from "@/hooks/useDesktopChatOrFileLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import {
@@ -50,6 +51,7 @@ export default function DocumentEditor(props: {
 }) {
   const t = useT()
   const { viewArtifact } = useArtifactViewer()
+  const followDesktopLink = useDesktopChatOrFileLink()
   const { viewMemory } = useMemoryViewer()
   const { viewSubjectById } = useSubjectViewer()
   const [editor, setEditor] = createSignal<Editor>()
@@ -295,6 +297,7 @@ export default function DocumentEditor(props: {
           }}
           class="document-content-scroll doc-canvas"
           onClick={(event) => {
+            if (!canEdit() && followDesktopLink(event)) return
             const target =
               event.target instanceof Element
                 ? event.target.closest<HTMLElement>("[data-ditto-kind]")

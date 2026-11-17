@@ -1,6 +1,3 @@
-import { useInRouter, useNavigate } from "@solidjs/router"
-import { isDesktopApp } from "@/lib/platform"
-import { parsePathToView } from "@/lib/viewRoutes"
 import { queryData } from "@/lib/queryData"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
 import { marked, Marked, type Tokens } from "marked"
@@ -22,6 +19,7 @@ import {
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useDesktopChatOrFileLink } from "@/hooks/useDesktopChatOrFileLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -877,23 +875,9 @@ interface MarkdownRendererProps {
   math?: boolean
 }
 
-const productionAppOrigins = new Set([
-  "https://app.heyditto.ai",
-  "https://assistant.heyditto.ai",
-])
-
-function isChatOrArtifactPath(link: HTMLAnchorElement): boolean {
-  const { pathname, search } = link
-  return (
-    /^\/chat(?:\/[^/]+)?\/?$/.test(pathname) ||
-    (/^\/files(?:\/[^/]+)?\/?$/.test(pathname) &&
-      !!parsePathToView(pathname, search).artifactId?.trim())
-  )
-}
-
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const t = useT()
-  const navigate = isDesktopApp() && useInRouter() ? useNavigate() : undefined
+  const followDesktopLink = useDesktopChatOrFileLink()
   const cssClass = () => props.class || props.className || ""
 
   // Use the shared viewer hooks for handling memory and subject links
@@ -974,34 +958,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
 
-    // Keep chat and file links in the signed-in desktop window. Using the router
-    // also runs the same leave guard as Back and Forward.
-    if (
-      navigate &&
-      !e.defaultPrevented &&
-      e.button === 0 &&
-      !e.altKey &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.shiftKey
-    ) {
-      const link = target.closest<HTMLAnchorElement>("a[href]")
-      const { origin, protocol } = window.location
-      if (
-        link &&
-        link.protocol === protocol &&
-        (link.origin === origin ||
-          (productionAppOrigins.has(origin) &&
-            productionAppOrigins.has(link.origin))) &&
-        !link.username &&
-        !link.password &&
-        isChatOrArtifactPath(link)
-      ) {
-        e.preventDefault()
-        navigate(link.pathname + link.search + link.hash)
-        return
-      }
-    }
+    if (followDesktopLink(e)) return
 
     // Check for artifact link button
     const artifactButton = target.closest(
