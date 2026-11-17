@@ -8332,6 +8332,9 @@ export default function SendMessage(props: SendMessageProps) {
             // one row either way, never both.
             if (acceptedTurnID && adoptAcceptedTurn)
               adoptAcceptedTurn(acceptedTurnID)
+            // The server has the turn here too: a first message finishes
+            // conversational onboarding, as on the ack and stream-open paths.
+            if (!ownedSubmission.streamOpened) notePromptSent()
             if (holdStop) {
               if (acceptedTurnID) setActiveCommandTurnID(acceptedTurnID)
               setThreadWaiting(targetAgentID, true, undefined, target.kgID)

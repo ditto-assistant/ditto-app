@@ -131,6 +131,8 @@ export default function UpdateNotification() {
         untrack(() => {
           setNotificationScope(scope)
           removeNotification("app-update:pending")
+          removeNotification(`app-updated:${state.currentVersion}`)
+          removeNotification(`release-notes-ready:${state.currentVersion}`)
         })
         return
       }

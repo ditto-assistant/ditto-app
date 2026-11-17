@@ -99,6 +99,9 @@ describe("update notifications", () => {
     ))
     flush()
     expect(mocks.upsert).not.toHaveBeenCalled()
+    // One published before the welcome appeared is taken down, too.
+    expect(mocks.remove).toHaveBeenCalledWith("app-updated:2.2.0")
+    expect(mocks.remove).toHaveBeenCalledWith("release-notes-ready:2.2.0")
     setWelcome(false)
     flush()
     expect(mocks.upsert).toHaveBeenCalledWith(
