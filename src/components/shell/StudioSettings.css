@@ -1785,6 +1785,32 @@ html
   }
 }
 
+/* A focused field's ring paints up to 5px outside its border box (6px for the
+   billing disclosure), and every wrapper down to the Settings scroller clips
+   overflow. Fields sat flush against the scroller, so the ring of a
+   first-column field such as First name was cut off (DITTO-2878). Scrollers
+   pad by that gutter, and so does the page heading above them, so titles and
+   fields keep one shared edge. */
+html
+  .product-shell.studio-shell
+  .studio-settings-layout[data-space="settings"] {
+  --settings-focus-gutter: 6px;
+
+  & :is(.settings-page-head, .settings-surface-scroll, .account-scroll) {
+    padding-inline: var(--settings-focus-gutter);
+  }
+  /* The cap grows with the gutter, so Account keeps its 760px column. */
+  & .account-scroll {
+    max-width: calc(760px + 2 * var(--settings-focus-gutter));
+  }
+
+  /* These clips only rounded a card's corners; the sections are flat here. */
+  & .personalization-settings .interface-settings-group-body,
+  & .studio-profile-editor .settings-group-body {
+    overflow: visible;
+  }
+}
+
 /* Put the native scrollbar at the viewport edge. The content gutter belongs
    inside the scrolling panel, not around it. Profile has its own scroll owner. */
 @media (max-width: 1023px) {
