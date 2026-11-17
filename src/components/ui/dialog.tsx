@@ -24,7 +24,7 @@ import {
 import { T } from "@/i18n"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { lockAppRootForModal } from "@/lib/modal-accessibility"
-import { OverlayMountContext } from "@/lib/overlayMount"
+import { EnclosingDialogContext } from "@/lib/overlayMount"
 import {
   acquireTopDrawerDialog,
   createTopDrawerDialogSlot,
@@ -226,9 +226,14 @@ function DialogContent(
         )}
         {...rest}
       >
-        <OverlayMountContext value={DEFAULT_DIALOG_PORTAL_MOUNT}>
+        <EnclosingDialogContext
+          value={{
+            mount: DEFAULT_DIALOG_PORTAL_MOUNT,
+            close: () => context.close(),
+          }}
+        >
           {local.children}
-        </OverlayMountContext>
+        </EnclosingDialogContext>
         {!local.hideCloseButton && (
           <DialogCloseButtonPrimitive
             data-slot="dialog-close"

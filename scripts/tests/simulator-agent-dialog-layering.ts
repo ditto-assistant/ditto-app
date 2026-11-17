@@ -15,8 +15,8 @@
  *   (the label's 44px hit area must not reach over the first row);
  * - the reply's "More actions" menu opens and every item is topmost;
  * - Playwright can click a recalled row (its actionability check fails when
- *   another element would take the pointer), and doing so opens the memory
- *   viewer, which is itself topmost.
+ *   another element would take the pointer), and doing so closes the dialog
+ *   and opens the memory viewer, which is topmost.
  *
  * SCREENSHOT_DIR=<dir> saves screenshots. Exits non-zero on any failure and
  * on an empty match: a probe that inspected no rows must not read as a pass.
@@ -35,9 +35,11 @@ const VIEWPORTS = [
 type Hit = { label: string; topmost: boolean; covering: string }
 
 /**
- * Every match must be hit (itself or something inside it) at its centre and
- * 2px inside its top and bottom edges; one entry per match, naming the first
- * point that was covered.
+ * Every match must be hit (itself or something inside it) at nine points:
+ * its centre line and 2px inside its top and bottom edges, each sampled 8px
+ * from the left, at the centre and 8px from the right. Something narrow (a
+ * label's hit area) can cover one corner and miss the centre column. One
+ * entry per match, naming the first point that was covered.
  */
 async function topmost(page: Page, selector: string): Promise<Hit[]> {
   return page.evaluate((sel) => {
@@ -52,19 +54,26 @@ async function topmost(page: Page, selector: string): Promise<Hit[]> {
       .map((el) => {
         el.scrollIntoView({ block: "nearest" })
         const rect = el.getBoundingClientRect()
-        const x = rect.left + rect.width / 2
-        const points = [
-          ["centre", rect.top + rect.height / 2],
+        const columns = [
+          ["left", rect.left + 8],
+          ["middle", rect.left + rect.width / 2],
+          ["right", rect.right - 8],
+        ] as const
+        const rows = [
           ["top", rect.top + 2],
+          ["centre", rect.top + rect.height / 2],
           ["bottom", rect.bottom - 2],
         ] as const
         let covering = ""
-        for (const [where, y] of points) {
-          const hit = document.elementFromPoint(x, y)
-          if (!hit || !(hit === el || el.contains(hit))) {
-            covering = `${describe(hit)} at ${where}`
-            break
+        for (const [row, y] of rows) {
+          for (const [column, x] of columns) {
+            const hit = document.elementFromPoint(x, y)
+            if (!hit || !(hit === el || el.contains(hit))) {
+              covering = `${describe(hit)} at ${row}-${column}`
+              break
+            }
           }
+          if (covering) break
         }
         return {
           label: (el.textContent ?? "").trim().slice(0, 40),
@@ -185,13 +194,19 @@ try {
       await dialog
         .locator('[data-testid="recalled-memories-trigger"]')
         .click({ timeout: 5000 })
+    // Match the title by text, not role: a viewer opened under the dialog is
+    // aria-hidden by its background lock, which a role query cannot see.
     const viewer = page
-      .locator('[role="dialog"][data-modal-root="true"]')
-      .filter({ has: page.getByRole("heading", { name: /^(Memory|Your Prompt)$/ }) })
+      .locator('[data-modal-root="true"] h2')
+      .filter({ hasText: /^(Memory|Your Prompt)$/ })
     try {
       await page.locator(rows).first().click({ timeout: 5000 })
       await viewer.first().waitFor({ timeout: 8000 })
-      await page.waitForTimeout(300)
+      await page.waitForTimeout(500)
+      if (await dialog.isVisible())
+        failures.push(
+          `${viewport.name}: audit dialog still open over the viewer`
+        )
       if (dir)
         await page.screenshot({ path: `${dir}/${viewport.name}-viewer.png` })
       const viewerHits = await topmost(

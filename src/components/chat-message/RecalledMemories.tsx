@@ -11,6 +11,7 @@ import { createLazyRead } from "@/lib/lazyRead"
 import { useFeedChanged } from "./feedChanged"
 import { msg, useT } from "@/i18n"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { useCloseEnclosingDialog } from "@/lib/overlayMount"
 import {
   buildMemoryResultPreview,
   formatMemoryDate,
@@ -145,7 +146,12 @@ export default function RecalledMemories(props: {
       {(recalled) => {
         // Only a reply that recalled something needs the viewer.
         const { viewMemory } = useMemoryViewer()
+        // The viewer is its own window. Read inside a dialog (an agent
+        // message's audit view), the reply closes that dialog first, or the
+        // viewer opens underneath it.
+        const closeDialog = useCloseEnclosingDialog()
         const openMemory = (memory: SeedMemory) => {
+          closeDialog()
           void viewMemory(memory.pairID)
         }
         const memories = () => recalled().memories
