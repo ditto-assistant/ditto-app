@@ -571,6 +571,9 @@ export async function prompt(opts: {
   // Live Mode's Voice Agent sent this turn (@/lib/voiceAgentMessage). The
   // backend records it on the saved pair for the feed's label.
   voiceAgent?: boolean
+  // A Home conversation carried into this chat (DITTO-2915), by id: the
+  // backend reads its turns from the main agent's thread itself.
+  homeContext?: { sessionId: string }
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     const { simulatePrompt } =
@@ -645,6 +648,9 @@ export async function prompt(opts: {
     }
     if (opts.conversationStart) {
       body.conversationStart = opts.conversationStart
+    }
+    if (opts.homeContext) {
+      body.homeContext = opts.homeContext
     }
     if (opts.voiceAgent) {
       body.voiceAgent = true

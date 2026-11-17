@@ -85,6 +85,14 @@ const sessionSchema = z.strictObject({
   version: z.literal(2),
   backend: z.string().url().max(300),
   savedAt: z.number().int().nonnegative(),
+  /**
+   * The main agent's Home session these turns belong to (DITTO-2915). Absent
+   * on records written before Home chat lived in the main agent.
+   */
+  sessionId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,100}$/)
+    .optional(),
   messages: z.array(messageSchema).max(8),
   turns: z.array(savedTurnSchema).max(HOME_TURN_LIMIT),
   pending: pendingSchema,
@@ -105,6 +113,8 @@ export interface RestoredHomeTurn {
 
 /** What a restore hands back: the thread, plus what to fetch again. */
 export interface RestoredHomeSession {
+  /** The main agent's Home session, when the record names one. */
+  sessionId: string | null
   messages: HomeMessage[]
   /** Answered turns, oldest first. */
   turns: RestoredHomeTurn[]
@@ -184,10 +194,34 @@ function savedResult(
   }
 }
 
+/**
+ * One answered turn's "view" as the main agent's Home session stores it
+ * (DITTO-2915): the authored answer and the recipes for its evidence, never
+ * the fetched private rows. The same shape this device keeps locally.
+ */
+export function homeTurnView(
+  result: HomePanelsResult,
+  recipes?: HomeSessionRecipes | null
+): unknown {
+  return savedResult(result, recipes)
+}
+
+/** A stored view read back as a turn; null when it is not a valid view. */
+export function restoreHomeTurnView(
+  id: string,
+  question: string,
+  view: unknown
+): RestoredHomeTurn | null {
+  const parsed = savedResultSchema.safeParse(view)
+  return parsed.success ? restoredTurn(id, question, parsed.data) : null
+}
+
 /** The storable part of a live Home state; null when nothing is worth keeping. */
 export function serializeHomeSession(input: {
   backend: string
   now: number
+  /** The main agent's Home session these turns belong to. */
+  sessionId?: string | null
   messages: HomeMessage[]
   /** The thread. When omitted, `result` is stored as a single turn. */
   turns?: HomeSessionTurnInput[]
@@ -219,6 +253,7 @@ export function serializeHomeSession(input: {
     version: 2,
     backend: input.backend,
     savedAt: input.now,
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     messages: input.messages.slice(-8),
     turns: kept.map((turn) => ({
       id: turn.id,
@@ -301,6 +336,7 @@ export function parseHomeSession(
         : []
   const latest = turns.at(-1)
   return {
+    sessionId: session.version === 2 ? (session.sessionId ?? null) : null,
     messages: session.messages,
     turns,
     result: latest?.result ?? null,
