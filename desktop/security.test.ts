@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { discordBotInviteURL } from "../src/lib/discordOAuth.ts"
 import {
   classifyNavigationURL,
   classifyWindowOpenURL,
@@ -358,6 +359,24 @@ describe("desktop security policy", () => {
         }
       )
     ).toBe("allow-in-app")
+  })
+
+  it("hands the Ditto bot invite to the browser and blocks other Discord destinations", () => {
+    const invite = discordBotInviteURL()
+    expect(classifyWindowOpenURL(invite, hostedOrigin)).toBe("open-external")
+    expect(classifyNavigationURL(invite, hostedOrigin)).toBe("open-external")
+
+    expect(isAllowedExternalURL("https://discord.com/oauth2/authorize")).toBe(
+      false
+    )
+    expect(isAllowedExternalURL("https://discord.com/channels/@me")).toBe(false)
+    expect(
+      isAllowedExternalURL(invite + "&redirect_uri=https://example.com")
+    ).toBe(false)
+
+    const otherBot = new URL(invite)
+    otherBot.searchParams.set("client_id", "1111111111111111111")
+    expect(isAllowedExternalURL(otherBot.href)).toBe(false)
   })
 
   it("allows OAuth popups but hands normal external windows to the browser", () => {
