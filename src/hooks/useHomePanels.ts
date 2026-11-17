@@ -8,6 +8,11 @@ import {
   flush,
   onCleanup,
 } from "solid-js"
+import {
+  getHomeChatSession,
+  newHomeChatId,
+  putHomeChatTurn,
+} from "@/api/homeChatSession"
 import { requestHomeData } from "@/api/homeData"
 import { searchHomeMemories } from "@/api/homeMemorySearch"
 import { type HomeQueryProgress, requestHomePanels } from "@/api/homePanels"
@@ -26,9 +31,12 @@ import {
   HOME_TURN_LIMIT,
   homeSessionKey,
   type HomeSessionRecipes,
+  homeTurnView,
   pruneHomeSessions,
   readHomeSession,
   type RestoredHomeSession,
+  type RestoredHomeTurn,
+  restoreHomeTurnView,
   writeHomeSession,
 } from "@/lib/homeSession"
 
@@ -58,6 +66,12 @@ const FAILURE_SETTLE_MS = 1_500
 
 interface HomeState {
   identity: string
+  /**
+   * The main agent's Home session (DITTO-2915). Every answered turn is
+   * recorded in the main agent's thread under this id; a reset starts a new
+   * one. Carried into another agent as context by id, never as text.
+   */
+  sessionId: string
   busy: boolean
   progress: HomeQueryProgress | null
   error: string | null
@@ -77,9 +91,12 @@ interface HomeState {
 
 /**
  * Plans Home views from read-only sources. The thread of questions and answers
- * is kept on this device (src/lib/homeSession.ts) so a reload or a return to
- * Home shows it again (DITTO-2146); the evidence behind each answer is fetched
- * again, never stored.
+ * is a "home chat" session in the main agent's own thread (DITTO-2915): each
+ * answered turn is written there, and a Home with nothing cached on this
+ * device brings the session back from it. The device keeps a copy
+ * (src/lib/homeSession.ts) so a reload shows the thread at once and an
+ * interrupted question survives (DITTO-2146); the evidence behind each answer
+ * is fetched again, never stored.
  */
 export function useHomePanels(options: {
   scopeKey: Accessor<string>
@@ -98,6 +115,8 @@ export function useHomePanels(options: {
   result: Accessor<HomePanelsResult | null>
   restored: Accessor<boolean>
   interrupted: Accessor<string | null>
+  /** The main agent's Home session, once a turn has been asked or restored. */
+  sessionId: Accessor<string | null>
   submit: (text: string) => Promise<HomePanelsResult | null>
   stop: () => void
   reset: () => void
@@ -151,38 +170,40 @@ export function useHomePanels(options: {
       backend: getAPIBaseURL(),
     })
     if (!saved || (!saved.turns.length && !saved.interrupted)) return null
-    return {
-      saved,
-      state: {
-        identity: identity(),
-        busy: false,
-        progress: null,
-        error: saved.interrupted ? interruptedMessage() : null,
-        messages: saved.messages,
-        turns: saved.turns.map((turn) => ({
-          id: turn.id,
-          question: turn.question,
-          result: turn.result,
-          status: "done",
-        })),
-        restored: true,
-        interrupted: saved.interrupted,
-        recipes: Object.fromEntries(
-          saved.turns.map((turn) => [
-            turn.id,
-            {
-              dataRecipes: turn.dataRecipes,
-              memoryRecipe: turn.memoryRecipe,
-            },
-          ])
-        ),
-      },
-    }
+    return { saved, state: restoredState(saved) }
   }
+
+  /** A saved session, from this device or the main agent, as a state. */
+  const restoredState = (saved: RestoredHomeSession): HomeState => ({
+    identity: identity(),
+    sessionId: saved.sessionId ?? newHomeChatId(),
+    busy: false,
+    progress: null,
+    error: saved.interrupted ? interruptedMessage() : null,
+    messages: saved.messages,
+    turns: saved.turns.map((turn) => ({
+      id: turn.id,
+      question: turn.question,
+      result: turn.result,
+      status: "done",
+    })),
+    restored: true,
+    interrupted: saved.interrupted,
+    recipes: Object.fromEntries(
+      saved.turns.map((turn) => [
+        turn.id,
+        {
+          dataRecipes: turn.dataRecipes,
+          memoryRecipe: turn.memoryRecipe,
+        },
+      ])
+    ),
+  })
 
   /** What the store keeps of a state: its answered turns and their recipes. */
   const sessionInput = (state: HomeState, pending: string | null) => ({
     backend: getAPIBaseURL(),
+    sessionId: state.sessionId,
     messages: state.messages,
     turns: state.turns.flatMap((turn) =>
       turn.status === "done" && turn.result
@@ -326,6 +347,101 @@ export function useHomePanels(options: {
   }
   if (initial) refreshEvidence(initial.saved, initial.state.identity)
 
+  /**
+   * Write an answered turn into the main agent's Home session. Best effort:
+   * the answer is already on screen and on this device, and the write is
+   * idempotent (session id + turn id), so a lost one costs only the main
+   * agent's copy of that turn.
+   */
+  const recordTurn = (value: HomeState, turnId: string) => {
+    const user = options.user()
+    const turn = value.turns.find((entry) => entry.id === turnId)
+    if (!user?.uid || turn?.status !== "done" || !turn.result) return
+    void putHomeChatTurn({
+      user,
+      graphId: options.graphId?.() ?? "",
+      sessionId: value.sessionId,
+      turnId,
+      question: turn.question,
+      answer: turn.result.message,
+      view: homeTurnView(turn.result, value.recipes[turnId] ?? null),
+      backendURL: getAPIBaseURL(),
+    }).catch((cause: unknown) => {
+      console.warn("[home] could not record the turn in the main agent", cause)
+    })
+  }
+
+  /**
+   * Nothing cached on this device: bring the Home session back from the main
+   * agent's thread. Adopted only while Home is still empty for the identity
+   * that asked, so a question asked meanwhile is never replaced.
+   */
+  let serverController: AbortController | null = null
+  const restoreFromMainAgent = () => {
+    serverController?.abort()
+    serverController = null
+    const user = options.user()
+    if (!user?.uid || current()) return
+    const controller = new AbortController()
+    serverController = controller
+    const forIdentity = identity()
+    void getHomeChatSession({
+      user,
+      graphId: options.graphId?.() ?? "",
+      backendURL: getAPIBaseURL(),
+      signal: controller.signal,
+    })
+      .then((session) => {
+        if (
+          !session ||
+          disposed ||
+          controller.signal.aborted ||
+          identity() !== forIdentity ||
+          state()?.identity === forIdentity
+        )
+          return
+        const turns = session.turns.slice(-HOME_TURN_LIMIT).flatMap((turn) => {
+          const restored = restoreHomeTurnView(
+            turn.turnId,
+            turn.question,
+            turn.view,
+            turn.answer
+          )
+          return restored ? [restored] : []
+        })
+        if (!turns.length) return
+        const latest = turns.at(-1) as RestoredHomeTurn
+        const saved: RestoredHomeSession = {
+          sessionId: session.sessionId,
+          messages: turns.slice(-4).flatMap((turn) => [
+            {
+              id: `${turn.id}:q`,
+              role: "user" as const,
+              content: turn.question,
+            },
+            {
+              id: `${turn.id}:a`,
+              role: "assistant" as const,
+              content: turn.result.message,
+            },
+          ]),
+          turns,
+          result: latest.result,
+          dataRecipes: latest.dataRecipes,
+          memoryRecipe: latest.memoryRecipe,
+          interrupted: null,
+        }
+        const next = restoredState(saved)
+        setState(next)
+        persist(next)
+        refreshEvidence(saved, next.identity)
+      })
+      .catch(() => {
+        // The main agent's copy is a convenience here; Home still works.
+      })
+  }
+  if (!initial) restoreFromMainAgent()
+
   const request = useMutation(() => ({
     mutationFn: requestHomePanels,
     retry: false,
@@ -361,6 +477,8 @@ export function useHomePanels(options: {
     stop()
     restoreController?.abort()
     restoreController = null
+    serverController?.abort()
+    serverController = null
     setState(null)
     persist(null)
   }
@@ -377,6 +495,7 @@ export function useHomePanels(options: {
     const next = restoreState()
     setState(next?.state ?? null)
     if (next) refreshEvidence(next.saved, next.state.identity)
+    else restoreFromMainAgent()
   })
   onCleanup(() => {
     // Leaving Home inside the app is not an unload: a failure still clears.
@@ -387,6 +506,8 @@ export function useHomePanels(options: {
     activeController = null
     restoreController?.abort()
     restoreController = null
+    serverController?.abort()
+    serverController = null
     // Unmounting mid-answer (leaving Home) is not a reload: the request is
     // gone, so the saved pending marker is what offers the question again.
   })
@@ -406,6 +527,7 @@ export function useHomePanels(options: {
       ? { ...previous, restored: false, interrupted: null }
       : {
           identity: capturedIdentity,
+          sessionId: newHomeChatId(),
           busy: false,
           progress: null,
           error: null,
@@ -534,7 +656,10 @@ export function useHomePanels(options: {
           ],
         }
       })
-      if (answered) persist(answered)
+      if (answered) {
+        persist(answered)
+        recordTurn(answered, turnId)
+      }
       return plan
     } catch (cause) {
       if (!isCurrent()) return null
@@ -600,6 +725,7 @@ export function useHomePanels(options: {
     result: () => latestResult(current()?.turns ?? []),
     restored: () => current()?.restored ?? false,
     interrupted: () => current()?.interrupted ?? null,
+    sessionId: () => current()?.sessionId ?? null,
     submit,
     stop,
     reset,

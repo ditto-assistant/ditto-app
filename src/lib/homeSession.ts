@@ -85,6 +85,14 @@ const sessionSchema = z.strictObject({
   version: z.literal(2),
   backend: z.string().url().max(300),
   savedAt: z.number().int().nonnegative(),
+  /**
+   * The main agent's Home session these turns belong to (DITTO-2915). Absent
+   * on records written before Home chat lived in the main agent.
+   */
+  sessionId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,100}$/)
+    .optional(),
   messages: z.array(messageSchema).max(8),
   turns: z.array(savedTurnSchema).max(HOME_TURN_LIMIT),
   pending: pendingSchema,
@@ -105,6 +113,8 @@ export interface RestoredHomeTurn {
 
 /** What a restore hands back: the thread, plus what to fetch again. */
 export interface RestoredHomeSession {
+  /** The main agent's Home session, when the record names one. */
+  sessionId: string | null
   messages: HomeMessage[]
   /** Answered turns, oldest first. */
   turns: RestoredHomeTurn[]
@@ -184,10 +194,77 @@ function savedResult(
   }
 }
 
+/**
+ * One answered turn's "view" as the main agent's Home session stores it
+ * (DITTO-2915): the authored answer and the recipes for its evidence, never
+ * the fetched private rows. The same shape this device keeps locally.
+ */
+export function homeTurnView(
+  result: HomePanelsResult,
+  recipes?: HomeSessionRecipes | null,
+  maxBytes: number = HOME_TURN_VIEW_MAX_BYTES
+): unknown {
+  const full = savedResult(result, recipes)
+  if (viewBytes(full) <= maxBytes) return full
+  // Too large for the main agent's copy: keep the answer as a brief card, so
+  // the turn is still recorded and still comes back as what Ditto said.
+  return answerOnlyView(result.message)
+}
+
+/**
+ * The most a turn's view may take in the main agent's session (DITTO-2915).
+ * The backend refuses more (12 KiB; pair metadata is bounded at 16 KiB).
+ */
+export const HOME_TURN_VIEW_MAX_BYTES = 12_000
+
+function viewBytes(view: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(view)).length
+}
+
+function answerOnlyView(answer: string): SavedResult | null {
+  const text = answer.trim().slice(0, 2_000)
+  const parsed = savedResultSchema.safeParse({
+    plan: {
+      message: text,
+      filter: null,
+      panels: [
+        {
+          id: "home-answer",
+          title: "Ditto",
+          layout: "brief",
+          body: text,
+          sourceIds: [],
+        },
+      ],
+    },
+    requests: [],
+    dataRecipes: [],
+  })
+  return parsed.success ? parsed.data : null
+}
+
+/**
+ * A stored view read back as a turn. A view that is missing or no longer
+ * valid comes back as its answer text, when there is one; otherwise null.
+ */
+export function restoreHomeTurnView(
+  id: string,
+  question: string,
+  view: unknown,
+  answer?: string
+): RestoredHomeTurn | null {
+  const parsed = savedResultSchema.safeParse(view)
+  if (parsed.success) return restoredTurn(id, question, parsed.data)
+  const fallback = answer ? answerOnlyView(answer) : null
+  return fallback ? restoredTurn(id, question, fallback) : null
+}
+
 /** The storable part of a live Home state; null when nothing is worth keeping. */
 export function serializeHomeSession(input: {
   backend: string
   now: number
+  /** The main agent's Home session these turns belong to. */
+  sessionId?: string | null
   messages: HomeMessage[]
   /** The thread. When omitted, `result` is stored as a single turn. */
   turns?: HomeSessionTurnInput[]
@@ -219,6 +296,7 @@ export function serializeHomeSession(input: {
     version: 2,
     backend: input.backend,
     savedAt: input.now,
+    ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     messages: input.messages.slice(-8),
     turns: kept.map((turn) => ({
       id: turn.id,
@@ -301,6 +379,7 @@ export function parseHomeSession(
         : []
   const latest = turns.at(-1)
   return {
+    sessionId: session.version === 2 ? (session.sessionId ?? null) : null,
     messages: session.messages,
     turns,
     result: latest?.result ?? null,

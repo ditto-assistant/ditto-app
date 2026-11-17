@@ -1,6 +1,11 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import {
+  clearHomeContext,
+  homeContextFor,
+  pendingHomeContext,
+} from "@/lib/homeContextAttachment"
 import { consumeComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 const mocks = vi.hoisted(() => ({
@@ -56,72 +61,17 @@ vi.mock("@/lib/haptics", () => ({
   triggerHaptic: vi.fn(),
 }))
 
-import {
-  buildHomeHandoffDraft,
-  DEFAULT_HOME_HANDOFF_COPY,
-  HOME_HANDOFF_MAX_CHARS,
-  HomeContinueInChat,
-  type HomeContinueTurn,
-} from "./HomeContinueInChat"
+import { HomeContinueInChat } from "./HomeContinueInChat"
 
 const agent = (fields: Partial<ChatAgent> & { id: string }): ChatAgent =>
   ChatAgentSchema.parse({ kind: "chat", status: "active", ...fields })
 
-const turns: HomeContinueTurn[] = [
-  { question: "What is on today?", answer: "Standup at 10. Lunch with Sam." },
-  { question: "Anything urgent?", answer: "Invoice due Friday." },
-]
-
-describe("buildHomeHandoffDraft", () => {
-  it("says it came from Home, keeps order and ends inviting the next step", () => {
-    const draft = buildHomeHandoffDraft(turns)
-    expect(draft.startsWith(DEFAULT_HOME_HANDOFF_COPY.intro)).toBe(true)
-    expect(draft.endsWith(DEFAULT_HOME_HANDOFF_COPY.next)).toBe(true)
-    expect(draft).toContain("I asked: What is on today?")
-    expect(draft).toContain("Home showed: Standup at 10. Lunch with Sam.")
-    expect(draft.indexOf("What is on today?")).toBeLessThan(
-      draft.indexOf("Anything urgent?")
-    )
-    expect(draft).not.toContain(DEFAULT_HOME_HANDOFF_COPY.omitted)
-  })
-
-  it("is empty when there is nothing to hand over", () => {
-    expect(buildHomeHandoffDraft([])).toBe("")
-    expect(buildHomeHandoffDraft([{ question: "  ", answer: "\n" }])).toBe("")
-  })
-
-  it("keeps the newest turns within the bound and notes what was left out", () => {
-    const many = Array.from({ length: 40 }, (_, index) => ({
-      question: `Question ${index}`,
-      answer: `Answer ${index} `.repeat(40),
-    }))
-    const draft = buildHomeHandoffDraft(many)
-    expect(draft.length).toBeLessThanOrEqual(HOME_HANDOFF_MAX_CHARS)
-    expect(draft).toContain("Question 39")
-    expect(draft).not.toContain("Question 0\n")
-    expect(draft).toContain(DEFAULT_HOME_HANDOFF_COPY.omitted)
-    expect(draft.endsWith(DEFAULT_HOME_HANDOFF_COPY.next)).toBe(true)
-  })
-
-  it("clips one oversized newest turn instead of dropping it", () => {
-    const draft = buildHomeHandoffDraft(
-      [{ question: "Q".repeat(5000), answer: "A".repeat(9000) }],
-      DEFAULT_HOME_HANDOFF_COPY,
-      1000
-    )
-    expect(draft.length).toBeLessThanOrEqual(1000)
-    expect(draft).toContain("I asked: QQQ")
-    expect(draft).toContain("…")
-    expect(draft.endsWith(DEFAULT_HOME_HANDOFF_COPY.next)).toBe(true)
-  })
-
-  it("never splits a surrogate pair when clipping", () => {
-    const draft = buildHomeHandoffDraft([
-      { question: "hi", answer: "😀".repeat(2000) },
-    ])
-    expect(draft).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
-  })
-})
+const props = {
+  sessionId: "home-session-1",
+  title: "What is on today?",
+  turnCount: 2,
+  graphId: "",
+}
 
 async function choose(name: string) {
   fireEvent.pointerDown(
@@ -150,6 +100,7 @@ describe("HomeContinueInChat", () => {
       agent({ id: "research", name: "Research", mainThreadId: "t-research" }),
     ]
     sessionStorage.clear()
+    clearHomeContext()
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       callback(0)
       return 0
@@ -157,63 +108,64 @@ describe("HomeContinueInChat", () => {
   })
   afterEach(() => {
     cleanup()
+    clearHomeContext()
     vi.clearAllMocks()
     vi.unstubAllGlobals()
   })
 
-  it("opens a new Main chat with the conversation in the composer, unsent", async () => {
-    render(() => <HomeContinueInChat turns={turns} graphId="" />)
+  it("opens a new Main chat with the Home session attached, composer untouched", async () => {
+    render(() => <HomeContinueInChat {...props} />)
     await choose("New chat with Main Ditto")
     expect(mocks.openNewChat).toHaveBeenCalledExactlyOnceWith()
-    expect(mocks.setMessage).toHaveBeenCalledExactlyOnceWith(
-      buildHomeHandoffDraft(turns)
-    )
-    expect(mocks.focusMainInput).toHaveBeenCalledOnce()
+    // Context, not a prompt: nothing is written into the composer.
+    expect(mocks.setMessage).not.toHaveBeenCalled()
     expect(consumeComposerPrefill("person-a", "main")).toBe("")
+    expect(pendingHomeContext("person-a", "", "main")).toEqual({
+      sessionId: "home-session-1",
+    })
+    expect(homeContextFor("person-a", "", "main")).toMatchObject({
+      title: "What is on today?",
+      turns: 2,
+    })
+    expect(mocks.focusMainInput).toHaveBeenCalledOnce()
   })
 
-  it("keeps what the person already typed in that composer", async () => {
-    mocks.message = "half a thought"
-    render(() => <HomeContinueInChat turns={turns} graphId="" />)
-    await choose("New chat with Main Ditto")
-    expect(mocks.setMessage).toHaveBeenCalledExactlyOnceWith(
-      `half a thought\n\n${buildHomeHandoffDraft(turns)}`
-    )
-  })
-
-  it("queues the draft for the new chat's hydration when leaving a thread", async () => {
+  it("attaches the session to the chosen agent's new chat only", async () => {
     mocks.activeThreadId = "t-other"
-    render(() => <HomeContinueInChat turns={turns} graphId="" />)
+    render(() => <HomeContinueInChat {...props} />)
     await choose("Research")
     expect(mocks.openNewChat).toHaveBeenCalledExactlyOnceWith({
       agentId: "research",
       agentName: "Research",
     })
     expect(mocks.setMessage).not.toHaveBeenCalled()
-    // Scoped to this account and the new chat's draft scope only.
-    expect(consumeComposerPrefill("person-b", "main")).toBe("")
-    expect(consumeComposerPrefill("person-a", "main")).toBe(
-      buildHomeHandoffDraft(turns)
-    )
+    expect(pendingHomeContext("person-a", "", "research")).toEqual({
+      sessionId: "home-session-1",
+    })
+    // Another agent's draft, another account or another graph sends nothing.
+    expect(pendingHomeContext("person-a", "", "main")).toBeNull()
+    expect(pendingHomeContext("person-b", "", "research")).toBeNull()
+    expect(pendingHomeContext("person-a", "kg-other", "research")).toBeNull()
   })
 
   it.each([
-    ["no turns", { turns: [] as HomeContinueTurn[], graphId: "" }],
-    ["disabled", { turns, graphId: "", disabled: true }],
-    ["another workspace", { turns, graphId: "kg-other" }],
-  ])("is unavailable with %s", (_, props) => {
-    render(() => <HomeContinueInChat {...props} />)
+    ["no turns", { ...props, turnCount: 0 }],
+    ["no session", { ...props, sessionId: "" }],
+    ["disabled", { ...props, disabled: true }],
+    ["another workspace", { ...props, graphId: "kg-other" }],
+  ])("is unavailable with %s", (_, given) => {
+    render(() => <HomeContinueInChat {...given} />)
     expect(
       screen.getByRole("button", { name: "Continue with an agent" })
     ).toBeDisabled()
   })
 
   it("describes what it does", () => {
-    render(() => <HomeContinueInChat turns={turns} graphId="" />)
+    render(() => <HomeContinueInChat {...props} />)
     expect(
       screen.getByRole("button", { name: "Continue with an agent" })
     ).toHaveAccessibleDescription(
-      "Opens a full chat with this conversation ready to send"
+      "Opens a chat with this Home conversation attached as context"
     )
   })
 })

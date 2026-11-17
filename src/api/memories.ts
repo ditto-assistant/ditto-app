@@ -103,6 +103,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       "approval_outcome",
       "workflow_authoring",
       "away_digest",
+      "home_chat",
     ])
     .optional()
     .catch(undefined),

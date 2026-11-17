@@ -12,6 +12,13 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   homeData: vi.fn(),
   backend: "https://api.test",
+  putTurn: vi.fn(),
+  getSession: vi.fn(),
+}))
+vi.mock(import("@/api/homeChatSession"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  putHomeChatTurn: (...args: unknown[]) => mocks.putTurn(...args),
+  getHomeChatSession: (...args: unknown[]) => mocks.getSession(...args),
 }))
 vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => mocks.backend }))
 vi.mock(import("@/api/homeData"), async (importOriginal) => ({
@@ -72,6 +79,8 @@ beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
   mocks.backend = "https://api.test"
+  mocks.putTurn.mockResolvedValue({})
+  mocks.getSession.mockResolvedValue(null)
   client = new QueryClient()
 })
 afterEach(() => {
@@ -784,5 +793,129 @@ describe("Home thread turns (DITTO-2801)", () => {
       expect.objectContaining({ question: "Show launch", status: "done" }),
     ])
     expect(h.hook().result()?.message).toBe(plan().message)
+  })
+})
+
+describe("Home chat is a session in the main agent (DITTO-2915)", () => {
+  beforeEach(() => mocks.request.mockReset())
+
+  it("records each answered turn in one main-agent Home session", async () => {
+    mocks.request
+      .mockResolvedValueOnce(JSON.stringify(plan()))
+      .mockResolvedValueOnce(
+        JSON.stringify({ ...plan(), message: "Shorter context." })
+      )
+    const h = mount()
+    await h.hook().submit("Show launch")
+    await h.hook().submit("Make it shorter")
+    await waitFor(() => expect(mocks.putTurn).toHaveBeenCalledTimes(2))
+    const [first, second] = mocks.putTurn.mock.calls.map((call) => call[0])
+    expect(first).toMatchObject({
+      graphId: "graph-a",
+      question: "Show launch",
+      answer: "Here is the launch context.",
+    })
+    expect(first.user.uid).toBe("user-a")
+    // One session: a follow-up is the same Home conversation.
+    expect(second.sessionId).toBe(first.sessionId)
+    expect(second.turnId).not.toBe(first.turnId)
+    expect(h.hook().sessionId()).toBe(first.sessionId)
+    // The stored view is the card plan, never fetched private rows.
+    expect(first.view).toMatchObject({
+      plan: { message: "Here is the launch context." },
+    })
+    expect(first.view).not.toHaveProperty("datasets")
+  })
+
+  it("starts a new session after a reset", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const h = mount()
+    await h.hook().submit("Show launch")
+    await waitFor(() => expect(mocks.putTurn).toHaveBeenCalledTimes(1))
+    const before = mocks.putTurn.mock.calls[0][0].sessionId
+    h.hook().reset()
+    flush()
+    expect(h.hook().sessionId()).toBeNull()
+    await h.hook().submit("Something new")
+    await waitFor(() => expect(mocks.putTurn).toHaveBeenCalledTimes(2))
+    expect(mocks.putTurn.mock.calls[1][0].sessionId).not.toBe(before)
+  })
+
+  it("does not record a failed or stopped turn", async () => {
+    mocks.request.mockRejectedValueOnce(new Error("boom"))
+    const h = mount()
+    await h.hook().submit("Show launch")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.putTurn).not.toHaveBeenCalled()
+  })
+
+  it("brings the session back from the main agent when this device has none", async () => {
+    mocks.getSession.mockResolvedValueOnce({
+      sessionId: "server-session",
+      turns: [
+        {
+          turnId: "t1",
+          question: "Show launch",
+          answer: "Here is the launch context.",
+          view: {
+            plan: plan(),
+            requests: [],
+            dataRecipes: [],
+          },
+        },
+      ],
+    })
+    const h = mount()
+    await waitFor(() => expect(h.hook().turns()).toHaveLength(1))
+    expect(mocks.getSession.mock.calls[0][0]).toMatchObject({
+      graphId: "graph-a",
+    })
+    expect(h.hook().restored()).toBe(true)
+    expect(h.hook().sessionId()).toBe("server-session")
+    expect(h.hook().result()?.message).toBe("Here is the launch context.")
+    // A follow-up continues that same main-agent session.
+    mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
+    await h.hook().submit("And tomorrow?")
+    await waitFor(() => expect(mocks.putTurn).toHaveBeenCalledTimes(1))
+    expect(mocks.putTurn.mock.calls[0][0].sessionId).toBe("server-session")
+  })
+
+  it("ignores a late main-agent copy once a question has been asked", async () => {
+    const late = deferred<unknown>()
+    mocks.getSession.mockReturnValueOnce(late.promise)
+    mocks.request.mockResolvedValueOnce(JSON.stringify(plan()))
+    const h = mount()
+    await h.hook().submit("Fresh question")
+    late.resolve({
+      sessionId: "server-session",
+      turns: [
+        {
+          turnId: "t1",
+          question: "Old question",
+          answer: "Old answer",
+          view: { plan: plan(), requests: [], dataRecipes: [] },
+        },
+      ],
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(
+      h
+        .hook()
+        .turns()
+        .map((turn) => turn.question)
+    ).toEqual(["Fresh question"])
+  })
+
+  it("prefers this device's copy and does not ask the main agent", () => {
+    writeHomeSession('["user-a","graph-a","graph-a","UTC"]', {
+      backend: "https://api.test",
+      sessionId: "local-session",
+      messages: [],
+      turns: [{ id: "t1", question: "Show launch", result: result() }],
+      pending: null,
+    })
+    const h = mount()
+    expect(h.hook().sessionId()).toBe("local-session")
+    expect(mocks.getSession).not.toHaveBeenCalled()
   })
 })

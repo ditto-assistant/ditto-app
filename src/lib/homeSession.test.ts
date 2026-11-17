@@ -5,10 +5,13 @@ import {
   HOME_SESSION_TTL_MS,
   HOME_SESSIONS_PER_USER,
   HOME_TURN_LIMIT,
+  HOME_TURN_VIEW_MAX_BYTES,
   homeSessionKey,
+  homeTurnView,
   parseHomeSession,
   pruneHomeSessions,
   readHomeSession,
+  restoreHomeTurnView,
   serializeHomeSession,
   writeHomeSession,
 } from "./homeSession"
@@ -401,5 +404,61 @@ describe("Home session store", () => {
     localStorage.setItem(homeSessionKey(scope("alice")), legacy)
     expect(pruneHomeSessions("alice", { now: NOW })).toBe(0)
     expect(localStorage.getItem(homeSessionKey(scope("alice")))).toBe(legacy)
+  })
+})
+
+describe("Home turn views in the main agent's session (DITTO-2915)", () => {
+  const answer: HomePanelsResult = {
+    message: "Here is your week.",
+    filter: null,
+    panels: [
+      {
+        id: "week",
+        title: "Week",
+        layout: "brief",
+        body: "Standup Monday.",
+        sourceIds: [],
+      },
+    ],
+    requests: [],
+    datasets: [],
+  }
+
+  it("round-trips a view and never stores fetched rows", () => {
+    const view = homeTurnView(answer)
+    expect(JSON.stringify(view)).not.toContain("datasets")
+    const turn = restoreHomeTurnView("t1", "My week", view)
+    expect(turn?.result.panels[0].body).toBe("Standup Monday.")
+    expect(turn?.result.datasets).toEqual([])
+  })
+
+  it("falls back to the answer as a brief card when the view is too large", () => {
+    const big = {
+      ...answer,
+      panels: Array.from({ length: 6 }, (_, index) => ({
+        id: `p${index}`,
+        title: `Panel ${index}`,
+        layout: "brief" as const,
+        body: "x".repeat(2_000),
+        sourceIds: [],
+      })),
+    }
+    const view = homeTurnView(big)
+    expect(
+      new TextEncoder().encode(JSON.stringify(view)).length
+    ).toBeLessThanOrEqual(HOME_TURN_VIEW_MAX_BYTES)
+    const turn = restoreHomeTurnView("t1", "My week", view)
+    expect(turn?.result.message).toBe("Here is your week.")
+    expect(turn?.result.panels).toHaveLength(1)
+  })
+
+  it("restores a turn whose view is missing from its answer text", () => {
+    expect(restoreHomeTurnView("t1", "Q", null)).toBeNull()
+    const turn = restoreHomeTurnView("t1", "Q", null, "The answer.")
+    expect(turn?.result.message).toBe("The answer.")
+    expect(turn?.result.panels[0]).toMatchObject({
+      layout: "brief",
+      body: "The answer.",
+    })
   })
 })

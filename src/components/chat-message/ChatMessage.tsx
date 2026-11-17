@@ -74,6 +74,9 @@ import SenderTag, {
   senderInitials,
 } from "./SenderTag"
 import VoiceAgentMessageLabel from "./VoiceAgentMessageLabel"
+import HomeChatMessageLabel from "./HomeChatMessageLabel"
+import HomeContextChip from "@/components/chat/HomeContextChip"
+import { HOME_CHAT_ORIGIN, homeContextOf } from "@/lib/homeChatMessage"
 import { isVoiceAgentMessage } from "@/lib/voiceAgentMessage"
 import type { JSX } from "@solidjs/web"
 
@@ -244,6 +247,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !!props.isUser &&
     props.messageOrigin !== "mcp" &&
     isVoiceAgentMessage({ metadata: props.memoryMetadata })
+  // Asked on the Home screen: a turn of the main agent's Home session.
+  const fromHome = () =>
+    !!props.isUser && props.messageOrigin === HOME_CHAT_ORIGIN
+  // Sent from a chat a Home conversation was carried into (DITTO-2915).
+  const carriedHome = () =>
+    props.isUser ? homeContextOf(props.memoryMetadata) : null
   const t = useT()
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const compose = useComposeContext()
@@ -991,6 +1000,19 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     </Show>
                     <Show when={fromVoiceAgent()}>
                       <VoiceAgentMessageLabel />
+                    </Show>
+                    <Show when={fromHome()}>
+                      <HomeChatMessageLabel />
+                    </Show>
+                    <Show when={carriedHome()}>
+                      {(home) => (
+                        <div class="px-3 pt-2.5 sm:px-4">
+                          <HomeContextChip
+                            title={home().title}
+                            turns={home().turns}
+                          />
+                        </div>
+                      )}
                     </Show>
                     <Show when={isAgentMemory()}>
                       <div

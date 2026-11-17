@@ -843,6 +843,25 @@ export function HomeChatWorkspace(props: {
       if (filter) props.onFilter(filter.sourceIds)
     }
   )
+  // The main agent's copy of the Home session can arrive after mount (nothing
+  // was cached on this device). Bring the thread up docked, as a local restore
+  // would, unless the person has started typing.
+  createEffect(
+    () => assistant.restored() && assistant.turns().length > 0,
+    (restored, wasRestored) => {
+      if (!restored || wasRestored) return
+      // changeView flushes and measures, so it runs outside this effect.
+      queueMicrotask(() => {
+        if (docked() || draft().trim() || !assistant.turns().length) return
+        changeView(true)
+        const filter = assistant.result()?.filter
+        if (filter) {
+          props.onFilter(filter.sourceIds)
+          setFiltered(true)
+        }
+      })
+    }
+  )
   createEffect(assistant.result, (plan) => {
     if (!plan) {
       props.onFilter(null)
@@ -944,28 +963,10 @@ export function HomeChatWorkspace(props: {
     t(msg("Make me a catch-up brief")),
   ]
   const latestTurn = () => assistant.turns().at(-1)
-  // Answered turns as plain text for the agent handoff: the short message plus
-  // each card's title and body (data cards contribute their title only).
-  const handoffTurns = createMemo(() =>
-    assistant
-      .turns()
-      .filter((turn) => turn.status === "done" && turn.result)
-      .map((turn) => ({
-        question: turn.question,
-        answer: [
-          // The view hides a message that repeats a card body; so does this.
-          turn.result!.panels.some(
-            (panel) => panel.body === turn.result!.message
-          )
-            ? ""
-            : turn.result!.message,
-          ...turn.result!.panels.map((panel) =>
-            [panel.title, panel.body].filter(Boolean).join("\n")
-          ),
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
-      }))
+  // Answered turns: what "Continue with an agent" attaches as context. The
+  // agent gets the session by id from the main agent's thread, never as text.
+  const answeredTurns = createMemo(() =>
+    assistant.turns().filter((turn) => turn.status === "done" && turn.result)
   )
   /** The latest failure belongs to its turn; other errors stand alone. */
   const errorInThread = () =>
@@ -1219,12 +1220,15 @@ export function HomeChatWorkspace(props: {
               )}
             </For>
           </ol>
-          {/* "Continue with an agent" sits under the latest turn and hands the
-              answered turns to a new agent chat as a draft (never sent). */}
+          {/* "Continue with an agent" sits under the latest turn. It opens a
+              chat with that agent carrying this Home session as a context
+              blurb; the composer stays the person's own. */}
           <div data-home-thread-actions class="mt-4 empty:hidden">
-            <Show when={handoffTurns().length}>
+            <Show when={answeredTurns().length && assistant.sessionId()}>
               <HomeContinueInChat
-                turns={handoffTurns()}
+                sessionId={assistant.sessionId()!}
+                title={answeredTurns()[0]?.question ?? ""}
+                turnCount={answeredTurns().length}
                 graphId={props.graphId}
                 disabled={assistant.busy()}
               />

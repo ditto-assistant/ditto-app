@@ -231,6 +231,13 @@ import {
   clearPendingAgentThread,
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
+import HomeContextChip from "@/components/chat/HomeContextChip"
+import {
+  clearHomeContext,
+  homeContextFor,
+  type HomeContextRef,
+  pendingHomeContext,
+} from "@/lib/homeContextAttachment"
 import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
 import {
   CONVERSATION_START_HOME,
@@ -534,7 +541,8 @@ export const queuedPromptMetadata = (
   contextMentions: PromptContextMention[] = [],
   conversationStart?: ConversationStart,
   orchestrationUserID?: string,
-  voiceAgent = false
+  voiceAgent = false,
+  homeContext?: HomeContextRef
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -554,6 +562,9 @@ export const queuedPromptMetadata = (
   // Live Mode's Voice Agent sent this turn (@/lib/voiceAgentMessage); the
   // worker records it on the saved pair so the feed can label it.
   ...(voiceAgent ? { voiceAgent: true } : {}),
+  // A Home conversation carried into this chat (DITTO-2915), by id. The
+  // backend reads its turns from the main agent's thread for this turn.
+  ...(homeContext ? { homeContext } : {}),
   ...(orchestrationUserID &&
   !a2uiAction &&
   !surfaceContext &&
@@ -853,6 +864,17 @@ export default function SendMessage(props: SendMessageProps) {
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
+  /** A Home conversation attached to the new chat on screen (DITTO-2915). */
+  const attachedHomeContext = () => {
+    const graph = activeGraph()
+    return graph.ready
+      ? homeContextFor(
+          authUser()?.uid,
+          graph.kgID,
+          pendingAgentThread()?.agentId
+        )
+      : null
+  }
   const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
   const composerWriteBlockedReason = () => {
@@ -6984,6 +7006,16 @@ export default function SendMessage(props: SendMessageProps) {
             : "The active graph is unavailable.",
       }
     }
+    // The Home conversation attached to this new chat, if any (DITTO-2915),
+    // read before any await: creating the chat clears the pending draft it
+    // belongs to. It goes with this first message only and is cleared once
+    // the send starts, so a refused send keeps it.
+    const homeContext =
+      pendingHomeContext(
+        userID,
+        target.kgID,
+        untrack(pendingAgentThread)?.agentId
+      ) ?? undefined
     if (messageEdit?.kgID !== undefined && messageEdit.kgID !== graph.kgID) {
       toast.error(
         t(
@@ -7311,6 +7343,8 @@ export default function SendMessage(props: SendMessageProps) {
       // Passed only when set, so an ordinary turn's optimistic row is built
       // exactly as before.
       const voiceAgent = options.voiceAgent === true
+      // The Home conversation attached to this new chat, if any (DITTO-2915).
+      // It goes with the first message only; cleared once the send starts.
       const conversationStartOptions:
         | []
         | [{ conversationStart?: ConversationStart; voiceAgent?: true }] =
@@ -7941,10 +7975,12 @@ export default function SendMessage(props: SendMessageProps) {
                 contextMentions,
                 conversationStart,
                 userID,
-                voiceAgent
+                voiceAgent,
+                homeContext
               ),
             },
           })
+          if (homeContext) clearHomeContext()
           if (!sameSubmissionAccount())
             return { status: "started", turnID: result.command?.turnID }
           if (!result.command) {
@@ -8031,8 +8067,10 @@ export default function SendMessage(props: SendMessageProps) {
           surfaceContext,
           conversationStart,
           voiceAgent,
+          homeContext,
           onOpen: () => {
             ownedSubmission.streamOpened = true
+            if (homeContext) clearHomeContext()
           },
           textCallback: (chunk) => {
             if (!sameSubmissionAccount()) return
@@ -12389,16 +12427,26 @@ export default function SendMessage(props: SendMessageProps) {
             </>
           </Show>
 
-          {/* Media previews */}
+          {/* Media previews, and a Home conversation carried into this chat */}
           <Show
             when={
               !accountTransitionMasked() &&
               (images().length > 0 ||
                 documents().length > 0 ||
-                audios().length > 0)
+                audios().length > 0 ||
+                !!attachedHomeContext())
             }
           >
             <div class="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">
+              <Show when={attachedHomeContext()}>
+                {(home) => (
+                  <HomeContextChip
+                    title={home().title}
+                    turns={home().turns}
+                    onRemove={clearHomeContext}
+                  />
+                )}
+              </Show>
               {/* Image previews */}
               <For each={images()}>
                 {(img, idx) => {
