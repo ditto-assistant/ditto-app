@@ -18,6 +18,18 @@ import {
 } from "./security"
 
 const hostedOrigin = "https://assistant.heyditto.ai"
+const discordAuthorizationURL = (callback: string) =>
+  new URL(
+    "https://discord.com/oauth2/authorize?" +
+      new URLSearchParams({
+        client_id: "1533995187397722212",
+        permissions: "536939520",
+        response_type: "code",
+        scope: "bot applications.commands identify",
+        redirect_uri: callback,
+        state: "fixture-state",
+      })
+  )
 
 describe("desktop security policy", () => {
   it("defaults packaged builds to the hosted Ditto app", () => {
@@ -223,6 +235,89 @@ describe("desktop security policy", () => {
     expect(
       isAuthPopupURL("http://accounts.google.com/oauth", hostedOrigin)
     ).toBe(false)
+  })
+
+  it.each([
+    hostedOrigin,
+    "https://app.heyditto.ai",
+    "https://staging-app.heyditto.ai",
+    "http://localhost:3000",
+  ])(
+    "opens Discord bot installation for the matching callback on %s",
+    (origin) => {
+      const callback = origin + "/discord/callback"
+      const authorization = discordAuthorizationURL(callback)
+      expect(classifyWindowOpenURL(authorization.href, origin)).toBe(
+        "allow-auth-popup"
+      )
+      expect(classifyNavigationURL(authorization.href, origin)).toBe("block")
+      expect(classifyNavigationURL(callback + "?code=fixture", origin)).toBe(
+        "allow-in-app"
+      )
+    }
+  )
+
+  it("allows Discord login navigation only when it returns to the install flow", () => {
+    const authorization = discordAuthorizationURL(
+      hostedOrigin + "/discord/callback"
+    )
+    const login = new URL("https://discord.com/login")
+    login.searchParams.set(
+      "redirect_to",
+      authorization.pathname + authorization.search
+    )
+    expect(isAuthPopupNavigationURL(login.href, hostedOrigin)).toBe(true)
+    expect(classifyWindowOpenURL(login.href, hostedOrigin)).toBe("block")
+    expect(classifyNavigationURL(login.href, hostedOrigin)).toBe("block")
+    expect(
+      classifyNavigationURL(login.href, hostedOrigin, {
+        allowAuthNavigation: true,
+      })
+    ).toBe("allow-in-app")
+
+    login.searchParams.set("redirect_to", "https://example.com/unsafe")
+    expect(isAuthPopupNavigationURL(login.href, hostedOrigin)).toBe(false)
+    expect(
+      isAuthPopupNavigationURL(login.origin + login.pathname, hostedOrigin)
+    ).toBe(false)
+  })
+
+  it.each([
+    "https://example.com/discord/callback",
+    "https://assistant.heyditto.ai.evil.example/discord/callback",
+    "https://assistant.heyditto.ai:444/discord/callback",
+    "https://user@assistant.heyditto.ai/discord/callback",
+    "https://assistant.heyditto.ai/redirect",
+    "https://assistant.heyditto.ai/discord/callback?next=elsewhere",
+    "http://localhost:9999/discord/callback",
+  ])("rejects Discord authorization with callback %s", (callback) => {
+    expect(
+      classifyWindowOpenURL(
+        discordAuthorizationURL(callback).href,
+        hostedOrigin
+      )
+    ).toBe("block")
+  })
+
+  it("keeps non-install Discord routes outside the auth popup policy", () => {
+    const authorization = discordAuthorizationURL(
+      hostedOrigin + "/discord/callback"
+    )
+    authorization.searchParams.delete("state")
+    expect(classifyWindowOpenURL(authorization.href, hostedOrigin)).toBe(
+      "block"
+    )
+    authorization.searchParams.set("state", "fixture-state")
+    authorization.searchParams.append(
+      "redirect_uri",
+      "https://example.com/discord/callback"
+    )
+    expect(classifyWindowOpenURL(authorization.href, hostedOrigin)).toBe(
+      "block"
+    )
+    expect(
+      classifyWindowOpenURL("https://discord.com/channels/@me", hostedOrigin)
+    ).toBe("block")
   })
 
   it("allows only trusted app auth callbacks as auth popup URLs", () => {
@@ -548,6 +643,7 @@ describe("desktop security policy", () => {
 
   it("enumerates only OAuth provider origins for desktop sign-out cleanup", () => {
     expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).toEqual([
+      "https://discord.com",
       "https://accounts.google.com",
       "https://github.com",
       "https://appleid.apple.com",

@@ -114,7 +114,12 @@ interface DesktopPermissionCheckPolicyOptions extends DesktopPermissionPolicyBas
 
 type ResponseHeaders = Record<string, string | string[]>
 
+const DISCORD_ORIGIN = "https://discord.com"
+const DISCORD_INSTALL_PATH = "/oauth2/authorize"
+const DISCORD_CALLBACK_PATH = "/discord/callback"
+
 export const DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS = [
+  DISCORD_ORIGIN,
   "https://accounts.google.com",
   "https://github.com",
   "https://appleid.apple.com",
@@ -345,6 +350,61 @@ export function shouldGrantDesktopPermissionCheck({
   })
 }
 
+function isDiscordInstallAuthorizationURL(
+  url: URL,
+  desktopAppOrigin: string
+): boolean {
+  if (
+    url.origin !== DISCORD_ORIGIN ||
+    url.pathname !== DISCORD_INSTALL_PATH ||
+    url.username ||
+    url.password ||
+    url.hash
+  ) {
+    return false
+  }
+
+  const params = url.searchParams
+  const [redirect, duplicateRedirect] = params.getAll("redirect_uri")
+  const callback = redirect ? parseURL(redirect) : null
+  return (
+    params.get("response_type") === "code" &&
+    !!params.get("state")?.trim() &&
+    /^\d+$/.test(params.get("client_id") ?? "") &&
+    !!params.get("scope")?.split(/\s+/).includes("bot") &&
+    duplicateRedirect === undefined &&
+    !!callback &&
+    isAllowedDesktopAppURL(callback) &&
+    (callback.origin === desktopAppOrigin ||
+      (callback.protocol === "https:" && !callback.port)) &&
+    callback.pathname === DISCORD_CALLBACK_PATH &&
+    !callback.username &&
+    !callback.password &&
+    !callback.search &&
+    !callback.hash
+  )
+}
+
+function isDiscordInstallLoginURL(url: URL, desktopAppOrigin: string): boolean {
+  if (
+    url.origin !== DISCORD_ORIGIN ||
+    url.pathname !== "/login" ||
+    url.username ||
+    url.password
+  ) {
+    return false
+  }
+  const [target, duplicateTarget] = url.searchParams.getAll("redirect_to")
+  if (!target || duplicateTarget !== undefined) return false
+  const authorization = parseURL(
+    target.startsWith("/") ? DISCORD_ORIGIN + target : target
+  )
+  return (
+    !!authorization &&
+    isDiscordInstallAuthorizationURL(authorization, desktopAppOrigin)
+  )
+}
+
 export function isAuthPopupURL(
   value: string,
   desktopAppOrigin: string
@@ -352,7 +412,10 @@ export function isAuthPopupURL(
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
 
-  if (isFirebaseAuthWidgetURL(url, desktopAppOrigin)) {
+  if (
+    isFirebaseAuthWidgetURL(url, desktopAppOrigin) ||
+    isDiscordInstallAuthorizationURL(url, desktopAppOrigin)
+  ) {
     return true
   }
 
@@ -375,7 +438,10 @@ export function isAuthPopupNavigationURL(
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
 
-  return AUTH_POPUP_NAVIGATION_HOSTS.has(url.hostname)
+  return (
+    AUTH_POPUP_NAVIGATION_HOSTS.has(url.hostname) ||
+    isDiscordInstallLoginURL(url, desktopAppOrigin)
+  )
 }
 
 export function isAllowedExternalURL(value: string): boolean {
