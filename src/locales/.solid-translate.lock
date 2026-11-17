@@ -52701,6 +52701,18 @@
     "See branded connectors throughout Ditto": {
       "hash": "0fc238eb3b9f3857",
       "source": "See branded connectors throughout Ditto"
+    },
+    "Keep connected app mentions accurate": {
+      "hash": "00b625caa2826854",
+      "source": "Keep connected app mentions accurate"
+    },
+    "Keep mentions current when connections change": {
+      "hash": "345c946acc7b1424",
+      "source": "Keep mentions current when connections change"
+    },
+    "Older app mentions continue to resolve after you rename a connection when it is the only matching one. If you remove a connection or Ditto finds more than one match, it avoids showing a stale or incorrect app name.": {
+      "hash": "d6c2a12586322e07",
+      "source": "Older app mentions continue to resolve after you rename a connection when it is the only matching one. If you remove a connection or Ditto finds more than one match, it avoids showing a stale or incorrect app name."
     }
   }
 }
