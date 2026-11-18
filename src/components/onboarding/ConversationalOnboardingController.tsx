@@ -18,8 +18,10 @@ import { closeSetupAside, openSetupAside } from "@/lib/setupAside"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import {
+  clearSetupSteps,
   publishSetupSteps,
   setConversationalOnboarding,
+  useConversationalOnboarding,
 } from "./conversationalOnboardingState"
 
 /**
@@ -51,6 +53,7 @@ export default function ConversationalOnboardingController(props: {
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
+  const phase = useConversationalOnboarding()
 
   // Fixed for this mount: the gate decides once.
   const reconsent = untrack(() => props.mode) === "reconsent"
@@ -71,7 +74,9 @@ export default function ConversationalOnboardingController(props: {
   // Skip setup in the chat, which is not a way into Settings.
   const heldNotice = "onboarding:settings-held"
   const stopAnswering = answerHeldSettingsRequests((tab) => {
-    if (tab === "models") {
+    // Only the setup chat after consent draws the keys card; before it (and
+    // in a re-acceptance) the request gets the notice like any other.
+    if (tab === "models" && untrack(phase) === "agreed") {
       // The keys are on screen in the chat: no reveal is left for a later
       // visit to Settings.
       finishProviderKeysReveal()
@@ -94,7 +99,7 @@ export default function ConversationalOnboardingController(props: {
     () => props.steps(),
     (steps) => publishSetupSteps({ uid: props.uid, steps })
   )
-  onCleanup(() => publishSetupSteps(null))
+  onCleanup(() => clearSetupSteps(props.uid))
 
   createEffect(
     () => {

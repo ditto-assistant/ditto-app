@@ -5,7 +5,11 @@ import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { setupAside } from "@/lib/setupAside"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
-import { useSetupSteps } from "./conversationalOnboardingState"
+import {
+  clearSetupSteps,
+  publishSetupSteps,
+  useSetupSteps,
+} from "./conversationalOnboardingState"
 
 const toast = vi.hoisted(() =>
   Object.assign(vi.fn(), { dismiss: vi.fn(), error: vi.fn() })
@@ -68,6 +72,49 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
     view.unmount()
     flush()
     expect(setupAside()).toBeNull()
+  })
+
+  it("gives the notice, not a card nobody would see, before consent", () => {
+    const view = render(() => (
+      <ConversationalOnboardingController
+        uid="u1"
+        mode="onboarding"
+        termsAccepted={() => false}
+        setupFinished={() => false}
+        steps={steps}
+      />
+    ))
+    flush()
+    requestSettings("models")
+    flush()
+    expect(setupAside()).toBeNull()
+    expect(toast).toHaveBeenCalledOnce()
+    view.unmount()
+    flush()
+  })
+
+  it("leaves a newer account's record alone when an old controller goes", () => {
+    let read!: () => Steps
+    const dispose = createRoot((dispose) => {
+      read = useSetupSteps()
+      return dispose
+    })
+    const view = mount()
+    flush()
+    expect(read()).toEqual({ terms: "completed" })
+    // An account switch: the new controller publishes, then the old one's
+    // cleanup lands in the same flush.
+    publishSetupSteps({
+      uid: "u1",
+      steps: { terms: "completed", apps: "skipped" },
+    })
+    clearSetupSteps("u0")
+    flush()
+    expect(read()).toEqual({ terms: "completed", apps: "skipped" })
+    view.unmount()
+    flush()
+    expect(read()).toEqual({})
+    dispose()
   })
 
   it("publishes the setup record the chat's steps read", () => {

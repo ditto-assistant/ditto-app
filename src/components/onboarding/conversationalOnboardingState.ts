@@ -41,10 +41,20 @@ const [setupSteps, setSetupSteps] = createSignal<{
  * ConversationalOnboardingController only: the setup record it reads (the
  * server's, with any step this browser recorded and could not save).
  */
-export function publishSetupSteps(
-  next: { uid: string; steps: SetupSteps } | null
-): void {
+export function publishSetupSteps(next: {
+  uid: string
+  steps: SetupSteps
+}): void {
   setSetupSteps(next)
+}
+
+/**
+ * ConversationalOnboardingController only, when it goes: clears its own
+ * account's record, never one a newer controller (an account switch) has
+ * published since.
+ */
+export function clearSetupSteps(uid: string): void {
+  setSetupSteps((current) => (current?.uid === uid ? null : current))
 }
 
 /**

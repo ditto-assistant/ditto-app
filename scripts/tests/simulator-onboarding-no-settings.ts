@@ -75,9 +75,11 @@ const audit = (page: Page): Promise<Audit> =>
     const links = [...document.querySelectorAll("a[href]")]
       .map((a) => a.getAttribute("href") ?? "")
       .filter(isSettingsPath)
-    // A link to another site (a provider's key page) cannot open Settings.
+    // A link to another site in a new tab (a provider's key page) leaves the
+    // setup chat where it is; one that would replace this tab still counts.
     const offSite = (el: Element) =>
       el instanceof HTMLAnchorElement &&
+      el.target === "_blank" &&
       !!el.href &&
       new URL(el.href, location.href).origin !== location.origin
     const entries = [

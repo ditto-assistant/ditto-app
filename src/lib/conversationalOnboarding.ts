@@ -3,8 +3,10 @@ import type { OnboardingProfile } from "@/api/onboardingProfile"
 /**
  * The steps of conversational onboarding (DITTO-2676), in the order Ditto
  * asks them. Each is a key of `account_onboarding.steps`, written with
- * `PATCH /api/v5/onboarding/profile` as "completed" or "skipped". A slice that
- * adds a step adds its id here.
+ * `PATCH /api/v5/onboarding/profile` as "completed" or "skipped", and each
+ * belongs to a stage of the shell's chrome (src/lib/onboardingStage.ts). A
+ * slice that adds a step adds its id here. The connect step also records the
+ * backend's own `apps` step (SETUP_APPS_STEP below), which gates no chrome.
  */
 export const CONVERSATIONAL_ONBOARDING_STEPS = [
   "terms",
