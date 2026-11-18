@@ -1383,8 +1383,8 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
         return
       }
       const timer = window.setTimeout(() => {
-        void searchSubjects({ query: q, topK: 6, minSimilarity: 0.3, kg }).then(
-          (res) => {
+        void searchSubjects({ query: q, topK: 6, minSimilarity: 0.3, kg })
+          .then((res) => {
             if (seq !== offMapSeq) return
             setOffMapFound({
               query: q,
@@ -1397,8 +1397,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                 isKey: subject.isKeySubject ?? false,
               })),
             })
-          }
-          )
+          })
           .catch(() => {
             // A failed search offers nothing rather than an older answer.
             if (seq === offMapSeq) setOffMapFound(undefined)
