@@ -303,9 +303,14 @@ describe("StudioRail", () => {
     setAgents([main, ...page(0, 60)])
     expect(faces()).toBe(60)
 
+    // Another space's directory of the same size starts from the first
+    // slice too, not the grown one.
+    setNearEnd(false)
+    setAgents([main, ...page(200, 260)])
+    expect(faces()).toBe(24)
+
     // Another account's smaller directory starts from the first slice, not
     // the grown one.
-    setNearEnd(false)
     setAgents([main, ...page(100, 130)])
     expect(faces()).toBe(24)
   })

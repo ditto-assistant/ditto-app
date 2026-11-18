@@ -206,13 +206,16 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     grown()
     const all = pane.others()
     const loaded = directory.agents().length
-    if (loaded < seenLoaded) {
+    const present = new Set(all.map((agent) => agent.id))
+    const hadFaces = mountedIds.size > 0
+    for (const id of mountedIds) if (!present.has(id)) mountedIds.delete(id)
+    // A directory that restarted (fewer pages loaded) or was replaced (none
+    // of the built faces are in it) is another account's or space's.
+    if (loaded < seenLoaded || (hadFaces && mountedIds.size === 0)) {
       budget = RAIL_AGENT_SLICE
       mountedIds.clear()
     }
     seenLoaded = loaded
-    const present = new Set(all.map((agent) => agent.id))
-    for (const id of mountedIds) if (!present.has(id)) mountedIds.delete(id)
     let left = budget - mountedIds.size
     return all.filter((agent) => {
       if (mountedIds.has(agent.id)) return true
