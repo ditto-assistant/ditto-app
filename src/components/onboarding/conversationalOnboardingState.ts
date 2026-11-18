@@ -65,7 +65,7 @@ export function clearSetupSteps(owner: number): void {
 
 /**
  * Reactive: the signed-in account's recorded setup steps, for the setup
- * chat's own steps (its connect step, say). Empty outside setup.
+ * chat's own steps (its inbox question, say). Empty outside setup.
  */
 export function useSetupSteps(): Accessor<SetupSteps> {
   const { user } = useAuth()
@@ -338,3 +338,14 @@ export function markWelcomeOnScreen(): void {
 }
 
 export const welcomeOnScreen = (): boolean => welcomeMounts() > 0
+
+/**
+ * Whether the setup chat can draw the provider keys card (DITTO-2778): the
+ * person has agreed and the setup chat is on screen. Before consent, or with
+ * the chat somewhere else, a request for the keys gets the "Settings opens
+ * once setup is done" notice instead, so nothing offers them then.
+ */
+export function useProviderKeysInSetup(): Accessor<boolean> {
+  const phase = useConversationalOnboarding()
+  return () => phase() === "agreed" && welcomeOnScreen()
+}

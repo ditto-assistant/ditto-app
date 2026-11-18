@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => ({
     kgID: "main",
   },
   billingError: false,
+  // Whether the setup chat can draw the provider keys (agreed, on screen).
+  keysInSetup: false,
   // Feature flags by key; every flag is off unless a test turns it on.
   flags: {} as Record<string, boolean>,
   fusionEnabled: false,
@@ -57,6 +59,9 @@ const mocks = vi.hoisted(() => ({
     mainModel: "openrouter/current-model",
     reasoningEffort: "",
   },
+}))
+vi.mock("@/components/onboarding/conversationalOnboardingState", () => ({
+  useProviderKeysInSetup: () => () => mocks.keysInSetup,
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
@@ -343,6 +348,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       kgID: "main",
     })
     mocks.billingError = false
+    mocks.keysInSetup = false
     mocks.flags = {}
     mocks.autoOnly = undefined
     mocks.fusionEnabled = false
@@ -517,6 +523,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       setSettingsHeld(true)
       // The setup chat and its keys card ship behind inbox_first_setup.
       mocks.flags.inbox_first_setup = true
+      mocks.keysInSetup = true
       try {
         const onClose = vi.fn()
         render(() => <ModelSwitchModal isOpen onClose={onClose} />)
@@ -529,6 +536,37 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         expect(onClose).toHaveBeenCalledOnce()
         // The held request the setup chat answers with its keys card.
         expect(requestSettings).toHaveBeenCalledExactlyOnceWith("models")
+      } finally {
+        setSettingsHeld(false)
+      }
+    })
+
+    it("offers no action during setup while the setup chat cannot draw the keys (before consent, say)", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "free",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      setSettingsHeld(true)
+      mocks.flags.inbox_first_setup = true
+      mocks.keysInSetup = false
+      try {
+        render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+        // The plan line stays; neither Settings nor a dead keys button.
+        expect(screen.getByText(/Your plan uses Auto/)).toBeTruthy()
+        expect(
+          screen.queryByRole("button", { name: "Add a provider key" })
+        ).toBeNull()
+        expect(
+          screen.queryByRole("button", { name: "Compare plans" })
+        ).toBeNull()
+        expect(requestSettings).not.toHaveBeenCalled()
       } finally {
         setSettingsHeld(false)
       }
@@ -547,6 +585,8 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         },
       })
       setSettingsHeld(true)
+      // Even where the chat could draw the keys, the flag keeps main's route.
+      mocks.keysInSetup = true
       try {
         const onClose = vi.fn()
         render(() => <ModelSwitchModal isOpen onClose={onClose} />)

@@ -1,24 +1,14 @@
 import { createEffect, createUniqueId, lazy, Loading, Show } from "solid-js"
-import { FLAG_CONVERSATIONAL_ONBOARDING } from "@/api/features"
-import {
-  ChatAppConnectionsCard,
-  type ChatAppDiscoveryApp,
-} from "@/components/chat-message/ChatAppConnectionsCard"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
-import { useAuth } from "@/hooks/useAuth"
 import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
-import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
 import {
   closeSetupAside,
   setupAside,
   takeSetupAsideFocus,
 } from "@/lib/setupAside"
-import type { JSX } from "@solidjs/web"
-import { useSetupSteps } from "./conversationalOnboardingState"
-import { reportSetupWrite } from "./reportSetupWrite"
-import { connectStepAnswer, connectStepRecord } from "./setupConnectStep"
+import InboxFirstSetup from "./InboxFirstSetup"
 
 // Only a provider-key request in setup loads the keys form.
 const APIKeysTabContent = lazy(
@@ -26,58 +16,21 @@ const APIKeysTabContent = lazy(
 )
 
 /**
- * The setup chat after the person agrees (DITTO-2778): everything setup asks
+ * The setup chat after the person agrees (DITTO-2778), behind
+ * `inbox_first_setup` like everything after consent: everything setup asks
  * happens here, in Ditto's own chat, and nothing in it leaves the chat.
  *
- * - The connect step: Ditto offers the apps the account can connect, as a
- *   card. Each app connects inside the card (an inline form, or a sign-in
- *   pop-out that reports back) and its tile turns Connected. Done (once
- *   something is connected) or Not now answers the step; the card then folds
- *   into the person's reply, like the consent card, and Ditto's next line
- *   takes over. The answer is the setup record's `apps`, `inbox` and
- *   `messaging` steps, so a reload lands on the same place.
+ * - The inbox question (InboxFirstSetup, DITTO-2777): Ditto asks to help with
+ *   the inbox, offers Gmail in the chat, and carries on in Main.
  * - Provider keys, when something asks for them (the model picker's "Add a
  *   provider key"): Settings › Models' keys as a card at the end of the chat.
  * - Skip setup, always last.
- *
- * `apps` is undefined while the list of apps loads, and empty when the
- * account has none to offer: then there is no connect step.
  */
-export default function SetupConversation(props: {
-  apps: ChatAppDiscoveryApp[] | undefined
-  onSkip: () => void
-}) {
-  const t = useT()
-  const { user } = useAuth()
-  const steps = useSetupSteps()
-  const patch = usePatchOnboardingProfile()
-  const answer = () => connectStepAnswer(steps())
-  const offersApps = () => props.apps === undefined || props.apps.length > 0
-
-  // A Gmail or Calendar connection started in the card asks for no reply, so
-  // its verification is this chat's to finish: the card folds away once the
-  // step is answered, and this keeps checking the attempt (it polls only
-  // while one is pending).
+export default function SetupConversation(props: { onSkip: () => void }) {
+  // A Gmail connection started in the chat may ask for no reply, so its
+  // verification is this chat's to finish: this keeps checking the attempt
+  // (it polls only while one is pending), after the card folds away too.
   useComposioConnectionCompletion()
-
-  const answerConnectStep = (connected: readonly ChatAppDiscoveryApp[]) => {
-    // The answer is fixed when the person gives it, so a retry sends the
-    // same one. Optimistic, like the Terms step: the chat moves on, and a
-    // refused write says so with a retry.
-    const body = {
-      steps: connectStepRecord(connected.map((app) => app.slug)),
-    }
-    reportSetupWrite(
-      patch.mutate(body),
-      body,
-      t,
-      {
-        operation: t(msg("Couldn't save your answer")),
-        where: "Setup chat › Connect apps",
-      },
-      { uid: user()?.uid, current: () => user()?.uid }
-    )
-  }
 
   return (
     <>
@@ -88,101 +41,7 @@ export default function SetupConversation(props: {
         </p>
       </div>
 
-      <Show
-        when={offersApps()}
-        fallback={
-          <DittoSays testid="setup-ready">
-            <T>Thanks! Ask me anything to get started.</T>
-          </DittoSays>
-        }
-      >
-        <div class="ditto-welcome__group" data-testid="setup-connect">
-          <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
-          <div
-            class={["ditto-welcome__bubbles", { "is-wide": answer() === null }]}
-          >
-            <p
-              class={[
-                "ditto-welcome__bubble",
-                { "is-last": answer() !== null },
-              ]}
-            >
-              <T>
-                Thanks! Connect the apps you use, and I can help with what's in
-                them.
-              </T>
-            </p>
-            <Show when={answer() === null && props.apps}>
-              {(apps) => (
-                <div class="ditto-welcome__attachment">
-                  <ChatAppConnectionsCard
-                    apps={apps()}
-                    flag={FLAG_CONVERSATIONAL_ONBOARDING}
-                    title={t(msg("Your apps"))}
-                    footer={(connected) => (
-                      <div
-                        class="ditto-welcome__actions mt-4"
-                        data-testid="setup-connect-actions"
-                      >
-                        <Show
-                          when={connected().length > 0}
-                          fallback={
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              data-testid="setup-connect-skip"
-                              onClick={() => answerConnectStep([])}
-                            >
-                              <T>Not now</T>
-                            </Button>
-                          }
-                        >
-                          <Button
-                            type="button"
-                            data-testid="setup-connect-done"
-                            onClick={() => answerConnectStep(connected())}
-                          >
-                            <T>Done</T>
-                          </Button>
-                        </Show>
-                      </div>
-                    )}
-                  />
-                </div>
-              )}
-            </Show>
-          </div>
-        </div>
-
-        <Show when={answer()}>
-          {(answered) => (
-            <>
-              <div
-                class="ditto-welcome__reply"
-                data-testid="setup-connect-answer"
-              >
-                <p class="ditto-welcome__bubble is-user is-last">
-                  <Show
-                    when={answered() === "connected"}
-                    fallback={<T>Not now</T>}
-                  >
-                    <BrandIcon name="check" size={16} />
-                    <T>Done</T>
-                  </Show>
-                </p>
-              </div>
-              <DittoSays testid="setup-ready">
-                <Show
-                  when={answered() === "connected"}
-                  fallback={<T>No problem. Ask me anything to get started.</T>}
-                >
-                  <T>Great. Ask me anything to get started.</T>
-                </Show>
-              </DittoSays>
-            </>
-          )}
-        </Show>
-      </Show>
+      <InboxFirstSetup />
 
       <Show when={setupAside()?.kind === "provider-keys" && setupAside()}>
         {(aside) => (
@@ -202,18 +61,6 @@ export default function SetupConversation(props: {
         <T>Skip setup</T>
       </button>
     </>
-  )
-}
-
-/** One line from Ditto, as its own group. */
-function DittoSays(props: { testid: string; children: JSX.Element }) {
-  return (
-    <div class="ditto-welcome__group" data-testid={props.testid}>
-      <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
-      <div class="ditto-welcome__bubbles">
-        <p class="ditto-welcome__bubble is-last">{props.children}</p>
-      </div>
-    </div>
   )
 }
 

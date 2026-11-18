@@ -9,7 +9,6 @@ import {
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDetails"
-import type { ChatAppDiscoveryApp } from "@/components/chat-message/ChatAppConnectionsCard"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
@@ -54,13 +53,6 @@ import "./conversationalWelcome.css"
  */
 export default function ConversationalWelcome(props: {
   phase: ConversationalOnboardingPhase
-  /**
-   * The apps setup's connect step offers (SetupConversation). None, or
-   * absent, means no connect step.
-   */
-  apps?: ChatAppDiscoveryApp[]
-  /** The apps are still being looked up. */
-  appsLoading?: boolean
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -362,10 +354,7 @@ export default function ConversationalWelcome(props: {
             </>
           }
         >
-          <SetupConversation
-            apps={props.appsLoading ? undefined : (props.apps ?? [])}
-            onSkip={skipSetup}
-          />
+          <SetupConversation onSkip={skipSetup} />
         </Show>
       </Show>
     </div>

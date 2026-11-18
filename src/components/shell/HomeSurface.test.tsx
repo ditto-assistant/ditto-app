@@ -313,6 +313,23 @@ describe("ThreadEmptyState", () => {
     )
   })
 
+  it("drops the static no-apps task under inbox-first setup (DITTO-2777)", () => {
+    appsMocks.connected = false
+    setTestFlags({ inbox_first_setup: true })
+    render(() => <ThreadEmptyState />)
+    // With nothing connected the static task can only give a generic plan,
+    // so the account gets its suggestions instead.
+    expect(
+      screen.queryByRole("button", { name: "Plan tomorrow morning" })
+    ).toBeNull()
+    expect(
+      screen.queryByText(/Start with a small task, no connected apps needed/)
+    ).toBeNull()
+    const starters = screen.getByRole("group", { name: "Start with a prompt" })
+    expect(starters.querySelector("[data-primary-starter]")).toBeNull()
+    expect(starters.querySelectorAll("button").length).toBeGreaterThan(0)
+  })
+
   it("keeps a person's existing draft when a starter is pressed", async () => {
     appsMocks.connected = false
     render(() => <ThreadEmptyState />)
@@ -459,9 +476,9 @@ describe("ThreadEmptyState", () => {
   })
 })
 
-// After consent (DITTO-2778): the setup chat's connect step comes before the
-// starters only with inbox_first_setup on; off, the starters show at once, as
-// before the setup chat.
+// After consent: with inbox_first_setup on, the setup chat asks about the
+// inbox and Ditto carries on in Main, with no starters (DITTO-2777); off, the
+// starters show at once, as before the setup chat.
 describe("ThreadEmptyState after consent", () => {
   const agreed = () => {
     setConversationalOnboarding({ uid: "empty-state-user", stage: "chat" })
@@ -484,7 +501,7 @@ describe("ThreadEmptyState after consent", () => {
     }
   })
 
-  it("holds the starters for the connect step with the setup chat on", async () => {
+  it("offers no starters after consent with the setup chat on", async () => {
     setTestFlags({ chat_connectors: true, inbox_first_setup: true })
     agreed()
     try {

@@ -1,0 +1,335 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { type Accessor, createSignal } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AGENTS_SUGGESTED, INBOX_DECLINED } from "@/api/onboardingNotifications"
+import { setTestFlags } from "@/test/featureFlags"
+import { DittoHTTPError } from "@/types/errors"
+import ConversationalWelcome from "./ConversationalWelcome"
+import {
+  claimSetupSteps,
+  publishSetupSteps,
+} from "./conversationalOnboardingState"
+import { resetSetupFollowUps } from "./setupFollowUp"
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/components/onboarding/useAcceptTerms", () => ({
+  useAcceptTerms: () => ({
+    tos: {
+      tos: { id: 1, content: "The full Terms text" },
+      status: { has_accepted: true, ever_accepted: true },
+      error: null,
+    },
+    loading: () => false,
+    saving: () => false,
+    saveError: () => null,
+    setSaveError: vi.fn(),
+    accept: vi.fn(async () => true),
+    decline: vi.fn(),
+  }),
+}))
+// The setup record as the setup chat reads it: a saved answer lands in it
+// at once, as the browser's mirror does.
+const setup = vi.hoisted(() => ({
+  steps: {} as Record<string, "completed" | "skipped">,
+  publish: (_steps: Record<string, "completed" | "skipped">) => {},
+}))
+const patch = vi.hoisted(() => ({
+  mutate: vi.fn(async (body: { steps?: Record<string, string> }) => {
+    setup.publish({
+      ...setup.steps,
+      ...(body.steps as Record<string, "completed" | "skipped">),
+    })
+    return {}
+  }),
+}))
+vi.mock("@/hooks/useOnboardingProfile", () => ({
+  usePatchOnboardingProfile: () => patch,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+vi.mock("@/components/AIDataConsentDetails", () => ({
+  AIDataConsentDetails: () => <p>What AI providers receive</p>,
+}))
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children: string }) => <div>{props.children}</div>,
+}))
+// The card has its own tests; here it reports what it was given and draws
+// the footer with the apps the test calls connected.
+const card = vi.hoisted(() => ({
+  connected: (() => []) as () => unknown[],
+  rendered: [] as string[],
+  flag: undefined as string | undefined,
+  title: undefined as string | undefined,
+}))
+vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
+  ChatAppConnectionsCard: (props: {
+    apps: { slug: string }[]
+    flag?: string
+    title?: string
+    footer?: (connected: () => unknown[]) => unknown
+  }) => {
+    card.rendered = props.apps.map((app) => app.slug)
+    card.flag = props.flag
+    card.title = props.title
+    return (
+      <section data-testid="chat-app-connections">
+        {props.footer?.(() => card.connected()) as never}
+      </section>
+    )
+  },
+}))
+const mocks = vi.hoisted(() => ({
+  notifyError: vi.fn(),
+  post: vi.fn(async (kind: string) => ({
+    kind,
+    messageId: "m1",
+    threadId: "main",
+    created: true,
+  })),
+  invalidateConversation: vi.fn(),
+  openMainAgent: vi.fn(),
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
+vi.mock("@/api/onboardingNotifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/onboardingNotifications")>()),
+  postOnboardingNotification: mocks.post,
+}))
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useConversationHistory: () => ({
+    invalidateConversation: mocks.invalidateConversation,
+  }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openMainAgent: mocks.openMainAgent }),
+}))
+vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
+  useComposioConnectionCompletion: vi.fn(),
+}))
+vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
+  default: () => <p>Provider keys form</p>,
+}))
+
+function startSetup(steps: Record<string, "completed" | "skipped"> = {}) {
+  const owner = claimSetupSteps()
+  setup.publish = (next) => {
+    setup.steps = next
+    publishSetupSteps(owner, { uid: "u1", steps: next })
+  }
+  setup.publish({ terms: "completed", ...steps })
+}
+
+const renderSetup = () => render(() => <ConversationalWelcome phase="agreed" />)
+
+describe("inbox-first setup (DITTO-2777)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetSetupFollowUps()
+    setTestFlags({ inbox_first_setup: true })
+    card.connected = () => []
+    patch.mutate.mockImplementation(async (body) => {
+      setup.publish({
+        ...setup.steps,
+        ...(body.steps as Record<string, "completed" | "skipped">),
+      })
+      return {}
+    })
+    mocks.post.mockImplementation(async (kind: string) => ({
+      kind,
+      messageId: "m1",
+      threadId: "main",
+      created: true,
+    }))
+  })
+
+  it("asks about the inbox first and says plainly what Ditto does with Gmail", () => {
+    startSetup()
+    renderSetup()
+    expect(
+      screen.getByText("Thanks! Can I help with your inbox?")
+    ).toBeInTheDocument()
+    const what = screen.getByTestId("setup-inbox-what")
+    expect(what).toHaveTextContent(
+      "I'll go through your recent mail and tell you what needs you"
+    )
+    expect(what).toHaveTextContent("draft or send emails when you ask")
+    expect(what).toHaveTextContent(
+      "I check with you before I send, delete or change anything"
+    )
+    // The Gmail access reads and writes, so nothing calls it read-only.
+    expect(document.body.textContent).not.toMatch(/read-only|read only/i)
+    expect(card.rendered).toEqual(["gmail"])
+    expect(card.flag).toBe("inbox_first_setup")
+    expect(card.title).toBe("Your inbox")
+    expect(
+      screen.getByRole("button", { name: "No, I'm good" })
+    ).toBeInTheDocument()
+    // No static starter line on this path.
+    expect(document.body.textContent).not.toContain("Ask me anything")
+    expect(screen.getByTestId("onboarding-skip")).toBeInTheDocument()
+    expect(mocks.post).not.toHaveBeenCalled()
+  })
+
+  it("leaves the welcome as it was with the flag off", () => {
+    setTestFlags({})
+    startSetup()
+    renderSetup()
+    expect(
+      screen.getByText("Thanks! Ask me anything to get started.")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("setup-inbox")).toBeNull()
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+    expect(mocks.post).not.toHaveBeenCalled()
+  })
+
+  it("saves a no, then has Ditto offer the chat apps in Main", async () => {
+    startSetup()
+    renderSetup()
+    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      steps: { inbox: "skipped" },
+    })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
+    // The server checks the saved step, so the follow-up is asked after it.
+    expect(patch.mutate.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.post.mock.invocationCallOrder[0]
+    )
+    // The card has no live event: Main is fetched again.
+    expect(mocks.invalidateConversation).toHaveBeenCalledWith("main")
+    expect(screen.getByTestId("setup-inbox-answer")).toHaveTextContent(
+      "No, I'm good"
+    )
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it("asks for nothing until the answer is saved, and its retry carries on", async () => {
+    startSetup()
+    patch.mutate.mockRejectedValueOnce(new Error("offline"))
+    renderSetup()
+    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
+    expect(mocks.notifyError.mock.calls[0]?.[2]).toMatchObject({
+      operation: "Couldn't save your answer",
+      where: "Setup chat › Inbox",
+    })
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(mocks.openMainAgent).not.toHaveBeenCalled()
+
+    mocks.notifyError.mock.calls[0]?.[2].onRetry()
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate).toHaveBeenCalledTimes(2)
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
+  })
+
+  it("retries only the follow-up when that is what failed", async () => {
+    startSetup()
+    mocks.post.mockRejectedValueOnce(new DittoHTTPError(503, "unavailable"))
+    renderSetup()
+    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
+    expect(mocks.notifyError.mock.calls[0]?.[2]).toMatchObject({
+      operation: "Ditto couldn't follow up",
+    })
+    mocks.notifyError.mock.calls[0]?.[2].onRetry()
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    // The answer was saved once; only the follow-up was asked again.
+    expect(patch.mutate).toHaveBeenCalledOnce()
+    expect(mocks.post).toHaveBeenCalledTimes(2)
+  })
+
+  it("takes a Gmail connection as the answer, and the agents come after Ditto's reply", async () => {
+    startSetup()
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    expect(patch.mutate).not.toHaveBeenCalled()
+    setConnected([{ slug: "gmail" }])
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      steps: { apps: "completed", inbox: "completed" },
+    })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(AGENTS_SUGGESTED)
+    expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
+      "Gmail is connected."
+    )
+  })
+
+  it("answers the inbox question once when Gmail connects during a no", async () => {
+    startSetup()
+    // The no is still saving when Gmail reports connected.
+    let release!: () => void
+    patch.mutate.mockImplementationOnce(
+      (body) =>
+        new Promise((resolve) => {
+          release = () => {
+            setup.publish({
+              ...setup.steps,
+              ...(body.steps as Record<string, "completed" | "skipped">),
+            })
+            resolve({})
+          }
+        })
+    )
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
+    setConnected([{ slug: "gmail" }])
+    await Promise.resolve()
+    release()
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      steps: { inbox: "skipped" },
+    })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
+  })
+
+  it("goes on into Main without the agents when they are off for the account", async () => {
+    startSetup()
+    mocks.post.mockRejectedValueOnce(new DittoHTTPError(404, "not found"))
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    setConnected([{ slug: "gmail" }])
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    // Nobody can answer a roster that never comes: setup does not wait on it.
+    expect(patch.mutate).toHaveBeenLastCalledWith({
+      steps: { agents: "skipped" },
+    })
+  })
+
+  it("records the chat apps step when their card is off for the account", async () => {
+    startSetup()
+    mocks.post.mockRejectedValueOnce(new DittoHTTPError(404, "not found"))
+    renderSetup()
+    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
+      { steps: { inbox: "skipped" } },
+      { steps: { messaging: "skipped" } },
+    ])
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it("asks for a missing follow-up once after a reload, and not again on a remount", async () => {
+    startSetup({ inbox: "skipped" })
+    const first = renderSetup()
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    // Already saved: only the follow-up is asked for.
+    expect(patch.mutate).not.toHaveBeenCalled()
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
+    first.unmount()
+
+    // Moving into Main mounts the setup chat again before Ditto's message
+    // arrives; the delivered follow-up is not asked for twice.
+    renderSetup()
+    await Promise.resolve()
+    expect(mocks.post).toHaveBeenCalledOnce()
+  })
+})

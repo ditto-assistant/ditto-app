@@ -24,9 +24,9 @@ import {
   clearSetupSteps,
   publishSetupSteps,
   setConversationalOnboarding,
-  useConversationalOnboarding,
-  welcomeOnScreen,
+  useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
+import { inboxFirstSetupAnswered, SUGGEST_AGENTS_FLAG } from "./inboxFirstSteps"
 
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
@@ -39,8 +39,11 @@ import {
  *   (here or on another device). Both writes come from the card, so
  *   waiting for the second keeps the composer locked, and the shell's own
  *   AI-consent dialog away, while it is still saving.
- * - Until Ditto's setup conversation lands (DITTO-2777), the first message
- *   the person sends finishes onboarding.
+ * - Inbox-first setup (`inbox_first_setup`, DITTO-2777) finishes once its
+ *   answers are in: the inbox, the chat apps after a no, and the suggested
+ *   agents when they are offered (inboxFirstSetupAnswered). Messages sent
+ *   before that leave it open, so the onboarding guide keeps going.
+ *   Otherwise the first message the person sends finishes onboarding.
  *
  * `reconsent` (an account owing a newer Terms version) is the consent card
  * alone, in a new chat so it is the first thing on screen whatever the
@@ -57,9 +60,9 @@ export default function ConversationalOnboardingController(props: {
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
-  const phase = useConversationalOnboarding()
   // The setup chat (and its keys card) ships behind its flag.
-  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const agentsOffered = useFeature(SUGGEST_AGENTS_FLAG)
 
   // Fixed for this mount: the gate decides once.
   const reconsent = untrack(() => props.mode) === "reconsent"
@@ -79,16 +82,14 @@ export default function ConversationalOnboardingController(props: {
   // shortcut, say) is told when it opens, once; the way out of setup stays
   // Skip setup in the chat, which is not a way into Settings.
   const heldNotice = "onboarding:settings-held"
+  const keysInSetup = useProviderKeysInSetup()
   const stopAnswering = answerHeldSettingsRequests((tab) => {
     // Only the setup chat after consent, on screen, draws the keys card;
     // otherwise (its flag off, before consent, a re-acceptance, another
-    // view) the request gets the notice like any other.
-    if (
-      tab === "models" &&
-      untrack(setupChat) &&
-      untrack(phase) === "agreed" &&
-      untrack(welcomeOnScreen)
-    ) {
+    // view) the request gets the notice like any other. The model picker
+    // reads the same condition, so it offers the keys only when this would
+    // show them.
+    if (tab === "models" && untrack(inboxFirst) && untrack(keysInSetup)) {
       // The keys are on screen in the chat: no reveal is left for a later
       // visit to Settings.
       finishProviderKeysReveal()
@@ -147,9 +148,12 @@ export default function ConversationalOnboardingController(props: {
 
   // Same rule as the phase. The notice only fires once the server has the
   // turn, which it accepts only from an account with both consents.
+  // Inbox-first setup is not finished by a message: it is not over until its
+  // own answers are in (below).
   createEffect(
     () =>
       !reconsent &&
+      !inboxFirst() &&
       !props.setupFinished() &&
       props.termsAccepted() &&
       (aiConsent.isLoading() || aiConsent.hasAccepted()),
@@ -162,6 +166,29 @@ export default function ConversationalOnboardingController(props: {
         void patch.mutate({ completed: true }).catch(() => undefined)
       })
       return stop
+    }
+  )
+
+  // Inbox-first setup (DITTO-2777) ends once its last answer is in: the
+  // inbox, the chat apps after a no, and the suggested agents when they are
+  // offered. Effects rerun on every change, so a plain flag keeps it to one
+  // write per mount.
+  let finishing = false
+  createEffect(
+    () =>
+      !reconsent &&
+      inboxFirst() &&
+      !props.setupFinished() &&
+      props.termsAccepted() &&
+      (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
+      inboxFirstSetupAnswered(props.steps(), {
+        agentsOffered: agentsOffered(),
+      }),
+    (answered) => {
+      if (!answered || finishing) return
+      finishing = true
+      // Optimistic, like the first-message rule above.
+      void patch.mutate({ completed: true }).catch(() => undefined)
     }
   )
 
