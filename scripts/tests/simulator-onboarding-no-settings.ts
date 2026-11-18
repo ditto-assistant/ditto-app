@@ -5,7 +5,8 @@
  * Walks a brand-new account (`?scenario=empty`, `conversational_onboarding`
  * and the setup chat's `inbox_first_setup` on) through every onboarding
  * stage on a desktop and a phone viewport: consent, the inbox question, chat,
- * connect (messaging decided), agents. At each stage
+ * connect (messaging decided, the suggested agents still to answer). The
+ * agents' answer ends inbox-first setup, so there is no later stage. At each stage
  * it opens every menu the stage reveals (the phone's app menu and chat menu,
  * the account menu, the launcher, the create sheet), presses the Settings
  * shortcut, and fails if anything on screen links to `/settings` or
@@ -249,6 +250,8 @@ for (const [name, viewport] of [
       chat_onboarding: true,
       // The setup chat (its inbox question and keys card) ships behind this.
       inbox_first_setup: true,
+      // With the agents offered, setup lasts until their answer.
+      suggest_agents: true,
     })
   )
   await page.reload()
@@ -347,12 +350,6 @@ for (const [name, viewport] of [
   await page.waitForTimeout(900)
   await walk(page, `${name} connect`, "onboarding", desktop)
   await page.screenshot({ path: `${OUT}/${name}-connect.png` })
-
-  await page.evaluate(() =>
-    (window as any).__dittoSimulator.setOnboardingSteps({ agents: "completed" })
-  )
-  await page.waitForTimeout(900)
-  await walk(page, `${name} agents`, "onboarding", desktop)
 
   // Asking for Settings mid-setup only says when it opens: no action that
   // ends setup and opens Settings (DITTO-2778).
