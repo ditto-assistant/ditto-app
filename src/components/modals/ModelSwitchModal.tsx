@@ -26,6 +26,8 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
+import { settingsHeld } from "@/lib/settingsHold"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   useModelCuration,
@@ -718,17 +720,36 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 key to pick its models, or upgrade to Pro to pick any model.
               </T>
             </p>
-            <Button
-              variant="outline"
-              class="mt-2"
-              onClick={() => {
-                props.onClose()
-                requestSettings()
-                setSettingsSurfaceTab("usage")
-              }}
+            {/* Plans live in Settings, which setup keeps shut (DITTO-2778);
+                a provider key opens in the setup chat instead. */}
+            <Show
+              when={settingsHeld()}
+              fallback={
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  onClick={() => {
+                    props.onClose()
+                    requestSettings()
+                    setSettingsSurfaceTab("usage")
+                  }}
+                >
+                  <T>Compare plans</T>
+                </Button>
+              }
             >
-              <T>Compare plans</T>
-            </Button>
+              <Button
+                variant="outline"
+                class="mt-2"
+                data-testid="model-picker-add-key"
+                onClick={() => {
+                  props.onClose()
+                  openProviderKeys()
+                }}
+              >
+                <T>Add a provider key</T>
+              </Button>
+            </Show>
           </Show>
           <Show when={modelAccess() === "own_keys"}>
             <p class="mb-2 text-sm text-muted-foreground">

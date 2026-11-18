@@ -12,10 +12,15 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { onboardingStage } from "@/lib/onboardingStage"
 import { clearOnboardingReturn } from "@/lib/onboardingReturn"
 import { onPromptSent } from "@/lib/promptSent"
+import { finishProviderKeysReveal } from "@/lib/providerKeys"
 import { answerHeldSettingsRequests } from "@/lib/settingsHold"
+import { closeSetupAside, openSetupAside } from "@/lib/setupAside"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
-import { setConversationalOnboarding } from "./conversationalOnboardingState"
+import {
+  publishSetupSteps,
+  setConversationalOnboarding,
+} from "./conversationalOnboardingState"
 
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
@@ -59,11 +64,20 @@ export default function ConversationalOnboardingController(props: {
   })
 
   // Settings stays shut during setup (DITTO-2778), and setup never sends
-  // anyone there: apps connect in the chat's cards. An action that still asks
-  // for Settings (a shortcut, say) is told when it opens, once; the way out
-  // of setup stays Skip setup in the chat, which is not a way into Settings.
+  // anyone there: apps connect in the chat's cards. A request for the
+  // provider keys (the model picker's "Add a provider key") opens them as a
+  // card in the setup chat. Anything else that still asks for Settings (a
+  // shortcut, say) is told when it opens, once; the way out of setup stays
+  // Skip setup in the chat, which is not a way into Settings.
   const heldNotice = "onboarding:settings-held"
-  const stopAnswering = answerHeldSettingsRequests(() => {
+  const stopAnswering = answerHeldSettingsRequests((tab) => {
+    if (tab === "models") {
+      // The keys are on screen in the chat: no reveal is left for a later
+      // visit to Settings.
+      finishProviderKeysReveal()
+      openSetupAside("provider-keys")
+      return
+    }
     toast(t(msg("Settings opens once setup is done.")), { id: heldNotice })
   })
   onCleanup(() => {
@@ -72,7 +86,15 @@ export default function ConversationalOnboardingController(props: {
     // Sign-out or an account switch: a trip this account started must not
     // bring the next account's sign-in back to the setup chat.
     clearOnboardingReturn()
+    closeSetupAside()
   })
+
+  // The setup chat's own steps read the same record the stage does.
+  createEffect(
+    () => props.steps(),
+    (steps) => publishSetupSteps({ uid: props.uid, steps })
+  )
+  onCleanup(() => publishSetupSteps(null))
 
   createEffect(
     () => {
@@ -98,6 +120,7 @@ export default function ConversationalOnboardingController(props: {
         // A sign-in trip abandoned during setup must not bring a later one,
         // after setup, back to the setup chat instead of Settings.
         clearOnboardingReturn()
+        closeSetupAside()
       }
     }
   )

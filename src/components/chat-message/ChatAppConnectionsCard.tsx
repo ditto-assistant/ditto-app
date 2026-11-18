@@ -1,4 +1,5 @@
 import {
+  type Accessor,
   createMemo,
   createUniqueId,
   For,
@@ -28,6 +29,7 @@ import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { setupTileId, useChatAppSetup } from "./chatAppSetupContext"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
+import type { JSX } from "@solidjs/web"
 
 // Only conversational onboarding connects chat apps in the card, so its forms
 // stay out of the chat bundle.
@@ -108,6 +110,11 @@ export function ChatAppConnectionsCard(props: {
   flag?: string
   /** The card's heading; defaults to "Apps for this request". */
   title?: string
+  /**
+   * Drawn at the card's foot with the apps verified connected so far: the
+   * setup chat's own answer to its connect step (DITTO-2778).
+   */
+  footer?: (connected: Accessor<ChatAppDiscoveryApp[]>) => JSX.Element
 }) {
   const enabled = useFeature(props.flag ?? "chat_app_discovery")
   // During conversational onboarding nothing leaves the chat (DITTO-2778): a
@@ -130,6 +137,7 @@ export function ChatAppConnectionsCard(props: {
 function CardBody(props: {
   apps: ChatAppDiscoveryApp[]
   title?: string
+  footer?: (connected: Accessor<ChatAppDiscoveryApp[]>) => JSX.Element
   /** In setup, while the connect forms are still loading. */
   setupLoading?: boolean
 }) {
@@ -204,6 +212,9 @@ function CardBody(props: {
         : "needs_attention"
       : current
   }
+  const connected = createMemo(() =>
+    props.apps.filter((app) => effectiveStatus(app) === "connected")
+  )
   const openApp = () => {
     const slug = setup?.open()
     return slug ? props.apps.find((app) => app.slug === slug) : undefined
@@ -362,6 +373,8 @@ function CardBody(props: {
                 <ChatComposioConnectButton
                   slug={app.slug}
                   name={app.name}
+                  // Setup answers in this card, not with a reply elsewhere.
+                  reply={!inSetup()}
                   class={connectionTileClass}
                   connectionStatus={status()}
                   reconnectId={reconnectId()}
@@ -401,6 +414,7 @@ function CardBody(props: {
           )
         }
       </Show>
+      {props.footer?.(connected)}
     </section>
   )
 }

@@ -9,6 +9,7 @@ import {
 } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDetails"
+import type { ChatAppDiscoveryApp } from "@/components/chat-message/ChatAppConnectionsCard"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
@@ -19,6 +20,7 @@ import {
   awaitingConsent,
   type ConversationalOnboardingPhase,
 } from "./conversationalOnboardingState"
+import SetupConversation from "./SetupConversation"
 import { initialSignupEmailChoices } from "./SignupEmailChoices"
 import { useAcceptTerms } from "./useAcceptTerms"
 import "./conversationalWelcome.css"
@@ -55,14 +57,22 @@ const POINTS: Point[] = [
  * step without finishing setup. The card then folds into the person's own
  * "I agree" reply. Not now keeps the old confirm-then-sign-out.
  *
- * After consent there is always a quiet way out of setup, so nobody is held
- * in it.
+ * After consent the same chat carries setup (SetupConversation): its connect
+ * step, then Ditto's invitation to ask anything. There is always a quiet way
+ * out of setup, so nobody is held in it.
  *
  * `reconsent` is an established account owing a newer Terms version: the
  * card alone, with no greeting, no email choices and nothing of setup.
  */
 export default function ConversationalWelcome(props: {
   phase: ConversationalOnboardingPhase
+  /**
+   * The apps setup's connect step offers (SetupConversation). None, or
+   * absent, means no connect step.
+   */
+  apps?: ChatAppDiscoveryApp[]
+  /** The apps are still being looked up. */
+  appsLoading?: boolean
 }) {
   const t = useT()
   const reconsent = () => props.phase === "reconsent"
@@ -306,28 +316,10 @@ export default function ConversationalWelcome(props: {
       </div>
 
       <Show when={props.phase === "agreed"}>
-        <div class="ditto-welcome__reply" data-testid="consent-agreed">
-          <p class="ditto-welcome__bubble is-user is-last">
-            <BrandIcon name="check" size={16} />
-            <T>I agree</T>
-          </p>
-        </div>
-        <div class="ditto-welcome__group">
-          <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
-          <div class="ditto-welcome__bubbles">
-            <p class="ditto-welcome__bubble is-last">
-              <T>Thanks! Ask me anything to get started.</T>
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          class="ditto-welcome__skip"
-          data-testid="onboarding-skip"
-          onClick={skipSetup}
-        >
-          <T>Skip setup</T>
-        </button>
+        <SetupConversation
+          apps={props.appsLoading ? undefined : (props.apps ?? [])}
+          onSkip={skipSetup}
+        />
       </Show>
     </div>
   )

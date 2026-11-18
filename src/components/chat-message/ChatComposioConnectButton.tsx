@@ -24,6 +24,12 @@ export function ChatComposioConnectButton(props: {
   reconnectId?: string
   connectionStatus?: string
   statusLabel?: string
+  /**
+   * Whether Ditto replies in this chat once the app is connected (default).
+   * The setup chat answers in its own card instead (DITTO-2778): a reply
+   * would land in another chat and leave the person a way out of setup.
+   */
+  reply?: boolean
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -105,7 +111,7 @@ export function ChatComposioConnectButton(props: {
       // their observer unmounts, which could otherwise strand a blank window.
       const { redirectUrl, connectedAccountId } = await connect.mutate({
         slug: props.slug,
-        replyTarget,
+        ...(props.reply === false ? {} : { replyTarget }),
         ...(reconnect()
           ? { connectionId: props.reconnectId, verifyReconnect: true }
           : {}),

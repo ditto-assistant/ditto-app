@@ -35,12 +35,19 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
+const composio = vi.hoisted(() => ({ mutate: vi.fn() }))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
-  useConnectComposioApp: () => ({ mutate: vi.fn() }),
+  useConnectComposioApp: () => composio,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "new-account" }) }),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => null }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
 }))
 
 const [apps, setApps] = createSignal<ChatApp[]>([])
@@ -398,5 +405,68 @@ describe("connecting a chat app during setup", () => {
         screen.getByRole("button", { name: "Connect Telegram" })
       )
     )
+  })
+
+  it("hands its footer what is connected, and connects Gmail with no reply in another chat", async () => {
+    const gmail: ChatAppDiscoveryApp = {
+      slug: "gmail",
+      name: "Gmail",
+      source: "composio",
+      connectionStatus: "available",
+      connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
+    }
+    const popup = {
+      closed: false,
+      close: vi.fn(),
+      location: { href: "" },
+    } as unknown as Window & { closed: boolean }
+    vi.spyOn(window, "open").mockReturnValue(popup)
+    composio.mutate.mockReset().mockResolvedValue({
+      redirectUrl: "https://connect.example/authorize",
+      connectedAccountId: "ca-1",
+    })
+    const connect = async () => {
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Connect Gmail" })
+      )
+      await waitFor(() => expect(composio.mutate).toHaveBeenCalledOnce())
+      return composio.mutate.mock.calls[0]![0] as Record<string, unknown>
+    }
+    const first = render(() => (
+      <ChatAppConnectionsCard
+        apps={[gmail, tile("telegram", "Telegram")]}
+        footer={(connected) => (
+          <p data-testid="footer">
+            {connected()
+              .map((app) => app.name)
+              .join(",") || "none"}
+          </p>
+        )}
+      />
+    ))
+    await readyTile("Telegram")
+    expect(screen.getByTestId("footer")).toHaveTextContent("none")
+    setApps([chatApp("telegram", "Telegram", true), chatApp("slack", "Slack")])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByTestId("footer")).toHaveTextContent("Telegram")
+    )
+    // Setup answers in its own card; Ditto's reply would land in another
+    // chat, a way out of the setup chat.
+    expect(await connect()).not.toHaveProperty("replyTarget")
+    first.unmount()
+
+    // Control: outside setup the same tile asks Ditto to reply in the chat.
+    popup.closed = true
+    setConversationalOnboarding(null)
+    flush()
+    composio.mutate.mockClear()
+    localStorage.clear()
+    popup.closed = false
+    render(() => <ChatAppConnectionsCard apps={[gmail]} />)
+    expect(await connect()).toMatchObject({
+      replyTarget: { threadId: "main" },
+    })
+    popup.closed = true
   })
 })

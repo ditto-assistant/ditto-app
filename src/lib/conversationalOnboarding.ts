@@ -28,6 +28,15 @@ export type ConversationalOnboardingStep =
 export const CONVERSATIONAL_ONBOARDING_MARKER = "chat-consent"
 
 /**
+ * The setup chat's connect step (DITTO-2778): "completed" when the person
+ * finished it with at least one app connected, "skipped" otherwise. It is
+ * the backend's own connect-apps step id (onboarding.StepConnectApps), which
+ * its setup reminders read. The step also records `inbox` and `messaging`
+ * from the apps that were connected; it does not decide `ai-apps`.
+ */
+export const SETUP_APPS_STEP = "apps"
+
+/**
  * Whether an account belongs in conversational onboarding.
  *
  * - An account that has never accepted any Terms version is new, and is in.
