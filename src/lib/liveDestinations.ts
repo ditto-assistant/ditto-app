@@ -477,6 +477,7 @@ const ROUTE_PREFIXES = [
   "/graphs/transfers",
   "/kg/claim",
   "/apps/consent",
+  "/talk",
 ]
 
 /** Whether the shell's catch-all route owns this router path. */

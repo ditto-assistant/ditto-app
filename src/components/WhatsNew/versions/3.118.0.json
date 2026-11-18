@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Publish your agent and track earnings",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set a fee for messages to your agent",
+          "description": "When publishing is available for your account, let anyone on Ditto message your agent and set its public name, description, sharing note, and fee per message. Copy links to share the agent, then see earned and spent credits in Plans & usage; earnings are credits you can spend in Ditto, and cash-out isn't available yet."
+        }
+      ]
+    }
+  ]
+}

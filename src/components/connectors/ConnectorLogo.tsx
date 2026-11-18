@@ -1,5 +1,5 @@
 import { MessageCircle } from "lucide-solid"
-import { Component, Show } from "solid-js"
+import { Component, createEffect, createSignal, Show } from "solid-js"
 import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
 import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
 import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
@@ -17,6 +17,10 @@ import signalSvg from "./brand-icons/signal.svg?raw"
 import slackSvg from "./brand-icons/slack.svg?raw"
 import telegramSvg from "./brand-icons/telegram.svg?raw"
 import whatsappSvg from "./brand-icons/whatsapp.svg?raw"
+import {
+  brandedConnectorForKey,
+  brandedConnectorLogoURL,
+} from "@/lib/brandedConnectors"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
 
@@ -56,10 +60,8 @@ const BRAND_IMAGES: Record<string, string> = {
   // `mcp-highlevel` is its Connectors entry and chat discovery slug.
   highlevel: "/assets/integrations/highlevel-mark.svg",
   "mcp-highlevel": "/assets/integrations/highlevel-mark.svg",
-  // Leadpoet's own favicon mark (see public/assets/integrations/README.md).
-  // `mcp-leadpoet` is its Connectors entry.
-  leadpoet: "/assets/integrations/leadpoet-mark.svg",
-  "mcp-leadpoet": "/assets/integrations/leadpoet-mark.svg",
+  // Other branded connectors' logos come from the API (`logoUrl`), never
+  // from here: see lib/brandedConnectors.ts.
 }
 
 /**
@@ -71,9 +73,14 @@ export function hasConnectorBrand(key: string | undefined): boolean {
   return Boolean(
     normalized &&
     (Object.hasOwn(BRAND_SVGS, normalized) ||
-      Object.hasOwn(BRAND_IMAGES, normalized))
+      Object.hasOwn(BRAND_IMAGES, normalized) ||
+      brandedLogo(normalized))
   )
 }
+
+/** A branded connector's API-served logo, when the key names one. */
+const brandedLogo = (key: string | undefined) =>
+  brandedConnectorLogoURL(brandedConnectorForKey(key))
 
 function resolveBrandSvg(
   key: string | undefined,
@@ -97,7 +104,11 @@ function resolveBrandSvg(
 export function hasBundledBrandLogo(key: string | undefined): boolean {
   if (resolveBrandSvg(key)) return true
   const normalized = key?.trim().toLowerCase()
-  return !!normalized && Object.hasOwn(BRAND_IMAGES, normalized)
+  // A branded connector's logo counts: it is the partner's own mark too.
+  return (
+    !!normalized &&
+    (Object.hasOwn(BRAND_IMAGES, normalized) || !!brandedLogo(normalized))
+  )
 }
 
 /**
@@ -145,6 +156,11 @@ interface ConnectorLogoProps {
   swayable?: boolean
   /** Brand key: a connector's logoKey, falling back to its provider/id. */
   logoKey?: string
+  /**
+   * A logo the API serves (a branded connector's, lib/brandedConnectors.ts).
+   * Drawn in preference to any bundled mark.
+   */
+  logoUrl?: string
   provider?: string
   /** Pixel size of the inner glyph (default 24). */
   size?: number
@@ -164,13 +180,25 @@ interface ConnectorLogoProps {
  * connected chat-app agent shows its brand logo instead of the robot face.
  */
 const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
+  // The API-served logo: given, or a branded connector the key names. If it
+  // fails to load, the bundled mark or the neutral glyph takes its place.
+  const served = (): string | undefined =>
+    props.logoUrl ?? brandedLogo(props.logoKey) ?? brandedLogo(props.provider)
+  const [servedFailed, setServedFailed] = createSignal(false)
+  createEffect(served, () => {
+    setServedFailed(false)
+  })
+  const usingServed = () => !!served() && !servedFailed()
   const svg = (): string | undefined =>
-    resolveBrandSvg(props.logoKey, props.mcpClient) ??
-    resolveBrandSvg(props.provider, props.mcpClient)
+    usingServed()
+      ? undefined
+      : (resolveBrandSvg(props.logoKey, props.mcpClient) ??
+        resolveBrandSvg(props.provider, props.mcpClient))
   const label = (): string =>
     props["aria-label"] ?? `${props.provider ?? props.logoKey ?? "app"} logo`
   const glyphSize = (): number => props.size ?? 24
   const image = (): string | undefined => {
+    if (usingServed()) return served()
     for (const value of [props.logoKey, props.provider]) {
       const key = value?.trim().toLowerCase()
       if (key && Object.hasOwn(BRAND_IMAGES, key)) return BRAND_IMAGES[key]
@@ -201,6 +229,9 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
             height={glyphSize()}
             alt={named ? label() : ""}
             aria-hidden={named ? undefined : "true"}
+            onError={() => {
+              if (usingServed()) setServedFailed(true)
+            }}
           />
         </Show>
       }

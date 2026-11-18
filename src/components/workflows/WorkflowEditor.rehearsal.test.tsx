@@ -132,7 +132,10 @@ beforeEach(() => {
   setTestFlags(WORKFLOW_FLAGS_ON)
   flush()
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 const source = { sessionId: "chat-1", pairIds: ["pair-1"] }
 
@@ -280,9 +283,10 @@ const stepCard = (n: number) =>
 
 describe("a try only ever starts from a tap", () => {
   it("never starts by itself when a draft from a chat opens, or when it is edited", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     renderDraft()
     // Long enough for any effect that would have started one.
-    await new Promise((done) => setTimeout(done, 50))
+    await vi.advanceTimersByTimeAsync(50)
     expect(rh.start).not.toHaveBeenCalled()
     expect(screen.queryByText(TRYING)).toBeNull()
     // One quiet line: the action, what it does, and that it costs nothing.
@@ -295,7 +299,7 @@ describe("a try only ever starts from a tap", () => {
       target: { value: "Compare gathered.pages!" },
     })
     flush()
-    await new Promise((done) => setTimeout(done, 50))
+    await vi.advanceTimersByTimeAsync(50)
     expect(rh.start).not.toHaveBeenCalled()
     // Create never needed a try.
     expect(createButton()).toBeEnabled()
@@ -670,6 +674,7 @@ describe("what a try reports", () => {
 
 describe("a fix Ditto has is an offer", () => {
   it("is never applied or saved by itself: it says what it would change and waits", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     renderDraft()
     startTry()
     rh.ctl!.settle("done", withFix())
@@ -692,7 +697,7 @@ describe("a fix Ditto has is an offer", () => {
     expect(screen.queryByText("Tried it: Found all 4 providers")).toBeNull()
     expect(screen.queryByText(/Using Ditto's fix/)).toBeNull()
     // Nothing was written anywhere: no autosave of a draft nobody chose.
-    await new Promise((done) => setTimeout(done, 1_200))
+    await vi.advanceTimersByTimeAsync(1_200)
     expect(rh.autosave).not.toHaveBeenCalled()
     expect(stepCard(1).textContent).toContain("Gather pricing pages")
     expect(rh.track).toHaveBeenCalledWith("workflows", {

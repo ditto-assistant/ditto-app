@@ -189,6 +189,28 @@ const PdfPreview: Component<{
     }
   }
 
+  const recoveryAction = () => (
+    <Show
+      when={desktop}
+      fallback={
+        <Button size="sm" variant="outline" onClick={openPDF}>
+          <ExternalLink class="h-4 w-4" />
+          <T>Open PDF</T>
+        </Button>
+      }
+    >
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={saving() || props.downloading}
+        onClick={() => void downloadPDF()}
+      >
+        <Download class="h-4 w-4" />
+        <T>Download PDF</T>
+      </Button>
+    </Show>
+  )
+
   return (
     <div ref={containerRef} class={cn("h-full min-h-0", props.class)}>
       <Show
@@ -220,30 +242,28 @@ const PdfPreview: Component<{
                   </p>
                 </Show>
               </div>
-              <Show
-                when={desktop}
-                fallback={
-                  <Button size="sm" variant="outline" onClick={openPDF}>
-                    <ExternalLink class="h-4 w-4" />
-                    <T>Open PDF</T>
-                  </Button>
-                }
-              >
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={saving() || props.downloading}
-                  onClick={() => void downloadPDF()}
-                >
-                  <Download class="h-4 w-4" />
-                  <T>Download PDF</T>
-                </Button>
-              </Show>
+              {recoveryAction()}
             </Show>
           </div>
         }
       >
         <div class="h-full min-h-0 overflow-auto bg-background">
+          <Show when={error()}>
+            <div class="sticky top-2 z-10 mx-2 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-sm shadow-sm">
+              <p role="status">
+                {t(
+                  msg(
+                    "Only {{rendered}} of {{total}} PDF pages could be displayed."
+                  ),
+                  {
+                    rendered: renderedCount(),
+                    total: pageCount(),
+                  }
+                )}
+              </p>
+              {recoveryAction()}
+            </div>
+          </Show>
           <Show when={isLoading() && renderedCount() < pageCount()}>
             <div class="sticky top-2 z-10 mx-auto mb-2 flex w-fit items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
               <Loader2 class="h-3.5 w-3.5 animate-spin" />

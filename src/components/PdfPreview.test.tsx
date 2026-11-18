@@ -3,8 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AppTranslationProvider } from "@/i18n"
 import PdfPreview from "./PdfPreview"
 
-const { fetchPdfPreviewBlob } = vi.hoisted(() => ({
+const { fetchPdfPreviewBlob, getDocument } = vi.hoisted(() => ({
   fetchPdfPreviewBlob: vi.fn(),
+  getDocument: vi.fn(),
+}))
+vi.mock("pdfjs-dist", () => ({
+  GlobalWorkerOptions: {},
+  getDocument,
 }))
 vi.mock("@/lib/pdfPreview", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/pdfPreview")>()),
@@ -42,6 +47,7 @@ describe("PDF preview fallback", () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     fetchPdfPreviewBlob.mockReset()
+    getDocument.mockReset()
   })
 
   it("downloads a desktop attachment by its existing object URL without reading it again", async () => {
@@ -93,4 +99,69 @@ describe("PDF preview fallback", () => {
       "noopener,noreferrer"
     )
   })
+
+  it.each([
+    { desktop: true, action: "Download PDF" },
+    { desktop: false, action: "Open PDF" },
+  ])(
+    "keeps the rendered page and offers $action when a later page fails",
+    async ({ desktop, action }) => {
+      if (desktop) vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      vi.stubGlobal(
+        "URL",
+        class extends URL {
+          static createObjectURL() {
+            return "blob:http://localhost/rendered-page"
+          }
+          static revokeObjectURL() {}
+        }
+      )
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+        {} as CanvasRenderingContext2D
+      )
+      vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+        (callback) => callback(new Blob())
+      )
+      fetchPdfPreviewBlob.mockResolvedValue({
+        arrayBuffer: async () => new ArrayBuffer(0),
+      })
+      const page = {
+        getViewport: () => ({ width: 100, height: 150 }),
+        render: () => ({ promise: Promise.resolve() }),
+        cleanup: vi.fn(),
+      }
+      const getPage = vi
+        .fn()
+        .mockResolvedValueOnce(page)
+        .mockRejectedValueOnce(new Error("Page two failed"))
+      getDocument.mockReturnValue({
+        promise: Promise.resolve({ numPages: 2, getPage }),
+        destroy: vi.fn(),
+      })
+      const open = vi.spyOn(window, "open").mockReturnValue(null)
+      const download = vi.fn(async () => {})
+      renderPreview(download)
+
+      expect(
+        await screen.findByRole("img", { name: "Report.PDF, page 1" })
+      ).toBeInTheDocument()
+      expect(
+        await screen.findByText("Only 1 of 2 PDF pages could be displayed.")
+      ).toBeInTheDocument()
+      expect(screen.queryByText("PDF preview unavailable")).toBeNull()
+      await fireEvent.click(screen.getByRole("button", { name: action }))
+
+      if (desktop) {
+        expect(download).toHaveBeenCalledOnce()
+        expect(open).not.toHaveBeenCalled()
+      } else {
+        expect(open).toHaveBeenCalledWith(
+          objectURL,
+          "_blank",
+          "noopener,noreferrer"
+        )
+        expect(download).not.toHaveBeenCalled()
+      }
+    }
+  )
 })

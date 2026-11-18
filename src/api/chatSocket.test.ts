@@ -1677,7 +1677,7 @@ describe("delivery origin forward compatibility", () => {
       }).messageOrigin
     ).toBe("mcp")
   })
-  it.each(["mcp", "workflow_authoring"])(
+  it.each(["mcp", "workflow_authoring", "system_notification"])(
     "retains recognized %s origin",
     (origin) => {
       expect(
