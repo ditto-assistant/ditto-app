@@ -316,6 +316,27 @@ describe("desktop security policy", () => {
     }
   })
 
+  it.each([
+    "https://chatgpt.com/plugins",
+    "https://grok.com/connectors",
+    "https://docs.x.ai/grok/connectors",
+    "https://docs.x.ai/build/features/mcp-servers",
+  ])("hands off the MCP setup link %s to the browser", (url) => {
+    expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("open-external")
+  })
+
+  it.each([
+    "http://grok.com/connectors",
+    "https://grok.com:8443/connectors",
+    "https://preview.grok.com/connectors",
+    "https://grok.com/chat",
+    "https://chatgpt.com/",
+    "https://chatgpt.com/plugins?next=%2F",
+    "https://docs.x.ai/api",
+  ])("blocks destinations outside the MCP setup links: %s", (url) => {
+    expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
+  })
+
   it("blocks unsafe external protocols and lookalike domains", () => {
     expect(
       isAllowedExternalURL("http://checkout.stripe.com/session/test")
