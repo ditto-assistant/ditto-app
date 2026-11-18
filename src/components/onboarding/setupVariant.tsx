@@ -1,10 +1,4 @@
-import {
-  type Accessor,
-  createEffect,
-  createSignal,
-  onCleanup,
-  onSettled,
-} from "solid-js"
+import { type Accessor, createEffect, createSignal } from "solid-js"
 import {
   type AssignmentAnswer,
   INBOX_FIRST_SETUP_ROLLOUT,
@@ -206,8 +200,7 @@ function sendReport(
         setTimeout(() => {
           retryTimers.delete(key)
           // Any mark for it still on screen; none: a later mount sends it.
-          const [send] = senders.get(key) ?? []
-          send?.()
+          for (const send of senders.get(key) ?? []) send()
         }, RETRY_DELAY_MS)
       )
     })
@@ -225,49 +218,52 @@ export function ExposureMark(props: {
   surface: string
 }) {
   const { user } = useAuth()
-  let disconnect: (() => void) | undefined
-  onCleanup(() => disconnect?.())
-  onSettled(() => {
-    const uid = user()?.uid
-    const element = props.element()
-    if (!uid || !element || typeof IntersectionObserver === "undefined") return
-    const key = `${uid}|${props.rollout}`
-    const exposure = {
-      rollout: props.rollout,
-      variant: props.variant,
-      surface: props.surface,
-    }
-    let intersecting = false
-    const send = () => {
-      if (
-        user()?.uid !== uid ||
-        !intersecting ||
-        !element.isConnected ||
-        document.visibilityState !== "visible"
-      )
+  createEffect(
+    () => ({
+      uid: user()?.uid,
+      element: props.element(),
+      exposure: {
+        rollout: props.rollout,
+        variant: props.variant,
+        surface: props.surface,
+      },
+    }),
+    ({ uid, element, exposure }) => {
+      if (!uid || !element || typeof IntersectionObserver === "undefined")
         return
-      const style = getComputedStyle(element)
-      if (style.visibility === "hidden" || style.visibility === "collapse")
-        return
-      sendReport(key, uid, exposure)
+      const key = `${uid}|${exposure.rollout}`
+      let intersecting = false
+      const send = () => {
+        if (
+          user()?.uid !== uid ||
+          !intersecting ||
+          !element.isConnected ||
+          document.visibilityState !== "visible"
+        )
+          return
+        const style = getComputedStyle(element)
+        if (style.visibility === "hidden" || style.visibility === "collapse")
+          return
+        sendReport(key, uid, exposure)
+      }
+      const observer = new IntersectionObserver(([entry]) => {
+        intersecting =
+          !!entry && entry.isIntersecting && entry.intersectionRatio > 0
+        send()
+      })
+      const mine = senders.get(key) ?? new Set<() => void>()
+      mine.add(send)
+      senders.set(key, mine)
+      document.addEventListener("visibilitychange", send)
+      observer.observe(element)
+      return () => {
+        observer.disconnect()
+        document.removeEventListener("visibilitychange", send)
+        mine.delete(send)
+        if (mine.size === 0) senders.delete(key)
+      }
     }
-    const observer = new IntersectionObserver(([entry]) => {
-      intersecting =
-        !!entry && entry.isIntersecting && entry.intersectionRatio > 0
-      send()
-    })
-    const mine = senders.get(key) ?? new Set<() => void>()
-    mine.add(send)
-    senders.set(key, mine)
-    document.addEventListener("visibilitychange", send)
-    observer.observe(element)
-    disconnect = () => {
-      observer.disconnect()
-      document.removeEventListener("visibilitychange", send)
-      mine.delete(send)
-      if (mine.size === 0) senders.delete(key)
-    }
-  })
+  )
   return null
 }
 

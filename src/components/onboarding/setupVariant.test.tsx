@@ -1,8 +1,13 @@
 import { render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
 import ConversationalWelcome from "./ConversationalWelcome"
-import { exposureHeldForTests, resetSetupVariantForTests } from "./setupVariant"
+import {
+  exposureHeldForTests,
+  ExposureMark,
+  resetSetupVariantForTests,
+} from "./setupVariant"
 
 // The holdout gate and exposure calls (DITTO-2989): what the server answers,
 // and every call the app makes, with the account it was made for.
@@ -378,6 +383,25 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     for (const callback of intersectionCallbacks) notifyIntersection(callback)
     await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
     expect(rollouts.exposures[0].variant).toBe("treatment")
+  })
+
+  it("observes the exposure element when its reference becomes available", async () => {
+    const [element, setElement] = createSignal<HTMLElement>()
+    render(() => (
+      <>
+        <ExposureMark
+          element={element}
+          rollout={ROLLOUT}
+          surface="setup_inbox"
+          variant="treatment"
+        />
+        <div data-testid="late-exposure-element" />
+      </>
+    ))
+    await Promise.resolve()
+    expect(rollouts.exposures).toEqual([])
+    setElement(screen.getByTestId("late-exposure-element"))
+    await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
   })
 
   it("reports only once the page is visible", async () => {
