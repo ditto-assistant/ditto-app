@@ -576,8 +576,13 @@ export const NotificationList: Component<{
     }
   )
 
+  // Gated on `active` too, so a close that lands in the same flush as the
+  // directory settling cannot activate the row behind a closed drawer.
   createEffect(
-    () => (workspaceDirectory.isPending() ? null : pendingWorkspaceEntry()),
+    () =>
+      props.active === false || workspaceDirectory.isPending()
+        ? null
+        : pendingWorkspaceEntry(),
     (entry) => {
       if (!entry) return
       setPendingWorkspaceEntry(null)
