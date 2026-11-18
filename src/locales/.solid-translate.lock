@@ -53541,6 +53541,34 @@
     "Thanks! Connect the apps you use, and I can help with what's in them.": {
       "hash": "a755f7025fd06de1",
       "source": "Thanks! Connect the apps you use, and I can help with what's in them."
+    },
+    "Ditto couldn't follow up": {
+      "hash": "04956b81d8c2dc8a",
+      "source": "Ditto couldn't follow up"
+    },
+    "Gmail is connected. Give me a moment to look through it.": {
+      "hash": "47a729dc43c95bec",
+      "source": "Gmail is connected. Give me a moment to look through it."
+    },
+    "If you connect Gmail, I'll go through your recent mail and tell you what needs you. I can also search it and draft or send emails when you ask, and I check with you before I send, delete or change anything.": {
+      "hash": "d89af2784dc3bddc",
+      "source": "If you connect Gmail, I'll go through your recent mail and tell you what needs you. I can also search it and draft or send emails when you ask, and I check with you before I send, delete or change anything."
+    },
+    "No, I'm good": {
+      "hash": "d079c92b39d9c2ff",
+      "source": "No, I'm good"
+    },
+    "Thanks! Can I help with your inbox?": {
+      "hash": "84eb7286af8fd540",
+      "source": "Thanks! Can I help with your inbox?"
+    },
+    "Your chat apps": {
+      "hash": "45cbc53729853d36",
+      "source": "Your chat apps"
+    },
+    "Your inbox": {
+      "hash": "86f39ad7136af624",
+      "source": "Your inbox"
     }
   }
 }
