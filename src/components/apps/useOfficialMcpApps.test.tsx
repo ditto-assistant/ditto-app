@@ -530,6 +530,57 @@ describe("useOfficialMcpApps", () => {
       expect(mocks.deleteServer).toHaveBeenCalledWith("existing")
     })
 
+    it("keeps each app's work separate", async () => {
+      const granolaRow = granolaServer({ oauth_status: "expired" })
+      const netlifyRow = granolaServer({
+        id: "netlify-row",
+        name: "Netlify",
+        config: {
+          url: "https://netlify-mcp.netlify.app/mcp",
+          auth_type: "oauth",
+        },
+        oauth_status: "connected",
+      })
+      mocks.servers = [granolaRow, netlifyRow]
+      let finishStart!: (value: { authorization_url: string }) => void
+      mocks.startOAuth.mockReturnValue(
+        new Promise((done) => (finishStart = done))
+      )
+      let finishDelete!: () => void
+      mocks.deleteServer.mockReturnValue(
+        new Promise<void>((done) => (finishDelete = done))
+      )
+      render(() => <Harness />)
+      const netlifyApp = official.catalog().find((app) => app.id === "netlify")!
+      // Granola starts signing in; Netlify disconnects meanwhile.
+      const connecting = official.connect(granola(), { server: granolaRow })
+      const disconnecting = official.disconnect(netlifyApp, netlifyRow)
+      expect(mocks.deleteServer).toHaveBeenCalledWith("netlify-row")
+      finishDelete()
+      await disconnecting
+      // Netlify's finished disconnect leaves Granola's sign-in in place.
+      await official.disconnect(granola(), granolaRow)
+      expect(mocks.deleteServer).not.toHaveBeenCalledWith("existing")
+      expect(official.connecting(granola())).toBe(true)
+      finishStart({ authorization_url: "https://auth.example.com/x" })
+      await connecting
+      expect(official.connecting(granola())).toBe(false)
+    })
+
+    it("does not show a disconnect as a sign-in", async () => {
+      const server = granolaServer({ oauth_status: "connected" })
+      mocks.servers = [server]
+      let finishDelete!: () => void
+      mocks.deleteServer.mockReturnValue(
+        new Promise<void>((done) => (finishDelete = done))
+      )
+      render(() => <Harness />)
+      const disconnecting = official.disconnect(granola(), server)
+      expect(official.connecting(granola())).toBe(false)
+      finishDelete()
+      await disconnecting
+    })
+
     it("adds no server before the person's list has loaded", async () => {
       mocks.loaded = false
       render(() => <Harness />)
