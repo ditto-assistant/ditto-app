@@ -409,6 +409,21 @@ function renderAccountLanding() {
 }
 
 describe("AccountSurface", () => {
+  it("hands ordinary profile link clicks to the Electron shell", () => {
+    const url = "https://example.com/notes?from=account#details"
+    mocks.profileData.profileLinks = [{ title: "Website", url }]
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    renderAccountLanding()
+
+    const link = screen.getByRole("link", { name: "Website" })
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true)
+    expect(openExternal).not.toHaveBeenCalled()
+
+    expect(fireEvent.click(link)).toBe(false)
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+  })
+
   it.each([true, false])(
     "edits profile inline without stealing focus and resets changes (desktop=%s)",
     async (desktop) => {
