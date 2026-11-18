@@ -14,7 +14,7 @@
 // - First message: consent → agree → the first message finishes setup: all
 //   of the chrome, the chat's own controls included.
 // Then two controls: the flag off, and an established account.
-import { type Browser, type Page, chromium } from "playwright"
+import { type Browser, chromium, type Page } from "playwright"
 import { mkdirSync, writeFileSync } from "node:fs"
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:5174"

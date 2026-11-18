@@ -7,12 +7,14 @@
 // ONLY (comma list of observe, gate, gate-mobile, desktop, mobile, chrome, chrome-mobile,
 // established-chrome, established-chrome-mobile, reconsent, reconsent-mobile) runs a subset.
 // The chrome parts check progressive chrome (DITTO-2775) on a fresh account: after consent the
-// person is in a new chat, so its own controls arrive with the first message. The reconsent parts
+// person is in a new chat, with only the bell revealed. A new chat has no thread, so its own controls
+// (search this chat, its context, the phone's chat menu) arrive with the first message, which also
+// finishes setup until DITTO-2777: then all of the chrome shows. The reconsent parts
 // answer tos-status as an older accepted version (a preview cannot mint one) until the person agrees.
 // Accounts (handle -> role): fresh, fresh-mobile, fresh-gate (flag on, never accepted Terms), fresh-noflag
 // (flag off), established (flag on, Terms accepted, onboarding complete). fresh-gate never agrees: it proves
 // nothing can be sent before consent from Home's dashboard, Home, or a deep link (desktop).
-import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright"
+import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright"
 import { mkdirSync, readFileSync } from "node:fs"
 
 const BASE = process.env.BASE!
@@ -299,8 +301,9 @@ async function freshChrome(browser: Browser, handle: string, label: string, opts
     await page.waitForTimeout(1_500)
     st = await chromeState(page)
     await page.screenshot({ path: `${OUT}/${label}-2-after-consent.png` })
-    if (desktop) rec(st.bell, `${label}: after consent: the bell appears`, JSON.stringify(st))
+    rec(st.bell, `${label}: after consent: the bell appears`, JSON.stringify(st))
     rec(heldBeyondChat(st), `${label}: after consent: navigation, tools and Space still held`, JSON.stringify(st))
+    rec(!st.chatTools && !st.agentMenu, `${label}: after consent: a new chat, none of its own controls yet`, JSON.stringify(st))
     const composer = page.getByPlaceholder(/Message Ditto/i).first()
     await composer.waitFor({ state: "visible", timeout: 20_000 })
     await composer.click()
@@ -310,14 +313,17 @@ async function freshChrome(browser: Browser, handle: string, label: string, opts
     await page.waitForTimeout(1_500)
     st = await chromeState(page)
     await page.screenshot({ path: `${OUT}/${label}-3-after-first-message.png` })
-    if (desktop) rec(st.bell && st.chatTools, `${label}: after the first message: the chat's own controls appear`, JSON.stringify(st))
+    // The first message finishes setup (until DITTO-2777): all of the chrome, the chat's own included.
+    if (desktop)
+      rec(st.chatTools && st.bell && st.sidebarPane && st.home && st.temporary && st.liveMode && st.workspace,
+        `${label}: after the first message: all of the chrome, the chat's own controls included`, JSON.stringify(st))
     else {
       const items = await menuItems(page)
-      rec(st.agentMenu && items.some((i) => i.startsWith("Search this chat")) &&
-        !items.some((i) => /Chat history|Your home|Switch memory|Temporary chat/.test(i)),
-        `${label}: after the first message: the chat menu offers the chat's own actions`, `items=${items.join("|")}`)
+      // On a phone the Space switcher of a thread is the chat menu item Switch memory, not a header chip.
+      rec(st.mobileMenu && st.agentMenu && items.some((i) => i.startsWith("Search this chat")) &&
+        items.some((i) => i.startsWith("Switch memory")) && items.some((i) => i.startsWith("Temporary chat")),
+        `${label}: after the first message: all of the chrome, the chat menu included`, `items=${items.join("|")} ${JSON.stringify(st)}`)
     }
-    rec(heldBeyondChat(st), `${label}: after the first message: navigation, tools and Space still held`, JSON.stringify(st))
   } catch (e) {
     rec(false, `${label}: probe error`, String(e).slice(0, 300))
     await page.screenshot({ path: `${OUT}/${label}-error.png` }).catch(() => {})
@@ -338,7 +344,7 @@ async function establishedChrome(browser: Browser, handle: string, label: string
     let st = await chromeState(page)
     await page.screenshot({ path: `${OUT}/${label}-1-home.png` })
     rec(!(await page.getByTestId("consent-card").isVisible().catch(() => false)), `${label}: no consent card`)
-    rec(desktop ? (st.sidebarPane || st.sidebarControls) && st.bell && st.search && st.workspace : st.mobileMenu && st.bell,
+    rec(desktop ? (st.sidebarPane || st.sidebarControls) && st.bell && st.workspace : st.mobileMenu && st.bell && st.workspace,
       `${label}: Home has all of its chrome`, JSON.stringify(st))
     let opened = false
     for (const name of [/Talk to Ditto/i, /Open a full chat/i]) {
@@ -355,13 +361,27 @@ async function establishedChrome(browser: Browser, handle: string, label: string
     }
     await page.waitForTimeout(4_000)
     st = await chromeState(page)
-    await page.screenshot({ path: `${OUT}/${label}-2-chat.png` })
-    if (desktop) rec(st.chatTools && st.temporary && st.liveMode && st.bell && (st.sidebarPane || st.sidebarControls),
-      `${label}: a chat has all of its chrome`, JSON.stringify(st))
+    await page.screenshot({ path: `${OUT}/${label}-2-new-chat.png` })
+    // Talk to Ditto opens a new chat: everything but the chat's own controls, which need a thread.
+    rec(st.bell && st.temporary && st.liveMode && st.workspace && (desktop ? st.sidebarPane && st.home : st.mobileMenu),
+      `${label}: a new chat has all of the account's chrome`, JSON.stringify(st))
+    const composer = page.getByPlaceholder(/Message Ditto/i).first()
+    await composer.waitFor({ state: "visible", timeout: 20_000 })
+    await composer.click()
+    await composer.pressSequentially("Hi Ditto! In one sentence, what can you help me with?", { delay: 15 })
+    await page.keyboard.press("Enter")
+    await page.locator('[data-turn-phase="final"]').first().waitFor({ state: "visible", timeout: 120_000 })
+    await page.waitForTimeout(1_500)
+    st = await chromeState(page)
+    await page.screenshot({ path: `${OUT}/${label}-3-chat.png` })
+    if (desktop)
+      rec(st.chatTools && st.temporary && st.liveMode && st.workspace && st.bell && st.sidebarPane,
+        `${label}: after a message, the chat's own controls join`, JSON.stringify(st))
     else {
       const items = await menuItems(page)
-      rec(st.mobileMenu && items.some((i) => i.startsWith("Switch memory")) && items.some((i) => i.startsWith("Temporary chat")),
-        `${label}: a chat has all of its chrome`, `mobileMenu=${st.mobileMenu} items=${items.join("|")}`)
+      rec(st.mobileMenu && items.some((i) => i.startsWith("Search this chat")) && items.some((i) => i.startsWith("Switch memory")) &&
+        items.some((i) => i.startsWith("Temporary chat")),
+        `${label}: after a message, the chat menu has everything`, `items=${items.join("|")}`)
     }
   } catch (e) {
     rec(false, `${label}: probe error`, String(e).slice(0, 300))
