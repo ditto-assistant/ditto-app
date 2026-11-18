@@ -53581,6 +53581,18 @@
     "Start setup with your inbox": {
       "hash": "d4af5a920629c915",
       "source": "Start setup with your inbox"
+    },
+    "Continue inbox setup smoothly": {
+      "hash": "cf6d7404b3901f0c",
+      "source": "Continue inbox setup smoothly"
+    },
+    "For accounts with access to inbox-first setup, Ditto now asks the next setup question when a saved inbox answer arrives after the chat opens.": {
+      "hash": "ff82707ad792034c",
+      "source": "For accounts with access to inbox-first setup, Ditto now asks the next setup question when a saved inbox answer arrives after the chat opens."
+    },
+    "Pick up saved inbox answers": {
+      "hash": "baaba2d332d8967c",
+      "source": "Pick up saved inbox answers"
     }
   }
 }

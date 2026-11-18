@@ -42,7 +42,9 @@ import {
 } from "@/lib/onboardingIntent"
 import { getErrorMessage } from "@/types/errors"
 import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
+import { isDesktopApp } from "@/lib/platform"
 
 const templatePath = "/api/v5/templates/google-docs-notion"
 
@@ -213,29 +215,43 @@ export default function TemplateOnboarding(
     void editor.enqueue({ kind: "dismiss", dismissed: false }).catch(() => {})
   }
 
-  const startConnection = (slug: string, label: string) => {
-    const popup = openComposioConnectPopup(slug)
-    if (!popup) {
+  const startConnection = async (slug: string, label: string) => {
+    const uid = user()?.uid ?? ""
+    const desktop = isDesktopApp()
+    const popup = desktop ? null : openComposioConnectPopup(slug)
+    if (!desktop && !popup) {
       toast.error(`Allow pop-ups to connect ${label}.`)
       return
     }
-    void connect
-      .mutate({ slug })
-      .then(({ redirectUrl, connectedAccountId }) => {
-        popup.location.href = redirectUrl
-        const timer = window.setInterval(() => {
-          if (!popup.closed) return
-          window.clearInterval(timer)
-          oauthTimers.delete(timer)
-          releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
-          void journey.refetch()
-        }, 300)
-        oauthTimers.add(timer)
-      })
-      .catch((error) => {
-        popup.close()
-        toast.error(getErrorMessage(error))
-      })
+    const sameAccount = () => (user()?.uid ?? "") === uid
+    let attemptId: string | undefined
+    try {
+      const { redirectUrl, connectedAccountId } = await connect.mutate({ slug })
+      attemptId = connectedAccountId
+      if (!sameAccount() || popup?.closed) {
+        popup?.close()
+        releaseComposioAuthorization(uid, connectedAccountId)
+        return
+      }
+      if (!popup) {
+        // The existing completion tracker refreshes the saved setup once verified.
+        await openURLForCurrentPlatform(redirectUrl)
+        return
+      }
+      popup.location.href = redirectUrl
+      const timer = window.setInterval(() => {
+        if (!popup.closed) return
+        window.clearInterval(timer)
+        oauthTimers.delete(timer)
+        releaseComposioAuthorization(uid, connectedAccountId)
+        if (sameAccount()) refreshJourney()
+      }, 300)
+      oauthTimers.add(timer)
+    } catch (error) {
+      popup?.close()
+      if (attemptId) releaseComposioAuthorization(uid, attemptId)
+      if (sameAccount()) toast.error(getErrorMessage(error))
+    }
   }
 
   const bindAccount = (slot: string, connectionId: string) => {
@@ -433,7 +449,7 @@ export default function TemplateOnboarding(
                                     <Button
                                       variant="outline"
                                       onClick={() =>
-                                        startConnection(
+                                        void startConnection(
                                           requirement.toolkitSlug,
                                           requirement.label
                                         )
