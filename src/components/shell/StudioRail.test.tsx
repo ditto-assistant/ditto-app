@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   openSidebar: vi.fn(),
   openQuickSearch: vi.fn(),
   openNewAgent: vi.fn(),
+  hasNextPage: false,
+  fetchNextPage: vi.fn(),
 }))
 
 vi.mock("./agentPane", async (importOriginal) => {
@@ -33,9 +35,11 @@ vi.mock("./agentPane", async (importOriginal) => {
     ...actual,
     useAgentPaneDirectory: () => ({
       directory: {
-        hasNextPage: () => false,
+        agents: () => mocks.agents(),
+        hasNextPage: () => mocks.hasNextPage,
         isFetching: () => false,
-        fetchNextPage: vi.fn(),
+        isError: () => false,
+        fetchNextPage: mocks.fetchNextPage,
       },
       agents: () => mocks.agents(),
       primary: () => mocks.agents().find((agent) => agent.kind === "main"),
@@ -111,8 +115,26 @@ const renderRail = () =>
     </ShellNavigationContext>
   ))
 
+// The rail's read-ahead watches its end marker; tests say when it is near.
+let observers: ((entries: IntersectionObserverEntry[]) => void)[] = []
+const setNearEnd = (near: boolean): void => {
+  for (const notify of observers)
+    notify([{ isIntersecting: near } as IntersectionObserverEntry])
+  flush()
+}
+class FakeIntersectionObserver {
+  constructor(callback: (entries: IntersectionObserverEntry[]) => void) {
+    observers.push(callback)
+  }
+  observe(): void {}
+  disconnect(): void {}
+}
+
 let setAgents: (next: ChatAgent[]) => void = () => {}
 beforeEach(() => {
+  observers = []
+  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
+  mocks.hasNextPage = false
   const [agents, set] = createSignal<ChatAgent[]>([])
   mocks.agents = agents
   setAgents = (next) => {
@@ -146,6 +168,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.clearAllMocks()
   setSidebarDrill(null)
 })
@@ -250,6 +273,35 @@ describe("StudioRail", () => {
     // Every face built before is still there; nothing was swapped out.
     expect(faces()).toHaveLength(24)
     expect(new Set(faces())).toEqual(before)
+  })
+
+  it("keeps reading ahead while the end stays in reach, including pages that land then", () => {
+    const page = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, offset) =>
+        agent({
+          id: `agent-${from + offset}`,
+          kind: "chat",
+          name: `Agent ${from + offset}`,
+        })
+      )
+    const main = agent({ id: "main", kind: "main", name: "" })
+    mocks.hasNextPage = true
+    setAgents([main, ...page(0, 30)])
+    renderRail()
+    const faces = () =>
+      document.querySelectorAll(".studio-rail__agent:not(.studio-rail__ditto)")
+        .length
+    expect(faces()).toBe(24)
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+    // Scrolled near the end: the loaded agents are built, then the next page
+    // is read.
+    setNearEnd(true)
+    expect(faces()).toBe(30)
+    expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+    // The page lands while the end is still in reach; no new crossing
+    // happens, and it is built anyway.
+    setAgents([main, ...page(0, 60)])
+    expect(faces()).toBe(60)
   })
 
   it("shows Settings' sections in place of the agents while Settings is open", () => {

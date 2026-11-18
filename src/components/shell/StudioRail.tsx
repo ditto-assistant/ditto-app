@@ -200,8 +200,9 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
   const mountedIds = new Set<string>()
   const shown = createMemo(() => {
     const all = pane.others()
-    let left = budget()
-    for (const agent of all) if (mountedIds.has(agent.id)) left -= 1
+    const present = new Set(all.map((agent) => agent.id))
+    for (const id of mountedIds) if (!present.has(id)) mountedIds.delete(id)
+    let left = budget() - mountedIds.size
     return all.filter((agent) => {
       if (mountedIds.has(agent.id)) return true
       if (left <= 0) return false
@@ -210,8 +211,13 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
       return true
     })
   })
+  // Whether the rail's scroller is within reach of the last face. The state,
+  // not the crossing, drives the read-ahead below: a page that lands while
+  // the marker is already in reach must still be built.
   const [end, setEnd] = createSignal<HTMLElement>()
-  let requests = 0
+  const [near, setNear] = createSignal(
+    typeof IntersectionObserver === "undefined"
+  )
   createEffect(
     () => ({ element: end(), root: props.scroller() }),
     ({ element, root }) => {
@@ -219,24 +225,48 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
         return
       const observer = new IntersectionObserver(
         (entries) => {
-          if (!entries.some((entry) => entry.isIntersecting)) return
-          if (shown().length < pane.others().length) {
-            setBudget(budget() + RAIL_AGENT_SLICE)
-            return
-          }
-          if (
-            directory.hasNextPage() &&
-            !directory.isFetching() &&
-            requests < RAIL_DIRECTORY_REQUESTS
-          ) {
-            requests += 1
-            void directory.fetchNextPage()
-          }
+          const entry = entries[entries.length - 1]
+          if (entry) setNear(entry.isIntersecting)
         },
         { root, rootMargin: "240px 0px" }
       )
       observer.observe(element)
-      return () => observer.disconnect()
+      return () => {
+        observer.disconnect()
+        setNear(false)
+      }
+    }
+  )
+  let requests = 0
+  let lastLoaded = 0
+  createEffect(
+    () => ({
+      near: near(),
+      shown: shown().length,
+      total: pane.others().length,
+      more: directory.hasNextPage(),
+      busy: directory.isFetching(),
+      failed: directory.isError(),
+      loaded: directory.agents().length,
+    }),
+    (state) => {
+      // Another account or space reads its directory from the first page.
+      if (state.loaded < lastLoaded) requests = 0
+      lastLoaded = state.loaded
+      if (!state.near) return
+      if (state.shown < state.total) {
+        setBudget((current) => current + RAIL_AGENT_SLICE)
+        return
+      }
+      if (
+        state.more &&
+        !state.busy &&
+        !state.failed &&
+        requests < RAIL_DIRECTORY_REQUESTS
+      ) {
+        requests += 1
+        void directory.fetchNextPage()
+      }
     }
   )
 
