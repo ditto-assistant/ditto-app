@@ -140,6 +140,12 @@ async function closeMenus(page: Page) {
   await page.waitForTimeout(200)
   await page.keyboard.press("Escape").catch(() => undefined)
   await page.waitForTimeout(200)
+  // The phone's app menu slides out before it unmounts; until then its
+  // account button still counts as visible, then detaches under the click.
+  await page
+    .locator("#mobile-sidebar")
+    .waitFor({ state: "hidden", timeout: 3_000 })
+    .catch(() => undefined)
 }
 
 /**
