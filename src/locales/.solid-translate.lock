@@ -53369,6 +53369,22 @@
     "You agree to the {0} and {1}": {
       "hash": "8f0ba1cbc66eb55d",
       "source": "You agree to the {0} and {1}"
+    },
+    "Collapse the desktop sidebar to a slim rail while keeping Search, New chat, and the launcher close by. Open Ditto, connected chat apps, agents, your account, and Settings from the rail, or select a chat app to see its chats.": {
+      "hash": "5bfa009bec6dc9ca",
+      "source": "Collapse the desktop sidebar to a slim rail while keeping Search, New chat, and the launcher close by. Open Ditto, connected chat apps, agents, your account, and Settings from the rail, or select a chat app to see its chats."
+    },
+    "Collapsed sidebar": {
+      "hash": "1e7dbcace9ff3065",
+      "source": "Collapsed sidebar"
+    },
+    "Keep key destinations close": {
+      "hash": "e8a965b9cac5877f",
+      "source": "Keep key destinations close"
+    },
+    "Use the desktop sidebar as a compact icon rail": {
+      "hash": "8b62eab85bb1ef0d",
+      "source": "Use the desktop sidebar as a compact icon rail"
     }
   }
 }
