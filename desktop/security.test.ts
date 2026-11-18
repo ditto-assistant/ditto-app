@@ -701,6 +701,15 @@ describe("desktop security policy", () => {
     )
   })
 
+  it("allows the wrapped app to fetch blob URLs for attachment previews", () => {
+    const connectSources = getDesktopContentSecurityPolicy()
+      .split("; ")
+      .find((directive) => directive.startsWith("connect-src "))
+      ?.split(" ")
+
+    expect(connectSources).toContain("blob:")
+  })
+
   it("allows Firebase Auth's Google popup loader scripts in desktop CSP", () => {
     expect(getDesktopContentSecurityPolicy()).toContain(
       "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://plausible.io"

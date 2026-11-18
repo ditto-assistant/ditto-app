@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { brandedConnectorForKey } from "@/lib/brandedConnectors"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 import { getErrorStatus } from "@/types/errors"
@@ -196,8 +197,38 @@ export const AutomationToolSchema = z.object({
   // approval when run unattended. Read/additive tools run without asking, so
   // the UI only offers "auto-run" pre-authorization for the ones that need it.
   requiresApproval: z.boolean().optional(),
+  // The connected app's name, for app tools (Composio's, Slack, a branded
+  // connector's).
+  toolkit: z.string().optional(),
+  // The branded connector (lib/brandedConnectors.ts) an "mcp" tool's server
+  // belongs to: list it as that app, not under MCP servers.
+  connector: z.string().optional(),
 })
 export type AutomationTool = z.infer<typeof AutomationToolSchema>
+
+/**
+ * The section a tool is listed under: a branded connector's tools under its
+ * own app, everything else under its group.
+ */
+export function automationToolSection(tool: AutomationTool): {
+  key: string
+  /** The app's own name, when the section is one app. */
+  appName?: string
+  /** The group the section ranks with. */
+  rankAs: string
+} {
+  if (tool.group === "mcp" && tool.connector)
+    return {
+      key: `connector:${tool.connector}`,
+      appName:
+        brandedConnectorForKey(tool.connector)?.name ||
+        tool.toolkit ||
+        tool.connector,
+      rankAs: "app",
+    }
+  const group = tool.group || "other"
+  return { key: group, rankAs: group }
+}
 
 // AutomationLimits are the backend guardrails surfaced so the UI can show the
 // constraints (min cron interval, per-user cap, per-run ceilings) up front

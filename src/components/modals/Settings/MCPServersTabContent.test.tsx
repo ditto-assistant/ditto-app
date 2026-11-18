@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
 import MCPServersTabContent from "./MCPServersTabContent"
 import { clearMCPReconnect, openMCPReconnect } from "@/lib/mcpReconnect"
+import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
 
 const mocks = vi.hoisted(() => ({
   servers: [] as MCPServer[],
@@ -176,6 +177,56 @@ describe("MCPServersTabContent", () => {
     expect(
       screen.getByRole("button", { name: "Delete server" })
     ).toBeInTheDocument()
+  })
+})
+
+// A branded connector's server is the partner's app, named and drawn as one,
+// whatever the person called the server. Every connector the backend
+// registry serves is checked.
+describe("MCPServersTabContent branded connectors", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.servers = []
+  })
+  afterEach(cleanup)
+
+  it.each(FIXTURE_CONNECTORS.map((c) => [c.id, c] as const))(
+    "draws a %s server as the partner's app",
+    (_, connector) => {
+      mocks.servers = [
+        makeServer({
+          name: "my renamed server",
+          config: { url: connector.url, auth_type: "oauth" },
+          oauth_status: "connected",
+          connector,
+        }),
+      ]
+      const { container } = renderTab()
+      const disclosure = screen.getByRole("button", {
+        name: `Expand details for ${connector.name}`,
+      })
+      expect(disclosure).toBeInTheDocument()
+      expect(screen.getByText(connector.name)).toBeInTheDocument()
+      expect(screen.queryByText("my renamed server")).toBeNull()
+      expect(screen.getByText(connector.description)).toBeInTheDocument()
+      expect(screen.queryByText(connector.url)).toBeNull()
+      if (connector.logo_url) {
+        expect(
+          container.querySelector(
+            `img[src="https://api.example.com${connector.logo_url}"]`
+          )
+        ).not.toBeNull()
+      }
+    }
+  )
+
+  it("still draws a custom server as an MCP server", () => {
+    mocks.servers = [makeServer()]
+    const { container } = renderTab()
+    expect(
+      screen.getByRole("button", { name: "Expand details for Test server" })
+    ).toBeInTheDocument()
+    expect(container.querySelector("img")).toBeNull()
   })
 })
 

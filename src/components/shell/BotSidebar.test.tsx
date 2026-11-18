@@ -318,7 +318,19 @@ describe("BotSidebar", () => {
         }
       )
     })
-    afterEach(() => vi.unstubAllGlobals())
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+    const useFakeFrameTimers = () =>
+      vi.useFakeTimers({
+        toFake: [
+          "setTimeout",
+          "clearTimeout",
+          "requestAnimationFrame",
+          "cancelAnimationFrame",
+        ],
+      })
     const many = Array.from({ length: 60 }, (_, i) =>
       agent(`agent-${String(i).padStart(2, "0")}`)
     )
@@ -330,10 +342,12 @@ describe("BotSidebar", () => {
         agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
         ...many,
       ]
+      useFakeFrameTimers()
       render(() => <BotSidebar />)
       setNear(false)
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      await vi.runAllTimersAsync()
       expect(rowCount()).toBe(16)
+      vi.useRealTimers()
 
       setNear(true)
       await vi.waitFor(() => expect(rowCount()).toBe(60))
@@ -345,10 +359,12 @@ describe("BotSidebar", () => {
         ...many,
       ]
       mocks.hasMore = true
+      useFakeFrameTimers()
       render(() => <BotSidebar />)
       setNear(false)
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      await vi.runAllTimersAsync()
       expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+      vi.useRealTimers()
 
       setNear(true)
       await vi.waitFor(() => expect(rowCount()).toBe(60))

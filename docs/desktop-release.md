@@ -50,20 +50,34 @@ even when the app inside is notarized (DITTO-2435). Check a DMG with
    repository. The DMG, ZIP and `SHA256SUMS.txt` are attached. Signed stable
    builds also carry `latest-mac.yml`, generated from that exact ZIP. Unsigned
    builds must be prereleases and do not carry update metadata.
-3. Verify the draft's source SHA, signatures, notarization, checksums and
-   metadata against the attached ZIP. The manually dispatched **Publish verified
-   desktop release** workflow rechecks these, including the reviewed ZIP digest,
-   the DMG's own notarization and recorded digest, the signing team and the
-   latest stable version, just before publication. It is disabled
-   until the owner explicitly sets `DESKTOP_RELEASE_PUBLISH_ENABLED=true`; enabling
-   and dispatching it require release authorization. Coordinate one release
-   operator and do not edit assets or publish another release concurrently: the
-   GitHub API does not provide an atomic compare-and-publish operation. All assets
-   are uploaded while the release is a draft;
-   publishing the complete release makes the feed visible in one step. Never
-   replace assets or reuse a stable version after publication.
-4. Update the landing page download data (`src/site/data/desktop-download.ts`
-   in landing-astro) to the published tag and asset name.
+3. When `DESKTOP_RELEASE_AUTOMATION_ENABLED` is `true` and the run is a signed,
+   stable build from `main`, the workflow dispatches **Publish verified desktop
+   release** (`desktop-publish.yml`, gated by `DESKTOP_RELEASE_PUBLISH_ENABLED`;
+   both were enabled by the owner on 2026-11-04). It rechecks the draft's source
+   SHA, signatures, notarization, checksums and metadata against the attached ZIP,
+   including the reviewed ZIP digest, the DMG's own notarization and recorded
+   digest, the signing team and the latest stable version, then publishes the
+   draft as the latest release. Do not edit assets or publish another release
+   concurrently: the GitHub API does not provide an atomic compare-and-publish
+   operation. All assets are uploaded while the release is a draft; publishing
+   the complete release makes the feed visible in one step. Never replace assets
+   or reuse a stable version after publication.
+
+   `stapler validate` and `spctl --assess` look the notarization ticket up in
+   Apple's CloudKit service, and that lookup intermittently drops on CI runners
+   ("The network connection was lost", Error 68). Every such call goes through
+   `scripts/desktop/apple-online-check.sh`, which retries only that network
+   failure. Before it existed, five complete, notarized releases (3.56.0, 3.71.0,
+   3.90.3, 3.94.0, 3.106.1) were left as unpublished drafts. If a publish run
+   still fails, rerun its failed job; the next release supersedes a stranded
+   draft in any case, because the publisher never publishes a version older than
+   the latest stable one.
+
+4. Nothing to edit on the website. The publisher dispatches
+   `desktop-release-published` to landing-astro, whose check fails if the
+   downloads page would refuse the release. The page resolves the latest stable
+   release each time the site builds and again in the visitor's browser; the
+   committed `src/site/data/desktop-release.json` there is only a fallback floor.
 
 ditto-app is private, so its own release assets cannot be downloaded
 anonymously. That is why the download host is a separate public repository.

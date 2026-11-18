@@ -213,6 +213,19 @@ describe("AccountMergeWizard", () => {
     expect(button("Continue")).toBeEnabled()
   })
 
+  it("labels only the chosen account as deleted and says which one stays", async () => {
+    renderWizard()
+    // Nothing chosen: no account is marked for deletion yet.
+    expect(screen.queryByText("Will be deleted")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("merge-delete-summary")).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("radio", { name: /Christian/ }))
+    flush()
+    expect(screen.getAllByText("Will be deleted")).toHaveLength(1)
+    const summary = screen.getByTestId("merge-delete-summary")
+    expect(summary).toHaveTextContent(`${ME.email} keeps everything.`)
+    expect(summary).toHaveTextContent(`${GMAIL.email} is deleted`)
+  })
+
   it("reads the preview with the account being merged away", async () => {
     renderWizard()
     await toSpacesStep()

@@ -3,12 +3,12 @@ import type { MCPServer } from "@/api/mcpServers"
 import {
   findOfficialMcpServer,
   normalizeMcpServerURL,
-  OFFICIAL_MCP_APPS,
   officialMcpAppStatus,
   officialMcpServerRequest,
 } from "./officialMcpApps"
+import { FIXTURE_CONNECTORS as OFFICIAL_MCP_APPS } from "@/components/connectors/brandedConnectorsFixture"
 
-const granola = OFFICIAL_MCP_APPS.find((app) => app.slug === "granola")!
+const granola = OFFICIAL_MCP_APPS.find((app) => app.id === "granola")!
 
 const server = (overrides: Partial<MCPServer> = {}): MCPServer => ({
   id: "srv-1",
@@ -30,7 +30,7 @@ describe("official MCP apps", () => {
     for (const app of OFFICIAL_MCP_APPS) {
       expect(new URL(app.url).protocol).toBe("https:")
     }
-    const slugs = OFFICIAL_MCP_APPS.map((app) => app.slug)
+    const slugs = OFFICIAL_MCP_APPS.map((app) => app.id)
     expect(new Set(slugs).size).toBe(slugs.length)
   })
 
@@ -40,7 +40,7 @@ describe("official MCP apps", () => {
     ["highlevel", "HighLevel", "https://services.leadconnectorhq.com/mcp/v2"],
     ["leadpoet", "Leadpoet", "https://leadpoet.com/mcp"],
   ])("lists %s's official server", (slug, name, url) => {
-    const app = OFFICIAL_MCP_APPS.find((each) => each.slug === slug)
+    const app = OFFICIAL_MCP_APPS.find((each) => each.id === slug)
     expect(app).toMatchObject({ name, url })
     expect(officialMcpServerRequest(app!)).toEqual({
       name,
@@ -62,7 +62,7 @@ describe("official MCP apps", () => {
   it("connects HighLevel through its OAuth MCP v2, not the token server", () => {
     // The un-versioned /mcp/ is HighLevel's Private Integration Token server;
     // the per-client paths refuse Ditto's registration (DITTO-2357).
-    const highlevel = OFFICIAL_MCP_APPS.find((app) => app.slug === "highlevel")!
+    const highlevel = OFFICIAL_MCP_APPS.find((app) => app.id === "highlevel")!
     expect(new URL(highlevel.url).pathname).toBe("/mcp/v2")
     const pit = server({
       config: {

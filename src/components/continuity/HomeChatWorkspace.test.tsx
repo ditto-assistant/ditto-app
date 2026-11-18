@@ -10,7 +10,18 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HomeTurn } from "@/hooks/useHomePanels"
 import type { HomePanelsResult } from "@/lib/homePanels"
+import {
+  answerTermsRetry,
+  markTermsSendHoldSync,
+  publishTermsSendHold,
+  setConversationalOnboarding,
+} from "@/components/onboarding/conversationalOnboardingState"
 import { HomeChatWorkspace } from "./HomeChatWorkspace"
+import {
+  resetAwayDigest,
+  setAwayDigestPending,
+  settleAwayDigest,
+} from "@/lib/awayDigest"
 
 const mocks = vi.hoisted(() => ({
   fail: false,
@@ -21,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   hidden: vi.fn(),
   focus: vi.fn(),
   reset: vi.fn(),
+  openMain: vi.fn(),
   answer: "One conversation to return to.",
   restored: null as null | {
     result: HomePanelsResult | null
@@ -59,6 +71,9 @@ vi.mock("@/api/homeMemorySearch", () => ({
     memories: [],
     query: "garden plans",
   }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openMainChat: mocks.openMain }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "alice" }) }),
@@ -277,6 +292,133 @@ describe("Home conversation UI", () => {
     expect(composer).toHaveAttribute("data-home-composer", "centered")
     await waitFor(() => expect(input).toHaveFocus())
   })
+  it("asks nothing while the account still owes consent (DITTO-2776)", async () => {
+    setConversationalOnboarding({ uid: "alice", phase: "consent" })
+    try {
+      mount()
+      const input = screen.getByRole("textbox", {
+        name: "Ask Ditto about your Home",
+      })
+      await fireEvent.input(input, { target: { value: "Show my plans" } })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Send to Home" })
+      )
+      await fireEvent.keyDown(input, { key: "Enter" })
+      // Not asked: no turn, the question is still in the box, and the
+      // composer says why, in place.
+      expect(
+        screen.queryByRole("region", { name: "Home conversation" })
+      ).toBeNull()
+      expect(screen.queryByText("One conversation to return to.")).toBeNull()
+      expect(input).toHaveValue("Show my plans")
+      expect(screen.getByTestId("home-consent-hint")).toHaveTextContent(
+        "Agree to the Terms to start. Your question will wait here."
+      )
+      // Typing again clears the line.
+      await fireEvent.input(input, { target: { value: "Show my plans today" } })
+      expect(screen.queryByTestId("home-consent-hint")).toBeNull()
+    } finally {
+      setConversationalOnboarding(null)
+    }
+    // Control: the same question goes once consent is given.
+    cleanup()
+    mount()
+    await send()
+  })
+
+  it("keeps a typed draft over a held example chip, and says why (DITTO-2776)", async () => {
+    setConversationalOnboarding({ uid: "alice", phase: "consent" })
+    try {
+      mount()
+      const input = screen.getByRole("textbox", {
+        name: "Ask Ditto about your Home",
+      })
+      await fireEvent.input(input, { target: { value: "my own words" } })
+      // A chip cannot be tapped over a draft: it is disabled while the box
+      // holds text, so it can never drop or replace what was typed.
+      const chip = screen.getByRole("button", {
+        name: /What needs my attention\?/,
+      })
+      expect(chip).toBeDisabled()
+      await fireEvent.click(chip)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Send to Home" })
+      )
+      expect(input).toHaveValue("my own words")
+      expect(screen.getByTestId("home-consent-hint")).toBeInTheDocument()
+      expect(
+        screen.queryByRole("region", { name: "Home conversation" })
+      ).toBeNull()
+    } finally {
+      setConversationalOnboarding(null)
+    }
+  })
+
+  it("clears the consent line once the Terms are accepted, not only on typing", async () => {
+    setConversationalOnboarding({ uid: "alice", phase: "consent" })
+    mount()
+    const input = screen.getByRole("textbox", {
+      name: "Ask Ditto about your Home",
+    })
+    await fireEvent.input(input, { target: { value: "Show my plans" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Send to Home" }))
+    expect(screen.getByTestId("home-consent-hint")).toBeInTheDocument()
+    // Agreed elsewhere (the card): the hold lifts and the line goes, with
+    // the question still waiting in the box.
+    setConversationalOnboarding(null)
+    await waitFor(() =>
+      expect(screen.queryByTestId("home-consent-hint")).toBeNull()
+    )
+    expect(input).toHaveValue("Show my plans")
+  })
+
+  it("says the Terms could not be read, holds the question, and retries (DITTO-2776)", async () => {
+    const retry = vi.fn()
+    const stopRetry = answerTermsRetry(retry)
+    render(() => {
+      markTermsSendHoldSync()
+      return null
+    })
+    publishTermsSendHold({ uid: "alice", terms: "error" })
+    try {
+      mount()
+      const hint = await screen.findByTestId("terms-read-hint")
+      expect(hint).toHaveTextContent(
+        "We couldn't confirm your Terms. Retrying…"
+      )
+      const input = screen.getByRole("textbox", {
+        name: "Ask Ditto about your Home",
+      })
+      await fireEvent.input(input, { target: { value: "Show my plans" } })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Send to Home" })
+      )
+      // Held: no turn, the question waits.
+      expect(
+        screen.queryByRole("region", { name: "Home conversation" })
+      ).toBeNull()
+      expect(input).toHaveValue("Show my plans")
+      await fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+      expect(retry).toHaveBeenCalledOnce()
+      // Recovered: accepted, so the line goes and the same question sends.
+      publishTermsSendHold({ uid: "alice", terms: "accepted" })
+      await waitFor(() =>
+        expect(screen.queryByTestId("terms-read-hint")).toBeNull()
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Send to Home" })
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByText("One conversation to return to.")
+        ).toBeInTheDocument()
+      )
+    } finally {
+      stopRetry()
+      publishTermsSendHold(null)
+    }
+  })
+
   it("asks a follow-up as a second turn and keeps the first one", async () => {
     mount()
     await send()
@@ -587,5 +729,66 @@ describe("Home after a reload (DITTO-2146)", () => {
     mount()
     expect(screen.getByRole("textbox")).toHaveValue("")
     expect(screen.queryByRole("button", { name: "Back to Home" })).toBeNull()
+  })
+})
+
+// Ditto speaks first (DITTO-2887): on a fine pointer Home normally takes
+// composer focus at launch. While the away-digest open is in flight it waits,
+// and when Ditto spoke it leaves the keyboard alone and shows Ditto's turn.
+describe("Home when Ditto speaks first", () => {
+  const realMatchMedia = window.matchMedia
+  const digest = {
+    pairId: "away-1",
+    text: "Sam is waiting on you in Telegram. Want help replying?",
+    createdAt: "2026-11-17T08:00:00Z",
+  }
+  beforeEach(() => {
+    resetAwayDigest()
+    sessionStorage.clear()
+    window.matchMedia = ((query: string) => ({
+      ...realMatchMedia(query),
+      matches: query === "(pointer: fine)",
+    })) as typeof window.matchMedia
+  })
+  afterEach(() => {
+    window.matchMedia = realMatchMedia
+    resetAwayDigest()
+  })
+  const frames = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))
+    )
+
+  it("focuses the composer at launch when there is nothing to say (control)", async () => {
+    mount()
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus())
+  })
+
+  it("holds focus while the open is in flight and keeps it off when Ditto speaks", async () => {
+    setAwayDigestPending("alice")
+    mount()
+    await frames()
+    expect(screen.getByRole("textbox")).not.toHaveFocus()
+    settleAwayDigest("alice", digest)
+    await waitFor(() =>
+      expect(screen.getByText(digest.text)).toBeInTheDocument()
+    )
+    await frames()
+    expect(screen.getByRole("textbox")).not.toHaveFocus()
+    await fireEvent.click(screen.getByRole("button", { name: /Reply in chat/ }))
+    expect(mocks.openMain).toHaveBeenCalledOnce()
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    await waitFor(() =>
+      expect(screen.queryByText(digest.text)).not.toBeInTheDocument()
+    )
+  })
+
+  it("takes focus once the open settles with nothing new", async () => {
+    setAwayDigestPending("alice")
+    mount()
+    await frames()
+    expect(screen.getByRole("textbox")).not.toHaveFocus()
+    settleAwayDigest("alice", undefined)
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus())
   })
 })

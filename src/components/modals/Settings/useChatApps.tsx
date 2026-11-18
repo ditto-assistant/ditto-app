@@ -1,3 +1,4 @@
+import { InAppBrowser } from "@capacitor/inappbrowser"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, refresh } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -25,7 +26,9 @@ import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
 import {
   savePendingConnectorOAuth,
+  savePendingNativeConnectorOAuth,
   takePendingConnectorOAuth,
+  usesNativeConnectorOAuth,
 } from "@/lib/connectorOAuth"
 import { isDesktopApp } from "@/lib/platform"
 import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
@@ -294,6 +297,22 @@ export function useChatApps(
       return { kind: "error", error: result.err }
     }
     const challenge = result.ok.challenge
+    if (challenge?.kind === "oauth" && usesNativeConnectorOAuth(provider)) {
+      try {
+        savePendingNativeConnectorOAuth(provider, challenge.prompt, {
+          state: challenge.state,
+        })
+        await InAppBrowser.openInExternalBrowser({ url: challenge.prompt })
+        return { kind: "oauth-opened" }
+      } catch (error) {
+        track("connectors", { action: "connect_failed", provider })
+        notifyError(error, t, {
+          operation: t(msg("Couldn't open the authorization page")),
+          where: options.where ?? "Apps › Connect",
+        })
+        return { kind: "error" }
+      }
+    }
     if (challenge) {
       if (challenge.kind !== "oauth") return { kind: "challenge", challenge }
 
