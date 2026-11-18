@@ -13,6 +13,11 @@ import {
   Loading,
   Show,
 } from "solid-js"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
@@ -369,6 +374,7 @@ function StudioDesktopSidebar(props: {
           settings={
             <SettingsButton
               active={settingsActive()}
+              rail
               onNavigate={props.onNavigate}
             />
           }
@@ -400,28 +406,45 @@ function BackToAgents(props: { onNavigate?: () => void }) {
   )
 }
 
-function SettingsButton(props: { active: boolean; onNavigate?: () => void }) {
+/**
+ * Settings, which turns into Back while Settings is open. On the rail it is
+ * named by a tooltip to its right, like the rail's other buttons.
+ */
+function SettingsButton(props: {
+  active: boolean
+  rail?: boolean
+  onNavigate?: () => void
+}) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const label = () =>
     props.active ? t(msg("Exit settings")) : t(msg("Settings"))
   return (
-    <button
-      type="button"
-      class={[
-        "studio-icon-button studio-footer-settings-icon",
-        { "is-selected": props.active },
-      ]}
-      aria-label={label()}
-      title={label()}
-      onClick={() => {
-        if (props.active) surfaces.returnFromSettings()
-        else surfaces.openSettings()
-        props.onNavigate?.()
-      }}
+    <Tooltip
+      placement="right"
+      gutter={10}
+      open={props.rail ? undefined : false}
     >
-      <BrandIcon name={props.active ? "back" : "sliders"} />
-    </button>
+      <TooltipTrigger
+        type="button"
+        class={[
+          "studio-icon-button studio-footer-settings-icon",
+          { "is-selected": props.active },
+        ]}
+        aria-label={label()}
+        title={props.rail ? undefined : label()}
+        onClick={() => {
+          if (props.active) surfaces.returnFromSettings()
+          else surfaces.openSettings()
+          props.onNavigate?.()
+        }}
+      >
+        <BrandIcon name={props.active ? "back" : "sliders"} />
+      </TooltipTrigger>
+      <Show when={props.rail}>
+        <TooltipContent class="studio-rail__tooltip">{label()}</TooltipContent>
+      </Show>
+    </Tooltip>
   )
 }
 

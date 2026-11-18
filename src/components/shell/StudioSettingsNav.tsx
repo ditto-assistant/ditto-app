@@ -1,4 +1,9 @@
 import { createMemo, For, Show } from "solid-js"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { focusSettingsNavigationItem } from "@/components/modals/Settings/MobileSettingsSections"
@@ -69,13 +74,20 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
   }
   const SectionLink = (linkProps: { id: SettingsSurfaceTab }) => {
     const item = () => props.items.find((entry) => entry.id === linkProps.id)
+    const label = () => t(item()?.label ?? "")
+    // Folded to icons, a section is named by a tooltip to its right, as the
+    // rail's agents are. Spelled out, the row names itself: no tooltip.
     return (
-      <button
-        id={`studio-settings-tab-${linkProps.id}`}
-        type="button"
-        title={props.collapsed ? t(item()?.label ?? "") : undefined}
-        aria-label={props.collapsed ? t(item()?.label ?? "") : undefined}
-        role="tab"
+      <Tooltip
+        placement="right"
+        gutter={10}
+        open={props.collapsed ? undefined : false}
+      >
+        <TooltipTrigger
+          id={`studio-settings-tab-${linkProps.id}`}
+          type="button"
+          aria-label={props.collapsed ? label() : undefined}
+          role="tab"
         aria-selected={activeId() === linkProps.id ? "true" : "false"}
         aria-controls="studio-settings-content"
         tabindex={activeId() === linkProps.id ? 0 : -1}
@@ -88,11 +100,15 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
         <span class="studio-settings-link-icon" aria-hidden="true">
           {item()?.icon}
         </span>
-        <span>{t(item()?.label ?? "")}</span>
+        <span>{label()}</span>
         <Show when={!props.collapsed}>
           <SettingsNavCount tab={linkProps.id} />
         </Show>
-      </button>
+        </TooltipTrigger>
+        <Show when={props.collapsed}>
+          <TooltipContent class="studio-rail__tooltip">{label()}</TooltipContent>
+        </Show>
+      </Tooltip>
     )
   }
   return (
