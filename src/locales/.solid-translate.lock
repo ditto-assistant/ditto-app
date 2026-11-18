@@ -52761,6 +52761,18 @@
     "When you connect or reconnect Slack or Discord in the mobile app, authorization now returns you to Ditto to finish setting up the connection.": {
       "hash": "3184523e9c21ac26",
       "source": "When you connect or reconnect Slack or Discord in the mobile app, authorization now returns you to Ditto to finish setting up the connection."
+    },
+    "Reveal navigation as onboarding progresses": {
+      "hash": "faa6f04c1429c443",
+      "source": "Reveal navigation as onboarding progresses"
+    },
+    "See setup progress as you get started": {
+      "hash": "32bb43a7ae51fc9e",
+      "source": "See setup progress as you get started"
+    },
+    "When your account has access to conversational onboarding, Ditto reveals app navigation as you complete setup steps. Ditto remembers your progress if you reload or switch accounts, so the interface reflects the setup still needed for the account you return to.": {
+      "hash": "f466985597d0f685",
+      "source": "When your account has access to conversational onboarding, Ditto reveals app navigation as you complete setup steps. Ditto remembers your progress if you reload or switch accounts, so the interface reflects the setup still needed for the account you return to."
     }
   }
 }
