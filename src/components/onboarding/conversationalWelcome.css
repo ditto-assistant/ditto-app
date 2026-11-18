@@ -69,8 +69,8 @@
   animation-delay: 60ms;
 }
 
-/* A group that carries a card under Ditto's line (the connect step's apps,
-   the provider keys): the card takes the column's width, so its tiles do
+/* A group that carries a card under Ditto's line (the inbox question's
+   Gmail, the provider keys): the card takes the column's width, so its tiles do
    not reflow as their labels change. The keys form takes the whole rail. */
 .ditto-welcome__bubbles.is-wide {
   width: min(84%, 34rem);

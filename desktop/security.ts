@@ -68,8 +68,11 @@ const EXTERNAL_LINK_DOMAINS = [
   "perplexity.ai",
 ] as const
 
-// Launcher and documentation links from Settings → Use Ditto in other apps.
+// Launcher and documentation links from cross-tool onboarding and MCP setup.
 const MCP_CLIENT_SETUP_URLS = new Set([
+  "https://claude.ai/customize/connectors",
+  "https://claude.ai/new",
+  "https://chatgpt.com/",
   "https://chatgpt.com/plugins",
   "https://grok.com/connectors",
   "https://docs.x.ai/grok/connectors",
