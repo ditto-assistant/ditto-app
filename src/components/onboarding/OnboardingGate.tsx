@@ -24,6 +24,7 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import { noteOnboardingGateSettled } from "./conversationalOnboardingState"
 import {
+  clearsStageHintOnRepeat,
   conversationalModeFor,
   decideOnboardingGate,
   nextGateAction,
@@ -117,6 +118,9 @@ export default function OnboardingGate() {
   // never repeats its one-time effects (welcome, navigation, settlement),
   // but reopens Ditto's chat setup if its fresh decision still asks for it.
   const decidedUids = new Set<string>()
+  // The account of the last settled result, to tell a return from a switch
+  // apart from a refetch for the account already on screen.
+  let lastResultUid: string | undefined
   createEffect(
     () => {
       const uid = user()?.uid ?? ""
@@ -157,29 +161,31 @@ export default function OnboardingGate() {
         neverAcceptedTerms: !tosAccepted && tos.status?.ever_accepted === false,
         reacceptance: !tosAccepted && tos.status?.ever_accepted === true,
       })
-      return { uid, decision }
+      return { uid, decision, finished: effective.finished }
     },
     (result) => {
       const decision = result?.decision
       if (!result || !decision || decision.kind === "wait") return
+      const returning = result.uid !== lastResultUid
+      lastResultUid = result.uid
       const action = nextGateAction(
         decidedUids,
         result.uid,
         conversationalModeFor(decision.kind)
       )
-      if (action.kind !== "decide") {
-        // A returning account: settle its stage hint from the fresh decision
-        // (a setup that finished while switched away clears its stale hint),
-        // but never repeat one-time effects such as the welcome or a
-        // navigation.
-        noteOnboardingGateSettled(
-          result.uid,
-          decision.kind === "conversational"
-        )
-        if (action.kind === "restore") {
-          setConversationalMode(action.mode)
-          setConversationalUid(result.uid)
-        }
+      if (action.kind === "restore") {
+        noteOnboardingGateSettled(result.uid, true)
+        setConversationalMode(action.mode)
+        setConversationalUid(result.uid)
+        return
+      }
+      if (action.kind === "ignore") {
+        // Never repeat one-time effects (welcome, navigation). Only a return
+        // from a switch to an account whose setup has finished clears its
+        // stale stage hint: a refetch or a deep link for an account still in
+        // setup must keep it.
+        if (clearsStageHintOnRepeat({ returning, finished: result.finished }))
+          noteOnboardingGateSettled(result.uid, false)
         return
       }
       decidedUids.add(result.uid)

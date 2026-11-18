@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  clearsStageHintOnRepeat,
   conversationalModeFor,
   decideOnboardingGate,
   isNewGateDecision,
@@ -307,5 +308,26 @@ describe("conversationalModeFor", () => {
     expect(conversationalModeFor("reconsent")).toBe("reconsent")
     for (const kind of ["stay", "onboarding", "terms", "cross-tool"])
       expect(conversationalModeFor(kind)).toBeNull()
+  })
+})
+
+describe("clearsStageHintOnRepeat", () => {
+  it("clears the hint of an account that finished setup while switched away", () => {
+    expect(clearsStageHintOnRepeat({ returning: true, finished: true })).toBe(
+      true
+    )
+  })
+  it("keeps the hint on a refetch for the account already on screen", () => {
+    expect(clearsStageHintOnRepeat({ returning: false, finished: true })).toBe(
+      false
+    )
+  })
+  it("keeps the hint for a returning account or deep link while setup is unfinished", () => {
+    expect(clearsStageHintOnRepeat({ returning: true, finished: false })).toBe(
+      false
+    )
+    expect(clearsStageHintOnRepeat({ returning: false, finished: false })).toBe(
+      false
+    )
   })
 })

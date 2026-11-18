@@ -148,3 +148,17 @@ export function nextGateAction(
   if (uid === "" || !freshMode) return { kind: "ignore" }
   return { kind: "restore", mode: freshMode }
 }
+
+/**
+ * Whether an ignored repeat result should clear the account's stage hint.
+ * Only when the account has just come back from a switch AND its setup has
+ * finished (it finished while switched away). A refetch for the account on
+ * screen, or a deep link while its setup is unfinished, keeps the hint, so
+ * setup chrome stays held.
+ */
+export function clearsStageHintOnRepeat(input: {
+  returning: boolean
+  finished: boolean
+}): boolean {
+  return input.returning && input.finished
+}
