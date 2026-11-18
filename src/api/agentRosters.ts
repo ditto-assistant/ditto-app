@@ -12,10 +12,15 @@ import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
  * result). The card adds entries through `/api/v5/agent-rosters/{id}/agents`,
  * which never adds one twice, so a repeated tap, a reload or a second device
  * all land on the same agent.
+ *
+ * A roster is live: the person keeps shaping the same team by asking Ditto
+ * (`update_agent_roster`), so the card draws the roster's current state by id
+ * and a later tool result only marks the change.
  */
 
 const AGENT_ROSTER_KIND = "agent_roster"
 const SUGGEST_AGENTS_TOOL = "suggest_agents"
+const UPDATE_AGENT_ROSTER_TOOL = "update_agent_roster"
 
 const ROSTER_ID = /^ros_[0-9a-f]{32}$/
 const ENTRY_ID = /^[a-z0-9]{8}$/
@@ -48,6 +53,8 @@ const AgentRosterCardSchema = z.object({
   title: z.string().trim().min(1).max(60),
   source: z.enum(["chat", "onboarding", "offer"]).catch("chat"),
   fromTemplates: z.boolean().optional(),
+  /** Edits so far (1 = as proposed); the newest revision wins. */
+  revision: z.number().int().min(1).optional(),
   // One malformed agent is dropped rather than hiding the others.
   agents: z
     .array(z.unknown())
@@ -81,6 +88,9 @@ export const AgentRosterStateSchema = z.object({
   dismissedAt: z.coerce.date().nullable().default(null),
   card: AgentRosterCardSchema.optional().catch(undefined),
   entries: z.array(AgentRosterEntrySchema).default([]),
+  revision: z.number().int().min(1).default(1),
+  /** In setup the card confirms an added agent in place of opening it. */
+  inSetup: z.boolean().default(false),
 })
 export type AgentRosterState = z.infer<typeof AgentRosterStateSchema>
 
@@ -107,6 +117,52 @@ export function parseAgentRosterResult(
     (record) => record.kind === AGENT_ROSTER_KIND
   )
   const parsed = AgentRosterCardSchema.safeParse(record)
+  return parsed.success ? parsed.data : null
+}
+
+const AgentRosterChangeSchema = z.object({
+  op: z.string(),
+  entryId: z.string(),
+  summary: z.string().trim().min(1).max(200),
+})
+
+/** An `update_agent_roster` result: the roster after the change. */
+const AgentRosterUpdateSchema = z.object({
+  card: AgentRosterCardSchema,
+  changes: z
+    .array(z.unknown())
+    .default([])
+    .transform((changes) =>
+      changes.flatMap((change) => {
+        const parsed = AgentRosterChangeSchema.safeParse(change)
+        return parsed.success ? [parsed.data] : []
+      })
+    ),
+  created: z.array(z.string()).default([]),
+  failed: z.array(z.string()).default([]),
+})
+export type AgentRosterUpdate = z.infer<typeof AgentRosterUpdateSchema>
+
+/**
+ * The roster change in an `update_agent_roster` result, or null. As with the
+ * card, only that tool's own backend-stamped result counts.
+ */
+export function parseAgentRosterUpdate(
+  originToolName: string | undefined,
+  value: unknown
+): AgentRosterUpdate | null {
+  if (originToolName !== UPDATE_AGENT_ROSTER_TOOL) return null
+  const record = findStructuredOutputRecord(
+    value,
+    (record) => record.kind === AGENT_ROSTER_KIND && record.updated === true
+  )
+  if (!record) return null
+  const parsed = AgentRosterUpdateSchema.safeParse({
+    card: record,
+    changes: record.changes,
+    created: record.created,
+    failed: record.failed,
+  })
   return parsed.success ? parsed.data : null
 }
 
