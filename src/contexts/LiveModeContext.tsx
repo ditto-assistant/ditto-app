@@ -29,7 +29,7 @@ import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
-import { isNativePlatform } from "@/lib/platform"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
 import {
   createLiveClientActions,
   liveActionDriver,
@@ -1699,6 +1699,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         if (!isCurrentStart()) return
         const microphoneError = classifyMicrophoneError(error, {
           isNative: isNativePlatform(),
+          isDesktop: isDesktopApp(),
+          t,
         })
         const toastOptions = microphoneError.canOpenSettings
           ? {

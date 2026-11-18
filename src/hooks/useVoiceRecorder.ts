@@ -1,11 +1,12 @@
 import { Accessor, createSignal, onCleanup } from "solid-js"
 import { transcribeAudio } from "@/api/transcription"
+import { useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   classifyMicrophoneError,
   type MicrophoneErrorInfo,
 } from "@/lib/microphoneErrors"
-import { isNativePlatform } from "@/lib/platform"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
 import { getErrorMessage } from "@/types/errors"
 
 export type VoicePhase =
@@ -30,6 +31,7 @@ export interface UseVoiceRecorderReturn {
 const EMPTY_FREQUENCY_DATA = new Uint8Array(0)
 
 export function useVoiceRecorder(): UseVoiceRecorderReturn {
+  const t = useT()
   const [phase, setPhase] = createSignal<VoicePhase>({ state: "idle" })
   const [error, setError] = createSignal<string | null>(null)
   const [permissionError, setPermissionError] =
@@ -120,6 +122,8 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
       console.error("Failed to start recording:", err)
       const microphoneError = classifyMicrophoneError(err, {
         isNative: isNativePlatform(),
+        isDesktop: isDesktopApp(),
+        t,
       })
       setError(microphoneError.message)
       setPermissionError(
