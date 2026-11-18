@@ -9,9 +9,11 @@ import {
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
+  isConnectorOAuthPopupTab,
   markConnectorOAuthComplete,
   signalConnectorOAuthPopupDone,
   takePendingConnectorOAuth,
+  takePopupConnectorOAuth,
   wasConnectorOAuthCompleted,
 } from "@/lib/connectorOAuth"
 import { closeConnectionWindow } from "@/lib/connectionWindow"
@@ -103,12 +105,18 @@ export default function ConnectorOAuthCallback() {
       provider: params.provider,
     })
     setPhase("done")
+    // A pop-out tells the chat now, so closing it during the beat below
+    // loses nothing; only the close waits.
+    if (asPopup) signalConnectorOAuthPopupDone(params.provider, "connected")
     // Brief beat so the success state is perceivable, then back to settings.
     // A granted bonus is also shown on this screen and held a little longer:
     // the toast is page-local, and an onboarding return leaves with a full
     // navigation that would cut it off.
     window.setTimeout(
-      () => finishToConnections(asPopup, "connected"),
+      () =>
+        asPopup
+          ? closeConnectionWindow()
+          : finishToConnections(false, "connected"),
       outcome.connectionBonus > 0 ? 2500 : 900
     )
   }
@@ -205,9 +213,12 @@ export default function ConnectorOAuthCallback() {
       const providerError = search.get("error")
 
       if (providerError) {
-        // Ends the attempt, and says whether this window is a setup pop-out.
+        // Ends a pop-out's attempt and says whether this window is one. A
+        // same-tab attempt keeps its state, so going back to the provider's
+        // page and trying again still finishes.
         const asPopup =
-          takePendingConnectorOAuth(provider, oauthState)?.popup === true
+          takePopupConnectorOAuth(provider, oauthState) !== null ||
+          isConnectorOAuthPopupTab(provider)
         setPopup(asPopup)
         // access_denied is the user backing out, not a failure of ours — but it
         // still ends the callback, so it is tracked and told apart by `reason`
@@ -224,7 +235,10 @@ export default function ConnectorOAuthCallback() {
         return
       }
       const pending = takePendingConnectorOAuth(provider, oauthState)
-      const asPopup = pending?.popup === true
+      // A reload of a pop-out's callback has no pending state left, but the
+      // tab still knows it is one.
+      const asPopup =
+        pending?.popup === true || isConnectorOAuthPopupTab(provider)
       setPopup(asPopup)
       if (!pending && code && wasConnectorOAuthCompleted(provider, code)) {
         // This tab already exchanged THIS code. The pending state is single-use,

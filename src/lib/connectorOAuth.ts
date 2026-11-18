@@ -148,6 +148,18 @@ export function takePendingConnectorOAuth(
   if (usesNativeConnectorOAuth(provider)) {
     return readPendingNativeConnectorOAuth(provider, oauthState, true)
   }
+  // A pop-out bound to this exact authorization wins: window.open copies the
+  // opener's sessionStorage, so an abandoned same-tab entry can sit in the
+  // pop-out too, and must not shadow the state this callback belongs to.
+  const popup = takePopupConnectorOAuth(provider, oauthState)
+  if (popup) {
+    try {
+      sessionStorage.removeItem(KEY_PREFIX + provider)
+    } catch {
+      // ignore
+    }
+    return popup
+  }
   try {
     const raw = sessionStorage.getItem(KEY_PREFIX + provider)
     sessionStorage.removeItem(KEY_PREFIX + provider)
@@ -162,9 +174,38 @@ export function takePendingConnectorOAuth(
       }
     }
   } catch {
-    // Fall through to a pop-out's state.
+    // No pending state.
   }
-  return readPopupConnectorOAuth(provider, oauthState, true)
+  return null
+}
+
+/**
+ * The pop-out's own pending state for this authorization, consumed, and the
+ * tab marked as a setup pop-out so a reload of its callback still reports
+ * back and closes instead of opening the app. Leaves any same-tab state.
+ */
+export function takePopupConnectorOAuth(
+  provider: string,
+  oauthState: string
+): PendingConnectorOAuth | null {
+  const popup = readPopupConnectorOAuth(provider, oauthState, true)
+  if (popup) {
+    try {
+      sessionStorage.setItem(POPUP_TAB_KEY_PREFIX + provider, "1")
+    } catch {
+      // Storage unavailable: only a reload loses the pop-out's identity.
+    }
+  }
+  return popup
+}
+
+/** This tab is a setup pop-out for the provider (see takePopupConnectorOAuth). */
+export function isConnectorOAuthPopupTab(provider: string): boolean {
+  try {
+    return sessionStorage.getItem(POPUP_TAB_KEY_PREFIX + provider) === "1"
+  } catch {
+    return false
+  }
 }
 
 // --- Pop-out (web) ---------------------------------------------------------
@@ -180,6 +221,8 @@ export function takePendingConnectorOAuth(
 // closes itself (connectionWindow.ts).
 
 const POPUP_KEY_PREFIX = "connector-oauth-popup:"
+// In the pop-out's own sessionStorage: this tab is a setup pop-out.
+const POPUP_TAB_KEY_PREFIX = "connector-oauth-popup-tab:"
 export const CONNECTOR_OAUTH_POPUP_DONE_KEY = "connector-oauth-popup-done"
 
 export type ConnectorOAuthPopupOutcome = "connected" | "failed"

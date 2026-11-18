@@ -10,6 +10,8 @@ export type ChatAppSetupStatus =
   | "connecting"
   | "needs_attention"
   | "paid_plan"
+  /** Listed, not connectable yet. */
+  | "coming_soon"
 
 /**
  * What a connections card needs during conversational onboarding, where a

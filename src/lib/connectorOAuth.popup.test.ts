@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   CONNECTOR_OAUTH_POPUP_DONE_KEY,
+  isConnectorOAuthPopupTab,
   onConnectorOAuthPopupDone,
   openConnectorOAuthPopup,
   savePendingConnectorOAuth,
   savePopupConnectorOAuth,
   takePendingConnectorOAuth,
+  takePopupConnectorOAuth,
 } from "./connectorOAuth"
 
 // DITTO-2778: during setup a chat app's authorize page opens in a pop-out,
@@ -44,10 +46,34 @@ describe("pop-out pending state", () => {
     expect(takePendingConnectorOAuth("slack", "s-1")).toBeNull()
   })
 
-  it("leaves the same-tab flow as it was", () => {
+  it("lets the pop-out's own authorization win over a copied same-tab entry", () => {
+    // window.open copies the opener's sessionStorage: an abandoned same-tab
+    // entry can sit in the pop-out beside its bound state.
     savePendingConnectorOAuth("slack", { state: "same-tab" })
     savePopupConnectorOAuth("slack", AUTHORIZE, { state: "pop-out" })
-    // This tab's own trip wins, and is not a pop-out.
+    expect(takePendingConnectorOAuth("slack", "s-1")).toEqual({
+      state: "pop-out",
+      popup: true,
+    })
+    expect(isConnectorOAuthPopupTab("slack")).toBe(true)
+    // The copied entry went with it.
+    expect(takePendingConnectorOAuth("slack", "s-1")).toBeNull()
+  })
+
+  it("leaves a same-tab trip as it was", () => {
+    savePendingConnectorOAuth("slack", { state: "same-tab" })
+    savePopupConnectorOAuth("slack", AUTHORIZE, { state: "pop-out" })
+    // Another authorization's callback: this tab's own trip, not a pop-out.
+    expect(takePendingConnectorOAuth("slack", "s-other")).toEqual({
+      state: "same-tab",
+    })
+    expect(isConnectorOAuthPopupTab("slack")).toBe(false)
+  })
+
+  it("keeps a same-tab trip's state when only the pop-out's is taken (a provider error)", () => {
+    savePendingConnectorOAuth("slack", { state: "same-tab" })
+    expect(takePopupConnectorOAuth("slack", "s-1")).toBeNull()
+    // Back on the provider's page, trying again still finds it.
     expect(takePendingConnectorOAuth("slack", "s-1")).toEqual({
       state: "same-tab",
     })

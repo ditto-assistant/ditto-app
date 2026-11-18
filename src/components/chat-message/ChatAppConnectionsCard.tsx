@@ -183,6 +183,8 @@ function CardBody(props: {
         return t(msg("Setup required"))
       case "paid_plan":
         return t(msg("On paid plans"))
+      case "coming_soon":
+        return t(msg("Coming soon"))
       case "unknown":
         return t(msg("Status unavailable"))
       default:

@@ -10,6 +10,7 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { onboardingStage } from "@/lib/onboardingStage"
+import { clearOnboardingReturn } from "@/lib/onboardingReturn"
 import { onPromptSent } from "@/lib/promptSent"
 import { answerHeldSettingsRequests } from "@/lib/settingsHold"
 import { toast } from "@/lib/toast"
@@ -89,7 +90,12 @@ export default function ConversationalOnboardingController(props: {
     },
     (next) => {
       setConversationalOnboarding(next)
-      if (next === null) toast.dismiss(heldNotice)
+      if (next === null) {
+        toast.dismiss(heldNotice)
+        // A sign-in trip abandoned during setup must not bring a later one,
+        // after setup, back to the setup chat instead of Settings.
+        clearOnboardingReturn()
+      }
     }
   )
   // Unmounting (sign-out, account switch) is not setup ending.

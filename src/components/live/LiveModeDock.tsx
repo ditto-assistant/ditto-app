@@ -558,10 +558,13 @@ export function LiveModeDock(): JSX.Element {
         live.stopLiveMode()
         return
       }
-      // Not until setup reveals its tools (see LiveModeButton). A desktop
-      // session that is running can still be ended: start() toggles it.
-      const desktopRunning = desktopLiveRouted() && desktopLiveActive()
-      if (!chrome.shows("tools") && !desktopRunning) return
+      // Not until setup reveals its tools (see LiveModeButton). A running
+      // Ditto Desktop session can still be ended, as the button ends it.
+      if (!chrome.shows("tools")) {
+        if (desktopLiveRouted() && desktopLiveActive())
+          void toggleDesktopLive(computerLiveBridge())
+        return
+      }
       start()
     },
     { ignoreInputs: false }

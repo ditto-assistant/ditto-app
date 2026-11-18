@@ -80,6 +80,8 @@ export default function ChatAppSetupProvider(props: { children: JSX.Element }) {
         return "connecting"
       case "connected":
         return "connected"
+      case "coming-soon":
+        return "coming_soon"
       default:
         return chat.requiresPaidPlan() ? "paid_plan" : "available"
     }
@@ -243,6 +245,11 @@ function SetupPanel(props: { slug: string; name: string; id: string }) {
           >
             <Check class="size-4" aria-hidden="true" />
             {t(msg("{{appName}} is connected."), { appName: props.name })}
+          </p>
+        </Match>
+        <Match when={state.status(props.slug) === "coming_soon"}>
+          <p class="text-sm text-muted-foreground">
+            {t(msg("{{appName}} is coming soon."), { appName: props.name })}
           </p>
         </Match>
         <Match when={state.status(props.slug) === "paid_plan"}>
