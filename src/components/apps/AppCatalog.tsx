@@ -1255,11 +1255,10 @@ export const AppCatalog: Component<{
     )
       return
 
-    // Fresh connects already track completion by account ID. Desktop can use
-    // that tracker while authorization runs in the system browser. The web
-    // popup must still open synchronously within the click.
+    // Electron hands off hosted sign-in to the system browser. Web reserves
+    // its popup synchronously within the click.
     const initiatingUID = authUser()?.uid
-    const openInSystemBrowser = isDesktopApp() && !connection
+    const openInSystemBrowser = isDesktopApp()
     const popup = openInSystemBrowser
       ? null
       : openComposioConnectPopup(app.slug, {
@@ -1282,13 +1281,16 @@ export const AppCatalog: Component<{
         if (!popup) {
           if (!initiatingUID) return
           if (authUser()?.uid !== initiatingUID) {
-            releaseComposioAuthorization(initiatingUID, connectedAccountId)
+            if (!connection)
+              releaseComposioAuthorization(initiatingUID, connectedAccountId)
             return
           }
           try {
             await openURLForCurrentPlatform(redirectUrl)
           } catch (error) {
-            releaseComposioAuthorization(initiatingUID, connectedAccountId)
+            // Only fresh catalog connects added a tracked authorization.
+            if (!connection)
+              releaseComposioAuthorization(initiatingUID, connectedAccountId)
             throw error
           }
           return
@@ -2911,6 +2913,11 @@ const ConnectionAccountRow: Component<{
             for the agents and workflows that use it.
           </T>
         </p>
+        <Show when={props.canCheck && isDesktopApp()}>
+          <p class="text-xs leading-5 text-muted-foreground">
+            <T>After signing in in your browser, select Check connection.</T>
+          </p>
+        </Show>
       </Show>
       <Show
         when={props.checkStatus === "valid" && !props.connection.needsReconnect}
