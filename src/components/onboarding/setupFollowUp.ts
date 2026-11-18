@@ -32,11 +32,16 @@ export type SetupFollowUp = {
   steps?: Record<string, OnboardingStepResolution>
   /** What Ditto says next. */
   then: OnboardingNotificationKind
+  /**
+   * The question this answers ("inbox"): two answers to it never run at
+   * once, whatever follow-up each asks for. Defaults to the follow-up.
+   */
+  question?: string
   /** For the error drawer and its report. */
   where: string
 }
 
-// One answer in flight per account and follow-up, and the follow-ups this
+// One answer in flight per account and question, and the follow-ups this
 // session has seen delivered, so the setup chat remounting (it moves into
 // Main as Ditto answers) asks for nothing twice.
 const inFlight = new Set<string>()
@@ -76,8 +81,9 @@ export async function answerSetupStep(
   const uid = ctx.uid()
   if (!uid) return false
   const key = `${uid}|${req.then}`
-  if (inFlight.has(key)) return false
-  inFlight.add(key)
+  const lock = `${uid}|${req.question ?? req.then}`
+  if (inFlight.has(lock)) return false
+  inFlight.add(lock)
   const report = (error: unknown, operation: string, retry: SetupFollowUp) =>
     notifyError(error, ctx.t, {
       operation,
@@ -116,6 +122,6 @@ export async function answerSetupStep(
     ctx.done?.()
     return true
   } finally {
-    inFlight.delete(key)
+    inFlight.delete(lock)
   }
 }

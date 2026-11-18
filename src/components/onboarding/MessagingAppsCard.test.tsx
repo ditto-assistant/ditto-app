@@ -158,6 +158,19 @@ describe("MessagingAppsCard (DITTO-2777)", () => {
     })
   })
 
+  it("answers the step itself when none of the apps can be connected here", async () => {
+    inSetup()
+    catalog.connectors = [connector("googlemessages")]
+    render(() => <MessagingAppsCard apps={OFFERED} />)
+    // Nothing to ask: no empty card, and setup moves on to the agents.
+    expect(screen.queryByTestId("messaging-apps-card")).toBeNull()
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledOnce())
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      steps: { apps: "skipped", messaging: "skipped" },
+    })
+    expect(mocks.post).toHaveBeenCalledWith(AGENTS_SUGGESTED)
+  })
+
   it("draws nothing once setup is over, or the step is answered", () => {
     inSetup({ messaging: "skipped" })
     const answered = render(() => <MessagingAppsCard apps={OFFERED} />)

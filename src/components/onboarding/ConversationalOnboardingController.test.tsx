@@ -3,7 +3,9 @@ import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { requestSettings } from "@/hooks/useHomeScreen"
+import { notePromptSent } from "@/lib/promptSent"
 import { setupAside } from "@/lib/setupAside"
+import { setTestFlags } from "@/test/featureFlags"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import {
   claimSetupSteps,
@@ -23,9 +25,16 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useAIDataConsent", () => ({
   useAIDataConsent: () => ({ isLoading: () => false, hasAccepted: () => true }),
 }))
-vi.mock("@/hooks/useOnboardingProfile", () => ({
-  usePatchOnboardingProfile: () => ({ mutate: vi.fn(async () => ({})) }),
+const patch = vi.hoisted(() => ({
+  mutate: vi.fn(async (_body: unknown) => ({})),
 }))
+vi.mock("@/hooks/useOnboardingProfile", () => ({
+  usePatchOnboardingProfile: () => patch,
+}))
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openNewChat: vi.fn(),
@@ -159,5 +168,98 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
     flush()
     expect(read()).toEqual({})
     dispose()
+  })
+})
+
+describe("ConversationalOnboardingController finishing setup", () => {
+  const [steps, setSteps] = createSignal<Steps>({ terms: "completed" })
+  const mount = () =>
+    render(() => (
+      <ConversationalOnboardingController
+        uid="u1"
+        mode="onboarding"
+        termsAccepted={() => true}
+        setupFinished={() => false}
+        steps={steps}
+      />
+    ))
+  const finished = () =>
+    patch.mutate.mock.calls.filter(
+      ([body]) => (body as { completed?: boolean }).completed === true
+    ).length
+  beforeEach(() => {
+    patch.mutate.mockClear()
+    setSteps({ terms: "completed" })
+    flush()
+  })
+  afterEach(() => {
+    setTestFlags({})
+    flush()
+  })
+
+  it("finishes on the first message sent without inbox-first setup", () => {
+    setTestFlags({})
+    const view = mount()
+    flush()
+    notePromptSent()
+    expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("stays open through messages until inbox-first setup's answers are in (DITTO-2777)", () => {
+    setTestFlags({ inbox_first_setup: true, suggest_agents: true })
+    const view = mount()
+    flush()
+    // The onboarding guide needs more than one turn.
+    notePromptSent()
+    notePromptSent()
+    expect(finished()).toBe(0)
+    // No to Gmail, then the chat apps, then the agents.
+    setSteps({ terms: "completed", inbox: "skipped" })
+    flush()
+    setSteps({ terms: "completed", inbox: "skipped", messaging: "skipped" })
+    flush()
+    expect(finished()).toBe(0)
+    setSteps({
+      terms: "completed",
+      inbox: "skipped",
+      messaging: "skipped",
+      agents: "completed",
+    })
+    flush()
+    expect(finished()).toBe(1)
+    // Once per mount, whatever changes after.
+    setSteps({
+      terms: "completed",
+      inbox: "skipped",
+      messaging: "completed",
+      agents: "completed",
+    })
+    flush()
+    expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("needs no chat apps answer after a Gmail connection", () => {
+    setTestFlags({ inbox_first_setup: true, suggest_agents: true })
+    const view = mount()
+    flush()
+    setSteps({ terms: "completed", inbox: "completed" })
+    flush()
+    expect(finished()).toBe(0)
+    setSteps({ terms: "completed", inbox: "completed", agents: "skipped" })
+    flush()
+    expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("does not wait for agents the account is not offered", () => {
+    setTestFlags({ inbox_first_setup: true })
+    const view = mount()
+    flush()
+    setSteps({ terms: "completed", inbox: "completed" })
+    flush()
+    expect(finished()).toBe(1)
+    view.unmount()
   })
 })

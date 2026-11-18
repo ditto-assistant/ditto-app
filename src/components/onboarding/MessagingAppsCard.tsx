@@ -1,4 +1,4 @@
-import { createMemo, Show } from "solid-js"
+import { createEffect, createMemo, Show } from "solid-js"
 import { ConnectorListSchema } from "@/api/connectors"
 import { FLAG_CHAT_CONNECTORS, FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { AGENTS_SUGGESTED } from "@/api/onboardingNotifications"
@@ -23,7 +23,7 @@ import { answerSetupStep } from "./setupFollowUp"
 /**
  * The chat apps Ditto offers when the person says "No, I'm good" to Gmail in
  * inbox-first setup (DITTO-2777): the `messaging_apps` card of the
- * `onboarding.messaging_offered` system notification, in Main, under Ditto's
+ * `onboarding.inbox_declined` system notification, in Main, under Ditto's
  * "Do you chat on any of these?".
  *
  * It offers only the apps the account's own connector catalog can connect
@@ -34,7 +34,8 @@ import { answerSetupStep } from "./setupFollowUp"
  * suggested agents come next.
  *
  * It belongs to setup: once setup is over, or the step is answered, Ditto's
- * message stays and the card goes.
+ * message stays and the card goes. With none of the apps to offer, the step
+ * is answered as not now at once, so setup never waits on an empty card.
  */
 export default function MessagingAppsCard(props: { apps: readonly string[] }) {
   const t = useT()
@@ -89,6 +90,23 @@ export default function MessagingAppsCard(props: { apps: readonly string[] }) {
       }
     )
   }
+
+  // None of them can be connected here (or the catalog could not be read):
+  // there is nothing to ask, so the step is answered as not now and the
+  // suggested agents come next, rather than leaving setup waiting on a card
+  // that never shows. Effects rerun on every change; once is enough.
+  let answeredEmpty = false
+  createEffect(
+    () =>
+      open() &&
+      (!chatConnectors() || connectors.isSuccess || connectors.isError) &&
+      apps().length === 0,
+    (nothingToOffer) => {
+      if (!nothingToOffer || answeredEmpty) return
+      answeredEmpty = true
+      answer([])
+    }
+  )
 
   return (
     <Show when={open() && apps().length > 0}>

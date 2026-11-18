@@ -1,9 +1,6 @@
 import { createEffect, onSettled, Show, untrack } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
-import {
-  AGENTS_SUGGESTED,
-  MESSAGING_OFFERED,
-} from "@/api/onboardingNotifications"
+import { AGENTS_SUGGESTED, INBOX_DECLINED } from "@/api/onboardingNotifications"
 import {
   ChatAppConnectionsCard,
   type ChatAppDiscoveryApp,
@@ -39,13 +36,15 @@ const FOLLOW_UP = {
     steps: { [SETUP_APPS_STEP]: "completed", inbox: "completed" },
     then: AGENTS_SUGGESTED,
     where: "Setup chat › Inbox",
+    question: "inbox",
   },
   // Ditto offers the chat apps instead, as a card in Main; that card's own
   // answer brings the roster.
   declined: {
     steps: { inbox: "skipped" },
-    then: MESSAGING_OFFERED,
+    then: INBOX_DECLINED,
     where: "Setup chat › Inbox",
+    question: "inbox",
   },
 } as const satisfies Record<string, SetupFollowUp>
 
@@ -61,7 +60,7 @@ const FOLLOW_UP = {
  * - Connected: Ditto's own reply to the connection reads the inbox and
  *   suggests the apps it gets mail from; the suggested agents come next.
  * - No, I'm good: Ditto offers the chat apps it can help in instead
- *   (`onboarding.messaging_offered`), and the agents come after that.
+ *   (`onboarding.inbox_declined`), and the agents come after that.
  *
  * What it says about Gmail is what the connection does: on connecting, Ditto
  * reads recent mail to find what needs the person (the app-connected reply);

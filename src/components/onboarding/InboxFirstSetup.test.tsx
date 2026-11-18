@@ -1,10 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { type Accessor, createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  AGENTS_SUGGESTED,
-  MESSAGING_OFFERED,
-} from "@/api/onboardingNotifications"
+import { AGENTS_SUGGESTED, INBOX_DECLINED } from "@/api/onboardingNotifications"
 import { setTestFlags } from "@/test/featureFlags"
 import { DittoHTTPError } from "@/types/errors"
 import ConversationalWelcome from "./ConversationalWelcome"
@@ -208,7 +205,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
       steps: { inbox: "skipped" },
     })
-    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(MESSAGING_OFFERED)
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
     // The server checks the saved step, so the follow-up is asked after it.
     expect(patch.mutate.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.post.mock.invocationCallOrder[0]
@@ -238,7 +235,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     mocks.notifyError.mock.calls[0]?.[2].onRetry()
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate).toHaveBeenCalledTimes(2)
-    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(MESSAGING_OFFERED)
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
   })
 
   it("retries only the follow-up when that is what failed", async () => {
@@ -274,6 +271,36 @@ describe("inbox-first setup (DITTO-2777)", () => {
     )
   })
 
+  it("answers the inbox question once when Gmail connects during a no", async () => {
+    startSetup()
+    // The no is still saving when Gmail reports connected.
+    let release!: () => void
+    patch.mutate.mockImplementationOnce(
+      (body) =>
+        new Promise((resolve) => {
+          release = () => {
+            setup.publish({
+              ...setup.steps,
+              ...(body.steps as Record<string, "completed" | "skipped">),
+            })
+            resolve({})
+          }
+        })
+    )
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
+    setConnected([{ slug: "gmail" }])
+    await Promise.resolve()
+    release()
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      steps: { inbox: "skipped" },
+    })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
+  })
+
   it("goes on into Main without the agents when they are off for the account", async () => {
     startSetup()
     mocks.post.mockRejectedValueOnce(new DittoHTTPError(404, "not found"))
@@ -291,7 +318,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     // Already saved: only the follow-up is asked for.
     expect(patch.mutate).not.toHaveBeenCalled()
-    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(MESSAGING_OFFERED)
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
     first.unmount()
 
     // Moving into Main mounts the setup chat again before Ditto's message

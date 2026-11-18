@@ -9,17 +9,17 @@ import { DittoHTTPError } from "@/types/errors"
  * the step must be saved before it is asked for, and delivers it once:
  * asking again for an unchanged state answers with the first delivery.
  *
- * - `onboarding.messaging_offered` (inbox-first setup, DITTO-2777): after a
+ * - `onboarding.inbox_declined` (inbox-first setup, DITTO-2777): after a
  *   "No, I'm good" to Gmail, a scripted Ditto message with the chat apps to
  *   connect instead (a `messaging_apps` card). Written straight into Main;
  *   no live event announces it, so the caller refetches that chat.
  * - `onboarding.agents_suggested` (DITTO-2785): the last setup step, a turn
  *   in which Ditto proposes a team of agents as the roster card.
  */
-export const MESSAGING_OFFERED = "onboarding.messaging_offered"
+export const INBOX_DECLINED = "onboarding.inbox_declined"
 export const AGENTS_SUGGESTED = "onboarding.agents_suggested"
 export type OnboardingNotificationKind =
-  | typeof MESSAGING_OFFERED
+  | typeof INBOX_DECLINED
   | typeof AGENTS_SUGGESTED
 
 const DeliverySchema = z.object({
@@ -30,14 +30,19 @@ const DeliverySchema = z.object({
 })
 export type OnboardingNotificationDelivery = z.infer<typeof DeliverySchema>
 
-export function postOnboardingNotification(
+export async function postOnboardingNotification(
   kind: OnboardingNotificationKind
 ): Promise<OnboardingNotificationDelivery> {
-  return fetchDittoAPIOrThrow(
+  const delivery = await fetchDittoAPIOrThrow(
     "/api/v5/onboarding/notifications",
     DeliverySchema,
     { method: "POST", body: { kind } }
   )
+  // The server returns the first delivery of the same kind for an unchanged
+  // state; anything else is not this follow-up, and must not count as it.
+  if (delivery.kind !== kind)
+    throw new Error(`asked for ${kind}, delivered ${delivery.kind}`)
+  return delivery
 }
 
 /**
