@@ -210,7 +210,12 @@ it("offers subjects the map does not draw when the search matches them", async (
   mocks.searchSubjects.mockResolvedValue({
     ok: {
       results: [
-        { id: "biscuit", subjectText: "Biscuit", description: "Pet", pairCount: 1 },
+        {
+          id: "biscuit",
+          subjectText: "Biscuit",
+          description: "Pet",
+          pairCount: 1,
+        },
         // Already on the map: not offered twice.
         { id: "travel", subjectText: "Travel", pairCount: 3 },
       ],

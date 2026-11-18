@@ -255,7 +255,6 @@ interface MemoryMapViewProps {
   onStale?: () => void
 }
 
-
 // How long typing pauses before the whole-graph subject search runs.
 const OFF_MAP_SEARCH_DELAY_MS = 300
 
@@ -1406,11 +1405,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   )
   const offMapMatches = createMemo((): GraphNode[] => {
     const found = offMapFound()
-    if (
-      !found ||
-      found.query !== query().trim() ||
-      found.kg !== activeKgID()
-    )
+    if (!found || found.query !== query().trim() || found.kg !== activeKgID())
       return []
     const onMap = new Set((graphData()?.nodes ?? []).map((n) => n.id))
     return found.nodes.filter((n) => !onMap.has(n.id))
@@ -1670,9 +1665,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                     onClick={(event) =>
                       openSubjectFromList(node, event.currentTarget)
                     }
-                    aria-pressed={
-                      selected()?.id === node.id ? "true" : "false"
-                    }
+                    aria-pressed={selected()?.id === node.id ? "true" : "false"}
                     class="min-h-11 rounded-full border border-border px-3 text-sm text-foreground hover:bg-muted aria-pressed:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
                   >
                     {node.title}

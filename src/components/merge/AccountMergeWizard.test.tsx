@@ -93,7 +93,7 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
   }),
 }))
 vi.mock("@/components/ui/dialog", async () => {
-  const { Show } = await import("solid-js")
+  const { Show, createContext } = await import("solid-js")
   const Wrap = (props: { children?: JSX.Element }) => (
     <div>{props.children}</div>
   )
@@ -112,6 +112,8 @@ vi.mock("@/components/ui/dialog", async () => {
     DialogDescription: (props: { children?: JSX.Element }) => (
       <p>{props.children}</p>
     ),
+    // useConfirmationDialog reads it for the "Delete …?" step.
+    DrawerDialogContext: createContext(null),
   }
 })
 
@@ -416,7 +418,8 @@ describe("AccountMergeWizard", () => {
       status: 409,
       code: "account_merge_saving",
       action: "wait",
-      message: "Ditto is still saving this account's latest memories. Try again in a minute.",
+      message:
+        "Ditto is still saving this account's latest memories. Try again in a minute.",
       ref: "ref-saving",
     })
     state.create.mockResolvedValue({ ok: requestFor("pending") })
