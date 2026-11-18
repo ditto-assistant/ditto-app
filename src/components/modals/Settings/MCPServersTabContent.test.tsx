@@ -26,6 +26,17 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   dataUpdatedAt: undefined as (() => number) | undefined,
   toastSuccess: vi.fn(),
+  requestSettings: vi.fn(),
+  requestConnectorManager: vi.fn(),
+}))
+
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
+  requestSettings: mocks.requestSettings,
+}))
+
+vi.mock("@/components/apps/connectorManagerRequest", () => ({
+  requestConnectorManager: mocks.requestConnectorManager,
 }))
 
 const routerMocks = vi.hoisted(() => ({
@@ -79,6 +90,7 @@ vi.mock("@/hooks/useMCPServers", () => ({
   }),
   useCreateMCPServer: () => ({
     isPending: false,
+    mutate: mocks.createServer,
     mutateAsync: mocks.createServer,
   }),
   useUpdateMCPServer: () => ({
@@ -180,53 +192,164 @@ describe("MCPServersTabContent", () => {
   })
 })
 
-// A branded connector's server is the partner's app, named and drawn as one,
-// whatever the person called the server. Every connector the backend
+// A branded connector is the partner's app and lives only on Connectors with
+// the person's other apps. Custom tools (MCP) lists the person's own servers
+// and points at Connectors for the rest. Every connector the backend
 // registry serves is checked.
 describe("MCPServersTabContent branded connectors", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    routerMocks.searchParams = {}
     mocks.servers = []
   })
-  afterEach(cleanup)
+  afterEach(() => {
+    clearMCPReconnect()
+    vi.unstubAllGlobals()
+    cleanup()
+    routerMocks.searchParams = {}
+  })
+
+  const brandedServer = (
+    connector: (typeof FIXTURE_CONNECTORS)[number],
+    overrides: Partial<MCPServer> = {}
+  ) =>
+    makeServer({
+      id: `srv-${connector.id}`,
+      name: "my renamed server",
+      config: { url: connector.url, auth_type: "oauth" },
+      oauth_status: "connected",
+      connector,
+      ...overrides,
+    })
 
   it.each(FIXTURE_CONNECTORS.map((c) => [c.id, c] as const))(
-    "draws a %s server as the partner's app",
-    (_, connector) => {
-      mocks.servers = [
-        makeServer({
-          name: "my renamed server",
-          config: { url: connector.url, auth_type: "oauth" },
-          oauth_status: "connected",
-          connector,
-        }),
-      ]
+    "does not list a %s server, and points to Connectors instead",
+    async (_, connector) => {
+      mocks.servers = [brandedServer(connector), makeServer()]
       const { container } = renderTab()
-      const disclosure = screen.getByRole("button", {
-        name: `Expand details for ${connector.name}`,
-      })
-      expect(disclosure).toBeInTheDocument()
-      expect(screen.getByText(connector.name)).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", {
+          name: `Expand details for ${connector.name}`,
+        })
+      ).toBeNull()
       expect(screen.queryByText("my renamed server")).toBeNull()
-      expect(screen.getByText(connector.description)).toBeInTheDocument()
       expect(screen.queryByText(connector.url)).toBeNull()
-      if (connector.logo_url) {
-        expect(
-          container.querySelector(
-            `img[src="https://api.example.com${connector.logo_url}"]`
-          )
-        ).not.toBeNull()
-      }
+      expect(container.querySelector("img")).toBeNull()
+      // The person's own server is still listed.
+      expect(
+        screen.getByRole("button", { name: "Expand details for Test server" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          `${connector.name} is on Connectors with your other apps.`
+        )
+      ).toBeInTheDocument()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open Connectors" })
+      )
+      expect(mocks.requestSettings).toHaveBeenCalledWith("apps")
     }
   )
 
-  it("still draws a custom server as an MCP server", () => {
-    mocks.servers = [makeServer()]
-    const { container } = renderTab()
+  it("names every branded app the person has, once", () => {
+    mocks.servers = FIXTURE_CONNECTORS.slice(0, 2).flatMap((connector) => [
+      brandedServer(connector),
+      brandedServer(connector, { id: `again-${connector.id}` }),
+    ])
+    renderTab()
+    const [first, second] = FIXTURE_CONNECTORS
     expect(
-      screen.getByRole("button", { name: "Expand details for Test server" })
+      screen.getByText(
+        `${first.name} and ${second.name} are on Connectors with your other apps.`
+      )
     ).toBeInTheDocument()
-    expect(container.querySelector("img")).toBeNull()
+    // With only branded servers, the list itself is empty.
+    expect(screen.getByText("No third-party servers yet")).toBeInTheDocument()
+  })
+
+  const addServer = async (url: string) => {
+    await fireEvent.click(screen.getByRole("button", { name: "Add Server" }))
+    fireEvent.input(screen.getByLabelText("Name *"), {
+      target: { value: "hand added" },
+    })
+    fireEvent.input(screen.getByLabelText("URL *"), {
+      target: { value: url },
+    })
+    flush()
+    await fireEvent.submit(screen.getByLabelText("URL *").closest("form")!)
+  }
+
+  it("hands a partner's server added by hand to its app on Connectors, announced once", async () => {
+    const [connector] = FIXTURE_CONNECTORS
+    mocks.createServer.mockResolvedValue(
+      brandedServer(connector, {
+        id: "created",
+        config: { url: connector.url },
+      })
+    )
+    renderTab()
+    await addServer(connector.url)
+    await vi.waitFor(() =>
+      expect(mocks.requestConnectorManager).toHaveBeenCalledWith({
+        connectorId: connector.id,
+        serverId: "created",
+        popup: undefined,
+      })
+    )
+    expect(mocks.toastSuccess).toHaveBeenCalledExactlyOnceWith(
+      `${connector.name} is on Connectors with your other apps`
+    )
+  })
+
+  it("announces the person's own new server once, as a server", async () => {
+    mocks.createServer.mockResolvedValue(makeServer({ id: "created" }))
+    renderTab()
+    await addServer("https://mcp.example.com")
+    await vi.waitFor(() =>
+      expect(mocks.toastSuccess).toHaveBeenCalledExactlyOnceWith(
+        "MCP server created"
+      )
+    )
+    expect(mocks.requestConnectorManager).not.toHaveBeenCalled()
+  })
+
+  it("says nothing about Connectors when every server is the person's own", () => {
+    mocks.servers = [makeServer()]
+    renderTab()
+    expect(screen.queryByTestId("branded-connectors-moved")).toBeNull()
+  })
+
+  it("sends a reconnect link for a branded server to its manager on Connectors", () => {
+    const [connector] = FIXTURE_CONNECTORS
+    mocks.servers = [brandedServer(connector, { oauth_status: "expired" })]
+    routerMocks.searchParams = { reconnect: `srv-${connector.id}` }
+    renderTab()
+    flush()
+    expect(mocks.requestConnectorManager).toHaveBeenCalledExactlyOnceWith({
+      connectorId: connector.id,
+      serverId: `srv-${connector.id}`,
+    })
+    expect(document.querySelectorAll("[data-reconnect-target]")).toHaveLength(0)
+  })
+
+  it("hands a branded server's reconnect window to its manager on Connectors", () => {
+    const [connector] = FIXTURE_CONNECTORS
+    mocks.servers = [brandedServer(connector, { oauth_status: "expired" })]
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    openMCPReconnect(`/connections/mcp?reconnect=srv-${connector.id}`)
+    renderTab()
+    flush()
+    expect(mocks.requestConnectorManager).toHaveBeenCalledExactlyOnceWith({
+      connectorId: connector.id,
+      serverId: `srv-${connector.id}`,
+      popup,
+    })
+    expect(mocks.startOAuth).not.toHaveBeenCalled()
+    expect(popup.close).not.toHaveBeenCalled()
   })
 })
 

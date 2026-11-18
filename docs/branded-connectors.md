@@ -2,7 +2,9 @@
 
 A branded connector is a partner app Ditto connects through the partner's own
 hosted MCP server (Leadpoet, HighLevel, Granola, Netlify, Wispr Flow). People
-always see the partner's app, never a "custom MCP server".
+always see the partner's app, never a "custom MCP server". It lives in one
+place, Settings → Connectors, with the person's other apps: Custom tools (MCP)
+lists only servers the person added themselves.
 
 **The app holds no list of partners.** The backend registry
 (`backend/pkg/mcp/connectors`, documented in the backend's
@@ -28,15 +30,21 @@ Only when it is absent is the thing a custom MCP server.
 
 Surfaces that follow this rule:
 
-| Surface | Where |
-| --- | --- |
-| Composer picker, desktop popover and phone sheet (offered under Apps) | `lib/mcpServerMentionOption.ts` |
-| Composer chip | `iconUrl` on the picked option |
-| Sent-message mention | `contextMentionPresentation.ts`, via `rememberBrandedMcpServers` |
-| Settings → MCP rows | `MCPServersTabContent.tsx` |
-| Connect apps sheet | `useOfficialMcpApps.ts` |
-| Agent tool picker | `AgentToolPicker.tsx` |
-| Workflow tool matrix and Code Mode reference | `automationToolSection` |
+| Surface                                                               | Where                                                            |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Composer picker, desktop popover and phone sheet (offered under Apps) | `lib/mcpServerMentionOption.ts`                                  |
+| Composer chip                                                         | `iconUrl` on the picked option                                   |
+| Sent-message mention                                                  | `contextMentionPresentation.ts`, via `rememberBrandedMcpServers` |
+| Connect apps sheet                                                    | `useOfficialMcpApps.ts`                                          |
+| Its manager on Connectors (sign in, on/off, tools, disconnect)        | `BrandedConnectorDialog.tsx`                                     |
+| Agent tool picker                                                     | `AgentToolPicker.tsx`                                            |
+| Workflow tool matrix and Code Mode reference                          | `automationToolSection`                                          |
+
+Custom tools (MCP) skips every server with a `connector` and says which apps
+are on Connectors instead. Anything that lands there for a branded server goes
+to its manager through `requestConnectorManager`: a `?reconnect=<id>` link, a
+notification's reconnect (its sign-in window is handed over), and a partner's
+URL added by hand with Add Server.
 
 A branded server's mention is still an `mcp_server` mention of that server.
 `mentionPolicyTarget` keeps restricted agents' filtering keyed on what is sent,
@@ -47,8 +55,10 @@ not on how it is drawn.
 `src/components/connectors/branded-connectors.generated.json` is a copy of the
 backend's served catalog. Copy it again whenever the registry changes.
 
-- `brandedConnectors.surfaces.test.tsx`, `MCPServersTabContent.test.tsx` and
-  `useOfficialMcpApps.test.tsx` render every entry in it on every surface.
+- `brandedConnectors.surfaces.test.tsx`, `BrandedConnectorDialog.test.tsx`,
+  `MCPServersTabContent.test.tsx` and `useOfficialMcpApps.test.tsx` render
+  every entry in it on every surface (and check that Custom tools (MCP) does
+  not list it).
 - `scripts/release/prepare-release-i18n.ts` marks each description for
   translation.
 - The simulator serves the same catalog without logos.

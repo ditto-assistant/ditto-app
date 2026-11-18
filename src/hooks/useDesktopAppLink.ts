@@ -1,4 +1,9 @@
 import { useInRouter, useNavigate } from "@solidjs/router"
+import {
+  COMPOSIO_CALLBACK_PARAM,
+  COMPOSIO_CONNECT_PARAM,
+  normalizeConnectSlug,
+} from "@/lib/composioConnectFlow"
 import { isDesktopApp } from "@/lib/platform"
 import { isWorkflowsPath, parsePathToView } from "@/lib/viewRoutes"
 
@@ -9,6 +14,19 @@ const productionAppOrigins = new Set([
 
 function isSupportedPath(link: HTMLAnchorElement): boolean {
   const { pathname, search } = link
+  if (/^\/(?:settings|connections)\/apps\/?$/.test(pathname)) {
+    const params = new URLSearchParams(search)
+    const connect = params.getAll(COMPOSIO_CONNECT_PARAM)
+    const sources = params.getAll("connectSource")
+    // Composio review opens a panel with its own confirmation action.
+    return (
+      sources.length === 1 &&
+      sources[0] === "composio" &&
+      connect.length === 1 &&
+      !!normalizeConnectSlug(connect[0]) &&
+      !params.has(COMPOSIO_CALLBACK_PARAM)
+    )
+  }
   return (
     /^\/chat(?:\/[^/]+)?\/?$/.test(pathname) ||
     /^\/talk\/[^/]+(?:\/[^/]+)?\/?$/.test(pathname) ||

@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -12,7 +12,6 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { toUserFacingError } from "@/lib/errors/userFacingError"
 import { DittoBackendError } from "@/types/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { JSX } from "@solidjs/web"
 import type { AccountMergePreview } from "@/api/accountMerge"
 
 const ME = {
@@ -92,30 +91,9 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
     isRefetchError: false,
   }),
 }))
-vi.mock("@/components/ui/dialog", async () => {
-  const { Show, createContext } = await import("solid-js")
-  const Wrap = (props: { children?: JSX.Element }) => (
-    <div>{props.children}</div>
-  )
-  return {
-    Dialog: (props: { open: boolean; children?: JSX.Element }) => (
-      <Show when={props.open}>
-        <div role="dialog">{props.children}</div>
-      </Show>
-    ),
-    DialogContent: Wrap,
-    DialogHeader: Wrap,
-    DialogFooter: Wrap,
-    DialogTitle: (props: { children?: JSX.Element }) => (
-      <h2>{props.children}</h2>
-    ),
-    DialogDescription: (props: { children?: JSX.Element }) => (
-      <p>{props.children}</p>
-    ),
-    // useConfirmationDialog reads it for the "Delete …?" step.
-    DrawerDialogContext: createContext(null),
-  }
-})
+// The real dialog stack, not a stand-in: the "Delete …?" confirmation has to
+// win the top drawer from the open wizard, which a mocked Dialog cannot show
+// (DITTO-2957 passed every test here while the confirmation never appeared).
 
 import { AccountMergeWizard } from "./AccountMergeWizard"
 
@@ -169,17 +147,27 @@ const requestFor = (status: "pending" | "running") => ({
     status === "running" ? { spaces: [], credits: 42_500_000_000 } : undefined,
 })
 
-function renderWizard() {
+function renderWizard(
+  open: () => boolean = () => true,
+  onOpenChange: (open: boolean) => void = vi.fn()
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(() => (
-    <QueryClientProvider client={client}>
-      <ConfirmationDialogProvider>
-        <AccountMergeWizard open onOpenChange={vi.fn()} />
-      </ConfirmationDialogProvider>
-    </QueryClientProvider>
-  ))
+  // Dialogs portal into the top drawer root, as in the app.
+  const root = document.createElement("div")
+  root.id = "root"
+  document.body.appendChild(root)
+  return render(
+    () => (
+      <QueryClientProvider client={client}>
+        <ConfirmationDialogProvider>
+          <AccountMergeWizard open={open()} onOpenChange={onOpenChange} />
+        </ConfirmationDialogProvider>
+      </QueryClientProvider>
+    ),
+    { container: root }
+  )
 }
 
 /** Submit the last step, then confirm the separate "Delete …?" dialog. */
@@ -217,6 +205,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   flush()
+  document.body.innerHTML = ""
 })
 
 describe("AccountMergeWizard", () => {
@@ -453,5 +442,117 @@ describe("AccountMergeWizard", () => {
     expect(screen.getByTestId("merge-accounts-submit")).toHaveTextContent(
       "Approve merge"
     )
+  })
+
+  it("shows the delete confirmation over the open wizard and returns to it on cancel", async () => {
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await fireEvent.click(screen.getByTestId("merge-accounts-submit"))
+    // DITTO-2957: this confirmation waited for the wizard to close and never
+    // appeared, so the button did nothing.
+    expect(
+      await screen.findByRole("dialog", { name: `Delete ${GMAIL.email}?` })
+    ).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    // Back on the last step with the typed email kept; nothing ran.
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-confirm-email")).toHaveValue(GMAIL.email)
+    )
+    expect(state.create).not.toHaveBeenCalled()
+  })
+
+  it("says why in the wizard when the merge is refused", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({
+      err: new DittoBackendError({
+        status: 409,
+        code: "account_merge_saving",
+        action: "wait",
+        message: "internal",
+        ref: "ref-saving",
+      }),
+    })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    const notice = await screen.findByTestId("merge-run-notice")
+    expect(notice).toHaveTextContent("still saving")
+    // Leaving the step ends the notice; coming back starts clean.
+    await fireEvent.click(screen.getByRole("button", { name: "Back" }))
+    flush()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    expect(screen.getByTestId("merge-step-review")).toBeInTheDocument()
+    expect(screen.queryByTestId("merge-run-notice")).toBeNull()
+  })
+
+  it("forgets the notice when the wizard closes to export a copy", async () => {
+    // Export a copy first closes the wizard on the last step and reopening
+    // restores the plan straight to that step, so only closing can end the
+    // notice from the refused request.
+    state.preview = {
+      ...gmailPreview(),
+      account: { uid: ME.uid, email: ME.email, displayName: ME.displayName },
+    }
+    state.create.mockResolvedValue({
+      err: new DittoBackendError({
+        status: 409,
+        code: "account_merge_saving",
+        action: "wait",
+        message: "internal",
+        ref: "ref-saving",
+      }),
+    })
+    const [open, setOpen] = createSignal(true)
+    renderWizard(open, setOpen)
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /^The other account/ })
+    )
+    flush()
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /isn't signed in here/ })
+    )
+    flush()
+    await fireEvent.input(screen.getByPlaceholderText(/Email of the account/), {
+      target: { value: "other@work.com" },
+    })
+    flush()
+    await fireEvent.click(button("Continue"))
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-spaces")).toBeInTheDocument()
+    )
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: ME.email },
+    })
+    flush()
+    await fireEvent.click(screen.getByTestId("merge-accounts-submit"))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Send merge request" })
+    )
+    await screen.findByTestId("merge-run-notice")
+    await fireEvent.click(screen.getByTestId("merge-export-first"))
+    flush()
+    expect(open()).toBe(false)
+    setOpen(true)
+    flush()
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-review")).toBeInTheDocument()
+    )
+    expect(screen.queryByTestId("merge-run-notice")).toBeNull()
   })
 })

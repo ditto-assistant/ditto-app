@@ -571,6 +571,51 @@ describe("MarkdownRenderer link text formatting", () => {
     { desktop: true, href: "/settings/apps", follow: false },
     {
       desktop: true,
+      href: "/connections/apps?connect=notion&connectSource=composio#review",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/settings/apps?connect=notion&connectSource=composio#review",
+      follow: true,
+    },
+    {
+      desktop: false,
+      href: "/connections/apps?connect=notion&connectSource=composio",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://staging-app.heyditto.ai/settings/apps?connect=notion&connectSource=composio",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/settings/apps?connect=notion&connectSource=composio&composio_connection=complete",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/connections/apps?connect=mcp-linear&connectSource=ditto",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/connections/apps?connect=notion%2Fother&connectSource=composio",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/settings/apps?connect=notion&connectSource=composio&connectSource=ditto",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/settings/apps?connect=notion&connectSource=composio&connect=gmail",
+      follow: false,
+    },
+    {
+      desktop: true,
       href: "/settings/workflows?r=weekly&run=run-42#review",
       follow: true,
     },
