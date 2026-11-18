@@ -64,8 +64,10 @@ export type AgentRosterCard = z.infer<typeof AgentRosterCardSchema>
 
 const AgentRosterEntryStatusSchema = z.enum(["available", "added", "removed"])
 
+// An entry's id is the card agent id it stands for: one in another shape could
+// never be matched to its agent, which would then read as still available.
 const AgentRosterEntrySchema = z.object({
-  entryId: z.string(),
+  entryId: z.string().regex(ENTRY_ID),
   status: AgentRosterEntryStatusSchema.catch("available"),
   agentId: z.string().optional(),
   agent: ChatAgentSchema.optional(),
@@ -83,7 +85,7 @@ export const AgentRosterStateSchema = z.object({
 export type AgentRosterState = z.infer<typeof AgentRosterStateSchema>
 
 const CreateRosterAgentResponseSchema = AgentRosterStateSchema.extend({
-  entryId: z.string(),
+  entryId: z.string().regex(ENTRY_ID),
   created: z.boolean(),
 })
 export type CreateRosterAgentResponse = z.infer<
