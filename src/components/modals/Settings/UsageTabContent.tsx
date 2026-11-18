@@ -1,6 +1,7 @@
 import { queryData } from "@/lib/queryData"
 import { Component, createMemo, Show } from "solid-js"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
+import PeerEarningsCard from "@/components/modals/Settings/PeerEarningsCard"
 import {
   SettingsActionRow,
   SettingsGroup,
@@ -64,6 +65,9 @@ const UsageTabContent: Component = () => {
           ariaLabel={t(msg("View receipts"))}
         />
       </SettingsGroup>
+      {/* What published agents earned (DITTO-2182); renders nothing until
+          there is an entry. */}
+      <PeerEarningsCard />
       {/* Provider keys decide which model runs, so they live on Models
           (DITTO-2127); this page only points there. */}
       <p class="usage-provider-pointer text-sm text-muted-foreground">
