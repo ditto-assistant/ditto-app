@@ -53153,6 +53153,42 @@
     "Your team is ready. Each agent says hello in its own chat.": {
       "hash": "bb5c6ca39642b6cb",
       "source": "Your team is ready. Each agent says hello in its own chat."
+    },
+    "Couldn't create {{names}}. Try again from the card.": {
+      "hash": "24fc9b0dbeba85df",
+      "source": "Couldn't create {{names}}. Try again from the card."
+    },
+    "Created {{names}}": {
+      "hash": "ba6a15ab8d1577d8",
+      "source": "Created {{names}}"
+    },
+    "Manage suggested agent teams": {
+      "hash": "26c1f14192f481a0",
+      "source": "Manage suggested agent teams"
+    },
+    "Ready. Chat with {{name}} after setup.": {
+      "hash": "0f20fa400a37e02e",
+      "source": "Ready. Chat with {{name}} after setup."
+    },
+    "See team changes in one live card": {
+      "hash": "04e3dc133295d47b",
+      "source": "See team changes in one live card"
+    },
+    "Updated the team": {
+      "hash": "8b4da70341c2c2ab",
+      "source": "Updated the team"
+    },
+    "Updating the team...": {
+      "hash": "9935bc84b97ee900",
+      "source": "Updating the team..."
+    },
+    "When agent team suggestions are available for your account, the suggested team card updates as you rename, swap, add, or remove agents, so you can review the latest team in one place.": {
+      "hash": "a8d63cce1f8d66cd",
+      "source": "When agent team suggestions are available for your account, the suggested team card updates as you rename, swap, add, or remove agents, so you can review the latest team in one place."
+    },
+    "Your team is ready. Each agent will be waiting in its own chat after setup.": {
+      "hash": "aea929769a322cc0",
+      "source": "Your team is ready. Each agent will be waiting in its own chat after setup."
     }
   }
 }
