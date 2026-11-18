@@ -387,11 +387,15 @@ export function isAllowedExternalURL(value: string): boolean {
   )
 }
 
-export function isAllowedDesktopImageDownloadURL(
+export function isAllowedDesktopMediaDownloadURL(
   value: string,
-  desktopAppOrigin: string
+  desktopAppOrigin: string,
+  kind: "image" | "audio" | "video"
 ): boolean {
-  if (/^data:image\/[a-z0-9.+-]+[;,]/i.test(value)) return true
+  const dataKind = /^data:(image|audio|video)\/[a-z0-9.+-]+[;,]/i.exec(
+    value
+  )?.[1]
+  if (dataKind?.toLowerCase() === kind) return true
 
   const url = parseURL(value)
   if (!url || url.username || url.password) return false

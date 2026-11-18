@@ -6,7 +6,7 @@ import {
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   getDesktopContentSecurityPolicy,
   isAllowedDesktopAppURL,
-  isAllowedDesktopImageDownloadURL,
+  isAllowedDesktopMediaDownloadURL,
   isAllowedExternalURL,
   isAuthPopupNavigationURL,
   isAuthPopupURL,
@@ -334,13 +334,16 @@ describe("desktop security policy", () => {
       "data:image/png;base64,placeholder",
       `blob:${hostedOrigin}/fixture`,
     ]) {
-      expect(isAllowedDesktopImageDownloadURL(value, hostedOrigin)).toBe(true)
+      expect(
+        isAllowedDesktopMediaDownloadURL(value, hostedOrigin, "image")
+      ).toBe(true)
     }
     const localOrigin = "http://127.0.0.1:3000"
     expect(
-      isAllowedDesktopImageDownloadURL(
+      isAllowedDesktopMediaDownloadURL(
         localOrigin + "/diagram.png",
-        localOrigin
+        localOrigin,
+        "image"
       )
     ).toBe(true)
   })
@@ -355,9 +358,50 @@ describe("desktop security policy", () => {
       "data:text/html,placeholder",
       "blob:https://example.com/fixture",
     ]) {
-      expect(isAllowedDesktopImageDownloadURL(value, hostedOrigin)).toBe(false)
+      expect(
+        isAllowedDesktopMediaDownloadURL(value, hostedOrigin, "image")
+      ).toBe(false)
     }
   })
+
+  it.each([
+    ["audio", "audio/wav", "voice.wav"],
+    ["video", "video/mp4", "clip.mp4"],
+  ] as const)(
+    "limits native %s saves to supported source URLs",
+    (type, mime, filename) => {
+      const localOrigin = "http://127.0.0.1:3000"
+      for (const source of [
+        `https://storage.example.com/${filename}?signature=fixture`,
+        `data:${mime};base64,placeholder`,
+        `blob:${hostedOrigin}/fixture`,
+      ]) {
+        expect(
+          isAllowedDesktopMediaDownloadURL(source, hostedOrigin, type)
+        ).toBe(true)
+      }
+      expect(
+        isAllowedDesktopMediaDownloadURL(
+          `${localOrigin}/${filename}`,
+          localOrigin,
+          type
+        )
+      ).toBe(true)
+      for (const source of [
+        "",
+        `file:///fixtures/${filename}`,
+        `http://storage.example.com/${filename}`,
+        `https://user:pass@storage.example.com/${filename}`,
+        "data:image/png;base64,placeholder",
+        "data:text/html,placeholder",
+        "blob:https://unrelated.example/fixture",
+      ]) {
+        expect(
+          isAllowedDesktopMediaDownloadURL(source, hostedOrigin, type)
+        ).toBe(false)
+      }
+    }
+  )
 
   it("classifies main-window navigation separately from external handoffs", () => {
     expect(
