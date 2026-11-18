@@ -1,4 +1,4 @@
-import { createEffect, onSettled, Show, untrack } from "solid-js"
+import { createEffect, Show } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { AGENTS_SUGGESTED, INBOX_DECLINED } from "@/api/onboardingNotifications"
 import {
@@ -103,17 +103,26 @@ export default function InboxFirstSetup() {
       options.saved ? { ...req, steps: undefined } : req
     )
 
-  // A reload, or the move into Main, mounts the setup chat again with the
-  // question already answered. Ask for the follow-up once more if this session
-  // has not seen it delivered: the server returns the first delivery, so a
-  // second ask can never make Ditto say it twice.
-  onSettled(() => {
-    const uid = untrack(() => user()?.uid)
-    const answered = untrack(answer)
-    if (!uid || !answered) return
-    const req = FOLLOW_UP[answered]
-    if (!setupFollowUpDelivered(uid, req.then)) followUp(req, { saved: true })
-  })
+  // The answer can already be saved when the setup chat mounts (a reload, the
+  // move into Main), or arrive saved after it does (the setup record loads
+  // later, or the person answered on another device). Ask for its follow-up
+  // once if this session has not seen it delivered: the server returns the
+  // first delivery, so a second ask can never make Ditto say it twice. An
+  // answer given here is already being followed up, and that request holds
+  // the question's lock, so this ask does nothing. One ask per account and
+  // follow-up per mount: the effect runs on every change, not only new values.
+  const asked = new Set<string>()
+  createEffect(
+    () => ({ uid: user()?.uid, answered: answer() }),
+    ({ uid, answered }) => {
+      if (!uid || !answered) return
+      const req = FOLLOW_UP[answered]
+      const key = `${uid}|${req.then}`
+      if (asked.has(key) || setupFollowUpDelivered(uid, req.then)) return
+      asked.add(key)
+      followUp(req, { saved: true })
+    }
+  )
 
   return (
     <>

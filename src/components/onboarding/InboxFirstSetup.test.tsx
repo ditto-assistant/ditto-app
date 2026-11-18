@@ -332,4 +332,44 @@ describe("inbox-first setup (DITTO-2777)", () => {
     await Promise.resolve()
     expect(mocks.post).toHaveBeenCalledOnce()
   })
+
+  it("asks for the follow-up when the saved answer arrives after the chat mounts", async () => {
+    // The setup record loads after the setup chat (or the person answered on
+    // another device): the question shows first, then the saved no arrives.
+    startSetup()
+    renderSetup()
+    expect(screen.getByTestId("setup-inbox-actions")).toBeInTheDocument()
+    expect(mocks.post).not.toHaveBeenCalled()
+
+    setup.publish({ ...setup.steps, inbox: "skipped" })
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    // Already saved elsewhere: only the follow-up is asked for, once.
+    expect(patch.mutate).not.toHaveBeenCalled()
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
+
+    // Later changes to the setup record do not ask again.
+    setup.publish({ ...setup.steps, messaging: "skipped" })
+    await Promise.resolve()
+    expect(mocks.post).toHaveBeenCalledOnce()
+  })
+
+  it("asks once per mount when that follow-up fails, leaving the retry to the person", async () => {
+    startSetup()
+    mocks.post.mockRejectedValueOnce(new DittoHTTPError(503, "unavailable"))
+    renderSetup()
+    setup.publish({ ...setup.steps, inbox: "skipped" })
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
+    expect(mocks.post).toHaveBeenCalledOnce()
+
+    // Not delivered, but another change to the setup record is no new answer.
+    setup.publish({ ...setup.steps, messaging: "skipped" })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mocks.post).toHaveBeenCalledOnce()
+
+    // The error's retry still asks.
+    mocks.notifyError.mock.calls[0]?.[2].onRetry()
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(mocks.post).toHaveBeenCalledTimes(2)
+  })
 })
