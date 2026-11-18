@@ -94,7 +94,9 @@ vi.mock("@/components/AIDataConsentDetails", () => ({
 }))
 vi.mock("@/components/MarkdownRenderer", () => ({ default: () => null }))
 vi.mock("@/components/onboarding/InboxFirstSetup", () => ({
-  default: () => <div data-testid="setup-inbox" />,
+  default: (props: { exposureRef?: (el: HTMLDivElement) => void }) => (
+    <div data-testid="setup-inbox" ref={(el) => props.exposureRef?.(el)} />
+  ),
 }))
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
   useComposioConnectionCompletion: vi.fn(),
@@ -106,6 +108,32 @@ vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
 const ROLLOUT = "inbox-first-setup-2026-11"
 const askAnything = () => screen.queryByText(/Ask me anything to get started/)
 
+let isInViewport = true
+const intersectionCallbacks = new Set<IntersectionObserverCallback>()
+
+function notifyIntersection(callback: IntersectionObserverCallback) {
+  callback(
+    [
+      { isIntersecting: isInViewport, intersectionRatio: isInViewport ? 1 : 0 },
+    ] as IntersectionObserverEntry[],
+    {} as IntersectionObserver
+  )
+}
+
+class TestIntersectionObserver {
+  constructor(private readonly callback: IntersectionObserverCallback) {}
+  observe() {
+    intersectionCallbacks.add(this.callback)
+    queueMicrotask(() => {
+      if (intersectionCallbacks.has(this.callback))
+        notifyIntersection(this.callback)
+    })
+  }
+  disconnect() {
+    intersectionCallbacks.delete(this.callback)
+  }
+}
+
 function setVisibility(state: "visible" | "hidden") {
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
@@ -115,6 +143,9 @@ function setVisibility(state: "visible" | "hidden") {
 
 describe("setup variant and exposure (DITTO-2989)", () => {
   beforeEach(() => {
+    isInViewport = true
+    intersectionCallbacks.clear()
+    vi.stubGlobal("IntersectionObserver", TestIntersectionObserver)
     resetSetupVariantForTests()
     rollouts.answer = null
     rollouts.hold = false
@@ -132,7 +163,10 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     setVisibility("visible")
     setTestFlags({})
   })
-  afterEach(() => setVisibility("visible"))
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    setVisibility("visible")
+  })
 
   it("without the gate: the flag decides, nothing is assigned, the drawn variant is reported once", async () => {
     setTestFlags({ inbox_first_setup: false })
@@ -218,16 +252,26 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
   })
 
-  it("an older backend without the gate leaves the flag in charge", async () => {
+  it("a gate that cannot answer leaves the flag in charge and reports nothing", async () => {
     setTestFlags({ inbox_first_setup: true, inbox_first_setup_holdout: true })
     rollouts.answer = "unavailable"
     render(() => <ConversationalWelcome phase="agreed" />)
     await waitFor(() =>
       expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
     )
+    // Reporting would make the account ineligible for its arm once the gate
+    // can answer (backend refuses assignment after an exposure).
+    await Promise.resolve()
+    expect(rollouts.exposures).toEqual([])
+  })
+
+  it("an older backend (no gate flag at all) reports the flag's variant", async () => {
+    setTestFlags({ inbox_first_setup: true })
+    render(() => <ConversationalWelcome phase="agreed" />)
     await waitFor(() =>
       expect(rollouts.exposures[0]).toMatchObject({ variant: "treatment" })
     )
+    expect(rollouts.assignments).toEqual([])
   })
 
   it("a gate request that throws leaves the flag in charge, not a blank setup", async () => {
@@ -324,6 +368,22 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     await Promise.resolve()
     expect(rollouts.assignments).toEqual([])
     expect(rollouts.exposures).toEqual([])
+    // Neither setup is drawn on flags that may be stale.
+    expect(askAnything()).toBeNull()
+    expect(screen.queryByTestId("setup-inbox")).toBeNull()
+  })
+
+  it("reports only after the actual setup element enters the viewport", async () => {
+    isInViewport = false
+    setTestFlags({ inbox_first_setup: true })
+    render(() => <ConversationalWelcome phase="agreed" />)
+    expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
+    await Promise.resolve()
+    expect(rollouts.exposures).toEqual([])
+    isInViewport = true
+    for (const callback of intersectionCallbacks) notifyIntersection(callback)
+    await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
+    expect(rollouts.exposures[0].variant).toBe("treatment")
   })
 
   it("reports only once the page is visible", async () => {

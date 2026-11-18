@@ -144,12 +144,28 @@ export function useSetupVariant(active: Accessor<boolean>): {
     const assigned = assignedVariant(uid)
     if (assigned) return assigned
     const entry = uid ? answers()[entryKey(uid)] : undefined
+    // Flags that are not current yet may not show the gate: draw nothing.
+    if (active() && !current()) return "pending"
     if (active() && holdout() && (!entry || entry.pending)) return "pending"
     return inboxFirst() ? "treatment" : "control"
   }
   return {
     variant,
-    settled: () => current() && variant() !== "pending",
+    // Reported only when the variant is the account's real answer. A gated
+    // account whose gate could not answer is drawn the flag's variant but
+    // not reported: an exposure would make it ineligible for its arm on the
+    // next visit, when the gate can answer.
+    settled: () => {
+      if (!current() || variant() === "pending") return false
+      const uid = user()?.uid
+      const entry = uid ? answers()[entryKey(uid)] : undefined
+      return !(
+        holdout() &&
+        entry &&
+        !entry.pending &&
+        entry.answer === "unavailable"
+      )
+    },
   }
 }
 
@@ -197,58 +213,59 @@ function sendReport(
 }
 
 /**
- * Reports, once per account, that this variant was drawn: when it mounts
- * with the page visible, or the first time the page becomes visible while it
- * is still mounted. A failed report is retried the same way. Renders
- * nothing. Place it inside the branch it reports, and only once the variant
- * is settled.
+ * Reports the setup element when it enters the viewport of a visible page.
+ * An element mounted in a hidden pane or outside the viewport is not an
+ * exposure. A failed report uses the same visibility checks on retry.
  */
 export function ExposureMark(props: {
+  element: Accessor<HTMLElement | undefined>
   rollout: string
   variant: RolloutVariant
   surface: string
 }) {
   const { user } = useAuth()
-  let onVisible: (() => void) | undefined
-  let unregister: (() => void) | undefined
-  onCleanup(() => {
-    unregister?.()
-    if (onVisible) document.removeEventListener("visibilitychange", onVisible)
-  })
+  let disconnect: (() => void) | undefined
+  onCleanup(() => disconnect?.())
   onSettled(() => {
     const uid = user()?.uid
-    if (!uid || typeof document === "undefined") return
+    const element = props.element()
+    if (!uid || !element || typeof IntersectionObserver === "undefined") return
     const key = `${uid}|${props.rollout}`
     const exposure = {
       rollout: props.rollout,
       variant: props.variant,
       surface: props.surface,
     }
-    // Sends now if the page is visible, else on its next visible moment.
+    let intersecting = false
     const send = () => {
-      if (user()?.uid !== uid) return
-      if (document.visibilityState === "visible") {
-        sendReport(key, uid, exposure)
+      if (
+        user()?.uid !== uid ||
+        !intersecting ||
+        !element.isConnected ||
+        document.visibilityState !== "visible"
+      )
         return
-      }
-      if (onVisible) return
-      const listener = () => {
-        if (document.visibilityState !== "visible") return
-        document.removeEventListener("visibilitychange", listener)
-        onVisible = undefined
-        send()
-      }
-      onVisible = listener
-      document.addEventListener("visibilitychange", listener)
+      const style = getComputedStyle(element)
+      if (style.visibility === "hidden" || style.visibility === "collapse")
+        return
+      sendReport(key, uid, exposure)
     }
+    const observer = new IntersectionObserver(([entry]) => {
+      intersecting =
+        !!entry && entry.isIntersecting && entry.intersectionRatio > 0
+      send()
+    })
     const mine = senders.get(key) ?? new Set<() => void>()
     mine.add(send)
     senders.set(key, mine)
-    unregister = () => {
+    document.addEventListener("visibilitychange", send)
+    observer.observe(element)
+    disconnect = () => {
+      observer.disconnect()
+      document.removeEventListener("visibilitychange", send)
       mine.delete(send)
       if (mine.size === 0) senders.delete(key)
     }
-    send()
   })
   return null
 }

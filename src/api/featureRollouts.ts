@@ -64,8 +64,10 @@ export async function requestRolloutAssignment(
     { method: "POST", expectedUserID: uid }
   )
   if (result.err) return "unavailable"
-  const { assignment } = result.ok
-  if (!result.ok.assigned || !assignment) return null
+  const { assigned, assignment } = result.ok
+  if (!assigned) return null
+  // Assigned but no arm in the answer: not an answer to act on.
+  if (!assignment) return "unavailable"
   return { variant: assignment.variant, arm: assignment.arm }
 }
 

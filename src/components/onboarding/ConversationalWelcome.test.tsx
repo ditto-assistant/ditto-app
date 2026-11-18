@@ -48,7 +48,9 @@ vi.mock("@/components/MarkdownRenderer", () => ({
 // Inbox-first setup, the setup chat's first step, has its own tests
 // (InboxFirstSetup.test.tsx).
 vi.mock("@/components/onboarding/InboxFirstSetup", () => ({
-  default: () => <div data-testid="setup-inbox" />,
+  default: (props: { exposureRef?: (el: HTMLDivElement) => void }) => (
+    <div data-testid="setup-inbox" ref={(el) => props.exposureRef?.(el)} />
+  ),
 }))
 // A refused setup write is reported with a retry that patches directly.
 const errors = vi.hoisted(() => ({

@@ -66,6 +66,10 @@ export default function ConversationalWelcome(props: {
   // A holdout arm, when the account holds one, decides instead.
   const setup = useSetupVariant(() => props.phase === "agreed")
   const setupChat = () => setup.variant() === "treatment"
+  const [inboxExposureTarget, setInboxExposureTarget] =
+    createSignal<HTMLDivElement>()
+  const [controlExposureTarget, setControlExposureTarget] =
+    createSignal<HTMLDivElement>()
   const reconsent = () => props.phase === "reconsent"
   // A re-acceptance (an account that accepted an earlier version, here or
   // mid-setup) must never send signup email choices: the backend refuses
@@ -338,6 +342,7 @@ export default function ConversationalWelcome(props: {
                   rollout={INBOX_FIRST_SETUP_ROLLOUT}
                   variant="control"
                   surface={INBOX_FIRST_SETUP_SURFACES.control}
+                  element={controlExposureTarget}
                 />
               </Show>
               <div class="ditto-welcome__reply" data-testid="consent-agreed">
@@ -346,7 +351,7 @@ export default function ConversationalWelcome(props: {
                   <T>I agree</T>
                 </p>
               </div>
-              <div class="ditto-welcome__group">
+              <div class="ditto-welcome__group" ref={setControlExposureTarget}>
                 <span
                   class="ditto-welcome__avatar"
                   role="img"
@@ -374,9 +379,13 @@ export default function ConversationalWelcome(props: {
               rollout={INBOX_FIRST_SETUP_ROLLOUT}
               variant="treatment"
               surface={INBOX_FIRST_SETUP_SURFACES.treatment}
+              element={inboxExposureTarget}
             />
           </Show>
-          <SetupConversation onSkip={skipSetup} />
+          <SetupConversation
+            onSkip={skipSetup}
+            inboxRef={setInboxExposureTarget}
+          />
         </Show>
       </Show>
     </div>

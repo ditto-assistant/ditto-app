@@ -93,7 +93,12 @@ export default function ConversationalOnboardingController(props: {
     // view) the request gets the notice like any other. The model picker
     // reads the same condition, so it offers the keys only when this would
     // show them.
-    if (tab === "models" && untrack(inboxFirst) && untrack(keysInSetup)) {
+    if (
+      tab === "models" &&
+      !untrack(assignmentPending) &&
+      untrack(inboxFirst) &&
+      untrack(keysInSetup)
+    ) {
       // The keys are on screen in the chat: no reveal is left for a later
       // visit to Settings.
       finishProviderKeysReveal()

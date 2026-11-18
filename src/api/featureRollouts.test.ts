@@ -59,6 +59,9 @@ describe("feature rollouts API", () => {
     })
     api.result = { ok: { assigned: false, reason: "gate_off" } }
     expect(await requestRolloutAssignment("r", "u1")).toBeNull()
+    // Assigned with no arm is not an answer to act on.
+    api.result = { ok: { assigned: true } }
+    expect(await requestRolloutAssignment("r", "u1")).toBe("unavailable")
     api.result = { err: httpError(404) }
     expect(await requestRolloutAssignment("r", "u1")).toBe("unavailable")
   })
