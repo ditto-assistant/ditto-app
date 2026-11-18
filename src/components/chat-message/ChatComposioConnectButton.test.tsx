@@ -6,9 +6,11 @@ import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   mutate: vi.fn(),
+  check: vi.fn(),
   release: vi.fn(),
   assertPending: vi.fn(),
   error: vi.fn(),
+  success: vi.fn(),
   enabled: undefined as undefined | (() => boolean),
   uid: "chat-user" as string | undefined,
 }))
@@ -22,6 +24,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : undefined) }),
 }))
 vi.mock("@/hooks/useComposioApps", () => ({
+  useCheckComposioConnection: () => ({ mutate: mocks.check }),
   useConnectComposioApp: (enabled: () => boolean) => {
     mocks.enabled = enabled
     return { mutate: mocks.mutate }
@@ -35,7 +38,9 @@ vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
 vi.mock("@/lib/composioConnectFlow", () => ({
   openComposioConnectPopup: mocks.open,
 }))
-vi.mock("@/lib/toast", () => ({ toast: { error: mocks.error } }))
+vi.mock("@/lib/toast", () => ({
+  toast: { error: mocks.error, success: mocks.success },
+}))
 
 let popup: {
   closed: boolean
@@ -166,6 +171,64 @@ it("does not hand off a desktop authorization after the signed-in account change
   expect(openExternal).not.toHaveBeenCalled()
   expect(mocks.release).toHaveBeenCalledWith("chat-user", "ca-outlook")
 })
+
+it.each(["valid", "reconnect_required"])(
+  "checks only the selected Confluence account after an explicit desktop click (%s)",
+  async (status) => {
+    const openExternal = setDesktopBridge()
+    mocks.open.mockReturnValue(null)
+    mocks.check.mockResolvedValue({ status })
+    render(() => (
+      <ChatComposioConnectButton
+        slug="confluence"
+        name="Confluence"
+        reconnectId="ca-confluence"
+        connectionStatus="needs_attention"
+      >
+        Reconnect Confluence
+      </ChatComposioConnectButton>
+    ))
+    const reconnect = screen.getByRole("button", {
+      name: "Reconnect Confluence",
+    })
+    reconnect.focus()
+    fireEvent.click(reconnect)
+    expect(mocks.open).not.toHaveBeenCalled()
+    expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
+      slug: "confluence",
+      connectionId: "ca-confluence",
+      verifyReconnect: false,
+      replyTarget: { threadId: "romanee-thread", kgID: "" },
+    })
+    const redirectUrl = "https://connect.composio.dev/link/confluence"
+    resolveRequest({ redirectUrl, connectedAccountId: "ca-confluence" })
+    const check = await vi.waitFor(() => {
+      flush()
+      return screen.getByRole("button", { name: "Check Confluence connection" })
+    })
+    expect(check).toHaveFocus()
+    expect(check).toHaveTextContent("Check Confluence connection")
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(redirectUrl)
+    expect(mocks.check).not.toHaveBeenCalled()
+    fireEvent.click(check)
+    expect(mocks.check).toHaveBeenCalledExactlyOnceWith({
+      slug: "confluence",
+      connectionId: "ca-confluence",
+    })
+    await vi.waitFor(() => {
+      flush()
+      expect(reconnect).toHaveAccessibleName("Reconnect Confluence")
+    })
+    if (status === "valid") {
+      expect(mocks.success).toHaveBeenCalledWith("Confluence connected.")
+    } else {
+      expect(mocks.success).not.toHaveBeenCalled()
+      expect(mocks.error).toHaveBeenCalledWith(
+        "Couldn't reconnect Confluence. Try again."
+      )
+    }
+  }
+)
 
 it("does not create a connection when the popup is blocked", () => {
   mocks.open.mockReturnValue(null)

@@ -25,6 +25,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
 }))
 vi.mock("@/hooks/useComposioApps", () => ({
+  useCheckComposioConnection: () => ({ mutate: vi.fn() }),
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutate: vi.fn() }),
 }))
