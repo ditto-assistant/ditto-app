@@ -1,4 +1,5 @@
 import { useInRouter, useNavigate } from "@solidjs/router"
+import { getAPIBaseURL, readDevAPIBaseURLFromSearch } from "@/lib/apiBase"
 import {
   COMPOSIO_CALLBACK_PARAM,
   COMPOSIO_CONNECT_PARAM,
@@ -14,6 +15,11 @@ const productionAppOrigins = new Set([
 
 function isSupportedPath(link: HTMLAnchorElement): boolean {
   const { pathname, search } = link
+  if (/^\/companies\/join\/[^/]+\/?$/.test(pathname)) {
+    const inviteAPIBase = readDevAPIBaseURLFromSearch(search)
+    // A new deployment selection is applied at startup, outside the router.
+    return !inviteAPIBase || inviteAPIBase === getAPIBaseURL()
+  }
   if (/^\/(?:settings|connections)\/apps\/?$/.test(pathname)) {
     const params = new URLSearchParams(search)
     const connect = params.getAll(COMPOSIO_CONNECT_PARAM)

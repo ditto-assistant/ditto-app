@@ -369,38 +369,41 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                       />
                     </details>
                   </Show>
-                  {/* These step aside with the starters while drafting. */}
-                  <div
-                    class="thread-zero-optional-links"
-                    data-drafting={drafting() ? "true" : undefined}
-                    aria-hidden={drafting() ? "true" : undefined}
-                    inert={drafting()}
-                  >
-                    {/* Same destination as Connect apps in the launcher. */}
-                    <button
-                      type="button"
-                      data-connect-apps-starter
-                      onClick={() => surfaces.openSettings("apps")}
+                  {/* These step aside with the starters while drafting. Both
+                      open Settings, which onboarding keeps shut (DITTO-2778). */}
+                  <Show when={onboardingPhase() === null}>
+                    <div
+                      class="thread-zero-optional-links"
+                      data-drafting={drafting() ? "true" : undefined}
+                      aria-hidden={drafting() ? "true" : undefined}
+                      inert={drafting()}
                     >
-                      <BrandIcon name="plug" size={16} />
-                      <span>
-                        {greetNewUser()
-                          ? t(msg("More apps"))
-                          : t(msg("Connect apps"))}
-                      </span>
-                    </button>
-                    {/* The other way round: Ditto's memory inside the AI app
+                      {/* Same destination as Connect apps in the launcher. */}
+                      <button
+                        type="button"
+                        data-connect-apps-starter
+                        onClick={() => surfaces.openSettings("apps")}
+                      >
+                        <BrandIcon name="plug" size={16} />
+                        <span>
+                          {greetNewUser()
+                            ? t(msg("More apps"))
+                            : t(msg("Connect apps"))}
+                        </span>
+                      </button>
+                      {/* The other way round: Ditto's memory inside the AI app
                       someone already uses. Without it the only way in was two
                       levels down in Settings (DITTO-2651). */}
-                    <button
-                      type="button"
-                      data-use-ditto-elsewhere-starter
-                      onClick={() => surfaces.openSettings("ditto-mcp")}
-                    >
-                      <BrandIcon name="link" size={16} />
-                      <span>{t(msg("Use Ditto in ChatGPT or Claude"))}</span>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        data-use-ditto-elsewhere-starter
+                        onClick={() => surfaces.openSettings("ditto-mcp")}
+                      >
+                        <BrandIcon name="link" size={16} />
+                        <span>{t(msg("Use Ditto in ChatGPT or Claude"))}</span>
+                      </button>
+                    </div>
+                  </Show>
                 </div>
               </Show>
             </div>

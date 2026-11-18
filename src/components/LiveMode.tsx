@@ -14,11 +14,13 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
   For,
+  lazy,
+  Loading,
   onSettled,
   Show,
 } from "solid-js"
-import LiveModeFace from "@/components/LiveModeFace"
 import {
   installExpandedLiveKeyGuard,
   restoreFocusOnClose,
@@ -32,6 +34,10 @@ import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
+
+// Paper Ditto's face is a 38 KB inline SVG that is only on screen in an
+// expanded Live session (DITTO-2802).
+const LiveModeFace = lazy(() => import("@/components/LiveModeFace"))
 
 function formatMeetingTime(elapsedSeconds: number): string {
   const hours = Math.floor(elapsedSeconds / 3600)
@@ -443,10 +449,15 @@ export default function LiveMode() {
               liveMode.cameraOn() && "[@media(max-height:500px)]:hidden"
             )}
           >
-            <LiveModeFace
-              state={liveMode.state()}
-              amplitude={liveMode.speechAmplitude()}
-            />
+            {/* Decorative: a face that fails to load leaves the call as is. */}
+            <Errored fallback={null}>
+              <Loading fallback={null}>
+                <LiveModeFace
+                  state={liveMode.state()}
+                  amplitude={liveMode.speechAmplitude()}
+                />
+              </Loading>
+            </Errored>
           </div>
 
           {/* The preview occupies its own row so it cannot cover the transcript or controls. */}

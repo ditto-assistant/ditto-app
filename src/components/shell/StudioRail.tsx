@@ -1,0 +1,427 @@
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Loading,
+  Show,
+} from "solid-js"
+import type { JSX } from "@solidjs/web"
+import type { ChatAgent } from "@/api/chatAgents"
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { useFeature } from "@/hooks/useFeatures"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
+import { useThreadStreaming } from "@/hooks/useThreadStreaming"
+import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { msg, useT } from "@/i18n"
+import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
+import { shouldShowChatHistory } from "@/lib/shell"
+import AgentAvatar from "./AgentAvatar"
+import { BrandIcon } from "./Brand"
+import Launcher from "./Launcher"
+import { useShellNavigation } from "./ShellNavigationContext"
+import {
+  APP_LABELS,
+  PERSONAL_MAIN_AGENT,
+  setSidebarDrill,
+  useAgentPaneDirectory,
+  workingAgentIds,
+} from "./agentPane"
+import "./StudioRail.css"
+
+/** Agents built on the first frame; the rest follow as the rail scrolls. */
+const RAIL_AGENT_SLICE = 24
+/** Directory pages the rail may read by itself, like the pane's own bound. */
+const RAIL_DIRECTORY_REQUESTS = 6
+
+/**
+ * The folded desktop sidebar: an icon rail instead of nothing (DITTO-2959).
+ *
+ * The pre-V2 sidebar folded to a rail that kept every destination one click
+ * away: icon buttons with their names in tooltips to the right, unread
+ * badges on their corners, the current one marked. This is that rail for the
+ * agents pane. Search, New chat and the launcher lead; Ditto, the connected
+ * chat apps and the person's agents follow as faces and logos; the account
+ * and Settings close it. Settings shows its sections as icons instead, as it
+ * did. A chat app's chats need the pane's width, so picking one unfolds it.
+ */
+export default function StudioRail(props: {
+  /** The account menu trigger, rendered for the rail by the sidebar. */
+  account: JSX.Element
+  /** The Settings toggle, rendered for the rail by the sidebar. */
+  settings: JSX.Element
+  /** Settings' sections as icons, shown while Settings is open. */
+  settingsNav: () => JSX.Element
+}) {
+  const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const surfaces = useSurfaceCoordinator()
+  const navigation = useShellNavigation()
+  const settingsActive = () => mainSurface() === "settings"
+  // The rail's scroller, handed to the agents so their read-ahead observer
+  // has its root even when they are built before the rail is attached.
+  const [scroller, setScroller] = createSignal<HTMLElement>()
+  const searchLabel = () =>
+    `${t(msg("Search Ditto"))} ${shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}`
+  return (
+    <nav class="studio-rail" aria-label={t(msg("Collapsed sidebar"))}>
+      <div class="studio-rail__tools">
+        <RailItem
+          class="studio-rail__search"
+          label={searchLabel()}
+          ariaLabel={t(msg("Search"))}
+          onClick={navigation.openQuickSearch}
+        >
+          <BrandIcon name="search" />
+        </RailItem>
+        {/* One chat per agent under fold_threads (DITTO-2110). */}
+        <Show when={!threadsFolded()}>
+          <RailItem
+            label={t(msg("New chat"))}
+            onClick={() => surfaces.openNewChat()}
+          >
+            <BrandIcon name="chat-plus" />
+          </RailItem>
+        </Show>
+        <Launcher placement="right-start" onDrill={navigation.openSidebar} />
+      </div>
+      <div ref={setScroller} class="studio-rail__scroll">
+        <Show
+          when={settingsActive()}
+          fallback={
+            <Loading fallback={<RailSkeleton />}>
+              <RailAgents scroller={scroller} />
+            </Loading>
+          }
+        >
+          {props.settingsNav()}
+        </Show>
+      </div>
+      <div class="studio-rail__foot">
+        {props.account}
+        {props.settings}
+      </div>
+    </nav>
+  )
+}
+
+/** Ditto, the chat apps and the person's agents, as faces on the rail. */
+function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const navigation = useShellNavigation()
+  const threads = useThreads()
+  const modal = useModal()
+  const { streamingThreadIds, threadAgentId } = useThreadStreaming()
+  const pane = useAgentPaneDirectory()
+  const { directory, agents, primary } = pane
+  const working = createMemo(() => {
+    const main = primary()
+    return workingAgentIds(
+      streamingThreadIds(),
+      threads.sessions(),
+      main === PERSONAL_MAIN_AGENT ? [main, ...agents()] : agents(),
+      threadAgentId
+    )
+  })
+
+  const mainThreadOf = (agent: ChatAgent): string =>
+    agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
+  // The same rule as the pane's rows, so the rail marks the same agent.
+  const isActive = (agent: ChatAgent): boolean => {
+    if (
+      agent.kind === "main" &&
+      mainSurface() === "new-chat" &&
+      pendingAgentThread()?.main
+    )
+      return true
+    if (mainSurface() !== "chat") return false
+    const active = threads.activeThreadId()
+    return agent.kind === "main"
+      ? active === null || active === "main" || active === agent.mainThreadId
+      : active === mainThreadOf(agent)
+  }
+  const openBot = (agent: ChatAgent): void => {
+    if (agent.kind === "main") surfaces.openMainAgent()
+    else {
+      threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
+      surfaces.openThread(mainThreadOf(agent))
+    }
+  }
+  const agentName = (agent: ChatAgent): string =>
+    agent.kind === "main" ? t(msg("Ditto")) : agent.name
+
+  // An agent waiting on a decision outranks its unread replies, as in the pane.
+  const status = (agent: ChatAgent): RailBadge | undefined => {
+    const needsYou = agent.pendingApprovals ?? 0
+    if (needsYou > 0)
+      return {
+        kind: "needs-you",
+        count: needsYou,
+        label:
+          needsYou === 1
+            ? t(msg("{{name}} needs your approval"), { name: agentName(agent) })
+            : t(msg("{{name}} needs {{count}} approvals"), {
+                name: agentName(agent),
+                count: needsYou,
+              }),
+      }
+    return unreadBadge(agent.unreadMessages ?? 0)
+  }
+  const unreadBadge = (unread: number): RailBadge | undefined =>
+    unread > 0
+      ? {
+          kind: "unread",
+          count: unread,
+          label:
+            unread === 1
+              ? t(msg("1 unread message"))
+              : t(msg("{{count}} unread messages"), { count: unread }),
+        }
+      : undefined
+
+  // A heavy account lists hundreds of agents. The rail builds a slice at a
+  // time as it scrolls near the end, and reads further directory pages
+  // itself once the loaded ones are all on it. Faces are kept by agent id,
+  // not position, as in the pane: the directory reorders by activity, and a
+  // positional slice would swap a built face out whenever an agent moved up
+  // from past the budget. Another account or space reads its directory from
+  // the first page, and its rail starts from the first slice in its first
+  // frame.
+  let budget = RAIL_AGENT_SLICE
+  let seenLoaded = 0
+  const [grown, setGrown] = createSignal(0)
+  const mountedIds = new Set<string>()
+  const shown = createMemo(() => {
+    grown()
+    const all = pane.others()
+    const loaded = directory.agents().length
+    const present = new Set(all.map((agent) => agent.id))
+    const hadFaces = mountedIds.size > 0
+    for (const id of mountedIds) if (!present.has(id)) mountedIds.delete(id)
+    // A directory that restarted (fewer pages loaded) or was replaced (none
+    // of the built faces are in it) is another account's or space's.
+    if (loaded < seenLoaded || (hadFaces && mountedIds.size === 0)) {
+      budget = RAIL_AGENT_SLICE
+      mountedIds.clear()
+    }
+    seenLoaded = loaded
+    let left = budget - mountedIds.size
+    return all.filter((agent) => {
+      if (mountedIds.has(agent.id)) return true
+      if (left <= 0) return false
+      left -= 1
+      mountedIds.add(agent.id)
+      return true
+    })
+  })
+  // Whether the rail's scroller is within reach of the last face. The state,
+  // not the crossing, drives the read-ahead below: a page that lands while
+  // the marker is already in reach must still be built.
+  const [end, setEnd] = createSignal<HTMLElement>()
+  const [near, setNear] = createSignal(
+    typeof IntersectionObserver === "undefined"
+  )
+  createEffect(
+    () => ({ element: end(), root: props.scroller() }),
+    ({ element, root }) => {
+      if (!element || !root || typeof IntersectionObserver === "undefined")
+        return
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[entries.length - 1]
+          if (entry) setNear(entry.isIntersecting)
+        },
+        { root, rootMargin: "240px 0px" }
+      )
+      observer.observe(element)
+      return () => {
+        observer.disconnect()
+        setNear(false)
+      }
+    }
+  )
+  let requests = 0
+  let lastLoaded = 0
+  createEffect(
+    () => ({
+      near: near(),
+      shown: shown().length,
+      total: pane.others().length,
+      more: directory.hasNextPage(),
+      busy: directory.isFetching(),
+      failed: directory.isError(),
+      loaded: directory.agents().length,
+    }),
+    (state) => {
+      // A new directory gets its own page-read bound.
+      if (state.loaded < lastLoaded) requests = 0
+      lastLoaded = state.loaded
+      if (!state.near) return
+      if (state.shown < state.total) {
+        budget += RAIL_AGENT_SLICE
+        setGrown((count) => count + 1)
+        return
+      }
+      if (
+        state.more &&
+        !state.busy &&
+        !state.failed &&
+        requests < RAIL_DIRECTORY_REQUESTS
+      ) {
+        requests += 1
+        void directory.fetchNextPage()
+      }
+    }
+  )
+
+  return (
+    <>
+      <Show when={primary()}>
+        {(main) => (
+          <RailItem
+            class="studio-rail__agent studio-rail__ditto"
+            label={t(msg("Ditto"))}
+            current={isActive(main())}
+            badge={status(main())}
+            onClick={() => openBot(main())}
+          >
+            <AgentAvatar
+              agent={main()}
+              size={32}
+              working={working().has(main().id)}
+            />
+          </RailItem>
+        )}
+      </Show>
+      <Show when={pane.apps().length}>
+        <span class="studio-rail__divider" aria-hidden="true" />
+        <For each={pane.apps()} keyed={(app) => app.provider}>
+          {(app) => (
+            <RailItem
+              class="studio-rail__app"
+              label={APP_LABELS[app().provider] ?? app().provider}
+              badge={unreadBadge(app().unread ?? 0)}
+              onClick={() => {
+                // An app's chats are a list that needs the pane's width, and
+                // the pane lists them only on a chat surface: leave Library,
+                // Code or Settings first, as the launcher does.
+                if (
+                  !shouldShowChatHistory(mainSurface()) ||
+                  mainSurface() === "temporary"
+                )
+                  surfaces.openPrimary("chats")
+                setSidebarDrill({ kind: "app", provider: app().provider })
+                navigation.openSidebar()
+              }}
+            >
+              <ConnectorLogo provider={app().provider} size={20} decorative />
+            </RailItem>
+          )}
+        </For>
+      </Show>
+      <span class="studio-rail__divider" aria-hidden="true" />
+      <For each={shown()} keyed={(agent) => agent.id}>
+        {(agent) => (
+          <RailItem
+            class="studio-rail__agent"
+            label={agent().name}
+            current={isActive(agent())}
+            badge={status(agent())}
+            onClick={() => openBot(agent())}
+          >
+            <AgentAvatar
+              agent={agent()}
+              size={32}
+              working={working().has(agent().id)}
+            />
+          </RailItem>
+        )}
+      </For>
+      <div ref={setEnd} class="studio-rail__end" aria-hidden="true" />
+      <RailItem
+        class="studio-rail__new-agent"
+        label={t(msg("New agent"))}
+        onClick={() => {
+          // The pane's New agent: the same sheet.
+          threads.setEditingSession(null)
+          modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
+        }}
+      >
+        <BrandIcon name="plus" />
+      </RailItem>
+    </>
+  )
+}
+
+type RailBadge = {
+  kind: "unread" | "needs-you"
+  count: number
+  label: string
+}
+
+/**
+ * One rail button. Its name is a tooltip to the right (the rail's own
+ * neighbour), never above, where it covered the button it names; its state
+ * (unread, waiting on you) is a badge on its corner and part of its name.
+ */
+function RailItem(props: {
+  label: string
+  /** The accessible name, when it differs from the tooltip's text. */
+  ariaLabel?: string
+  current?: boolean
+  badge?: RailBadge
+  class?: string
+  onClick: () => void
+  children: JSX.Element
+}) {
+  const name = () =>
+    props.badge
+      ? `${props.ariaLabel ?? props.label}, ${props.badge.label}`
+      : (props.ariaLabel ?? props.label)
+  return (
+    <Tooltip placement="right" gutter={10}>
+      <TooltipTrigger
+        type="button"
+        class={`studio-rail__item ${props.class ?? ""}`}
+        aria-label={name()}
+        aria-current={props.current ? "page" : undefined}
+        onClick={props.onClick}
+      >
+        {props.children}
+        <Show when={props.badge}>
+          {(badge) => (
+            <span
+              class="studio-rail__badge"
+              data-kind={badge().kind}
+              aria-hidden="true"
+            >
+              {badge().count > 99 ? "99+" : badge().count}
+            </span>
+          )}
+        </Show>
+      </TooltipTrigger>
+      <TooltipContent class="studio-rail__tooltip">
+        {props.label}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+function RailSkeleton() {
+  return (
+    <div class="studio-rail__skeleton" aria-hidden="true">
+      <For each={[0, 1, 2, 3]}>{() => <span />}</For>
+    </div>
+  )
+}

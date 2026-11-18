@@ -79,6 +79,7 @@ import MarkdownRenderer, {
   renderSafeStyledHtml,
   repairStyledInlineSpansInParsedMarkdown,
 } from "./MarkdownRenderer"
+import { getAPIBaseURL } from "@/lib/apiBase"
 
 describe("persisted editor formatting", () => {
   it.each(["1", "1.15", "1.5", "2", "3"])(
@@ -662,6 +663,33 @@ describe("MarkdownRenderer link text formatting", () => {
       href: "https://share.heyditto.ai/talk/@peyton/agent_main",
       follow: false,
     },
+    {
+      desktop: true,
+      href: "/companies/join/team-42#invite",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: `https://app.heyditto.ai/companies/join/team-42?apiBase=${encodeURIComponent(getAPIBaseURL())}`,
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: `/companies/join/team-42?apiBase=${getAPIBaseURL() === "https://api.heyditto.ai" ? "https://staging-api.heyditto.ai" : "https://api.heyditto.ai"}`,
+      follow: false,
+    },
+    {
+      desktop: false,
+      href: "/companies/join/team-42",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://staging-app.heyditto.ai/companies/join/team-42",
+      follow: false,
+    },
+    { desktop: true, href: "/companies/join", follow: false },
+    { desktop: true, href: "/companies/join/team-42/extra", follow: false },
     { desktop: true, href: "/chat/thread-42", metaKey: true, follow: false },
   ])(
     "routes supported plain desktop link clicks in the current deployment (%j)",

@@ -1,5 +1,6 @@
 import { type Accessor, createSignal, onCleanup, untrack } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
+import { setSettingsHeld } from "@/lib/settingsHold"
 import {
   chromeRevealed,
   chromeShows,
@@ -234,6 +235,9 @@ export function setConversationalOnboarding(
   if (next?.stage) writeHint(next.uid, next.stage)
   else if (current?.stage && !options.teardown) writeHint(current.uid, null)
   setState(next)
+  // Setup keeps Settings shut (DITTO-2778). A re-acceptance is not setup: it
+  // keeps all of its chrome, Settings included.
+  setSettingsHeld(next !== null && !next.reconsent)
 }
 
 /** The signed-in account's stage; `complete` when it is not in the flow. */

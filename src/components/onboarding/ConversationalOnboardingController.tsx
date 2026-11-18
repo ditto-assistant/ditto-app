@@ -10,7 +10,11 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { onboardingStage } from "@/lib/onboardingStage"
+import { clearOnboardingReturn } from "@/lib/onboardingReturn"
 import { onPromptSent } from "@/lib/promptSent"
+import { answerHeldSettingsRequests } from "@/lib/settingsHold"
+import { toast } from "@/lib/toast"
+import { msg, useT } from "@/i18n"
 import { setConversationalOnboarding } from "./conversationalOnboardingState"
 
 /**
@@ -38,6 +42,7 @@ export default function ConversationalOnboardingController(props: {
   setupFinished: Accessor<boolean>
   steps: Accessor<Readonly<Record<string, OnboardingStepResolution>>>
 }) {
+  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
@@ -51,6 +56,22 @@ export default function ConversationalOnboardingController(props: {
   onSettled(() => {
     if (reconsent || !untrack(props.termsAccepted)) surfaces.openNewChat()
     else surfaces.openMainAgent()
+  })
+
+  // Settings stays shut during setup (DITTO-2778), and setup never sends
+  // anyone there: apps connect in the chat's cards. An action that still asks
+  // for Settings (a shortcut, say) is told when it opens, once; the way out
+  // of setup stays Skip setup in the chat, which is not a way into Settings.
+  const heldNotice = "onboarding:settings-held"
+  const stopAnswering = answerHeldSettingsRequests(() => {
+    toast(t(msg("Settings opens once setup is done.")), { id: heldNotice })
+  })
+  onCleanup(() => {
+    stopAnswering()
+    toast.dismiss(heldNotice)
+    // Sign-out or an account switch: a trip this account started must not
+    // bring the next account's sign-in back to the setup chat.
+    clearOnboardingReturn()
   })
 
   createEffect(
@@ -72,6 +93,12 @@ export default function ConversationalOnboardingController(props: {
     },
     (next) => {
       setConversationalOnboarding(next)
+      if (next === null) {
+        toast.dismiss(heldNotice)
+        // A sign-in trip abandoned during setup must not bring a later one,
+        // after setup, back to the setup chat instead of Settings.
+        clearOnboardingReturn()
+      }
     }
   )
   // Unmounting (sign-out, account switch) is not setup ending.

@@ -13,11 +13,14 @@ import {
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import {
+  CONNECTOR_OAUTH_POPUP_DONE_KEY,
   connectorOAuthRedirectUri,
   markConnectorOAuthComplete,
   savePendingConnectorOAuth,
   savePendingNativeConnectorOAuth,
+  savePopupConnectorOAuth,
   takePendingConnectorOAuth,
 } from "@/lib/connectorOAuth"
 import ConnectorOAuthCallback from "./ConnectorOAuthCallback"
@@ -43,7 +46,7 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 
 const CALLBACK_URL = "/connect/oauth/slack?code=code-1&state=state-1"
 
-const renderCallback = () =>
+const renderCallback = (url = CALLBACK_URL) =>
   render(() => (
     <TestRouter
       routes={[
@@ -51,9 +54,68 @@ const renderCallback = () =>
 
         { path: "*", component: () => <p>left the callback</p> },
       ]}
-      url={CALLBACK_URL}
+      url={url}
     />
   ))
+
+// DITTO-2778: the setup chat opens the authorize page in a pop-out. Its
+// callback reports back to the chat and closes; it never opens Settings.
+// First in the file: later tests leave their return timers running.
+describe("a pop-out from the setup chat", () => {
+  const AUTHORIZE = "https://slack.com/oauth/v2/authorize?state=state-1"
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    window.history.pushState({}, "", "/")
+  })
+
+  const report = () =>
+    JSON.parse(localStorage.getItem(CONNECTOR_OAUTH_POPUP_DONE_KEY) ?? "null")
+
+  it("tells the chat it connected and closes, instead of opening Settings", async () => {
+    window.history.pushState({}, "", CALLBACK_URL)
+    savePopupConnectorOAuth("slack", AUTHORIZE, { state: "encrypted-state" })
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection: { id: "c1", provider: "slack" } },
+    })
+    const close = vi.spyOn(window, "close").mockImplementation(() => {})
+
+    renderCallback()
+
+    await waitFor(() => expect(close).toHaveBeenCalled(), { timeout: 3000 })
+    expect(mocks.connectProvider).toHaveBeenCalledWith("slack", {
+      code: "code-1",
+      oauthState: "state-1",
+      _state: "encrypted-state",
+    })
+    expect(report()).toMatchObject({ provider: "slack", outcome: "connected" })
+    expect(requestSettings).not.toHaveBeenCalled()
+    expect(screen.queryByText("left the callback")).toBeNull()
+  })
+
+  it("reports a cancelled sign-in to the chat, and Close closes it", async () => {
+    const url = "/connect/oauth/slack?error=access_denied&state=state-1"
+    window.history.pushState({}, "", url)
+    savePopupConnectorOAuth("slack", AUTHORIZE, { state: "encrypted-state" })
+    const close = vi.spyOn(window, "close").mockImplementation(() => {})
+
+    renderCallback(url)
+
+    await screen.findByText("Couldn't finish connecting.")
+    expect(report()).toMatchObject({ provider: "slack", outcome: "failed" })
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    flush()
+    expect(close).toHaveBeenCalled()
+    expect(requestSettings).not.toHaveBeenCalled()
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+  })
+})
 
 describe("ConnectorOAuthCallback", () => {
   beforeEach(() => {
