@@ -147,7 +147,10 @@ const requestFor = (status: "pending" | "running") => ({
     status === "running" ? { spaces: [], credits: 42_500_000_000 } : undefined,
 })
 
-function renderWizard(open: () => boolean = () => true) {
+function renderWizard(
+  open: () => boolean = () => true,
+  onOpenChange: (open: boolean) => void = vi.fn()
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -159,7 +162,7 @@ function renderWizard(open: () => boolean = () => true) {
     () => (
       <QueryClientProvider client={client}>
         <ConfirmationDialogProvider>
-          <AccountMergeWizard open={open()} onOpenChange={vi.fn()} />
+          <AccountMergeWizard open={open()} onOpenChange={onOpenChange} />
         </ConfirmationDialogProvider>
       </QueryClientProvider>
     ),
@@ -496,9 +499,15 @@ describe("AccountMergeWizard", () => {
     expect(screen.queryByTestId("merge-run-notice")).toBeNull()
   })
 
-  it("forgets the notice when the wizard closes on the last step", async () => {
-    state.create.mockResolvedValue({ ok: requestFor("pending") })
-    state.approve.mockResolvedValue({
+  it("forgets the notice when the wizard closes to export a copy", async () => {
+    // Export a copy first closes the wizard on the last step and reopening
+    // restores the plan straight to that step, so only closing can end the
+    // notice from the refused request.
+    state.preview = {
+      ...gmailPreview(),
+      account: { uid: ME.uid, email: ME.email, displayName: ME.displayName },
+    }
+    state.create.mockResolvedValue({
       err: new DittoBackendError({
         status: 409,
         code: "account_merge_saving",
@@ -508,19 +517,37 @@ describe("AccountMergeWizard", () => {
       }),
     })
     const [open, setOpen] = createSignal(true)
-    renderWizard(open)
-    await toSpacesStep()
+    renderWizard(open, setOpen)
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /^The other account/ })
+    )
+    flush()
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /isn't signed in here/ })
+    )
+    flush()
+    await fireEvent.input(screen.getByPlaceholderText(/Email of the account/), {
+      target: { value: "other@work.com" },
+    })
+    flush()
+    await fireEvent.click(button("Continue"))
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-spaces")).toBeInTheDocument()
+    )
     await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
     flush()
     await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
-      target: { value: GMAIL.email },
+      target: { value: ME.email },
     })
     flush()
-    await submitAndConfirm(GMAIL.email)
+    await fireEvent.click(screen.getByTestId("merge-accounts-submit"))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Send merge request" })
+    )
     await screen.findByTestId("merge-run-notice")
-    // Export a copy first closes the wizard without leaving this step.
-    setOpen(false)
+    await fireEvent.click(screen.getByTestId("merge-export-first"))
     flush()
+    expect(open()).toBe(false)
     setOpen(true)
     flush()
     await waitFor(() =>
