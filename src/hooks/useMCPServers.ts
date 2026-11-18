@@ -44,7 +44,13 @@ export function useMCPServerTools(
   })
 }
 
-export function useCreateMCPServer() {
+/**
+ * `silent` leaves the success copy to the caller: a branded connector says
+ * "Leadpoet connected", never "MCP server created".
+ */
+type MutationCopy = { silent?: boolean }
+
+export function useCreateMCPServer(copy: MutationCopy = {}) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -60,7 +66,7 @@ export function useCreateMCPServer() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
-      toast.success(t(msg("MCP server created")))
+      if (!copy.silent) toast.success(t(msg("MCP server created")))
     },
     onError: (error: Error) => {
       toast.error(error.message || t(msg("Failed to create MCP server")))
@@ -68,7 +74,7 @@ export function useCreateMCPServer() {
   }))
 }
 
-export function useUpdateMCPServer() {
+export function useUpdateMCPServer(copy: MutationCopy = {}) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -91,7 +97,7 @@ export function useUpdateMCPServer() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
       queryClient.invalidateQueries({ queryKey: ["mcpServer", variables.id] })
-      toast.success(t(msg("MCP server updated")))
+      if (!copy.silent) toast.success(t(msg("MCP server updated")))
     },
     onError: (error: Error) => {
       toast.error(error.message || t(msg("Failed to update MCP server")))
@@ -149,7 +155,7 @@ export function useDisconnectMCPServerOAuth() {
   }))
 }
 
-export function useDeleteMCPServer() {
+export function useDeleteMCPServer(copy: MutationCopy = {}) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -165,7 +171,7 @@ export function useDeleteMCPServer() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
-      toast.success(t(msg("MCP server deleted")))
+      if (!copy.silent) toast.success(t(msg("MCP server deleted")))
     },
     onError: (error: Error) => {
       toast.error(error.message || t(msg("Failed to delete MCP server")))
