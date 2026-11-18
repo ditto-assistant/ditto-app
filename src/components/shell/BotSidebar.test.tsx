@@ -954,6 +954,34 @@ describe("BotSidebar", () => {
     }
   })
 
+  it("runs the latest agent click even after a navigation between two clicks", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    // Something else navigates, then the reader clicks Ditto: that last click
+    // came after the navigation and must still open.
+    mocks.surface = "settings"
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Ditto" }))
+      await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    } finally {
+      mocks.surface = "chat"
+    }
+  })
+
+  it("drops a pending agent open when New agent is chosen before the paint", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    fireEvent.click(screen.getByRole("button", { name: "New agent" }))
+    expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
+    // The agent open that was waiting for the paint never runs behind the
+    // modal: let that frame and the task after it pass.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0))
+    )
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
   it("opens Ditto on its conversation's latest messages", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ditto" }))

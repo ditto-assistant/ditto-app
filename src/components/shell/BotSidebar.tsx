@@ -432,11 +432,14 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   let cancelPendingOpen: (() => void) | undefined
   const navigationState = (): string =>
     `${mainSurface()}|${threads.activeThreadId() ?? ""}`
+  // Taken at the LATEST click: a navigation between two clicks belongs before
+  // the second one, so it must not cancel it.
+  let atClick = ""
   const openAfterPaint = (agentId: string, open: () => void): void => {
     setPendingAgentId(agentId)
     pendingOpen = open
+    atClick = navigationState()
     if (cancelPendingOpen) return
-    const atClick = navigationState()
     cancelPendingOpen = afterNextPaint(() => {
       const run = pendingOpen
       pendingOpen = undefined
@@ -556,6 +559,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   }
 
   const newBot = (): void => {
+    // A modal changes neither the surface nor the chat, so the navigation
+    // guard cannot see it: drop the pending agent open explicitly.
+    dropPendingOpen()
     threads.setEditingSession(null)
     modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
     props.onNavigate?.()
