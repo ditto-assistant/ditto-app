@@ -53189,6 +53189,18 @@
     "Your team is ready. Each agent will be waiting in its own chat after setup.": {
       "hash": "aea929769a322cc0",
       "source": "Your team is ready. Each agent will be waiting in its own chat after setup."
+    },
+    "Open notifications faster": {
+      "hash": "4c61b64af98097cc",
+      "source": "Open notifications faster"
+    },
+    "See your notifications without a loading screen": {
+      "hash": "ab5d5bd770504626",
+      "source": "See your notifications without a loading screen"
+    },
+    "The notifications drawer keeps its list ready between opens, so you can get back to your notifications faster, even while they refresh in the background.": {
+      "hash": "1b8a2754d8067008",
+      "source": "The notifications drawer keeps its list ready between opens, so you can get back to your notifications faster, even while they refresh in the background."
     }
   }
 }
