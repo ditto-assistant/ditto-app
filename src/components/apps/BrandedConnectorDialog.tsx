@@ -189,7 +189,9 @@ const BrandedConnection: Component<{
               aria-label={t(msg("Let Ditto use {{name}}"), { name: name() })}
             />
             <span>
-              <T>On</T>
+              <Show when={props.server.enabled} fallback={<T>Off</T>}>
+                <T>On</T>
+              </Show>
             </span>
           </label>
         </Show>

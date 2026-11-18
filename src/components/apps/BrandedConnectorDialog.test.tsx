@@ -137,6 +137,12 @@ describe("BrandedConnectorDialog", () => {
     expect(handlers.onSetEnabled).toHaveBeenCalledWith(server, false)
   })
 
+  it("labels the switch with what it is set to", () => {
+    renderDialog(connector, [serverFor(connector, { enabled: false })])
+    expect(screen.getByText("Off")).toBeInTheDocument()
+    expect(screen.queryByText("On")).toBeNull()
+  })
+
   it("asks before disconnecting, then removes the connection", async () => {
     const server = serverFor(connector)
     renderDialog(connector, [server])
