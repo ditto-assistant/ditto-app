@@ -52733,6 +52733,18 @@
     "We couldn't confirm your Terms. Retrying…": {
       "hash": "319ad334c9e25966",
       "source": "We couldn't confirm your Terms. Retrying…"
+    },
+    "If Ditto can't confirm that you've accepted the current Terms, it keeps the dashboard in place while it retries, so a question you've typed isn't lost. Sending remains paused until Ditto confirms your Terms status.": {
+      "hash": "cbcdf6e328d411a3",
+      "source": "If Ditto can't confirm that you've accepted the current Terms, it keeps the dashboard in place while it retries, so a question you've typed isn't lost. Sending remains paused until Ditto confirms your Terms status."
+    },
+    "Keep your question during Terms checks": {
+      "hash": "d01344edf0e4f5cc",
+      "source": "Keep your question during Terms checks"
+    },
+    "Stay on the dashboard while Ditto retries": {
+      "hash": "502342c213e2b8f6",
+      "source": "Stay on the dashboard while Ditto retries"
     }
   }
 }
