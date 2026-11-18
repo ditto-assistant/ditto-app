@@ -22,6 +22,7 @@ import {
   publishSetupSteps,
   setConversationalOnboarding,
   useConversationalOnboarding,
+  welcomeOnScreen,
 } from "./conversationalOnboardingState"
 
 /**
@@ -74,9 +75,14 @@ export default function ConversationalOnboardingController(props: {
   // Skip setup in the chat, which is not a way into Settings.
   const heldNotice = "onboarding:settings-held"
   const stopAnswering = answerHeldSettingsRequests((tab) => {
-    // Only the setup chat after consent draws the keys card; before it (and
-    // in a re-acceptance) the request gets the notice like any other.
-    if (tab === "models" && untrack(phase) === "agreed") {
+    // Only the setup chat after consent, on screen, draws the keys card;
+    // otherwise (before consent, a re-acceptance, another view) the request
+    // gets the notice like any other.
+    if (
+      tab === "models" &&
+      untrack(phase) === "agreed" &&
+      untrack(welcomeOnScreen)
+    ) {
       // The keys are on screen in the chat: no reveal is left for a later
       // visit to Settings.
       finishProviderKeysReveal()

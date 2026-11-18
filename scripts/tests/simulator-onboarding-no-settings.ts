@@ -316,6 +316,8 @@ for (const [name, viewport] of [
     .waitFor({ state: "visible", timeout: 20_000 })
   await page.waitForTimeout(600)
   await check(page, `${name} provider keys`)
+  // A second check, apart from check()'s own count: the keys are inside the
+  // setup chat, not somewhere else on screen.
   inspected += 1
   const keysInChat = await page
     .locator(

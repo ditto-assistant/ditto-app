@@ -46,8 +46,9 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => null }),
 }))
+const graphState = vi.hoisted(() => ({ ready: true, canWrite: true, kgID: "" }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+  useActiveGraphState: () => () => ({ ...graphState }),
 }))
 
 const [apps, setApps] = createSignal<ChatApp[]>([])
@@ -452,8 +453,14 @@ describe("connecting a chat app during setup", () => {
       expect(screen.getByTestId("footer")).toHaveTextContent("Telegram")
     )
     // Setup answers in its own card; Ditto's reply would land in another
-    // chat, a way out of the setup chat.
-    expect(await connect()).not.toHaveProperty("replyTarget")
+    // chat, a way out of the setup chat. With no reply to place, a graph
+    // still resolving does not hold the connection back.
+    graphState.ready = false
+    try {
+      expect(await connect()).not.toHaveProperty("replyTarget")
+    } finally {
+      graphState.ready = true
+    }
     first.unmount()
 
     // Control: outside setup the same tile asks Ditto to reply in the chat.

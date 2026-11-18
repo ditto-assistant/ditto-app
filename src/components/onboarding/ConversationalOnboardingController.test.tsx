@@ -7,6 +7,7 @@ import { setupAside } from "@/lib/setupAside"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import {
   clearSetupSteps,
+  markWelcomeOnScreen,
   publishSetupSteps,
   useSetupSteps,
 } from "./conversationalOnboardingState"
@@ -35,15 +36,23 @@ type Steps = Readonly<Record<string, OnboardingStepResolution>>
 
 describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", () => {
   const [steps, setSteps] = createSignal<Steps>({ terms: "completed" })
-  const mount = () =>
+  // The setup chat itself, as HomeSurface marks it while it is on screen.
+  const SetupChat = () => {
+    markWelcomeOnScreen()
+    return null
+  }
+  const mount = (options: { chatOnScreen?: boolean } = {}) =>
     render(() => (
-      <ConversationalOnboardingController
-        uid="u1"
-        mode="onboarding"
-        termsAccepted={() => true}
-        setupFinished={() => false}
-        steps={steps}
-      />
+      <>
+        <ConversationalOnboardingController
+          uid="u1"
+          mode="onboarding"
+          termsAccepted={() => true}
+          setupFinished={() => false}
+          steps={steps}
+        />
+        {options.chatOnScreen === false ? null : <SetupChat />}
+      </>
     ))
   beforeEach(() => {
     toast.mockClear()
@@ -74,15 +83,30 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
     expect(setupAside()).toBeNull()
   })
 
+  it("gives the notice when the setup chat is not on screen", () => {
+    const view = mount({ chatOnScreen: false })
+    flush()
+    requestSettings("models")
+    flush()
+    expect(setupAside()).toBeNull()
+    expect(toast).toHaveBeenCalledOnce()
+    view.unmount()
+    flush()
+  })
+
   it("gives the notice, not a card nobody would see, before consent", () => {
+    // The chat is on screen, asking for consent: no keys card there yet.
     const view = render(() => (
-      <ConversationalOnboardingController
-        uid="u1"
-        mode="onboarding"
-        termsAccepted={() => false}
-        setupFinished={() => false}
-        steps={steps}
-      />
+      <>
+        <ConversationalOnboardingController
+          uid="u1"
+          mode="onboarding"
+          termsAccepted={() => false}
+          setupFinished={() => false}
+          steps={steps}
+        />
+        <SetupChat />
+      </>
     ))
     flush()
     requestSettings("models")
