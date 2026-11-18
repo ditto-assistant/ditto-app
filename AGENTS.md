@@ -406,10 +406,17 @@ coordinator with `{action, kind: "backroom", pr, branch, sha}` and
 `scripts/tests/preview-draft-durability-smoke.ts` covers the two things nothing
 else in this repo can:
 
-- The simulator disables the PWA and jsdom has no `ServiceWorkerRegistration`,
-  so **no other check exercises a real service worker.** Only a hosted build
-  shows that a new deploy installs a worker that WAITS and prompts rather than
-  reloading the page out from under someone mid-sentence.
+- The simulator disables the PWA and jsdom has no `ServiceWorkerRegistration`.
+  Only a hosted build shows that a real deploy installs a worker that WAITS
+  and prompts rather than reloading the page out from under someone
+  mid-sentence. For the Update button itself,
+  `bun run test:simulator-pwa-update:ci` builds two simulator bundles that keep
+  the real Workbox worker (`VITE_SIMULATOR_PWA=true`) and presses Update now across
+  them in Chromium, including with a slow image in flight in this or another
+  tab. Chromium activates a skip-waiting worker only once the outgoing worker
+  has answered every request it is handling, so every runtime route is a way
+  to hold up an update; keep routes same-origin and do not put a short
+  per-worker deadline on activation.
 - A **real page reload** against a real backend is the case composer drafts
   exist for; a unit test's unmount/remount keeps the same JS context.
 

@@ -35,6 +35,10 @@ const CONFIG = {
   // Recovery before registration finished: how long the plugin gets to hand
   // over to a waiting worker before the page reloads onto the network build.
   UNREGISTERED_RELOAD_MS: 5000,
+  // How long a broken-build recovery waits for a worker to activate before it
+  // reloads anyway. A requested update has no per-worker deadline: its
+  // ACTIVATION_TIMEOUT_MS covers the whole attempt (see activateWorker).
+  RECOVERY_ACTIVATION_MS: 10_000,
 }
 
 /**
@@ -392,7 +396,8 @@ const waitUntilInstalled = (worker: ServiceWorker): Promise<void> =>
  * Returns false when there is no newer worker at all.
  */
 const activateNewestWorker = async (
-  registration: ServiceWorkerRegistration
+  registration: ServiceWorkerRegistration,
+  timeoutMs: number | undefined
 ): Promise<boolean> => {
   for (let hop = 0; hop < CONFIG.MAX_WORKER_HOPS; hop++) {
     const worker = registration.waiting ?? registration.installing
@@ -403,9 +408,13 @@ const activateNewestWorker = async (
       // Message THIS worker. The plugin's updateSW(true) messages whatever is
       // `registration.waiting` at call time, which is how a stale reference
       // and a fresh worker got crossed.
-      await activateWorker(worker, async () => {
-        worker.postMessage({ type: "SKIP_WAITING" })
-      })
+      await activateWorker(
+        worker,
+        async () => {
+          worker.postMessage({ type: "SKIP_WAITING" })
+        },
+        timeoutMs
+      )
       return true
     } catch (error) {
       if (stateOf(worker) === "redundant") continue
@@ -561,6 +570,10 @@ export const initUpdateService = () => {
       // The running build is known to be stale, so "nothing to activate" is
       // not an answer: the page must end up on the current deploy.
       const mustLeave = reason === "recovery" || state.status === "outdated"
+      // A consented attempt is bounded by ACTIVATION_TIMEOUT_MS in
+      // applyUpdate. Recovery has no such timer, so it bounds each wait here.
+      const workerTimeout =
+        reason === "recovery" ? CONFIG.RECOVERY_ACTIVATION_MS : undefined
       const registration = workerRegistration
       if (!registration) {
         // With no worker to take over (none waiting, or no service worker at
@@ -575,13 +588,13 @@ export const initUpdateService = () => {
         await updateSW(true)
         return
       }
-      if (await activateNewestWorker(registration)) {
+      if (await activateNewestWorker(registration, workerTimeout)) {
         reloadIfCurrent()
         return
       }
       // Another client may already have activated the offered worker.
       if (registration.active && registration.active !== runningWorker) {
-        await activateWorker(registration.active, async () => {})
+        await activateWorker(registration.active, async () => {}, workerTimeout)
         reloadIfCurrent()
         return
       }
@@ -590,7 +603,7 @@ export const initUpdateService = () => {
         // browser has not discovered yet. Ask for it once; reload either way,
         // because a page stuck on "Updating…" is the failure being fixed.
         await checkForUpdateOnce(registration)
-        if (await activateNewestWorker(registration)) {
+        if (await activateNewestWorker(registration, workerTimeout)) {
           reloadIfCurrent()
           return
         }

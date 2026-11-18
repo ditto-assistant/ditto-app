@@ -17,6 +17,11 @@ import {
 } from "./scripts/build/release-notes-cache"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
+// A simulator build normally drops the service worker. The PWA update harness
+// (scripts/tests/simulator-pwa-update.ts) keeps the real Workbox worker so the
+// update prompt can be exercised across two builds with no backend.
+const simulatorKeepsPwa =
+  isSimulator && process.env.VITE_SIMULATOR_PWA === "true"
 
 /** Status-bar / splash color of the dark palette (THEMES.dark in src/lib/appearance.ts). */
 const DARK_MANIFEST_COLOR = "#08090c"
@@ -171,7 +176,7 @@ export default defineConfig(({ mode }) => ({
       translate: false,
     }),
     // Disable PWA in simulator mode
-    ...(isSimulator
+    ...(isSimulator && !simulatorKeepsPwa
       ? []
       : [
           VitePWA({
@@ -348,7 +353,18 @@ export default defineConfig(({ mode }) => ({
                 // older module graph after Cloudflare Pages swaps deployments,
                 // which leaves Vite dynamic imports requesting stale chunks.
                 {
-                  urlPattern: ({ request }) => request.destination === "image",
+                  // Same-origin only. Every request this worker answers holds
+                  // up the NEXT worker's activation: Chromium activates a
+                  // skip-waiting worker only once the outgoing one has
+                  // finished all of them, in every window. Routing every
+                  // avatar and connector thumbnail through here meant one slow
+                  // image held "Update now" until it gave up with "Update
+                  // didn't finish" (scripts/tests/simulator-pwa-update.ts,
+                  // scenario slow-image-cross-origin). Cross-origin <img> loads
+                  // are opaque, which CacheFirst never caches anyway, so they
+                  // gained nothing from the detour.
+                  urlPattern: ({ request, sameOrigin }) =>
+                    sameOrigin && request.destination === "image",
                   handler: "CacheFirst",
                   options: {
                     cacheName: "images",
@@ -462,13 +478,17 @@ export default defineConfig(({ mode }) => ({
                 "src/simulator/mockFirebaseApp.ts"
               ),
             },
-            {
-              find: "virtual:pwa-register",
-              replacement: resolve(
-                __dirname,
-                "src/simulator/mockPwaRegister.ts"
-              ),
-            },
+            ...(simulatorKeepsPwa
+              ? []
+              : [
+                  {
+                    find: "virtual:pwa-register",
+                    replacement: resolve(
+                      __dirname,
+                      "src/simulator/mockPwaRegister.ts"
+                    ),
+                  },
+                ]),
           ]
         : []),
       // Outside the simulator, the simulator's window hooks are a no-op, so

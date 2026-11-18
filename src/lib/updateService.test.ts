@@ -756,7 +756,9 @@ describe("updateService", () => {
       markAppBooted()
       swCallbacks.onRegistered?.(registration)
       applyUpdate()
-      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(updateApplying()).toBe(true)
+      await vi.advanceTimersByTimeAsync(1)
       expect(updateApplying()).toBe(false)
       expect(updateApplyError()).toBeTruthy()
       worker.state = "activated"
@@ -765,6 +767,45 @@ describe("updateService", () => {
       await vi.advanceTimersByTimeAsync(0)
       expect(window.location.reload).not.toHaveBeenCalled()
       expect(window.caches.delete).not.toHaveBeenCalled()
+    })
+
+    // Reproduced in Chromium (scripts/tests/simulator-pwa-update.ts): a worker
+    // told to skip waiting stays `installed` until the outgoing worker has
+    // answered every request in flight, such as a slow image in any window.
+    // A fixed 10 s per-worker deadline reported that as "Update didn't finish"
+    // and the update then completed on its own a few seconds later.
+    it("keeps waiting while the outgoing worker finishes in-flight requests", async () => {
+      const worker = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        waiting: worker,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      mockUpdateSW.mockResolvedValue(undefined)
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        updateApplying,
+        updateApplyError,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+      expect(updateApplying()).toBe(true)
+      expect(updateApplyError()).toBeUndefined()
+      expect(window.location.reload).not.toHaveBeenCalled()
+
+      worker.state = "activated"
+      worker.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+      expect(updateApplyError()).toBeUndefined()
     })
 
     it("adopts a worker activated by another client only after consent", async () => {
