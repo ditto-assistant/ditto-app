@@ -96,3 +96,69 @@ export function decideOnboardingGate(input: {
     ? { kind: "onboarding", needsTerms: false }
     : { kind: "stay" }
 }
+
+/** The conversational setup mode the gate chose for an account. */
+export type GateConversationalMode = "onboarding" | "reconsent"
+
+/**
+ * Whether a settled gate decision for `uid` should be acted on. The gate
+ * decides once per account per mount: any account it already decided is
+ * ignored, including after switching away and back, while an account it has
+ * not decided for (an in-app switch, with the gate still mounted) gets its
+ * own decision and settlement.
+ */
+export function isNewGateDecision(
+  decidedUids: ReadonlySet<string>,
+  uid: string
+): boolean {
+  return uid !== "" && !decidedUids.has(uid)
+}
+
+/**
+ * The conversational setup mode a gate decision asks for, or null when the
+ * decision is not Ditto's chat setup.
+ */
+export function conversationalModeFor(
+  kind: string
+): GateConversationalMode | null {
+  if (kind === "conversational") return "onboarding"
+  if (kind === "reconsent") return "reconsent"
+  return null
+}
+
+/**
+ * What the gate does with a settled result for `uid`, given the mode the
+ * account's FRESH decision asks for.
+ * - `decide`: first result for this account in the mount; run the decision.
+ * - `restore`: an account decided earlier in the mount whose fresh decision
+ *   still asks for Ditto's chat setup (a switch away moved the setup to
+ *   another account); reopen it without repeating one-time effects.
+ * - `ignore`: decided earlier and the fresh decision is anything else
+ *   (finished, stay, the welcome): nothing is restored or repeated.
+ */
+export function nextGateAction(
+  decidedUids: ReadonlySet<string>,
+  uid: string,
+  freshMode: GateConversationalMode | null
+):
+  | { kind: "decide" }
+  | { kind: "restore"; mode: GateConversationalMode }
+  | { kind: "ignore" } {
+  if (isNewGateDecision(decidedUids, uid)) return { kind: "decide" }
+  if (uid === "" || !freshMode) return { kind: "ignore" }
+  return { kind: "restore", mode: freshMode }
+}
+
+/**
+ * Whether an ignored repeat result should clear the account's stage hint.
+ * Only when the account has just come back from a switch AND its setup has
+ * finished (it finished while switched away). A refetch for the account on
+ * screen, or a deep link while its setup is unfinished, keeps the hint, so
+ * setup chrome stays held.
+ */
+export function clearsStageHintOnRepeat(input: {
+  returning: boolean
+  finished: boolean
+}): boolean {
+  return input.returning && input.finished
+}

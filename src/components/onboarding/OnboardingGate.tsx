@@ -22,7 +22,13 @@ import {
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
-import { decideOnboardingGate } from "./onboardingGateDecision"
+import { noteOnboardingGateSettled } from "./conversationalOnboardingState"
+import {
+  clearsStageHintOnRepeat,
+  conversationalModeFor,
+  decideOnboardingGate,
+  nextGateAction,
+} from "./onboardingGateDecision"
 
 // Only a brand-new account ever opens it, so it stays out of the shell bundle.
 const WelcomeGateModal = lazy(() =>
@@ -107,7 +113,14 @@ export default function OnboardingGate() {
     retry: 1,
   })
 
-  let decided = false
+  // Accounts the gate has decided for during this mount. The gate stays
+  // mounted across in-app account switches: switching back to an account
+  // never repeats its one-time effects (welcome, navigation, settlement),
+  // but reopens Ditto's chat setup if its fresh decision still asks for it.
+  const decidedUids = new Set<string>()
+  // The account of the last settled result, to tell a return from a switch
+  // apart from a refetch for the account already on screen.
+  let lastResultUid: string | undefined
   createEffect(
     () => {
       const uid = user()?.uid ?? ""
@@ -148,18 +161,40 @@ export default function OnboardingGate() {
         neverAcceptedTerms: !tosAccepted && tos.status?.ever_accepted === false,
         reacceptance: !tosAccepted && tos.status?.ever_accepted === true,
       })
-      return { uid, decision }
+      return { uid, decision, finished: effective.finished }
     },
     (result) => {
       const decision = result?.decision
-      if (decided || !result || !decision || decision.kind === "wait") return
-      decided = true
-      if (decision.kind === "conversational" || decision.kind === "reconsent") {
+      if (!result || !decision || decision.kind === "wait") return
+      const returning = result.uid !== lastResultUid
+      lastResultUid = result.uid
+      const action = nextGateAction(
+        decidedUids,
+        result.uid,
+        conversationalModeFor(decision.kind)
+      )
+      if (action.kind === "restore") {
+        noteOnboardingGateSettled(result.uid, true)
+        setConversationalMode(action.mode)
+        setConversationalUid(result.uid)
+        return
+      }
+      if (action.kind === "ignore") {
+        // Never repeat one-time effects (welcome, navigation). Only a return
+        // from a switch to an account whose setup has finished clears its
+        // stale stage hint: a refetch or a deep link for an account still in
+        // setup must keep it.
+        if (clearsStageHintOnRepeat({ returning, finished: result.finished }))
+          noteOnboardingGateSettled(result.uid, false)
+        return
+      }
+      decidedUids.add(result.uid)
+      noteOnboardingGateSettled(result.uid, decision.kind === "conversational")
+      const mode = conversationalModeFor(decision.kind)
+      if (mode) {
         // Ditto's own chat is where setup happens: open it, so the welcome
         // is the first thing on screen rather than Home.
-        setConversationalMode(
-          decision.kind === "reconsent" ? "reconsent" : "onboarding"
-        )
+        setConversationalMode(mode)
         setConversationalUid(result.uid)
       } else if (decision.kind === "onboarding") {
         setWelcome({ needsTerms: decision.needsTerms, chat: chatOnboarding() })
@@ -209,6 +244,12 @@ export default function OnboardingGate() {
             mode={conversationalMode()}
             termsAccepted={termsAccepted}
             setupFinished={setupFinished}
+            steps={() => {
+              // A step recorded only in this browser (a failed write) still
+              // moves the stage.
+              onboardingLocalRevision()
+              return effectiveProfile().steps
+            }}
           />
         )}
       </Show>

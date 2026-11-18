@@ -1,9 +1,11 @@
-import { createMemo, For, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { ArrowUpRight, Brain, ChevronRight, FileText, Link } from "lucide-solid"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { conversationContext } from "./conversationContextData"
 import { msg, T, useT } from "@/i18n"
 import "./ConversationContext.css"
@@ -11,6 +13,27 @@ import "./ConversationContext.css"
 export default function ConversationContext() {
   const history = useConversationHistory()
   const viewer = useArtifactViewer()
+  const t = useT()
+  const [linkFeedback, setLinkFeedback] = createSignal<{
+    url: string
+    message: string
+  }>()
+  // The app toaster is hidden while this drawer is open.
+  const openDesktopLink = useDesktopExternalLink((url) =>
+    setLinkFeedback({ url, message: t(msg("Couldn't open this link.")) })
+  )
+  const copySource = async (url: string) => {
+    const feedback = linkFeedback()
+    if (feedback?.url !== url) return
+    const copied = await copyTextToClipboard(url)
+    if (linkFeedback() !== feedback) return
+    setLinkFeedback({
+      url,
+      message: copied
+        ? t(msg("Link copied"))
+        : t(msg("Failed to copy to clipboard")),
+    })
+  }
   const context = createMemo(() => conversationContext(history.messages()))
   const hasContent = () =>
     context().files.length +
@@ -79,21 +102,36 @@ export default function ConversationContext() {
           </For>
           <For each={context().sources}>
             {(source) => (
-              <a
-                class="context-source"
-                href={source.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Link size={18} aria-hidden="true" />
-                <span>
-                  <strong>{source.title}</strong>
-                  <Show when={source.title !== new URL(source.url).hostname}>
-                    <small>{new URL(source.url).hostname}</small>
-                  </Show>
-                </span>
-                <ArrowUpRight size={14} aria-hidden="true" />
-              </a>
+              <>
+                <a
+                  class="context-source"
+                  href={source.url}
+                  onClick={openDesktopLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Link size={18} aria-hidden="true" />
+                  <span>
+                    <strong>{source.title}</strong>
+                    <Show when={source.title !== new URL(source.url).hostname}>
+                      <small>{new URL(source.url).hostname}</small>
+                    </Show>
+                  </span>
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </a>
+                <Show when={linkFeedback()?.url === source.url}>
+                  <div class="flex flex-wrap items-center gap-x-2 px-2 pb-1 text-xs">
+                    <span role="status">{linkFeedback()?.message}</span>
+                    <button
+                      type="button"
+                      class="font-medium text-primary underline focus-visible:outline-2"
+                      onClick={() => void copySource(source.url)}
+                    >
+                      <T>Copy link</T>
+                    </button>
+                  </div>
+                </Show>
+              </>
             )}
           </For>
         </section>

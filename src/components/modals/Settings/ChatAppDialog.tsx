@@ -85,6 +85,7 @@ export type ConnectStep =
   | { kind: "challenge"; challenge: Challenge }
   | { kind: "done" }
   | { kind: "error"; error?: Error }
+  | { kind: "oauth-opened" }
 
 /**
  * One app's settings: history sync on top, the in-app /ditto bot underneath.
@@ -889,7 +890,7 @@ const ConnectForm: Component<{
         return
       }
       acceptStep(step)
-      // "done": the parent closes the dialog. "error": toast shown, stay put.
+      // After a native browser handoff, keep the form available for a retry.
     } finally {
       // Keep the button disabled while the browser navigates to the authorize
       // page; re-enabling mid-redirect invites a double connect.

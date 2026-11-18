@@ -10,6 +10,7 @@ import {
   Show,
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
+import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
 import AwayDigestController from "@/components/AwayDigestController"
 import WebPushNotificationsController from "@/components/WebPushNotificationsController"
@@ -97,6 +98,7 @@ const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
+const PeerTalk = lazy(() => import("@/screens/PeerTalk"))
 const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
@@ -272,6 +274,7 @@ const FullAppRouter = createRouter({
         <RouterErrorBoundary onRendered={markAppRendered}>
           <GraphParamProvider>
             <LiveActionBridge />
+            <NativeConnectorOAuthController />
             {props.children}
           </GraphParamProvider>
         </RouterErrorBoundary>
@@ -499,6 +502,24 @@ const FullAppRouter = createRouter({
                 <Layout class="device-auth-layout">
                   <ConsentGate>
                     <AgentClaim />
+                  </ConsentGate>
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          // "Talk to this agent" (DITTO-2183): another account's published
+          // agent, opened from its share page. `handle` is "@username".
+          path: "/talk/:handle/:address?",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  {/* Sending runs AI on the visitor's account: consent first. */}
+                  <ConsentGate>
+                    <PeerTalk />
                   </ConsentGate>
                 </Layout>
               </AuthenticatedRoute>

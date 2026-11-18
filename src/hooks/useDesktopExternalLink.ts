@@ -6,7 +6,9 @@ import { isDesktopApp } from "@/lib/platform"
 import { toast } from "@/lib/toast"
 import { isAuthPopupURL, isTrustedAppURL } from "../../desktop/security"
 
-export function useDesktopExternalLink(): (event: MouseEvent) => boolean {
+export function useDesktopExternalLink(
+  onFailure?: (url: string) => void
+): (event: MouseEvent) => boolean {
   const t = useT()
 
   const openLink = async (url: string) => {
@@ -15,6 +17,10 @@ export function useDesktopExternalLink(): (event: MouseEvent) => boolean {
       await openURLForCurrentPlatform(url)
     } catch {
       if (scope !== getNotificationScopeRevision()) return
+      if (onFailure) {
+        onFailure(url)
+        return
+      }
       toast.error(t(msg("Couldn't open this link.")), {
         retention: "transient",
         action: {

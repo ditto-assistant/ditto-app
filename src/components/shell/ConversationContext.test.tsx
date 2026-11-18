@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Memory } from "@/types/memory"
 import ConversationContext, {
@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   openFile: vi.fn(),
   loadMore: vi.fn(),
   refetch: vi.fn(),
+  copy: vi.fn(),
 }))
 vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
@@ -32,6 +33,9 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 }))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({ viewMemory: mocks.openMemory }),
+}))
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: mocks.copy,
 }))
 const message = (extra: Partial<Memory>): Memory => ({
   id: "turn-1",
@@ -110,6 +114,60 @@ describe("compact conversation details", () => {
       "href",
       "https://example.com/ref"
     )
+  })
+  it.each([true, false])(
+    "uses the desktop handoff for source links (desktop=%s)",
+    (desktop) => {
+      const url = "https://example.com/source?ref=chat#details"
+      const openExternal = vi.fn().mockResolvedValue({ ok: true })
+      vi.stubGlobal(
+        "dittoDesktop",
+        desktop ? { platform: "electron", openExternal } : undefined
+      )
+      mocks.messages = [
+        message({ output: [{ type: "text", content: `[Source](${url})` }] }),
+      ]
+      try {
+        render(() => <ConversationContext />)
+        const link = screen.getByRole("link", { name: /Source/ })
+        expect(link).toHaveAttribute("target", "_blank")
+        expect(link).toHaveAttribute("rel", "noopener noreferrer")
+        expect(
+          fireEvent.click(screen.getByText("Source"), { metaKey: true })
+        ).toBe(true)
+        expect(openExternal).not.toHaveBeenCalled()
+        expect(fireEvent.click(screen.getByText("Source"))).toBe(!desktop)
+        if (desktop) expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+        else expect(openExternal).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
+  it("offers to copy a blocked source without closing chat details", async () => {
+    const url = "https://example.com/source?ref=chat#details"
+    const openExternal = vi.fn().mockResolvedValue({ ok: false })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    mocks.copy.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    mocks.messages = [
+      message({ output: [{ type: "text", content: `[Source](${url})` }] }),
+    ]
+    try {
+      render(() => <ConversationContext />)
+      fireEvent.click(screen.getByRole("link", { name: /Source/ }))
+      const copy = await screen.findByRole("button", { name: "Copy link" })
+      expect(screen.getByText("Couldn't open this link.")).toBeVisible()
+      fireEvent.click(copy)
+      await waitFor(() =>
+        expect(screen.getByText("Failed to copy to clipboard")).toBeVisible()
+      )
+      fireEvent.click(copy)
+      await waitFor(() => expect(screen.getByText("Link copied")).toBeVisible())
+      expect(mocks.copy.mock.calls).toEqual([[url], [url]])
+      expect(screen.getByRole("link", { name: /Source/ })).toBeVisible()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
   it("shows an actionable retry instead of claiming a failed load is empty", async () => {
     mocks.error = true
