@@ -287,7 +287,8 @@ function CardBody(props: {
                 // connecting); closing the panel returns focus here.
                 id={inSetup() ? setupTileId(panelId(app.slug)) : undefined}
                 tabindex={inSetup() ? -1 : undefined}
-                class={`${connectionTileClass} flex items-center border`}
+                // Focus lands here when its panel closes: show where it is.
+                class={`${connectionTileClass} flex items-center border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
               >
                 {identity()}
               </div>

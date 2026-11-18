@@ -325,9 +325,11 @@ describe("connecting a chat app during setup", () => {
     ))
     // Control: an available app is still a button.
     await readyTile("Slack")
-    expect(
-      screen.getByRole("group", { name: "Telegram: Connecting" })
-    ).toHaveTextContent("Connecting")
+    const receipt = screen.getByRole("group", { name: "Telegram: Connecting" })
+    expect(receipt).toHaveTextContent("Connecting")
+    // Focus can land on it (its panel closing), so it shows a focus ring.
+    expect(receipt).toHaveAttribute("tabindex", "-1")
+    expect(receipt.className).toContain("focus-visible:ring-2")
     expect(
       screen.queryByRole("button", { name: "Connect Telegram" })
     ).toBeNull()
