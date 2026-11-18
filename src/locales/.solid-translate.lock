@@ -53485,6 +53485,18 @@
     "Load features when you need them": {
       "hash": "a74a9ba787d74d2c",
       "source": "Load features when you need them"
+    },
+    "Quicker agent selection": {
+      "hash": "9f9d904b56970fed",
+      "source": "Quicker agent selection"
+    },
+    "See your agent selection right away": {
+      "hash": "ccad4c2ad84db714",
+      "source": "See your agent selection right away"
+    },
+    "Selecting an agent now highlights its row immediately, before its chat opens. If you choose another chat or navigate elsewhere in the meantime, Ditto opens the destination you chose instead.": {
+      "hash": "ad4b118d4d1f069c",
+      "source": "Selecting an agent now highlights its row immediately, before its chat opens. If you choose another chat or navigate elsewhere in the meantime, Ditto opens the destination you chose instead."
     }
   }
 }
