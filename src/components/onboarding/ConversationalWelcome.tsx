@@ -2,7 +2,6 @@ import {
   createSignal,
   createUniqueId,
   flush,
-  For,
   Match,
   Show,
   Switch,
@@ -11,7 +10,7 @@ import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDetails"
 import type { ChatAppDiscoveryApp } from "@/components/chat-message/ChatAppConnectionsCard"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { BrandIcon, type IconName } from "@/components/shell/Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
@@ -23,38 +22,22 @@ import {
 } from "./conversationalOnboardingState"
 import { reportSetupWrite } from "./reportSetupWrite"
 import SetupConversation from "./SetupConversation"
-import { initialSignupEmailChoices } from "./SignupEmailChoices"
+import {
+  initialSignupEmailChoices,
+  SIGNUP_EMAIL_CARD_NOTICE_VERSION,
+} from "./SignupEmailChoices"
 import { useAcceptTerms } from "./useAcceptTerms"
 import "./conversationalWelcome.css"
-
-type Point = {
-  id: "terms" | "ai" | "age"
-  icon: IconName
-  text: ReturnType<typeof msg>
-}
-
-// Warm, plain and first person (DITTO-2776). The legal documents are
-// unchanged; Romanee owns this wording and can edit it.
-const POINTS: Point[] = [
-  {
-    id: "terms",
-    icon: "file-text",
-    text: msg("You agree to our Terms of Service"),
-  },
-  {
-    id: "ai",
-    icon: "models",
-    text: msg("I use AI to process what you share, so I can help"),
-  },
-  { id: "age", icon: "user", text: msg("You're 18 or older") },
-]
 
 /**
  * Ditto's first words to a brand-new account, in its own chat (DITTO-2776).
  *
  * Before consent it is a greeting and one consent card: what agreeing means
- * as three short points, the Terms and Privacy Policy, an optional (unticked)
- * product-email box, and I agree / Not now. Agreeing records the Terms and
+ * as short points (the Terms and Privacy Policy, AI processing, age, and the
+ * setup emails), an optional (unticked) product-email box, and I agree /
+ * Not now. The wording is warm, plain and first person, and kept short
+ * (DITTO-2776); the legal documents are unchanged and Romanee owns this
+ * wording. Agreeing records the Terms and
  * AI processing exactly as the welcome modal does, then marks the `terms`
  * step without finishing setup. The card then folds into the person's own
  * "I agree" reply. Not now keeps the old confirm-then-sign-out.
@@ -102,7 +85,8 @@ export default function ConversationalWelcome(props: {
   const agree = async () => {
     if (busy()) return
     const accepted = await terms.accept({
-      ...initialSignupEmailChoices(),
+      // The card's own notice: its setup-email line and opt-in wording.
+      ...initialSignupEmailChoices(SIGNUP_EMAIL_CARD_NOTICE_VERSION),
       // One box, both marketing topics (DITTO-1761); never part of consent.
       newsletter: newsletter(),
       productUpdates: newsletter(),
@@ -161,7 +145,7 @@ export default function ConversationalWelcome(props: {
             when={awaitingConsent(props.phase)}
             fallback={
               <p class="ditto-welcome__bubble is-last">
-                <T>Before we start, a quick yes from you:</T>
+                <T>First, a quick yes:</T>
               </p>
             }
           >
@@ -171,43 +155,83 @@ export default function ConversationalWelcome(props: {
               data-testid="consent-card"
             >
               <h2 id={ids.title} class="ditto-welcome__card-title">
-                <Show
-                  when={reconsent()}
-                  fallback={<T>Before we start, a quick yes from you:</T>}
-                >
+                <Show when={reconsent()} fallback={<T>First, a quick yes:</T>}>
                   <T>We've updated our Terms. A quick yes to keep going:</T>
                 </Show>
               </h2>
               <ul class="ditto-welcome__points" role="list">
-                <For each={POINTS}>
-                  {(point) => (
-                    <li class="ditto-welcome__point">
-                      <span
-                        class="ditto-welcome__point-icon"
-                        aria-hidden="true"
+                <li class="ditto-welcome__point">
+                  <span class="ditto-welcome__point-icon" aria-hidden="true">
+                    <BrandIcon name="file-text" size={18} />
+                  </span>
+                  <span class="ditto-welcome__point-text">
+                    <T>
+                      You agree to the{" "}
+                      <button
+                        type="button"
+                        class="ditto-welcome__inline-link"
+                        aria-expanded={
+                          openPanel() === "terms" ? "true" : "false"
+                        }
+                        aria-controls={ids.terms}
+                        onClick={() => toggle("terms")}
                       >
-                        <BrandIcon name={point.icon} size={18} />
-                      </span>
-                      <span class="ditto-welcome__point-text">
-                        {t(point.text)}
-                        <Show when={point.id === "ai"}>
-                          {" "}
-                          <button
-                            type="button"
-                            class="ditto-welcome__inline-link"
-                            aria-expanded={
-                              openPanel() === "ai" ? "true" : "false"
-                            }
-                            aria-controls={ids.ai}
-                            onClick={() => toggle("ai")}
-                          >
-                            <T>What's shared</T>
-                          </button>
-                        </Show>
-                      </span>
-                    </li>
-                  )}
-                </For>
+                        {t(msg("Terms"))}
+                      </button>{" "}
+                      and{" "}
+                      <a
+                        class="ditto-welcome__inline-link"
+                        href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {t(msg("Privacy Policy"))}
+                        <BrandIcon name="external" size={14} />
+                      </a>
+                    </T>
+                  </span>
+                </li>
+                <li class="ditto-welcome__point">
+                  <span class="ditto-welcome__point-icon" aria-hidden="true">
+                    <BrandIcon name="models" size={18} />
+                  </span>
+                  <span class="ditto-welcome__point-text">
+                    <T>
+                      I use{" "}
+                      <button
+                        type="button"
+                        class="ditto-welcome__inline-link"
+                        aria-expanded={openPanel() === "ai" ? "true" : "false"}
+                        aria-controls={ids.ai}
+                        onClick={() => toggle("ai")}
+                      >
+                        {t(msg("AI providers"))}
+                      </button>{" "}
+                      to process what you share
+                    </T>
+                  </span>
+                </li>
+                <li class="ditto-welcome__point">
+                  <span class="ditto-welcome__point-icon" aria-hidden="true">
+                    <BrandIcon name="user" size={18} />
+                  </span>
+                  <span class="ditto-welcome__point-text">
+                    <T>You're 18 or older</T>
+                  </span>
+                </li>
+                {/* The setup-email notice the backend records as v4
+                    (campaignmail.SignupNoticeVersion): changing this line
+                    or the box below needs a new notice version there first. */}
+                <Show when={!updateOnly()}>
+                  <li class="ditto-welcome__point">
+                    <span class="ditto-welcome__point-icon" aria-hidden="true">
+                      <BrandIcon name="mail" size={18} />
+                    </span>
+                    <span class="ditto-welcome__point-text">
+                      <T>I'll send a few setup emails. Unsubscribe anytime.</T>
+                    </span>
+                  </li>
+                </Show>
               </ul>
               <Show when={openPanel() === "ai"}>
                 <div id={ids.ai} class="ditto-welcome__panel">
@@ -215,27 +239,6 @@ export default function ConversationalWelcome(props: {
                 </div>
               </Show>
 
-              <div class="ditto-welcome__links">
-                <button
-                  type="button"
-                  class="ditto-welcome__link"
-                  aria-expanded={openPanel() === "terms" ? "true" : "false"}
-                  aria-controls={ids.terms}
-                  onClick={() => toggle("terms")}
-                >
-                  <BrandIcon name="file-text" size={16} />
-                  <T>Terms of Service</T>
-                </button>
-                <a
-                  class="ditto-welcome__link"
-                  href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <BrandIcon name="external" size={16} />
-                  <T>Privacy Policy</T>
-                </a>
-              </div>
               <Show when={openPanel() === "terms"}>
                 {/* The exact version being agreed to, not the public page. */}
                 <div
@@ -276,23 +279,10 @@ export default function ConversationalWelcome(props: {
                       setNewsletter(event.currentTarget.checked)
                     }
                   />
-                  {/* The signup notice the backend records as v3 shows this
-                      exact sentence; changing it needs a new notice version
-                      there first (campaignmail.SignupNoticeVersion). */}
                   <span>
-                    <T>
-                      Email me product updates and tips for getting more out of
-                      Ditto. Unsubscribe anytime.
-                    </T>
+                    <T>Also send product news and tips</T>
                   </span>
                 </label>
-                <p class="ditto-welcome__fineprint">
-                  <T>
-                    We'll email you a welcome and setup sequence to help you get
-                    started. You can stop these emails through their preferences
-                    link.
-                  </T>
-                </p>
               </Show>
 
               <div class="ditto-welcome__actions">

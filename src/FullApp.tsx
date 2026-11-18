@@ -98,6 +98,7 @@ const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
+const PeerTalk = lazy(() => import("@/screens/PeerTalk"))
 const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
@@ -501,6 +502,24 @@ const FullAppRouter = createRouter({
                 <Layout class="device-auth-layout">
                   <ConsentGate>
                     <AgentClaim />
+                  </ConsentGate>
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          // "Talk to this agent" (DITTO-2183): another account's published
+          // agent, opened from its share page. `handle` is "@username".
+          path: "/talk/:handle/:address?",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  {/* Sending runs AI on the visitor's account: consent first. */}
+                  <ConsentGate>
+                    <PeerTalk />
                   </ConsentGate>
                 </Layout>
               </AuthenticatedRoute>

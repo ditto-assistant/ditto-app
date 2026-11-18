@@ -89,6 +89,7 @@ export type IconName =
   | "link"
   | "live-mode"
   | "lock"
+  | "mail"
   | "memory-dropdown"
   | "memory-dropdown-graph"
   | "memory-dropdown-nested"
