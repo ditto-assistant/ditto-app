@@ -6,7 +6,7 @@ import {
 } from "@/lib/draftFlushRegistry"
 import { APP_VERSION as appVersion } from "@/lib/appVersion"
 import { activateWorker } from "@/lib/pwaActivation"
-import { retryBrokenImages } from "@/lib/retryBrokenImages"
+import { retryBrokenImages, trackFailedImages } from "@/lib/retryBrokenImages"
 
 // Configure update check intervals and retry parameters
 const CONFIG = {
@@ -497,6 +497,7 @@ export const initUpdateService = () => {
     const runningWorker = navigator.serviceWorker?.controller
     // Another window's update aborted whatever this one was still loading
     // through the old worker; ask for those images again from the new one.
+    trackFailedImages()
     navigator.serviceWorker?.addEventListener?.("controllerchange", () => {
       const retried = retryBrokenImages()
       if (retried) logger.info("Retried images dropped by the update", retried)

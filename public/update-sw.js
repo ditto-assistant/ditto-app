@@ -15,8 +15,16 @@
 
 const ABANDON_MESSAGE = "DITTO_ABANDON_FETCHES"
 const BODY_GRACE_MS = 60_000
+// After an abandon, new fetches are refused for this long too: until the new
+// worker activates, this one still answers every window, and a request it
+// started now would hold the update up again. Bounded, so a worker whose
+// replacement never activates goes back to serving normally.
+const ABANDON_WINDOW_MS = 10_000
 const pending = new Set()
 const nativeFetch = self.fetch.bind(self)
+let abandonUntil = 0
+
+const updating = () => new DOMException("Ditto is updating", "AbortError")
 
 self.fetch = (input, init) => {
   const request = input instanceof Request ? input : undefined
@@ -27,28 +35,26 @@ self.fetch = (input, init) => {
   if ((request && request.mode === "navigate") || method !== "GET") {
     return nativeFetch(input, init)
   }
+  if (Date.now() < abandonUntil) return Promise.reject(updating())
   const controller = new AbortController()
   const upstream = (init && init.signal) || (request && request.signal)
+  const forward = () => controller.abort(upstream.reason)
   if (upstream) {
-    if (upstream.aborted) controller.abort(upstream.reason)
-    else
-      upstream.addEventListener(
-        "abort",
-        () => controller.abort(upstream.reason),
-        {
-          once: true,
-        }
-      )
+    if (upstream.aborted) forward()
+    else upstream.addEventListener("abort", forward, { once: true })
+  }
+  const release = () => {
+    pending.delete(controller)
+    if (upstream) upstream.removeEventListener("abort", forward)
   }
   pending.add(controller)
   let response
   try {
     response = nativeFetch(input, { ...init, signal: controller.signal })
   } catch (error) {
-    pending.delete(controller)
+    release()
     throw error
   }
-  const release = () => pending.delete(controller)
   // Headers arriving is not the end of the request: a CacheFirst route keeps
   // the fetch event open while the body streams into the cache, and the same
   // signal aborts that body. Aborting a fetch that has finished does nothing,
@@ -68,8 +74,7 @@ self.fetch = (input, init) => {
 
 self.addEventListener("message", (event) => {
   if (!event.data || event.data.type !== ABANDON_MESSAGE) return
-  for (const controller of pending) {
-    controller.abort(new DOMException("Ditto is updating", "AbortError"))
-  }
+  abandonUntil = Date.now() + ABANDON_WINDOW_MS
+  for (const controller of pending) controller.abort(updating())
   pending.clear()
 })

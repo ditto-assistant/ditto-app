@@ -1,24 +1,76 @@
 /**
- * Re-requests every image on the page whose load failed.
+ * Re-requests images whose load was cut off by an update.
  *
  * Pressing Update aborts the outgoing service worker's open fetches
  * (public/update-sw.js) so the new worker can take over at once. The page that
- * asked reloads; every other Ditto window keeps running and is left with the
- * images that were cut off mid-load. Once the new worker controls the window,
- * this asks for them again.
- *
- * Re-setting `src` restarts the load even when the value is unchanged. Images
- * not yet requested (`loading="lazy"` off screen) are not `complete` and are
- * left alone; an image that failed for another reason is tried once more.
- * Returns how many were retried.
+ * asked reloads; every other Ditto window keeps running with whatever images
+ * were cut off mid-load. `trackFailedImages` records <img> loads that actually
+ * failed (an `error` event, not a guess from `naturalWidth`, which is also 0
+ * for an SVG with no intrinsic size), and `retryBrokenImages`, run once the new
+ * worker controls the window, asks for them again.
  */
-export const retryBrokenImages = (root: ParentNode = document): number => {
+
+/** How long after a takeover an image still loading gets its one retry. */
+const LATE_FAILURE_WINDOW_MS = 5000
+
+const failed = new Set<HTMLImageElement>()
+let tracking = false
+
+/** Starts recording failed <img> loads for this document. Idempotent. */
+export const trackFailedImages = (doc: Document = document): void => {
+  if (tracking) return
+  tracking = true
+  // `error` and `load` do not bubble from <img>, but they do capture.
+  doc.addEventListener(
+    "error",
+    (event) => {
+      if (event.target instanceof HTMLImageElement) failed.add(event.target)
+    },
+    true
+  )
+  doc.addEventListener(
+    "load",
+    (event) => {
+      if (event.target instanceof HTMLImageElement) failed.delete(event.target)
+    },
+    true
+  )
+}
+
+const reload = (image: HTMLImageElement): boolean => {
+  failed.delete(image)
+  const src = image.getAttribute("src")
+  if (!src || !image.isConnected) return false
+  // Re-setting `src` restarts the load even when the value is unchanged.
+  image.setAttribute("src", src)
+  return true
+}
+
+/**
+ * Retries every recorded failure once, and gives an image that is still
+ * loading one retry if it fails shortly after: the aborted request's error can
+ * reach the page after the worker change does. Returns how many were retried
+ * now.
+ */
+export const retryBrokenImages = (doc: Document = document): number => {
   let retried = 0
-  for (const image of root.querySelectorAll("img")) {
-    const src = image.getAttribute("src")
-    if (!src || !image.complete || image.naturalWidth > 0) continue
-    image.setAttribute("src", src)
-    retried += 1
+  for (const image of [...failed]) if (reload(image)) retried += 1
+  const deadline = Date.now() + LATE_FAILURE_WINDOW_MS
+  for (const image of doc.querySelectorAll("img")) {
+    if (image.complete) continue
+    image.addEventListener(
+      "error",
+      () => {
+        if (Date.now() <= deadline) reload(image)
+      },
+      { once: true }
+    )
   }
   return retried
+}
+
+/** Test seam: forget recorded failures and listeners' state. */
+export const resetFailedImagesForTest = (): void => {
+  failed.clear()
+  tracking = false
 }

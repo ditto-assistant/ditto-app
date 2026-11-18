@@ -46,6 +46,23 @@ describe("update-sw.js", () => {
     await expect(font).rejects.toMatchObject({ name: "AbortError" })
   })
 
+  it("refuses new fetches briefly after an abandon, then serves again", async () => {
+    vi.useFakeTimers()
+    try {
+      const worker = loadWorker()
+      worker.message({ type: "DITTO_ABANDON_FETCHES" })
+      await expect(
+        worker.fetch("https://app.heyditto.ai/b.png")
+      ).rejects.toMatchObject({ name: "AbortError" })
+      expect(worker.calls).toHaveLength(0)
+      vi.advanceTimersByTime(10_001)
+      void worker.fetch("https://app.heyditto.ai/b.png")
+      expect(worker.calls).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("ignores other messages", async () => {
     const worker = loadWorker()
     const image = worker.fetch("https://app.heyditto.ai/a.png")
