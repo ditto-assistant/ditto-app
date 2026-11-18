@@ -37,23 +37,34 @@ function parseURL(text: string): URL | undefined {
 }
 
 /**
- * The person's existing server for this app, if any. Reusing it matters: a
- * second server for the same vendor is a second session and a second set of
- * duplicate tools. An OAuth server wins over a hand-added header one. A row
- * the backend stamped with this connector counts even when its URL is another
- * one the connector matches (Leadpoet's www host, say).
+ * Every server of the person's that is this app. A row the backend stamped
+ * with this connector counts even when its URL is another one the connector
+ * matches (Leadpoet's www host, say). Usually one; a second can exist when
+ * someone added the same partner by hand.
  */
-export function findOfficialMcpServer(
+export function officialMcpServers(
   app: OfficialMcpApp,
   servers: readonly MCPServer[]
-): MCPServer | undefined {
+): MCPServer[] {
   const target = normalizeMcpServerURL(app.url)
-  const matches = servers.filter(
+  return servers.filter(
     (server) =>
       server.connector?.id === app.id ||
       (server.config.url !== undefined &&
         normalizeMcpServerURL(server.config.url) === target)
   )
+}
+
+/**
+ * The person's existing server for this app, if any. Reusing it matters: a
+ * second server for the same vendor is a second session and a second set of
+ * duplicate tools. An OAuth server wins over a hand-added header one.
+ */
+export function findOfficialMcpServer(
+  app: OfficialMcpApp,
+  servers: readonly MCPServer[]
+): MCPServer | undefined {
+  const matches = officialMcpServers(app, servers)
   return (
     matches.find(
       (server) =>
