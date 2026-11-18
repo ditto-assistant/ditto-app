@@ -9,7 +9,7 @@ import {
   type ConversationalOnboardingPhase,
   publishSetupSteps,
 } from "./conversationalOnboardingState"
-import { SIGNUP_EMAIL_NOTICE_VERSION } from "./SignupEmailChoices"
+import { SIGNUP_EMAIL_CARD_NOTICE_VERSION } from "./SignupEmailChoices"
 
 const terms = vi.hoisted(() => ({
   accept: vi.fn(async (_choices?: unknown) => true),
@@ -107,15 +107,27 @@ describe("ConversationalWelcome", () => {
     terms.saveError = null
   })
 
-  it("asks for consent as a chat card: three points, both documents", () => {
+  it("asks for consent as a short chat card: four points, both documents", () => {
     render(() => <ConversationalWelcome phase="consent" />)
     expect(screen.getByText(/Hey, I'm Ditto/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "First, a quick yes:" })
+    ).toBeInTheDocument()
     const card = screen.getByTestId("consent-card")
-    expect(card).toHaveTextContent("You agree to our Terms of Service")
+    expect(card).toHaveTextContent("You agree to the Terms and Privacy Policy")
     expect(card).toHaveTextContent(
-      "I use AI to process what you share, so I can help"
+      "I use AI providers to process what you share"
     )
     expect(card).toHaveTextContent("You're 18 or older")
+    // The setup-email notice is one of the points, not fine print under the
+    // opt-in: unticking the box does not stop these emails.
+    expect(card).toHaveTextContent(
+      "I'll send a few setup emails. Unsubscribe anytime."
+    )
+    expect(
+      screen.getByRole("checkbox", { name: "Also send product news and tips" })
+    ).toBeInTheDocument()
+    expect(card).not.toHaveTextContent(/welcome and setup sequence/)
     expect(
       screen.getByRole("link", { name: "Privacy Policy" })
     ).toHaveAttribute("href", "https://heyditto.ai/privacy")
@@ -128,11 +140,9 @@ describe("ConversationalWelcome", () => {
   it("opens the exact Terms being agreed to, and what AI providers get", async () => {
     render(() => <ConversationalWelcome phase="consent" />)
     expect(screen.queryByText("The full Terms text")).toBeNull()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Terms of Service" })
-    )
+    await fireEvent.click(screen.getByRole("button", { name: "Terms" }))
     expect(screen.getByText("The full Terms text")).toBeInTheDocument()
-    await fireEvent.click(screen.getByRole("button", { name: "What's shared" }))
+    await fireEvent.click(screen.getByRole("button", { name: "AI providers" }))
     expect(screen.getByText("What AI providers receive")).toBeInTheDocument()
   })
 
@@ -143,7 +153,7 @@ describe("ConversationalWelcome", () => {
     await fireEvent.click(screen.getByRole("button", { name: "I agree" }))
     await waitFor(() => expect(terms.accept).toHaveBeenCalledTimes(1))
     expect(terms.accept).toHaveBeenCalledWith({
-      noticeVersion: SIGNUP_EMAIL_NOTICE_VERSION,
+      noticeVersion: SIGNUP_EMAIL_CARD_NOTICE_VERSION,
       onboarding: true,
       newsletter: false,
       productUpdates: false,
@@ -199,9 +209,10 @@ describe("ConversationalWelcome", () => {
         name: "We've updated our Terms. A quick yes to keep going:",
       })
     ).toBeInTheDocument()
-    // No first-run greeting, no email choices.
+    // No first-run greeting, no email choices or setup-email notice.
     expect(screen.queryByText(/Hey, I'm Ditto/)).toBeNull()
     expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.queryByText(/setup emails/)).toBeNull()
     await fireEvent.click(screen.getByRole("button", { name: "I agree" }))
     await waitFor(() => expect(terms.accept).toHaveBeenCalledTimes(1))
     // Only the Terms: nothing of setup is recorded for this account.
