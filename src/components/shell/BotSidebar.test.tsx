@@ -1127,6 +1127,22 @@ describe("BotSidebar", () => {
     expect(screen.getByRole("list", { name: "Agents" })).toBeVisible()
   })
 
+  it("lets a chat opened from an agent's history before the paint win over a pending agent open", async () => {
+    mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /^Incident 7/ }))
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("incident-7")
+    // The agent open that was waiting for the paint never runs: let that
+    // frame and the task after it pass.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0))
+    )
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("incident-7")
+  })
+
   it("lists a coding client's live remote sessions when the launcher opens it", async () => {
     render(() => <BotSidebar />)
     setSidebarDrill({ kind: "agent", agent: mocks.agents()[3]! })

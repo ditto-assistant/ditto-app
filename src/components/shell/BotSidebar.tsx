@@ -717,6 +717,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
             <BotThreads
               drill={current()}
               onBack={() => setSidebarDrill(null)}
+              onBeforeOpen={dropPendingOpen}
               onNavigate={props.onNavigate}
               isStreaming={isThreadStreaming}
               isWorking={isWorking}
@@ -1080,6 +1081,8 @@ function LocalChatPane(props: {
 function BotThreads(props: {
   drill: SidebarDrill
   onBack: () => void
+  /** Drops an agent open of the parent pane still waiting for the paint. */
+  onBeforeOpen?: () => void
   onNavigate?: () => void
   isStreaming: (threadId: string) => boolean
   isWorking: (agent: ChatAgent) => boolean
@@ -1131,6 +1134,7 @@ function BotThreads(props: {
       )
   )
   const open = (session: Session): void => {
+    props.onBeforeOpen?.()
     const current = agent()
     threads.registerThreadMetadata(session, current ? [current] : undefined)
     surfaces.openThread(session.id)
@@ -1139,6 +1143,7 @@ function BotThreads(props: {
   const newChat = (): void => {
     const current = agent()
     if (!current) return
+    props.onBeforeOpen?.()
     surfaces.openNewChat({ agentId: current.id, agentName: current.name })
     props.onNavigate?.()
   }
