@@ -85,3 +85,39 @@ export function createRetainedOpen(
   )
   return mounted
 }
+
+/**
+ * Run `fn` once the browser has painted the current frame: a task queued from
+ * the next animation frame runs after that frame's paint. Returns a cancel.
+ *
+ * For a click whose visible answer is cheap (a row's selection) but whose
+ * consequence is not (mounting another surface): commit the answer in the
+ * click's own flush, then do the rest here, so the click paints first instead
+ * of waiting for everything it causes (DITTO-2802). A hidden tab runs no
+ * animation frames, so a timeout runs `fn` if no frame comes.
+ */
+export function afterNextPaint(
+  fn: () => void,
+  { fallbackMs = 100 }: { fallbackMs?: number } = {}
+): () => void {
+  let done = false
+  let task: ReturnType<typeof setTimeout> | undefined
+  const run = () => {
+    if (done) return
+    done = true
+    cancelAnimationFrame(frame)
+    clearTimeout(task)
+    clearTimeout(fallback)
+    fn()
+  }
+  const frame = requestAnimationFrame(() => {
+    task = setTimeout(run, 0)
+  })
+  const fallback = setTimeout(run, fallbackMs)
+  return () => {
+    done = true
+    cancelAnimationFrame(frame)
+    clearTimeout(task)
+    clearTimeout(fallback)
+  }
+}

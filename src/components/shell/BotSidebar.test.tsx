@@ -770,7 +770,7 @@ describe("BotSidebar", () => {
 
   // DITTO-2145: a new account has no Main row until its first message, and
   // the pane showed only "Your agents" and "New agent" until then.
-  it("shows Ditto before the first message, by name alone", () => {
+  it("shows Ditto before the first message, by name alone", async () => {
     mocks.agents = () => []
     render(() => <BotSidebar />)
     const ditto = screen.getByRole("button", { name: "Ditto" })
@@ -782,7 +782,7 @@ describe("BotSidebar", () => {
     ).toBeVisible()
     // Main's draft: it writes Main on the first send.
     fireEvent.click(ditto)
-    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
@@ -878,9 +878,10 @@ describe("BotSidebar", () => {
     ).toBeVisible()
   })
 
-  it("opens an agent's main chat, registering it first, and Ditto's", () => {
+  it("opens an agent's main chat, registering it first, and Ditto's", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    await vi.waitFor(() => expect(mocks.openThread).toHaveBeenCalled())
     expect(mocks.register).toHaveBeenCalledWith(
       expect.objectContaining({ id: "ops-main" }),
       [expect.objectContaining({ id: "ops" })]
@@ -888,12 +889,42 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
   })
 
-  it("opens Ditto on its conversation's latest messages", () => {
+  it("selects an agent row in the click's own frame, then opens its chat", async () => {
+    render(() => <BotSidebar />)
+    const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    expect(ditto).toHaveAttribute("aria-current", "page")
+    fireEvent.click(ops)
+    flush()
+    // DITTO-2802: the selection commits with the click; opening the chat
+    // (composer, transcript) waits for the frame to paint.
+    expect(ops).toHaveAttribute("aria-current", "page")
+    expect(ditto).not.toHaveAttribute("aria-current")
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    await vi.waitFor(() =>
+      expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+    )
+    // The guarded navigation kept the reader where they were (this mock never
+    // changes the active thread), so the row shows the real selection again.
+    flush()
+    expect(ops).not.toHaveAttribute("aria-current")
+    expect(ditto).toHaveAttribute("aria-current", "page")
+  })
+
+  it("opens only the last of two quick agent clicks", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Ditto" }))
+    await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("opens Ditto on its conversation's latest messages", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ditto" }))
     // Main's conversation itself: not the empty new-chat screen, not a New
     // Thread draft.
-    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(mocks.openMainChat).not.toHaveBeenCalled()
     expect(mocks.openNewChat).not.toHaveBeenCalled()
   })

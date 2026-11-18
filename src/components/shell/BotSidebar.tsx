@@ -4,10 +4,12 @@ import {
   createSignal,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
 import { ChevronLeft } from "lucide-solid"
+import { afterNextPaint } from "@/lib/deferredOpen"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -413,6 +415,38 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const mainThreadOf = (agent: ChatAgent): string =>
     agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
   const onChat = () => mainSurface() === "chat"
+  // DITTO-2802: an agent row shows its selection in the click's own frame;
+  // opening the agent's chat (composer, transcript, queries) runs right after
+  // that frame paints. Doing both in one flush kept the row unselected for
+  // the whole surface mount (~75 ms at native speed, ~4x that on a slow
+  // phone). The latest click wins; the navigation is still guarded, and if
+  // the guard keeps the reader where they are the row falls back to the real
+  // active state.
+  const [pendingAgentId, setPendingAgentId] = createSignal<string | null>(null)
+  let pendingOpen: (() => void) | undefined
+  let cancelPendingOpen: (() => void) | undefined
+  const openAfterPaint = (agentId: string, open: () => void): void => {
+    setPendingAgentId(agentId)
+    pendingOpen = open
+    if (cancelPendingOpen) return
+    cancelPendingOpen = afterNextPaint(() => {
+      const run = pendingOpen
+      pendingOpen = undefined
+      cancelPendingOpen = undefined
+      try {
+        run?.()
+      } finally {
+        setPendingAgentId(null)
+      }
+    })
+  }
+  onCleanup(() => cancelPendingOpen?.())
+
+  /** The row's selection: a click not yet opened wins over the open chat. */
+  const isShownActive = (agent: ChatAgent): boolean => {
+    const pending = pendingAgentId()
+    return pending !== null ? pending === agent.id : isActive(agent)
+  }
   const isActive = (agent: ChatAgent): boolean => {
     // A Main draft (launch, or Ditto before Main exists) is Ditto's too.
     if (
@@ -433,14 +467,17 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
-  const openBot = (agent: ChatAgent): void => {
-    if (agent.kind === "main") surfaces.openMainAgent()
-    else {
-      threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
-      surfaces.openThread(mainThreadOf(agent))
-    }
-    props.onNavigate?.()
-  }
+  const openBot = (agent: ChatAgent): void =>
+    openAfterPaint(agent.id, () => {
+      if (agent.kind === "main") surfaces.openMainAgent()
+      else {
+        threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [
+          agent,
+        ])
+        surfaces.openThread(mainThreadOf(agent))
+      }
+      props.onNavigate?.()
+    })
   const openRecent = (agent: ChatAgent, session: Session): void => {
     threads.registerThreadMetadata(session, [agent])
     surfaces.openThread(session.id)
@@ -690,7 +727,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                   <button
                     type="button"
                     class="bot-primary__card"
-                    aria-current={isActive(main()) ? "page" : undefined}
+                    aria-current={isShownActive(main()) ? "page" : undefined}
                     data-unread={unreadOf(main()) > 0 ? "" : undefined}
                     data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
                     onClick={() => openBot(main())}
@@ -880,7 +917,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               type="button"
                               class="bot-row__open"
                               aria-current={
-                                isActive(agent()) ? "page" : undefined
+                                isShownActive(agent()) ? "page" : undefined
                               }
                               data-unread={
                                 unreadOf(agent()) > 0 ? "" : undefined
