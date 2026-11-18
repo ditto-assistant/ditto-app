@@ -160,4 +160,27 @@ describe("ViewUrlSync with navigations still in flight", () => {
     // Landing the first, stale URL must not reopen the chat left behind.
     expect(seen).not.toContain("main~a7aee21c")
   })
+
+  it("still follows Back to a chat after its own writes have landed", async () => {
+    let surfaces!: ReturnType<typeof useSurfaceCoordinator>
+    render(() => {
+      surfaces = useSurfaceCoordinator()
+      return <ViewUrlSync />
+    })
+    flush()
+    // Three quick opens: Taylor, Dana, Alex.
+    surfaces.openThread("main~a7aee21c")
+    flush()
+    surfaces.openThread("main~6271f499")
+    flush()
+    surfaces.openThread("main~d9cb8bbf")
+    flush()
+    for (let i = 0; i < 6 && inFlight.length > 0; i++) landNext()
+    await waitFor(() => expect(pathname()).toBe("/chat/main~d9cb8bbf"))
+    expect(threadId()).toBe("main~d9cb8bbf")
+    // Back to Dana's URL is the person's own navigation and opens Dana.
+    setPathname("/chat/main~6271f499")
+    flush()
+    await waitFor(() => expect(threadId()).toBe("main~6271f499"))
+  })
 })
