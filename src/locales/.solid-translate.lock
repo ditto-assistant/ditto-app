@@ -53201,6 +53201,46 @@
     "The notifications drawer keeps its list ready between opens, so you can get back to your notifications faster, even while they refresh in the background.": {
       "hash": "1b8a2754d8067008",
       "source": "The notifications drawer keeps its list ready between opens, so you can get back to your notifications faster, even while they refresh in the background."
+    },
+    "Complete account merges with confidence": {
+      "hash": "418ac4164b00a6a9",
+      "source": "Complete account merges with confidence"
+    },
+    "Go back and choose where each Space goes.": {
+      "hash": "6cd6d15af39486db",
+      "source": "Go back and choose where each Space goes."
+    },
+    "See account merge confirmations and errors": {
+      "hash": "58d2b0c98365587e",
+      "source": "See account merge confirmations and errors"
+    },
+    "Sign in to the other account again to continue.": {
+      "hash": "cca2db873f31f219",
+      "source": "Sign in to the other account again to continue."
+    },
+    "The delete confirmation now appears while you merge accounts, and cancelling returns you to the wizard with your email intact. The wizard also explains when a step blocks the merge or the server rejects it, so you know why it can't continue.": {
+      "hash": "08c4cdd18819a997",
+      "source": "The delete confirmation now appears while you merge accounts, and cancelling returns you to the wizard with your email intact. The wizard also explains when a step blocks the merge or the server rejects it, so you know why it can't continue."
+    },
+    "The merge details are still loading. Try again in a moment.": {
+      "hash": "93e3805b43c6bfe7",
+      "source": "The merge details are still loading. Try again in a moment."
+    },
+    "The merge didn't start": {
+      "hash": "fedec720d06bfc9d",
+      "source": "The merge didn't start"
+    },
+    "The merge is already running.": {
+      "hash": "aa5a4e5f58668db6",
+      "source": "The merge is already running."
+    },
+    "This account can't be merged yet. Go back to see what needs resolving first.": {
+      "hash": "c248e12239de128e",
+      "source": "This account can't be merged yet. Go back to see what needs resolving first."
+    },
+    "Type {{email}} exactly to confirm.": {
+      "hash": "cb57b38fcb80306a",
+      "source": "Type {{email}} exactly to confirm."
     }
   }
 }
