@@ -37,6 +37,7 @@ const FOLLOW_UP = {
     then: AGENTS_SUGGESTED,
     where: "Setup chat › Inbox",
     question: "inbox",
+    ifUnavailable: { agents: "skipped" },
   },
   // Ditto offers the chat apps instead, as a card in Main; that card's own
   // answer brings the roster.
@@ -45,6 +46,7 @@ const FOLLOW_UP = {
     then: INBOX_DECLINED,
     where: "Setup chat › Inbox",
     question: "inbox",
+    ifUnavailable: { messaging: "skipped" },
   },
 } as const satisfies Record<string, SetupFollowUp>
 

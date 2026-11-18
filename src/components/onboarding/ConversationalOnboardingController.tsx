@@ -177,6 +177,8 @@ export default function ConversationalOnboardingController(props: {
       !reconsent &&
       inboxFirst() &&
       !props.setupFinished() &&
+      props.termsAccepted() &&
+      (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
       inboxFirstSetupAnswered(props.steps(), {
         agentsOffered: agentsOffered(),
       }),

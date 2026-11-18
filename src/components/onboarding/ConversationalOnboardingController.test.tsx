@@ -253,6 +253,24 @@ describe("ConversationalOnboardingController finishing setup", () => {
     view.unmount()
   })
 
+  it("never finishes inbox-first setup before consent is on record", () => {
+    setTestFlags({ inbox_first_setup: true })
+    const view = render(() => (
+      <ConversationalOnboardingController
+        uid="u1"
+        mode="onboarding"
+        termsAccepted={() => false}
+        setupFinished={() => false}
+        steps={steps}
+      />
+    ))
+    flush()
+    setSteps({ terms: "completed", inbox: "completed" })
+    flush()
+    expect(finished()).toBe(0)
+    view.unmount()
+  })
+
   it("does not wait for agents the account is not offered", () => {
     setTestFlags({ inbox_first_setup: true })
     const view = mount()

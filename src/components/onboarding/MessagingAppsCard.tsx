@@ -87,6 +87,7 @@ export default function MessagingAppsCard(props: { apps: readonly string[] }) {
         steps: { [SETUP_APPS_STEP]: resolution, messaging: resolution },
         then: AGENTS_SUGGESTED,
         where: "Setup chat › Chat apps",
+        ifUnavailable: { agents: "skipped" },
       }
     )
   }

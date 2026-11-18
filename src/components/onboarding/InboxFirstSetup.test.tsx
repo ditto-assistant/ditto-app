@@ -310,6 +310,23 @@ describe("inbox-first setup (DITTO-2777)", () => {
     setConnected([{ slug: "gmail" }])
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(mocks.notifyError).not.toHaveBeenCalled()
+    // Nobody can answer a roster that never comes: setup does not wait on it.
+    expect(patch.mutate).toHaveBeenLastCalledWith({
+      steps: { agents: "skipped" },
+    })
+  })
+
+  it("records the chat apps step when their card is off for the account", async () => {
+    startSetup()
+    mocks.post.mockRejectedValueOnce(new DittoHTTPError(404, "not found"))
+    renderSetup()
+    await fireEvent.click(screen.getByRole("button", { name: "No, I'm good" }))
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
+      { steps: { inbox: "skipped" } },
+      { steps: { messaging: "skipped" } },
+    ])
+    expect(mocks.notifyError).not.toHaveBeenCalled()
   })
 
   it("asks for a missing follow-up once after a reload, and not again on a remount", async () => {

@@ -37,6 +37,12 @@ export type SetupFollowUp = {
    * once, whatever follow-up each asks for. Defaults to the follow-up.
    */
   question?: string
+  /**
+   * The step the follow-up would have asked about, recorded as skipped when
+   * the follow-up is off for the account (a 404): nobody can answer a card
+   * or a roster that never comes, and setup must not wait for one.
+   */
+  ifUnavailable?: Record<string, OnboardingStepResolution>
   /** For the error drawer and its report. */
   where: string
 }
@@ -70,7 +76,8 @@ export function resetSetupFollowUps(): void {
  * Either failing says so with a retry that picks up where it stopped, and a
  * retry pressed after an account switch does nothing. A notification that is
  * off for the account (a 404: `suggest_agents`, say) is not an error: setup
- * goes on without it.
+ * goes on without it, and the step it would have asked about is recorded as
+ * skipped (`ifUnavailable`).
  *
  * Resolves true once the follow-up is delivered or known to be off.
  */
@@ -115,6 +122,10 @@ export async function answerSetupStep(
         })
         return false
       }
+      // Off for this account: its step is answered for the person. The
+      // mirror keeps it even if this write fails, so it is not retried.
+      if (req.ifUnavailable)
+        await ctx.save({ steps: req.ifUnavailable }).catch(() => undefined)
     }
     if (ctx.uid() !== uid) return false
     delivered.add(key)
