@@ -1152,6 +1152,31 @@ describe("MessagePartsRenderer activity grouping", () => {
 
   // Reasoning is model-written like the reply, so its TeX keeps its
   // delimiters instead of losing the backslashes (DITTO-1496).
+  it("shows a system notification's text and skips a card it does not know (DITTO-2784)", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "text",
+            content:
+              "No problem. You can set up memory encryption whenever you're ready.",
+          },
+          {
+            type: "ditto_card" as ContentV2["type"],
+            content: '{"kind":"a_card_this_app_does_not_know"}',
+          },
+        ]}
+        keyPrefix="system-notification-card"
+      />
+    ))
+    expect(
+      screen.getByText(/set up memory encryption whenever you're ready/)
+    ).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain(
+      "a_card_this_app_does_not_know"
+    )
+  })
+
   it("renders math in reasoning", () => {
     render(() => (
       <MessagePartsRenderer

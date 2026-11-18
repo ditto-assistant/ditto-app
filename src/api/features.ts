@@ -33,6 +33,11 @@ export const FLAG_NOTIFICATIONS = "notifications"
 // carries consent, Ditto's own empty chat asks what to connect with connect
 // tiles, and the backend has Ditto reply in Main as soon as an app connects.
 export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
+// Conversational onboarding (DITTO-2676): a brand-new account meets Ditto in
+// its main chat, which asks for the Terms and AI-processing consent as chat
+// cards instead of the welcome modal. Ships off; with it off the first run is
+// exactly the welcome modal. Fails closed while flags are unresolved.
+export const FLAG_CONVERSATIONAL_ONBOARDING = "conversational_onboarding"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"

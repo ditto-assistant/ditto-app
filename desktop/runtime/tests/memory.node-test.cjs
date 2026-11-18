@@ -5,6 +5,7 @@ const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { once } = require("node:events");
 const { Readable } = require("node:stream");
 const { MemoryStore, parseTrajectoryLine, redact } = require("../src/memory.cjs");
 
@@ -442,8 +443,16 @@ test("a cloud bundle write failure rejects the export instead of crashing the ho
   const onUncaught = (error) => uncaught.push(error);
   process.on("uncaughtException", onUncaught);
   t.after(() => process.off("uncaughtException", onUncaught));
+  const streams = [];
+  const createWriteStream = fs.createWriteStream;
+  t.mock.method(fs, "createWriteStream", (...args) => {
+    const stream = createWriteStream.apply(fs, args);
+    streams.push(stream);
+    return stream;
+  });
   await assert.rejects(store.exportCloudBundle(), /EISDIR|illegal operation/);
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(streams.length, 1);
+  if (!streams[0].closed) await once(streams[0], "close");
   assert.deepEqual(uncaught, []);
   assert.equal(fs.existsSync(path.join(data, "cloud-upload-ready.jsonl")), false);
 });

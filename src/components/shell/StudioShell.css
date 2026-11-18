@@ -2322,3 +2322,69 @@ html[data-interface-input="keyboard"]
   border-radius: 50%;
   background: currentColor;
 }
+
+/* Conversational onboarding (DITTO-2775): the chrome appears as setup
+   progresses. While the pane is held back it folds away with its fold
+   controls, so the header keeps its ordinary inset. Each reveal fades in
+   place; the pane's own return glides the grid track instead of jumping. */
+@media (min-width: 1024px) {
+  .studio-shell.product-shell.is-onboarding-no-sidebar
+    .shell-header[data-device] {
+    padding-left: 16px;
+  }
+  .studio-shell.product-shell.is-onboarding-revealing-sidebar {
+    transition: grid-template-columns 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .studio-shell.product-shell.is-onboarding-revealing-sidebar .desktop-sidebar {
+    animation: onboarding-reveal-pane 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+.shell-header[data-onboarding-revealing~="navigation"]
+  :is(.header-home-button, .header-search-trigger),
+.shell-header[data-onboarding-revealing~="tools"]
+  :is(.header-temporary-toggle, .header-live-mode),
+.shell-header[data-onboarding-revealing~="notifications"] .island-anchor,
+.shell-header[data-onboarding-revealing~="chat-tools"]
+  :is(
+    .studio-chat-search-toggle,
+    .studio-context-toggle,
+    .mobile-agent-menu-trigger
+  ),
+.shell-header[data-onboarding-revealing~="workspace"] .workspace-context,
+.shell-header[data-onboarding-revealing~="workspace"]
+  .header-workspace-skeleton {
+  animation: onboarding-reveal 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes onboarding-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+@keyframes onboarding-reveal-pane {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-shell.product-shell.is-onboarding-revealing-sidebar {
+    transition: none;
+  }
+  .studio-shell.product-shell.is-onboarding-revealing-sidebar .desktop-sidebar,
+  .shell-header[data-onboarding-revealing]
+    :is(
+      .header-home-button,
+      .header-search-trigger,
+      .header-temporary-toggle,
+      .header-live-mode,
+      .island-anchor,
+      .studio-chat-search-toggle,
+      .studio-context-toggle,
+      .mobile-agent-menu-trigger,
+      .workspace-context,
+      .header-workspace-skeleton
+    ) {
+    animation: none;
+  }
+}

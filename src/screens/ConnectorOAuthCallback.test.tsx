@@ -1,15 +1,34 @@
 /// <reference lib="dom" />
 import { TestRouter } from "@/test/renderWithRouter"
 
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { Capacitor } from "@capacitor/core"
+import type { RouteSectionProps } from "@solidjs/router"
 import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
+import {
+  connectorOAuthRedirectUri,
   markConnectorOAuthComplete,
   savePendingConnectorOAuth,
+  savePendingNativeConnectorOAuth,
+  takePendingConnectorOAuth,
 } from "@/lib/connectorOAuth"
 import ConnectorOAuthCallback from "./ConnectorOAuthCallback"
 
 const mocks = vi.hoisted(() => ({ connectProvider: vi.fn() }))
+const app = vi.hoisted(() => ({
+  addListener: vi.fn(),
+  getLaunchUrl: vi.fn(),
+}))
+
+vi.mock("@capacitor/app", () => ({ App: app }))
 
 vi.mock("@/api/connectors", () => ({
   connectProvider: mocks.connectProvider,
@@ -120,5 +139,134 @@ describe("ConnectorOAuthCallback", () => {
     )
     expect(screen.getByText(/incomplete or expired/)).toBeTruthy()
     expect(mocks.connectProvider).not.toHaveBeenCalled()
+  })
+})
+
+describe("native connector OAuth return", () => {
+  let openURL: (event: { url: string }) => void
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true)
+    app.addListener.mockImplementation(async (_, listener) => {
+      openURL = listener
+      return { remove: async () => {} }
+    })
+    localStorage.clear()
+    sessionStorage.clear()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    localStorage.clear()
+    sessionStorage.clear()
+  })
+
+  const start = (provider: "slack" | "discord", endpoint: string) => {
+    const redirectUri = connectorOAuthRedirectUri(provider)
+    const url = new URL(endpoint)
+    url.searchParams.set("redirect_uri", redirectUri)
+    url.searchParams.set("state", "native-state")
+    savePendingNativeConnectorOAuth(provider, url.href, {
+      state: "encrypted-challenge",
+    })
+  }
+
+  const renderApp = () =>
+    render(() => (
+      <TestRouter
+        url="/"
+        routes={[
+          {
+            path: "/",
+            component: (props: RouteSectionProps) => (
+              <>
+                <NativeConnectorOAuthController />
+                {props.children}
+              </>
+            ),
+            children: [
+              { path: "/", component: () => <p>Home</p> },
+              {
+                path: "/connect/oauth/:provider",
+                component: ConnectorOAuthCallback,
+              },
+            ],
+          },
+        ]}
+      />
+    ))
+
+  it("completes Slack once when a cold launch and the URL event deliver the same callback", async () => {
+    start("slack", "https://slack.com/oauth/v2/authorize")
+    const callback = {
+      url: "ai.omniaura.ditto://slack/callback?code=code-1&state=native-state",
+    }
+    app.getLaunchUrl.mockImplementation(async () => {
+      openURL(callback)
+      return callback
+    })
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection: { id: "s1", provider: "slack" }, connectionBonus: 0 },
+    })
+
+    renderApp()
+    expect(await screen.findByText(/Connected/)).toBeTruthy()
+    expect(mocks.connectProvider).toHaveBeenCalledExactlyOnceWith("slack", {
+      code: "code-1",
+      oauthState: "native-state",
+      _state: "encrypted-challenge",
+    })
+    expect(takePendingConnectorOAuth("slack", "native-state")).toBeNull()
+  })
+
+  it("ignores a stale Discord callback and imports only the selected servers on return", async () => {
+    start("discord", "https://discord.com/oauth2/authorize")
+    mocks.connectProvider
+      .mockResolvedValueOnce({
+        ok: {
+          challenge: {
+            kind: "select",
+            field: "guildIds",
+            state: "server-selection",
+            prompt: "Choose servers",
+            options: [
+              { id: "a", label: "Server A" },
+              { id: "b", label: "Server B" },
+            ],
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: {
+          connection: { id: "d1", provider: "discord" },
+          connectionBonus: 0,
+        },
+      })
+
+    renderApp()
+    await waitFor(() => expect(app.getLaunchUrl).toHaveBeenCalled())
+    openURL({
+      url: "ai.omniaura.ditto://discord/callback?code=stale&state=old",
+    })
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+    openURL({
+      url: "ai.omniaura.ditto://discord/callback?code=code-2&state=native-state",
+    })
+    expect(await screen.findByText("Choose servers")).toBeTruthy()
+    expect(mocks.connectProvider).toHaveBeenCalledExactlyOnceWith("discord", {
+      code: "code-2",
+      oauthState: "native-state",
+      _state: "encrypted-challenge",
+    })
+    fireEvent.click(screen.getByRole("checkbox", { name: "Server B" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Import selected" }))
+    expect(await screen.findByText(/Connected/)).toBeTruthy()
+    expect(mocks.connectProvider).toHaveBeenLastCalledWith("discord", {
+      guildIds: "b",
+      _state: "server-selection",
+    })
   })
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize your connected apps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See branded connectors throughout Ditto",
+          "description": "Branded integrations now show their app name and logo in the composer, connection settings, and tool pickers. When you connect more than one server for an app, each option is clearly identified so you can choose the one you want."
+        }
+      ]
+    }
+  ]
+}
