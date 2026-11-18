@@ -37,9 +37,10 @@ function loadWorker(options: { answer?: boolean } = {}) {
   }
   new Function("self", source)(worker)
   let waited: Promise<unknown> = Promise.resolve()
-  const message = (data: unknown) =>
+  const message = (data: unknown, from = "window-a") =>
     handlers.get("message")!({
       data,
+      source: { id: from },
       waitUntil: (promise: Promise<unknown>) => {
         waited = promise
       },
@@ -150,6 +151,28 @@ describe("update-sw.js", () => {
     worker.message({ type: "DITTO_ABANDON_FETCHES" })
     worker.message({ type: "DITTO_RESUME_FETCHES" })
     await worker.settled()
+    for (const client of worker.windows)
+      expect(client.postMessage).toHaveBeenCalledWith({
+        type: "DITTO_RETRY_IMAGES",
+      })
+  })
+
+  it("keeps refusing while another window's attempt is still running", async () => {
+    const worker = loadWorker()
+    worker.message({ type: "DITTO_ABANDON_FETCHES" }, "window-a")
+    worker.message({ type: "DITTO_ABANDON_FETCHES" }, "window-b")
+    worker.message({ type: "DITTO_RESUME_FETCHES" }, "window-a")
+    await worker.settled()
+    await expect(worker.fetch(image("/b.png"))).rejects.toMatchObject({
+      name: "AbortError",
+    })
+    for (const client of worker.windows)
+      expect(client.postMessage).not.toHaveBeenCalled()
+
+    worker.message({ type: "DITTO_RESUME_FETCHES" }, "window-b")
+    await worker.settled()
+    void worker.fetch(image("/c.png"))
+    expect(worker.calls).toHaveLength(1)
     for (const client of worker.windows)
       expect(client.postMessage).toHaveBeenCalledWith({
         type: "DITTO_RETRY_IMAGES",

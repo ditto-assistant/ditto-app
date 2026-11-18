@@ -90,6 +90,27 @@ describe("retryBrokenImages", () => {
     expect(pending.writes).toEqual([])
   })
 
+  it("arms one late retry per image across repeated takeovers", () => {
+    trackFailedImages()
+    const loading = image("/l.png", false)
+    retryBrokenImages()
+    retryBrokenImages()
+    fail(loading.element)
+    expect(loading.writes).toEqual(["src=/l.png"])
+  })
+
+  it("keeps a failure recorded while its image has no src", () => {
+    trackFailedImages()
+    const swapping = image("/s.png", true)
+    fail(swapping.element)
+    swapping.element.removeAttribute("src")
+    expect(retryBrokenImages()).toBe(0)
+    swapping.element.setAttribute("src", "/s2.png")
+    swapping.writes.length = 0
+    expect(retryBrokenImages()).toBe(1)
+    expect(swapping.writes).toEqual(["src=/s2.png"])
+  })
+
   it("skips images that left the page", () => {
     trackFailedImages()
     const gone = image("/gone.png", true)

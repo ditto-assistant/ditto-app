@@ -38,7 +38,16 @@ const ABANDON_WINDOW_MS = 30_000
 // Controller -> { release, answeredAt }; answeredAt is set when headers arrive.
 const pending = new Map()
 const nativeFetch = self.fetch.bind(self)
-let abandonUntil = 0
+// Window id -> when its abandon lapses. Per window, because every window shares
+// this worker: one window's failed attempt must not let images through while
+// another window is still waiting for the new worker to take over.
+const abandoning = new Map()
+
+const refusing = () => {
+  const now = Date.now()
+  for (const [id, until] of abandoning) if (until <= now) abandoning.delete(id)
+  return abandoning.size > 0
+}
 
 const updating = () => new DOMException("Ditto is updating", "AbortError")
 
@@ -50,7 +59,7 @@ self.fetch = (input, init) => {
   if (!request || request.destination !== "image" || method !== "GET") {
     return nativeFetch(input, init)
   }
-  if (Date.now() < abandonUntil) return Promise.reject(updating())
+  if (refusing()) return Promise.reject(updating())
   const controller = new AbortController()
   const upstream = (init && init.signal) || (request && request.signal)
   const forward = () => controller.abort(upstream.reason)
@@ -92,8 +101,12 @@ self.fetch = (input, init) => {
 
 self.addEventListener("message", (event) => {
   const type = event.data && event.data.type
+  const id = (event.source && event.source.id) || ""
   if (type === RESUME_MESSAGE) {
-    abandonUntil = 0
+    abandoning.delete(id)
+    // Retrying while another window's attempt still refuses images would only
+    // fail again; that window's own takeover or resume prompts the retry.
+    if (refusing()) return
     event.waitUntil?.(
       self.clients
         .matchAll({ type: "window" })
@@ -106,7 +119,7 @@ self.addEventListener("message", (event) => {
     return
   }
   if (type !== ABANDON_MESSAGE) return
-  abandonUntil = Date.now() + ABANDON_WINDOW_MS
+  abandoning.set(id, Date.now() + ABANDON_WINDOW_MS)
   for (const [controller, entry] of [...pending]) {
     controller.abort(updating())
     entry.release()

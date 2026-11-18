@@ -31,13 +31,20 @@ import { type BrowserContext, chromium, type Page } from "playwright"
 
 const buildA = resolve(process.env.PWA_BUILD_A ?? "build-pwa-a")
 const buildB = resolve(process.env.PWA_BUILD_B ?? "build-pwa-b")
-const outcomeTimeoutMs = Number(process.env.PWA_OUTCOME_TIMEOUT_MS ?? 45_000)
+const positiveNumber = (value: string | undefined, fallback: number) => {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+const outcomeTimeoutMs = positiveNumber(
+  process.env.PWA_OUTCOME_TIMEOUT_MS,
+  45_000
+)
 // Longer than the whole 30 s attempt budget: waiting for the request cannot
 // pass, only abandoning it can.
-const slowImageMs = Number(process.env.PWA_SLOW_IMAGE_MS ?? 60_000)
+const slowImageMs = positiveNumber(process.env.PWA_SLOW_IMAGE_MS, 60_000)
 // What "Update now" should take with nothing to download: well under the 10 s
 // per-worker deadline the original bug hit.
-const maxReloadMs = Number(process.env.PWA_MAX_RELOAD_MS ?? 10_000)
+const maxReloadMs = positiveNumber(process.env.PWA_MAX_RELOAD_MS, 10_000)
 
 let current = buildA
 const contentTypes: Record<string, string> = {

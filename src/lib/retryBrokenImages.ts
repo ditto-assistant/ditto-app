@@ -17,7 +17,11 @@ const LATE_FAILURE_WINDOW_MS = 5000
 // virtualized away. Detached images are pruned on every add.
 const MAX_FAILED = 200
 const failed = new Set<HTMLImageElement>()
+// Images with a late-failure retry already armed, so a second takeover while
+// one is still loading does not arm another.
+const armed = new WeakSet<HTMLImageElement>()
 let untrack: (() => void) | undefined
+let installed = false
 
 const record = (image: HTMLImageElement): void => {
   for (const entry of failed) if (!entry.isConnected) failed.delete(entry)
@@ -44,9 +48,14 @@ export const trackFailedImages = (doc: Document = document): void => {
 }
 
 const reload = (image: HTMLImageElement): boolean => {
-  failed.delete(image)
+  if (!image.isConnected) {
+    failed.delete(image)
+    return false
+  }
+  // Without a src there is nothing to ask for yet; keep it for the next pass.
   const src = image.getAttribute("src")
-  if (!src || !image.isConnected) return false
+  if (!src) return false
+  failed.delete(image)
   // Re-setting `src` restarts the load even when the value is unchanged.
   image.setAttribute("src", src)
   return true
@@ -64,16 +73,41 @@ export const retryBrokenImages = (doc: Document = document): number => {
   const deadline = Date.now() + LATE_FAILURE_WINDOW_MS
   for (const image of doc.querySelectorAll("img")) {
     // A retry just restarted makes its image incomplete; one retry each.
-    if (image.complete || retried.has(image)) continue
+    if (image.complete || retried.has(image) || armed.has(image)) continue
+    armed.add(image)
     const onError = () => {
+      armed.delete(image)
       image.removeEventListener("load", onLoad)
       if (Date.now() <= deadline) reload(image)
     }
-    const onLoad = () => image.removeEventListener("error", onError)
+    const onLoad = () => {
+      armed.delete(image)
+      image.removeEventListener("error", onError)
+    }
     image.addEventListener("error", onError, { once: true })
     image.addEventListener("load", onLoad, { once: true })
   }
   return retried.size
+}
+
+/**
+ * Starts recording failures and retries them when the window changes worker
+ * or the worker says an attempt failed (public/update-sw.js). Runs at app
+ * start, before the update service's idle-deferred setup: a window can lose
+ * images to another window's update before that setup has run.
+ */
+export const installImageRetry = (): void => {
+  if (installed || typeof document === "undefined") return
+  installed = true
+  trackFailedImages()
+  const container = navigator.serviceWorker
+  if (!container?.addEventListener) return
+  container.addEventListener("controllerchange", () => {
+    retryBrokenImages()
+  })
+  container.addEventListener("message", (event: MessageEvent) => {
+    if (event.data?.type === "DITTO_RETRY_IMAGES") retryBrokenImages()
+  })
 }
 
 /** Test seam: detach the listeners and forget recorded failures. */
