@@ -627,7 +627,9 @@ describe("Studio sidebar: the agents pane", () => {
     mocks.readSurface = surface
     render(() => <StudioSidebar />)
     const icon = () =>
-      document.querySelector(".studio-pane-account .studio-footer-settings-icon svg")
+      document.querySelector(
+        ".studio-pane-account .studio-footer-settings-icon svg"
+      )
     expect(icon()).toHaveAttribute("data-v2-utility-icon", "sliders")
     expect(icon()).toHaveAttribute("data-v2-icon-source", "hugeicons")
     setSurface("settings")

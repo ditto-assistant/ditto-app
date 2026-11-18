@@ -88,25 +88,27 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
           type="button"
           aria-label={props.collapsed ? label() : undefined}
           role="tab"
-        aria-selected={activeId() === linkProps.id ? "true" : "false"}
-        aria-controls="studio-settings-content"
-        tabindex={activeId() === linkProps.id ? 0 : -1}
-        class={[
-          "studio-settings-link",
-          { "is-danger": item()?.customClass === "danger" },
-        ]}
-        onClick={() => props.onSelect(linkProps.id)}
-      >
-        <span class="studio-settings-link-icon" aria-hidden="true">
-          {item()?.icon}
-        </span>
-        <span>{label()}</span>
-        <Show when={!props.collapsed}>
-          <SettingsNavCount tab={linkProps.id} />
-        </Show>
+          aria-selected={activeId() === linkProps.id ? "true" : "false"}
+          aria-controls="studio-settings-content"
+          tabindex={activeId() === linkProps.id ? 0 : -1}
+          class={[
+            "studio-settings-link",
+            { "is-danger": item()?.customClass === "danger" },
+          ]}
+          onClick={() => props.onSelect(linkProps.id)}
+        >
+          <span class="studio-settings-link-icon" aria-hidden="true">
+            {item()?.icon}
+          </span>
+          <span>{label()}</span>
+          <Show when={!props.collapsed}>
+            <SettingsNavCount tab={linkProps.id} />
+          </Show>
         </TooltipTrigger>
         <Show when={props.collapsed}>
-          <TooltipContent class="studio-rail__tooltip">{label()}</TooltipContent>
+          <TooltipContent class="studio-rail__tooltip">
+            {label()}
+          </TooltipContent>
         </Show>
       </Tooltip>
     )
