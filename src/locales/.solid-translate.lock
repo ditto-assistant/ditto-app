@@ -53569,6 +53569,18 @@
     "Your inbox": {
       "hash": "86f39ad7136af624",
       "source": "Your inbox"
+    },
+    "For accounts with access to the inbox-first setup, Ditto asks whether you want help with Gmail first. Connect Gmail to review recent mail, or skip it to explore supported chat apps instead; suggested agents follow as you continue setup.": {
+      "hash": "e89e7201006e2cb2",
+      "source": "For accounts with access to the inbox-first setup, Ditto asks whether you want help with Gmail first. Connect Gmail to review recent mail, or skip it to explore supported chat apps instead; suggested agents follow as you continue setup."
+    },
+    "Set up with Gmail or chat apps": {
+      "hash": "cb6d9ac088b0234d",
+      "source": "Set up with Gmail or chat apps"
+    },
+    "Start setup with your inbox": {
+      "hash": "d4af5a920629c915",
+      "source": "Start setup with your inbox"
     }
   }
 }
