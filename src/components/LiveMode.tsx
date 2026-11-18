@@ -14,6 +14,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
   For,
   lazy,
   Loading,
@@ -448,12 +449,15 @@ export default function LiveMode() {
               liveMode.cameraOn() && "[@media(max-height:500px)]:hidden"
             )}
           >
-            <Loading fallback={null}>
-              <LiveModeFace
-                state={liveMode.state()}
-                amplitude={liveMode.speechAmplitude()}
-              />
-            </Loading>
+            {/* Decorative: a face that fails to load leaves the call as is. */}
+            <Errored fallback={null}>
+              <Loading fallback={null}>
+                <LiveModeFace
+                  state={liveMode.state()}
+                  amplitude={liveMode.speechAmplitude()}
+                />
+              </Loading>
+            </Errored>
           </div>
 
           {/* The preview occupies its own row so it cannot cover the transcript or controls. */}

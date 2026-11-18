@@ -5,6 +5,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
   lazy,
   Loading,
   Match,
@@ -319,21 +320,35 @@ export default function HomeScreen() {
                           </div>
                         </Match>
                         <Match when={remoteControlled()}>
-                          <Loading
+                          <Errored
                             fallback={
                               <div
-                                class="min-h-14 w-full border-t border-border"
-                                aria-hidden="true"
-                              />
+                                class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
+                                role="alert"
+                              >
+                                <T>
+                                  Couldn't load remote control. Reload to try
+                                  again.
+                                </T>
+                              </div>
                             }
                           >
-                            <RemoteControlComposer
-                              threadId={activeThreadId() ?? ""}
-                              controlId={controlId() ?? ""}
-                              session={activeSession()}
-                              remote={remote}
-                            />
-                          </Loading>
+                            <Loading
+                              fallback={
+                                <div
+                                  class="min-h-14 w-full border-t border-border"
+                                  aria-hidden="true"
+                                />
+                              }
+                            >
+                              <RemoteControlComposer
+                                threadId={activeThreadId() ?? ""}
+                                controlId={controlId() ?? ""}
+                                session={activeSession()}
+                                remote={remote}
+                              />
+                            </Loading>
+                          </Errored>
                         </Match>
                         <Match when={!activeGraph().canWrite}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">

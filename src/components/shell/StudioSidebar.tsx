@@ -284,9 +284,17 @@ function StudioDesktopSidebar(props: {
         </Show>
         <Show when={codeActive()}>
           <div class="studio-sidebar-scroll">
-            <Loading fallback={null}>
-              <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
-            </Loading>
+            <Errored
+              fallback={
+                <p class="studio-sidebar-status" role="alert">
+                  <T>Couldn't load Code. Reload to try again.</T>
+                </p>
+              }
+            >
+              <Loading fallback={null}>
+                <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+              </Loading>
+            </Errored>
           </div>
         </Show>
         <Show when={studioActive()}>

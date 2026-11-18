@@ -250,15 +250,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     { search: CapabilitySearch } | undefined
   >(capabilitySearchLoaded ? { search: capabilitySearchLoaded } : undefined)
   let capabilitySearchRequested = !!capabilitySearchLoaded
+  // Loads when the global palette opens. A failed load is logged and tried
+  // again on the next keystroke while the panel is open; until then Features
+  // stays empty and the other groups still answer.
   createEffect(
-    () => props.isOpen && props.sections === undefined,
-    (wantsFeatures) => {
-      if (!wantsFeatures || capabilitySearchRequested) return
+    () => (props.isOpen && props.sections === undefined ? inputValue() : null),
+    (input) => {
+      if (input === null || capabilitySearchRequested) return
       capabilitySearchRequested = true
       loadCapabilitySearch().then(
         (search) => setCapabilitySearch({ search }),
-        () => {
-          // Feature results stay empty; the other groups still answer.
+        (error: unknown) => {
+          console.warn("[quick-search] capability search unavailable", error)
           capabilitySearchRequested = false
         }
       )

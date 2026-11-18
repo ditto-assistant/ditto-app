@@ -53,7 +53,15 @@ const staticProviders: CardProvider[] = [
   // The catalogue (about 90 KB with the manifest) loads the first time a
   // prompt is an app-control request, not with the composer (DITTO-2802).
   async (prompt) => {
-    const { capabilityCard, matchTopic } = await import("./capabilities")
+    let catalogue: typeof import("./capabilities")
+    try {
+      catalogue = await import("./capabilities")
+    } catch (error) {
+      // No card: the prompt goes to the conversation backend as usual.
+      console.warn("[cards] capability catalogue unavailable", error)
+      return null
+    }
+    const { capabilityCard, matchTopic } = catalogue
     const topic = matchTopic(prompt)
     if (!topic) return null
     return { card: capabilityCard(topic), text: `Here's ${topic.title}.` }
