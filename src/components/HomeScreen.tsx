@@ -48,6 +48,7 @@ import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { remoteSessionId } from "@/lib/remoteSessions"
 import { noteSubscriptionCheckoutReturn } from "@/lib/billingHandoff"
+import { settingsHeld } from "@/lib/settingsHold"
 
 export default function HomeScreen() {
   const location = useLocation()
@@ -264,7 +265,9 @@ export default function HomeScreen() {
         <Shell
           chatFeed={
             <div class="flex h-full min-h-0 flex-col">
-              <Show when={location.pathname === "/"}>
+              {/* Each one links to /onboarding, out of the setup chat:
+                  not while it holds (DITTO-2778). */}
+              <Show when={location.pathname === "/" && !settingsHeld()}>
                 <div class="shrink-0 px-4">
                   <PendingOnboardingSetups />
                 </div>

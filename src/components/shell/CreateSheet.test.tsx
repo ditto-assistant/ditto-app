@@ -203,7 +203,7 @@ describe("CreateControl", () => {
     )
   })
 
-  it("offers no Connection (Settings › Apps) during conversational onboarding", async () => {
+  it("offers no Connection or New agent during conversational onboarding", async () => {
     const { setConversationalOnboarding } =
       await import("@/components/onboarding/conversationalOnboardingState")
     setConversationalOnboarding({ uid: "launcher-user", stage: "connect" })
@@ -213,7 +213,10 @@ describe("CreateControl", () => {
       await fireEvent.click(screen.getByRole("button", { name: "Create" }))
       flush()
       await screen.findByRole("dialog")
+      // Connection opens Settings › Apps; setup's agents come from its team
+      // card (DITTO-2778, DITTO-2785).
       expect(screen.queryByRole("button", { name: /Connection/ })).toBeNull()
+      expect(screen.queryByRole("button", { name: /New agent/ })).toBeNull()
       expect(
         screen.getByRole("button", { name: /New chat/ })
       ).toBeInTheDocument()

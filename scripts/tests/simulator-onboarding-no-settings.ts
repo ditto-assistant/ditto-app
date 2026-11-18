@@ -8,7 +8,8 @@
  * it opens every menu the stage reveals (the phone's app menu and chat menu,
  * the account menu, the launcher, the create sheet), presses the Settings
  * shortcut, and fails if anything on screen links to `/settings` or
- * `/connections/apps`, offers a Settings entry, or navigated there.
+ * `/connections/apps`, offers a Settings entry, or navigated there, or if
+ * asking for Settings took the person out of the setup chat.
  *
  * Then it skips setup and runs the same audit expecting the opposite: the
  * Settings entries are back. That is the check's own negative control: an
@@ -197,6 +198,16 @@ async function walk(
     await page.keyboard.press("Control+Comma").catch(() => undefined)
     await page.waitForTimeout(400)
     await check(page, `${where} › settings shortcut`)
+    // Refused, it must leave the setup chat exactly where it was: a refusal
+    // that cleared the chat's opening message dropped onto Home's dashboard.
+    inspected += 1
+    const stillInChat = await page
+      .locator("[data-conversational-welcome]")
+      .first()
+      .isVisible()
+      .catch(() => false)
+    if (!stillInChat)
+      failures.push(`${where}: the Settings shortcut left the setup chat`)
     await closeMenus(page)
   }
 }
@@ -251,54 +262,31 @@ for (const [name, viewport] of [
   await page.waitForTimeout(900)
   await walk(page, `${name} agents`, "onboarding", desktop)
 
+  // Asking for Settings mid-setup only says when it opens: no action that
+  // ends setup and opens Settings (DITTO-2778).
+  await page.keyboard.press("Control+Comma").catch(() => undefined)
+  await page.keyboard.press("Meta+Comma").catch(() => undefined)
+  await page.waitForTimeout(400)
+  inspected += 1
+  const notice = await page
+    .getByText("Settings opens once setup is done.")
+    .first()
+    .isVisible()
+    .catch(() => false)
+  const action = await page
+    .locator('.notification-action:has-text("Skip setup")')
+    .first()
+    .isVisible()
+    .catch(() => false)
+  console.log(`audit ${name} settings notice: shown=${notice} action=${action}`)
+  if (!notice) failures.push(`${name}: no notice said when Settings opens`)
+  if (action) failures.push(`${name}: the Settings notice offers Skip setup`)
+  await page.screenshot({ path: `${OUT}/${name}-settings-notice.png` })
+  await closeMenus(page)
+
   // Control: once setup is skipped, the same audit finds Settings again.
-  if (desktop) {
-    // Asking for Settings mid-setup explains the wait and offers Skip setup;
-    // taking it must actually open Settings, after the dismissal has lifted
-    // the hold (not on a timer that can beat it).
-    await page.keyboard.press("Control+Comma").catch(() => undefined)
-    await page.keyboard.press("Meta+Comma").catch(() => undefined)
-    inspected += 1
-    if (
-      await open(
-        page,
-        '.notification-action:has-text("Skip setup")',
-        `${name} skip from the Settings notice`
-      )
-    ) {
-      const opened = await page
-        .waitForFunction(
-          () =>
-            (
-              document.querySelector("[data-header-page-title]")?.textContent ??
-              ""
-            )
-              .trim()
-              .startsWith("Settings"),
-          null,
-          { timeout: 10_000 }
-        )
-        .then(() => true)
-        .catch(() => false)
-      console.log(
-        `control ${name} skip from the notice opens Settings: ${opened}`
-      )
-      if (!opened)
-        failures.push(`${name}: Skip setup on the notice did not open Settings`)
-      // ...and the notice that offered it is gone, not left over Settings.
-      const stale = await page
-        .getByText("Settings opens once setup is done")
-        .first()
-        .isVisible()
-        .catch(() => false)
-      if (stale)
-        failures.push(`${name}: the Settings notice outlived Skip setup`)
-      await page.screenshot({ path: `${OUT}/${name}-skip-opens-settings.png` })
-    }
-  } else {
-    inspected += 1
-    await open(page, '[data-testid="onboarding-skip"]', `${name} skip setup`)
-  }
+  inspected += 1
+  await open(page, '[data-testid="onboarding-skip"]', `${name} skip setup`)
   await page.waitForTimeout(900)
   await walk(page, `${name} after skip`, "control", desktop)
   await context.close()

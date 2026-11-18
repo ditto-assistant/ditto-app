@@ -1,7 +1,6 @@
 import {
   type Accessor,
   createEffect,
-  flush,
   onCleanup,
   onSettled,
   untrack,
@@ -12,10 +11,8 @@ import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { onboardingStage } from "@/lib/onboardingStage"
 import { onPromptSent } from "@/lib/promptSent"
-import { notifyError } from "@/lib/errors"
-import { answerHeldSettingsRequests, settingsHeld } from "@/lib/settingsHold"
+import { answerHeldSettingsRequests } from "@/lib/settingsHold"
 import { toast } from "@/lib/toast"
-import { requestSettings, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { setConversationalOnboarding } from "./conversationalOnboardingState"
 
@@ -60,42 +57,13 @@ export default function ConversationalOnboardingController(props: {
     else surfaces.openMainAgent()
   })
 
-  // Settings stays shut during setup (DITTO-2778). An action that still asks
-  // for it says so and offers the way out: skipping setup, then Settings.
-  const skipSetupThenOpen = async (tab: string | undefined) => {
-    try {
-      await patch.mutate({ dismissed: true })
-    } catch (error) {
-      // The local mirror records the dismissal before the write, so setup
-      // usually ends in this browser anyway. Only a dismissal that did not
-      // take at all is reported, with a retry.
-      flush()
-      if (settingsHeld()) {
-        notifyError(error, t, {
-          operation: t(msg("Couldn't skip setup")),
-          where: "Onboarding › Skip setup",
-          onRetry: () => void skipSetupThenOpen(tab),
-        })
-        return
-      }
-    }
-    // The hold lifts with the stage, which the dismissal has now moved.
-    flush()
-    if (!settingsHeld()) requestSettings(tab as SettingsSurfaceTab)
-  }
-  // One notice however often Settings is asked for, gone once it is answered.
+  // Settings stays shut during setup (DITTO-2778), and setup never sends
+  // anyone there: apps connect in the chat's cards. An action that still asks
+  // for Settings (a shortcut, say) is told when it opens, once; the way out
+  // of setup stays Skip setup in the chat, which is not a way into Settings.
   const heldNotice = "onboarding:settings-held"
-  const stopAnswering = answerHeldSettingsRequests((tab) => {
-    toast(t(msg("Settings opens once setup is done")), {
-      id: heldNotice,
-      action: {
-        label: t(msg("Skip setup")),
-        onClick: () => {
-          toast.dismiss(heldNotice)
-          void skipSetupThenOpen(tab)
-        },
-      },
-    })
+  const stopAnswering = answerHeldSettingsRequests(() => {
+    toast(t(msg("Settings opens once setup is done.")), { id: heldNotice })
   })
   onCleanup(() => {
     stopAnswering()

@@ -15,6 +15,7 @@ import {
   Show,
 } from "solid-js"
 import type { LiveModeFaceState } from "@/components/LiveModeFace"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import {
   Tooltip,
   TooltipContent,
@@ -222,6 +223,9 @@ export function LiveModeButton(props: {
   const live = useLiveMode()
   const returnToCall = useReturnToLiveCall()
   const { gate, isSimulator } = useSimulatorGate()
+  // Live is one of setup's tools (DITTO-2775): it waits for that stage, so
+  // nothing it can open takes the person out of the setup chat (DITTO-2778).
+  const chrome = useShellChrome()
   if (props.placement === "composer") {
     registerComposerLiveEntry(() => COMPOSER_SURFACES.has(mainSurface()))
   }
@@ -249,36 +253,40 @@ export function LiveModeButton(props: {
     void live.startLiveMode()
   }
   return (
-    <Tooltip placement={props.placement === "header" ? "bottom" : "top"}>
-      <TooltipTrigger
-        type="button"
-        class={cn("live-mode-button", props.class)}
-        data-testid="live-mode-launcher"
-        data-placement={props.placement}
-        data-active={running() ? "true" : undefined}
-        aria-pressed={running() ? "true" : "false"}
-        aria-disabled={blocked() ? "true" : undefined}
-        onClick={activate}
-        aria-label={
-          running()
-            ? desktopLiveRouted()
-              ? t(msg("Stop live mode"))
-              : t(msg("Show live mode"))
-            : t(msg("Start live mode"))
-        }
-        aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
-      >
-        <AudioLines class="brand-icon" aria-hidden="true" />
-      </TooltipTrigger>
-      <TooltipContent>
-        <span class="inline-flex items-center gap-2">
-          {blocked() ? props.disabledReason : t(msg("Talk to Ditto by voice"))}
-          <kbd class="live-dock-kbd" data-testid="live-mode-shortcut-hint">
-            {shortcutDisplayParts(binding()).join(" ")}
-          </kbd>
-        </span>
-      </TooltipContent>
-    </Tooltip>
+    <Show when={chrome.shows("tools") || running()}>
+      <Tooltip placement={props.placement === "header" ? "bottom" : "top"}>
+        <TooltipTrigger
+          type="button"
+          class={cn("live-mode-button", props.class)}
+          data-testid="live-mode-launcher"
+          data-placement={props.placement}
+          data-active={running() ? "true" : undefined}
+          aria-pressed={running() ? "true" : "false"}
+          aria-disabled={blocked() ? "true" : undefined}
+          onClick={activate}
+          aria-label={
+            running()
+              ? desktopLiveRouted()
+                ? t(msg("Stop live mode"))
+                : t(msg("Show live mode"))
+              : t(msg("Start live mode"))
+          }
+          aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
+        >
+          <AudioLines class="brand-icon" aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent>
+          <span class="inline-flex items-center gap-2">
+            {blocked()
+              ? props.disabledReason
+              : t(msg("Talk to Ditto by voice"))}
+            <kbd class="live-dock-kbd" data-testid="live-mode-shortcut-hint">
+              {shortcutDisplayParts(binding()).join(" ")}
+            </kbd>
+          </span>
+        </TooltipContent>
+      </Tooltip>
+    </Show>
   )
 }
 
@@ -472,6 +480,7 @@ export function LiveModeDock(): JSX.Element {
   const t = useT()
   const auth = useAuth()
   const live = useLiveMode()
+  const chrome = useShellChrome()
   const { gate, isSimulator } = useSimulatorGate()
 
   if (simulatorDevtoolsEnabled() && typeof window !== "undefined") {
@@ -549,6 +558,8 @@ export function LiveModeDock(): JSX.Element {
         live.stopLiveMode()
         return
       }
+      // Not until setup reveals its tools (see LiveModeButton).
+      if (!chrome.shows("tools")) return
       start()
     },
     { ignoreInputs: false }

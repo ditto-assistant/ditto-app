@@ -149,12 +149,15 @@ function CreateSheet(props: {
   onChoose: (action: CreateAction["id"]) => void
 }) {
   const t = useT()
-  // "Connection" opens Settings › Apps, which conversational onboarding keeps
-  // shut (DITTO-2778): apps are connected from Ditto's chat there.
+  // Two entries wait for setup to finish (DITTO-2778): "Connection" opens
+  // Settings › Apps (apps connect in Ditto's chat there), and "New agent"
+  // opens its own sheet (setup's agents come from its team card, DITTO-2785).
   const chrome = useShellChrome()
   const actions = () =>
     createActions.filter(
-      (action) => action.id !== "connection" || chrome.shows("settings")
+      (action) =>
+        (action.id !== "connection" && action.id !== "agent") ||
+        chrome.shows("settings")
     )
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let panelRef: HTMLDivElement | undefined

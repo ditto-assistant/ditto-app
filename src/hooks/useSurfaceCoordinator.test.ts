@@ -15,6 +15,7 @@ import {
   setCardSurfaceScope,
   showCards,
 } from "@/components/files/cardSurfaceState"
+import { setSettingsHeld } from "@/lib/settingsHold"
 
 const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
@@ -95,6 +96,38 @@ describe("useSurfaceCoordinator", () => {
       flush()
       flush()
       expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
+      dispose()
+    })
+  })
+
+  it("answers a Settings request held by setup without leaving the setup chat", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      // The setup chat is Main's unsent draft.
+      runWithOwner(null, () => surfaces.openNewChat())
+      flush()
+      flush()
+      expect(pendingAgentThread()?.agentId).toBe("main")
+      setSettingsHeld(true)
+      flush()
+      mocks.requestSettings.mockClear()
+      try {
+        runWithOwner(null, () => surfaces.openSettings("apps"))
+        flush()
+        flush()
+        // Answered (the hold says when Settings opens), and the draft stays:
+        // without it Home showed its dashboard instead (DITTO-2778).
+        expect(mocks.requestSettings).toHaveBeenCalledWith("apps")
+        expect(pendingAgentThread()?.agentId).toBe("main")
+      } finally {
+        setSettingsHeld(false)
+        flush()
+      }
+      // Control: not held, opening Settings leaves the draft, as it always has.
+      runWithOwner(null, () => surfaces.openSettings("apps"))
+      flush()
+      flush()
+      expect(pendingAgentThread()).toBeNull()
       dispose()
     })
   })
