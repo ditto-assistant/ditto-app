@@ -213,6 +213,40 @@ describe("buildDesktopContextMenuTemplate", () => {
     }
   )
 
+  it("opens an approved link in the browser only when the menu action is selected", () => {
+    const url = "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
+    const onOpenLink = vi.fn()
+    const onCopyLink = vi.fn()
+    const template = buildDesktopContextMenuTemplate({
+      hasSelection: false,
+      isEditable: false,
+      linkURL: url,
+      onOpenLink,
+      onCopyLink,
+    })
+
+    expect(template.map((item) => item.label)).toEqual([
+      "Open Link in Browser",
+      "Copy Link Address",
+    ])
+    expect(onOpenLink).not.toHaveBeenCalled()
+    template[0]?.click?.(undefined as never, undefined, undefined as never)
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith(url)
+    expect(onCopyLink).not.toHaveBeenCalled()
+  })
+
+  it("only offers copy for a link with embedded credentials", () => {
+    const template = buildDesktopContextMenuTemplate({
+      hasSelection: false,
+      isEditable: false,
+      linkURL: "https://reader@example.org/notes",
+      onOpenLink: vi.fn(),
+      onCopyLink: vi.fn(),
+    })
+
+    expect(template.map((item) => item.label)).toEqual(["Copy Link Address"])
+  })
+
   it("offers both selected text and the link address when a link is selected", () => {
     const template = buildDesktopContextMenuTemplate({
       canSelectAll: true,

@@ -2,6 +2,10 @@ import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import CreateControl from "./CreateSheet"
+// Settings entry points read the onboarding stage, scoped to this account.
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "launcher-user" }) }),
+}))
 
 const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
@@ -197,5 +201,29 @@ describe("CreateControl", () => {
         screen.getByRole("button", { name: "Create" })
       )
     )
+  })
+
+  it("offers no Connection or New agent during conversational onboarding", async () => {
+    const { setConversationalOnboarding } =
+      await import("@/components/onboarding/conversationalOnboardingState")
+    setConversationalOnboarding({ uid: "launcher-user", stage: "connect" })
+    flush()
+    try {
+      render(() => <CreateControl />)
+      await fireEvent.click(screen.getByRole("button", { name: "Create" }))
+      flush()
+      await screen.findByRole("dialog")
+      // Connection opens Settings › Apps; setup's agents come from its team
+      // card (DITTO-2778, DITTO-2785).
+      expect(screen.queryByRole("button", { name: /Connection/ })).toBeNull()
+      // The agent action's label is "New Ditto".
+      expect(screen.queryByRole("button", { name: /New Ditto/ })).toBeNull()
+      expect(
+        screen.getByRole("button", { name: /New chat/ })
+      ).toBeInTheDocument()
+    } finally {
+      setConversationalOnboarding(null)
+      flush()
+    }
   })
 })

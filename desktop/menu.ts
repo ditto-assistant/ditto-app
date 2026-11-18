@@ -23,6 +23,7 @@ interface DesktopContextMenuOptions {
   isEditable: boolean
   linkURL?: string
   onCopyLink?: (url: string) => void
+  onOpenLink?: (url: string) => void
 }
 
 export function buildDesktopMenuTemplate({
@@ -152,6 +153,7 @@ export function buildDesktopContextMenuTemplate({
   isEditable,
   linkURL,
   onCopyLink,
+  onOpenLink,
 }: DesktopContextMenuOptions): MenuItemConstructorOptions[] {
   const template: MenuItemConstructorOptions[] = []
   if (isEditable) {
@@ -175,16 +177,23 @@ export function buildDesktopContextMenuTemplate({
   }
 
   const link = linkURL ? URL.parse(linkURL) : null
-  if (
-    link &&
-    onCopyLink &&
-    (link.protocol === "http:" || link.protocol === "https:")
-  ) {
-    if (template.length > 0) template.push({ type: "separator" })
-    template.push({
-      label: "Copy Link Address",
-      click: () => onCopyLink(link.href),
-    })
+  if (link && (link.protocol === "http:" || link.protocol === "https:")) {
+    const linkActions: MenuItemConstructorOptions[] = []
+    if (onOpenLink && !link.username && !link.password) {
+      linkActions.push({
+        label: "Open Link in Browser",
+        click: () => onOpenLink(link.href),
+      })
+    }
+    if (onCopyLink) {
+      linkActions.push({
+        label: "Copy Link Address",
+        click: () => onCopyLink(link.href),
+      })
+    }
+    if (template.length && linkActions.length)
+      template.push({ type: "separator" })
+    template.push(...linkActions)
   }
   return template
 }

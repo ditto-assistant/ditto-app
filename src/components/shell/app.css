@@ -171,6 +171,41 @@ body.platform-native.native-keyboard-animating
   box-shadow: var(--app-focus-ring);
 }
 
+/* Touch screens draw no focus box around a text field (DITTO-2861). Text
+   fields match :focus-visible even when tapped, so the studio outline and the
+   ring above drew a dark box around the bare input, inset from the field's own
+   border. The caret and keyboard already show focus; a field that wants a cue
+   gives its container a :focus-within border. Resetting the ring tokens on the
+   field itself neutralises every box-shadow rule built from them, including
+   !important ones, without touching resting shadows or container cues.
+   Hardware keyboards on desktop keep the rings above. */
+@media (hover: none) and (pointer: coarse) {
+  :where(
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [type="file"],
+      [type="color"],
+      [type="image"]
+    ),
+    textarea,
+    select,
+    [contenteditable]:not([contenteditable="false"])
+  ):focus {
+    --app-focus-ring: 0 0 #0000 !important;
+    --tw-ring-shadow: 0 0 #0000 !important;
+    --tw-ring-offset-shadow: 0 0 #0000 !important;
+    outline: none !important;
+  }
+  .directory-search:focus-within {
+    box-shadow: none !important;
+  }
+}
+
 .product-shell button:disabled,
 .portal-scope button:disabled {
   cursor: not-allowed;
@@ -15861,11 +15896,6 @@ html.dark
 
 .voice-choice-detail {
   color: var(--app-muted);
-}
-
-.voice-choice-recommended {
-  background: var(--app-surface);
-  color: var(--app-ink);
 }
 
 .voice-choice:is([aria-checked="true"], [aria-pressed="true"])

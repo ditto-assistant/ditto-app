@@ -33,6 +33,12 @@ describe("merge error copy", () => {
       "That account can't receive files yet",
     ],
     [500, "account_merge_failed", "The merge didn't finish"],
+    [409, "space_merge_saving", "Ditto is still saving the latest memories"],
+    [
+      409,
+      "account_merge_saving",
+      "Ditto is still saving this account's latest memories",
+    ],
   ])("%s %s reads as %s", (status, code, title) => {
     const ue = toUserFacingError(backend(status, code))
     expect(ue.title).toBe(title)
@@ -41,6 +47,16 @@ describe("merge error copy", () => {
     // The backend's own wording never reaches the screen.
     expect(`${ue.title} ${ue.message}`).not.toContain("internal")
   })
+
+  it.each(["space_merge_saving", "account_merge_saving"])(
+    "%s asks to wait and try again, without feedback",
+    (code) => {
+      const ue = toUserFacingError(backend(409, code))
+      expect(ue.action).toBe("wait")
+      expect(ue.retryable).toBe(true)
+      expect(ue.reportable).toBe(false)
+    }
+  )
 
   it("asks for a fix, not feedback, when the input is wrong", () => {
     const ue = toUserFacingError(

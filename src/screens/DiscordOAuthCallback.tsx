@@ -1,4 +1,4 @@
-import { createSignal, onSettled } from "solid-js"
+import { createSignal, onSettled, Show } from "solid-js"
 import { msg, useT } from "@/i18n"
 import {
   createDiscordNativeCallbackURL,
@@ -13,6 +13,7 @@ import {
 export default function DiscordOAuthCallback() {
   const t = useT()
   const [message, setMessage] = createSignal(t(msg("Connecting Discord...")))
+  const [nativeReturnURL, setNativeReturnURL] = createSignal("")
 
   onSettled(() => {
     const params = new URLSearchParams(window.location.search)
@@ -31,9 +32,9 @@ export default function DiscordOAuthCallback() {
     }
 
     setMessage(t(msg("Returning to Ditto...")))
-    window.location.href = createDiscordNativeCallbackURL(
-      window.location.search
-    )
+    const nativeURL = createDiscordNativeCallbackURL(window.location.search)
+    setNativeReturnURL(nativeURL)
+    window.location.assign(nativeURL)
 
     window.setTimeout(() => {
       setMessage(t(msg("Return to Ditto to finish connecting Discord.")))
@@ -41,8 +42,20 @@ export default function DiscordOAuthCallback() {
   })
 
   return (
-    <div class="flex items-center justify-center h-screen">
-      <p class="text-muted-foreground">{message()}</p>
+    <div class="flex h-screen items-center justify-center p-6">
+      <div class="flex flex-col items-center gap-4 text-center">
+        <p class="text-muted-foreground">{message()}</p>
+        <Show when={nativeReturnURL()}>
+          {(url) => (
+            <a
+              class="inline-flex min-h-11 items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+              href={url()}
+            >
+              {t(msg("Open Ditto"))}
+            </a>
+          )}
+        </Show>
+      </div>
     </div>
   )
 }

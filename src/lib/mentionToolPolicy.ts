@@ -37,6 +37,21 @@ export interface MentionTarget {
   id: string
 }
 
+/**
+ * What an @mention option grants, for the policy: what it sends, not how it
+ * is drawn. A branded connector's server is drawn as an app but is still an
+ * `mcp_server` mention of that server.
+ */
+export function mentionPolicyTarget(option: {
+  kind: MentionTargetKind
+  contextMention?: { type: string; id: string }
+}): MentionTarget {
+  const mention = option.contextMention
+  if (mention?.type === "mcp_server")
+    return { kind: "mcp_server", id: mention.id }
+  return { kind: option.kind, id: mention?.id ?? "" }
+}
+
 const GITHUB_CONNECTIONS = ["github-app", "github"]
 const GOOGLE_WORKSPACE_CONNECTION = "google-workspace"
 

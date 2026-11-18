@@ -55,20 +55,26 @@ export function createLazyRead<K, T>(
   // rebuilds an equal key object (every feed query emission does) must not
   // abort and restart a read. An effect source alone re-ran on each one, and
   // a restarted read at a stale revision fed the 409 reload in a loop.
-  const currentId = createMemo(() => {
-    const value = key()
-    return value === undefined ? undefined : id(value)
-  })
-  createEffect(currentId, (current) => {
-    if (current === undefined) {
+  // The memo also carries the key itself, so the effect callback never calls
+  // `key()`: a key built from component props can run prop getters that
+  // create memos, which Solid forbids outside an owner (an effect callback
+  // has none) and which crashed the chat feed in dev (DITTO-2860).
+  const current = createMemo<{ id: string; value: K } | undefined>(
+    () => {
+      const value = key()
+      return value === undefined ? undefined : { id: id(value), value }
+    },
+    { equals: (a, b) => a?.id === b?.id }
+  )
+  createEffect(current, (read) => {
+    if (read === undefined) {
       setData(() => undefined)
       setDataId(undefined)
       setError(() => undefined)
       setLoading(false)
       return
     }
-    const value = untrack(key)
-    if (value === undefined) return
+    const { id: readId, value } = read
     const controller = new AbortController()
     let settled = false
     lazyReadStats.started++
@@ -82,7 +88,7 @@ export function createLazyRead<K, T>(
         lazyReadStats.settled++
         lazyReadStats.inFlight--
         setData(() => result)
-        setDataId(current)
+        setDataId(readId)
         setLoading(false)
       },
       (failure: unknown) => {

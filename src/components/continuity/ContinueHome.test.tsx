@@ -214,10 +214,13 @@ describe("month card on Home", () => {
 
   it("keeps Home when the card fails", async () => {
     mocks.monthCardThrows = true
-    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const cardFailed = Promise.withResolvers<void>()
+    vi.spyOn(console, "warn").mockImplementation((message) => {
+      if (message === "[home] month card unavailable") cardFailed.resolve()
+    })
     render(() => <ContinueHomeContent />)
     expect(await screen.findByText("Welcome, Sam.")).toBeInTheDocument()
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await cardFailed.promise
     expect(screen.queryByTestId("home-month")).toBeNull()
     expect(
       screen.getByRole("region", { name: "Pick up where you left off" })
