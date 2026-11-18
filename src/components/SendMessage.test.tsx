@@ -58,6 +58,7 @@ vi.mock("@/hooks/useResourceBilling", () => ({
 }))
 import { registerCardProvider } from "@/a2ui/providers/live"
 import { requestLivePrompt } from "@/lib/livePromptEvents"
+import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
   clearPendingAgentThread,
@@ -16158,6 +16159,30 @@ describe("sending from Home without a draft", () => {
     expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
     expect(mainSurface()).toBe("new-chat")
     await receipt
+  })
+
+  it("holds an aside before consent and sends it once consent is given (DITTO-2776)", async () => {
+    setMainSurface("new-chat")
+    setConversationalOnboarding({ uid: "consent-test", stage: "consent" })
+    try {
+      renderSendMessage()
+      // A Live voice prompt is an aside, like a retry or an error report.
+      const held = await requestLivePrompt({
+        text: "ask research about Lisbon",
+        threadId: "research-thread",
+      })
+      expect(held).toMatchObject({ status: "blocked" })
+      expect(mockPrompt).not.toHaveBeenCalled()
+    } finally {
+      setConversationalOnboarding(null)
+    }
+    // Released: the same aside goes.
+    const sent = requestLivePrompt({
+      text: "ask research about Lisbon",
+      threadId: "research-thread",
+    })
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    await sent
   })
 
   it("delivers a Home message placed into an existing chat", async () => {

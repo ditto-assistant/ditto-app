@@ -247,12 +247,25 @@ export function visibleMergeRequests(
   return requests.filter((request) => {
     if (request.status === "pending") return Date.parse(request.expiresAt) > now
     if (request.status === "running") return true
-    if (request.status === "completed" || request.status === "failed") {
+    if (request.status === "failed") {
       const done = Date.parse(request.completedAt ?? "")
       return Number.isNaN(done) || now - done < week
     }
     return false
   })
+}
+
+/** Finished merges, newest first: the account's record of what came into it. */
+export function mergeHistory(
+  requests: readonly AccountMergeRequest[]
+): AccountMergeRequest[] {
+  return requests
+    .filter((request) => request.status === "completed")
+    .sort(
+      (a, b) =>
+        (Date.parse(b.completedAt ?? "") || 0) -
+        (Date.parse(a.completedAt ?? "") || 0)
+    )
 }
 
 /**
