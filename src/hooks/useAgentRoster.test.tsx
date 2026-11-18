@@ -152,12 +152,14 @@ it("retries a refresh whose agent-list refetch failed when the update is replaye
   })
   // The roster refetch succeeds but the agent list does not.
   await adopt(update(id, 2, ["Scout"]))
-  await new Promise((settle) => setTimeout(settle, 0))
   expect(agentListFails).toBe(false)
   expect(rosterRefreshes(id, "u1")).toBe(1)
-  // Replaying the update refreshes again, this time in full.
-  await adopt(update(id, 2, ["Scout"]))
-  await waitFor(() => expect(rosterRefreshes(id, "u1")).toBe(2))
+  // Once the failed refresh is forgotten, replaying the update refreshes
+  // again, this time in full. A replay before then refetches nothing.
+  await waitFor(async () => {
+    await adopt(update(id, 2, ["Scout"]))
+    expect(rosterRefreshes(id, "u1")).toBe(2)
+  })
   // Refreshed now: another replay refetches nothing.
   await adopt(update(id, 2, ["Scout"]))
   await Promise.resolve()
