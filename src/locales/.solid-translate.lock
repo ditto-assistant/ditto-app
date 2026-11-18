@@ -53453,6 +53453,38 @@
     "Simpler Live settings": {
       "hash": "fd3f045419008f09",
       "source": "Simpler Live settings"
+    },
+    "Clearer Settings navigation": {
+      "source": "Clearer Settings navigation",
+      "hash": "ef984476dd6a4241"
+    },
+    "Couldn't load Code. Reload to try again.": {
+      "source": "Couldn't load Code. Reload to try again.",
+      "hash": "368960092d7826ad"
+    },
+    "Couldn't load remote control. Reload to try again.": {
+      "source": "Couldn't load remote control. Reload to try again.",
+      "hash": "622a9c4bb9374eca"
+    },
+    "Find your way around Settings": {
+      "source": "Find your way around Settings",
+      "hash": "03f5e418f969026a"
+    },
+    "The Settings button changes to a back arrow when you enter Settings, making it clear how to return. On the collapsed sidebar, tooltips identify Settings sections and the Settings or Exit settings button.": {
+      "source": "The Settings button changes to a back arrow when you enter Settings, making it clear how to return. On the collapsed sidebar, tooltips identify Settings sections and the Settings or Exit settings button.",
+      "hash": "40dbc2541a022fe8"
+    },
+    "Connector Chat, Code, Memories, Remote Control, and Quick Search now load when you open or use them, reducing work when Ditto starts. If Quick Search has trouble loading, it retries when you type again; Code and Remote Control show a reload hint if they cannot load.": {
+      "hash": "ef6511bd7a543c71",
+      "source": "Connector Chat, Code, Memories, Remote Control, and Quick Search now load when you open or use them, reducing work when Ditto starts. If Quick Search has trouble loading, it retries when you type again; Code and Remote Control show a reload hint if they cannot load."
+    },
+    "Less to load at startup": {
+      "hash": "5c4a5dd84219cbf1",
+      "source": "Less to load at startup"
+    },
+    "Load features when you need them": {
+      "hash": "a74a9ba787d74d2c",
+      "source": "Load features when you need them"
     }
   }
 }
