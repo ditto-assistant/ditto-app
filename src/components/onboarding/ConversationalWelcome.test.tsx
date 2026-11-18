@@ -72,6 +72,20 @@ vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
     )
   },
 }))
+// A refused setup write is reported with a retry that patches directly.
+const errors = vi.hoisted(() => ({
+  notifyError: vi.fn(),
+  patchOnboardingProfile: vi.fn(async (_body: unknown) => ({})),
+  completion: vi.fn(),
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: errors.notifyError }))
+vi.mock("@/api/onboardingProfile", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/onboardingProfile")>()),
+  patchOnboardingProfile: errors.patchOnboardingProfile,
+}))
+vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
+  useComposioConnectionCompletion: errors.completion,
+}))
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <p>Provider keys form</p>,
 }))
@@ -333,5 +347,55 @@ describe("ConversationalWelcome setup conversation", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("setup-provider-keys")).toBeNull()
     )
+  })
+
+  it("says when the answer could not be saved, and retries the same answer", async () => {
+    patch.mutate.mockImplementation(async () => {
+      throw new Error("offline")
+    })
+    agreed({ apps })
+    await fireEvent.click(screen.getByTestId("setup-connect-skip"))
+    const body = {
+      steps: { apps: "skipped", inbox: "skipped", messaging: "skipped" },
+    }
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith(body)
+    await waitFor(() => expect(errors.notifyError).toHaveBeenCalledOnce())
+    const options = errors.notifyError.mock.calls[0]![2] as {
+      operation: string
+      onRetry: () => void
+    }
+    expect(options.operation).toBe("Couldn't save your answer")
+    // The retry sends the same answer again, straight to the server.
+    options.onRetry()
+    expect(errors.patchOnboardingProfile).toHaveBeenCalledExactlyOnceWith(body)
+  })
+
+  it("says when skipping setup could not be saved, with a retry", async () => {
+    patch.mutate.mockImplementation(async () => {
+      throw new Error("offline")
+    })
+    agreed({ apps })
+    await fireEvent.click(screen.getByTestId("onboarding-skip"))
+    await waitFor(() => expect(errors.notifyError).toHaveBeenCalledOnce())
+    const options = errors.notifyError.mock.calls[0]![2] as {
+      operation: string
+      onRetry: () => void
+    }
+    expect(options.operation).toBe("Couldn't skip setup")
+    options.onRetry()
+    expect(errors.patchOnboardingProfile).toHaveBeenCalledExactlyOnceWith({
+      dismissed: true,
+    })
+  })
+
+  it("keeps verifying a reply-less connection after the card folds away", () => {
+    // Answered: the card is gone, the setup chat is still on screen.
+    publishSetupSteps(owner, {
+      uid: "u1",
+      steps: { terms: "completed", apps: "skipped" },
+    })
+    agreed({ apps })
+    expect(card.rendered).toEqual([])
+    expect(errors.completion).toHaveBeenCalled()
   })
 })

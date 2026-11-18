@@ -20,6 +20,7 @@ import {
   awaitingConsent,
   type ConversationalOnboardingPhase,
 } from "./conversationalOnboardingState"
+import { reportSetupWrite } from "./reportSetupWrite"
 import SetupConversation from "./SetupConversation"
 import { initialSignupEmailChoices } from "./SignupEmailChoices"
 import { useAcceptTerms } from "./useAcceptTerms"
@@ -126,8 +127,13 @@ export default function ConversationalWelcome(props: {
   }
 
   const skipSetup = () => {
-    // Same: this browser treats setup as skipped even if the write fails.
-    void patch.mutate({ dismissed: true }).catch(() => undefined)
+    // Same: this browser treats setup as skipped even if the write fails,
+    // and a refused write says so with a retry.
+    const body = { dismissed: true }
+    reportSetupWrite(patch.mutate(body), body, t, {
+      operation: t(msg("Couldn't skip setup")),
+      where: "Setup chat › Skip setup",
+    })
   }
 
   return (

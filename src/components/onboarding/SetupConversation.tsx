@@ -6,11 +6,13 @@ import {
 } from "@/components/chat-message/ChatAppConnectionsCard"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
+import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
 import { closeSetupAside, setupAside } from "@/lib/setupAside"
 import type { JSX } from "@solidjs/web"
 import { useSetupSteps } from "./conversationalOnboardingState"
+import { reportSetupWrite } from "./reportSetupWrite"
 import { connectStepAnswer, connectStepRecord } from "./setupConnectStep"
 
 // Only a provider-key request in setup loads the keys form.
@@ -46,12 +48,23 @@ export default function SetupConversation(props: {
   const answer = () => connectStepAnswer(steps())
   const offersApps = () => props.apps === undefined || props.apps.length > 0
 
+  // A Gmail or Calendar connection started in the card asks for no reply, so
+  // its verification is this chat's to finish: the card folds away once the
+  // step is answered, and this keeps checking the attempt (it polls only
+  // while one is pending).
+  useComposioConnectionCompletion()
+
   const answerConnectStep = (connected: readonly ChatAppDiscoveryApp[]) => {
-    // Optimistic, like the Terms step: the local mirror keeps the answer if
-    // the write fails.
-    void patch
-      .mutate({ steps: connectStepRecord(connected.map((app) => app.slug)) })
-      .catch(() => undefined)
+    // The answer is fixed when the person gives it, so a retry sends the
+    // same one. Optimistic, like the Terms step: the chat moves on, and a
+    // refused write says so with a retry.
+    const body = {
+      steps: connectStepRecord(connected.map((app) => app.slug)),
+    }
+    reportSetupWrite(patch.mutate(body), body, t, {
+      operation: t(msg("Couldn't save your answer")),
+      where: "Setup chat › Connect apps",
+    })
   }
 
   return (
