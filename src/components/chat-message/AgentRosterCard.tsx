@@ -184,7 +184,12 @@ export function AgentRosterCard(props: {
       draft[id] = true
     })
     const queue = available()
-    for (const agent of queue) setRow(rowKey(id, agent.id), { queued: true })
+    // An agent already being added keeps showing its own progress: its add
+    // is not repeated, and Create all must not relabel or clear its row.
+    for (const agent of queue) {
+      const key = rowKey(id, agent.id)
+      if (!inFlight.has(key)) setRow(key, { queued: true })
+    }
     try {
       for (const agent of queue) await addAgent(agent)
     } finally {

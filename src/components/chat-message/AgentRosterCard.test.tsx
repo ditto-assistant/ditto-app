@@ -374,6 +374,39 @@ describe("AgentRosterCard", () => {
     )
   })
 
+  it("keeps an add already in flight showing as adding when Create all starts", async () => {
+    setServerState(state())
+    const base = addImpl
+    const releases = new Map<string, () => void>()
+    addImpl = (a) =>
+      new Promise((resolve) => {
+        releases.set(a.id, () => resolve(base(a)))
+      })
+    render(() => <AgentRosterCard card={card} />)
+    fireEvent.click(screen.getByRole("button", { name: "Add Deal Notes" }))
+    await waitFor(() =>
+      expect(row("Deal Notes").dataset.entryStatus).toBe("adding")
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Create all" }))
+    await waitFor(() =>
+      expect(row("Lead Follow-up").dataset.entryStatus).toBe("adding")
+    )
+    expect(row("Deal Notes").dataset.entryStatus).toBe("adding")
+    // Create all finishes the others; the earlier add still owns its row.
+    releases.get("aaaa1111")!()
+    await waitFor(() => expect(releases.has("bbbb2222")).toBe(true))
+    releases.get("bbbb2222")!()
+    await waitFor(() =>
+      expect(row("Pipeline Watch").dataset.entryStatus).toBe("added")
+    )
+    expect(row("Deal Notes").dataset.entryStatus).toBe("adding")
+    expect(addCalls.filter((agentId) => agentId === "cccc3333")).toHaveLength(1)
+    releases.get("cccc3333")!()
+    await waitFor(() =>
+      expect(row("Deal Notes").dataset.entryStatus).toBe("added")
+    )
+  })
+
   it("records Not now and keeps the agents addable", async () => {
     setServerState(state())
     render(() => <AgentRosterCard card={card} />)
