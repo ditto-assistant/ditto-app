@@ -919,6 +919,25 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
+  it("lets a recent chat clicked before the paint win over a pending agent open", async () => {
+    mocks.sessions = [
+      thread("ops-today", {
+        agentId: "ops",
+        lastActivityAt: new Date(Date.now() - 7_200_000).toISOString(),
+      }),
+    ]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^ops-today/ }))
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("ops-today")
+    // The agent open that was waiting for the paint never runs: let that
+    // frame and the task after it pass.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0))
+    )
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("ops-today")
+  })
+
   it("opens Ditto on its conversation's latest messages", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ditto" }))

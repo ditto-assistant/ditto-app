@@ -93,31 +93,45 @@ export function createRetainedOpen(
  * For a click whose visible answer is cheap (a row's selection) but whose
  * consequence is not (mounting another surface): commit the answer in the
  * click's own flush, then do the rest here, so the click paints first instead
- * of waiting for everything it causes (DITTO-2802). A hidden tab runs no
- * animation frames, so a timeout runs `fn` if no frame comes.
+ * of waiting for everything it causes (DITTO-2802).
+ *
+ * A page that is not visible paints nothing and runs no animation frames, so
+ * there `fn` runs on the next task, and a page hidden while waiting runs it at
+ * once. A visible page waits for its frame however long a janky frame takes:
+ * a short timeout would run `fn` before the paint it exists to wait for. The
+ * last-resort timeout only covers a frame that never comes.
  */
 export function afterNextPaint(
   fn: () => void,
-  { fallbackMs = 100 }: { fallbackMs?: number } = {}
+  { lastResortMs = 2000 }: { lastResortMs?: number } = {}
 ): () => void {
   let done = false
+  let frame: number | undefined
   let task: ReturnType<typeof setTimeout> | undefined
+  let lastResort: ReturnType<typeof setTimeout> | undefined
+  const stop = () => {
+    done = true
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    clearTimeout(task)
+    clearTimeout(lastResort)
+    document.removeEventListener("visibilitychange", onVisibility)
+  }
   const run = () => {
     if (done) return
-    done = true
-    cancelAnimationFrame(frame)
-    clearTimeout(task)
-    clearTimeout(fallback)
+    stop()
     fn()
   }
-  const frame = requestAnimationFrame(() => {
+  const onVisibility = () => {
+    if (document.visibilityState !== "visible") run()
+  }
+  if (document.visibilityState !== "visible") {
+    task = setTimeout(run, 0)
+    return stop
+  }
+  document.addEventListener("visibilitychange", onVisibility)
+  frame = requestAnimationFrame(() => {
     task = setTimeout(run, 0)
   })
-  const fallback = setTimeout(run, fallbackMs)
-  return () => {
-    done = true
-    cancelAnimationFrame(frame)
-    clearTimeout(task)
-    clearTimeout(fallback)
-  }
+  lastResort = setTimeout(run, lastResortMs)
+  return stop
 }

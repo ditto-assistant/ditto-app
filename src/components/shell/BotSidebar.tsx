@@ -440,6 +440,14 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       }
     })
   }
+  // Any other open from this pane supersedes an agent open still waiting for
+  // the paint; otherwise that callback would reopen the agent over it.
+  const dropPendingOpen = (): void => {
+    cancelPendingOpen?.()
+    cancelPendingOpen = undefined
+    pendingOpen = undefined
+    setPendingAgentId(null)
+  }
   onCleanup(() => cancelPendingOpen?.())
 
   /** The row's selection: a click not yet opened wins over the open chat. */
@@ -479,6 +487,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       props.onNavigate?.()
     })
   const openRecent = (agent: ChatAgent, session: Session): void => {
+    dropPendingOpen()
     threads.registerThreadMetadata(session, [agent])
     surfaces.openThread(session.id)
     props.onNavigate?.()
@@ -893,6 +902,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                             type="button"
                             class="bot-row__open"
                             onClick={() => {
+                              dropPendingOpen()
                               surfaces.openThread(threadId)
                               props.onNavigate?.()
                             }}
