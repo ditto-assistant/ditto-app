@@ -52773,6 +52773,54 @@
     "When your account has access to conversational onboarding, Ditto reveals app navigation as you complete setup steps. Ditto remembers your progress if you reload or switch accounts, so the interface reflects the setup still needed for the account you return to.": {
       "hash": "f466985597d0f685",
       "source": "When your account has access to conversational onboarding, Ditto reveals app navigation as you complete setup steps. Ditto remembers your progress if you reload or switch accounts, so the interface reflects the setup still needed for the account you return to."
+    },
+    "{{target}} is asked to approve. If it does, {{account}}'s Spaces, chats, files and purchased credits move there and {{account}} is deleted.": {
+      "hash": "f5d823ba659b6fd6",
+      "source": "{{target}} is asked to approve. If it does, {{account}}'s Spaces, chats, files and purchased credits move there and {{account}} is deleted."
+    },
+    "Before a merge, Ditto identifies the account the merge will remove. When you request a merge for another account to approve, the confirmation makes clear that both accounts remain intact until they approve. After a merge, Ditto refreshes your chats, agents, memories, and files to show the updated account or Space.": {
+      "hash": "b002a3b6b91d1980",
+      "source": "Before a merge, Ditto identifies the account the merge will remove. When you request a merge for another account to approve, the confirmation makes clear that both accounts remain intact until they approve. After a merge, Ditto refreshes your chats, agents, memories, and files to show the updated account or Space."
+    },
+    "Delete {{account}}": {
+      "hash": "9b255ea013716f3c",
+      "source": "Delete {{account}}"
+    },
+    "Delete {{account}}?": {
+      "hash": "eff0a10ef05d7560",
+      "source": "Delete {{account}}?"
+    },
+    "Find a subject searches your whole graph, including subjects that aren’t currently shown on the Memories map, so you can find and open them from the results.": {
+      "hash": "8395a2200be7af8b",
+      "source": "Find a subject searches your whole graph, including subjects that aren’t currently shown on the Memories map, so you can find and open them from the results."
+    },
+    "Find subjects across your memories": {
+      "hash": "ee52684367ff0896",
+      "source": "Find subjects across your memories"
+    },
+    "Its Spaces, chats, files and purchased credits move into {{target}}. Then {{account}} is deleted and can't be signed in to again. This can't be undone.": {
+      "hash": "0d89d44bb73ee8ba",
+      "source": "Its Spaces, chats, files and purchased credits move into {{target}}. Then {{account}} is deleted and can't be signed in to again. This can't be undone."
+    },
+    "Know what happens before a merge": {
+      "hash": "69b0569e2a6f68dc",
+      "source": "Know what happens before a merge"
+    },
+    "Merge {{account}} into {{target}}?": {
+      "hash": "11df04c130a28c03",
+      "source": "Merge {{account}} into {{target}}?"
+    },
+    "More matches not shown on the map": {
+      "hash": "f03059f6247305e8",
+      "source": "More matches not shown on the map"
+    },
+    "Search beyond the subjects shown on the map": {
+      "hash": "ba177ce8e28be3e3",
+      "source": "Search beyond the subjects shown on the map"
+    },
+    "Send merge request": {
+      "hash": "7c8e16543eb03305",
+      "source": "Send merge request"
     }
   }
 }
