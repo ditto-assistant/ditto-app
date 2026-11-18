@@ -145,10 +145,12 @@ export function useAdoptRosterUpdate() {
     const queryKey = [AGENT_ROSTER_QUERY_KEY, rosterId, uid]
     const cached = queryClient.getQueryData<AgentRosterState>(queryKey)
     // Nothing to read again: the server state already has this revision and
-    // the change created no one.
+    // the change created no one. The state's own revision counts too, since
+    // its card is optional.
     const known =
       update.created.length === 0 &&
-      (cached?.card?.revision ?? 0) >= (update.card.revision ?? 1)
+      Math.max(cached?.revision ?? 0, cached?.card?.revision ?? 0) >=
+        (update.card.revision ?? 1)
     const key = [uid, rosterId, update.card.revision ?? 1, ...update.created]
       .map(String)
       .join("|")

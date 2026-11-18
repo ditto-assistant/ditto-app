@@ -99,6 +99,17 @@ it("refreshes a replayed update once, and not at all for a revision the server s
   expect(latestUpdatedCard(id)?.revision).toBe(2)
 })
 
+it("knows a revision from the server state's own revision when it kept no card", async () => {
+  const { client, adopt, rosterRefreshes } = setup()
+  const id = rosterId(9)
+  client.setQueryData(["agentRoster", id, "u1"], { rosterId: id, revision: 3 })
+  await adopt(update(id, 3))
+  expect(rosterRefreshes(id, "u1")).toBe(0)
+  // A newer revision than the state has is still read again.
+  await adopt(update(id, 4))
+  expect(rosterRefreshes(id, "u1")).toBe(1)
+})
+
 it("keeps the newest card for recent rosters only", async () => {
   const { adopt } = setup()
   const ids = Array.from({ length: 40 }, (_, i) => rosterId(100 + i))
