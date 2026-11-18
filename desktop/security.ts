@@ -297,7 +297,11 @@ export function shouldGrantDesktopPermissionRequest({
     })
   }
 
-  if (!CLIPBOARD_WRITE_PERMISSIONS.has(permission)) return false
+  if (
+    permission !== "fullscreen" &&
+    !CLIPBOARD_WRITE_PERMISSIONS.has(permission)
+  )
+    return false
 
   return isTrustedDesktopPermissionSource({
     desktopAppOrigin,
@@ -333,7 +337,11 @@ export function shouldGrantDesktopPermissionCheck({
     })
   }
 
-  if (!CLIPBOARD_WRITE_PERMISSIONS.has(permission)) return false
+  if (
+    permission !== "fullscreen" &&
+    !CLIPBOARD_WRITE_PERMISSIONS.has(permission)
+  )
+    return false
 
   return isTrustedDesktopPermissionSource({
     desktopAppOrigin,

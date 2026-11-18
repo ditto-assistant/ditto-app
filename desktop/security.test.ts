@@ -479,6 +479,56 @@ describe("desktop security policy", () => {
     ).toBe(false)
   })
 
+  it("allows fullscreen in the trusted main app frame", () => {
+    for (const origin of [hostedOrigin, "http://localhost:3000"]) {
+      expect(
+        shouldGrantDesktopPermissionRequest({
+          desktopAppOrigin: origin,
+          isMainFrame: true,
+          permission: "fullscreen",
+          requestingUrl: `${origin}/files`,
+          securityOrigin: origin,
+        })
+      ).toBe(true)
+      expect(
+        shouldGrantDesktopPermissionCheck({
+          desktopAppOrigin: origin,
+          isMainFrame: true,
+          permission: "fullscreen",
+          requestingOrigin: origin,
+          securityOrigin: origin,
+        })
+      ).toBe(true)
+    }
+  })
+
+  it.each([
+    { isMainFrame: false, origin: hostedOrigin },
+    { isMainFrame: undefined, origin: hostedOrigin },
+    { isMainFrame: true, origin: "https://evil.example" },
+    { isMainFrame: true, origin: "https://assistant.heyditto.ai.evil.example" },
+    { isMainFrame: true, origin: "null" },
+  ])("denies fullscreen outside a trusted main frame: %j", (source) => {
+    expect(
+      shouldGrantDesktopPermissionRequest({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: source.isMainFrame,
+        permission: "fullscreen",
+        requestingUrl: `${hostedOrigin}/files`,
+        securityOrigin: source.origin,
+      })
+    ).toBe(false)
+    expect(
+      shouldGrantDesktopPermissionCheck({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: source.isMainFrame,
+        permission: "fullscreen",
+        requestingOrigin: source.origin,
+        webContentsUrl: `${hostedOrigin}/files`,
+      })
+    ).toBe(false)
+  })
+
   it("allows trusted main-frame clipboard writes", () => {
     expect(
       shouldGrantDesktopPermissionRequest({
