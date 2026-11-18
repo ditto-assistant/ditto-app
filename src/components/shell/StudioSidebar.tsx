@@ -47,7 +47,6 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
-import { CodeSidebarPanel } from "@/components/code/CodeSidebarPanel"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -61,6 +60,12 @@ import "./StudioSidebar.css"
 const FilesSidebarDirectory = lazy(() =>
   import("../files/FilesSurface").then((module) => ({
     default: module.FilesSidebarDirectory,
+  }))
+)
+// The Code panel is only on screen in the Code view (DITTO-2802).
+const CodeSidebarPanel = lazy(() =>
+  import("@/components/code/CodeSidebarPanel").then((module) => ({
+    default: module.CodeSidebarPanel,
   }))
 )
 
@@ -301,7 +306,17 @@ function StudioDesktopSidebar(props: {
         </Show>
         <Show when={codeActive()}>
           <div class="studio-sidebar-scroll">
-            <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+            <Errored
+              fallback={
+                <p class="studio-sidebar-status" role="alert">
+                  <T>Couldn't load Code. Reload to try again.</T>
+                </p>
+              }
+            >
+              <Loading fallback={null}>
+                <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+              </Loading>
+            </Errored>
           </div>
         </Show>
         <Show when={studioActive()}>

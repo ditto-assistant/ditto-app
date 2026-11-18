@@ -581,8 +581,9 @@ describe("Studio sidebar: the agents pane", () => {
     render(() => <StudioSidebar />)
     const code = document.getElementById("desktop-context-pane")!
     expect(code).toHaveAccessibleName("Code")
+    // The Code panel loads on demand (DITTO-2802).
     expect(
-      within(code).getByRole("navigation", { name: "Code tasks" })
+      await within(code).findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
     cleanup()
 
