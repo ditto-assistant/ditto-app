@@ -9,6 +9,7 @@ import { EMPTY_SPACE_MERGE_SUMMARY } from "@/api/spaceMerge"
 import {
   buildMergePlan,
   canContinue,
+  reviewBlockReason,
   defaultSpaceChoices,
   emailsMatch,
   mergeLocks,
@@ -215,6 +216,34 @@ describe("wizard step gating", () => {
     expect(canContinue("review", { ...ready, hasOtherAccount: false })).toBe(
       false
     )
+  })
+})
+
+describe("review block reason", () => {
+  const ready: WizardGate = {
+    hasOtherAccount: true,
+    previewReady: true,
+    blocked: false,
+    planValid: true,
+    confirmed: true,
+    running: false,
+  }
+
+  it("names why the last step can't run, and agrees with canContinue", () => {
+    expect(reviewBlockReason(ready)).toBeUndefined()
+    const cases: [Partial<WizardGate>, string][] = [
+      [{ running: true }, "running"],
+      [{ hasOtherAccount: false }, "other_account"],
+      [{ previewReady: false }, "preview"],
+      [{ blocked: true }, "blocked"],
+      [{ planValid: false }, "plan"],
+      [{ confirmed: false }, "confirm"],
+    ]
+    for (const [change, reason] of cases) {
+      const gate = { ...ready, ...change }
+      expect(reviewBlockReason(gate)).toBe(reason)
+      expect(canContinue("review", gate)).toBe(false)
+    }
   })
 })
 

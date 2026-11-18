@@ -15898,11 +15898,6 @@ html.dark
   color: var(--app-muted);
 }
 
-.voice-choice-recommended {
-  background: var(--app-surface);
-  color: var(--app-ink);
-}
-
 .voice-choice:is([aria-checked="true"], [aria-pressed="true"])
   .voice-choice-detail {
   color: var(--app-control-selected-ink);

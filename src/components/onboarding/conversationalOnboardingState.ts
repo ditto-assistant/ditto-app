@@ -1,5 +1,7 @@
 import { type Accessor, createSignal, onCleanup, untrack } from "solid-js"
+import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { useAuth } from "@/hooks/useAuth"
+import { setSettingsHeld } from "@/lib/settingsHold"
 import {
   chromeRevealed,
   chromeShows,
@@ -27,6 +29,51 @@ import {
  * - `reconsent`: the consent card alone; the composer waits.
  */
 export type ConversationalOnboardingPhase = "consent" | "agreed" | "reconsent"
+
+type SetupSteps = Readonly<Record<string, OnboardingStepResolution>>
+const NO_STEPS: SetupSteps = Object.freeze({})
+const [setupSteps, setSetupSteps] = createSignal<{
+  uid: string
+  steps: SetupSteps
+} | null>(null)
+
+// The controller that owns the record: the newest to claim it. An older one
+// (an account switch) can neither publish over it nor clear it.
+let setupStepsOwner = 0
+
+/** ConversationalOnboardingController only, once per mount. */
+export function claimSetupSteps(): number {
+  setupStepsOwner += 1
+  return setupStepsOwner
+}
+
+/**
+ * ConversationalOnboardingController only: the setup record it reads (the
+ * server's, with any step this browser recorded and could not save).
+ */
+export function publishSetupSteps(
+  owner: number,
+  next: { uid: string; steps: SetupSteps }
+): void {
+  if (owner === setupStepsOwner) setSetupSteps(next)
+}
+
+/** ConversationalOnboardingController only, when it goes. */
+export function clearSetupSteps(owner: number): void {
+  if (owner === setupStepsOwner) setSetupSteps(null)
+}
+
+/**
+ * Reactive: the signed-in account's recorded setup steps, for the setup
+ * chat's own steps (its inbox question, say). Empty outside setup.
+ */
+export function useSetupSteps(): Accessor<SetupSteps> {
+  const { user } = useAuth()
+  return () => {
+    const current = setupSteps()
+    return current && current.uid === user()?.uid ? current.steps : NO_STEPS
+  }
+}
 
 /** The chat is waiting on the consent card: no composer, no starters. */
 export const awaitingConsent = (
@@ -234,6 +281,9 @@ export function setConversationalOnboarding(
   if (next?.stage) writeHint(next.uid, next.stage)
   else if (current?.stage && !options.teardown) writeHint(current.uid, null)
   setState(next)
+  // Setup keeps Settings shut (DITTO-2778). A re-acceptance is not setup: it
+  // keeps all of its chrome, Settings included.
+  setSettingsHeld(next !== null && !next.reconsent)
 }
 
 /** The signed-in account's stage; `complete` when it is not in the flow. */
@@ -288,3 +338,14 @@ export function markWelcomeOnScreen(): void {
 }
 
 export const welcomeOnScreen = (): boolean => welcomeMounts() > 0
+
+/**
+ * Whether the setup chat can draw the provider keys card (DITTO-2778): the
+ * person has agreed and the setup chat is on screen. Before consent, or with
+ * the chat somewhere else, a request for the keys gets the "Settings opens
+ * once setup is done" notice instead, so nothing offers them then.
+ */
+export function useProviderKeysInSetup(): Accessor<boolean> {
+  const phase = useConversationalOnboarding()
+  return () => phase() === "agreed" && welcomeOnScreen()
+}

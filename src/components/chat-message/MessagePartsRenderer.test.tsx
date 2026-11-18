@@ -18,6 +18,12 @@ import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
 } from "@/lib/androidModeration"
 
+// The chat apps card has its own tests; here it shows what it was given.
+vi.mock("@/components/onboarding/MessagingAppsCard", () => ({
+  default: (props: { apps: readonly string[] }) => (
+    <div data-testid="messaging-apps-stub">{props.apps.join(",")}</div>
+  ),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
 }))
@@ -46,6 +52,18 @@ const render: typeof renderWithoutClient = (ui, options) =>
 const mockViewArtifact = vi.fn()
 vi.mock("./GenUIBillingControl", () => ({
   GenUIBillingControl: () => <button>Local billing consent controls</button>,
+}))
+vi.mock("./AgentRosterCard", () => ({
+  AgentRosterCard: (props: { card: { title: string } }) => (
+    <div data-testid="agent-roster">{props.card.title}</div>
+  ),
+  AgentRosterUpdateMarker: (props: {
+    update: { changes: { summary: string }[] }
+  }) => (
+    <div data-testid="agent-roster-update">
+      {props.update.changes.map((c) => c.summary).join(" | ")}
+    </div>
+  ),
 }))
 const mockHandleImageClick = vi.fn()
 const platformMock = vi.hoisted(() => ({
@@ -1164,6 +1182,31 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(document.body.textContent).not.toContain(
       "a_card_this_app_does_not_know"
     )
+  })
+
+  it("draws inbox-first setup's chat apps card from a system notification (DITTO-2777)", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "text",
+            content:
+              "No problem. Do you chat on any of these? I can help with your messages there too.",
+          },
+          {
+            type: "ditto_card",
+            content:
+              '{"data":{"apps":["telegram","whatsapp","slack","discord","groupme"]},"kind":"messaging_apps"}',
+          },
+        ]}
+        keyPrefix="system-notification-messaging"
+      />
+    ))
+    expect(screen.getByText(/Do you chat on any of these/)).toBeInTheDocument()
+    expect(await screen.findByTestId("messaging-apps-stub")).toHaveTextContent(
+      "telegram,whatsapp,slack,discord,groupme"
+    )
+    expect(document.body.textContent).not.toContain("messaging_apps")
   })
 
   it("renders math in reasoning", () => {
@@ -4755,5 +4798,113 @@ describe("MessagePartsRenderer connected-chat read results", () => {
 
     expect(container.querySelector("[data-tool-result-transcript]")).toBeNull()
     expect(container.textContent).toContain('"#miners"')
+  })
+})
+
+describe("suggested team", () => {
+  const roster = {
+    kind: "agent_roster",
+    version: 1,
+    rosterId: "ros_" + "a".repeat(32),
+    title: "Your launch crew",
+    source: "chat",
+    agents: [0, 1, 2].map((i) => ({
+      id: `aaaa000${i}`,
+      name: `Agent ${i}`,
+      role: "Helps with the launch",
+      description: "Keeps the launch on track.",
+      why: "You asked for help with your launch.",
+      welcome: "Hi. Where should we start?",
+      avatar: { body: i, tint: 1, eyewear: 0, headwear: 0, extra: 0 },
+    })),
+  }
+  const parts: ContentV2[] = [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "team",
+        name: "suggest_agents",
+        args: '{"focus":"launch"}',
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "team", output: JSON.stringify(roster) },
+    },
+  ]
+  // A feed turn keeps the card result without its call; the result carries
+  // the call's name instead.
+  const feedParts: ContentV2[] = [{ ...parts[1], callName: "suggest_agents" }]
+  afterEach(() => setTestFlags({}))
+
+  // In a compact reply with no answer text the result is a standalone row
+  // with the flag off (the only tool output) and on (a card), so the row keeps
+  // its display identity and only a reactive choice draws the card.
+  it.each([
+    ["in the activity log", parts, false],
+    ["as a compact reply's only output", parts, true],
+    ["as a compact feed result without its call", feedParts, true],
+  ] as const)(
+    "draws the team card once the suggest_agents flag loads after the transcript (%s)",
+    (_, shape, compact) => {
+      setTestFlags({})
+      const list: ContentV2[] = [...shape]
+      render(() => (
+        <MessagePartsRenderer
+          parts={list}
+          keyPrefix="roster"
+          compactAssistant={compact}
+        />
+      ))
+      expect(screen.queryByTestId("agent-roster")).toBeNull()
+
+      setTestFlags({ suggest_agents: true })
+      flush()
+      expect(screen.getByTestId("agent-roster")).toHaveTextContent(
+        "Your launch crew"
+      )
+    }
+  )
+
+  // A later change is one marker; the team stays one card (the card itself
+  // redraws from the roster's live state).
+  it("draws a later update_agent_roster result as a marker, not a second card", () => {
+    setTestFlags({ suggest_agents: true })
+    const update = {
+      ...roster,
+      revision: 2,
+      updated: true,
+      changes: [
+        {
+          op: "rename",
+          entryId: "aaaa0000",
+          summary: "Renamed Agent 0 to Scout",
+        },
+      ],
+    }
+    const turns: ContentV2[] = [
+      ...parts,
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "edit",
+          name: "update_agent_roster",
+          args: '{"rosterId":"x","changes":[]}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "edit", output: JSON.stringify(update) },
+      },
+    ]
+    render(() => <MessagePartsRenderer parts={turns} keyPrefix="roster-edit" />)
+    expect(screen.getAllByTestId("agent-roster")).toHaveLength(1)
+    expect(screen.getByTestId("agent-roster-update")).toHaveTextContent(
+      "Renamed Agent 0 to Scout"
+    )
   })
 })

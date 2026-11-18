@@ -13,12 +13,17 @@ const mocks = vi.hoisted(() => ({
   success: vi.fn(),
   enabled: undefined as undefined | (() => boolean),
   uid: "chat-user" as string | undefined,
+  graphReady: true,
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
+  useActiveGraphState: () => () => ({
+    ready: mocks.graphReady,
+    canWrite: mocks.graphReady,
+    kgID: "",
+  }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : undefined) }),
@@ -60,6 +65,7 @@ beforeEach(() => {
     })
   )
   mocks.uid = "chat-user"
+  mocks.graphReady = true
   popup = { closed: false, close: vi.fn(), location: { href: "" } }
   mocks.open.mockReturnValue(popup)
 })
@@ -142,6 +148,34 @@ it("hands a fresh desktop connection to the browser and keeps tracking its reply
     expect(screen.getByRole("button")).not.toHaveAttribute("aria-busy")
   })
 })
+
+it.each(["web", "desktop"])(
+  "starts inbox setup on %s without a chat reply target or a resolved workspace",
+  async (platform) => {
+    mocks.graphReady = false
+    const openExternal = platform === "desktop" ? setDesktopBridge() : null
+    const redirectUrl =
+      "https://connect.composio.dev/link/gmail?attempt=setup#resume"
+    render(() => (
+      <ChatComposioConnectButton slug="gmail" name="Gmail" reply={false} />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect Gmail" }))
+    expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({ slug: "gmail" })
+    expect(mocks.enabled?.()).toBe(true)
+    expect(mocks.error).not.toHaveBeenCalled()
+
+    resolveRequest({ redirectUrl, connectedAccountId: "ca-gmail" })
+    await Promise.resolve()
+    if (openExternal) {
+      expect(mocks.open).not.toHaveBeenCalled()
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(redirectUrl)
+    } else {
+      expect(mocks.open).toHaveBeenCalledOnce()
+      expect(popup.location.href).toBe(redirectUrl)
+    }
+  }
+)
 
 it("releases the desktop authorization guard if the browser cannot open", async () => {
   const openExternal = setDesktopBridge()

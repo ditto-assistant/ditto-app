@@ -316,24 +316,6 @@ describe("desktop security policy", () => {
     }
   })
 
-  it("hands off Composio authorization only on the exact HTTPS origin", () => {
-    expect(
-      classifyWindowOpenURL(
-        "https://connect.composio.dev/link/example",
-        hostedOrigin
-      )
-    ).toBe("open-external")
-    for (const url of [
-      "http://connect.composio.dev/link/example",
-      "https://connect.composio.dev:8443/link/example",
-      "https://connect.composio.dev.evil.example/link/example",
-      "https://another.connect.composio.dev/link/example",
-      "https://name:password@connect.composio.dev/link/example",
-    ]) {
-      expect(isAllowedExternalURL(url), url).toBe(false)
-    }
-  })
-
   it("blocks unsafe external protocols and lookalike domains", () => {
     expect(
       isAllowedExternalURL("http://checkout.stripe.com/session/test")
@@ -400,6 +382,24 @@ describe("desktop security policy", () => {
     expect(classifyWindowOpenURL("https://example.com", hostedOrigin)).toBe(
       "block"
     )
+  })
+
+  it("hands off Composio authorization only on the exact HTTPS origin", () => {
+    expect(
+      classifyWindowOpenURL(
+        "https://connect.composio.dev/link/example",
+        hostedOrigin
+      )
+    ).toBe("open-external")
+    for (const url of [
+      "http://connect.composio.dev/link/example",
+      "https://connect.composio.dev:8443/link/example",
+      "https://connect.composio.dev.evil.example/link/example",
+      "https://another.connect.composio.dev/link/example",
+      "https://name:password@connect.composio.dev/link/example",
+    ]) {
+      expect(isAllowedExternalURL(url), url).toBe(false)
+    }
   })
 
   it("creates locked-down Electron webPreferences", () => {

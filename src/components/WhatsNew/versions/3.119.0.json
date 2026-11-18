@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Create a team of agents",
+      "features": [
+        {
+          "type": "new",
+          "title": "Build a suggested team in one step",
+          "description": "When agent team suggestions are available for your account, review a suggested group of agents and choose Create all to add the team at once."
+        }
+      ]
+    }
+  ]
+}

@@ -26,6 +26,11 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
+import { settingsHeld } from "@/lib/settingsHold"
+import { useProviderKeysInSetup } from "@/components/onboarding/conversationalOnboardingState"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   useModelCuration,
@@ -164,6 +169,12 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     manualModelAccess(resourceBilling.snapshot(), savedKeys())
   const autoOnly = () =>
     resourceBilling.snapshot() === undefined || modelAccess() === "auto"
+  // The setup chat's keys card ships behind its flag; off, the picker offers
+  // plans as it always has.
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  // With it on, the keys open as a card in the setup chat, which only that
+  // chat after consent, on screen, can draw (DITTO-2778).
+  const keysInSetup = useProviderKeysInSetup()
   const modelPrefs = useModelPreferences(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     autoOnly
@@ -718,17 +729,40 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 key to pick its models, or upgrade to Pro to pick any model.
               </T>
             </p>
-            <Button
-              variant="outline"
-              class="mt-2"
-              onClick={() => {
-                props.onClose()
-                requestSettings()
-                setSettingsSurfaceTab("usage")
-              }}
+            {/* Plans live in Settings, which setup keeps shut (DITTO-2778);
+                with the setup chat on, a provider key opens there instead,
+                and only while that chat can draw it (agreed, on screen).
+                Before consent there is no action here at all. */}
+            <Show
+              when={setupChat() && settingsHeld()}
+              fallback={
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  onClick={() => {
+                    props.onClose()
+                    requestSettings()
+                    setSettingsSurfaceTab("usage")
+                  }}
+                >
+                  <T>Compare plans</T>
+                </Button>
+              }
             >
-              <T>Compare plans</T>
-            </Button>
+              <Show when={keysInSetup()}>
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  data-testid="model-picker-add-key"
+                  onClick={() => {
+                    props.onClose()
+                    openProviderKeys()
+                  }}
+                >
+                  <T>Add a provider key</T>
+                </Button>
+              </Show>
+            </Show>
           </Show>
           <Show when={modelAccess() === "own_keys"}>
             <p class="mb-2 text-sm text-muted-foreground">
