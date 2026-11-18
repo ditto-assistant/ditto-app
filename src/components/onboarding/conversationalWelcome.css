@@ -1,0 +1,265 @@
+/*
+ * Ditto's welcome in its own chat (DITTO-2776): grouped incoming bubbles on
+ * the left, the person's reply on the right, the bubble grammar of DESIGN.md
+ * §7. Everything reads the shell's message tokens so a later reskin
+ * (DITTO-2844) restyles it with the rest of the chat.
+ */
+
+.ditto-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  max-width: var(--app-chat-rail, 48rem);
+  margin: 0 auto;
+  padding: 24px 16px 16px;
+  text-align: left;
+  color: var(--app-ink, var(--foreground));
+}
+
+.ditto-welcome__group {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ditto-welcome__avatar {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--app-raised, var(--secondary));
+  position: relative;
+}
+.ditto-welcome__avatar::after {
+  content: "";
+  position: absolute;
+  inset: 6px 7px;
+  background: currentColor;
+  mask: url("/assets/brand-kit/svg/ditto-symbol-ink.svg") center / contain
+    no-repeat;
+  -webkit-mask: url("/assets/brand-kit/svg/ditto-symbol-ink.svg") center /
+    contain no-repeat;
+}
+
+.ditto-welcome__bubbles {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  max-width: min(84%, 34rem);
+}
+
+.ditto-welcome__bubble {
+  margin: 0;
+  padding: 10px 17px;
+  border-radius: 20px;
+  background: var(--app-message-received, var(--app-raised, var(--secondary)));
+  color: var(--app-message-received-ink, var(--app-ink, var(--foreground)));
+  font-size: 1rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  animation: ditto-welcome-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ditto-welcome__bubble.is-last {
+  border-bottom-left-radius: 5px;
+}
+.ditto-welcome__bubbles > .ditto-welcome__bubble:nth-child(2) {
+  animation-delay: 60ms;
+}
+
+.ditto-welcome__reply {
+  display: flex;
+  justify-content: flex-end;
+}
+.ditto-welcome__bubble.is-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(78%, 36rem);
+  background: var(--app-message-sent, var(--primary));
+  color: var(--app-message-sent-ink, var(--primary-foreground));
+}
+.ditto-welcome__bubble.is-user.is-last {
+  border-bottom-left-radius: 20px;
+  border-bottom-right-radius: 5px;
+}
+
+/* The consent card is a bubble that holds controls: same shape, more room. */
+.ditto-welcome__card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  padding: 16px 18px 12px;
+}
+.ditto-welcome__card-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ditto-welcome__points {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ditto-welcome__point {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+.ditto-welcome__point-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-top: -3px;
+  border-radius: 8px;
+  background: var(--app-surface, var(--background));
+  color: var(--app-ink, var(--foreground));
+}
+.ditto-welcome__point-text {
+  min-width: 0;
+}
+
+.ditto-welcome__inline-link,
+.ditto-welcome__status button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+/* The documents and the AI details live inside the sentences that name them;
+   the arrow marks the one that opens a new tab. */
+.ditto-welcome__inline-link svg {
+  display: inline-block;
+  margin-left: 2px;
+  vertical-align: -2px;
+}
+
+.ditto-welcome__panel {
+  padding: 12px 14px;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 12px;
+  background: var(--app-surface, var(--background));
+}
+.ditto-welcome__terms {
+  max-height: min(40vh, 22rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ditto-welcome__optin {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding-top: 2px;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.ditto-welcome__optin input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  accent-color: var(--app-action, var(--primary));
+}
+
+/* Right-sized and left-aligned: a reply, not a modal's full-width CTA. */
+.ditto-welcome__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.ditto-welcome__actions [data-slot="button"] {
+  min-height: 44px;
+  min-width: 96px;
+  border-radius: 10px;
+}
+
+/* Below the buttons, so it can grow without moving them under a finger. */
+.ditto-welcome__status {
+  margin-top: -6px;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.8125rem;
+  line-height: 20px;
+}
+.ditto-welcome__status p {
+  margin: 0;
+}
+.ditto-welcome__status:empty {
+  display: none;
+}
+.ditto-welcome__status .is-error {
+  color: var(--app-danger, var(--destructive));
+}
+.ditto-welcome__status .is-error button {
+  color: var(--app-ink, var(--foreground));
+}
+
+/* Quiet, under Ditto's last bubble, in line with it. */
+.ditto-welcome__skip {
+  align-self: flex-start;
+  min-height: 32px;
+  margin: -4px 0 0 32px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.ditto-welcome__skip:hover {
+  color: var(--app-ink, var(--foreground));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ditto-welcome :focus-visible {
+  outline: 2px solid var(--app-focus-ring, var(--ring));
+  outline-offset: 2px;
+}
+
+@keyframes ditto-welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ditto-welcome__bubble {
+    animation: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .ditto-welcome {
+    padding: 16px 14px 12px;
+  }
+  .ditto-welcome__bubbles {
+    max-width: calc(100% - 36px);
+  }
+}

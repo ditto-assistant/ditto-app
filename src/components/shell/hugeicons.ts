@@ -40,6 +40,7 @@ import Image02Icon from "@hugeicons/core-free-icons/Image02Icon"
 import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleIcon"
 import Link02Icon from "@hugeicons/core-free-icons/Link02Icon"
 import LockIcon from "@hugeicons/core-free-icons/LockIcon"
+import Mail01Icon from "@hugeicons/core-free-icons/Mail01Icon"
 import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon"
 import MinusSignIcon from "@hugeicons/core-free-icons/MinusSignIcon"
 import MoreHorizontalIcon from "@hugeicons/core-free-icons/MoreHorizontalIcon"
@@ -116,6 +117,7 @@ const hugeiconDataByName = {
   InformationCircleIcon,
   Link02Icon,
   LockIcon,
+  Mail01Icon,
   Mic01Icon,
   MinusSignIcon,
   MoreHorizontalIcon,
@@ -244,6 +246,7 @@ export const HUGEICON_SOURCE = {
   info: "InformationCircleIcon",
   link: "Link02Icon",
   lock: "LockIcon",
+  mail: "Mail01Icon",
   mic: "Mic01Icon",
   minus: "MinusSignIcon",
   more: "MoreHorizontalIcon",

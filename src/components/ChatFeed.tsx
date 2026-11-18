@@ -161,6 +161,7 @@ import {
 import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import { systemNotificationMarker } from "@/lib/systemNotificationEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
   type FeedInferencePresentation,
@@ -2695,6 +2696,15 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       props.message.messageOrigin
     )
   )
+  // Ditto speaking first from account state (DITTO-2784): the input is a
+  // server event drawn as a marker. Origin only, no text fallback; a
+  // notification with no marker still never shows a user bubble.
+  const systemNotification = createMemo(() =>
+    systemNotificationMarker(
+      getMemoryText(props.message).prompt,
+      props.message.messageOrigin
+    )
+  )
   // A Discord exchange the agent's bot already answered: neither half is
   // something the viewer said, so the whole pair folds into one row. Only the
   // server-owned origin selects it (no text fallback).
@@ -2924,6 +2934,14 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
+      <Show when={systemNotification()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-system-notification-marker>
+            <BotIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
       {/* User message - always from cache (stable DOM) */}
       <Show
         when={
@@ -2932,6 +2950,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           !agentWelcome() &&
           !awayDigest() &&
           !workflowAuthoring() &&
+          systemNotification() === null &&
           props.message.input &&
           props.message.input.length > 0
         }

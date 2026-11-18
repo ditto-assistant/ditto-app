@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review consent with Ditto in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Accept Terms from a welcome chat",
+          "description": "When Ditto turns on conversational onboarding for your account, a new chat can welcome you with a consent card for the Terms and AI processing. Review the linked policies and choose whether to agree; you can also opt in to product emails. If you need to accept updated Terms, Ditto presents the consent card without restarting the rest of setup."
+        }
+      ]
+    }
+  ]
+}

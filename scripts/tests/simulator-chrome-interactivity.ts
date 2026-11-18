@@ -391,12 +391,19 @@ function installChromeProbe(control: string) {
   // folded pane's tools. Other controls' content IS their response.
   const contentVisible = (): boolean => {
     switch (control) {
-      case "notifications":
-        return !!visibleBox(
-          document.querySelector(
-            "#header-notifications-drawer .notifications-list, #header-notifications-drawer .notifications-empty"
-          )
+      case "notifications": {
+        // The list stays mounted behind the closed (hidden, inert) drawer,
+        // so its box alone says nothing: the drawer must be open and shown.
+        const drawer = document.getElementById("header-notifications-drawer")
+        if (
+          drawer?.getAttribute("data-active") !== "true" ||
+          getComputedStyle(drawer).visibility !== "visible"
         )
+          return false
+        return !!visibleBox(
+          drawer.querySelector(".notifications-list, .notifications-empty")
+        )
+      }
       case "sidebar":
         return !!visibleBox(
           document.querySelector(

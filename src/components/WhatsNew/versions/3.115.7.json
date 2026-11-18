@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Slack and Discord on mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to Ditto to finish connecting",
+          "description": "When you connect or reconnect Slack or Discord in the mobile app, authorization now returns you to Ditto to finish setting up the connection."
+        }
+      ]
+    }
+  ]
+}
