@@ -6,6 +6,7 @@ import {
 } from "@/components/chat-message/ChatAppConnectionsCard"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
 import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
@@ -47,6 +48,7 @@ export default function SetupConversation(props: {
   onSkip: () => void
 }) {
   const t = useT()
+  const { user } = useAuth()
   const steps = useSetupSteps()
   const patch = usePatchOnboardingProfile()
   const answer = () => connectStepAnswer(steps())
@@ -65,10 +67,16 @@ export default function SetupConversation(props: {
     const body = {
       steps: connectStepRecord(connected.map((app) => app.slug)),
     }
-    reportSetupWrite(patch.mutate(body), body, t, {
-      operation: t(msg("Couldn't save your answer")),
-      where: "Setup chat › Connect apps",
-    })
+    reportSetupWrite(
+      patch.mutate(body),
+      body,
+      t,
+      {
+        operation: t(msg("Couldn't save your answer")),
+        where: "Setup chat › Connect apps",
+      },
+      { uid: user()?.uid, current: () => user()?.uid }
+    )
   }
 
   return (

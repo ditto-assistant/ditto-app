@@ -38,8 +38,10 @@ const patch = vi.hoisted(() => ({
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   usePatchOnboardingProfile: () => patch,
 }))
+// The signed-in account, switchable for a retry after an account switch.
+const account = vi.hoisted(() => ({ uid: "u1" }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => ({ uid: account.uid }) }),
 }))
 vi.mock("@/components/AIDataConsentDetails", () => ({
   AIDataConsentDetails: () => <p>What AI providers receive</p>,
@@ -362,12 +364,35 @@ describe("ConversationalWelcome setup conversation", () => {
     await waitFor(() => expect(errors.notifyError).toHaveBeenCalledOnce())
     const options = errors.notifyError.mock.calls[0]![2] as {
       operation: string
+      id: string
       onRetry: () => void
     }
     expect(options.operation).toBe("Couldn't save your answer")
+    // One notice for this answer: a failed retry updates it in place.
+    expect(options.id).toBe("setup-write:Setup chat › Connect apps")
     // The retry sends the same answer again, straight to the server.
     options.onRetry()
     expect(errors.patchOnboardingProfile).toHaveBeenCalledExactlyOnceWith(body)
+  })
+
+  it("sends nothing when the retry comes after an account switch", async () => {
+    patch.mutate.mockImplementation(async () => {
+      throw new Error("offline")
+    })
+    agreed({ apps })
+    await fireEvent.click(screen.getByTestId("setup-connect-skip"))
+    await waitFor(() => expect(errors.notifyError).toHaveBeenCalledOnce())
+    const options = errors.notifyError.mock.calls[0]![2] as {
+      onRetry: () => void
+    }
+    account.uid = "u2"
+    try {
+      options.onRetry()
+      // The answer was the first account's: it is not written to the second.
+      expect(errors.patchOnboardingProfile).not.toHaveBeenCalled()
+    } finally {
+      account.uid = "u1"
+    }
   })
 
   it("says when skipping setup could not be saved, with a retry", async () => {

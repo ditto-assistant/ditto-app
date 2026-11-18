@@ -13,6 +13,7 @@ import type { ChatAppDiscoveryApp } from "@/components/chat-message/ChatAppConne
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
 import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
@@ -76,6 +77,7 @@ export default function ConversationalWelcome(props: {
   appsLoading?: boolean
 }) {
   const t = useT()
+  const { user } = useAuth()
   const reconsent = () => props.phase === "reconsent"
   // A re-acceptance (an account that accepted an earlier version, here or
   // mid-setup) must never send signup email choices: the backend refuses
@@ -130,10 +132,16 @@ export default function ConversationalWelcome(props: {
     // Same: this browser treats setup as skipped even if the write fails,
     // and a refused write says so with a retry.
     const body = { dismissed: true }
-    reportSetupWrite(patch.mutate(body), body, t, {
-      operation: t(msg("Couldn't skip setup")),
-      where: "Setup chat › Skip setup",
-    })
+    reportSetupWrite(
+      patch.mutate(body),
+      body,
+      t,
+      {
+        operation: t(msg("Couldn't skip setup")),
+        where: "Setup chat › Skip setup",
+      },
+      { uid: user()?.uid, current: () => user()?.uid }
+    )
   }
 
   return (
