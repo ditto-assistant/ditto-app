@@ -1,3 +1,5 @@
+import { discordBotInviteURL } from "../src/lib/discordOAuth.ts"
+
 const DEFAULT_HOSTED_APP_URL = "https://assistant.heyditto.ai"
 const DEVELOPMENT_APP_URL = "http://localhost:3000"
 
@@ -36,6 +38,8 @@ const AUTH_POPUP_NAVIGATION_HOSTS = new Set([
 ])
 
 const AUTH_CALLBACK_PATH_PREFIXES = ["/__/auth/"] as const
+
+const DISCORD_BOT_INVITE_URL = discordBotInviteURL()
 
 const EXTERNAL_LINK_DOMAINS = [
   // Ditto app, support, billing, auth, and source-control destinations.
@@ -380,6 +384,8 @@ export function isAuthPopupNavigationURL(
 }
 
 export function isAllowedExternalURL(value: string): boolean {
+  if (value === DISCORD_BOT_INVITE_URL) return true
+
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
 
