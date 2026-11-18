@@ -38,6 +38,7 @@ import {
   getKGGraph,
   getKGGraphCluster,
   getKGGraphUnclustered,
+  searchSubjects,
   type GraphNode,
   type KGGraph,
 } from "@/api/kg"
@@ -253,6 +254,10 @@ interface MemoryMapViewProps {
   unclustered?: boolean
   onStale?: () => void
 }
+
+
+// How long typing pauses before the whole-graph subject search runs.
+const OFF_MAP_SEARCH_DELAY_MS = 300
 
 const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   const t = useT()
@@ -1359,6 +1364,58 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
     else camera.animatedReset({ duration: prefersReducedMotion() ? 0 : 300 })
   }
 
+  // The map draws a bounded set of subjects (one cluster, or the strongest
+  // ones), so "Find a subject" over its nodes alone misses subjects the graph
+  // has: an account merge brought in subjects with one memory each that no
+  // view drew (DITTO-2918). Ask the server too, across the whole graph, and
+  // offer what the map lacks.
+  const [offMapFound, setOffMapFound] = createSignal<{
+    query: string
+    kg: string
+    nodes: GraphNode[]
+  }>()
+  let offMapSeq = 0
+  createEffect(
+    () => ({ q: query().trim(), kg: activeKgID() }),
+    ({ q, kg }) => {
+      const seq = ++offMapSeq
+      if (q.length < 2 || kg === undefined) {
+        setOffMapFound(undefined)
+        return
+      }
+      const timer = window.setTimeout(() => {
+        void searchSubjects({ query: q, topK: 6, minSimilarity: 0.3, kg }).then(
+          (res) => {
+            if (seq !== offMapSeq) return
+            setOffMapFound({
+              query: q,
+              kg,
+              nodes: (res.ok?.results ?? []).map((subject) => ({
+                id: subject.id,
+                title: subject.subjectText,
+                description: subject.description ?? "",
+                pairCount: subject.pairCount ?? 0,
+                isKey: subject.isKeySubject ?? false,
+              })),
+            })
+          }
+        )
+      }, OFF_MAP_SEARCH_DELAY_MS)
+      return () => window.clearTimeout(timer)
+    }
+  )
+  const offMapMatches = createMemo((): GraphNode[] => {
+    const found = offMapFound()
+    if (
+      !found ||
+      found.query !== query().trim() ||
+      found.kg !== activeKgID()
+    )
+      return []
+    const onMap = new Set((graphData()?.nodes ?? []).map((n) => n.id))
+    return found.nodes.filter((n) => !onMap.has(n.id))
+  })
+
   const filteredNodes = createMemo(() => {
     const payload = graphData()
     if (!payload) return [] as GraphNode[]
@@ -1596,6 +1653,36 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
           </span>
         </Show>
       </div>
+      <Show when={offMapMatches().length > 0}>
+        <div
+          class="shrink-0 border-b border-border bg-background px-3 py-2"
+          data-testid="memory-map-off-map-matches"
+        >
+          <p class="mb-1.5 text-xs text-muted-foreground">
+            {t(msg("More matches not shown on the map"))}
+          </p>
+          <ul class="m-0 flex list-none flex-wrap gap-2 p-0">
+            <For each={offMapMatches()}>
+              {(node) => (
+                <li>
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      openSubjectFromList(node, event.currentTarget)
+                    }
+                    aria-pressed={
+                      selected()?.id === node.id ? "true" : "false"
+                    }
+                    class="min-h-11 rounded-full border border-border px-3 text-sm text-foreground hover:bg-muted aria-pressed:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
+                  >
+                    {node.title}
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
+      </Show>
 
       <div class="relative min-h-0 flex-1">
         <Switch>

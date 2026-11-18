@@ -113,20 +113,17 @@ export function useMergeTargetSpaces(target: Accessor<MergeSide | null>) {
   })
 }
 
-/** After data moves, the target's Spaces, balance and requests changed. */
+/**
+ * After data moves, nearly everything the target account shows changed: its
+ * Spaces, balance and requests, but also its files, chats and agents, and its
+ * memories and topics. Refresh all of it rather than a list of keys that
+ * misses one (DITTO-2945: the Files list kept its pre-merge contents).
+ * Invalidating marks every query stale; only the ones on screen refetch now.
+ */
 async function invalidateAfterAccountMerge(
   queryClient: ReturnType<typeof useQueryClient>
 ): Promise<void> {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: [ACCOUNT_MERGE_REQUESTS_KEY] }),
-    queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] }),
-    queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
-    queryClient.invalidateQueries({ queryKey: ["user"] }),
-    queryClient.invalidateQueries({ queryKey: ["balance"] }),
-    // The target's Spaces now include the ones that moved.
-    queryClient.invalidateQueries({ queryKey: [TARGET_SPACES_KEY] }),
-    queryClient.invalidateQueries({ queryKey: ["memory-count"] }),
-  ])
+  await queryClient.invalidateQueries()
 }
 
 /**

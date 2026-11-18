@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
@@ -490,6 +491,26 @@ export function AccountMergeWizard(props: {
     }
   }
 
+  // A separate last step names the account that is deleted, after the typed
+  // confirmation, so the wrong account can't be deleted by momentum.
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const confirmAndRun = () => {
+    if (!canContinue("review", gate())) return
+    const deleted = sourceEmail() || sourceName()
+    showConfirmationDialog({
+      title: t(msg("Delete {{account}}?"), { account: deleted }),
+      content: t(
+        msg(
+          "Its Spaces, chats, files and purchased credits move into {{target}}. Then {{account}} is deleted and can't be signed in to again. This can't be undone."
+        ),
+        { account: deleted, target: targetName() }
+      ),
+      confirmLabel: t(msg("Delete {{account}}"), { account: deleted }),
+      variant: "destructive",
+      onConfirm: () => void runMerge(),
+    })
+  }
+
   /** This account was merged away: move to the one that kept everything. */
   const continueAsTarget = async () => {
     const session = otherSession()
@@ -667,7 +688,7 @@ export function AccountMergeWizard(props: {
                         approvalFailed={!!pendingRequestId()}
                         sourceIsActive={direction() === "out"}
                         onExport={exportFirst}
-                        onSubmit={() => void runMerge()}
+                        onSubmit={confirmAndRun}
                       />
                     }
                   >
