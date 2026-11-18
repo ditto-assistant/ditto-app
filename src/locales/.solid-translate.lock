@@ -53241,6 +53241,134 @@
     "Type {{email}} exactly to confirm.": {
       "hash": "cb57b38fcb80306a",
       "source": "Type {{email}} exactly to confirm."
+    },
+    "Clear merge notices when you leave a step": {
+      "source": "Clear merge notices when you leave a step",
+      "hash": "951cca690a44b851"
+    },
+    "If a merge step can't continue, its notice now clears when you go back or close the wizard. Returning to the step starts fresh, without an old message lingering.": {
+      "source": "If a merge step can't continue, its notice now clears when you go back or close the wizard. Returning to the step starts fresh, without an old message lingering.",
+      "hash": "0ec7734d750e715c"
+    },
+    "{{name}} disconnected": {
+      "hash": "887c174b5835d186",
+      "source": "{{name}} disconnected"
+    },
+    "{{name}} is off": {
+      "hash": "fbdfec65c91bfa2f",
+      "source": "{{name}} is off"
+    },
+    "{{name}} is on": {
+      "hash": "391bd8c960b292a3",
+      "source": "{{name}} is on"
+    },
+    "{{name}} is on Connectors with your other apps": {
+      "hash": "0c0b87da33afcdee",
+      "source": "{{name}} is on Connectors with your other apps"
+    },
+    "{{name}} is on Connectors with your other apps.": {
+      "hash": "747c1e1b8e988cbb",
+      "source": "{{name}} is on Connectors with your other apps."
+    },
+    "{{name}} isn't offering any tools right now.": {
+      "hash": "f0abd5392572dee9",
+      "source": "{{name}} isn't offering any tools right now."
+    },
+    "{{names}} are on Connectors with your other apps.": {
+      "hash": "1d13ece82440819a",
+      "source": "{{names}} are on Connectors with your other apps."
+    },
+    "A clearer signup consent card": {
+      "hash": "bf6703ca7490d8de",
+      "source": "A clearer signup consent card"
+    },
+    "AI providers": {
+      "hash": "2c4aed90f68a9826",
+      "source": "AI providers"
+    },
+    "Also send product news and tips": {
+      "hash": "b2898345777e150b",
+      "source": "Also send product news and tips"
+    },
+    "Branded partner integrations now appear only in Connectors, instead of also appearing as server entries under Custom tools (MCP). Open a partner’s manager to sign in, turn the connection on or off, choose which tools Ditto can use, or disconnect it.": {
+      "hash": "98ec36a3c96f499e",
+      "source": "Branded partner integrations now appear only in Connectors, instead of also appearing as server entries under Custom tools (MCP). Open a partner’s manager to sign in, turn the connection on or off, choose which tools Ditto can use, or disconnect it."
+    },
+    "Connect to let Ditto use {{name}} in your chats.": {
+      "hash": "54d6feed3b2dbce5",
+      "source": "Connect to let Ditto use {{name}} in your chats."
+    },
+    "Couldn't load {{name}}'s tools.": {
+      "hash": "66c8a21d09b513dc",
+      "source": "Couldn't load {{name}}'s tools."
+    },
+    "Ditto asks before anything that sends, spends or changes records in {{name}}.": {
+      "hash": "140c1af1bfd56b18",
+      "source": "Ditto asks before anything that sends, spends or changes records in {{name}}."
+    },
+    "Ditto stops using {{name}} and forgets its sign-in. You can connect it again anytime.": {
+      "hash": "f25bb929478ac045",
+      "source": "Ditto stops using {{name}} and forgets its sign-in. You can connect it again anytime."
+    },
+    "First, a quick yes:": {
+      "hash": "079eb2072872bb29",
+      "source": "First, a quick yes:"
+    },
+    "I use {0} to process what you share": {
+      "hash": "77b2d6596daece6a",
+      "source": "I use {0} to process what you share"
+    },
+    "I'll send a few setup emails. Unsubscribe anytime.": {
+      "hash": "9b244059aed48543",
+      "source": "I'll send a few setup emails. Unsubscribe anytime."
+    },
+    "Let Ditto use {{name}}": {
+      "hash": "4e48951a7d8bbebc",
+      "source": "Let Ditto use {{name}}"
+    },
+    "Manage branded connectors from Connectors": {
+      "hash": "d1c825d0e6ff7be4",
+      "source": "Manage branded connectors from Connectors"
+    },
+    "Manage connected apps in one place": {
+      "hash": "4bc5e31d4b6c248f",
+      "source": "Manage connected apps in one place"
+    },
+    "Not signed in yet.": {
+      "hash": "f51419515a90846c",
+      "source": "Not signed in yet."
+    },
+    "Off. Ditto won't use {{name}} until you turn it on.": {
+      "hash": "d3f8b9dfdfe85236",
+      "source": "Off. Ditto won't use {{name}} until you turn it on."
+    },
+    "Review signup choices at a glance": {
+      "hash": "83f63712139427c3",
+      "source": "Review signup choices at a glance"
+    },
+    "Sign-in expired. Sign in again to keep using {{name}}.": {
+      "hash": "882d3ca5efecd24d",
+      "source": "Sign-in expired. Sign in again to keep using {{name}}."
+    },
+    "Signed in. Ditto can use {{name}} in your chats.": {
+      "hash": "1247284b10fe16aa",
+      "source": "Signed in. Ditto can use {{name}} in your chats."
+    },
+    "The signup consent card brings the Terms, AI processing, age confirmation, and setup-email information together in a shorter list. Open the Terms and Privacy Policy from their links, and choose separately whether to receive product news and tips.": {
+      "hash": "0b6f1ef5f5a05d9c",
+      "source": "The signup consent card brings the Terms, AI processing, age confirmation, and setup-email information together in a shorter list. Open the Terms and Privacy Policy from their links, and choose separately whether to receive product news and tips."
+    },
+    "This connection was added without signing in to {{name}}, which {{name}} needs. Disconnect it, then connect again.": {
+      "hash": "332486ba5fdacda8",
+      "source": "This connection was added without signing in to {{name}}, which {{name}} needs. Disconnect it, then connect again."
+    },
+    "What Ditto can use": {
+      "hash": "d3e18c7a3587ae0d",
+      "source": "What Ditto can use"
+    },
+    "You agree to the {0} and {1}": {
+      "hash": "8f0ba1cbc66eb55d",
+      "source": "You agree to the {0} and {1}"
     }
   }
 }
