@@ -203,6 +203,13 @@ describe("connecting a chat app during setup", () => {
     )
     expect(window.location.href).toBe(before)
     expect(popup.close).not.toHaveBeenCalled()
+    // The trip stayed in the pop-out: no return is left armed for this tab.
+    expect(takeOnboardingReturn()).toBe("")
+
+    // Start over, then the pop-out finishes anyway: the card still refreshes.
+    await fireEvent.click(screen.getByRole("button", { name: "Start over" }))
+    flush()
+    refreshConnections.mockClear()
 
     // The pop-out's callback reports back; the card catches up.
     setApps([chatApp("slack", "Slack", true)])
@@ -241,6 +248,31 @@ describe("connecting a chat app during setup", () => {
     expect(handleConnect).toHaveBeenCalledWith("slack", {}, undefined, {
       oauthWindow: null,
     })
+    expect(takeOnboardingReturn()).toBe("/")
+  })
+
+  it("brings the trip back to the chat when the pop-out closed before the authorize page", async () => {
+    const popup = {
+      closed: false,
+      close: vi.fn(),
+      location: { href: "" },
+      opener: {},
+    } as unknown as Window
+    vi.spyOn(window, "open").mockReturnValue(popup)
+    // useChatApps found the pop-out closed and sent this tab instead.
+    handleConnect.mockResolvedValue({
+      kind: "challenge",
+      challenge: { kind: "oauth", prompt: "https://slack.com/x", state: "s" },
+    })
+
+    render(() => <ChatAppConnectionsCard apps={[tile("slack", "Slack")]} />)
+    await fireEvent.click(await readyTile("Slack"))
+    flush()
+    await fireEvent.click(await screen.findByTestId("connect-form-submit"))
+    flush()
+
+    await waitFor(() => expect(handleConnect).toHaveBeenCalled())
+    await waitFor(() => expect(popup.close).toHaveBeenCalled())
     expect(takeOnboardingReturn()).toBe("/")
   })
 

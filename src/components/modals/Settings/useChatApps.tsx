@@ -334,6 +334,9 @@ export function useChatApps(
           popup.location.href = challenge.prompt
           return { kind: "oauth-opened" }
         }
+        // The pop-out could not take the trip: this tab does, and the
+        // pop-out must not stay behind on its blank page.
+        if (popup && !popup.closed) popup.close()
         savePendingConnectorOAuth(provider, { state: challenge.state })
         window.location.href = challenge.prompt
       }

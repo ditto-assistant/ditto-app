@@ -108,7 +108,7 @@ describe("useSurfaceCoordinator", () => {
       flush()
       flush()
       expect(pendingAgentThread()?.agentId).toBe("main")
-      setSettingsHeld(true)
+      runWithOwner(null, () => setSettingsHeld(true))
       flush()
       mocks.requestSettings.mockClear()
       try {
@@ -120,7 +120,7 @@ describe("useSurfaceCoordinator", () => {
         expect(mocks.requestSettings).toHaveBeenCalledWith("apps")
         expect(pendingAgentThread()?.agentId).toBe("main")
       } finally {
-        setSettingsHeld(false)
+        runWithOwner(null, () => setSettingsHeld(false))
         flush()
       }
       // Control: not held, opening Settings leaves the draft, as it always has.

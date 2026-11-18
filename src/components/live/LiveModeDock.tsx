@@ -558,8 +558,10 @@ export function LiveModeDock(): JSX.Element {
         live.stopLiveMode()
         return
       }
-      // Not until setup reveals its tools (see LiveModeButton).
-      if (!chrome.shows("tools")) return
+      // Not until setup reveals its tools (see LiveModeButton). A desktop
+      // session that is running can still be ended: start() toggles it.
+      const desktopRunning = desktopLiveRouted() && desktopLiveActive()
+      if (!chrome.shows("tools") && !desktopRunning) return
       start()
     },
     { ignoreInputs: false }

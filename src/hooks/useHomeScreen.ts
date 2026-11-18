@@ -165,10 +165,11 @@ const requestArchive = () => setMainSurface("archived")
 // is not visible until the next flush, so `setSettingsSurfaceTab("apps");
 // requestSettings()` would otherwise open the previous tab.
 const requestSettings = (tab: SettingsSurfaceTab = latestSettingsTab) => {
-  // Conversational onboarding stays in the chat (src/lib/settingsHold.ts).
-  if (settingsHeld()) return noteHeldSettingsRequest(tab)
+  // Friends and Archive are their own surfaces, not Settings tabs.
   if (tab === "friends") return requestFriends()
   if (tab === "archived") return requestArchive()
+  // Conversational onboarding stays in the chat (src/lib/settingsHold.ts).
+  if (settingsHeld()) return noteHeldSettingsRequest(tab)
   const next = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
   if (
     (mainSurface() !== "settings" || next !== settingsSurfaceTab()) &&

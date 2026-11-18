@@ -89,8 +89,10 @@ export default function ChatAppSetupProvider(props: { children: JSX.Element }) {
   // visited; its callback page reports through storage instead.
   onCleanup(
     onConnectorOAuthPopupDone((provider, outcome) => {
-      if (waiting() !== provider) return
-      setWaiting(null)
+      if (!OAUTH_APPS.has(provider)) return
+      // Refreshed even when the panel has moved on (Start over, closed, or
+      // another app): the pop-out may still have finished the connection.
+      if (waiting() === provider) setWaiting(null)
       chat.refreshConnections()
       if (outcome === "connected" && open() === provider) setOpen(null)
     })
@@ -99,20 +101,21 @@ export default function ChatAppSetupProvider(props: { children: JSX.Element }) {
   const finish = (
     provider: string,
     popup: Window | null,
-    sameTab: boolean,
+    oauth: boolean,
     step: ConnectStep
   ): ConnectStep => {
     if (step.kind === "oauth-opened" && popup) setWaiting(provider)
     else popup?.close()
-    // The trip has left: this tab for the authorize page, or (native app) the
-    // system browser, whose return reopens the app on the callback route.
+    // The trip has left: this tab for the authorize page (no pop-out, or one
+    // closed before the page was ready), or (native app) the system browser,
+    // whose return reopens the app on the callback route.
     const leaving =
       (step.kind === "challenge" && step.challenge.kind === "oauth") ||
       (step.kind === "oauth-opened" && !popup)
-    if (sameTab && !leaving) clearOnboardingReturn()
+    if (oauth && !leaving) clearOnboardingReturn()
     if (step.kind === "done") {
       chat.refreshConnections()
-      setOpen(null)
+      if (open() === provider) setOpen(null)
     }
     return step
   }
@@ -124,20 +127,19 @@ export default function ChatAppSetupProvider(props: { children: JSX.Element }) {
   ): Promise<ConnectStep> => {
     // Opened inside the person's click, before anything is awaited, so popup
     // blockers let it through; only an authorize step uses it.
-    const popup = OAUTH_APPS.has(provider)
-      ? openConnectorOAuthPopup(provider)
-      : null
-    // Without a pop-out (blocked, or the native app's system browser) the
-    // trip leaves this tab: bring it back to the chat, never to Settings.
-    const sameTab = OAUTH_APPS.has(provider) && !popup
-    if (sameTab) setOnboardingReturn("/")
+    const oauth = OAUTH_APPS.has(provider)
+    const popup = oauth ? openConnectorOAuthPopup(provider) : null
+    // A sign-in can leave this tab (no pop-out, a pop-out closed before the
+    // authorize page was ready, or the native app's system browser): it comes
+    // back to the chat, never to Settings. Cleared once it stays here.
+    if (oauth) setOnboardingReturn("/")
     return chat
       .handleConnect(provider, creds, signal, { oauthWindow: popup })
       .then(
-        (step) => finish(provider, popup, sameTab, step),
+        (step) => finish(provider, popup, oauth, step),
         (error: unknown) => {
           popup?.close()
-          if (sameTab) clearOnboardingReturn()
+          if (oauth) clearOnboardingReturn()
           throw error
         }
       )

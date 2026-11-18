@@ -60,6 +60,24 @@ describe("Settings during conversational onboarding", () => {
     setConversationalOnboarding(null)
     flush()
     expect(settingsHeld()).toBe(false)
+    // A re-acceptance is not setup: it keeps all of its chrome, Settings too.
+    setConversationalOnboarding({ uid: "new-account", reconsent: true })
+    flush()
+    expect(settingsHeld()).toBe(false)
+  })
+
+  it("still opens Friends and Archive while held: they are not Settings", () => {
+    setMainSurface("chat")
+    setSettingsHeld(true)
+    flush()
+    requestSettings("friends")
+    flush()
+    expect(mainSurface()).toBe("friends")
+    requestSettings("archived")
+    flush()
+    expect(mainSurface()).toBe("archived")
+    setMainSurface("chat")
+    flush()
   })
 
   it("cannot be opened while held, by any caller", () => {
