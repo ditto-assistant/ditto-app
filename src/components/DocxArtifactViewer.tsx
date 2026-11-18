@@ -14,6 +14,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
 import { Button } from "@/components/ui/button"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useDesktopExternalURL } from "@/hooks/useDesktopExternalLink"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { renderDocxPreview } from "@/lib/docxPreview"
 import { toast, type ToastId } from "@/lib/toast"
@@ -178,6 +179,7 @@ const paragraphRecord = (document: DocxDocument) => {
 
 export default function DocxArtifactViewer(props: Props) {
   const graph = useActiveGraphState()
+  const openDesktopLink = useDesktopExternalURL()
   const [loading, setLoading] = createSignal(true)
   const [loadingProgress, setLoadingProgress] = createSignal<number>()
   const [error, setError] = createSignal("")
@@ -361,13 +363,38 @@ export default function DocxArtifactViewer(props: Props) {
       .forEach((element) => element.remove())
     container.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((link) => {
       try {
-        const protocol = new URL(link.href).protocol
-        if (!["https:", "http:", "mailto:"].includes(protocol)) {
+        const url = new URL(link.href)
+        if (!["https:", "http:", "mailto:"].includes(url.protocol)) {
           link.removeAttribute("href")
-        } else {
-          link.target = "_blank"
-          link.rel = "noopener noreferrer"
+          return
         }
+        link.target = "_blank"
+        link.rel = "noopener noreferrer"
+
+        // The sandbox blocks new windows. Delegate explicit links to the
+        // parent on activation and leave relative and credentialed URLs scoped
+        // to their existing sandbox behavior.
+        const href = link.getAttribute("href")?.trim() ?? ""
+        if (
+          !/^(?:https?:\/\/|mailto:)/i.test(href) ||
+          url.username ||
+          url.password
+        )
+          return
+        link.addEventListener("click", (event) => {
+          if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey
+          )
+            return
+          event.preventDefault()
+          if (!openDesktopLink(url))
+            window.open(url.href, "_blank", "noopener,noreferrer")
+        })
       } catch {
         link.removeAttribute("href")
       }
