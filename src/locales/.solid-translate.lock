@@ -52745,6 +52745,22 @@
     "Stay on the dashboard while Ditto retries": {
       "hash": "502342c213e2b8f6",
       "source": "Stay on the dashboard while Ditto retries"
+    },
+    "Connect Slack and Discord on mobile": {
+      "hash": "49544823ec9f1df9",
+      "source": "Connect Slack and Discord on mobile"
+    },
+    "Couldn't open the authorization page": {
+      "hash": "9f50f24c46a51f6d",
+      "source": "Couldn't open the authorization page"
+    },
+    "Return to Ditto to finish connecting": {
+      "hash": "bc3203768570a990",
+      "source": "Return to Ditto to finish connecting"
+    },
+    "When you connect or reconnect Slack or Discord in the mobile app, authorization now returns you to Ditto to finish setting up the connection.": {
+      "hash": "3184523e9c21ac26",
+      "source": "When you connect or reconnect Slack or Discord in the mobile app, authorization now returns you to Ditto to finish setting up the connection."
     }
   }
 }
