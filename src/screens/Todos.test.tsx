@@ -31,6 +31,9 @@ const mocks = vi.hoisted(() => ({
   addLink: vi.fn(() => Promise.resolve({})),
   removeLink: vi.fn(() => Promise.resolve({})),
   viewSource: vi.fn(() => Promise.resolve()),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+  copyLink: vi.fn(async (_url: string) => true),
   query: {
     isPending: false,
     isSuccess: true,
@@ -39,6 +42,11 @@ const mocks = vi.hoisted(() => ({
     data: { items: [] as unknown[], extractionEnabled: true },
   },
 }))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { error: mocks.toastError, success: mocks.toastSuccess },
+}))
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: mocks.copyLink }))
 
 vi.mock("@solidjs/router", () => ({ useNavigate: () => mocks.navigate }))
 vi.mock("@/hooks/useMemoryViewer", () => ({
@@ -102,7 +110,13 @@ describe("Todos", () => {
       ],
     }
   })
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    mocks.toastError.mockReset()
+    mocks.toastSuccess.mockClear()
+    mocks.copyLink.mockClear()
+  })
 
   it("groups by status, hides dropped, and shows where an extracted to-do came from", () => {
     render(() => <Todos />)
@@ -245,6 +259,50 @@ describe("Todos", () => {
       id: "k1",
       url: "https://github.com/o/r/issues/3",
     })
+  })
+
+  it("offers to copy a to-do link when Electron blocks it", async () => {
+    const url = "https://issues.example.com/todo?section=links#details"
+    const openExternal = vi.fn().mockResolvedValue({ ok: false })
+    const fallback = Promise.withResolvers<() => Promise<void>>()
+    mocks.toastError.mockImplementationOnce((_message, options) => {
+      fallback.resolve(options.action.onClick)
+    })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [
+        todo({
+          links: [
+            {
+              id: "l1",
+              url,
+              ref: "TASK-1",
+              provider: "web",
+              kind: "link",
+              createdAt: "",
+            },
+          ],
+        }),
+      ],
+    }
+    render(() => <Todos />)
+    const link = screen.getByRole("link", { name: "TASK-1" })
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true)
+    expect(openExternal).not.toHaveBeenCalled()
+
+    expect(fireEvent.click(link)).toBe(false)
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    const copy = await fallback.promise
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Couldn't open this link.",
+      expect.objectContaining({
+        action: expect.objectContaining({ label: "Copy link" }),
+      })
+    )
+    await copy()
+    expect(mocks.copyLink).toHaveBeenCalledExactlyOnceWith(url)
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Link copied")
   })
 
   it("never makes a non-http link navigable", () => {
