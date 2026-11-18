@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getPlatformString } from "@/lib/platform"
-import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
+import { getErrorStatus, ResponseValidationError } from "@/types/errors"
 
 /**
  * Feature rollouts (backend DITTO-2989, docs/feature-exposure.md): a sticky
@@ -78,6 +78,8 @@ export function exposurePlatform(): "web" | "ios" | "android" | "desktop" {
   return p === "pwa" ? "web" : p
 }
 
+const RETRYABLE_4XX = new Set([401, 408, 425, 429])
+
 /**
  * Reports that uid was shown `variant` on its registered surface. "done"
  * when the server has it (or will never take it: a backend without the
@@ -100,16 +102,15 @@ export async function reportRolloutExposure(
   )
   if (!result.err) return "done"
   if (result.err.name === "AbortError") return "retry"
-  const status =
-    result.err instanceof DittoHTTPError ? result.err.status : undefined
   // A refusal (an old backend's 404 or HTML 200, an unknown rollout) will
-  // refuse again; 401, 429, 5xx and network failures are worth a retry.
+  // refuse again; timeouts, 401, 429, 5xx and network failures are worth a
+  // retry (the server keeps only the first exposure, so a repeat is safe).
   if (result.err instanceof ResponseValidationError) return "done"
+  const status = getErrorStatus(result.err)
   return status !== undefined &&
     status >= 400 &&
     status < 500 &&
-    status !== 401 &&
-    status !== 429
+    !RETRYABLE_4XX.has(status)
     ? "done"
     : "retry"
 }

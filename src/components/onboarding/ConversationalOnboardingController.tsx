@@ -26,7 +26,7 @@ import {
   useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
 import { inboxFirstSetupAnswered, SUGGEST_AGENTS_FLAG } from "./inboxFirstSteps"
-import { useInboxFirstSetup } from "./setupVariant"
+import { useInboxFirstSetup, useSetupAssignmentPending } from "./setupVariant"
 
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
@@ -63,6 +63,8 @@ export default function ConversationalOnboardingController(props: {
   // The setup chat (and its keys card) ships behind its flag.
   // inbox_first_setup, or the account's holdout arm once the gate answered.
   const inboxFirst = useInboxFirstSetup()
+  // While the holdout gate answers, neither setup's rule may end setup.
+  const assignmentPending = useSetupAssignmentPending()
   const agentsOffered = useFeature(SUGGEST_AGENTS_FLAG)
 
   // Fixed for this mount: the gate decides once.
@@ -154,6 +156,7 @@ export default function ConversationalOnboardingController(props: {
   createEffect(
     () =>
       !reconsent &&
+      !assignmentPending() &&
       !inboxFirst() &&
       !props.setupFinished() &&
       props.termsAccepted() &&

@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
 import ConversationalWelcome from "./ConversationalWelcome"
-import { resetSetupVariantForTests } from "./setupVariant"
+import { exposureHeldForTests, resetSetupVariantForTests } from "./setupVariant"
 
 // The holdout gate and exposure calls (DITTO-2989): what the server answers,
 // and every call the app makes, with the account it was made for.
@@ -18,11 +18,16 @@ const rollouts = vi.hoisted(() => ({
     surface: string
   }>,
   exposureOutcome: "done" as "done" | "retry",
+  exposureThrows: false,
+  throwAssignment: false,
+  // Resolved with each report's outcome once the mock has answered.
+  settled: [] as Array<PromiseWithResolvers<void>>,
 }))
 vi.mock("@/api/featureRollouts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/featureRollouts")>()),
   requestRolloutAssignment: vi.fn(async (rollout: string, uid: string) => {
     rollouts.assignments.push({ rollout, uid })
+    if (rollouts.throwAssignment) throw new Error("network")
     if (rollouts.hold)
       await new Promise<void>((resolve) => {
         rollouts.resolveAssignment = resolve
@@ -36,6 +41,10 @@ vi.mock("@/api/featureRollouts", async (importOriginal) => ({
       e: { variant: string; surface: string }
     ) => {
       rollouts.exposures.push({ rollout, uid, ...e })
+      const settled = Promise.withResolvers<void>()
+      rollouts.settled.push(settled)
+      queueMicrotask(() => settled.resolve())
+      if (rollouts.exposureThrows) throw new Error("network")
       return rollouts.exposureOutcome
     }
   ),
@@ -108,6 +117,9 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     rollouts.assignments = []
     rollouts.exposures = []
     rollouts.exposureOutcome = "done"
+    rollouts.exposureThrows = false
+    rollouts.throwAssignment = false
+    rollouts.settled = []
     invalidated.length = 0
     flagsStale.value = false
     account.uid = "u1"
@@ -212,6 +224,35 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     )
   })
 
+  it("a gate request that throws leaves the flag in charge, not a blank setup", async () => {
+    setTestFlags({ inbox_first_setup: false, inbox_first_setup_holdout: true })
+    rollouts.throwAssignment = true
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() => expect(askAnything()).toBeInTheDocument())
+  })
+
+  it("retries a failed report while the branch stays on screen", async () => {
+    vi.useFakeTimers()
+    try {
+      rollouts.exposureOutcome = "retry"
+      rollouts.exposureThrows = true
+      render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rollouts.exposures).toHaveLength(1)
+      rollouts.exposureThrows = false
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(rollouts.exposures).toHaveLength(2)
+      rollouts.exposureOutcome = "done"
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(rollouts.exposures).toHaveLength(3)
+      // Done: nothing more.
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(rollouts.exposures).toHaveLength(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("not eligible: the flag decides", async () => {
     setTestFlags({ inbox_first_setup: false, inbox_first_setup_holdout: true })
     rollouts.answer = null
@@ -245,6 +286,9 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     const first = render(() => <ConversationalWelcome phase="agreed" />)
     await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
     first.unmount()
+    // The failed report has been answered and released its hold.
+    await rollouts.settled[0].promise
+    await waitFor(() => expect(exposureHeldForTests("u1", ROLLOUT)).toBe(false))
     rollouts.exposureOutcome = "done"
     const second = render(() => <ConversationalWelcome phase="agreed" />)
     await waitFor(() => expect(rollouts.exposures).toHaveLength(2))

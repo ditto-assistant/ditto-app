@@ -37,6 +37,19 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
+// The holdout gate's answer (DITTO-2989), held open by a test.
+const gate = vi.hoisted(() => ({
+  set: (_pending: boolean): void => undefined,
+}))
+vi.mock("./setupVariant", async (importOriginal) => {
+  const { createSignal } = await import("solid-js")
+  const [pending, setPending] = createSignal(false)
+  gate.set = setPending
+  return {
+    ...(await importOriginal<typeof import("./setupVariant")>()),
+    useSetupAssignmentPending: () => pending,
+  }
+})
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openNewChat: vi.fn(),
@@ -219,6 +232,21 @@ describe("ConversationalOnboardingController finishing setup", () => {
   it("finishes on the first message sent without inbox-first setup", () => {
     setTestFlags({})
     const view = mount()
+    flush()
+    notePromptSent()
+    expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("does not finish on a message sent while the holdout's arm is unknown (DITTO-2989)", () => {
+    setTestFlags({})
+    gate.set(true)
+    const view = mount()
+    flush()
+    notePromptSent()
+    expect(finished()).toBe(0)
+    // Once the arm is known (here the existing setup), the rule applies again.
+    gate.set(false)
     flush()
     notePromptSent()
     expect(finished()).toBe(1)

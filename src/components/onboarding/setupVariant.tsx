@@ -61,15 +61,16 @@ function requestAssignment(uid: string): void {
   if (requested.has(key)) return
   requested.add(key)
   setAnswers((all) => ({ ...all, [key]: { pending: true } }))
-  void requestRolloutAssignment(INBOX_FIRST_SETUP_ROLLOUT, uid).then(
-    (answer) => {
+  void requestRolloutAssignment(INBOX_FIRST_SETUP_ROLLOUT, uid)
+    // A thrown failure is the same as no answer: the flag decides.
+    .catch((): AssignmentAnswer => "unavailable")
+    .then((answer) => {
       setAnswers((all) => ({ ...all, [key]: { pending: false, answer } }))
       // The server now pins inbox_first_setup to the arm: refetch this
       // account's flags so every other reader agrees with it.
       if (answer && answer !== "unavailable")
         void queryClient.invalidateQueries({ queryKey: featuresQueryKey(uid) })
-    }
-  )
+    })
 }
 
 /** The variant uid's arm is served, once the gate answered with one. */
@@ -78,6 +79,18 @@ function assignedVariant(uid: string | undefined): RolloutVariant | undefined {
   if (!entry || entry.pending) return undefined
   const { answer } = entry
   return answer && answer !== "unavailable" ? answer.variant : undefined
+}
+
+/**
+ * Whether the gate is still answering for the signed-in account: until it
+ * has, no rule may act on which setup the account is in.
+ */
+export function useSetupAssignmentPending(): Accessor<boolean> {
+  const { user } = useAuth()
+  return () => {
+    const uid = user()?.uid
+    return !!uid && answers()[entryKey(uid)]?.pending === true
+  }
 }
 
 /**
@@ -136,6 +149,11 @@ export function useSetupVariant(active: Accessor<boolean>): {
 // Exposures already reported (or in flight) this page, per `uid|rollout`.
 const reported = new Set<string>()
 
+// A failed report is retried while its branch stays on screen, this long
+// apart, at most this many times; a later mount starts over.
+const RETRY_DELAY_MS = 15_000
+const MAX_ATTEMPTS = 4
+
 /**
  * Reports, once per account, that this variant was drawn: when it mounts
  * with the page visible, or the first time the page becomes visible while it
@@ -149,23 +167,36 @@ export function ExposureMark(props: {
 }) {
   const { user } = useAuth()
   let onVisible: (() => void) | undefined
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let mounted = true
   onCleanup(() => {
+    mounted = false
+    if (retryTimer) clearTimeout(retryTimer)
     if (onVisible) document.removeEventListener("visibilitychange", onVisible)
   })
   onSettled(() => {
     const uid = user()?.uid
     if (!uid) return
     const key = `${uid}|${props.rollout}`
+    let attempts = 0
     const report = () => {
       if (reported.has(key)) return
       reported.add(key)
+      attempts += 1
       void reportRolloutExposure(props.rollout, uid, {
         variant: props.variant,
         surface: props.surface,
-      }).then((outcome) => {
-        // A failure worth retrying is retried on a later render.
-        if (outcome === "retry") reported.delete(key)
       })
+        .catch(() => "retry" as const)
+        .then((outcome) => {
+          if (outcome !== "retry") return
+          // Free the key so this mount, or a later one, can try again.
+          reported.delete(key)
+          if (mounted && attempts < MAX_ATTEMPTS)
+            retryTimer = setTimeout(() => {
+              if (mounted && user()?.uid === uid) report()
+            }, RETRY_DELAY_MS)
+        })
     }
     if (typeof document === "undefined") return
     if (document.visibilityState === "visible") {
@@ -183,6 +214,11 @@ export function ExposureMark(props: {
     document.addEventListener("visibilitychange", listener)
   })
   return null
+}
+
+/** Tests only: whether uid's exposure for rollout is reported or in flight. */
+export function exposureHeldForTests(uid: string, rollout: string): boolean {
+  return reported.has(`${uid}|${rollout}`)
 }
 
 /** Tests only: forget every answer and report. */

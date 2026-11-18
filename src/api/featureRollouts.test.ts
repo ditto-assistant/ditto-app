@@ -82,6 +82,10 @@ describe("feature rollouts API", () => {
       [new ResponseValidationError("html"), "done"],
       [httpError(401), "retry"],
       [httpError(429), "retry"],
+      [httpError(408), "retry"],
+      [httpError(425), "retry"],
+      // A problem-detail refusal carries its status on the cause.
+      [Object.assign(new Error("problem"), { cause: { status: 403 } }), "done"],
       [httpError(503), "retry"],
       [new TypeError("network"), "retry"],
       [Object.assign(new Error("switched"), { name: "AbortError" }), "retry"],
