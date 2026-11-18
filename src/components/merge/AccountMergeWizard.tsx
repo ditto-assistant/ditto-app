@@ -480,10 +480,9 @@ export function AccountMergeWizard(props: {
       const gone = getErrorCode(outcome.error) === "account_merge_not_found"
       setPendingRequestId(gone ? undefined : outcome.requestId)
       // Also said here, not only in a toast: the toast can sit behind this
-      // drawer. The classifier picks the copy from the error's code.
-      const shown = toUserFacingError(outcome.error, t, {
-        operation: t(msg("The merge didn't start")),
-      })
+      // drawer. The classifier picks the copy from the error's code, so its
+      // own title ("still saving", "can't be merged yet") is kept.
+      const shown = toUserFacingError(outcome.error, t)
       setRunNotice({ title: shown.title, message: shown.message })
       return
     }

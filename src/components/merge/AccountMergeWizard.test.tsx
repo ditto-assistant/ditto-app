@@ -460,9 +460,7 @@ describe("AccountMergeWizard", () => {
     flush()
     // Back on the last step with the typed email kept; nothing ran.
     await waitFor(() =>
-      expect(screen.getByTestId("merge-confirm-email")).toHaveValue(
-        GMAIL.email
-      )
+      expect(screen.getByTestId("merge-confirm-email")).toHaveValue(GMAIL.email)
     )
     expect(state.create).not.toHaveBeenCalled()
   })
