@@ -60,6 +60,7 @@ export default function ConversationalOnboardingController(props: {
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
+  // The setup chat (and its keys card) ships behind its flag.
   const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
   const agentsOffered = useFeature(SUGGEST_AGENTS_FLAG)
 
@@ -84,10 +85,11 @@ export default function ConversationalOnboardingController(props: {
   const keysInSetup = useProviderKeysInSetup()
   const stopAnswering = answerHeldSettingsRequests((tab) => {
     // Only the setup chat after consent, on screen, draws the keys card;
-    // otherwise (before consent, a re-acceptance, another view) the request
-    // gets the notice like any other. The model picker reads the same
-    // condition, so it offers the keys only when this would show them.
-    if (tab === "models" && untrack(keysInSetup)) {
+    // otherwise (its flag off, before consent, a re-acceptance, another
+    // view) the request gets the notice like any other. The model picker
+    // reads the same condition, so it offers the keys only when this would
+    // show them.
+    if (tab === "models" && untrack(inboxFirst) && untrack(keysInSetup)) {
       // The keys are on screen in the chat: no reveal is left for a later
       // visit to Settings.
       finishProviderKeysReveal()

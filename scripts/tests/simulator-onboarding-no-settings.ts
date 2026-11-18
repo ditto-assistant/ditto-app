@@ -3,8 +3,9 @@
  * Conversational onboarding never sends anyone to Settings (DITTO-2778).
  *
  * Walks a brand-new account (`?scenario=empty`, `conversational_onboarding`
- * on) through every onboarding stage on a desktop and a phone viewport:
- * consent, chat, connect (inbox and messaging decided), agents. At each stage
+ * and the setup chat's `inbox_first_setup` on) through every onboarding
+ * stage on a desktop and a phone viewport: consent, the inbox question, chat,
+ * connect (messaging decided), agents. At each stage
  * it opens every menu the stage reveals (the phone's app menu and chat menu,
  * the account menu, the launcher, the create sheet), presses the Settings
  * shortcut, and fails if anything on screen links to `/settings` or
@@ -246,6 +247,8 @@ for (const [name, viewport] of [
     (window as any).__dittoSimulator.setFlags({
       conversational_onboarding: true,
       chat_onboarding: true,
+      // The setup chat (its inbox question and keys card) ships behind this.
+      inbox_first_setup: true,
     })
   )
   await page.reload()
@@ -258,19 +261,18 @@ for (const [name, viewport] of [
   await page.getByTestId("consent-agree").click()
   await page.getByTestId("consent-agreed").waitFor({ timeout: 20_000 })
 
-  // The connect step: Ditto's apps card, inside the setup chat. Nothing to
-  // start until it is answered (DITTO-2778).
+  // Inbox-first setup (DITTO-2777): Ditto asks about the inbox, with Gmail as
+  // a card inside the setup chat, and nothing to start: Ditto carries on in
+  // Main.
+  const inboxCard =
+    '[data-testid="setup-inbox"] [data-testid="chat-app-connections"]'
   await page
-    .locator(
-      '[data-testid="setup-connect"] [data-testid="chat-app-connections"]'
-    )
+    .locator(inboxCard)
     .waitFor({ state: "visible", timeout: 20_000 })
   await page.waitForTimeout(900)
   inspected += 1
   const tiles = await page
-    .locator(
-      '[data-testid="setup-connect"] [data-testid="chat-app-connections"]'
-    )
+    .locator(inboxCard)
     .getByRole("button", { name: /^Connect / })
     .count()
   const earlyStarters = await page
@@ -278,33 +280,34 @@ for (const [name, viewport] of [
     .isVisible()
     .catch(() => false)
   console.log(
-    `audit ${name} connect step: tiles=${tiles} starters=${earlyStarters}`
+    `audit ${name} inbox step: tiles=${tiles} starters=${earlyStarters}`
   )
-  if (tiles === 0) failures.push(`${name}: the connect step offered no app`)
+  if (tiles !== 1)
+    failures.push(`${name}: the inbox step offered ${tiles} apps, not Gmail`)
   if (earlyStarters)
-    failures.push(`${name}: starters showed before the connect step`)
-  await page.screenshot({ path: `${OUT}/${name}-connect-step.png` })
+    failures.push(`${name}: starters showed during inbox-first setup`)
+  await page.screenshot({ path: `${OUT}/${name}-inbox-step.png` })
   await walk(page, `${name} chat`, "onboarding", desktop)
 
-  // Answered, the card folds into the person's reply and Ditto carries on.
-  await page.getByTestId("setup-connect-skip").click()
-  await page.getByTestId("setup-ready").waitFor({ timeout: 10_000 })
+  // Answered "No, I'm good", the card folds into the person's reply. The
+  // answer is set on the record, as the later stages are: the simulator has
+  // no Main for Ditto's follow-up to land in.
+  await page.evaluate(() =>
+    (window as any).__dittoSimulator.setOnboardingSteps({ inbox: "skipped" })
+  )
+  await page.getByTestId("setup-inbox-answer").waitFor({ timeout: 10_000 })
   inspected += 1
   const reply = (
-    await page.getByTestId("setup-connect-answer").textContent()
+    await page.getByTestId("setup-inbox-answer").textContent()
   )?.trim()
-  const cardGone =
-    (await page
-      .locator(
-        '[data-testid="setup-connect"] [data-testid="chat-app-connections"]'
-      )
-      .count()) === 0
+  const cardGone = (await page.locator(inboxCard).count()) === 0
   console.log(
-    `audit ${name} connect answered: reply=${reply} cardGone=${cardGone}`
+    `audit ${name} inbox answered: reply=${reply} cardGone=${cardGone}`
   )
-  if (reply !== "Not now") failures.push(`${name}: the reply read "${reply}"`)
-  if (!cardGone) failures.push(`${name}: the apps card stayed after Not now`)
-  await page.screenshot({ path: `${OUT}/${name}-connect-answered.png` })
+  if (reply !== "No, I'm good")
+    failures.push(`${name}: the reply read "${reply}"`)
+  if (!cardGone) failures.push(`${name}: the Gmail card stayed after the no`)
+  await page.screenshot({ path: `${OUT}/${name}-inbox-answered.png` })
 
   // Asked for the provider keys (the model picker's "Add a provider key"),
   // setup opens them as a card in the chat, never Settings › Models.
@@ -340,7 +343,6 @@ for (const [name, viewport] of [
 
   await page.evaluate(() =>
     (window as any).__dittoSimulator.setOnboardingSteps({
-      inbox: "completed",
       messaging: "skipped",
     })
   )

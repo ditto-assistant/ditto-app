@@ -123,7 +123,7 @@ function startSetup(steps: Record<string, "completed" | "skipped"> = {}) {
 }
 
 const renderSetup = () =>
-  render(() => <ConversationalWelcome phase="agreed" apps={[]} />)
+  render(() => <ConversationalWelcome phase="agreed" />)
 
 describe("inbox-first setup (DITTO-2777)", () => {
   beforeEach(() => {
@@ -168,33 +168,22 @@ describe("inbox-first setup (DITTO-2777)", () => {
     expect(
       screen.getByRole("button", { name: "No, I'm good" })
     ).toBeInTheDocument()
-    // No static starter line and no generic connect step on this path.
+    // No static starter line on this path.
     expect(document.body.textContent).not.toContain("Ask me anything")
-    expect(screen.queryByTestId("setup-connect")).toBeNull()
     expect(screen.getByTestId("onboarding-skip")).toBeInTheDocument()
     expect(mocks.post).not.toHaveBeenCalled()
   })
 
-  it("keeps the setup chat's own connect step with the flag off", () => {
+  it("leaves the welcome as it was with the flag off", () => {
     setTestFlags({})
     startSetup()
-    render(() => (
-      <ConversationalWelcome
-        phase="agreed"
-        apps={[
-          {
-            slug: "gmail",
-            name: "Gmail",
-            source: "composio",
-            connectionStatus: "available",
-            connectUrl:
-              "/connections/apps?connect=gmail&connectSource=composio",
-          },
-        ]}
-      />
-    ))
-    expect(screen.getByTestId("setup-connect")).toBeInTheDocument()
+    renderSetup()
+    expect(
+      screen.getByText("Thanks! Ask me anything to get started.")
+    ).toBeInTheDocument()
     expect(screen.queryByTestId("setup-inbox")).toBeNull()
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+    expect(mocks.post).not.toHaveBeenCalled()
   })
 
   it("saves a no, then has Ditto offer the chat apps in Main", async () => {

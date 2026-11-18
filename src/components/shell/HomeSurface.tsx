@@ -13,10 +13,8 @@ import {
   homeSurfaceView,
   markWelcomeOnScreen,
   useConversationalOnboarding,
-  useSetupSteps,
   useTermsSendState,
 } from "@/components/onboarding/conversationalOnboardingState"
-import { connectStepOpen } from "@/components/onboarding/setupConnectStep"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -151,11 +149,8 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     !bot() &&
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId))
   const chatConnectors = useFeature(FLAG_CHAT_CONNECTORS)
-  // The setup chat's connect step offers the same apps (DITTO-2778).
-  const setupConnect = () =>
-    welcomeConversation() && onboardingPhase() === "agreed"
   const loadOnboardingConnectors = createMemo(
-    () => (greetNewUser() || setupConnect()) && chatConnectors()
+    () => greetNewUser() && chatConnectors()
   )
   // The same account-scoped catalog Settings uses owns provider flags and
   // operator readiness. A static tile must not promise an unavailable setup.
@@ -180,17 +175,6 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
         )
     )
   })
-  // Until the account's own catalog answers, a native tile could promise a
-  // connector it does not have; a failed read offers what needs none.
-  const onboardingAppsLoading = () =>
-    loadOnboardingConnectors() && connectors.isPending
-  const setupSteps = useSetupSteps()
-  // The starters wait for the connect step: one thing at a time.
-  const setupConnectOpen = () =>
-    connectStepOpen(
-      onboardingAppsLoading() ? undefined : onboardingApps(),
-      setupSteps()
-    )
   const botDescription = () => {
     const value = bot()?.metadata.description
     if (typeof value === "string" && value.trim()) return value.trim()
@@ -329,22 +313,11 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
               aria-label={t(msg("Welcome to Ditto"))}
             >
               <Loading fallback={null}>
-                <ConversationalWelcome
-                  phase={onboardingPhase() ?? "consent"}
-                  apps={onboardingApps()}
-                  appsLoading={onboardingAppsLoading()}
-                />
+                <ConversationalWelcome phase={onboardingPhase() ?? "consent"} />
               </Loading>
-              {/* Nothing to start until the person has agreed and answered
-                  the connect step. Inbox-first setup has none at all: Ditto
-                  carries on in Main. */}
-              <Show
-                when={
-                  onboardingPhase() === "agreed" &&
-                  !setupConnectOpen() &&
-                  !inboxFirst()
-                }
-              >
+              {/* Nothing to start until the person has agreed. Inbox-first
+                  setup has none at all: Ditto carries on in Main. */}
+              <Show when={onboardingPhase() === "agreed" && !inboxFirst()}>
                 <div class="thread-zero-welcome-starters">{starterRow()}</div>
               </Show>
             </section>

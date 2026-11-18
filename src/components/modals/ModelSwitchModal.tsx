@@ -29,6 +29,8 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { settingsHeld } from "@/lib/settingsHold"
 import { useProviderKeysInSetup } from "@/components/onboarding/conversationalOnboardingState"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   useModelCuration,
@@ -167,7 +169,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     manualModelAccess(resourceBilling.snapshot(), savedKeys())
   const autoOnly = () =>
     resourceBilling.snapshot() === undefined || modelAccess() === "auto"
-  // During setup the keys open as a card in the setup chat, which only that
+  // The setup chat's keys card ships behind its flag; off, the picker offers
+  // plans as it always has.
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  // With it on, the keys open as a card in the setup chat, which only that
   // chat after consent, on screen, can draw (DITTO-2778).
   const keysInSetup = useProviderKeysInSetup()
   const modelPrefs = useModelPreferences(
@@ -725,11 +730,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               </T>
             </p>
             {/* Plans live in Settings, which setup keeps shut (DITTO-2778);
-                a provider key opens in the setup chat instead, and only
-                while that chat can draw it (agreed, on screen). Before
-                consent there is no action here at all. */}
+                with the setup chat on, a provider key opens there instead,
+                and only while that chat can draw it (agreed, on screen).
+                Before consent there is no action here at all. */}
             <Show
-              when={settingsHeld()}
+              when={setupChat() && settingsHeld()}
               fallback={
                 <Button
                   variant="outline"

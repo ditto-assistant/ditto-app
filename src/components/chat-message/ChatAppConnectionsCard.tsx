@@ -20,6 +20,7 @@ import { Check, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { pendingComposioAppReconnect } from "@/hooks/useComposioConnectionCompletion"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -146,6 +147,10 @@ function CardBody(props: {
   // A chat app in setup is a button for its form under the tiles; outside
   // setup it is today's link to Settings › Apps.
   const inSetup = () => !!setup || !!props.setupLoading
+  // The setup chat answers a connection in its own card (DITTO-2778); it
+  // ships behind its flag, and off, a connection asks for Ditto's reply here
+  // as it always has.
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
   const panelBase = createUniqueId()
   const panelId = (slug: string) => `${panelBase}-${slug}`
   const { user } = useAuth()
@@ -373,8 +378,9 @@ function CardBody(props: {
                 <ChatComposioConnectButton
                   slug={app.slug}
                   name={app.name}
-                  // Setup answers in this card, not with a reply elsewhere.
-                  reply={!inSetup()}
+                  // The setup chat answers in this card, not with a reply
+                  // elsewhere.
+                  reply={!(inSetup() && setupChat())}
                   class={connectionTileClass}
                   connectionStatus={status()}
                   reconnectId={reconnectId()}
