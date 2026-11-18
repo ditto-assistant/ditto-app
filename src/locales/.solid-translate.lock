@@ -52925,6 +52925,154 @@
     "Your account also pays the answer's inference cost.": {
       "hash": "eab739e2412ff290",
       "source": "Your account also pays the answer's inference cost."
+    },
+    "≈ {{usd}} per message": {
+      "hash": "628cc215f581c61b",
+      "source": "≈ {{usd}} per message"
+    },
+    "Agent earnings": {
+      "hash": "e8116be2e6ff2d2f",
+      "source": "Agent earnings"
+    },
+    "Anyone on Ditto can message this agent": {
+      "hash": "0310644c1358a65b",
+      "source": "Anyone on Ditto can message this agent"
+    },
+    "Anyone on Ditto can now message this agent": {
+      "hash": "6bebc7ddf3b253d9",
+      "source": "Anyone on Ditto can now message this agent"
+    },
+    "Check these settings and try again.": {
+      "hash": "d60f27733ce24916",
+      "source": "Check these settings and try again."
+    },
+    "Check this description and try again.": {
+      "hash": "0e7c014dbafa94e2",
+      "source": "Check this description and try again."
+    },
+    "Check this fee and try again.": {
+      "hash": "5a90f0e641375368",
+      "source": "Check this fee and try again."
+    },
+    "Check this name and try again.": {
+      "hash": "0feb37247e4efd6d",
+      "source": "Check this name and try again."
+    },
+    "Check this note and try again.": {
+      "hash": "e2c1796ccfb9b851",
+      "source": "Check this note and try again."
+    },
+    "Claim a Ditto handle before you publish an agent.": {
+      "hash": "e1855c51b88a4bd1",
+      "source": "Claim a Ditto handle before you publish an agent."
+    },
+    "Claim a handle": {
+      "hash": "31f6fcc2e7e6e33f",
+      "source": "Claim a handle"
+    },
+    "Copy share page link": {
+      "hash": "a9129707569e36ad",
+      "source": "Copy share page link"
+    },
+    "Copy talk link": {
+      "hash": "00c16cd6e07683b2",
+      "source": "Copy talk link"
+    },
+    "Couldn't save this agent's publish settings": {
+      "hash": "cc25b771ad43a242",
+      "source": "Couldn't save this agent's publish settings"
+    },
+    "e.g. My public travel plans, nothing about my work.": {
+      "hash": "c39a90b3a13eecbb",
+      "source": "e.g. My public travel plans, nothing about my work."
+    },
+    "Earned credits can be spent in Ditto. Cash-out isn't available yet.": {
+      "hash": "83aa267dd8139680",
+      "source": "Earned credits can be spent in Ditto. Cash-out isn't available yet."
+    },
+    "Earned: {0}": {
+      "hash": "aabe1d787e08457f",
+      "source": "Earned: {0}"
+    },
+    "Enter a whole number of credits.": {
+      "hash": "7b39fd7bc259ffa1",
+      "source": "Enter a whole number of credits."
+    },
+    "Fee per message (credits)": {
+      "hash": "6c0cd99b344fdbaf",
+      "source": "Fee per message (credits)"
+    },
+    "Free: people pay only for the answer.": {
+      "hash": "ad017d39d1fc61e3",
+      "source": "Free: people pay only for the answer."
+    },
+    "People see this note before they message the agent.": {
+      "hash": "e37e8d93589e6f5a",
+      "source": "People see this note before they message the agent."
+    },
+    "Public description": {
+      "hash": "05a15f069975c70e",
+      "source": "Public description"
+    },
+    "Public name": {
+      "hash": "8bb1664e67fa5823",
+      "source": "Public name"
+    },
+    "Publish settings saved": {
+      "hash": "01ea644863b22ce8",
+      "source": "Publish settings saved"
+    },
+    "Publish your agent and track earnings": {
+      "hash": "5529dbd96d91d277",
+      "source": "Publish your agent and track earnings"
+    },
+    "Publishing agents isn't available on your account right now.": {
+      "hash": "028631e79925d39b",
+      "source": "Publishing agents isn't available on your account right now."
+    },
+    "Save publish settings": {
+      "hash": "45cea5896efc00da",
+      "source": "Save publish settings"
+    },
+    "Set a fee for messages to your agent": {
+      "hash": "7432476282d2a2a1",
+      "source": "Set a fee for messages to your agent"
+    },
+    "Share page": {
+      "hash": "0694a9b331cc0ef3",
+      "source": "Share page"
+    },
+    "Talk link": {
+      "hash": "83a9a20f5e7dc470",
+      "source": "Talk link"
+    },
+    "The most an agent can charge is {{max}} credits.": {
+      "hash": "74e8b87ed0701bf6",
+      "source": "The most an agent can charge is {{max}} credits."
+    },
+    "This agent is private again": {
+      "hash": "e108e86869e31d2e",
+      "source": "This agent is private again"
+    },
+    "What can people ask this agent?": {
+      "hash": "99c2a50681c92503",
+      "source": "What can people ask this agent?"
+    },
+    "What this agent may share": {
+      "hash": "b08037eaf9b8d6a7",
+      "source": "What this agent may share"
+    },
+    "When publishing is available for your account, let anyone on Ditto message your agent and set its public name, description, sharing note, and fee per message. Copy links to share the agent, then see earned and spent credits in Plans & usage; earnings are credits you can spend in Ditto, and cash-out isn't available yet.": {
+      "hash": "df9dda1aa04bd825",
+      "source": "When publishing is available for your account, let anyone on Ditto message your agent and set its public name, description, sharing note, and fee per message. Copy links to share the agent, then see earned and spent credits in Plans & usage; earnings are credits you can spend in Ditto, and cash-out isn't available yet."
+    },
+    "Your agent earnings couldn't be loaded.": {
+      "hash": "9e885f3d78a83a08",
+      "source": "Your agent earnings couldn't be loaded."
+    },
+    "Your latest {0}. The totals above count all of them.": {
+      "hash": "3cdec019ad0a1317",
+      "source": "Your latest {0}. The totals above count all of them."
     }
   }
 }
