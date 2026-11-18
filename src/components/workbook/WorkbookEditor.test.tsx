@@ -193,6 +193,76 @@ describe("Workbook editor persistence and permissions", () => {
       expect(screen.getByText(/Copy saved to Library/)).toBeVisible()
     )
   }
+  it("opens Find from the spreadsheet toolbar and formula bar and restores focus", async () => {
+    await seedDraft()
+    mount()
+    await screen.findByRole("button", { name: "A1: 42" })
+
+    const view = within(
+      screen.getByRole("toolbar", { name: "Spreadsheet tools" })
+    ).getByRole("button", { name: "View" })
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    for (const [trigger, modifier] of [
+      [view, { metaKey: true }],
+      [formula, { ctrlKey: true }],
+    ] as const) {
+      trigger.focus()
+      const dispatched = await fireEvent.keyDown(trigger, {
+        key: "f",
+        ...modifier,
+      })
+      expect(dispatched).toBe(false)
+      const find = screen.getByRole("textbox", { name: "Find in sheet" })
+      await waitFor(() => expect(find).toHaveFocus())
+      await fireEvent.keyDown(find, { key: "Escape" })
+      expect(
+        screen.queryByRole("textbox", { name: "Find in sheet" })
+      ).toBeNull()
+      expect(trigger).toHaveFocus()
+    }
+
+    expect(
+      await fireEvent.keyDown(view, { key: "F", metaKey: true, shiftKey: true })
+    ).toBe(true)
+    expect(screen.queryByRole("textbox", { name: "Find in sheet" })).toBeNull()
+    await fireEvent.click(view)
+    const findButton = screen.getByRole("button", { name: "Find" })
+    await fireEvent.click(findButton)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Find in sheet" })
+      ).toHaveFocus()
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Close find" }))
+    expect(findButton).toHaveFocus()
+  })
+
+  it("returns focus to the matching cell when Find moved beyond the visible rows", async () => {
+    const workbook = newWorkbook()
+    const sheet = workbook.worksheets[0]
+    sheet.getCell("A1").value = "Initial"
+    sheet.getCell("C145").value = "Orchid"
+    const bytes = new Uint8Array(await workbook.xlsx.writeBuffer())
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(bytes))
+    )
+    openAttachment("search", "https://example.com/search.xlsx")
+
+    const cell = await screen.findByRole("button", { name: "A1: Initial" })
+    cell.focus()
+    await fireEvent.keyDown(cell, { key: "f", metaKey: true })
+    const find = screen.getByRole("textbox", { name: "Find in sheet" })
+    await fireEvent.input(find, { target: { value: "Orchid" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Find next" }))
+    const match = screen.getByRole("button", { name: "C145: Orchid" })
+    expect(cell).not.toBeInTheDocument()
+    await fireEvent.keyDown(find, { key: "Escape" })
+    expect(match).toHaveFocus()
+  })
+
   it("keeps attachment copies separate with equal filenames and no artifact URL parameter", async () => {
     expect(new URLSearchParams(window.location.search).has("artifact")).toBe(
       false
