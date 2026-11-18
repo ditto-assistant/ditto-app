@@ -30,7 +30,10 @@ import type {
   AgentArtifactAttachment,
   AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
-import { readAgentArtifact } from "@/api/agentArtifacts"
+import {
+  fetchAgentArtifactContent,
+  readAgentArtifact,
+} from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import type { ShareVisibility } from "@/api/artifactShares"
@@ -107,6 +110,7 @@ import { useFriends } from "@/hooks/useFriends"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
+import { isDesktopApp } from "@/lib/platform"
 import {
   artifactDisplayKind,
   artifactOpenURL,
@@ -300,6 +304,24 @@ export default function FilePreview(props: {
           current.fileType.toLowerCase()
         ))
     )
+  })
+  const loadPdfFallback = createMemo(() => {
+    if (!isDesktopApp() || displayKind() !== "pdf") return
+    const file = artifact()
+    const kg = activeKgID()
+    const uid = authUser()?.uid
+    if (!file || kg === undefined || !uid) return
+
+    return async (signal: AbortSignal) => {
+      if (authUser()?.uid !== uid || activeKgID() !== kg)
+        throw new DOMException("The file workspace changed", "AbortError")
+      const response = await fetchAgentArtifactContent(
+        file.agentId || "main",
+        file.id,
+        { kg, signal }
+      )
+      return response.blob()
+    }
   })
   const canShowSource = createMemo(
     () => ["html", "markdown", "csv"].includes(displayKind()) || isPlainText()
@@ -1985,6 +2007,7 @@ export default function FilePreview(props: {
                 attachment={attachment()}
                 content={draft()}
                 displayKind={displayKind()}
+                loadPdfFallback={loadPdfFallback()}
                 plainText={isPlainText()}
                 docxEnabled={docxEnabled()}
                 onDownload={download}
@@ -2118,6 +2141,7 @@ function ArtifactPreview(props: {
   attachment?: AgentArtifactAttachment
   content: string
   displayKind: ReturnType<typeof artifactDisplayKind> | "markdown"
+  loadPdfFallback?: (signal: AbortSignal) => Promise<Blob>
   plainText: boolean
   docxEnabled: boolean
   onDownload: () => Promise<void>
@@ -2310,7 +2334,11 @@ function ArtifactPreview(props: {
           </Show>
         </div>
       </Match>
-      <Match when={props.displayKind === "pdf" && !!openURL()}>
+      <Match
+        when={
+          props.displayKind === "pdf" && (openURL() || props.loadPdfFallback)
+        }
+      >
         {/* pdf.js rasterisation rather than an <iframe>: mobile Safari and
             Android WebView refuse to render PDFs inline in a frame. */}
         <Loading
@@ -2323,6 +2351,7 @@ function ArtifactPreview(props: {
           <PdfPreview
             url={openURL()}
             filename={props.artifact.title || props.artifact.path}
+            loadFallback={props.loadPdfFallback}
             onDownload={props.onDownload}
             downloading={props.downloading}
             class="pdf-preview"

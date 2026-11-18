@@ -23,12 +23,16 @@ class ResizeObserverStub {
 
 const objectURL = "blob:http://localhost/connected-attachment"
 
-function renderPreview(onDownload?: () => Promise<void>) {
+function renderPreview(
+  onDownload?: () => Promise<void>,
+  loadFallback?: (signal: AbortSignal) => Promise<Blob>
+) {
   return render(() => (
     <AppTranslationProvider>
       <PdfPreview
         url={objectURL}
         filename="Report.PDF"
+        loadFallback={loadFallback}
         onDownload={onDownload}
       />
     </AppTranslationProvider>
@@ -98,6 +102,24 @@ describe("PDF preview fallback", () => {
       "_blank",
       "noopener,noreferrer"
     )
+  })
+
+  it("cancels an authenticated recovery request when the preview closes", async () => {
+    const loadFallback = vi.fn(
+      (signal: AbortSignal) =>
+        new Promise<Blob>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          })
+        })
+    )
+    const { unmount } = renderPreview(undefined, loadFallback)
+    await waitFor(() => expect(loadFallback).toHaveBeenCalledOnce())
+
+    const signal = loadFallback.mock.calls[0][0]
+    expect(signal.aborted).toBe(false)
+    unmount()
+    expect(signal.aborted).toBe(true)
   })
 
   it.each([

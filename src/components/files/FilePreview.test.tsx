@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
+  fetchArtifactContent: vi.fn(),
   releaseWorkbook: undefined as (() => void) | undefined,
   refetch: vi.fn(),
   openImage: vi.fn(),
@@ -99,6 +100,7 @@ vi.mock("@/hooks/useArtifactFileDownload", () => ({
 
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  fetchAgentArtifactContent: mocks.fetchArtifactContent,
   readAgentArtifact: mocks.readArtifact,
 }))
 
@@ -309,6 +311,7 @@ describe("FilePreview", () => {
     mocks.update.mockReset()
     mocks.update.mockResolvedValue({ ...artifact, revision: 4 })
     mocks.readArtifact.mockReset()
+    mocks.fetchArtifactContent.mockReset()
     mocks.activeKgIDAccessor.mockReset()
     mocks.activeKgIDAccessor.mockReturnValue("")
   })
@@ -316,7 +319,62 @@ describe("FilePreview", () => {
     cleanup()
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
+
+  it.each(["https://storage.example.com/report.pdf", ""])(
+    "tries the authenticated desktop PDF preview when the storage URL cannot supply the bytes (%s)",
+    async (fileURL) => {
+      vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          disconnect() {}
+        }
+      )
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(640)
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const storage = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response(null, { status: 403 }))
+      mocks.fetchArtifactContent.mockRejectedValue(new Error("Content denied"))
+      mocks.activeKgIDAccessor.mockReturnValue("app_testing_owner")
+      const file = {
+        ...artifact,
+        title: "Report",
+        path: "reports/Report.pdf",
+        fileType: "pdf",
+        contentType: "application/pdf",
+        content: "",
+        editable: false,
+        fileURL,
+      }
+      mocks.read.data = { artifact: file, content: "", revision: 3 }
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+
+      await waitFor(() =>
+        expect(mocks.fetchArtifactContent).toHaveBeenCalledWith(
+          file.agentId,
+          file.id,
+          { kg: "app_testing_owner", signal: expect.any(AbortSignal) }
+        )
+      )
+      if (fileURL) expect(storage).toHaveBeenCalledWith(fileURL)
+      expect(
+        await screen.findByRole("button", { name: "Download PDF" })
+      ).toBeInTheDocument()
+    }
+  )
 
   it.each([
     ["video/mp4", "video"],

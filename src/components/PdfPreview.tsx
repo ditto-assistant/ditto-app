@@ -34,6 +34,7 @@ const MAX_RENDER_WIDTH = 1400
 const PdfPreview: Component<{
   url: string
   filename: string
+  loadFallback?: (signal: AbortSignal) => Promise<Blob>
   onDownload?: () => Promise<void>
   downloading?: boolean
   class?: string
@@ -66,11 +67,16 @@ const PdfPreview: Component<{
   })
 
   createEffect(
-    () => ({ sourceURL: props.url, width: containerWidth() }),
-    ({ sourceURL, width }) => {
-      if (!sourceURL || width <= 0) return
+    () => ({
+      sourceURL: props.url,
+      loadFallback: props.loadFallback,
+      width: containerWidth(),
+    }),
+    ({ sourceURL, loadFallback, width }) => {
+      if ((!sourceURL && !loadFallback) || width <= 0) return
 
       let disposed = false
+      const controller = new AbortController()
       let loadingTask: pdfjs.PDFDocumentLoadingTask | undefined
       const objectURLs: string[] = []
 
@@ -80,9 +86,18 @@ const PdfPreview: Component<{
       setError(null)
       setIsLoading(true)
 
+      const loadBlob = () => {
+        if (!sourceURL && loadFallback) return loadFallback(controller.signal)
+        return fetchPdfPreviewBlob(sourceURL).catch((cause: unknown) => {
+          if (!loadFallback || disposed) throw cause
+          return loadFallback(controller.signal)
+        })
+      }
+
       const render = async () => {
-        const blob = await fetchPdfPreviewBlob(sourceURL)
+        const blob = await loadBlob()
         const bytes = new Uint8Array(await blob.arrayBuffer())
+        if (disposed) return
         loadingTask = pdfjs.getDocument({ data: bytes })
         const pdf = await loadingTask.promise
         if (disposed) return
@@ -153,6 +168,7 @@ const PdfPreview: Component<{
 
       return () => {
         disposed = true
+        controller.abort()
         void loadingTask?.destroy()
         for (const objectURL of objectURLs) {
           URL.revokeObjectURL(objectURL)
