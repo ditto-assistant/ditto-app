@@ -52,13 +52,11 @@ import {
   useToggleHippiusStorage,
 } from "@/hooks/useHippiusStorage"
 import { useTeleportTargets } from "@/hooks/useTeleport"
+import { HIPPIUS_TOKEN_DOCS_URL } from "@/lib/hippiusStorageDocs"
 import { openTeleport } from "@/lib/settingsDeepLinks"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
-
-const HIPPIUS_TOKEN_DOCS_URL =
-  "https://docs.hippius.com/use/s3-token-management"
 
 const storageFieldIds = {
   accessKeyID: "hippius-storage-access-key-id",
