@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@solidjs/testing-library"
+import { cleanup, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
@@ -23,7 +17,8 @@ import { setConversationalOnboarding } from "./conversationalOnboardingState"
 
 // DITTO-2778: during conversational onboarding nothing opens Settings.
 // The simulator walk (scripts/tests/simulator-onboarding-no-settings.ts)
-// covers the surfaces end to end; these pin the two mechanisms.
+// covers the surfaces end to end; these pin the two mechanisms. Connecting a
+// chat app inside the setup chat is ChatAppSetupProvider.test.tsx.
 
 vi.mock(
   "@/hooks/useFeatures",
@@ -42,17 +37,9 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "new-account" }) }),
 }))
-const host = vi.hoisted(() => ({ opened: [] as (string | null)[] }))
-vi.mock("@/components/chat-message/ChatAppDialogHost", () => ({
-  default: (props: { appId: string | null }) => {
-    host.opened.push(props.appId)
-    return <div data-testid="in-place-dialog">{props.appId}</div>
-  },
-}))
 
 beforeEach(() => {
   setTestFlags({ chat_app_discovery: true })
-  host.opened = []
 })
 afterEach(() => {
   cleanup()
@@ -113,30 +100,6 @@ describe("Settings during conversational onboarding", () => {
       setMainSurface("chat")
       flush()
     }
-  })
-
-  it("connects a chat app in place instead of linking to Settings", async () => {
-    const app = {
-      slug: "slack",
-      name: "Slack",
-      source: "ditto" as const,
-      connectionStatus: "available" as const,
-      connectUrl: "/connections/apps?connect=slack&connectSource=ditto",
-    }
-    setConversationalOnboarding({ uid: "new-account", stage: "chat" })
-    flush()
-    const { container } = render(() => <ChatAppConnectionsCard apps={[app]} />)
-    const tile = await screen.findByRole("button", { name: "Connect Slack" })
-    expect(
-      [...container.querySelectorAll("a[href]")].map((a) =>
-        a.getAttribute("href")
-      )
-    ).toEqual([])
-    await fireEvent.click(tile)
-    flush()
-    await waitFor(() =>
-      expect(screen.getByTestId("in-place-dialog")).toHaveTextContent("slack")
-    )
   })
 
   it("keeps today's link for everyone outside onboarding", async () => {

@@ -27,6 +27,7 @@ import { announceConnectionBonus } from "@/lib/connectionBonus"
 import {
   savePendingConnectorOAuth,
   savePendingNativeConnectorOAuth,
+  savePopupConnectorOAuth,
   usesNativeConnectorOAuth,
 } from "@/lib/connectorOAuth"
 import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
@@ -252,7 +253,14 @@ export function useChatApps(
   const handleConnect = async (
     provider: string,
     creds: ConnectorCredentials,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    connectOptions: {
+      /**
+       * A pop-out opened in the person's click (openConnectorOAuthPopup). An
+       * OAuth step loads there instead of leaving this tab (DITTO-2778).
+       */
+      oauthWindow?: Window | null
+    } = {}
   ): Promise<ConnectStep> => {
     let billingSnapshot = resourceBilling.snapshot()
     if (!billingSnapshot) {
@@ -315,6 +323,17 @@ export function useChatApps(
       // Same-tab on purpose, since popups are unreliable on mobile and the
       // callback lands the user back on this tab's Apps view.
       if (challenge.kind === "oauth") {
+        const popup = connectOptions.oauthWindow
+        if (
+          popup &&
+          !popup.closed &&
+          savePopupConnectorOAuth(provider, challenge.prompt, {
+            state: challenge.state,
+          })
+        ) {
+          popup.location.href = challenge.prompt
+          return { kind: "oauth-opened" }
+        }
         savePendingConnectorOAuth(provider, { state: challenge.state })
         window.location.href = challenge.prompt
       }

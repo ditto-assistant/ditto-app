@@ -1,11 +1,12 @@
 import {
   createMemo,
-  createSignal,
-  Errored,
+  createUniqueId,
   For,
   lazy,
   Loading,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import { z } from "zod"
 import AppIcon from "@/components/apps/AppIcon"
@@ -25,10 +26,12 @@ import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import { useChatAppSetup } from "./chatAppSetupContext"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
-// Only conversational onboarding opens it, so it stays out of the chat bundle.
-const ChatAppDialogHost = lazy(() => import("./ChatAppDialogHost"))
+// Only conversational onboarding connects chat apps in the card, so its forms
+// stay out of the chat bundle.
+const ChatAppSetupProvider = lazy(() => import("./ChatAppSetupProvider"))
 
 const AppSchema = z.object({
   setupInstructions: z.string().optional(),
@@ -107,12 +110,36 @@ export function ChatAppConnectionsCard(props: {
   title?: string
 }) {
   const enabled = useFeature(props.flag ?? "chat_app_discovery")
-  const t = useT()
-  // During conversational onboarding nothing leaves the chat for Settings
-  // (DITTO-2778): a chat app's tile opens its connect dialog right here.
+  // During conversational onboarding nothing leaves the chat (DITTO-2778): a
+  // chat app connects inside this card, never in a dialog or in Settings.
   const onboardingPhase = useConversationalOnboarding()
   const inOnboarding = () => onboardingPhase() !== null
-  const [dialogAppId, setDialogAppId] = createSignal<string | null>(null)
+  return (
+    <Show when={enabled() && props.apps.length > 0}>
+      <Show when={inOnboarding()} fallback={<CardBody {...props} />}>
+        <Loading fallback={<CardBody {...props} setupLoading />}>
+          <ChatAppSetupProvider>
+            <CardBody {...props} />
+          </ChatAppSetupProvider>
+        </Loading>
+      </Show>
+    </Show>
+  )
+}
+
+function CardBody(props: {
+  apps: ChatAppDiscoveryApp[]
+  title?: string
+  /** In setup, while the connect forms are still loading. */
+  setupLoading?: boolean
+}) {
+  const t = useT()
+  const setup = useChatAppSetup()
+  // A chat app in setup is a button for its form under the tiles; outside
+  // setup it is today's link to Settings › Apps.
+  const inSetup = () => !!setup || !!props.setupLoading
+  const panelBase = createUniqueId()
+  const panelId = (slug: string) => `${panelBase}-${slug}`
   const { user } = useAuth()
   const slugs = createMemo(() =>
     [
@@ -128,17 +155,12 @@ export function ChatAppConnectionsCard(props: {
   const catalog = useComposioApps(() => ({
     slugs: slugs(),
     limit: 5,
-    enabled: enabled() && slugs().length > 0,
+    enabled: slugs().length > 0,
   }))
   const liveApps = createMemo(() => {
     void user()?.uid
     const selected = slugs()
-    if (
-      !enabled() ||
-      !user()?.uid ||
-      catalog.isPending ||
-      catalog.isPlaceholderData
-    )
+    if (!user()?.uid || catalog.isPending || catalog.isPlaceholderData)
       return new Map<string, import("@/api/composio").ComposioApp>()
     const data = queryData(catalog)
     return new Map(
@@ -159,14 +181,17 @@ export function ChatAppConnectionsCard(props: {
         return t(msg("Connecting"))
       case "setup_required":
         return t(msg("Setup required"))
+      case "paid_plan":
+        return t(msg("On paid plans"))
       case "unknown":
         return t(msg("Status unavailable"))
       default:
         return t(msg("Connect"))
     }
   }
-  const effectiveStatus = (app: ChatAppDiscoveryApp) => {
-    if (app.source !== "composio") return app.connectionStatus
+  const effectiveStatus = (app: ChatAppDiscoveryApp): string => {
+    if (app.source !== "composio")
+      return setup?.status(app.slug) ?? app.connectionStatus
     const current =
       liveApps().get(app.slug)?.connectionStatus ?? app.connectionStatus
     const uid = user()?.uid
@@ -177,203 +202,182 @@ export function ChatAppConnectionsCard(props: {
         : "needs_attention"
       : current
   }
+  const openApp = () => {
+    const slug = setup?.open()
+    return slug ? props.apps.find((app) => app.slug === slug) : undefined
+  }
   return (
-    <Show when={enabled() && props.apps.length > 0}>
-      <section
-        class="rounded-2xl border border-border bg-card p-4 text-card-foreground"
-        data-chat-inline-card
-        data-testid="chat-app-connections"
-        aria-label={props.title ?? t(msg("Apps for this request"))}
-      >
-        <div class="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
-          <Plug size={16} aria-hidden="true" />
-          {props.title ?? t(msg("Apps for this request"))}
-        </div>
-        <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
-          <For each={props.apps}>
-            {(app) => {
-              const reconnectAttempt = () => {
-                const uid = user()?.uid
-                return uid
-                  ? pendingComposioAppReconnect(uid, app.slug)
-                  : undefined
-              }
-              const status = () => {
-                return effectiveStatus(app)
-              }
-              const reconnectId = () => {
-                const live = liveApps().get(app.slug)
-                const attempt = reconnectAttempt()
-                // Closure can be COOP, not cancellation. Keep late callback
-                // verification queued, but let the user retry explicitly.
-                if (
-                  status() === "needs_attention" &&
-                  attempt &&
-                  live?.connections.some(
-                    (connection) => connection.id === attempt.id
-                  )
+    <section
+      class="rounded-2xl border border-border bg-card p-4 text-card-foreground"
+      data-chat-inline-card
+      data-testid="chat-app-connections"
+      aria-label={props.title ?? t(msg("Apps for this request"))}
+    >
+      <div class="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
+        <Plug size={16} aria-hidden="true" />
+        {props.title ?? t(msg("Apps for this request"))}
+      </div>
+      <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
+        <For each={props.apps}>
+          {(app) => {
+            const reconnectAttempt = () => {
+              const uid = user()?.uid
+              return uid
+                ? pendingComposioAppReconnect(uid, app.slug)
+                : undefined
+            }
+            const status = () => effectiveStatus(app)
+            const reconnectId = () => {
+              const live = liveApps().get(app.slug)
+              const attempt = reconnectAttempt()
+              // Closure can be COOP, not cancellation. Keep late callback
+              // verification queued, but let the user retry explicitly.
+              if (
+                status() === "needs_attention" &&
+                attempt &&
+                live?.connections.some(
+                  (connection) => connection.id === attempt.id
                 )
-                  return attempt.id
-                if (live?.connectionStatus !== "needs_attention")
-                  return undefined
-                const broken = live.connections.filter(
-                  (connection) =>
-                    connection.needsReconnect || connection.status !== "ACTIVE"
-                )
-                // The server also marks abandoned INITIATED/INITIALIZING and
-                // disabled ACTIVE grants as needing attention. Fresh pending
-                // grants remain non-actionable because their app is connecting.
-                const candidates = broken.length ? broken : live.connections
-                return (
-                  candidates.find((connection) => connection.isDefault) ??
-                  candidates[0]
-                )?.id
-              }
-              const identity = () => (
-                <>
-                  <ChatAppTileIdentity app={app} />
-                  <span
-                    class={`mt-auto inline-flex items-center gap-1 text-xs ${status() === "connected" ? "font-medium text-[var(--status-positive)]" : "text-muted-foreground"}`}
-                  >
-                    <Show when={status() === "connected"}>
-                      <Check class="size-3.5" aria-hidden="true" />
-                    </Show>
-                    {status() === "needs_attention" && reconnectId()
-                      ? t(msg("Reconnect"))
-                      : label(status())}
-                  </span>
-                </>
               )
+                return attempt.id
+              if (live?.connectionStatus !== "needs_attention") return undefined
+              const broken = live.connections.filter(
+                (connection) =>
+                  connection.needsReconnect || connection.status !== "ACTIVE"
+              )
+              // The server also marks abandoned INITIATED/INITIALIZING and
+              // disabled ACTIVE grants as needing attention. Fresh pending
+              // grants remain non-actionable because their app is connecting.
+              const candidates = broken.length ? broken : live.connections
               return (
-                <Show
-                  when={app.source === "composio"}
-                  fallback={
-                    <Show
-                      when={app.connectionStatus === "available"}
-                      fallback={
-                        <div
-                          role="group"
-                          aria-label={
-                            status() === "connected"
-                              ? t(msg("{{appName}}, connected"), {
-                                  appName: app.name,
-                                })
-                              : t(msg("{{appName}}: {{status}}"), {
-                                  appName: app.name,
-                                  status: label(status()),
-                                })
-                          }
-                          data-connection-status={status()}
-                          class={`${connectionTileClass} flex items-center border`}
-                        >
-                          {identity()}
-                        </div>
-                      }
-                    >
-                      <Show
-                        when={inOnboarding()}
-                        fallback={
-                          <Button
-                            as="a"
-                            variant="outline"
-                            href={
-                              app.connectionStatus === "available"
-                                ? app.connectUrl
-                                : undefined
-                            }
-                            class={connectionTileClass}
-                            aria-label={t(msg("Connect {{appName}}"), {
-                              appName: app.name,
-                            })}
-                          >
-                            {identity()}
-                          </Button>
+                candidates.find((connection) => connection.isDefault) ??
+                candidates[0]
+              )?.id
+            }
+            const identity = () => (
+              <>
+                <ChatAppTileIdentity app={app} />
+                <span
+                  class={`mt-auto inline-flex items-center gap-1 text-xs ${status() === "connected" ? "font-medium text-[var(--status-positive)]" : "text-muted-foreground"}`}
+                >
+                  <Show when={status() === "connected"}>
+                    <Check class="size-3.5" aria-hidden="true" />
+                  </Show>
+                  {status() === "needs_attention" && reconnectId()
+                    ? t(msg("Reconnect"))
+                    : label(status())}
+                </span>
+              </>
+            )
+            const receipt = () => (
+              <div
+                role="group"
+                aria-label={
+                  status() === "connected"
+                    ? t(msg("{{appName}}, connected"), { appName: app.name })
+                    : t(msg("{{appName}}: {{status}}"), {
+                        appName: app.name,
+                        status: label(status()),
+                      })
+                }
+                data-connection-status={status()}
+                class={`${connectionTileClass} flex items-center border`}
+              >
+                {identity()}
+              </div>
+            )
+            return (
+              <Show
+                when={app.source === "composio"}
+                fallback={
+                  <Switch>
+                    {/* Setup: the app's form opens in this card. */}
+                    <Match when={inSetup() && status() !== "connected"}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        class={connectionTileClass}
+                        aria-label={t(msg("Connect {{appName}}"), {
+                          appName: app.name,
+                        })}
+                        aria-expanded={
+                          setup?.open() === app.slug ? "true" : "false"
                         }
+                        aria-controls={panelId(app.slug)}
+                        aria-busy={setup ? undefined : "true"}
+                        disabled={!setup}
+                        data-connection-status={status()}
+                        onClick={() => setup?.toggle(app.slug)}
                       >
-                        <Button
-                          type="button"
-                          variant="outline"
-                          class={connectionTileClass}
-                          aria-label={t(msg("Connect {{appName}}"), {
-                            appName: app.name,
-                          })}
-                          aria-haspopup="dialog"
-                          onClick={() => setDialogAppId(app.slug)}
-                        >
-                          {identity()}
-                        </Button>
-                      </Show>
-                    </Show>
+                        {identity()}
+                      </Button>
+                    </Match>
+                    <Match
+                      when={!inSetup() && app.connectionStatus === "available"}
+                    >
+                      <Button
+                        as="a"
+                        variant="outline"
+                        href={
+                          app.connectionStatus === "available"
+                            ? app.connectUrl
+                            : undefined
+                        }
+                        class={connectionTileClass}
+                        aria-label={t(msg("Connect {{appName}}"), {
+                          appName: app.name,
+                        })}
+                      >
+                        {identity()}
+                      </Button>
+                    </Match>
+                    <Match when>{receipt()}</Match>
+                  </Switch>
+                }
+              >
+                <ChatComposioConnectButton
+                  slug={app.slug}
+                  name={app.name}
+                  class={connectionTileClass}
+                  connectionStatus={status()}
+                  reconnectId={reconnectId()}
+                  statusLabel={
+                    status() === "needs_attention" && reconnectId()
+                      ? t(msg("Reconnect"))
+                      : label(status())
                   }
                 >
-                  <ChatComposioConnectButton
-                    slug={app.slug}
-                    name={app.name}
-                    class={connectionTileClass}
-                    connectionStatus={status()}
-                    reconnectId={reconnectId()}
-                    statusLabel={
-                      status() === "needs_attention" && reconnectId()
-                        ? t(msg("Reconnect"))
-                        : label(status())
-                    }
-                  >
-                    {identity()}
-                  </ChatComposioConnectButton>
-                </Show>
-              )
-            }}
-          </For>
-        </div>
-        <For
-          each={props.apps.filter(
-            (app) =>
-              app.setupInstructions && effectiveStatus(app) !== "connected"
-          )}
-        >
-          {(app) => (
-            <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
-              <strong>{app.name}:</strong> {app.setupInstructions}
-            </p>
-          )}
+                  {identity()}
+                </ChatComposioConnectButton>
+              </Show>
+            )
+          }}
         </For>
-        {/* Its own boundaries: a dialog that fails to load says so here and
-            can be dismissed, instead of taking the chat down with it. */}
-        <Show when={dialogAppId()}>
-          <Errored
-            fallback={
-              <div class="mt-3" role="alert">
-                <p class="text-sm">
-                  {t(msg("Couldn't open this app. Try again in a moment."))}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  class="mt-2"
-                  onClick={() => setDialogAppId(null)}
-                >
-                  {t(msg("Dismiss"))}
-                </Button>
-              </div>
-            }
-          >
-            <Loading
-              fallback={
-                <p class="mt-3 text-sm text-muted-foreground" role="status">
-                  {t(msg("Opening…"))}
-                </p>
-              }
-            >
-              <ChatAppDialogHost
-                appId={dialogAppId()}
-                onClose={() => setDialogAppId(null)}
-              />
-            </Loading>
-          </Errored>
-        </Show>
-      </section>
-    </Show>
+      </div>
+      <For
+        each={props.apps.filter(
+          (app) => app.setupInstructions && effectiveStatus(app) !== "connected"
+        )}
+      >
+        {(app) => (
+          <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+            <strong>{app.name}:</strong> {app.setupInstructions}
+          </p>
+        )}
+      </For>
+      {/* The open app's form, under the tiles: in the chat, not over it. */}
+      <Show when={openApp()}>
+        {(app) =>
+          setup && (
+            <setup.Panel
+              slug={app().slug}
+              name={app().name}
+              id={panelId(app().slug)}
+            />
+          )
+        }
+      </Show>
+    </section>
   )
 }
 

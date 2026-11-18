@@ -10,10 +10,11 @@ import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   markConnectorOAuthComplete,
+  signalConnectorOAuthPopupDone,
   takePendingConnectorOAuth,
-  usesNativeConnectorOAuth,
   wasConnectorOAuthCompleted,
 } from "@/lib/connectorOAuth"
+import { closeConnectionWindow } from "@/lib/connectionWindow"
 import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
@@ -34,8 +35,10 @@ type Phase = "working" | "choose" | "done" | "error"
  * choose-your-servers step — nothing syncs until the user picks), then lands
  * the user back on Settings → Apps.
  *
- * Same-tab flow by design — no popup/postMessage machinery — so it behaves on
- * mobile browsers where popups are unreliable.
+ * Same-tab flow by design, so it behaves on mobile browsers where popups are
+ * unreliable. The one exception is conversational onboarding, where nothing
+ * leaves the chat (DITTO-2778): there the authorize page opened in a pop-out,
+ * and this screen tells the chat how it ended and closes itself instead.
  */
 export default function ConnectorOAuthCallback() {
   const params = useParams<{ provider: string }>()
@@ -50,11 +53,26 @@ export default function ConnectorOAuthCallback() {
   const [picked, setPicked] = createSignal<Set<string>>(new Set())
   const [submitting, setSubmitting] = createSignal(false)
   const [bonus, setBonus] = createSignal(0)
+  // A pop-out opened by the setup chat, known once its pending state is read.
+  // A plain value for the logic, which reads it in the same tick it is set
+  // (a signal write lands at the next flush); a signal for the view.
+  // The callback below reads it in the tick it learns it, so it is passed
+  // along as an argument too: a signal write lands at the next flush.
+  const [popup, setPopup] = createSignal(false)
 
   const authorizationCode = (): string =>
     new URLSearchParams(location.search).get("code") ?? ""
 
-  const finishToConnections = () => {
+  const finishToConnections = (
+    asPopup: boolean,
+    outcome: "connected" | "failed"
+  ) => {
+    // A pop-out ends here: the chat that opened it is still where it was.
+    if (asPopup) {
+      signalConnectorOAuthPopupDone(params.provider, outcome)
+      closeConnectionWindow()
+      return
+    }
     // A trip that started in onboarding goes back to the step it came from.
     // This screen can be mounted by the slim /connect shell, which has no
     // /onboarding route, so leave with a real navigation.
@@ -70,7 +88,7 @@ export default function ConnectorOAuthCallback() {
     navigate("/", { replace: true })
   }
 
-  const succeed = (code: string, outcome: ConnectOutcome) => {
+  const succeed = (code: string, outcome: ConnectOutcome, asPopup: boolean) => {
     markConnectorOAuthComplete(params.provider, code)
     setBonus(outcome.connectionBonus)
     announceConnectionBonus(
@@ -90,7 +108,7 @@ export default function ConnectorOAuthCallback() {
     // the toast is page-local, and an onboarding return leaves with a full
     // navigation that would cut it off.
     window.setTimeout(
-      finishToConnections,
+      () => finishToConnections(asPopup, "connected"),
       outcome.connectionBonus > 0 ? 2500 : 900
     )
   }
@@ -127,7 +145,7 @@ export default function ConnectorOAuthCallback() {
    * Keeping `setPhase("error")` in one place is the part that lasts: a new
    * failure branch cannot be added without a reason, and so cannot be silent.
    */
-  const fail = (reason: FailReason, message: string) => {
+  const fail = (reason: FailReason, message: string, asPopup = popup()) => {
     track("connectors", {
       action: "oauth_callback_failed",
       provider: params.provider,
@@ -135,6 +153,8 @@ export default function ConnectorOAuthCallback() {
     })
     setDetail(message)
     setPhase("error")
+    // The chat should not wait on a pop-out that will not connect.
+    if (asPopup) signalConnectorOAuthPopupDone(params.provider, "failed")
   }
 
   const togglePick = (id: string) => {
@@ -170,7 +190,7 @@ export default function ConnectorOAuthCallback() {
         )
         return
       }
-      succeed(code, result.ok)
+      succeed(code, result.ok, popup())
     } finally {
       setSubmitting(false)
     }
@@ -185,9 +205,10 @@ export default function ConnectorOAuthCallback() {
       const providerError = search.get("error")
 
       if (providerError) {
-        if (usesNativeConnectorOAuth(provider)) {
-          takePendingConnectorOAuth(provider, oauthState)
-        }
+        // Ends the attempt, and says whether this window is a setup pop-out.
+        const asPopup =
+          takePendingConnectorOAuth(provider, oauthState)?.popup === true
+        setPopup(asPopup)
         // access_denied is the user backing out, not a failure of ours — but it
         // still ends the callback, so it is tracked and told apart by `reason`
         // rather than left out. A metric you have to remember is incomplete is
@@ -197,23 +218,27 @@ export default function ConnectorOAuthCallback() {
           cancelled ? "cancelled" : "provider_error",
           cancelled
             ? "Authorization was cancelled."
-            : `The provider returned an error: ${providerError}`
+            : `The provider returned an error: ${providerError}`,
+          asPopup
         )
         return
       }
       const pending = takePendingConnectorOAuth(provider, oauthState)
+      const asPopup = pending?.popup === true
+      setPopup(asPopup)
       if (!pending && code && wasConnectorOAuthCompleted(provider, code)) {
         // This tab already exchanged THIS code. The pending state is single-use,
         // so a repeat load of the callback URL would otherwise report the
         // finished connection as expired. Show it for what it is and move on.
         setPhase("done")
-        window.setTimeout(finishToConnections, 900)
+        window.setTimeout(() => finishToConnections(asPopup, "connected"), 900)
         return
       }
       if (!code || !pending) {
         fail(
           "missing_state",
-          "This authorization link is incomplete or expired. Start the connection again from Settings → Apps."
+          "This authorization link is incomplete or expired. Start the connection again from Settings → Apps.",
+          asPopup
         )
         return
       }
@@ -224,7 +249,7 @@ export default function ConnectorOAuthCallback() {
         _state: pending.state,
       })
       if (result.err) {
-        fail("exchange_error", result.err.message)
+        fail("exchange_error", result.err.message, asPopup)
         return
       }
       // A follow-up "select" challenge (Discord: pick which servers to import)
@@ -238,11 +263,12 @@ export default function ConnectorOAuthCallback() {
       if (!result.ok.connection) {
         fail(
           "no_connection",
-          "No connection was returned. Start over and try again."
+          "No connection was returned. Start over and try again.",
+          asPopup
         )
         return
       }
-      succeed(code, result.ok)
+      succeed(code, result.ok, asPopup)
     })()
   })
 
@@ -292,7 +318,7 @@ export default function ConnectorOAuthCallback() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={finishToConnections}
+                    onClick={() => finishToConnections(popup(), "failed")}
                     disabled={submitting()}
                   >
                     Cancel
@@ -317,7 +343,12 @@ export default function ConnectorOAuthCallback() {
           <Match when={phase() === "done"}>
             <CheckCircle2 class="h-8 w-8 text-green-500" />
             <p class="text-sm text-muted-foreground">
-              Connected. Taking you back…
+              <Show
+                when={popup()}
+                fallback={t(msg("Connected. Taking you back…"))}
+              >
+                {t(msg("Connected. You can go back to the chat."))}
+              </Show>
             </p>
             <Show when={bonus() > 0}>
               <p
@@ -334,8 +365,13 @@ export default function ConnectorOAuthCallback() {
             <XCircle class="h-8 w-8 text-destructive" />
             <p class="text-sm text-foreground">Couldn't finish connecting.</p>
             <p class="text-xs text-muted-foreground">{detail()}</p>
-            <Button size="sm" onClick={finishToConnections}>
-              Back to Connections
+            <Button
+              size="sm"
+              onClick={() => finishToConnections(popup(), "failed")}
+            >
+              <Show when={popup()} fallback="Back to Connections">
+                {t(msg("Close"))}
+              </Show>
             </Button>
           </Match>
         </Switch>

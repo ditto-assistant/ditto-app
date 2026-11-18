@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  CONNECTOR_OAUTH_POPUP_DONE_KEY,
+  onConnectorOAuthPopupDone,
+  openConnectorOAuthPopup,
+  savePendingConnectorOAuth,
+  savePopupConnectorOAuth,
+  takePendingConnectorOAuth,
+} from "./connectorOAuth"
+
+// DITTO-2778: during setup a chat app's authorize page opens in a pop-out,
+// which cannot read this tab's sessionStorage and is cut off from it by COOP.
+
+const AUTHORIZE = "https://slack.com/oauth/v2/authorize?client_id=x&state=s-1"
+
+beforeEach(() => {
+  sessionStorage.clear()
+  localStorage.clear()
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe("pop-out pending state", () => {
+  it("is read once, by the callback for its own OAuth state", () => {
+    expect(
+      savePopupConnectorOAuth("slack", AUTHORIZE, { state: "encrypted" })
+    ).toBe(true)
+    // Another authorization's callback cannot take it.
+    expect(takePendingConnectorOAuth("slack", "s-2")).toBeNull()
+    expect(takePendingConnectorOAuth("slack", "s-1")).toEqual({
+      state: "encrypted",
+      popup: true,
+    })
+    // Single-use.
+    expect(takePendingConnectorOAuth("slack", "s-1")).toBeNull()
+  })
+
+  it("expires like the backend's challenge", () => {
+    vi.useFakeTimers()
+    savePopupConnectorOAuth("slack", AUTHORIZE, { state: "encrypted" })
+    vi.advanceTimersByTime(10 * 60_000 + 1)
+    expect(takePendingConnectorOAuth("slack", "s-1")).toBeNull()
+  })
+
+  it("leaves the same-tab flow as it was", () => {
+    savePendingConnectorOAuth("slack", { state: "same-tab" })
+    savePopupConnectorOAuth("slack", AUTHORIZE, { state: "pop-out" })
+    // This tab's own trip wins, and is not a pop-out.
+    expect(takePendingConnectorOAuth("slack", "s-1")).toEqual({
+      state: "same-tab",
+    })
+  })
+
+  it("refuses an authorize URL without a state", () => {
+    expect(
+      savePopupConnectorOAuth("slack", "https://slack.com/oauth/v2/authorize", {
+        state: "encrypted",
+      })
+    ).toBe(false)
+  })
+})
+
+describe("the pop-out window", () => {
+  it("opens blank inside the click, cut from its opener", () => {
+    const popup = { opener: {} as unknown } as Window
+    const open = vi.spyOn(window, "open").mockReturnValue(popup)
+    expect(openConnectorOAuthPopup("slack")).toBe(popup)
+    expect(open).toHaveBeenCalledWith(
+      "",
+      expect.stringContaining("slack"),
+      expect.stringContaining("popup")
+    )
+    expect(popup.opener).toBeNull()
+  })
+
+  it("is null when the browser blocks it", () => {
+    vi.spyOn(window, "open").mockReturnValue(null)
+    expect(openConnectorOAuthPopup("slack")).toBeNull()
+  })
+})
+
+describe("the pop-out reporting back", () => {
+  it("is heard once per finish, however it arrives", () => {
+    const heard: string[] = []
+    const stop = onConnectorOAuthPopupDone((provider, outcome) =>
+      heard.push(`${provider}:${outcome}`)
+    )
+    const event = () =>
+      new StorageEvent("storage", {
+        key: CONNECTOR_OAUTH_POPUP_DONE_KEY,
+        newValue: JSON.stringify({
+          provider: "slack",
+          outcome: "connected",
+          nonce: "n-1",
+        }),
+      })
+    window.dispatchEvent(event())
+    window.dispatchEvent(event())
+    expect(heard).toEqual(["slack:connected"])
+    // Anything but "connected" is a failure.
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: CONNECTOR_OAUTH_POPUP_DONE_KEY,
+        newValue: JSON.stringify({ provider: "slack", nonce: "n-2" }),
+      })
+    )
+    expect(heard).toEqual(["slack:connected", "slack:failed"])
+    stop()
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: CONNECTOR_OAUTH_POPUP_DONE_KEY,
+        newValue: JSON.stringify({
+          provider: "slack",
+          outcome: "connected",
+          nonce: "n-3",
+        }),
+      })
+    )
+    expect(heard).toHaveLength(2)
+  })
+})
