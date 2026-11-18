@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AppTranslationProvider } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import PdfPreview from "./PdfPreview"
 
 const { fetchPdfPreviewBlob, getDocument } = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ vi.mock("@/lib/pdfPreview", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/pdfPreview")>()),
   fetchPdfPreviewBlob,
 }))
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: vi.fn() }))
 
 class ResizeObserverStub {
   observe() {}
@@ -25,12 +27,13 @@ const objectURL = "blob:http://localhost/connected-attachment"
 
 function renderPreview(
   onDownload?: () => Promise<void>,
-  loadFallback?: (signal: AbortSignal) => Promise<Blob>
+  loadFallback?: (signal: AbortSignal) => Promise<Blob>,
+  url = objectURL
 ) {
   return render(() => (
     <AppTranslationProvider>
       <PdfPreview
-        url={objectURL}
+        url={url}
         filename="Report.PDF"
         loadFallback={loadFallback}
         onDownload={onDownload}
@@ -87,6 +90,55 @@ describe("PDF preview fallback", () => {
 
     expect(download).toHaveBeenCalledOnce()
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])(
+    "recovers an unreadable Desktop PDF when the browser handoff succeeds (%s)",
+    async (accepted) => {
+      const url = "https://files.example.com/report.pdf?view=original#page=2"
+      const openExternal = vi.fn(async () => ({ ok: accepted }))
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      vi.spyOn(window, "fetch").mockRejectedValueOnce(
+        new TypeError("Failed to fetch")
+      )
+      const copy = vi.mocked(copyTextToClipboard).mockResolvedValueOnce(true)
+      renderPreview(undefined, undefined, url)
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Download PDF" })
+      )
+
+      await waitFor(() =>
+        expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+      )
+      if (accepted) {
+        expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull()
+      } else {
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Copy link" })
+        )
+        expect(copy).toHaveBeenCalledExactlyOnceWith(url)
+        expect(await screen.findByText("Link copied")).toBeVisible()
+      }
+    }
+  )
+
+  it("keeps an artifact surface's failed download inside the app", async () => {
+    const openExternal = vi.fn(async () => ({ ok: true }))
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    const download = vi.fn(async () => {
+      throw new Error("Unavailable")
+    })
+    renderPreview(download, undefined, "https://files.example.com/report.pdf")
+
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }))
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled()
+    )
+    expect(download).toHaveBeenCalledOnce()
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull()
   })
 
   it("opens the original PDF in a new tab on web", async () => {

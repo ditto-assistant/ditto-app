@@ -1,3 +1,5 @@
+import { isKnownViewPath } from "@/lib/viewRoutes"
+
 /** Paths a brand-new account lands on; deep links elsewhere are respected. */
 const HOME_PATHS = new Set(["/", "/chat", "/chats"])
 
@@ -63,7 +65,15 @@ export function decideOnboardingGate(input: {
   const home = HOME_PATHS.has(input.path)
   const here = input.path + input.search
   if (input.crossTool && !input.finished && home) return { kind: "cross-tool" }
-  if (input.conversational && home) {
+  // An account in chat setup comes back to it from any of the app's own
+  // surfaces: a reload on Files, a link to Settings, an old chat. Setup never
+  // leaves the chat (DITTO-2778). Other links (an invite) keep their place.
+  const setupHome =
+    home ||
+    (!!input.inConversationalOnboarding &&
+      !input.finished &&
+      isKnownViewPath(input.path))
+  if (input.conversational && setupHome) {
     if (input.inConversationalOnboarding && !input.finished) {
       // Agreed in this flow before: carry on in the chat, history or not.
       // A newer Terms version is asked for there first.

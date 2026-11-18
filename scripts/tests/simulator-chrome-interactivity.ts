@@ -387,8 +387,9 @@ function installChromeProbe(control: string) {
     }
   }
   // The data-backed content a control reveals, where it differs from the
-  // control's own response: the drawer's list (or its empty state) and the
-  // folded pane's tools. Other controls' content IS their response.
+  // control's own response: the drawer's list (or its empty state), the
+  // folded pane's tools and an agent row's chat. Other controls' content IS
+  // their response.
   const contentVisible = (): boolean => {
     switch (control) {
       case "notifications": {
@@ -410,6 +411,21 @@ function installChromeProbe(control: string) {
             ".shell-sidebar-controls [aria-label^='Apps, code and tools']"
           )
         )
+      case "agent":
+        // The agent's chat: the feed has left Home and the chat composer is
+        // on screen (the row's selection is the response, this the content).
+        return (
+          !!visibleBox(
+            document.querySelector(
+              ".messages-container:not(.home-surface-active)"
+            )
+          ) &&
+          !!visibleBox(
+            document.querySelector(
+              "textarea[data-testid='chat-composer-textarea']"
+            )
+          )
+        )
     }
     return false
   }
@@ -420,7 +436,9 @@ function installChromeProbe(control: string) {
     if (
       data.contentAt === null &&
       data.clicks.length > 0 &&
-      (control === "notifications" || control === "sidebar") &&
+      (control === "notifications" ||
+        control === "sidebar" ||
+        control === "agent") &&
       contentVisible()
     )
       data.contentAt = now
@@ -897,7 +915,11 @@ async function measureContext(
       (transition) => clicks.length && transition.at > clicks[0].at
     )
     record.firstAttemptAt = clicks[0]?.at ?? null
-    if (control === "notifications" || control === "sidebar") {
+    if (
+      control === "notifications" ||
+      control === "sidebar" ||
+      control === "agent"
+    ) {
       // The content can trail the response by a task; give it a bounded wait.
       await page
         .waitForFunction(() => window.__ci!.data.contentAt !== null, null, {

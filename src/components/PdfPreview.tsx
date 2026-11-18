@@ -14,7 +14,9 @@ import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
 import { downloadObjectURL, normalizeFilename } from "@/lib/artifactDownloads"
 import { saveRemoteFile } from "@/lib/artifactFileDownload"
-import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { fetchPdfPreviewBlob, isDittoAPIURL } from "@/lib/pdfPreview"
 import { isDesktopApp } from "@/lib/platform"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
@@ -47,6 +49,11 @@ const PdfPreview: Component<{
   const [error, setError] = createSignal<Error | null>(null)
   const [isLoading, setIsLoading] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
+  const [linkRecovery, setLinkRecovery] = createSignal<{
+    source: string
+    href: string
+    feedback: string
+  }>()
   const [containerWidth, setContainerWidth] = createSignal(0)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX.
   let containerRef: HTMLDivElement | undefined
@@ -184,6 +191,11 @@ const PdfPreview: Component<{
   const downloadPDF = async () => {
     if (saving() || props.downloading) return
     const { url, onDownload } = props
+    const stillCurrent = () =>
+      containerRef?.isConnected &&
+      url === props.url &&
+      onDownload === props.onDownload
+    setLinkRecovery(undefined)
     setSaving(true)
     try {
       if (onDownload) {
@@ -198,11 +210,51 @@ const PdfPreview: Component<{
         await saveRemoteFile(url, filename)
       }
     } catch (error) {
+      if (!stillCurrent()) return
+      // Direct attachments can require a top-level request in the browser.
+      const link = onDownload ? null : URL.parse(url, window.location.href)
+      if (
+        link?.protocol === "https:" &&
+        !link.username &&
+        !link.password &&
+        !isDittoAPIURL(link.href)
+      ) {
+        try {
+          await openURLForCurrentPlatform(link.href)
+        } catch {
+          if (stillCurrent()) {
+            setLinkRecovery({
+              source: url,
+              href: link.href,
+              feedback: t(msg("Failed to download file")),
+            })
+          }
+        }
+        return
+      }
       console.error("Failed to save PDF:", error)
       toast.error(t(msg("Failed to download file")))
     } finally {
       setSaving(false)
     }
+  }
+
+  const recoveryLink = () => {
+    const link = linkRecovery()
+    return link?.source === props.url && !props.onDownload ? link : undefined
+  }
+
+  const copyLink = async () => {
+    const link = recoveryLink()
+    if (!link) return
+    const copied = await copyTextToClipboard(link.href)
+    if (link !== recoveryLink()) return
+    setLinkRecovery({
+      ...link,
+      feedback: copied
+        ? t(msg("Link copied"))
+        : t(msg("Failed to copy to clipboard")),
+    })
   }
 
   const recoveryAction = () => (
@@ -215,15 +267,33 @@ const PdfPreview: Component<{
         </Button>
       }
     >
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={saving() || props.downloading}
-        onClick={() => void downloadPDF()}
-      >
-        <Download class="h-4 w-4" />
-        <T>Download PDF</T>
-      </Button>
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={saving() || props.downloading}
+          onClick={() => void downloadPDF()}
+        >
+          <Download class="h-4 w-4" />
+          <T>Download PDF</T>
+        </Button>
+        <Show when={recoveryLink()}>
+          {(link) => (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void copyLink()}
+              >
+                <T>Copy link</T>
+              </Button>
+              <span role="status" class="text-xs text-muted-foreground">
+                {link().feedback}
+              </span>
+            </>
+          )}
+        </Show>
+      </div>
     </Show>
   )
 

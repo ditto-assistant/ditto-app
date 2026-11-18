@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.120.2",
+  "version": "3.127.1",
   "private": true,
   "type": "module",
   "main": "dist-electron/main/main.js",
@@ -76,6 +76,8 @@
     "test:simulator-space-switch-scope": "bun scripts/tests/simulator-space-switch-scope.ts",
     "test:simulator-new-account-sidebar": "bun scripts/tests/simulator-new-account-sidebar.ts",
     "test:simulator-new-account-sidebar:ci": "bash scripts/tests/run-simulator-new-account-sidebar-ci.sh",
+    "test:simulator-onboarding-no-settings": "bun scripts/tests/simulator-onboarding-no-settings.ts",
+    "test:simulator-onboarding-no-settings:ci": "bash scripts/tests/run-simulator-onboarding-no-settings-ci.sh",
     "test:simulator-workflow-from-chat": "bun scripts/tests/simulator-workflow-from-chat.ts",
     "test:simulator-workflow-from-chat:ci": "bash scripts/tests/run-simulator-workflow-from-chat-ci.sh",
     "test:native-ios-selection": "bun scripts/tests/native-ios-selection-smoke.ts",
