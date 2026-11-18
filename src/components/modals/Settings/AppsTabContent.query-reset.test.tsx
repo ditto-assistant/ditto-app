@@ -98,6 +98,7 @@ vi.mock("@/components/apps/useOfficialMcpApps", async () => {
       refreshing: () => state.officialMcpRefreshing?.() ?? false,
       status: () => "attention",
       connecting: () => false,
+      busy: () => false,
       connect: state.connectOfficialMcp,
       setEnabled: vi.fn(),
       disconnect: vi.fn(),

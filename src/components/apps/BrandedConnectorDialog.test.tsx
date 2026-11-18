@@ -56,14 +56,15 @@ const serverFor = (
 
 const renderDialog = (
   connector: (typeof FIXTURE_CONNECTORS)[number],
-  servers: MCPServer[]
+  servers: MCPServer[],
+  busy = false
 ) =>
   render(() => (
     <BrandedConnectorDialog
       app={connector}
       servers={servers}
       status={officialMcpAppStatus(servers[0])}
-      connecting={false}
+      busy={busy}
       {...handlers}
     />
   ))
@@ -164,6 +165,17 @@ describe("BrandedConnectorDialog", () => {
     expect(
       screen.getByRole("button", { name: `Disconnect ${connector.name}` })
     ).toBeInTheDocument()
+  })
+
+  it("offers nothing else while a sign-in or disconnect is under way", () => {
+    renderDialog(connector, [serverFor(connector)], true)
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: `Disconnect ${connector.name}` })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("switch", { name: `Let Ditto use ${connector.name}` })
+    ).toBeDisabled()
   })
 
   it("names each connection when the person has more than one", () => {

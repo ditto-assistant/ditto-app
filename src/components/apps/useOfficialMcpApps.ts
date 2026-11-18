@@ -47,6 +47,8 @@ export type OfficialMcpApps = {
   refreshing: Accessor<boolean>
   /** Whether a sign-in for this app is starting. */
   connecting: (app: OfficialMcpApp) => boolean
+  /** Whether a sign-in or a disconnect for this app is under way. */
+  busy: (app: OfficialMcpApp) => boolean
   /**
    * Signs in: to `server` when given, else to the app's existing server, else
    * to a new one. Pass `popup` when the click that asked for it opened a
@@ -105,6 +107,10 @@ export function useOfficialMcpApps(options: {
     if (state) busy.set(appId, state)
     else busy.delete(appId)
     setBusyVersion((v) => v + 1)
+  }
+  const isBusy = (appId: string) => {
+    busyVersion()
+    return busy.has(appId)
   }
   const isConnecting = (appId: string) => {
     busyVersion()
@@ -329,6 +335,7 @@ export function useOfficialMcpApps(options: {
     status,
     refreshing: () => serversQuery.isFetching,
     connecting: (app) => isConnecting(app.id),
+    busy: (app) => isBusy(app.id),
     connect,
     setEnabled,
     disconnect,

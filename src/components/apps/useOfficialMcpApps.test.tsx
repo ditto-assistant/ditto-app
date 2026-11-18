@@ -577,6 +577,7 @@ describe("useOfficialMcpApps", () => {
       render(() => <Harness />)
       const disconnecting = official.disconnect(granola(), server)
       expect(official.connecting(granola())).toBe(false)
+      expect(official.busy(granola())).toBe(true)
       finishDelete()
       await disconnecting
     })

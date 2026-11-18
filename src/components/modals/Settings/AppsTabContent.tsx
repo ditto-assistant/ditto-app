@@ -501,9 +501,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status={
           openBrandedApp() ? officialMcp.status(openBrandedApp()!) : "available"
         }
-        connecting={
-          openBrandedApp() ? officialMcp.connecting(openBrandedApp()!) : false
-        }
+        busy={openBrandedApp() ? officialMcp.busy(openBrandedApp()!) : false}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
         }}

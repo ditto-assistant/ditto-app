@@ -31,7 +31,8 @@ const BrandedConnectorDialog: Component<{
   app: OfficialMcpApp | undefined
   servers: MCPServer[]
   status: SettingsAppStatus
-  connecting: boolean
+  /** A sign-in or a disconnect is under way: nothing else can start. */
+  busy: boolean
   onOpenChange: (open: boolean) => void
   onConnect: (server?: MCPServer) => void
   onSetEnabled: (server: MCPServer, enabled: boolean) => void
@@ -69,7 +70,7 @@ const BrandedConnectorDialog: Component<{
                 <Button
                   class="min-h-11 w-full"
                   onClick={() => props.onConnect()}
-                  disabled={props.connecting}
+                  disabled={props.busy}
                 >
                   {t(msg("Connect {{name}}"), { name: app().name })}
                 </Button>
@@ -83,7 +84,7 @@ const BrandedConnectorDialog: Component<{
                     app={app()}
                     server={server}
                     labelled={props.servers.length > 1}
-                    connecting={props.connecting}
+                    busy={props.busy}
                     onConnect={() => props.onConnect(server)}
                     onSetEnabled={(enabled) =>
                       props.onSetEnabled(server, enabled)
@@ -105,7 +106,7 @@ const BrandedConnection: Component<{
   server: MCPServer
   /** More than one connection: name each by what the person called it. */
   labelled: boolean
-  connecting: boolean
+  busy: boolean
   onConnect: () => void
   onSetEnabled: (enabled: boolean) => void
   onDisconnect: () => void
@@ -184,6 +185,7 @@ const BrandedConnection: Component<{
             <Toggle
               checked={props.server.enabled}
               onChange={props.onSetEnabled}
+              disabled={props.busy}
               aria-label={t(msg("Let Ditto use {{name}}"), { name: name() })}
             />
             <span>
@@ -197,7 +199,7 @@ const BrandedConnection: Component<{
               variant={signedIn() ? "outline" : "default"}
               class="min-h-11"
               onClick={props.onConnect}
-              disabled={props.connecting}
+              disabled={props.busy}
               data-branded-sign-in=""
             >
               <Show
@@ -212,6 +214,7 @@ const BrandedConnection: Component<{
             variant="ghost"
             class="min-h-11 text-destructive"
             onClick={confirmDisconnect}
+            disabled={props.busy}
             aria-label={t(msg("Disconnect {{name}}"), { name: name() })}
           >
             <T>Disconnect</T>
