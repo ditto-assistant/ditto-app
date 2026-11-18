@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => ({
     kgID: "main",
   },
   billingError: false,
+  // Feature flags by key; every flag is off unless a test turns it on.
+  flags: {} as Record<string, boolean>,
   fusionEnabled: false,
   fusionCanPersist: true,
   fusionToggle: vi.fn(),
@@ -97,7 +99,7 @@ vi.mock("@/lib/toast", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => false,
+  useFeature: (key: string) => () => mocks.flags[key] === true,
 }))
 
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
@@ -253,6 +255,12 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: vi.fn(),
 }))
 
+// Its own tests cover it (TrajectoryControl.test.tsx); it reads the signed-in
+// account, which this file does not provide.
+vi.mock("@/components/model-preferences/TrajectoryControl", () => ({
+  TrajectoryControl: () => null,
+}))
+
 vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
 }))
@@ -278,6 +286,8 @@ vi.mock("@/lib/vendor-utils", () => ({
 
 import { ModelSwitchModal } from "./ModelSwitchModal"
 import type { JSX, ComponentProps } from "@solidjs/web"
+import { requestSettings } from "@/hooks/useHomeScreen"
+import { setSettingsHeld } from "@/lib/settingsHold"
 
 function model(
   name: string,
@@ -333,6 +343,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       kgID: "main",
     })
     mocks.billingError = false
+    mocks.flags = {}
     mocks.autoOnly = undefined
     mocks.fusionEnabled = false
     mocks.fusionCanPersist = true
@@ -482,6 +493,76 @@ describe("ModelSwitchModal keyboard search navigation", () => {
         })
       }
     )
+
+    it("offers a provider key in the setup chat instead of plans during setup (DITTO-2778)", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "free",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      // Control: outside setup the picker offers plans, in Settings.
+      const first = open()
+      expect(screen.getByRole("button", { name: "Compare plans" })).toBeTruthy()
+      expect(
+        screen.queryByRole("button", { name: "Add a provider key" })
+      ).toBeNull()
+      first.unmount()
+
+      setSettingsHeld(true)
+      // The setup chat and its keys card ship behind inbox_first_setup.
+      mocks.flags.inbox_first_setup = true
+      try {
+        const onClose = vi.fn()
+        render(() => <ModelSwitchModal isOpen onClose={onClose} />)
+        expect(
+          screen.queryByRole("button", { name: "Compare plans" })
+        ).toBeNull()
+        fireEvent.click(
+          screen.getByRole("button", { name: "Add a provider key" })
+        )
+        expect(onClose).toHaveBeenCalledOnce()
+        // The held request the setup chat answers with its keys card.
+        expect(requestSettings).toHaveBeenCalledExactlyOnceWith("models")
+      } finally {
+        setSettingsHeld(false)
+      }
+    })
+
+    it("keeps offering plans during setup while the setup chat is off", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "free",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      setSettingsHeld(true)
+      try {
+        const onClose = vi.fn()
+        render(() => <ModelSwitchModal isOpen onClose={onClose} />)
+        // Exactly as before the setup chat: no keys route to a card that is
+        // not drawn; Compare plans asks for Settings, which setup answers
+        // with its notice.
+        expect(
+          screen.queryByRole("button", { name: "Add a provider key" })
+        ).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+        expect(onClose).toHaveBeenCalledOnce()
+        expect(requestSettings).toHaveBeenCalledExactlyOnceWith()
+      } finally {
+        setSettingsHeld(false)
+      }
+    })
 
     it("lets Plus pick the models its own key runs, without Fusion", () => {
       mocks.billing = resourcesFixture({

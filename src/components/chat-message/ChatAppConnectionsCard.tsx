@@ -1,4 +1,5 @@
 import {
+  type Accessor,
   createMemo,
   createUniqueId,
   For,
@@ -19,6 +20,7 @@ import { Check, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { pendingComposioAppReconnect } from "@/hooks/useComposioConnectionCompletion"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -28,6 +30,7 @@ import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { setupTileId, useChatAppSetup } from "./chatAppSetupContext"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
+import type { JSX } from "@solidjs/web"
 
 // Only conversational onboarding connects chat apps in the card, so its forms
 // stay out of the chat bundle.
@@ -108,6 +111,11 @@ export function ChatAppConnectionsCard(props: {
   flag?: string
   /** The card's heading; defaults to "Apps for this request". */
   title?: string
+  /**
+   * Drawn at the card's foot with the apps verified connected so far: the
+   * setup chat's own answer to its connect step (DITTO-2778).
+   */
+  footer?: (connected: Accessor<ChatAppDiscoveryApp[]>) => JSX.Element
 }) {
   const enabled = useFeature(props.flag ?? "chat_app_discovery")
   // During conversational onboarding nothing leaves the chat (DITTO-2778): a
@@ -130,6 +138,7 @@ export function ChatAppConnectionsCard(props: {
 function CardBody(props: {
   apps: ChatAppDiscoveryApp[]
   title?: string
+  footer?: (connected: Accessor<ChatAppDiscoveryApp[]>) => JSX.Element
   /** In setup, while the connect forms are still loading. */
   setupLoading?: boolean
 }) {
@@ -138,6 +147,10 @@ function CardBody(props: {
   // A chat app in setup is a button for its form under the tiles; outside
   // setup it is today's link to Settings › Apps.
   const inSetup = () => !!setup || !!props.setupLoading
+  // The setup chat answers a connection in its own card (DITTO-2778); it
+  // ships behind its flag, and off, a connection asks for Ditto's reply here
+  // as it always has.
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
   const panelBase = createUniqueId()
   const panelId = (slug: string) => `${panelBase}-${slug}`
   const { user } = useAuth()
@@ -204,6 +217,9 @@ function CardBody(props: {
         : "needs_attention"
       : current
   }
+  const connected = createMemo(() =>
+    props.apps.filter((app) => effectiveStatus(app) === "connected")
+  )
   const openApp = () => {
     const slug = setup?.open()
     return slug ? props.apps.find((app) => app.slug === slug) : undefined
@@ -219,7 +235,7 @@ function CardBody(props: {
         <Plug size={16} aria-hidden="true" />
         {props.title ?? t(msg("Apps for this request"))}
       </div>
-      <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
+      <div class="chat-app-tiles grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
         <For each={props.apps}>
           {(app) => {
             const reconnectAttempt = () => {
@@ -362,6 +378,9 @@ function CardBody(props: {
                 <ChatComposioConnectButton
                   slug={app.slug}
                   name={app.name}
+                  // The setup chat answers in this card, not with a reply
+                  // elsewhere.
+                  reply={!(inSetup() && setupChat())}
                   class={connectionTileClass}
                   connectionStatus={status()}
                   reconnectId={reconnectId()}
@@ -401,6 +420,7 @@ function CardBody(props: {
           )
         }
       </Show>
+      {props.footer?.(connected)}
     </section>
   )
 }

@@ -4,6 +4,7 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import HomeSurface, { ThreadEmptyState } from "./HomeSurface"
 import { setTestFlags } from "@/test/featureFlags"
+import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { setMainSurface } from "@/hooks/useHomeScreen"
 import { type Connector, ConnectorSchema } from "@/api/connectors"
 import {
@@ -140,6 +141,13 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openNewChat: mocks.openNewChat,
     openSettings: mocks.openSettings,
   }),
+}))
+
+// The welcome conversation has its own tests; here it only marks its place.
+vi.mock("@/components/onboarding/ConversationalWelcome", () => ({
+  default: (props: { phase: string }) => (
+    <div data-testid="welcome-stub" data-phase={props.phase} />
+  ),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -448,6 +456,44 @@ describe("ThreadEmptyState", () => {
     expect(
       screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
     ).not.toBeInTheDocument()
+  })
+})
+
+// After consent (DITTO-2778): the setup chat's connect step comes before the
+// starters only with inbox_first_setup on; off, the starters show at once, as
+// before the setup chat.
+describe("ThreadEmptyState after consent", () => {
+  const agreed = () => {
+    setConversationalOnboarding({ uid: "empty-state-user", stage: "chat" })
+    flush()
+  }
+  const starters = () => document.querySelector(".thread-zero-welcome-starters")
+
+  it("shows the starters right away while the setup chat is off", async () => {
+    setTestFlags({ chat_connectors: true })
+    agreed()
+    try {
+      render(() => <ThreadEmptyState />)
+      expect(await screen.findByTestId("welcome-stub")).toHaveAttribute(
+        "data-phase",
+        "agreed"
+      )
+      expect(starters()).not.toBeNull()
+    } finally {
+      setConversationalOnboarding(null, { teardown: true })
+    }
+  })
+
+  it("holds the starters for the connect step with the setup chat on", async () => {
+    setTestFlags({ chat_connectors: true, inbox_first_setup: true })
+    agreed()
+    try {
+      render(() => <ThreadEmptyState />)
+      expect(await screen.findByTestId("welcome-stub")).toBeInTheDocument()
+      expect(starters()).toBeNull()
+    } finally {
+      setConversationalOnboarding(null, { teardown: true })
+    }
   })
 })
 

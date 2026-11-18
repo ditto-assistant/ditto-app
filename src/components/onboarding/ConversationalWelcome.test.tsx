@@ -1,8 +1,15 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal, onCleanup } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatAppDiscoveryApp } from "@/components/chat-message/ChatAppConnectionsCard"
+import { closeSetupAside, openSetupAside } from "@/lib/setupAside"
+import { setTestFlags } from "@/test/featureFlags"
 import ConversationalWelcome from "./ConversationalWelcome"
-import type { ConversationalOnboardingPhase } from "./conversationalOnboardingState"
+import {
+  claimSetupSteps,
+  type ConversationalOnboardingPhase,
+  publishSetupSteps,
+} from "./conversationalOnboardingState"
 import { SIGNUP_EMAIL_CARD_NOTICE_VERSION } from "./SignupEmailChoices"
 
 const terms = vi.hoisted(() => ({
@@ -32,14 +39,63 @@ const patch = vi.hoisted(() => ({
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   usePatchOnboardingProfile: () => patch,
 }))
+// The signed-in account, switchable for a retry after an account switch.
+const account = vi.hoisted(() => ({ uid: "u1" }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => ({ uid: account.uid }) }),
 }))
 vi.mock("@/components/AIDataConsentDetails", () => ({
   AIDataConsentDetails: () => <p>What AI providers receive</p>,
 }))
 vi.mock("@/components/MarkdownRenderer", () => ({
   default: (props: { children: string }) => <div>{props.children}</div>,
+}))
+// The card has its own tests; here it reports what it was given and draws
+// the footer with the apps the test calls connected.
+const card = vi.hoisted(() => ({
+  connected: [] as unknown[],
+  rendered: [] as string[],
+  flag: undefined as string | undefined,
+}))
+vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
+  ChatAppConnectionsCard: (props: {
+    apps: { slug: string }[]
+    flag?: string
+    footer?: (connected: () => unknown[]) => unknown
+  }) => {
+    card.rendered = props.apps.map((app) => app.slug)
+    card.flag = props.flag
+    onCleanup(() => {
+      card.rendered = []
+    })
+    return (
+      <section data-testid="chat-app-connections">
+        {props.footer?.(() => card.connected) as never}
+      </section>
+    )
+  },
+}))
+// A refused setup write is reported with a retry that patches directly.
+const errors = vi.hoisted(() => ({
+  notifyError: vi.fn(),
+  patchOnboardingProfile: vi.fn(async (_body: unknown) => ({})),
+  completion: vi.fn(),
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: errors.notifyError }))
+vi.mock("@/api/onboardingProfile", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/onboardingProfile")>()),
+  patchOnboardingProfile: errors.patchOnboardingProfile,
+}))
+vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
+  useComposioConnectionCompletion: errors.completion,
+}))
+// The setup chat ships behind inbox_first_setup; every flag starts off.
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
+  default: () => <p>Provider keys form</p>,
 }))
 
 describe("ConversationalWelcome", () => {
@@ -170,13 +226,294 @@ describe("ConversationalWelcome", () => {
   })
 
   it("folds into the person's own reply, with a quiet way out of setup", async () => {
+    setTestFlags({ inbox_first_setup: true })
     const [phase, setPhase] =
       createSignal<ConversationalOnboardingPhase>("consent")
     render(() => <ConversationalWelcome phase={phase()} />)
     setPhase("agreed")
     await waitFor(() => expect(screen.queryByTestId("consent-card")).toBeNull())
     expect(screen.getByTestId("consent-agreed")).toHaveTextContent("I agree")
+    // No apps to offer: straight to Ditto's invitation.
+    expect(screen.getByTestId("setup-ready")).toHaveTextContent(
+      "Thanks! Ask me anything to get started."
+    )
+    expect(screen.queryByTestId("setup-connect")).toBeNull()
     await fireEvent.click(screen.getByTestId("onboarding-skip"))
     expect(patch.mutate).toHaveBeenCalledWith({ dismissed: true })
+    setTestFlags({})
+  })
+})
+
+// With inbox_first_setup off (and while flags load), the welcome after
+// consent is exactly what shipped before the setup chat: Ditto's invitation
+// and Skip setup, whatever apps the account could connect.
+describe("ConversationalWelcome with the setup chat off", () => {
+  const apps: ChatAppDiscoveryApp[] = [
+    {
+      slug: "gmail",
+      name: "Gmail",
+      source: "composio",
+      connectionStatus: "available",
+      connectUrl: "/connections/apps?connect=gmail",
+    },
+  ]
+  beforeEach(() => {
+    vi.clearAllMocks()
+    patch.mutate.mockImplementation(async () => ({}))
+    setTestFlags({})
+  })
+
+  it("shows Ditto's invitation and Skip setup, not the connect step", () => {
+    render(() => <ConversationalWelcome phase="agreed" apps={apps} />)
+    expect(screen.getByTestId("consent-agreed")).toHaveTextContent("I agree")
+    expect(
+      screen.getByText("Thanks! Ask me anything to get started.")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("setup-connect")).toBeNull()
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+    expect(screen.queryByTestId("setup-ready")).toBeNull()
+    expect(screen.getByTestId("onboarding-skip")).toHaveTextContent(
+      "Skip setup"
+    )
+  })
+
+  it("skips setup with the same silent write as before", async () => {
+    patch.mutate.mockRejectedValueOnce(new Error("offline"))
+    render(() => <ConversationalWelcome phase="agreed" apps={apps} />)
+    await fireEvent.click(screen.getByTestId("onboarding-skip"))
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({ dismissed: true })
+    await Promise.resolve()
+    await Promise.resolve()
+    // No setup-chat notice or retry: the failure stays in this browser's
+    // mirror, as it did.
+    expect(errors.notifyError).not.toHaveBeenCalled()
+  })
+})
+
+// DITTO-2778: after consent, setup's connect step happens in the same chat,
+// behind inbox_first_setup.
+describe("ConversationalWelcome setup conversation", () => {
+  let owner = 0
+  const apps: ChatAppDiscoveryApp[] = [
+    {
+      slug: "gmail",
+      name: "Gmail",
+      source: "composio",
+      connectionStatus: "available",
+      connectUrl: "/connections/apps?connect=gmail",
+    },
+    {
+      slug: "slack",
+      name: "Slack",
+      source: "ditto",
+      connectionStatus: "available",
+      connectUrl: "/connections/apps?connect=slack",
+    },
+  ]
+  beforeEach(() => {
+    vi.clearAllMocks()
+    patch.mutate.mockImplementation(async () => ({}))
+    card.connected = []
+    // This file stands in for the controller that owns the record.
+    owner = claimSetupSteps()
+    publishSetupSteps(owner, { uid: "u1", steps: { terms: "completed" } })
+    closeSetupAside()
+    setTestFlags({ inbox_first_setup: true })
+  })
+  afterEach(() => setTestFlags({}))
+
+  const agreed = (props: { apps?: ChatAppDiscoveryApp[]; loading?: boolean }) =>
+    render(() => (
+      <ConversationalWelcome
+        phase="agreed"
+        apps={props.apps}
+        appsLoading={props.loading}
+      />
+    ))
+
+  it("offers the apps as a card in the chat, with Not now while none is connected", async () => {
+    agreed({ apps })
+    const step = screen.getByTestId("setup-connect")
+    expect(step).toHaveTextContent("Connect the apps you use")
+    expect(card.rendered).toEqual(["gmail", "slack"])
+    // Its own flag: the setup chat is conversational onboarding.
+    expect(card.flag).toBe("conversational_onboarding")
+    // One thing at a time: no invitation to ask anything yet.
+    expect(screen.queryByTestId("setup-ready")).toBeNull()
+    expect(screen.queryByTestId("setup-connect-done")).toBeNull()
+    await fireEvent.click(screen.getByTestId("setup-connect-skip"))
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      steps: { apps: "skipped", inbox: "skipped", messaging: "skipped" },
+    })
+    // The way out of setup is still there.
+    expect(screen.getByTestId("onboarding-skip")).toBeInTheDocument()
+  })
+
+  it("records what was connected when the person is done", async () => {
+    card.connected = [apps[1]!]
+    agreed({ apps })
+    expect(screen.queryByTestId("setup-connect-skip")).toBeNull()
+    await fireEvent.click(screen.getByTestId("setup-connect-done"))
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      steps: { apps: "completed", inbox: "skipped", messaging: "completed" },
+    })
+  })
+
+  it("folds the answered step into the person's reply, and Ditto carries on", () => {
+    publishSetupSteps(owner, {
+      uid: "u1",
+      steps: { terms: "completed", apps: "completed", inbox: "completed" },
+    })
+    agreed({ apps })
+    expect(card.rendered).toEqual([])
+    expect(screen.getByTestId("setup-connect-answer")).toHaveTextContent("Done")
+    expect(screen.getByTestId("setup-ready")).toHaveTextContent(
+      "Great. Ask me anything to get started."
+    )
+  })
+
+  it("says Not now for a skipped step, and keeps it on another account's record", () => {
+    publishSetupSteps(owner, {
+      uid: "u1",
+      steps: { terms: "completed", apps: "skipped" },
+    })
+    const first = agreed({ apps })
+    expect(screen.getByTestId("setup-connect-answer")).toHaveTextContent(
+      "Not now"
+    )
+    expect(screen.getByTestId("setup-ready")).toHaveTextContent(
+      "No problem. Ask me anything to get started."
+    )
+    first.unmount()
+    // Another account's record is not this one's answer.
+    publishSetupSteps(owner, { uid: "u2", steps: { apps: "skipped" } })
+    agreed({ apps })
+    expect(screen.queryByTestId("setup-connect-answer")).toBeNull()
+    expect(card.rendered).toEqual(["gmail", "slack"])
+  })
+
+  it("waits for the account's apps before drawing the card", () => {
+    agreed({ apps, loading: true })
+    expect(screen.getByTestId("setup-connect")).toHaveTextContent(
+      "Connect the apps you use"
+    )
+    expect(card.rendered).toEqual([])
+    expect(screen.queryByTestId("setup-ready")).toBeNull()
+  })
+
+  it("opens the provider keys in the chat when setup is asked for them, and Done puts them away", async () => {
+    agreed({ apps })
+    expect(screen.queryByTestId("setup-provider-keys")).toBeNull()
+    openSetupAside("provider-keys")
+    const keys = await screen.findByTestId("setup-provider-keys")
+    expect(keys).toHaveTextContent("Add your own model provider key here")
+    expect(await screen.findByText("Provider keys form")).toBeInTheDocument()
+    // The way out of setup stays last.
+    const skip = screen.getByTestId("onboarding-skip")
+    expect(
+      keys.compareDocumentPosition(skip) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    await fireEvent.click(screen.getByTestId("setup-provider-keys-done"))
+    await waitFor(() =>
+      expect(screen.queryByTestId("setup-provider-keys")).toBeNull()
+    )
+  })
+
+  it("says when the answer could not be saved, and retries the same answer", async () => {
+    patch.mutate.mockImplementation(async () => {
+      throw new Error("offline")
+    })
+    agreed({ apps })
+    await fireEvent.click(screen.getByTestId("setup-connect-skip"))
+    const body = {
+      steps: { apps: "skipped", inbox: "skipped", messaging: "skipped" },
+    }
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith(body)
+    await waitFor(() => expect(errors.notifyError).toHaveBeenCalledOnce())
+    const options = errors.notifyError.mock.calls[0]![2] as {
+      operation: string
+      id: string
+      onRetry: () => void
+    }
+    expect(options.operation).toBe("Couldn't save your answer")
+    // One notice for this answer: a failed retry updates it in place.
+    expect(options.id).toBe("setup-write:Setup chat › Connect apps")
+    // The retry sends the same answer again, straight to the server.
+    options.onRetry()
+    expect(errors.patchOnboardingProfile).toHaveBeenCalledExactlyOnceWith(body)
+  })
+
+  it("sends nothing when the retry comes after an account switch", async () => {
+    patch.mutate.mockImplementation(async () => {
+      throw new Error("offline")
+    })
+    agreed({ apps })
+    await fireEvent.click(screen.getByTestId("setup-connect-skip"))
+    await waitFor(() => expect(errors.notifyError).toHaveBeenCalledOnce())
+    const options = errors.notifyError.mock.calls[0]![2] as {
+      onRetry: () => void
+    }
+    account.uid = "u2"
+    try {
+      options.onRetry()
+      // The answer was the first account's: it is not written to the second.
+      expect(errors.patchOnboardingProfile).not.toHaveBeenCalled()
+    } finally {
+      account.uid = "u1"
+    }
+  })
+
+  it("says when skipping setup could not be saved, with a retry", async () => {
+    patch.mutate.mockImplementation(async () => {
+      throw new Error("offline")
+    })
+    agreed({ apps })
+    await fireEvent.click(screen.getByTestId("onboarding-skip"))
+    await waitFor(() => expect(errors.notifyError).toHaveBeenCalledOnce())
+    const options = errors.notifyError.mock.calls[0]![2] as {
+      operation: string
+      onRetry: () => void
+    }
+    expect(options.operation).toBe("Couldn't skip setup")
+    options.onRetry()
+    expect(errors.patchOnboardingProfile).toHaveBeenCalledExactlyOnceWith({
+      dismissed: true,
+    })
+  })
+
+  it("moves focus to the provider keys once per ask, not when the chat remounts", async () => {
+    const keysFocused = () =>
+      document.activeElement?.getAttribute("aria-label") ===
+      "Your model provider keys"
+    openSetupAside("provider-keys")
+    const first = agreed({ apps })
+    await waitFor(() => expect(keysFocused()).toBe(true))
+    first.unmount()
+    // Somewhere else has focus now; the chat comes back with the card open.
+    const elsewhere = document.createElement("button")
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    agreed({ apps })
+    await screen.findByTestId("setup-provider-keys")
+    // The card would focus itself in the next animation frame: let two pass.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+    expect(document.activeElement).toBe(elsewhere)
+    // A new ask does take focus again.
+    openSetupAside("provider-keys")
+    await waitFor(() => expect(keysFocused()).toBe(true))
+    elsewhere.remove()
+  })
+
+  it("keeps verifying a reply-less connection after the card folds away", () => {
+    // Answered: the card is gone, the setup chat is still on screen.
+    publishSetupSteps(owner, {
+      uid: "u1",
+      steps: { terms: "completed", apps: "skipped" },
+    })
+    agreed({ apps })
+    expect(card.rendered).toEqual([])
+    expect(errors.completion).toHaveBeenCalled()
   })
 })

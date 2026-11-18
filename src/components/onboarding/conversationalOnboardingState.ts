@@ -1,4 +1,5 @@
 import { type Accessor, createSignal, onCleanup, untrack } from "solid-js"
+import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { useAuth } from "@/hooks/useAuth"
 import { setSettingsHeld } from "@/lib/settingsHold"
 import {
@@ -28,6 +29,51 @@ import {
  * - `reconsent`: the consent card alone; the composer waits.
  */
 export type ConversationalOnboardingPhase = "consent" | "agreed" | "reconsent"
+
+type SetupSteps = Readonly<Record<string, OnboardingStepResolution>>
+const NO_STEPS: SetupSteps = Object.freeze({})
+const [setupSteps, setSetupSteps] = createSignal<{
+  uid: string
+  steps: SetupSteps
+} | null>(null)
+
+// The controller that owns the record: the newest to claim it. An older one
+// (an account switch) can neither publish over it nor clear it.
+let setupStepsOwner = 0
+
+/** ConversationalOnboardingController only, once per mount. */
+export function claimSetupSteps(): number {
+  setupStepsOwner += 1
+  return setupStepsOwner
+}
+
+/**
+ * ConversationalOnboardingController only: the setup record it reads (the
+ * server's, with any step this browser recorded and could not save).
+ */
+export function publishSetupSteps(
+  owner: number,
+  next: { uid: string; steps: SetupSteps }
+): void {
+  if (owner === setupStepsOwner) setSetupSteps(next)
+}
+
+/** ConversationalOnboardingController only, when it goes. */
+export function clearSetupSteps(owner: number): void {
+  if (owner === setupStepsOwner) setSetupSteps(null)
+}
+
+/**
+ * Reactive: the signed-in account's recorded setup steps, for the setup
+ * chat's own steps (its connect step, say). Empty outside setup.
+ */
+export function useSetupSteps(): Accessor<SetupSteps> {
+  const { user } = useAuth()
+  return () => {
+    const current = setupSteps()
+    return current && current.uid === user()?.uid ? current.steps : NO_STEPS
+  }
+}
 
 /** The chat is waiting on the consent card: no composer, no starters. */
 export const awaitingConsent = (

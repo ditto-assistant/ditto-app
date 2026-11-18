@@ -3,7 +3,7 @@
  * Conversational onboarding never sends anyone to Settings (DITTO-2778).
  *
  * Walks a brand-new account (`?scenario=empty`, `conversational_onboarding`
- * on) through every onboarding stage on a desktop and a phone viewport:
+ * and the setup chat's `inbox_first_setup` on) through every onboarding stage on a desktop and a phone viewport:
  * consent, chat, connect (inbox and messaging decided), agents. At each stage
  * it opens every menu the stage reveals (the phone's app menu and chat menu,
  * the account menu, the launcher, the create sheet), presses the Settings
@@ -75,10 +75,18 @@ const audit = (page: Page): Promise<Audit> =>
     const links = [...document.querySelectorAll("a[href]")]
       .map((a) => a.getAttribute("href") ?? "")
       .filter(isSettingsPath)
+    // A link to another site in a new tab (a provider's key page) leaves the
+    // setup chat where it is; one that would replace this tab still counts.
+    const offSite = (el: Element) =>
+      el instanceof HTMLAnchorElement &&
+      el.target === "_blank" &&
+      !!el.href &&
+      new URL(el.href, location.href).origin !== location.origin
     const entries = [
       ...document.querySelectorAll("button, a, [role='menuitem']"),
     ]
       .filter(visible)
+      .filter((el) => !offSite(el))
       .map((el) =>
         (el.getAttribute("aria-label") || el.textContent || "").trim()
       )
@@ -238,6 +246,8 @@ for (const [name, viewport] of [
     (window as any).__dittoSimulator.setFlags({
       conversational_onboarding: true,
       chat_onboarding: true,
+      // The setup chat (its connect step and keys card) ships behind this.
+      inbox_first_setup: true,
     })
   )
   await page.reload()
@@ -249,8 +259,86 @@ for (const [name, viewport] of [
   await walk(page, `${name} consent`, "onboarding", desktop)
   await page.getByTestId("consent-agree").click()
   await page.getByTestId("consent-agreed").waitFor({ timeout: 20_000 })
+
+  // The connect step: Ditto's apps card, inside the setup chat. Nothing to
+  // start until it is answered (DITTO-2778).
+  await page
+    .locator(
+      '[data-testid="setup-connect"] [data-testid="chat-app-connections"]'
+    )
+    .waitFor({ state: "visible", timeout: 20_000 })
   await page.waitForTimeout(900)
+  inspected += 1
+  const tiles = await page
+    .locator(
+      '[data-testid="setup-connect"] [data-testid="chat-app-connections"]'
+    )
+    .getByRole("button", { name: /^Connect / })
+    .count()
+  const earlyStarters = await page
+    .locator(".thread-zero-welcome-starters")
+    .isVisible()
+    .catch(() => false)
+  console.log(
+    `audit ${name} connect step: tiles=${tiles} starters=${earlyStarters}`
+  )
+  if (tiles === 0) failures.push(`${name}: the connect step offered no app`)
+  if (earlyStarters)
+    failures.push(`${name}: starters showed before the connect step`)
+  await page.screenshot({ path: `${OUT}/${name}-connect-step.png` })
   await walk(page, `${name} chat`, "onboarding", desktop)
+
+  // Answered, the card folds into the person's reply and Ditto carries on.
+  await page.getByTestId("setup-connect-skip").click()
+  await page.getByTestId("setup-ready").waitFor({ timeout: 10_000 })
+  inspected += 1
+  const reply = (
+    await page.getByTestId("setup-connect-answer").textContent()
+  )?.trim()
+  const cardGone =
+    (await page
+      .locator(
+        '[data-testid="setup-connect"] [data-testid="chat-app-connections"]'
+      )
+      .count()) === 0
+  console.log(
+    `audit ${name} connect answered: reply=${reply} cardGone=${cardGone}`
+  )
+  if (reply !== "Not now") failures.push(`${name}: the reply read "${reply}"`)
+  if (!cardGone) failures.push(`${name}: the apps card stayed after Not now`)
+  await page.screenshot({ path: `${OUT}/${name}-connect-answered.png` })
+
+  // Asked for the provider keys (the model picker's "Add a provider key"),
+  // setup opens them as a card in the chat, never Settings › Models.
+  await page.evaluate(() =>
+    (window as any).__dittoSimulator.openSettingsTab("models")
+  )
+  await page
+    .getByTestId("setup-provider-keys")
+    .waitFor({ state: "visible", timeout: 20_000 })
+  // The keys form loads on demand: audit it, not its loading line.
+  await page
+    .locator("[data-testid='setup-provider-keys'] .api-keys-settings")
+    .waitFor({ state: "visible", timeout: 20_000 })
+  await page.waitForTimeout(600)
+  await check(page, `${name} provider keys`)
+  // A second check, apart from check()'s own count: the keys are inside the
+  // setup chat, not somewhere else on screen.
+  inspected += 1
+  const keysInChat = await page
+    .locator(
+      "[data-conversational-welcome] [data-testid='setup-provider-keys']"
+    )
+    .isVisible()
+    .catch(() => false)
+  if (!keysInChat)
+    failures.push(`${name}: the provider keys were not in the setup chat`)
+  await page.screenshot({ path: `${OUT}/${name}-provider-keys.png` })
+  await page.getByTestId("setup-provider-keys-done").click()
+  await page
+    .getByTestId("setup-provider-keys")
+    .waitFor({ state: "detached", timeout: 10_000 })
+  await walk(page, `${name} chat answered`, "onboarding", desktop)
 
   await page.evaluate(() =>
     (window as any).__dittoSimulator.setOnboardingSteps({
