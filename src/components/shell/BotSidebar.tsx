@@ -422,19 +422,27 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // phone). The latest click wins; the navigation is still guarded, and if
   // the guard keeps the reader where they are the row falls back to the real
   // active state.
+  //
+  // Any navigation that lands before the paint wins over the pending open,
+  // wherever it came from (a recent chat, a remote session, the header, a
+  // shortcut, the address bar): the open runs only if the surface and the
+  // active chat are still what they were at the click.
   const [pendingAgentId, setPendingAgentId] = createSignal<string | null>(null)
   let pendingOpen: (() => void) | undefined
   let cancelPendingOpen: (() => void) | undefined
+  const navigationState = (): string =>
+    `${mainSurface()}|${threads.activeThreadId() ?? ""}`
   const openAfterPaint = (agentId: string, open: () => void): void => {
     setPendingAgentId(agentId)
     pendingOpen = open
     if (cancelPendingOpen) return
+    const atClick = navigationState()
     cancelPendingOpen = afterNextPaint(() => {
       const run = pendingOpen
       pendingOpen = undefined
       cancelPendingOpen = undefined
       try {
-        run?.()
+        if (navigationState() === atClick) run?.()
       } finally {
         setPendingAgentId(null)
       }

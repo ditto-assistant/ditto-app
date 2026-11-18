@@ -938,6 +938,22 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("ops-today")
   })
 
+  it("leaves a navigation from elsewhere before the paint in place of a pending agent open", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    // Another surface opens before the frame paints (a remote session, the
+    // header, a shortcut): none of them go through this pane.
+    mocks.surface = "settings"
+    try {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => setTimeout(resolve, 0))
+      )
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    } finally {
+      mocks.surface = "chat"
+    }
+  })
+
   it("opens Ditto on its conversation's latest messages", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ditto" }))
