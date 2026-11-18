@@ -388,6 +388,31 @@ describe("ConversationalWelcome setup conversation", () => {
     })
   })
 
+  it("moves focus to the provider keys once per ask, not when the chat remounts", async () => {
+    const keysFocused = () =>
+      document.activeElement?.getAttribute("aria-label") ===
+      "Your model provider keys"
+    openSetupAside("provider-keys")
+    const first = agreed({ apps })
+    await waitFor(() => expect(keysFocused()).toBe(true))
+    first.unmount()
+    // Somewhere else has focus now; the chat comes back with the card open.
+    const elsewhere = document.createElement("button")
+    document.body.append(elsewhere)
+    elsewhere.focus()
+    agreed({ apps })
+    await screen.findByTestId("setup-provider-keys")
+    // The card would focus itself in the next animation frame: let two pass.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+    expect(document.activeElement).toBe(elsewhere)
+    // A new ask does take focus again.
+    openSetupAside("provider-keys")
+    await waitFor(() => expect(keysFocused()).toBe(true))
+    elsewhere.remove()
+  })
+
   it("keeps verifying a reply-less connection after the card folds away", () => {
     // Answered: the card is gone, the setup chat is still on screen.
     publishSetupSteps(owner, {

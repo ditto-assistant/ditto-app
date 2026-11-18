@@ -30,3 +30,14 @@ export function openSetupAside(kind: SetupAsideKind): void {
 export function closeSetupAside(): void {
   setAside(null)
 }
+
+// The last ask the card took focus for. A remount of the setup chat with the
+// card still open is not a new ask, and must not move focus or scroll.
+let focusedRequest = 0
+
+/** SetupConversation only: true once for each ask. */
+export function takeSetupAsideFocus(request: number): boolean {
+  if (request <= focusedRequest) return false
+  focusedRequest = request
+  return true
+}

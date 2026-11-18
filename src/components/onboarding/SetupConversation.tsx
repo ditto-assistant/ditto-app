@@ -9,7 +9,11 @@ import { Button } from "@/components/ui/button"
 import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
-import { closeSetupAside, setupAside } from "@/lib/setupAside"
+import {
+  closeSetupAside,
+  setupAside,
+  takeSetupAsideFocus,
+} from "@/lib/setupAside"
 import type { JSX } from "@solidjs/web"
 import { useSetupSteps } from "./conversationalOnboardingState"
 import { reportSetupWrite } from "./reportSetupWrite"
@@ -215,7 +219,10 @@ function SetupProviderKeys(props: { request: number; onDone: () => void }) {
   const regionId = createUniqueId()
   createEffect(
     () => props.request,
-    () => {
+    (request) => {
+      // Once per ask: the setup chat remounting with the card still open is
+      // not one, and must not pull focus or scroll here.
+      if (!takeSetupAsideFocus(request)) return
       // After the card is drawn and whatever asked for it has closed.
       const frame = requestAnimationFrame(() => {
         const region = document.getElementById(regionId)
