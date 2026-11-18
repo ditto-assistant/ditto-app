@@ -14,13 +14,20 @@
  */
 
 const ABANDON_MESSAGE = "DITTO_ABANDON_FETCHES"
-const BODY_GRACE_MS = 60_000
+// How many of this worker's most recent fetches stay abortable. Headers
+// arriving is not the end of a request: a CacheFirst route keeps the fetch
+// event open while the body streams into the cache, and nothing short of
+// wrapping the Response (which loses the opaque and redirect metadata Workbox
+// relies on) says when that body ends. Aborting a finished fetch does nothing,
+// so keep the newest ones instead of guessing a duration.
+const MAX_TRACKED = 256
 // After an abandon, new fetches are refused for this long too: until the new
 // worker activates, this one still answers every window, and a request it
 // started now would hold the update up again. Bounded, so a worker whose
 // replacement never activates goes back to serving normally.
 const ABANDON_WINDOW_MS = 10_000
-const pending = new Set()
+// Controller -> its cleanup, in start order (oldest first).
+const pending = new Map()
 const nativeFetch = self.fetch.bind(self)
 let abandonUntil = 0
 
@@ -47,7 +54,8 @@ self.fetch = (input, init) => {
     pending.delete(controller)
     if (upstream) upstream.removeEventListener("abort", forward)
   }
-  pending.add(controller)
+  pending.set(controller, release)
+  if (pending.size > MAX_TRACKED) pending.values().next().value()
   let response
   try {
     response = nativeFetch(input, { ...init, signal: controller.signal })
@@ -55,26 +63,19 @@ self.fetch = (input, init) => {
     release()
     throw error
   }
-  // Headers arriving is not the end of the request: a CacheFirst route keeps
-  // the fetch event open while the body streams into the cache, and the same
-  // signal aborts that body. Aborting a fetch that has finished does nothing,
-  // so hold the controller a while longer instead of wrapping the Response
-  // (which would lose opaque and redirect metadata Workbox relies on).
-  return response.then(
-    (value) => {
-      setTimeout(release, BODY_GRACE_MS)
-      return value
-    },
-    (error) => {
-      release()
-      throw error
-    }
-  )
+  // A response that arrived stays tracked (see MAX_TRACKED): the same signal
+  // aborts a body still streaming into the cache.
+  return response.catch((error) => {
+    release()
+    throw error
+  })
 }
 
 self.addEventListener("message", (event) => {
   if (!event.data || event.data.type !== ABANDON_MESSAGE) return
   abandonUntil = Date.now() + ABANDON_WINDOW_MS
-  for (const controller of pending) controller.abort(updating())
-  pending.clear()
+  for (const [controller, release] of [...pending]) {
+    controller.abort(updating())
+    release()
+  }
 })

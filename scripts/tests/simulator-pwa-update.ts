@@ -67,7 +67,7 @@ const send = async (response: ServerResponse, root: string, path: string) => {
   if (!info?.isFile()) {
     // A rotated content-hashed asset is a 404, as on Firebase Hosting; any
     // other path is the SPA shell.
-    if (path.startsWith("/assets/")) {
+    if (path.startsWith("/assets/") || path === "/index.html") {
       response.writeHead(404).end()
       return
     }
@@ -222,7 +222,15 @@ const pressUpdate = async (page: Page): Promise<Outcome> => {
     }
   }
   const ms = Date.now() - started
-  if (result === "reloaded") await booted(page).catch(() => undefined)
+  // A reload onto a build that never renders is not a successful update.
+  if (
+    result === "reloaded" &&
+    !(await booted(page).then(
+      () => true,
+      () => false
+    ))
+  )
+    result = "stuck"
   const workers = await workerStates(page).catch((error) => String(error))
   page.off("console", onConsole)
   const settleMs = Number(process.env.PWA_SETTLE_MS ?? 0)

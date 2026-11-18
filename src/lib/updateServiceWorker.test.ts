@@ -8,12 +8,13 @@ const source = readFileSync(resolve("public/update-sw.js"), "utf8")
 type Handler = (event: { data: unknown }) => void
 
 /** Evaluates update-sw.js against a fake worker scope whose network never answers. */
-function loadWorker() {
+function loadWorker(options: { answer?: boolean } = {}) {
   const handlers = new Map<string, Handler>()
   const calls: { input: unknown; init?: RequestInit }[] = []
   const worker = {
     fetch: vi.fn((input: unknown, init?: RequestInit) => {
       calls.push({ input, init })
+      if (options.answer) return Promise.resolve(new Response("headers"))
       return new Promise<Response>((_, reject) => {
         init?.signal?.addEventListener("abort", () =>
           reject(init.signal!.reason)
@@ -61,6 +62,17 @@ describe("update-sw.js", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  // Headers arriving is not the end of the request: Workbox may still be
+  // streaming the body into the cache, and that body holds the update too.
+  it("keeps a fetch abortable after its headers arrive", async () => {
+    const worker = loadWorker({ answer: true })
+    await worker.fetch("https://app.heyditto.ai/a.png")
+    const signal = worker.calls[0].init?.signal
+    expect(signal?.aborted).toBe(false)
+    worker.message({ type: "DITTO_ABANDON_FETCHES" })
+    expect(signal?.aborted).toBe(true)
   })
 
   it("ignores other messages", async () => {

@@ -9,7 +9,11 @@ import {
 const image = (src: string, complete: boolean) => {
   const element = document.createElement("img")
   element.setAttribute("src", src)
-  Object.defineProperty(element, "complete", { value: complete })
+  Object.defineProperty(element, "complete", {
+    value: complete,
+    writable: true,
+    configurable: true,
+  })
   const writes: string[] = []
   const setAttribute = element.setAttribute.bind(element)
   element.setAttribute = (name: string, value: string) => {
@@ -61,6 +65,20 @@ describe("retryBrokenImages", () => {
     vi.advanceTimersByTime(5001)
     fail(tooLate.element)
     expect(tooLate.writes).toEqual([])
+  })
+
+  it("gives a recorded failure one retry even if that retry fails too", () => {
+    vi.useFakeTimers()
+    trackFailedImages()
+    const broken = image("/a.png", true)
+    fail(broken.element)
+    // The retry restarts the load; jsdom keeps `complete` as defined, so make
+    // it look in flight the way a browser would.
+    Object.defineProperty(broken.element, "complete", { value: false })
+    expect(broken.element.complete).toBe(false)
+    expect(retryBrokenImages()).toBe(1)
+    fail(broken.element)
+    expect(broken.writes).toEqual(["src=/a.png"])
   })
 
   it("skips images that left the page", () => {

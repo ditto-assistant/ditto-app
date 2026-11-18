@@ -13,8 +13,17 @@
 /** How long after a takeover an image still loading gets its one retry. */
 const LATE_FAILURE_WINDOW_MS = 5000
 
+// Bounded: in a long session with no update, failures pile up as rows are
+// virtualized away. Detached images are pruned on every add.
+const MAX_FAILED = 200
 const failed = new Set<HTMLImageElement>()
 let tracking = false
+
+const record = (image: HTMLImageElement): void => {
+  for (const entry of failed) if (!entry.isConnected) failed.delete(entry)
+  failed.add(image)
+  if (failed.size > MAX_FAILED) failed.delete(failed.values().next().value!)
+}
 
 /** Starts recording failed <img> loads for this document. Idempotent. */
 export const trackFailedImages = (doc: Document = document): void => {
@@ -24,7 +33,7 @@ export const trackFailedImages = (doc: Document = document): void => {
   doc.addEventListener(
     "error",
     (event) => {
-      if (event.target instanceof HTMLImageElement) failed.add(event.target)
+      if (event.target instanceof HTMLImageElement) record(event.target)
     },
     true
   )
@@ -53,11 +62,12 @@ const reload = (image: HTMLImageElement): boolean => {
  * now.
  */
 export const retryBrokenImages = (doc: Document = document): number => {
-  let retried = 0
-  for (const image of [...failed]) if (reload(image)) retried += 1
+  const retried = new Set<HTMLImageElement>()
+  for (const image of [...failed]) if (reload(image)) retried.add(image)
   const deadline = Date.now() + LATE_FAILURE_WINDOW_MS
   for (const image of doc.querySelectorAll("img")) {
-    if (image.complete) continue
+    // A retry just restarted makes its image incomplete; one retry each.
+    if (image.complete || retried.has(image)) continue
     image.addEventListener(
       "error",
       () => {
@@ -66,7 +76,7 @@ export const retryBrokenImages = (doc: Document = document): number => {
       { once: true }
     )
   }
-  return retried
+  return retried.size
 }
 
 /** Test seam: forget recorded failures and listeners' state. */
