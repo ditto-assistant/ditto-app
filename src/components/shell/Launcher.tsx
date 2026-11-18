@@ -50,6 +50,9 @@ export default function Launcher(props: {
   onNavigate?: () => void
   /** Where the menu opens: beside the pane, or below it on a phone. */
   placement?: "bottom-start" | "bottom-end" | "right-start"
+  /** After an app's or client's chats open in the pane: the folded rail
+      unfolds it, since the pane is where they show. */
+  onDrill?: () => void
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
@@ -76,6 +79,7 @@ export default function Launcher(props: {
     if (!shouldShowChatHistory(mainSurface()) || mainSurface() === "temporary")
       surfaces.openPrimary("chats")
     setSidebarDrill(next)
+    props.onDrill?.()
   }
   // An inbox made before DITTO-2192 is still titled "MCP Inbox".
   const clientName = (agent: ChatAgent) =>
