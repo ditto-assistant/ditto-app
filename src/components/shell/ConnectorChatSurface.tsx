@@ -98,7 +98,7 @@ import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationT
 import ComposerFrame from "@/components/shell/ComposerFrame"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { BrandIcon, Glyph } from "@/components/shell/Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
@@ -178,9 +178,7 @@ import {
 } from "@/lib/discordOAuth"
 import { msg, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
-import "@/components/chat-message/ConnectorTranscript.css"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
-import "./ConnectorChat.css"
 import { liveDockObstacleRef } from "@/lib/liveDockObstacles"
 import type { JSX } from "@solidjs/web"
 
@@ -352,43 +350,10 @@ function clampMenuAxis(
   return Math.max(min, Math.min(requested, Math.max(min, max - size)))
 }
 
-/**
- * Loading wireframe for the native connector chat.
- *
- * It carries a placeholder composer footer — including the Thread | Ditto
- * toggle — because that control must never blink out of the surface: the
- * skeleton→loaded swap is the one path that could remove it, and a toggle
- * that appears late also shifts the composer's layout under the user's thumb.
- * Inert and aria-hidden; the real toggle takes over on the next frame.
- */
-export const ConnectorChatSkeleton: Component = () => (
-  <div class="connector-chat-skeleton-surface" aria-hidden="true">
-    <div class="connector-chat-skeleton">
-      <div class="is-bar" />
-      <div class="is-bar is-own" />
-      <div class="is-bar" />
-      <div class="is-bar" />
-      <div class="is-bar is-own" />
-    </div>
-    <div class="connector-composer">
-      <div class="connector-composer-row">
-        <span class="connector-composer-attach" />
-        <div class="connector-composer-fieldwrap">
-          <div class="connector-mode-toggle">
-            <span class="connector-mode-option" aria-pressed="true">
-              <BrandIcon name="chat" />
-            </span>
-            <span class="connector-mode-option">
-              <Glyph size={24} />
-            </span>
-          </div>
-          <div class="connector-composer-field" />
-        </div>
-        <span class="connector-composer-send" />
-      </div>
-    </div>
-  </div>
-)
+// Its stylesheets (ConnectorTranscript.css, ConnectorChat.css) are imported by
+// ConnectorChatSkeleton, which ChatFeed loads with the app: this surface loads
+// on demand, and importing them here would split them out of the app
+// stylesheet and reorder the cascade (DITTO-2802).
 
 interface ConnectorChatSurfaceProps {
   session: Session
@@ -903,7 +868,7 @@ function groupConnectorAttachments(
   attachments: ConnectorAttachment[]
 ): AttachmentGroup[] {
   const groups: AttachmentGroup[] = []
-  for (let index = 0; index < attachments.length; ) {
+  for (let index = 0; index < attachments.length;) {
     const attachment = attachments[index]
     if (attachment.type !== "image") {
       groups.push({ kind: "other", start: index, attachment })

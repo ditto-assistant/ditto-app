@@ -5,6 +5,8 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  lazy,
+  Loading,
   Match,
   onSettled,
   Show,
@@ -22,7 +24,6 @@ import {
 } from "@/components/onboarding/conversationalOnboardingState"
 import TermsReadHint from "@/components/onboarding/TermsReadHint"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
-import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
 import { Eye } from "@/components/shell/AppIcons"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -48,6 +49,11 @@ import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { remoteSessionId } from "@/lib/remoteSessions"
 import { noteSubscriptionCheckoutReturn } from "@/lib/billingHandoff"
+
+// Only on screen while this browser drives a remote session (DITTO-2802).
+const RemoteControlComposer = lazy(
+  () => import("@/components/RemoteControlComposer")
+)
 
 export default function HomeScreen() {
   const location = useLocation()
@@ -313,12 +319,21 @@ export default function HomeScreen() {
                           </div>
                         </Match>
                         <Match when={remoteControlled()}>
-                          <RemoteControlComposer
-                            threadId={activeThreadId() ?? ""}
-                            controlId={controlId() ?? ""}
-                            session={activeSession()}
-                            remote={remote}
-                          />
+                          <Loading
+                            fallback={
+                              <div
+                                class="min-h-14 w-full border-t border-border"
+                                aria-hidden="true"
+                              />
+                            }
+                          >
+                            <RemoteControlComposer
+                              threadId={activeThreadId() ?? ""}
+                              controlId={controlId() ?? ""}
+                              session={activeSession()}
+                              remote={remote}
+                            />
+                          </Loading>
                         </Match>
                         <Match when={!activeGraph().canWrite}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">

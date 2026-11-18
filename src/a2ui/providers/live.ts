@@ -12,7 +12,6 @@
  */
 
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
-import { capabilityCard, matchTopic } from "./capabilities"
 import { matchSetting, settingsCard } from "./settings"
 import { findSetting } from "../settings/registry"
 
@@ -51,7 +50,10 @@ const staticProviders: CardProvider[] = [
   },
   // Everything else the app can do: every Settings tab and every curated
   // capability, from the same prose catalogue the capability manifest uses.
-  (prompt) => {
+  // The catalogue (about 90 KB with the manifest) loads the first time a
+  // prompt is an app-control request, not with the composer (DITTO-2802).
+  async (prompt) => {
+    const { capabilityCard, matchTopic } = await import("./capabilities")
     const topic = matchTopic(prompt)
     if (!topic) return null
     return { card: capabilityCard(topic), text: `Here's ${topic.title}.` }
