@@ -313,6 +313,9 @@ function DirectoryHarness() {
           ? `${directory.previewTarget()?.artifactId}/${directory.previewTarget()?.agentId}`
           : "none"}
       </span>
+      <span data-testid="preview-placement">
+        {directory.previewTarget()?.inChatDetails ? "chat details" : "library"}
+      </span>
       <span data-testid="storage-detail">{directory.storageDetail()}</span>
       <span data-testid="storage-status">{directory.storageStatus()}</span>
       <span data-testid="agent-filter-label">
@@ -1415,6 +1418,7 @@ describe("FilesDirectory", () => {
   })
 
   it("keeps a desktop pane request on the current chat surface", async () => {
+    mocks.scope = () => ({ uid: "user-1", kgID: "", surface: "chat" })
     setRightSidebarOpen(true)
     flush()
     render(() => (
@@ -1429,6 +1433,9 @@ describe("FilesDirectory", () => {
 
     expect(screen.getByTestId("preview-target")).toHaveTextContent(
       "artifact-from-chat/agent-3"
+    )
+    expect(screen.getByTestId("preview-placement")).toHaveTextContent(
+      "chat details"
     )
     expect(mocks.openFiles).not.toHaveBeenCalled()
   })
@@ -2092,6 +2099,7 @@ describe("FilesDirectory", () => {
     expect(screen.getByTestId("preview-target")).toHaveTextContent(
       "image-2/agent-9"
     )
+    expect(screen.getByTestId("preview-placement")).toHaveTextContent("library")
     setFilesRouteState({
       category: "projects",
       artifactId: null,
