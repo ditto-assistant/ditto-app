@@ -53241,6 +53241,14 @@
     "Type {{email}} exactly to confirm.": {
       "hash": "cb57b38fcb80306a",
       "source": "Type {{email}} exactly to confirm."
+    },
+    "Clear merge notices when you leave a step": {
+      "hash": "951cca690a44b851",
+      "source": "Clear merge notices when you leave a step"
+    },
+    "If a merge step can't continue, its notice now clears when you go back or close the wizard. Returning to the step starts fresh, without an old message lingering.": {
+      "hash": "0ec7734d750e715c",
+      "source": "If a merge step can't continue, its notice now clears when you go back or close the wizard. Returning to the step starts fresh, without an old message lingering."
     }
   }
 }
