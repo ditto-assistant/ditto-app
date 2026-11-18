@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   reconnectGitHub: vi.fn(),
   officialMcpError: false,
   retryOfficialMcp: vi.fn(),
+  officialMcpServers: [] as unknown[],
+  connectOfficialMcp: vi.fn(),
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
 
@@ -69,26 +71,38 @@ vi.mock("@/components/apps/AppCatalog", () => ({
     </>
   ),
 }))
-vi.mock("@/components/apps/useOfficialMcpApps", () => ({
-  useOfficialMcpApps: () => ({
-    apps: () => [
-      {
-        slug: "mcp-granola",
-        name: "Granola",
-        description: "",
-        categories: ["Productivity"],
-        connected: false,
-        status: "available",
-        onManage: vi.fn(),
-      },
-    ],
-    isError: () => state.officialMcpError,
-    isPending: () => false,
-    retry: state.retryOfficialMcp,
-    skillsReview: () => undefined,
-    closeSkillsReview: () => {},
-  }),
-}))
+vi.mock("@/components/apps/useOfficialMcpApps", async () => {
+  const { FIXTURE_CONNECTORS } =
+    await import("@/components/connectors/brandedConnectorsFixture")
+  const granola = FIXTURE_CONNECTORS.find((each) => each.id === "granola")!
+  return {
+    useOfficialMcpApps: (options: { onManage: (app: unknown) => void }) => ({
+      apps: () => [
+        {
+          slug: "mcp-granola",
+          name: "Granola",
+          description: "",
+          categories: ["Productivity"],
+          connected: false,
+          status: "available",
+          onManage: () => options.onManage(granola),
+        },
+      ],
+      catalog: () => [granola],
+      serversFor: () => state.officialMcpServers,
+      status: () => "attention",
+      connecting: () => false,
+      connect: state.connectOfficialMcp,
+      setEnabled: vi.fn(),
+      disconnect: vi.fn(),
+      isError: () => state.officialMcpError,
+      isPending: () => false,
+      retry: state.retryOfficialMcp,
+      skillsReview: () => undefined,
+      closeSkillsReview: () => {},
+    }),
+  }
+})
 vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
   default: () => null,
 }))
@@ -238,6 +252,7 @@ vi.mock("@/hooks/useGitHubToolPreferences", () => ({
 }))
 
 import AppsTabContent from "./AppsTabContent"
+import { requestConnectorManager } from "@/components/apps/connectorManagerRequest"
 
 const google = {
   isConnected: true,
@@ -274,7 +289,11 @@ beforeEach(() => {
       : Promise.reject(new Error(`Unexpected request ${url}`))
   )
 })
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  state.officialMcpServers = []
+  state.connectOfficialMcp.mockReset()
+})
 
 describe("Linked connector retries", () => {
   it.each([false, true])(
@@ -309,6 +328,53 @@ describe("Official MCP apps", () => {
     ))
     const granola = screen.getByRole("button", { name: "Open Granola" })
     expect(granola.dataset.status).toBe("available")
+  })
+
+  it("opens a branded app's own manager on Connectors", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Open Granola" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).toHaveTextContent("Granola")
+    expect(
+      screen.getByRole("button", { name: "Connect Granola" })
+    ).toBeInTheDocument()
+  })
+
+  it("takes another page's request for a connector's manager, with the sign-in it started", async () => {
+    const server = {
+      id: "srv-granola",
+      name: "Granola",
+      config: { url: "https://mcp.granola.ai/mcp", auth_type: "oauth" },
+      enabled: true,
+      oauth_status: "expired",
+    }
+    state.officialMcpServers = [server]
+    const popup = { close: vi.fn() } as unknown as Window
+    requestConnectorManager({
+      connectorId: "granola",
+      serverId: "srv-granola",
+      popup,
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Granola")
+    expect(state.connectOfficialMcp).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "granola" }),
+      { server, popup }
+    )
   })
 
   it("says when the MCP server list could not load and retries it", async () => {

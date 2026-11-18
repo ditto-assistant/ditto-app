@@ -9,11 +9,13 @@ import { useBrandedConnectors } from "@/api/brandedConnectors"
 import type { MCPServer } from "@/api/mcpServers"
 import { ACCOUNT_PLUGIN_SCOPE } from "@/api/plugins"
 import type { NativeCatalogApp } from "@/components/apps/AppCatalog"
-import { requestSettings } from "@/hooks/useHomeScreen"
+import type { SettingsAppStatus } from "@/components/modals/Settings/SettingsAppShell"
 import {
   useCreateMCPServer,
+  useDeleteMCPServer,
   useMCPServersList,
   useStartMCPServerOAuth,
+  useUpdateMCPServer,
 } from "@/hooks/useMCPServers"
 import { usePluginList } from "@/hooks/usePlugins"
 import { msg, useT } from "@/i18n"
@@ -29,12 +31,36 @@ import {
   type OfficialMcpApp,
   officialMcpAppStatus,
   officialMcpServerRequest,
+  officialMcpServers,
   pendingOfficialMcpRedirect,
   rememberOfficialMcpRedirect,
 } from "./officialMcpApps"
 
 export type OfficialMcpApps = {
   apps: Accessor<NativeCatalogApp[]>
+  /** The registry's connectors, once loaded. */
+  catalog: Accessor<OfficialMcpApp[]>
+  /** The person's servers that are this app (usually one). */
+  serversFor: (app: OfficialMcpApp) => MCPServer[]
+  status: (app: OfficialMcpApp) => SettingsAppStatus
+  /** Whether a sign-in for this app is starting. */
+  connecting: (app: OfficialMcpApp) => boolean
+  /**
+   * Signs in: to `server` when given, else to the app's existing server, else
+   * to a new one. Pass `popup` when the click that asked for it opened a
+   * window already (a notification's, say).
+   */
+  connect: (
+    app: OfficialMcpApp,
+    options?: { server?: MCPServer; popup?: Window | null }
+  ) => Promise<void>
+  setEnabled: (
+    app: OfficialMcpApp,
+    server: MCPServer,
+    enabled: boolean
+  ) => Promise<void>
+  /** Removes the server, and with it Ditto's sign-in to the app. */
+  disconnect: (app: OfficialMcpApp, server: MCPServer) => Promise<void>
   /** The person's server list failed to load or refresh. */
   isError: Accessor<boolean>
   /** The entries are not known yet: the server list has not loaded. */
@@ -52,11 +78,17 @@ export type OfficialMcpApps = {
  * placeholder is an empty list, which is not evidence that nothing is
  * connected. A failed refresh keeps the last loaded list.
  */
-export function useOfficialMcpApps(): OfficialMcpApps {
+export function useOfficialMcpApps(options: {
+  /** Opens the app's manager on the Connectors page. */
+  onManage: (app: OfficialMcpApp) => void
+}): OfficialMcpApps {
   const t = useT()
   const serversQuery = useMCPServersList()
   const catalogQuery = useBrandedConnectors()
-  const createServer = useCreateMCPServer()
+  // These are the partner's app to the person, so the copy is the app's own.
+  const createServer = useCreateMCPServer({ silent: true })
+  const updateServer = useUpdateMCPServer({ silent: true })
+  const deleteServer = useDeleteMCPServer({ silent: true })
   const startOAuth = useStartMCPServerOAuth()
   const [busySlug, setBusySlug] = createSignal("")
   // Skills a vendor bundles with its app (DITTO-1580). Optional: a failed or
@@ -80,13 +112,33 @@ export function useOfficialMcpApps(): OfficialMcpApps {
   // The registry's English copy, translated by its exact text.
   const description = (app: OfficialMcpApp): string => t(app.description)
 
-  const watch = (app: OfficialMcpApp) => {
+  // Watches the one server being signed in to. A sign-in again starts out
+  // connected, so its status cannot say when it finished: refresh once when
+  // the person comes back to this tab instead.
+  const watch = (
+    app: OfficialMcpApp,
+    serverId: string,
+    wasConnected: boolean
+  ) => {
     stops.get(app.id)?.()
+    if (wasConnected) {
+      const refreshOnReturn = () => {
+        stops.delete(app.id)
+        void serversQuery.refetch()
+      }
+      window.addEventListener("focus", refreshOnReturn, { once: true })
+      stops.set(app.id, () => {
+        window.removeEventListener("focus", refreshOnReturn)
+        stops.delete(app.id)
+      })
+      return
+    }
     const stop = watchOAuthCompletion({
       refresh: () => void serversQuery.refetch(),
       isComplete: () =>
-        officialMcpAppStatus(findOfficialMcpServer(app, servers())) ===
-        "connected",
+        officialMcpAppStatus(
+          servers().find((server) => server.id === serverId)
+        ) === "connected",
       onComplete: () => {
         stops.delete(app.id)
         toast.success(t(msg("{{name}} connected"), { name: app.name }))
@@ -119,23 +171,31 @@ export function useOfficialMcpApps(): OfficialMcpApps {
     }
   )
 
-  const connect = async (app: OfficialMcpApp) => {
-    if (busySlug() === app.id) return
-    const existing = findOfficialMcpServer(app, servers())
-    // A server saved without OAuth cannot be signed in from here, and signing
-    // in to a disabled one would never finish; its settings are where either
-    // can be fixed or removed.
+  const connect: OfficialMcpApps["connect"] = async (app, request = {}) => {
+    if (busySlug() === app.id) {
+      request.popup?.close()
+      return
+    }
+    const existing = request.server ?? findOfficialMcpServer(app, servers())
+    // A server saved without OAuth cannot be signed in to, and signing in to
+    // a disabled one would never finish; the app's manager is where either
+    // can be turned on or removed.
     if (
       existing &&
       (existing.config.auth_type !== "oauth" || !existing.enabled)
     ) {
-      requestSettings("mcp")
+      request.popup?.close()
+      options.onManage(app)
       return
     }
     // Open the window inside the click: popup blockers allow nothing later.
     const popup =
-      window.open("about:blank", "_blank", "width=600,height=720") ?? undefined
+      request.popup === undefined
+        ? (window.open("about:blank", "_blank", "width=600,height=720") ??
+          undefined)
+        : (request.popup ?? undefined)
     setBusySlug(app.id)
+    const wasConnected = officialMcpAppStatus(existing) === "connected"
     try {
       track("apps", { action: "official_mcp_connect", app: app.id })
       let server = existing
@@ -149,7 +209,7 @@ export function useOfficialMcpApps(): OfficialMcpApps {
       const result = await startOAuth.mutate(server.id)
       if (popup && !popup.closed) {
         popup.location.href = result.authorization_url
-        watch(app)
+        watch(app, server.id, wasConnected)
       } else {
         rememberOfficialMcpRedirect(app.id)
         window.location.assign(result.authorization_url)
@@ -162,10 +222,45 @@ export function useOfficialMcpApps(): OfficialMcpApps {
     }
   }
 
+  const setEnabled: OfficialMcpApps["setEnabled"] = async (
+    app,
+    server,
+    enabled
+  ) => {
+    try {
+      track("apps", {
+        action: enabled ? "official_mcp_enable" : "official_mcp_disable",
+        app: app.id,
+      })
+      await updateServer.mutate({ id: server.id, request: { enabled } })
+      toast.success(
+        enabled
+          ? t(msg("{{name}} is on"), { name: app.name })
+          : t(msg("{{name}} is off"), { name: app.name })
+      )
+    } catch {
+      // The mutation hook already showed the error.
+    }
+  }
+
+  const disconnect: OfficialMcpApps["disconnect"] = async (app, server) => {
+    try {
+      track("apps", { action: "official_mcp_disconnect", app: app.id })
+      stops.get(app.id)?.()
+      await deleteServer.mutate(server.id)
+      toast.success(t(msg("{{name}} disconnected"), { name: app.name }))
+    } catch {
+      // The mutation hook already showed the error.
+    }
+  }
+
+  const status = (app: OfficialMcpApp) =>
+    officialMcpAppStatus(findOfficialMcpServer(app, servers()))
+
   const apps = createMemo<NativeCatalogApp[]>(() => {
     if (!loaded()) return []
     return catalog().map((app) => {
-      const status = officialMcpAppStatus(findOfficialMcpServer(app, servers()))
+      const appStatus = status(app)
       const listed = queryData(plugins)
       const bundle = bundleForApp(app.id, listed?.bundles ?? [])
       return {
@@ -175,15 +270,16 @@ export function useOfficialMcpApps(): OfficialMcpApps {
         name: app.name,
         description: description(app),
         categories: app.categories,
-        connected: status === "connected",
-        status,
+        connected: appStatus === "connected",
+        status: appStatus,
         connecting: busySlug() === app.id,
-        onConnect: status === "connected" ? undefined : () => void connect(app),
-        onManage: () => requestSettings("mcp"),
+        onConnect:
+          appStatus === "connected" ? undefined : () => void connect(app),
+        onManage: () => options.onManage(app),
         // A chat "Connect" link for this app starts its sign-in rather than
-        // opening the MCP settings list (DITTO-2357).
+        // opening its manager (DITTO-2357).
         onLinkConnect:
-          status === "available" ? () => void connect(app) : undefined,
+          appStatus === "available" ? () => void connect(app) : undefined,
         skills: bundle
           ? {
               vendor: app.name,
@@ -197,6 +293,13 @@ export function useOfficialMcpApps(): OfficialMcpApps {
 
   return {
     apps,
+    catalog: () => (loaded() ? catalog() : []),
+    serversFor: (app) => officialMcpServers(app, servers()),
+    status,
+    connecting: (app) => busySlug() === app.id,
+    connect,
+    setEnabled,
+    disconnect,
     isError: () => serversQuery.isError || catalogQuery.isError,
     isPending: () =>
       !loaded() && !serversQuery.isError && !catalogQuery.isError,

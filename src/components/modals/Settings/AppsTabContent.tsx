@@ -32,6 +32,13 @@ import { createStore, reconcile } from "solid-js"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
 import { useOfficialMcpApps } from "@/components/apps/useOfficialMcpApps"
+import BrandedConnectorDialog, {
+  brandedConnectionId,
+} from "@/components/apps/BrandedConnectorDialog"
+import {
+  clearConnectorManagerRequest,
+  pendingConnectorManager,
+} from "@/components/apps/connectorManagerRequest"
 import { PluginBundleDialog } from "@/components/skills/PluginBundleDialog"
 import {
   GoogleWorkspaceBundleDialog,
@@ -256,7 +263,52 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     return `${accountPart} · ${servicePart}`
   }
 
-  const officialMcp = useOfficialMcpApps()
+  // A branded connector's manager is keyed by its catalog slug, `mcp-<id>`,
+  // which no chat app or reserved id can collide with.
+  const officialMcp = useOfficialMcpApps({
+    onManage: (app) => setOpenAppId(brandedAppId(app.id)),
+  })
+  const openBrandedApp = createMemo(() =>
+    officialMcp.catalog().find((app) => brandedAppId(app.id) === openAppId())
+  )
+  // Another page asked for a connector's manager (an MCP reconnect link, a
+  // partner's URL added by hand): open it once the catalog is in, and start
+  // the sign-in the person already clicked for in the window it opened.
+  createEffect(
+    () => ({
+      request: pendingConnectorManager(),
+      pending: officialMcp.isPending(),
+      catalog: officialMcp.catalog(),
+    }),
+    ({ request, pending, catalog }) => {
+      if (!request || pending) return
+      clearConnectorManagerRequest()
+      const app = catalog.find((each) => each.id === request.connectorId)
+      if (!app) {
+        request.popup?.close()
+        return
+      }
+      setOpenAppId(brandedAppId(app.id))
+      const server = officialMcp
+        .serversFor(app)
+        .find((each) => each.id === request.serverId)
+      if (request.popup !== undefined) {
+        if (server)
+          void officialMcp.connect(app, { server, popup: request.popup })
+        else request.popup?.close()
+        return
+      }
+      if (!server) return
+      requestAnimationFrame(() =>
+        document
+          .getElementById(brandedConnectionId(server.id))
+          ?.querySelector<HTMLButtonElement>(
+            "button[data-branded-sign-in]:not([disabled])"
+          )
+          ?.focus()
+      )
+    }
+  )
   const nativeApps = createMemo<NativeCatalogApp[]>(() => {
     const apps: NativeCatalogApp[] = chatAppsEnabled()
       ? chat.apps().map((app) => ({
@@ -431,6 +483,34 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         onDisconnect={chat.handleDisconnect}
       />
 
+      <BrandedConnectorDialog
+        app={openBrandedApp()}
+        servers={
+          openBrandedApp() ? officialMcp.serversFor(openBrandedApp()!) : []
+        }
+        status={
+          openBrandedApp() ? officialMcp.status(openBrandedApp()!) : "available"
+        }
+        connecting={
+          openBrandedApp() ? officialMcp.connecting(openBrandedApp()!) : false
+        }
+        onOpenChange={(open) => {
+          if (!open) setOpenAppId(null)
+        }}
+        onConnect={(server) => {
+          const app = openBrandedApp()
+          if (app) void officialMcp.connect(app, { server })
+        }}
+        onSetEnabled={(server, enabled) => {
+          const app = openBrandedApp()
+          if (app) void officialMcp.setEnabled(app, server, enabled)
+        }}
+        onDisconnect={(server) => {
+          const app = openBrandedApp()
+          if (app) void officialMcp.disconnect(app, server)
+        }}
+      />
+
       <SettingsAppDialog
         open={openAppId() === GITHUB_APP_ID}
         onOpenChange={(open) => {
@@ -502,6 +582,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 const GITHUB_APP_ID = "__github"
 const GOOGLE_APP_ID = "__google"
 const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
+const brandedAppId = (connectorId: string) => `mcp-${connectorId}`
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */
 const AppRowIcon: Component<{ icon: JSX.Element }> = (props) => (
