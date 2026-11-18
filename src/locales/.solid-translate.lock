@@ -53385,6 +53385,50 @@
     "Use the desktop sidebar as a compact icon rail": {
       "hash": "8b62eab85bb1ef0d",
       "source": "Use the desktop sidebar as a compact icon rail"
+    },
+    "{{appName}} is coming soon.": {
+      "hash": "a4438669dc229fd4",
+      "source": "{{appName}} is coming soon."
+    },
+    "{{appName}} is connected.": {
+      "hash": "9d398e344f4dd1ed",
+      "source": "{{appName}} is connected."
+    },
+    "Connected. Taking you back…": {
+      "hash": "b90ae03941d04270",
+      "source": "Connected. Taking you back…"
+    },
+    "Connected. You can go back to the chat.": {
+      "hash": "748f454748b12712",
+      "source": "Connected. You can go back to the chat."
+    },
+    "Connecting chat apps comes with a paid plan. You can add one after setup.": {
+      "hash": "f43ae9e42506f31e",
+      "source": "Connecting chat apps comes with a paid plan. You can add one after setup."
+    },
+    "Finish signing in to {{appName}} in the window that opened. This chat updates when you're done.": {
+      "hash": "2d82868617e75abd",
+      "source": "Finish signing in to {{appName}} in the window that opened. This chat updates when you're done."
+    },
+    "Loading your apps…": {
+      "hash": "27024d6dfebaacec",
+      "source": "Loading your apps…"
+    },
+    "On paid plans": {
+      "hash": "e6c447e7b9ebc1d9",
+      "source": "On paid plans"
+    },
+    "Settings opens once setup is done.": {
+      "hash": "8b3db2fe344d028b",
+      "source": "Settings opens once setup is done."
+    },
+    "This app can't be connected right now.": {
+      "hash": "5d3fad6ac2eb781e",
+      "source": "This app can't be connected right now."
+    },
+    "Your apps couldn't load. Check your connection and try again.": {
+      "hash": "8182bbbce2c23e3f",
+      "source": "Your apps couldn't load. Check your connection and try again."
     }
   }
 }
