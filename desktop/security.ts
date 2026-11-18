@@ -381,7 +381,10 @@ export function isAuthPopupNavigationURL(
 
 export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
-  if (!url || url.protocol !== "https:") return false
+  if (!url || url.protocol !== "https:") {
+    // The region-blocked screen links to Ditto support before sign-in.
+    return value === "mailto:support@heyditto.ai"
+  }
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)
