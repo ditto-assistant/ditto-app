@@ -221,6 +221,7 @@ export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
   "graphs",
   "todos",
   "kg",
+  "talk",
   // Shell surfaces (viewRoutes VIEW_PATH_HEADS)
   "chat",
   "chats",
@@ -254,6 +255,9 @@ const PATH_PARAM_SLOTS: Readonly<
   "apps/tryout": { placeholder: ":token" },
   "apps/consent": { placeholder: ":id" },
   "companies/join": { placeholder: ":token" },
+  // The owner's handle and their agent's address.
+  talk: { placeholder: ":handle" },
+  "talk/:handle": { placeholder: ":address" },
   "kg/claim": { placeholder: ":token" },
   // The connector is in the `connectors` event's `provider` prop instead.
   "connect/oauth": { placeholder: ":provider" },
@@ -364,6 +368,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "slack-link",
   "storage",
   "subjects",
+  "talk",
   "tasks",
   "teleport",
   "todos",

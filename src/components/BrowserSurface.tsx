@@ -54,6 +54,7 @@ export default function BrowserSurface() {
   const t = useT()
   const desktop = isDesktopApp()
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
+  const [pasteButton, setPasteButton] = createSignal<HTMLButtonElement>()
   const [pastePrompt, setPastePrompt] = createSignal<{
     session: BrowserSession
     scope: number
@@ -252,10 +253,23 @@ export default function BrowserSurface() {
 
   const copySelection = async () => {
     const scope = getNotificationScopeRevision()
+    const session = viewSession()
+    const copyIsCurrent = () =>
+      !disposed &&
+      scope === getNotificationScopeRevision() &&
+      session === viewSession() &&
+      !switchingTab()
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard access unavailable")
       const { text } = await transferBrowserClipboard("copy")
+      if (!copyIsCurrent()) {
+        clipboardNotice(
+          t(msg("Remote browser changed. Try copying again.")),
+          scope
+        )
+        return
+      }
       if (!text) {
         clipboardNotice("No text selected", scope, {
           description: "Select text in the remote browser, then copy again.",
@@ -263,11 +277,13 @@ export default function BrowserSurface() {
         return
       }
       await navigator.clipboard.writeText(text)
+      if (!copyIsCurrent()) return
       liveViewFrame()?.focus()
       clipboardNotice("Copied from remote browser", scope, {
         status: "success",
       })
     } catch {
+      if (!copyIsCurrent()) return
       clipboardNotice("Couldn’t copy", scope, {
         status: "error",
         description: "Check clipboard permission.",
@@ -428,6 +444,7 @@ export default function BrowserSurface() {
               variant="ghost"
               size="sm"
               class="h-7 gap-1 px-2 text-xs text-current"
+              ref={setPasteButton}
               aria-label="Paste from clipboard into remote browser"
               aria-haspopup={desktop ? "dialog" : undefined}
               title="Paste from clipboard"
@@ -493,10 +510,13 @@ export default function BrowserSurface() {
         >
           <DialogContent
             onCloseAutoFocus={(event) => {
-              if (!restoreRemoteFocus) return
+              const focusTarget =
+                (restoreRemoteFocus ? untrack(liveViewFrame) : undefined) ??
+                untrack(pasteButton)
               restoreRemoteFocus = false
+              if (!focusTarget?.isConnected) return
               event.preventDefault()
-              untrack(liveViewFrame)?.focus()
+              focusTarget.focus({ preventScroll: true })
             }}
           >
             <DialogHeader>

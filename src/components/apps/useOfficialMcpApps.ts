@@ -5,6 +5,7 @@ import {
   createSignal,
   onCleanup,
 } from "solid-js"
+import { useBrandedConnectors } from "@/api/brandedConnectors"
 import type { MCPServer } from "@/api/mcpServers"
 import { ACCOUNT_PLUGIN_SCOPE } from "@/api/plugins"
 import type { NativeCatalogApp } from "@/components/apps/AppCatalog"
@@ -17,6 +18,7 @@ import {
 import { usePluginList } from "@/hooks/usePlugins"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { brandedConnectorLogoURL } from "@/lib/brandedConnectors"
 import { bundleForApp, installForApp } from "@/lib/pluginSkills"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import { queryData } from "@/lib/queryData"
@@ -24,7 +26,6 @@ import { toast } from "@/lib/toast"
 import {
   findOfficialMcpServer,
   forgetOfficialMcpRedirect,
-  OFFICIAL_MCP_APPS,
   type OfficialMcpApp,
   officialMcpAppStatus,
   officialMcpServerRequest,
@@ -45,14 +46,16 @@ export type OfficialMcpApps = {
 }
 
 /**
- * Catalog entries for vendors' own MCP servers (see officialMcpApps.ts).
- * Empty until the person's server list has really loaded: the list query's
+ * Catalog entries for vendors' own MCP servers: the branded connectors the
+ * backend registry serves (see officialMcpApps.ts). Empty until both the
+ * catalog and the person's server list have really loaded: the list query's
  * placeholder is an empty list, which is not evidence that nothing is
  * connected. A failed refresh keeps the last loaded list.
  */
 export function useOfficialMcpApps(): OfficialMcpApps {
   const t = useT()
   const serversQuery = useMCPServersList()
+  const catalogQuery = useBrandedConnectors()
   const createServer = useCreateMCPServer()
   const startOAuth = useStartMCPServerOAuth()
   const [busySlug, setBusySlug] = createSignal("")
@@ -68,61 +71,30 @@ export function useOfficialMcpApps(): OfficialMcpApps {
 
   const loaded = () =>
     !serversQuery.isPlaceholderData &&
-    (serversQuery.isSuccess || serversQuery.isRefetchError)
+    (serversQuery.isSuccess || serversQuery.isRefetchError) &&
+    (catalogQuery.isSuccess || catalogQuery.isRefetchError)
   const servers = (): MCPServer[] => queryData(serversQuery)?.servers ?? []
+  const catalog = (): OfficialMcpApp[] =>
+    queryData(catalogQuery)?.connectors ?? []
 
-  const description = (app: OfficialMcpApp): string => {
-    switch (app.slug) {
-      case "granola":
-        return t(
-          msg(
-            "Search your Granola meeting notes, transcripts and action items. Signs in with your Granola account."
-          )
-        )
-      case "netlify":
-        return t(
-          msg(
-            "Look up your Netlify projects, deploys and build logs. Signs in with your Netlify account."
-          )
-        )
-      case "wispr-flow":
-        return t(
-          msg(
-            "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account."
-          )
-        )
-      case "highlevel":
-        return t(
-          msg(
-            "Work with your HighLevel contacts, opportunities, calendars and more. Sign in with HighLevel and choose which sub-accounts Ditto can use. Ditto asks before running any HighLevel action."
-          )
-        )
-      case "leadpoet":
-        return t(
-          msg(
-            "Find B2B leads, run email and LinkedIn outreach and manage your sales pipeline. Signs in with your Leadpoet account. Ditto asks before anything that sends, spends credits or changes records."
-          )
-        )
-      default:
-        return ""
-    }
-  }
+  // The registry's English copy, translated by its exact text.
+  const description = (app: OfficialMcpApp): string => t(app.description)
 
   const watch = (app: OfficialMcpApp) => {
-    stops.get(app.slug)?.()
+    stops.get(app.id)?.()
     const stop = watchOAuthCompletion({
       refresh: () => void serversQuery.refetch(),
       isComplete: () =>
         officialMcpAppStatus(findOfficialMcpServer(app, servers())) ===
         "connected",
       onComplete: () => {
-        stops.delete(app.slug)
+        stops.delete(app.id)
         toast.success(t(msg("{{name}} connected"), { name: app.name }))
       },
     })
-    stops.set(app.slug, () => {
+    stops.set(app.id, () => {
       stop()
-      stops.delete(app.slug)
+      stops.delete(app.id)
     })
   }
 
@@ -132,7 +104,7 @@ export function useOfficialMcpApps(): OfficialMcpApps {
   createEffect(
     () => {
       if (!redirectedSlug || !loaded()) return undefined
-      const app = OFFICIAL_MCP_APPS.find((each) => each.slug === redirectedSlug)
+      const app = catalog().find((each) => each.id === redirectedSlug)
       if (!app) return { app: undefined, connected: false }
       const connected =
         officialMcpAppStatus(findOfficialMcpServer(app, servers())) ===
@@ -148,7 +120,7 @@ export function useOfficialMcpApps(): OfficialMcpApps {
   )
 
   const connect = async (app: OfficialMcpApp) => {
-    if (busySlug() === app.slug) return
+    if (busySlug() === app.id) return
     const existing = findOfficialMcpServer(app, servers())
     // A server saved without OAuth cannot be signed in from here, and signing
     // in to a disabled one would never finish; its settings are where either
@@ -163,9 +135,9 @@ export function useOfficialMcpApps(): OfficialMcpApps {
     // Open the window inside the click: popup blockers allow nothing later.
     const popup =
       window.open("about:blank", "_blank", "width=600,height=720") ?? undefined
-    setBusySlug(app.slug)
+    setBusySlug(app.id)
     try {
-      track("apps", { action: "official_mcp_connect", app: app.slug })
+      track("apps", { action: "official_mcp_connect", app: app.id })
       let server = existing
       if (!server) {
         server = await createServer.mutate(officialMcpServerRequest(app))
@@ -179,7 +151,7 @@ export function useOfficialMcpApps(): OfficialMcpApps {
         popup.location.href = result.authorization_url
         watch(app)
       } else {
-        rememberOfficialMcpRedirect(app.slug)
+        rememberOfficialMcpRedirect(app.id)
         window.location.assign(result.authorization_url)
       }
     } catch {
@@ -192,19 +164,20 @@ export function useOfficialMcpApps(): OfficialMcpApps {
 
   const apps = createMemo<NativeCatalogApp[]>(() => {
     if (!loaded()) return []
-    return OFFICIAL_MCP_APPS.map((app) => {
+    return catalog().map((app) => {
       const status = officialMcpAppStatus(findOfficialMcpServer(app, servers()))
       const listed = queryData(plugins)
-      const bundle = bundleForApp(app.slug, listed?.bundles ?? [])
+      const bundle = bundleForApp(app.id, listed?.bundles ?? [])
       return {
-        slug: `mcp-${app.slug}`,
-        logoKey: app.slug,
+        slug: `mcp-${app.id}`,
+        logoKey: app.id,
+        logoUrl: brandedConnectorLogoURL(app),
         name: app.name,
         description: description(app),
         categories: app.categories,
         connected: status === "connected",
         status,
-        connecting: busySlug() === app.slug,
+        connecting: busySlug() === app.id,
         onConnect: status === "connected" ? undefined : () => void connect(app),
         onManage: () => requestSettings("mcp"),
         // A chat "Connect" link for this app starts its sign-in rather than
@@ -214,7 +187,7 @@ export function useOfficialMcpApps(): OfficialMcpApps {
         skills: bundle
           ? {
               vendor: app.name,
-              installed: !!installForApp(app.slug, listed?.installs ?? []),
+              installed: !!installForApp(app.id, listed?.installs ?? []),
               onAdd: () => setSkillsReview(app),
             }
           : undefined,
@@ -224,9 +197,13 @@ export function useOfficialMcpApps(): OfficialMcpApps {
 
   return {
     apps,
-    isError: () => serversQuery.isError,
-    isPending: () => !loaded() && !serversQuery.isError,
-    retry: () => void serversQuery.refetch(),
+    isError: () => serversQuery.isError || catalogQuery.isError,
+    isPending: () =>
+      !loaded() && !serversQuery.isError && !catalogQuery.isError,
+    retry: () => {
+      void serversQuery.refetch()
+      void catalogQuery.refetch()
+    },
     skillsReview,
     closeSkillsReview: () => setSkillsReview(undefined),
   }

@@ -322,6 +322,21 @@ describe("BrowserSurface clipboard drawer feedback", () => {
     return view
   }
 
+  it("returns focus to Paste when the desktop prompt is dismissed with Escape", async () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    await mount()
+    const pasteButton = screen.getByRole("button", {
+      name: "Paste from clipboard into remote browser",
+    })
+    pasteButton.focus()
+    fireEvent.click(pasteButton)
+    const input = await screen.findByRole("textbox", { name: "Clipboard text" })
+    await waitFor(() => expect(input).toHaveFocus())
+    fireEvent.keyDown(input, { key: "Escape" })
+    await waitFor(() => expect(input).not.toBeInTheDocument())
+    await waitFor(() => expect(pasteButton).toHaveFocus())
+  })
+
   it("shows an empty-clipboard receipt without forwarding any text", async () => {
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -373,6 +388,35 @@ describe("BrowserSurface clipboard drawer feedback", () => {
       )
       expect(writeText).toHaveBeenCalledTimes(text ? 1 : 0)
       expect(screen.queryByText(message)).toBeNull()
+    }
+  )
+
+  it.each(["unmount", "account change"])(
+    "drops copied text if the browser scope changes before the response (%s)",
+    async (end) => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText },
+      })
+      let resolve!: (value: { text: string }) => void
+      const response = new Promise<{ text: string }>((done) => {
+        resolve = done
+      })
+      vi.mocked(transferBrowserClipboard).mockReturnValueOnce(response)
+      const view = await mount()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Copy selected remote browser text",
+        })
+      )
+      expect(transferBrowserClipboard).toHaveBeenCalledExactlyOnceWith("copy")
+      if (end === "unmount") view.unmount()
+      else feedback.scope += 1
+      resolve({ text: "synthetic remote selection" })
+      await response
+      expect(writeText).not.toHaveBeenCalled()
+      expect(feedback.success).not.toHaveBeenCalled()
     }
   )
 

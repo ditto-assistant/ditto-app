@@ -1,0 +1,177 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/solid-query"
+import { createRoot, createSignal, flush, Loading, Show } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { createDeferredOpen } from "./deferredOpen"
+import { queryData } from "./queryData"
+
+describe("createDeferredOpen", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("opens one task after open(), closes at once, and drops a cancelled open", () => {
+    vi.useFakeTimers()
+    // Flush outside the root: a flush inside its body would run the effect
+    // in an owned scope, where Solid forbids the effect phase's write.
+    const { open, setOpen, mounted, dispose } = createRoot((dispose) => {
+      const [open, setOpen] = createSignal(false)
+      return { open, setOpen, mounted: createDeferredOpen(open), dispose }
+    })
+    flush()
+    expect(mounted()).toBe(false)
+
+    setOpen(true)
+    flush()
+    expect(open()).toBe(true)
+    expect(mounted()).toBe(false)
+    vi.runAllTimers()
+    flush()
+    expect(mounted()).toBe(true)
+
+    setOpen(false)
+    flush()
+    expect(mounted()).toBe(false)
+
+    // Closed again before the task ran: the stale open must not land.
+    setOpen(true)
+    flush()
+    setOpen(false)
+    flush()
+    vi.runAllTimers()
+    flush()
+    expect(mounted()).toBe(false)
+    dispose()
+  })
+})
+
+/**
+ * The DITTO-2802 hazard, reduced: a refetch that a rendered reader waits on
+ * holds its transaction, and every other query result that lands meanwhile
+ * is held with it. A toggle whose flush mounts a reader of one of those held
+ * results joins the hold, so the toggle's own attribute does not update until
+ * the unrelated refetch lands. Gating the mount on `createDeferredOpen` keeps
+ * the toggle's flush to chrome state, which commits at once.
+ */
+describe("a toggle that mounts query-backed content during an unrelated hold", () => {
+  let queryClient: QueryClient
+  let releaseSlow: (value: string) => void = () => {}
+  let hangSlow = false
+  afterEach(() => {
+    hangSlow = false
+    releaseSlow("slow-v2")
+    queryClient.clear()
+  })
+
+  const setup = (mode: "direct" | "deferred") => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 0, gcTime: Infinity },
+      },
+    })
+    // Restored data, as after a warm reload: both queries have an answer.
+    queryClient.setQueryData(["slow"], "slow-v1")
+    queryClient.setQueryData(["panel"], "panel-v1")
+    // Answers at once until the test asks it to hang, as the conversation
+    // history refetch did on the warm reload.
+    const slowFetch = () =>
+      hangSlow
+        ? new Promise<string>((resolve) => {
+            releaseSlow = resolve
+          })
+        : Promise.resolve("slow-v1")
+
+    function Panel(props: { testId: string }) {
+      const panel = useQuery(() => ({
+        queryKey: ["panel"],
+        queryFn: async () => "panel-v2",
+      }))
+      // queryData reads `.data` once the query has succeeded, as the app's
+      // optional reads do, so a held refetch result is still read here.
+      return <span data-testid={props.testId}>{queryData(panel)}</span>
+    }
+
+    function Harness() {
+      const [open, setOpen] = createSignal(false)
+      const mounted = mode === "deferred" ? createDeferredOpen(open) : open
+      const slow = useQuery(() => ({ queryKey: ["slow"], queryFn: slowFetch }))
+      return (
+        <>
+          {/* A rendered reader of the slow refetch: what holds the transaction. */}
+          <Loading fallback="…">
+            <p data-testid="slow">{slow.data}</p>
+          </Loading>
+          {/* Another reader of the panel query, always mounted (the pane's own
+              Launcher, in the app): its refetch lands and is held. */}
+          <Loading fallback="…">
+            <Panel testId="panel-always" />
+          </Loading>
+          <button
+            type="button"
+            aria-expanded={open() ? "true" : "false"}
+            onClick={() => setOpen((value) => !value)}
+          >
+            toggle
+          </button>
+          <Show when={mounted()}>
+            <Loading fallback={<span data-testid="panel-loading" />}>
+              <Panel testId="panel-toggled" />
+            </Loading>
+          </Show>
+        </>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+  }
+
+  const holdThenClick = async () => {
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-always").textContent).toBe("panel-v1")
+    )
+    // The mount fetches settle first, so the hang below is a fresh refetch.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    // Both refetch; the panel's answer lands while the slow one hangs.
+    hangSlow = true
+    void queryClient.invalidateQueries()
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["panel"])).toBe("panel-v2")
+    )
+    // Let the landed result settle into the held transaction.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(queryClient.getQueryState(["slow"])?.fetchStatus).toBe("fetching")
+    fireEvent.click(screen.getByRole("button", { name: "toggle" }))
+    flush()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return screen.getByRole("button", { name: "toggle" })
+  }
+
+  it("control: a direct mount joins the hold, so the toggle waits for the unrelated refetch", async () => {
+    setup("direct")
+    const toggle = await holdThenClick()
+    expect(toggle.getAttribute("aria-expanded")).toBe("false")
+    releaseSlow("slow-v2")
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    )
+  })
+
+  it("a deferred mount keeps the toggle's flush to chrome state, which commits at once", async () => {
+    setup("deferred")
+    const toggle = await holdThenClick()
+    expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    // The content still arrives, after the hold, never before the toggle.
+    releaseSlow("slow-v2")
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-toggled").textContent).toBe("panel-v2")
+    )
+  })
+})

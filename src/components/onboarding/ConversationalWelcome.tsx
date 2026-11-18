@@ -1,0 +1,377 @@
+import {
+  createSignal,
+  createUniqueId,
+  flush,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
+import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
+import { AIDataConsentDetails } from "@/components/AIDataConsentDetails"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { BrandIcon, type IconName } from "@/components/shell/Brand"
+import { Button } from "@/components/ui/button"
+import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
+import { msg, T, useT } from "@/i18n"
+import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
+import {
+  awaitingConsent,
+  type ConversationalOnboardingPhase,
+} from "./conversationalOnboardingState"
+import { initialSignupEmailChoices } from "./SignupEmailChoices"
+import { useAcceptTerms } from "./useAcceptTerms"
+import "./conversationalWelcome.css"
+
+type Point = {
+  id: "terms" | "ai" | "age"
+  icon: IconName
+  text: ReturnType<typeof msg>
+}
+
+// Warm, plain and first person (DITTO-2776). The legal documents are
+// unchanged; Romanee owns this wording and can edit it.
+const POINTS: Point[] = [
+  {
+    id: "terms",
+    icon: "file-text",
+    text: msg("You agree to our Terms of Service"),
+  },
+  {
+    id: "ai",
+    icon: "models",
+    text: msg("I use AI to process what you share, so I can help"),
+  },
+  { id: "age", icon: "user", text: msg("You're 18 or older") },
+]
+
+/**
+ * Ditto's first words to a brand-new account, in its own chat (DITTO-2776).
+ *
+ * Before consent it is a greeting and one consent card: what agreeing means
+ * as three short points, the Terms and Privacy Policy, an optional (unticked)
+ * product-email box, and I agree / Not now. Agreeing records the Terms and
+ * AI processing exactly as the welcome modal does, then marks the `terms`
+ * step without finishing setup. The card then folds into the person's own
+ * "I agree" reply. Not now keeps the old confirm-then-sign-out.
+ *
+ * After consent there is always a quiet way out of setup, so nobody is held
+ * in it.
+ *
+ * `reconsent` is an established account owing a newer Terms version: the
+ * card alone, with no greeting, no email choices and nothing of setup.
+ */
+export default function ConversationalWelcome(props: {
+  phase: ConversationalOnboardingPhase
+}) {
+  const t = useT()
+  const reconsent = () => props.phase === "reconsent"
+  // A re-acceptance (an account that accepted an earlier version, here or
+  // mid-setup) must never send signup email choices: the backend refuses
+  // them with a 400.
+  const updateOnly = () =>
+    reconsent() || terms.tos.status?.ever_accepted === true
+  const terms = useAcceptTerms({ updateOnly })
+  const patch = usePatchOnboardingProfile()
+  const [newsletter, setNewsletter] = createSignal(false)
+  const [openPanel, setOpenPanel] = createSignal<"terms" | "ai" | null>(null)
+  const [failedSaves, setFailedSaves] = createSignal(0)
+  const toggle = (panel: "terms" | "ai") =>
+    setOpenPanel((current) => (current === panel ? null : panel))
+  const busy = () => terms.loading() || terms.saving()
+  const ids = {
+    title: createUniqueId(),
+    terms: createUniqueId(),
+    ai: createUniqueId(),
+    status: createUniqueId(),
+  }
+
+  const agree = async () => {
+    if (busy()) return
+    const accepted = await terms.accept({
+      ...initialSignupEmailChoices(),
+      // One box, both marketing topics (DITTO-1761); never part of consent.
+      newsletter: newsletter(),
+      productUpdates: newsletter(),
+    })
+    if (!accepted) {
+      setFailedSaves((count) => count + 1)
+      flush()
+      return
+    }
+    // A re-acceptance is only the Terms; setup is not this account's.
+    if (reconsent()) return
+    // The Terms step is done; setup is not. Later steps finish it. The
+    // marker is what keeps this account in the flow on its next visit (see
+    // inConversationalOnboarding). A failed write is kept in this browser's
+    // mirror (usePatchOnboardingProfile), so nothing here waits on it.
+    void patch
+      .mutate({
+        steps: {
+          terms: "completed",
+          [CONVERSATIONAL_ONBOARDING_MARKER]: "completed",
+        },
+      })
+      .catch(() => undefined)
+  }
+
+  const skipSetup = () => {
+    // Same: this browser treats setup as skipped even if the write fails.
+    void patch.mutate({ dismissed: true }).catch(() => undefined)
+  }
+
+  return (
+    <div class="ditto-welcome" data-conversational-welcome={props.phase}>
+      <div class="ditto-welcome__group">
+        <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+        <div class="ditto-welcome__bubbles">
+          <Show when={!reconsent()}>
+            <p class="ditto-welcome__bubble">
+              <T>
+                Hey, I'm Ditto. I remember what matters to you and help in the
+                apps you already use.
+              </T>
+            </p>
+          </Show>
+          <Show
+            when={awaitingConsent(props.phase)}
+            fallback={
+              <p class="ditto-welcome__bubble is-last">
+                <T>Before we start, a quick yes from you:</T>
+              </p>
+            }
+          >
+            <section
+              class="ditto-welcome__bubble ditto-welcome__card is-last"
+              aria-labelledby={ids.title}
+              data-testid="consent-card"
+            >
+              <h2 id={ids.title} class="ditto-welcome__card-title">
+                <Show
+                  when={reconsent()}
+                  fallback={<T>Before we start, a quick yes from you:</T>}
+                >
+                  <T>We've updated our Terms. A quick yes to keep going:</T>
+                </Show>
+              </h2>
+              <ul class="ditto-welcome__points" role="list">
+                <For each={POINTS}>
+                  {(point) => (
+                    <li class="ditto-welcome__point">
+                      <span
+                        class="ditto-welcome__point-icon"
+                        aria-hidden="true"
+                      >
+                        <BrandIcon name={point.icon} size={18} />
+                      </span>
+                      <span class="ditto-welcome__point-text">
+                        {t(point.text)}
+                        <Show when={point.id === "ai"}>
+                          {" "}
+                          <button
+                            type="button"
+                            class="ditto-welcome__inline-link"
+                            aria-expanded={
+                              openPanel() === "ai" ? "true" : "false"
+                            }
+                            aria-controls={ids.ai}
+                            onClick={() => toggle("ai")}
+                          >
+                            <T>What's shared</T>
+                          </button>
+                        </Show>
+                      </span>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={openPanel() === "ai"}>
+                <div id={ids.ai} class="ditto-welcome__panel">
+                  <AIDataConsentDetails error={null} />
+                </div>
+              </Show>
+
+              <div class="ditto-welcome__links">
+                <button
+                  type="button"
+                  class="ditto-welcome__link"
+                  aria-expanded={openPanel() === "terms" ? "true" : "false"}
+                  aria-controls={ids.terms}
+                  onClick={() => toggle("terms")}
+                >
+                  <BrandIcon name="file-text" size={16} />
+                  <T>Terms of Service</T>
+                </button>
+                <a
+                  class="ditto-welcome__link"
+                  href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <BrandIcon name="external" size={16} />
+                  <T>Privacy Policy</T>
+                </a>
+              </div>
+              <Show when={openPanel() === "terms"}>
+                {/* The exact version being agreed to, not the public page. */}
+                <div
+                  id={ids.terms}
+                  class="ditto-welcome__panel ditto-welcome__terms"
+                  tabindex={0}
+                >
+                  <Show
+                    when={!terms.loading() && !terms.tos.error}
+                    fallback={
+                      <p class="text-sm text-muted-foreground">
+                        <Show
+                          when={terms.tos.error}
+                          fallback={<T>Loading the Terms of Service…</T>}
+                        >
+                          <T>
+                            The Terms of Service couldn't load. Check your
+                            connection and try again.
+                          </T>
+                        </Show>
+                      </p>
+                    }
+                  >
+                    <MarkdownRenderer class="prose prose-sm dark:prose-invert max-w-none">
+                      {terms.tos.tos?.content ?? ""}
+                    </MarkdownRenderer>
+                  </Show>
+                </div>
+              </Show>
+
+              <Show when={!updateOnly()}>
+                <label class="ditto-welcome__optin">
+                  <input
+                    type="checkbox"
+                    checked={newsletter()}
+                    disabled={busy()}
+                    onChange={(event) =>
+                      setNewsletter(event.currentTarget.checked)
+                    }
+                  />
+                  {/* The signup notice the backend records as v3 shows this
+                      exact sentence; changing it needs a new notice version
+                      there first (campaignmail.SignupNoticeVersion). */}
+                  <span>
+                    <T>
+                      Email me product updates and tips for getting more out of
+                      Ditto. Unsubscribe anytime.
+                    </T>
+                  </span>
+                </label>
+                <p class="ditto-welcome__fineprint">
+                  <T>
+                    We'll email you a welcome and setup sequence to help you get
+                    started. You can stop these emails through their preferences
+                    link.
+                  </T>
+                </p>
+              </Show>
+
+              <div class="ditto-welcome__actions">
+                <Button
+                  type="button"
+                  disabled={busy()}
+                  aria-busy={terms.saving() ? "true" : "false"}
+                  aria-describedby={ids.status}
+                  data-testid="consent-agree"
+                  onClick={() => void agree()}
+                >
+                  <T>I agree</T>
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={terms.saving()}
+                  data-testid="consent-decline"
+                  onClick={terms.decline}
+                >
+                  <T>Not now</T>
+                </Button>
+              </div>
+              <ConsentLine
+                id={ids.status}
+                loading={terms.loading()}
+                saving={terms.saving()}
+                failed={!!terms.saveError()}
+                repeated={failedSaves() > 1}
+                onRetry={() => void agree()}
+              />
+            </section>
+          </Show>
+        </div>
+      </div>
+
+      <Show when={props.phase === "agreed"}>
+        <div class="ditto-welcome__reply" data-testid="consent-agreed">
+          <p class="ditto-welcome__bubble is-user is-last">
+            <BrandIcon name="check" size={16} />
+            <T>I agree</T>
+          </p>
+        </div>
+        <div class="ditto-welcome__group">
+          <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+          <div class="ditto-welcome__bubbles">
+            <p class="ditto-welcome__bubble is-last">
+              <T>Thanks! Ask me anything to get started.</T>
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="ditto-welcome__skip"
+          data-testid="onboarding-skip"
+          onClick={skipSetup}
+        >
+          <T>Skip setup</T>
+        </button>
+      </Show>
+    </div>
+  )
+}
+
+/**
+ * The one line under the buttons: the Terms loading, the save in progress,
+ * or a failed save with a way to try again. Empty otherwise.
+ */
+function ConsentLine(props: {
+  id: string
+  loading: boolean
+  saving: boolean
+  failed: boolean
+  repeated: boolean
+  onRetry: () => void
+}) {
+  return (
+    <div id={props.id} class="ditto-welcome__status">
+      <Switch>
+        <Match when={props.saving || props.loading}>
+          <p role="status">
+            <Show when={props.saving} fallback={<T>Loading the Terms…</T>}>
+              <T>Saving your agreement…</T>
+            </Show>
+          </p>
+        </Match>
+        <Match when={props.failed}>
+          <p role="alert" class="is-error" data-testid="consent-error">
+            <Show
+              when={props.repeated}
+              fallback={<T>Couldn't save your agreement.</T>}
+            >
+              <T>
+                Still couldn't save. Check your connection: a VPN or firewall
+                can block Ditto.
+              </T>
+            </Show>{" "}
+            <button type="button" onClick={() => props.onRetry()}>
+              <T>Try again</T>
+            </button>
+          </p>
+        </Match>
+      </Switch>
+    </div>
+  )
+}

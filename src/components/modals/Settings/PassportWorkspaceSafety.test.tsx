@@ -79,6 +79,19 @@ vi.mock("@/api/passport", async (importOriginal) => {
   }
 })
 
+// The full-export card (DITTO-2790) has its own tests; here it only has to
+// render beside the Passport card without reaching the network.
+vi.mock("@/hooks/useAccountExports", () => ({
+  useAccountExports: () => ({
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    isRefetchError: false,
+    error: null,
+    data: { exports: [], available: true },
+  }),
+  useRequestAccountExport: () => ({ isPending: false, mutate: vi.fn() }),
+}))
 vi.mock("@/components/GraphSwitcher", () => ({
   default: () => <button type="button">Choose workspace</button>,
 }))
@@ -135,7 +148,10 @@ beforeEach(() => {
   })
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 describe("passport workspace safety", () => {
   it("keeps export estimates beside the download and discloses technical details", async () => {
@@ -143,7 +159,11 @@ describe("passport workspace safety", () => {
 
     await screen.findByText("100 B")
 
-    expect(container.querySelectorAll(".settings-group")).toHaveLength(2)
+    // The Passport download, the emailed full export, and the details.
+    expect(container.querySelectorAll(".settings-group")).toHaveLength(3)
+    expect(
+      screen.getByRole("button", { name: "Email me a full export" })
+    ).toBeEnabled()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(container.querySelector(".grid.grid-cols-2")).not.toBeNull()
 
@@ -416,6 +436,7 @@ describe("passport workspace safety", () => {
   })
 
   it("keeps the sample row and focused Cancel button through a preview poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const poll = deferred<{ ok: PassportJob }>()
     const initial: PassportJob = {
       id: "import-focus",
@@ -458,7 +479,7 @@ describe("passport workspace safety", () => {
     const row = document.querySelector('[data-session-id="session-focus"]')
     const cancel = screen.getByRole("button", { name: "Cancel" })
     cancel.focus()
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     poll.resolve({
       ok: {
         ...initial,
@@ -481,6 +502,7 @@ describe("passport workspace safety", () => {
   })
 
   it("does not resurrect a cancelled preview from a late in-flight poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const latePoll = deferred<{ ok: PassportJob }>()
     passportMocks.upload.mockResolvedValueOnce({
       ok: {
@@ -504,7 +526,7 @@ describe("passport workspace safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
     flush()
     await screen.findByText("Preview")
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     await waitFor(() => expect(passportMocks.getJob).toHaveBeenCalledOnce())
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
@@ -571,6 +593,7 @@ describe("passport workspace safety", () => {
   })
 
   it("polls a new job while the cancelled job's request is still unresolved", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const oldPoll = deferred<{ ok: PassportJob }>()
     const newPoll = deferred<{ ok: PassportJob }>()
     const job = (id: string, title: string): PassportJob => ({
@@ -609,7 +632,7 @@ describe("passport workspace safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
     flush()
     await screen.findByText("Old")
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     await waitFor(() =>
       expect(passportMocks.getJob).toHaveBeenCalledWith("job-a")
     )
@@ -622,7 +645,7 @@ describe("passport workspace safety", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
     flush()
-    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await vi.advanceTimersByTimeAsync(1250)
     await waitFor(() =>
       expect(passportMocks.getJob).toHaveBeenCalledWith("job-b")
     )
