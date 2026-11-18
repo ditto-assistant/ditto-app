@@ -9,7 +9,10 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
 import { queryData } from "@/lib/queryData"
-import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
+import {
+  isComposioConnectionPending,
+  releaseComposioAuthorization,
+} from "@/hooks/useComposioConnectionCompletion"
 import { useGitHubOAuth } from "@/hooks/useGitHub"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
@@ -17,7 +20,12 @@ import { useSlackOAuth } from "@/hooks/useSlack"
 import { useRefreshConnections } from "@/hooks/useWorkflowTemplates"
 import { msg, useT } from "@/i18n"
 import { getErrorMessage } from "@/types/errors"
-import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
+import {
+  type ComposioConnectWindow,
+  openComposioConnectPopup,
+} from "@/lib/composioConnectFlow"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { isDesktopApp } from "@/lib/platform"
 import { TextAction } from "./WorkflowActions"
 
 // How long to keep re-checking readiness after the person finishes an OAuth
@@ -63,7 +71,12 @@ export const ConnectAppButton: Component<{
   const [busy, setBusy] = createSignal(false)
   // Set while a Google OAuth popup is open for a service still to enable.
   const [pendingGoogleService, setPendingGoogleService] = createSignal("")
+  const [desktopAttempt, setDesktopAttempt] = createSignal<{
+    uid: string
+    id: string
+  }>()
 
+  let mounted = true
   let poll: number | undefined
   let popupWatch: number | undefined
   const stopPolling = () => {
@@ -71,6 +84,7 @@ export const ConnectAppButton: Component<{
     poll = undefined
   }
   onCleanup(() => {
+    mounted = false
     stopPolling()
     if (popupWatch !== undefined) window.clearInterval(popupWatch)
   })
@@ -112,13 +126,58 @@ export const ConnectAppButton: Component<{
     }
   )
 
-  const connectComposio = (slug: string) => {
-    // Open the popup inside the click so the browser allows it, then point it
-    // at the provider once the backend returns the authorization URL.
-    const popup = openComposioConnectPopup(slug, {
-      closeButtonText: t(msg("Cancel")),
-    })
-    if (!popup) {
+  // The browser has a separate session on Desktop. The existing completion
+  // queue signals when the attempt settles, so readiness doesn't depend on
+  // a popup closing or a short polling window while someone signs in.
+  createEffect(
+    () => {
+      const attempt = desktopAttempt()
+      if (!attempt) return
+      const current = user()?.uid === attempt.uid
+      return {
+        current,
+        pending:
+          current && isComposioConnectionPending(attempt.uid, attempt.id),
+      }
+    },
+    (state) => {
+      if (!state || state.pending) return
+      setDesktopAttempt(undefined)
+      if (state.current) void refresh()
+    }
+  )
+
+  const watchComposioPopup = (
+    popup: ComposioConnectWindow,
+    uid: string,
+    connectedAccountId: string
+  ) => {
+    if (popupWatch !== undefined) window.clearInterval(popupWatch)
+    popupWatch = window.setInterval(() => {
+      if (!popup.closed) return
+      window.clearInterval(popupWatch)
+      popupWatch = undefined
+      releaseComposioAuthorization(uid, connectedAccountId)
+      if (user()?.uid === uid) settle()
+      else setBusy(false)
+    }, 400)
+  }
+
+  const connectComposio = async (slug: string) => {
+    const uid = user()?.uid
+    if (!uid) {
+      setBusy(false)
+      return
+    }
+
+    const desktop = isDesktopApp()
+    // A web popup needs to open inside the click, before minting a link.
+    const popup = desktop
+      ? null
+      : openComposioConnectPopup(slug, {
+          closeButtonText: t(msg("Cancel")),
+        })
+    if (!desktop && !popup) {
       toast.error(
         t(msg("Allow pop-ups to connect {{app}}."), {
           app: props.requirement.app,
@@ -127,24 +186,35 @@ export const ConnectAppButton: Component<{
       setBusy(false)
       return
     }
-    void composio.mutate({ slug }).then(
-      ({ redirectUrl, connectedAccountId }) => {
-        popup.location.href = redirectUrl
-        if (popupWatch !== undefined) window.clearInterval(popupWatch)
-        popupWatch = window.setInterval(() => {
-          if (!popup.closed) return
-          window.clearInterval(popupWatch)
-          popupWatch = undefined
-          releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
-          settle()
-        }, 400)
-      },
-      (error) => {
-        popup.close()
+
+    const isCurrent = () => mounted && user()?.uid === uid
+    let attemptId: string | undefined
+    try {
+      const { redirectUrl, connectedAccountId } = await composio.mutate({
+        slug,
+      })
+      attemptId = connectedAccountId
+      if (!isCurrent() || popup?.closed) {
+        popup?.close()
+        releaseComposioAuthorization(uid, connectedAccountId)
         setBusy(false)
-        toast.error(getErrorMessage(error))
+        return
       }
-    )
+      if (!popup) {
+        await openURLForCurrentPlatform(redirectUrl)
+        if (isCurrent()) setDesktopAttempt({ uid, id: connectedAccountId })
+        setBusy(false)
+        return
+      }
+
+      popup.location.href = redirectUrl
+      watchComposioPopup(popup, uid, connectedAccountId)
+    } catch (error) {
+      popup?.close()
+      if (attemptId) releaseComposioAuthorization(uid, attemptId)
+      setBusy(false)
+      if (isCurrent()) toast.error(getErrorMessage(error))
+    }
   }
 
   const onClick = async () => {
@@ -173,7 +243,7 @@ export const ConnectAppButton: Component<{
           return
         }
         case "composio":
-          if (c.toolkit) connectComposio(c.toolkit)
+          if (c.toolkit) await connectComposio(c.toolkit)
           else setBusy(false)
           return
         case "google": {
