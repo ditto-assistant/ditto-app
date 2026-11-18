@@ -53593,6 +53593,18 @@
     "Pick up saved inbox answers": {
       "hash": "baaba2d332d8967c",
       "source": "Pick up saved inbox answers"
+    },
+    "Keep updates moving while images load": {
+      "hash": "628e314fa26f0ac2",
+      "source": "Keep updates moving while images load"
+    },
+    "Update Ditto more smoothly": {
+      "hash": "bb55a70bb06da52d",
+      "source": "Update Ditto more smoothly"
+    },
+    "When you choose Update now, Ditto can finish updating without waiting for slow images to load. Ditto retries interrupted images in your open windows once the new version is ready.": {
+      "hash": "3e0a24aa08acbad8",
+      "source": "When you choose Update now, Ditto can finish updating without waiting for slow images to load. Ditto retries interrupted images in your open windows once the new version is ready."
     }
   }
 }
