@@ -230,7 +230,7 @@ function CardBody(props: {
         <Plug size={16} aria-hidden="true" />
         {props.title ?? t(msg("Apps for this request"))}
       </div>
-      <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
+      <div class="chat-app-tiles grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
         <For each={props.apps}>
           {(app) => {
             const reconnectAttempt = () => {

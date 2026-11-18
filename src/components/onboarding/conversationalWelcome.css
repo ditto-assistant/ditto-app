@@ -79,6 +79,10 @@
   flex: 1 1 0;
   max-width: none;
 }
+/* Only the card takes the rail; Ditto's line keeps a bubble's measure. */
+.ditto-welcome__bubbles.is-full > .ditto-welcome__bubble {
+  max-width: min(84%, 34rem);
+}
 .ditto-welcome__attachment {
   width: 100%;
   min-width: 0;
@@ -317,5 +321,12 @@
   }
   .ditto-welcome__bubbles.is-wide {
     width: calc(100% - 36px);
+  }
+  .ditto-welcome__bubbles.is-full > .ditto-welcome__bubble {
+    max-width: 100%;
+  }
+  /* Two tiles a row on a phone: one a row made five apps a long scroll. */
+  .ditto-welcome__attachment .chat-app-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
