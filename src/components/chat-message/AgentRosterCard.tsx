@@ -243,8 +243,33 @@ export function AgentRosterCard(props: {
     })
   }
 
+  // Given only its id (the onboarding roster), a team that could not be
+  // loaded has no card to draw, so it says so on its own and offers a retry.
+  const loadFailed = () => (
+    <Show when={enabled() && roster.isError}>
+      <section
+        class="agent-roster flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-4 text-card-foreground"
+        data-chat-inline-card
+        data-testid="agent-roster-load-error"
+      >
+        <p class="text-xs text-muted-foreground" role="status">
+          {t(msg("Couldn't load this team."))}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          class="h-11 sm:h-8"
+          onClick={() => void roster.refetch()}
+        >
+          <RotateCcw class="size-3.5" aria-hidden="true" />
+          {t(msg("Try again"))}
+        </Button>
+      </section>
+    </Show>
+  )
+
   return (
-    <Show when={enabled() && card()}>
+    <Show when={enabled() && card()} fallback={loadFailed()}>
       {(team) => (
         <section
           class="agent-roster rounded-2xl border border-border bg-card p-4 text-card-foreground"
@@ -326,18 +351,23 @@ export function AgentRosterCard(props: {
                               <Check class="size-3.5" aria-hidden="true" />
                               {t(msg("Added"))}
                             </span>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              class="h-11 sm:h-8"
-                              onClick={() => openAgent(entry())}
-                              aria-label={t(msg("Open {{name}}"), {
-                                name: agent().name,
-                              })}
-                            >
-                              {t(msg("Open chat"))}
-                              <ArrowRight class="size-3.5" aria-hidden="true" />
-                            </Button>
+                            <Show when={entry()?.agent || entry()?.agentId}>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                class="h-11 sm:h-8"
+                                onClick={() => openAgent(entry())}
+                                aria-label={t(msg("Open {{name}}"), {
+                                  name: agent().name,
+                                })}
+                              >
+                                {t(msg("Open chat"))}
+                                <ArrowRight
+                                  class="size-3.5"
+                                  aria-hidden="true"
+                                />
+                              </Button>
+                            </Show>
                           </Match>
                           <Match when={status() === "removed"}>
                             <span class="text-xs text-muted-foreground">

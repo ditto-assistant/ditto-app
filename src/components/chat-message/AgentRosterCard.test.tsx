@@ -12,6 +12,7 @@ import {
   type AgentRosterAgent,
   type AgentRosterCard as AgentRosterCardData,
   type AgentRosterState,
+  AgentRosterStateSchema,
   type AgentRosterUpdate,
   parseAgentRosterResult,
   parseAgentRosterUpdate,
@@ -209,6 +210,15 @@ describe("parseAgentRosterResult", () => {
       expect(parseAgentRosterResult("suggest_agents", bad)).toBeNull()
     }
   })
+
+  it("refuses a roster state whose entry id cannot match a card agent", () => {
+    expect(AgentRosterStateSchema.safeParse(state()).success).toBe(true)
+    const bad = {
+      ...state(),
+      entries: [{ entryId: "Lead-Follow-up", status: "added" }],
+    }
+    expect(AgentRosterStateSchema.safeParse(bad).success).toBe(false)
+  })
 })
 
 describe("AgentRosterCard", () => {
@@ -249,6 +259,17 @@ describe("AgentRosterCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Lead Follow-up" }))
     expect(registerThreadMetadata).toHaveBeenCalledOnce()
     expect(openThread).toHaveBeenCalledWith("agent-aaaa1111")
+  })
+
+  it("offers no Open chat for an added entry with no agent to open", () => {
+    const bare = state(added(["aaaa1111"]))
+    bare.entries[0] = { entryId: "aaaa1111", status: "added" }
+    setServerState(bare)
+    render(() => <AgentRosterCard card={card} />)
+    expect(within(row("Lead Follow-up")).getByText("Added")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Lead Follow-up" })
+    ).toBeNull()
   })
 
   it("opens an added agent's main thread when its id differs from the agent's", () => {
@@ -386,6 +407,14 @@ describe("AgentRosterCard", () => {
     render(() => <AgentRosterCard card={card} />)
     expect(screen.getByText("Couldn't load this team.")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Create all" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(refetch).toHaveBeenCalledOnce()
+  })
+
+  it("says when a team given only its id could not be loaded and offers to try again", () => {
+    setLoadError(true)
+    render(() => <AgentRosterCard rosterId={ROSTER_ID} />)
+    expect(screen.getByText("Couldn't load this team.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(refetch).toHaveBeenCalledOnce()
   })
