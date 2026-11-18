@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start setup with your inbox",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set up with Gmail or chat apps",
+          "description": "For accounts with access to the inbox-first setup, Ditto asks whether you want help with Gmail first. Connect Gmail to review recent mail, or skip it to explore supported chat apps instead; suggested agents follow as you continue setup."
+        }
+      ]
+    }
+  ]
+}

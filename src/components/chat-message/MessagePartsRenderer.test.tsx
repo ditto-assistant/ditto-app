@@ -18,6 +18,12 @@ import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
 } from "@/lib/androidModeration"
 
+// The chat apps card has its own tests; here it shows what it was given.
+vi.mock("@/components/onboarding/MessagingAppsCard", () => ({
+  default: (props: { apps: readonly string[] }) => (
+    <div data-testid="messaging-apps-stub">{props.apps.join(",")}</div>
+  ),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
 }))
@@ -1175,6 +1181,31 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(document.body.textContent).not.toContain(
       "a_card_this_app_does_not_know"
     )
+  })
+
+  it("draws inbox-first setup's chat apps card from a system notification (DITTO-2777)", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "text",
+            content:
+              "No problem. Do you chat on any of these? I can help with your messages there too.",
+          },
+          {
+            type: "ditto_card",
+            content:
+              '{"data":{"apps":["telegram","whatsapp","slack","discord","groupme"]},"kind":"messaging_apps"}',
+          },
+        ]}
+        keyPrefix="system-notification-messaging"
+      />
+    ))
+    expect(screen.getByText(/Do you chat on any of these/)).toBeInTheDocument()
+    expect(await screen.findByTestId("messaging-apps-stub")).toHaveTextContent(
+      "telegram,whatsapp,slack,discord,groupme"
+    )
+    expect(document.body.textContent).not.toContain("messaging_apps")
   })
 
   it("renders math in reasoning", () => {

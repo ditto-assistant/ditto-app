@@ -3,8 +3,10 @@
  * Conversational onboarding never sends anyone to Settings (DITTO-2778).
  *
  * Walks a brand-new account (`?scenario=empty`, `conversational_onboarding`
- * on) through every onboarding stage on a desktop and a phone viewport:
- * consent, chat, connect (inbox and messaging decided), agents. At each stage
+ * and the setup chat's `inbox_first_setup` on) through every onboarding
+ * stage on a desktop and a phone viewport: consent, the inbox question, chat,
+ * connect (messaging decided, the suggested agents still to answer). The
+ * agents' answer ends inbox-first setup, so there is no later stage. At each stage
  * it opens every menu the stage reveals (the phone's app menu and chat menu,
  * the account menu, the launcher, the create sheet), presses the Settings
  * shortcut, and fails if anything on screen links to `/settings` or
@@ -75,10 +77,18 @@ const audit = (page: Page): Promise<Audit> =>
     const links = [...document.querySelectorAll("a[href]")]
       .map((a) => a.getAttribute("href") ?? "")
       .filter(isSettingsPath)
+    // A link to another site in a new tab (a provider's key page) leaves the
+    // setup chat where it is; one that would replace this tab still counts.
+    const offSite = (el: Element) =>
+      el instanceof HTMLAnchorElement &&
+      el.target === "_blank" &&
+      !!el.href &&
+      new URL(el.href, location.href).origin !== location.origin
     const entries = [
       ...document.querySelectorAll("button, a, [role='menuitem']"),
     ]
       .filter(visible)
+      .filter((el) => !offSite(el))
       .map((el) =>
         (el.getAttribute("aria-label") || el.textContent || "").trim()
       )
@@ -238,6 +248,10 @@ for (const [name, viewport] of [
     (window as any).__dittoSimulator.setFlags({
       conversational_onboarding: true,
       chat_onboarding: true,
+      // The setup chat (its inbox question and keys card) ships behind this.
+      inbox_first_setup: true,
+      // With the agents offered, setup lasts until their answer.
+      suggest_agents: true,
     })
   )
   await page.reload()
@@ -249,24 +263,93 @@ for (const [name, viewport] of [
   await walk(page, `${name} consent`, "onboarding", desktop)
   await page.getByTestId("consent-agree").click()
   await page.getByTestId("consent-agreed").waitFor({ timeout: 20_000 })
+
+  // Inbox-first setup (DITTO-2777): Ditto asks about the inbox, with Gmail as
+  // a card inside the setup chat, and nothing to start: Ditto carries on in
+  // Main.
+  const inboxCard =
+    '[data-testid="setup-inbox"] [data-testid="chat-app-connections"]'
+  await page.locator(inboxCard).waitFor({ state: "visible", timeout: 20_000 })
   await page.waitForTimeout(900)
+  inspected += 1
+  const tiles = await page
+    .locator(inboxCard)
+    .getByRole("button", { name: /^Connect / })
+    .count()
+  const earlyStarters = await page
+    .locator(".thread-zero-welcome-starters")
+    .isVisible()
+    .catch(() => false)
+  console.log(
+    `audit ${name} inbox step: tiles=${tiles} starters=${earlyStarters}`
+  )
+  if (tiles !== 1)
+    failures.push(`${name}: the inbox step offered ${tiles} apps, not Gmail`)
+  if (earlyStarters)
+    failures.push(`${name}: starters showed during inbox-first setup`)
+  await page.screenshot({ path: `${OUT}/${name}-inbox-step.png` })
   await walk(page, `${name} chat`, "onboarding", desktop)
+
+  // Answered "No, I'm good", the card folds into the person's reply. The
+  // answer is set on the record, as the later stages are: the simulator has
+  // no Main for Ditto's follow-up to land in.
+  await page.evaluate(() =>
+    (window as any).__dittoSimulator.setOnboardingSteps({ inbox: "skipped" })
+  )
+  await page.getByTestId("setup-inbox-answer").waitFor({ timeout: 10_000 })
+  inspected += 1
+  const reply = (
+    await page.getByTestId("setup-inbox-answer").textContent()
+  )?.trim()
+  const cardGone = (await page.locator(inboxCard).count()) === 0
+  console.log(
+    `audit ${name} inbox answered: reply=${reply} cardGone=${cardGone}`
+  )
+  if (reply !== "No, I'm good")
+    failures.push(`${name}: the reply read "${reply}"`)
+  if (!cardGone) failures.push(`${name}: the Gmail card stayed after the no`)
+  await page.screenshot({ path: `${OUT}/${name}-inbox-answered.png` })
+
+  // Asked for the provider keys (the model picker's "Add a provider key"),
+  // setup opens them as a card in the chat, never Settings › Models.
+  await page.evaluate(() =>
+    (window as any).__dittoSimulator.openSettingsTab("models")
+  )
+  await page
+    .getByTestId("setup-provider-keys")
+    .waitFor({ state: "visible", timeout: 20_000 })
+  // The keys form loads on demand: audit it, not its loading line.
+  await page
+    .locator("[data-testid='setup-provider-keys'] .api-keys-settings")
+    .waitFor({ state: "visible", timeout: 20_000 })
+  await page.waitForTimeout(600)
+  await check(page, `${name} provider keys`)
+  // A second check, apart from check()'s own count: the keys are inside the
+  // setup chat, not somewhere else on screen.
+  inspected += 1
+  const keysInChat = await page
+    .locator(
+      "[data-conversational-welcome] [data-testid='setup-provider-keys']"
+    )
+    .isVisible()
+    .catch(() => false)
+  if (!keysInChat)
+    failures.push(`${name}: the provider keys were not in the setup chat`)
+  await page.screenshot({ path: `${OUT}/${name}-provider-keys.png` })
+  await page.getByTestId("setup-provider-keys-done").click()
+  await page
+    .getByTestId("setup-provider-keys")
+    .waitFor({ state: "detached", timeout: 10_000 })
+  await walk(page, `${name} chat answered`, "onboarding", desktop)
 
   await page.evaluate(() =>
     (window as any).__dittoSimulator.setOnboardingSteps({
-      inbox: "completed",
       messaging: "skipped",
     })
   )
   await page.waitForTimeout(900)
   await walk(page, `${name} connect`, "onboarding", desktop)
   await page.screenshot({ path: `${OUT}/${name}-connect.png` })
-
-  await page.evaluate(() =>
-    (window as any).__dittoSimulator.setOnboardingSteps({ agents: "completed" })
-  )
-  await page.waitForTimeout(900)
-  await walk(page, `${name} agents`, "onboarding", desktop)
 
   // Asking for Settings mid-setup only says when it opens: no action that
   // ends setup and opens Settings (DITTO-2778).
