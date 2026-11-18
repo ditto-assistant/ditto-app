@@ -16163,7 +16163,7 @@ describe("sending from Home without a draft", () => {
 
   it("holds an aside before consent and sends it once consent is given (DITTO-2776)", async () => {
     setMainSurface("new-chat")
-    setConversationalOnboarding({ uid: "consent-test", phase: "consent" })
+    setConversationalOnboarding({ uid: "consent-test", stage: "consent" })
     try {
       renderSendMessage()
       // A Live voice prompt is an aside, like a retry or an error report.
