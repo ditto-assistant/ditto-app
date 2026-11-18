@@ -25,7 +25,11 @@ import {
 } from "@/hooks/useAccountMerge"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
-import { emailsMatch, visibleMergeRequests } from "@/lib/accountMerge"
+import {
+  emailsMatch,
+  mergeHistory,
+  visibleMergeRequests,
+} from "@/lib/accountMerge"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { sendErrorFeedback, type UserFacingError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
@@ -94,6 +98,9 @@ function AccountMergeRequests() {
   const requests = createMemo(() =>
     visibleMergeRequests(queryData(requestsQuery)?.requests ?? [])
   )
+  const history = createMemo(() =>
+    mergeHistory(queryData(requestsQuery)?.requests ?? [])
+  )
 
   // A failed load is never shown as "no requests": a request waiting on
   // this account would silently expire.
@@ -101,54 +108,74 @@ function AccountMergeRequests() {
     requestsQuery.isError && queryData(requestsQuery) === undefined
 
   return (
-    <Show when={requests().length > 0 || loadFailed()}>
-      <SettingsGroup
-        title={<T>Merge requests</T>}
-        class="account-merge-requests"
-      >
-        <Show when={loadFailed()}>
-          <SettingsRow
-            tone="warning"
-            role="alert"
-            icon={<TriangleAlert class="size-4" aria-hidden="true" />}
-            title={<T>Couldn't load merge requests</T>}
-            description={
-              <T>
-                A request from your other account may be waiting here. Try
-                again.
-              </T>
-            }
-            action={
-              <ModalButton
-                variant="outline"
-                class={rowButton}
-                disabled={requestsQuery.isFetching}
-                onClick={() => void requestsQuery.refetch()}
-                data-testid="merge-requests-retry"
-              >
-                <T>Try again</T>
-              </ModalButton>
-            }
-          />
-        </Show>
-        <For each={requests()} keyed={(request) => request.id}>
-          {(request) => (
-            <MergeRequestRow
-              request={request()}
-              busy={cancel.isPending || retry.isPending}
-              onReview={() => setReviewing(request())}
-              onCancel={(decline) =>
-                void cancel
-                  .mutate({ id: request().id, decline })
-                  .catch(() => {})
+    <Show when={requests().length > 0 || loadFailed() || history().length > 0}>
+      <Show when={history().length > 0}>
+        <SettingsGroup
+          title={<T>Merge history</T>}
+          class="account-merge-history"
+        >
+          <For each={history()} keyed={(request) => request.id}>
+            {(request) => (
+              <MergeRequestRow
+                request={request()}
+                busy={false}
+                onReview={() => {}}
+                onCancel={() => {}}
+                onRetry={() => {}}
+              />
+            )}
+          </For>
+        </SettingsGroup>
+      </Show>
+      <Show when={requests().length > 0 || loadFailed()}>
+        <SettingsGroup
+          title={<T>Merge requests</T>}
+          class="account-merge-requests"
+        >
+          <Show when={loadFailed()}>
+            <SettingsRow
+              tone="warning"
+              role="alert"
+              icon={<TriangleAlert class="size-4" aria-hidden="true" />}
+              title={<T>Couldn't load merge requests</T>}
+              description={
+                <T>
+                  A request from your other account may be waiting here. Try
+                  again.
+                </T>
               }
-              onRetry={() =>
-                void retry.mutate({ id: request().id }).catch(() => {})
+              action={
+                <ModalButton
+                  variant="outline"
+                  class={rowButton}
+                  disabled={requestsQuery.isFetching}
+                  onClick={() => void requestsQuery.refetch()}
+                  data-testid="merge-requests-retry"
+                >
+                  <T>Try again</T>
+                </ModalButton>
               }
             />
-          )}
-        </For>
-      </SettingsGroup>
+          </Show>
+          <For each={requests()} keyed={(request) => request.id}>
+            {(request) => (
+              <MergeRequestRow
+                request={request()}
+                busy={cancel.isPending || retry.isPending}
+                onReview={() => setReviewing(request())}
+                onCancel={(decline) =>
+                  void cancel
+                    .mutate({ id: request().id, decline })
+                    .catch(() => {})
+                }
+                onRetry={() =>
+                  void retry.mutate({ id: request().id }).catch(() => {})
+                }
+              />
+            )}
+          </For>
+        </SettingsGroup>
+      </Show>
       <ApproveMergeDialog
         request={reviewing()}
         onClose={() => setReviewing(null)}

@@ -170,6 +170,7 @@ describe("workflow-from-chat simulator scenario", () => {
   it("sends the suggestion after the turn, on the author's user stream, unless muted", async () => {
     const order: string[] = []
     const frames: Record<string, unknown>[] = []
+    const suggested = Promise.withResolvers<void>()
     const turn = () =>
       runWorkflowFromChatTurn(
         {
@@ -184,6 +185,7 @@ describe("workflow-from-chat simulator scenario", () => {
         (frame) => {
           order.push("suggestion")
           frames.push(frame)
+          suggested.resolve()
         }
       )
     await turn()
@@ -195,7 +197,7 @@ describe("workflow-from-chat simulator scenario", () => {
       simulatorConversationsBySession.get(SESSION)![0]!.metadata
         ?.workflowSuggestion
     ).toBeUndefined()
-    await new Promise((resolve) => setTimeout(resolve, 60))
+    await suggested.promise
     expect(order.at(-1)).toBe("suggestion")
     // No streamID, no seq: the frame belongs to no turn's ordering.
     expect(frames[0]).toMatchObject({
@@ -226,8 +228,11 @@ describe("workflow-from-chat simulator scenario", () => {
 
     await setWorkflowSuggestionStatus(uid, PAIR, "muted")
     order.length = 0
-    await turn()
-    await new Promise((resolve) => setTimeout(resolve, 60))
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const muted = turn()
+    await vi.runAllTimersAsync()
+    await muted
+    vi.useRealTimers()
     expect(order.at(-1)).toBe("pair")
     expect(DIGEST_SIGNATURE).toContain("github__list_pull_requests")
   })

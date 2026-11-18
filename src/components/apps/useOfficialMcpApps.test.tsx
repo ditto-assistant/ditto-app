@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
 import type { PluginList } from "@/api/plugins"
+import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
 import { useOfficialMcpApps } from "./useOfficialMcpApps"
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,9 @@ const mocks = vi.hoisted(() => ({
   startOAuth: vi.fn(),
   refetch: vi.fn(),
   requestSettings: vi.fn(),
+  onManage: vi.fn(),
+  updateServer: vi.fn(),
+  deleteServer: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   plugins: undefined as PluginList | undefined,
@@ -31,6 +35,7 @@ vi.mock("@/hooks/useMCPServers", () => ({
       return !mocks.loaded
     },
     isPending: false,
+    isFetching: false,
     get isError() {
       return mocks.refetchError
     },
@@ -40,11 +45,26 @@ vi.mock("@/hooks/useMCPServers", () => ({
     refetch: mocks.refetch,
   }),
   useCreateMCPServer: () => ({ isPending: false, mutate: mocks.createServer }),
+  useUpdateMCPServer: () => ({ isPending: false, mutate: mocks.updateServer }),
+  useDeleteMCPServer: () => ({ isPending: false, mutate: mocks.deleteServer }),
   useStartMCPServerOAuth: () => ({
     isPending: false,
     mutate: mocks.startOAuth,
   }),
 }))
+vi.mock("@/api/brandedConnectors", async () => {
+  const { FIXTURE_CONNECTORS } =
+    await import("@/components/connectors/brandedConnectorsFixture")
+  return {
+    useBrandedConnectors: () => ({
+      isSuccess: true,
+      isRefetchError: false,
+      isError: false,
+      data: { connectors: FIXTURE_CONNECTORS },
+      refetch: vi.fn(),
+    }),
+  }
+})
 vi.mock("@/hooks/usePlugins", () => ({
   usePluginList: () => ({
     get isSuccess() {
@@ -87,13 +107,15 @@ const granolaServer = (overrides: Partial<MCPServer> = {}): MCPServer => ({
   ...overrides,
 })
 
+let official: ReturnType<typeof useOfficialMcpApps>
+
 function Harness() {
-  const official = useOfficialMcpApps()
+  official = useOfficialMcpApps({ onManage: mocks.onManage })
   return (
     <>
       <output data-testid="list-error">{String(official.isError())}</output>
       <output data-testid="skills-review">
-        {official.skillsReview()?.slug ?? ""}
+        {official.skillsReview()?.id ?? ""}
       </output>
       <button type="button" onClick={() => official.retry()}>
         Retry list
@@ -104,6 +126,8 @@ function Harness() {
             data-testid={app.slug}
             data-status={app.status}
             data-logo={app.logoKey}
+            data-logo-url={app.logoUrl ?? ""}
+            data-description={app.description}
           >
             {app.name}
             {app.onConnect ? (
@@ -156,6 +180,11 @@ beforeEach(() => {
   mocks.createServer.mockReset()
   mocks.startOAuth.mockReset()
   mocks.requestSettings.mockReset()
+  mocks.onManage.mockReset()
+  mocks.updateServer.mockReset()
+  mocks.updateServer.mockResolvedValue(undefined)
+  mocks.deleteServer.mockReset()
+  mocks.deleteServer.mockResolvedValue(undefined)
   popup = { closed: false, location: { href: "about:blank" }, close: vi.fn() }
   vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window)
   mocks.startOAuth.mockResolvedValue({
@@ -237,10 +266,22 @@ describe("useOfficialMcpApps", () => {
     expect(screen.getByTestId("mcp-highlevel").dataset.logo).toBe("highlevel")
   })
 
-  it("brands Leadpoet with its own logo key", () => {
-    render(() => <Harness />)
-    expect(screen.getByTestId("mcp-leadpoet").dataset.logo).toBe("leadpoet")
-  })
+  // Every branded connector the backend registry serves is offered as its
+  // own app: its name, its translated copy and, when it has one, the
+  // API-served logo. A partner added to the registry is covered here without
+  // a test of its own.
+  it.each(FIXTURE_CONNECTORS.map((c) => [c.id, c] as const))(
+    "offers %s as a branded app from the backend catalog",
+    (_, connector) => {
+      render(() => <Harness />)
+      const row = screen.getByTestId(`mcp-${connector.id}`)
+      expect(row).toHaveTextContent(connector.name)
+      expect(row.dataset.logo).toBe(connector.id)
+      expect(row.dataset.description).toBe(connector.description)
+      if (connector.logo_url)
+        expect(row.dataset.logoUrl?.endsWith(connector.logo_url)).toBe(true)
+    }
+  )
 
   it("gives a connected app no link connect action", () => {
     mocks.servers = [granolaServer({ oauth_status: "connected" })]
@@ -292,7 +333,7 @@ describe("useOfficialMcpApps", () => {
     expect(screen.queryByRole("button", { name: "Connect Granola" })).toBeNull()
   })
 
-  it("sends a hand-added header server to MCP settings rather than duplicating it", async () => {
+  it("opens a hand-added header server's manager rather than duplicating it", async () => {
     mocks.servers = [
       granolaServer({
         config: { url: "https://mcp.granola.ai/mcp", auth_type: "headers" },
@@ -303,7 +344,10 @@ describe("useOfficialMcpApps", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Connect Granola" })
     )
-    expect(mocks.requestSettings).toHaveBeenCalledWith("mcp")
+    expect(mocks.onManage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "granola" })
+    )
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
     expect(window.open).not.toHaveBeenCalled()
     expect(mocks.createServer).not.toHaveBeenCalled()
   })
@@ -372,14 +416,17 @@ describe("useOfficialMcpApps", () => {
     expect(mocks.refetch).toHaveBeenCalledOnce()
   })
 
-  it("sends a disabled Granola server to MCP settings instead of a sign-in that cannot finish", async () => {
+  it("opens a disabled Granola server's manager instead of a sign-in that cannot finish", async () => {
     mocks.servers = [granolaServer({ enabled: false })]
     render(() => <Harness />)
     expect(screen.getByTestId("mcp-granola").dataset.status).toBe("attention")
     await fireEvent.click(
       screen.getByRole("button", { name: "Connect Granola" })
     )
-    expect(mocks.requestSettings).toHaveBeenCalledWith("mcp")
+    expect(mocks.onManage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "granola" })
+    )
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
     expect(window.open).not.toHaveBeenCalled()
     expect(mocks.startOAuth).not.toHaveBeenCalled()
   })
@@ -459,6 +506,172 @@ describe("useOfficialMcpApps", () => {
     render(() => <Harness />)
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     expect(localStorage.getItem("ditto.officialMcp.pendingRedirect")).toBeNull()
+  })
+
+  describe("managing a connected app", () => {
+    const granola = () =>
+      official.catalog().find((app) => app.id === "granola")!
+
+    it("lists every server that is the app, and none that is not", () => {
+      mocks.servers = [
+        granolaServer({ id: "a", oauth_status: "connected" }),
+        granolaServer({
+          id: "custom",
+          name: "Mine",
+          config: { url: "https://example.com/mcp", auth_type: "oauth" },
+        }),
+      ]
+      render(() => <Harness />)
+      expect(official.serversFor(granola()).map((each) => each.id)).toEqual([
+        "a",
+      ])
+    })
+
+    it("turns the app off and on in its own words", async () => {
+      const server = granolaServer({ oauth_status: "connected" })
+      mocks.servers = [server]
+      render(() => <Harness />)
+      await official.setEnabled(granola(), server, false)
+      expect(mocks.updateServer).toHaveBeenCalledWith({
+        id: "existing",
+        request: { enabled: false },
+      })
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Granola is off")
+    })
+
+    it("disconnects by removing the app's server", async () => {
+      const server = granolaServer({ oauth_status: "connected" })
+      mocks.servers = [server]
+      render(() => <Harness />)
+      await official.disconnect(granola(), server)
+      expect(mocks.deleteServer).toHaveBeenCalledWith("existing")
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Granola disconnected")
+    })
+
+    it("signs in in a window another click already opened", async () => {
+      const server = granolaServer({ oauth_status: "expired" })
+      mocks.servers = [server]
+      render(() => <Harness />)
+      await official.connect(granola(), {
+        server,
+        popup: popup as unknown as Window,
+      })
+      expect(window.open).not.toHaveBeenCalled()
+      expect(mocks.startOAuth).toHaveBeenCalledWith("existing")
+      expect(popup.location.href).toBe(
+        "https://mcp-auth.granola.ai/oauth2/authorize?x=1"
+      )
+    })
+
+    it("will not disconnect while a sign-in to the same app is starting", async () => {
+      const server = granolaServer({ oauth_status: "expired" })
+      mocks.servers = [server]
+      let finishStart!: (value: { authorization_url: string }) => void
+      mocks.startOAuth.mockReturnValue(
+        new Promise((done) => (finishStart = done))
+      )
+      render(() => <Harness />)
+      const connecting = official.connect(granola(), { server })
+      await official.disconnect(granola(), server)
+      expect(mocks.deleteServer).not.toHaveBeenCalled()
+      finishStart({ authorization_url: "https://auth.example.com/x" })
+      await connecting
+      await official.disconnect(granola(), server)
+      expect(mocks.deleteServer).toHaveBeenCalledWith("existing")
+    })
+
+    it("keeps each app's work separate", async () => {
+      const granolaRow = granolaServer({ oauth_status: "expired" })
+      const netlifyRow = granolaServer({
+        id: "netlify-row",
+        name: "Netlify",
+        config: {
+          url: "https://netlify-mcp.netlify.app/mcp",
+          auth_type: "oauth",
+        },
+        oauth_status: "connected",
+      })
+      mocks.servers = [granolaRow, netlifyRow]
+      let finishStart!: (value: { authorization_url: string }) => void
+      mocks.startOAuth.mockReturnValue(
+        new Promise((done) => (finishStart = done))
+      )
+      let finishDelete!: () => void
+      mocks.deleteServer.mockReturnValue(
+        new Promise<void>((done) => (finishDelete = done))
+      )
+      render(() => <Harness />)
+      const netlifyApp = official.catalog().find((app) => app.id === "netlify")!
+      // Granola starts signing in; Netlify disconnects meanwhile.
+      const connecting = official.connect(granola(), { server: granolaRow })
+      const disconnecting = official.disconnect(netlifyApp, netlifyRow)
+      expect(mocks.deleteServer).toHaveBeenCalledWith("netlify-row")
+      finishDelete()
+      await disconnecting
+      // Netlify's finished disconnect leaves Granola's sign-in in place.
+      await official.disconnect(granola(), granolaRow)
+      expect(mocks.deleteServer).not.toHaveBeenCalledWith("existing")
+      expect(official.connecting(granola())).toBe(true)
+      finishStart({ authorization_url: "https://auth.example.com/x" })
+      await connecting
+      expect(official.connecting(granola())).toBe(false)
+    })
+
+    it("does not show a disconnect as a sign-in", async () => {
+      const server = granolaServer({ oauth_status: "connected" })
+      mocks.servers = [server]
+      let finishDelete!: () => void
+      mocks.deleteServer.mockReturnValue(
+        new Promise<void>((done) => (finishDelete = done))
+      )
+      render(() => <Harness />)
+      const disconnecting = official.disconnect(granola(), server)
+      expect(official.connecting(granola())).toBe(false)
+      expect(official.busy(granola())).toBe(true)
+      finishDelete()
+      await disconnecting
+    })
+
+    it("adds no server before the person's list has loaded", async () => {
+      mocks.loaded = false
+      render(() => <Harness />)
+      const app = FIXTURE_CONNECTORS.find((each) => each.id === "granola")!
+      await official.connect(app, { popup: popup as unknown as Window })
+      expect(mocks.createServer).not.toHaveBeenCalled()
+      expect(popup.close).toHaveBeenCalled()
+    })
+
+    it.each(["web", "desktop"])(
+      "%s refreshes the existing connection on return without announcing sign-in",
+      async (platform) => {
+        const openExternal = vi.fn().mockResolvedValue({ ok: true })
+        if (platform === "desktop")
+          vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+        const server = granolaServer({ oauth_status: "connected" })
+        mocks.servers = [server]
+        render(() => <Harness />)
+        await official.connect(granola(), {
+          server,
+          popup: popup as unknown as Window,
+        })
+        expect(mocks.startOAuth).toHaveBeenCalledWith("existing")
+        expect(window.open).not.toHaveBeenCalled()
+        if (platform === "desktop") {
+          expect(popup.close).toHaveBeenCalledOnce()
+          expect(openExternal).toHaveBeenCalledOnce()
+        } else {
+          expect(popup.close).not.toHaveBeenCalled()
+          expect(popup.location.href).toBe(
+            "https://mcp-auth.granola.ai/oauth2/authorize?x=1"
+          )
+        }
+        expect(mocks.toastSuccess).not.toHaveBeenCalled()
+        window.dispatchEvent(new Event("focus"))
+        window.dispatchEvent(new Event("focus"))
+        expect(mocks.refetch).toHaveBeenCalledOnce()
+        expect(mocks.toastSuccess).not.toHaveBeenCalled()
+      }
+    )
   })
 
   describe("bundled skills (DITTO-1580)", () => {

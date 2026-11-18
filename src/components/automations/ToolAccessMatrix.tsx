@@ -1,5 +1,5 @@
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import type { AutomationTool } from "@/api/automations"
+import { type AutomationTool, automationToolSection } from "@/api/automations"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT, Var } from "@/i18n"
 
@@ -107,7 +107,13 @@ export const ToolAccessMatrix: Component<{
   // Group → tools, filtered by query. Depends only on catalog/extras/query.
   const groups = createMemo(() => {
     const q = query().trim().toLowerCase()
-    const byGroup = new Map<string, AutomationTool[]>()
+    const byGroup = new Map<
+      string,
+      {
+        section: ReturnType<typeof automationToolSection>
+        tools: AutomationTool[]
+      }
+    >()
     for (const t of allTools()) {
       // Auto-run-only mode (all tools already allowed): list just the tools that
       // can actually be pre-authorized; the rest run without asking anyway.
@@ -118,10 +124,11 @@ export const ToolAccessMatrix: Component<{
         !t.name.toLowerCase().includes(q)
       )
         continue
-      const g = t.group || "other"
-      const arr = byGroup.get(g) ?? []
+      // A branded connector's tools are their own app section.
+      const section = automationToolSection(t)
+      const arr = byGroup.get(section.key)?.tools ?? []
       arr.push(t)
-      byGroup.set(g, arr)
+      byGroup.set(section.key, { section, tools: arr })
     }
     const ordered: { group: string; label: string; tools: AutomationTool[] }[] =
       []
@@ -129,13 +136,14 @@ export const ToolAccessMatrix: Component<{
       const index = TOOL_GROUP_ORDER.indexOf(group)
       return index < 0 ? TOOL_GROUP_ORDER.length : index
     }
-    for (const [g, tools] of [...byGroup.entries()].sort(
-      ([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)
+    for (const [g, { section, tools }] of [...byGroup.entries()].sort(
+      ([a, x], [b, y]) =>
+        rank(x.section.rankAs) - rank(y.section.rankAs) || a.localeCompare(b)
     )) {
       if (tools.length)
         ordered.push({
           group: g,
-          label: TOOL_GROUP_LABELS[g] ?? humanizeGroup(g),
+          label: section.appName ?? TOOL_GROUP_LABELS[g] ?? humanizeGroup(g),
           tools,
         })
     }

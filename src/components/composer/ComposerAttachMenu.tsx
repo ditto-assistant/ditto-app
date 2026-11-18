@@ -13,7 +13,7 @@
  * as a dead end.
  */
 
-import { For, Match, Show, Switch } from "solid-js"
+import { For, Match, onCleanup, Show, Switch } from "solid-js"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,6 +25,7 @@ import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { guardStrayInput } from "@/lib/strayInputGuard"
 import {
   type ComposerAttachSource,
   composerAttachSources,
@@ -34,6 +35,13 @@ import type { JSX } from "@solidjs/web"
 
 /** The same feedback every composer control gives on press. */
 const vibrateLight = () => triggerHaptic(HapticPattern.Light)
+
+/**
+ * Upper bound on waiting for the menu to unmount before the camera opens
+ * anyway. The close animation is ~150ms; this only covers a close that never
+ * reports (no focus scope, an interrupted animation).
+ */
+export const CAMERA_AFTER_CLOSE_FALLBACK_MS = 500
 
 export interface ComposerAttachMenuProps {
   /** Picked files, and which door they came through. */
@@ -103,35 +111,130 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
   const blocked = (source: ComposerAttachSource): string | undefined =>
     props.disabledReason || props.sourceDisabledReason?.(source)
 
+  // In the native app the OS picker pauses the WebView; when it hands the
+  // screen back, its dismissing tap must not reach the page. A browser's file
+  // dialog does not replay input, so the web keeps every tap.
+  const guardNativeReturn = (): void => {
+    if (native) guardStrayInput()
+  }
+
+  // Android System WebViews before Chromium 113 fire neither `change` nor
+  // `cancel` when a picker is dismissed empty-handed. The window regaining
+  // focus or visibility is the return signal every WebView does send, so a
+  // native picker arms a one-shot listener for it as well.
+  let disarmPickerReturn: (() => void) | undefined
+  const armPickerReturn = (): void => {
+    if (!native || typeof window === "undefined") return
+    disarmPickerReturn?.()
+    const onReturn = (): void => {
+      if (document.visibilityState === "hidden") return
+      disarmPickerReturn?.()
+      guardStrayInput()
+    }
+    window.addEventListener("focus", onReturn)
+    document.addEventListener("visibilitychange", onReturn)
+    disarmPickerReturn = () => {
+      window.removeEventListener("focus", onReturn)
+      document.removeEventListener("visibilitychange", onReturn)
+      disarmPickerReturn = undefined
+    }
+  }
+  const openPicker = (input: HTMLInputElement | undefined): void => {
+    if (!input) return
+    armPickerReturn()
+    input.click()
+  }
+  const pickerReturned = (): void => {
+    disarmPickerReturn?.()
+    guardNativeReturn()
+  }
+
   // Reset the value so picking the same file twice in a row still fires, and
   // so a cancelled dialog cannot re-submit the previous pick.
   const takeFiles = (
     input: HTMLInputElement,
     source: ComposerAttachSource
   ): void => {
+    pickerReturned()
     const picked = [...(input.files ?? [])]
     input.value = ""
     if (picked.length > 0) props.onFiles(picked, source)
   }
 
+  // The host camera opens only once the menu has left the DOM. Launched from
+  // inside the item's select, a native camera activity pauses the WebView
+  // mid close-animation: the menu is still mounted when the app resumes, and
+  // the next taps land on whatever item sits under the finger (Meeting mode,
+  // Add connected source, a recall toggle…).
+  let afterClose: (() => void) | undefined
+  let afterCloseTimer: ReturnType<typeof setTimeout> | undefined
+  // Set while this menu session sent the user to the camera, even after the
+  // fallback timer already opened it, so a late close still keeps focus off
+  // the trigger behind the camera surface.
+  let cameraThisSession = false
+  const clearPending = (): void => {
+    if (afterCloseTimer !== undefined) clearTimeout(afterCloseTimer)
+    afterCloseTimer = undefined
+    afterClose = undefined
+  }
+  const runAfterClose = (): boolean => {
+    if (afterCloseTimer !== undefined) clearTimeout(afterCloseTimer)
+    afterCloseTimer = undefined
+    const action = afterClose
+    afterClose = undefined
+    action?.()
+    return !!action
+  }
+  const deferUntilClosed = (action: () => void): void => {
+    cameraThisSession = true
+    afterClose = action
+    if (afterCloseTimer !== undefined) clearTimeout(afterCloseTimer)
+    afterCloseTimer = setTimeout(runAfterClose, CAMERA_AFTER_CLOSE_FALLBACK_MS)
+  }
+  onCleanup(() => {
+    clearPending()
+    disarmPickerReturn?.()
+  })
+
+  // A new menu session starts clean: a camera request from a close that never
+  // reported must not fire on this session's close.
+  const handleOpenChange = (isOpen: boolean): void => {
+    if (!isOpen) return
+    clearPending()
+    cameraThisSession = false
+  }
+
+  const handleCloseAutoFocus = (event: Event): void => {
+    props.onCloseAutoFocus?.(event)
+    // Focus would go back to the trigger, behind the camera surface.
+    const ranCamera = runAfterClose()
+    if (ranCamera || cameraThisSession) event.preventDefault()
+    cameraThisSession = false
+  }
+
   const open = (source: ComposerAttachSource): void => {
     if (props.disabled || blocked(source)) return
     switch (source) {
-      case "camera":
-        if (props.onCamera) props.onCamera()
-        else captureInput?.click()
+      case "camera": {
+        const onCamera = props.onCamera
+        // A file input must be clicked inside the user's gesture, so the
+        // capture fallback cannot wait for the close; its return is covered
+        // by the picker-return guard instead.
+        if (onCamera) deferUntilClosed(onCamera)
+        else openPicker(captureInput)
         return
+      }
       case "gallery":
-        galleryInput?.click()
+        openPicker(galleryInput)
         return
       default:
-        filesInput?.click()
+        openPicker(filesInput)
     }
   }
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={handleOpenChange}>
         <DropdownMenuTrigger
           disabled={props.disabled}
           aria-label={
@@ -159,7 +262,7 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           </Show>
         </DropdownMenuTrigger>
         <DropdownMenuContent
-          onCloseAutoFocus={props.onCloseAutoFocus}
+          onCloseAutoFocus={handleCloseAutoFocus}
           align="start"
           class={
             props.contentClass ??
@@ -198,6 +301,7 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
         aria-hidden="true"
         accept={composerGalleryAccept(!!props.galleryVideo)}
         onChange={(event) => takeFiles(event.currentTarget, "gallery")}
+        onCancel={pickerReturned}
       />
       <input
         ref={(element) => {
@@ -210,6 +314,7 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
         aria-hidden="true"
         accept={props.filesAccept}
         onChange={(event) => takeFiles(event.currentTarget, "files")}
+        onCancel={pickerReturned}
       />
       {/* Only reached when the host has no in-app camera surface. */}
       <Show when={!props.onCamera}>
@@ -224,6 +329,7 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           accept="image/*"
           capture="environment"
           onChange={(event) => takeFiles(event.currentTarget, "camera")}
+          onCancel={pickerReturned}
         />
       </Show>
     </>

@@ -1,0 +1,267 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
+import { notifyError } from "@/lib/errors"
+import { toast } from "@/lib/toast"
+
+const price = (credits: number) => ({
+  fee_credits: credits,
+  fee_usd: `$${credits / 1e9}`,
+  fee_label: credits ? `${credits} credits` : "Free",
+})
+
+type Stored = {
+  public: boolean
+  public_name: string
+  public_description: string
+  shared_note: string
+  public_fee_credits: number
+}
+
+const requests: { url: string; method: string; body: unknown }[] = []
+let available = true
+let stored: Stored
+let refuse: { status: number; body: Record<string, unknown> } | undefined
+
+function view() {
+  return {
+    available,
+    ...(available
+      ? {
+          settings: {
+            public: stored.public,
+            public_name: stored.public_name,
+            public_description: stored.public_description,
+            shared_note: stored.shared_note,
+            public_fee: price(stored.public_fee_credits),
+            friend_fee: price(0),
+            talk_url: "https://app.heyditto.ai/talk/@peyton/agent_main",
+            share_url: "https://share.heyditto.ai/@peyton",
+          },
+        }
+      : {}),
+    max_fee_credits: 100_000_000_000,
+    needs_username: false,
+  }
+}
+
+function respond(url: string, init: RequestInit = {}) {
+  const method = init.method ?? "GET"
+  const body = init.body ? JSON.parse(String(init.body)) : undefined
+  requests.push({ url, method, body })
+  if (method === "PUT" && refuse) {
+    const { status, body: errBody } = refuse
+    return Promise.resolve(
+      new Response(JSON.stringify({ status, message: "detail", ...errBody }), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+  }
+  if (method === "PUT") stored = { ...stored, ...body }
+  return Promise.resolve(
+    new Response(JSON.stringify(view()), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })
+  )
+}
+
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: (url: string, init?: RequestInit) =>
+    respond(url, init),
+  fetchWithDittoHeadersForUser: (
+    _user: unknown,
+    url: string,
+    init?: RequestInit
+  ) => respond(url, init),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({ requestSettings: vi.fn() }))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: vi.fn(async () => true),
+}))
+
+function renderSection() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <AgentPublishSection agentId="main" />
+    </QueryClientProvider>
+  ))
+}
+
+beforeEach(() => {
+  requests.length = 0
+  available = true
+  refuse = undefined
+  stored = {
+    public: false,
+    public_name: "Travel agent",
+    public_description: "Plans trips.",
+    shared_note: "",
+    public_fee_credits: 1_000_000,
+  }
+})
+afterEach(() => vi.clearAllMocks())
+
+describe("AgentPublishSection", () => {
+  it("renders nothing when publishing isn't available", async () => {
+    available = false
+    renderSection()
+    await waitFor(() => expect(requests).toHaveLength(1))
+    flush()
+    expect(screen.queryByTestId("agent-publish-section")).toBeNull()
+    expect(requests[0]).toMatchObject({
+      url: expect.stringContaining("/api/v5/chat-agents/main/publish"),
+      method: "GET",
+    })
+  })
+
+  it("shows the fee in dollars as it is typed, and hides links while private", async () => {
+    renderSection()
+    const fee = (await screen.findByLabelText(
+      "Fee per message (credits)"
+    )) as HTMLInputElement
+    expect(fee.value).toBe("1000000")
+    expect(screen.getByTestId("agent-publish-fee-preview")).toHaveTextContent(
+      "≈ $0.001 per message"
+    )
+    fireEvent.input(fee, { target: { value: "1,000" } })
+    flush()
+    expect(screen.getByTestId("agent-publish-fee-preview")).toHaveTextContent(
+      "≈ $0.000001 per message"
+    )
+    fireEvent.input(fee, { target: { value: "0" } })
+    flush()
+    expect(screen.getByTestId("agent-publish-fee-preview")).toHaveTextContent(
+      /^Free/
+    )
+    fireEvent.input(fee, { target: { value: "1.5" } })
+    flush()
+    expect(screen.getByTestId("agent-publish-fee-preview")).toHaveTextContent(
+      "Enter a whole number of credits."
+    )
+    expect(screen.queryByText("Talk link")).toBeNull()
+  })
+
+  it("saves a partial update and shows both links once public", async () => {
+    renderSection()
+    await screen.findByTestId("agent-publish-section")
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Anyone on Ditto can message this agent",
+      })
+    )
+    await waitFor(() => expect(requests.at(-1)?.method).toBe("PUT"))
+    expect(requests.at(-1)?.body).toEqual({ public: true })
+    expect(await screen.findByText("Talk link")).toBeInTheDocument()
+    expect(
+      screen.getByText("https://app.heyditto.ai/talk/@peyton/agent_main")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("https://share.heyditto.ai/@peyton")
+    ).toBeInTheDocument()
+
+    fireEvent.input(screen.getByLabelText("What this agent may share"), {
+      target: { value: "  Public plans only. " },
+    })
+    fireEvent.input(screen.getByLabelText("Fee per message (credits)"), {
+      target: { value: "2,000,000" },
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save publish settings" })
+    )
+    await waitFor(() =>
+      expect(requests.at(-1)?.body).toEqual({
+        public_name: "Travel agent",
+        public_description: "Plans trips.",
+        shared_note: "Public plans only.",
+        public_fee_credits: 2_000_000,
+      })
+    )
+  })
+
+  it("keeps unsaved details when the toggle is flipped", async () => {
+    renderSection()
+    const name = await screen.findByLabelText("Public name")
+    fireEvent.input(name, { target: { value: "Trip planner" } })
+    flush()
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Anyone on Ditto can message this agent",
+      })
+    )
+    await waitFor(() => expect(requests.at(-1)?.body).toEqual({ public: true }))
+    expect(await screen.findByText("Talk link")).toBeInTheDocument()
+    expect(screen.getByLabelText("Public name")).toHaveValue("Trip planner")
+  })
+
+  it("marks the field a peer_publish_invalid points at", async () => {
+    renderSection()
+    const name = await screen.findByLabelText("Public name")
+    refuse = {
+      status: 400,
+      body: {
+        code: "peer_publish_invalid",
+        action: "fix_input",
+        field: "public_name",
+      },
+    }
+    fireEvent.input(name, { target: { value: "x".repeat(10) } })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save publish settings" })
+    )
+    expect(
+      await screen.findByText("Check this name and try again.")
+    ).toBeInTheDocument()
+    expect(name).toHaveAttribute("aria-invalid", "true")
+    expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it("says why when publishing is refused as unavailable", async () => {
+    renderSection()
+    await screen.findByTestId("agent-publish-section")
+    refuse = { status: 403, body: { code: "peer_publish_unavailable" } }
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Anyone on Ditto can message this agent",
+      })
+    )
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Publishing agents isn't available on your account right now."
+      )
+    )
+    expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it("asks for a handle on peer_publish_needs_username", async () => {
+    renderSection()
+    await screen.findByTestId("agent-publish-section")
+    refuse = { status: 409, body: { code: "peer_publish_needs_username" } }
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Anyone on Ditto can message this agent",
+      })
+    )
+    expect(
+      await screen.findByText(
+        "Claim a Ditto handle before you publish an agent."
+      )
+    ).toBeInTheDocument()
+    expect(notifyError).not.toHaveBeenCalled()
+  })
+})
