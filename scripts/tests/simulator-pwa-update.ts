@@ -17,7 +17,10 @@
  *     bun scripts/tests/simulator-pwa-update.ts [scenario ...]
  *
  * Each scenario runs in a fresh browser context (fresh registration). A
- * scenario passes when every page that pressed Update reloads onto build B.
+ * scenario passes when every page that pressed Update reloads onto build B
+ * within PWA_MAX_RELOAD_MS (10 s), even with a 60 s image in flight: the
+ * outgoing worker drops its open fetches (public/update-sw.js) rather than
+ * holding the update for them.
  */
 import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
@@ -29,8 +32,12 @@ import { type BrowserContext, chromium, type Page } from "playwright"
 const buildA = resolve(process.env.PWA_BUILD_A ?? "build-pwa-a")
 const buildB = resolve(process.env.PWA_BUILD_B ?? "build-pwa-b")
 const outcomeTimeoutMs = Number(process.env.PWA_OUTCOME_TIMEOUT_MS ?? 45_000)
-// Inside the 30 s attempt budget, so a fixed build must ride it out.
-const slowImageMs = Number(process.env.PWA_SLOW_IMAGE_MS ?? 20_000)
+// Longer than the whole 30 s attempt budget: waiting for the request cannot
+// pass, only abandoning it can.
+const slowImageMs = Number(process.env.PWA_SLOW_IMAGE_MS ?? 60_000)
+// What "Update now" should take with nothing to download: well under the 10 s
+// per-worker deadline the original bug hit.
+const maxReloadMs = Number(process.env.PWA_MAX_RELOAD_MS ?? 10_000)
 
 let current = buildA
 const contentTypes: Record<string, string> = {
@@ -75,17 +82,30 @@ const send = async (response: ServerResponse, root: string, path: string) => {
   response.end(await readFile(file))
 }
 
+const slowHits = new Map<string, number>()
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://harness.local")
   if (url.pathname === "/__slow-image") {
     // Stands in for a slow avatar or connector thumbnail: an image request
     // the worker's CacheFirst "images" route answers via the network.
-    const ms = Number(url.searchParams.get("ms") ?? slowImageMs)
+    //   ms    how long it takes
+    //   body  send headers at once and trickle the body instead
+    //   once  only the first request for this `t` is slow (a retry is fast)
+    const key = url.searchParams.get("t") ?? ""
+    const hits = (slowHits.get(key) ?? 0) + 1
+    slowHits.set(key, hits)
+    const slow = !(url.searchParams.has("once") && hits > 1)
+    const ms = slow ? Number(url.searchParams.get("ms") ?? slowImageMs) : 0
+    const headers = { "content-type": "image/png", "cache-control": "no-store" }
+    if (url.searchParams.has("body")) {
+      response.writeHead(200, headers)
+      response.write(PIXEL.subarray(0, 8))
+      const timer = setTimeout(() => response.end(PIXEL.subarray(8)), ms)
+      request.on("close", () => clearTimeout(timer))
+      return
+    }
     const timer = setTimeout(() => {
-      response.writeHead(200, {
-        "content-type": "image/png",
-        "cache-control": "no-store",
-      })
+      response.writeHead(200, headers)
       response.end(PIXEL)
     }, ms)
     request.on("close", () => clearTimeout(timer))
@@ -215,26 +235,55 @@ const pressUpdate = async (page: Page): Promise<Outcome> => {
   return { result, ms, console: lines, workers }
 }
 
-/** Starts a request the old worker will still be handling when Update is pressed. */
+/**
+ * Starts a request the old worker will still be handling when Update is
+ * pressed. Returns its key, for `slowHits` and `imageLoaded`.
+ */
 const startSlow = async (
   page: Page,
   kind: "image" | "fetch",
-  from: string
-): Promise<void> => {
+  from: string,
+  flags = ""
+): Promise<string> => {
+  const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`
   await page.evaluate(
-    ({ kind, url }) => {
+    ({ kind, url, key }) => {
       if (kind === "fetch") {
         void fetch(url).catch(() => undefined)
         return
       }
       const image = new Image()
+      image.dataset.slow = key
       image.src = url
       document.body.append(image)
     },
-    { kind, url: `${from}/__slow-image?ms=${slowImageMs}&t=${Date.now()}` }
+    {
+      kind,
+      key,
+      url: `${from}/__slow-image?ms=${slowImageMs}&t=${key}${flags}`,
+    }
   )
   await page.waitForTimeout(500)
+  return key
 }
+
+/** Waits for the slow image `key` to finish loading in `page`. */
+const imageLoaded = (page: Page, key: string, timeout: number) =>
+  page
+    .waitForFunction(
+      (key) => {
+        const image = document.querySelector<HTMLImageElement>(
+          `img[data-slow="${key}"]`
+        )
+        return !!image && image.complete && image.naturalWidth > 0
+      },
+      key,
+      { timeout }
+    )
+    .then(
+      () => true,
+      () => false
+    )
 
 type Scenario = (context: BrowserContext) => Promise<Outcome[]>
 
@@ -252,6 +301,13 @@ const scenarios: Record<string, Scenario> = {
     await startSlow(page, "image", origin)
     return [await pressUpdate(page)]
   },
+  /** Headers arrived; the body is still streaming into the worker's cache. */
+  async "slow-image-body"(context) {
+    const page = await openControlled(context)
+    await discoverUpdate(page)
+    await startSlow(page, "image", origin, "&body")
+    return [await pressUpdate(page)]
+  },
   /** A cross-origin image (API-hosted avatar or media) still loading. */
   async "slow-image-cross-origin"(context) {
     const page = await openControlled(context)
@@ -266,13 +322,23 @@ const scenarios: Record<string, Scenario> = {
     await startSlow(page, "fetch", origin)
     return [await pressUpdate(page)]
   },
-  /** Same, but the slow request belongs to another window (a second tab / the PWA). */
+  /**
+   * The slow image belongs to another window (a second tab, the PWA). That
+   * window does not reload, so its dropped image must be asked for again once
+   * the new worker controls it.
+   */
   async "slow-image-other-tab"(context) {
     const page = await openControlled(context)
     const other = await openControlled(context)
     await discoverUpdate(page)
-    await startSlow(other, "image", otherOrigin)
-    return [await pressUpdate(page)]
+    const key = await startSlow(other, "image", origin, "&once")
+    const outcome = await pressUpdate(page)
+    const retried = await imageLoaded(other, key, 15_000)
+    outcome.console.push(
+      `other tab: image requests=${slowHits.get(key) ?? 0} loaded=${retried}`
+    )
+    if (!retried) outcome.result = "stuck"
+    return [outcome]
   },
   /** Update in one tab, then in the second tab that the first one updated. */
   async "two-tabs"(context) {
@@ -308,7 +374,7 @@ for (const name of selected) {
     summary[name] = outcomes.map((o) => `${o.result}@${o.ms}ms`)
     for (const outcome of outcomes) {
       log(name, JSON.stringify(outcome))
-      if (outcome.result !== "reloaded") failed += 1
+      if (outcome.result !== "reloaded" || outcome.ms > maxReloadMs) failed += 1
     }
   } catch (error) {
     failed += 1

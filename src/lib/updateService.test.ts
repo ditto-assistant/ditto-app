@@ -808,6 +808,38 @@ describe("updateService", () => {
       expect(updateApplyError()).toBeUndefined()
     })
 
+    it("asks the outgoing worker to drop its open fetches", async () => {
+      const outgoing = Object.assign(new EventTarget(), {
+        state: "activated",
+        postMessage: vi.fn(),
+      })
+      const incoming = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        active: outgoing,
+        waiting: incoming,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const { initUpdateService, markAppBooted, applyUpdate } =
+        await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(incoming.postMessage).toHaveBeenCalledWith({
+        type: "SKIP_WAITING",
+      })
+      expect(outgoing.postMessage).toHaveBeenCalledWith({
+        type: "DITTO_ABANDON_FETCHES",
+      })
+      expect(incoming.postMessage).not.toHaveBeenCalledWith({
+        type: "DITTO_ABANDON_FETCHES",
+      })
+    })
+
     it("adopts a worker activated by another client only after consent", async () => {
       const active = Object.assign(new EventTarget(), { state: "activating" })
       Object.defineProperty(navigator, "serviceWorker", {

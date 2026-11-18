@@ -6,6 +6,7 @@ import {
 } from "@/lib/draftFlushRegistry"
 import { APP_VERSION as appVersion } from "@/lib/appVersion"
 import { activateWorker } from "@/lib/pwaActivation"
+import { retryBrokenImages } from "@/lib/retryBrokenImages"
 
 // Configure update check intervals and retry parameters
 const CONFIG = {
@@ -361,6 +362,27 @@ type ActivationReason = "consent" | "recovery"
  */
 const stateOf = (worker: ServiceWorker): ServiceWorkerState => worker.state
 
+/**
+ * Asks the outgoing worker to drop the fetches it still has open
+ * (public/update-sw.js). Chromium activates the new worker only once the old
+ * one has answered every request in every window, so one slow image used to
+ * hold the update until it failed. What is dropped is asked for again: this
+ * page reloads, and other windows retry their images on `controllerchange`.
+ */
+const abandonOutgoingFetches = (
+  registration: ServiceWorkerRegistration,
+  incoming: ServiceWorker
+): void => {
+  const outgoing = registration.active
+  if (!outgoing || outgoing === incoming) return
+  try {
+    outgoing.postMessage({ type: "DITTO_ABANDON_FETCHES" })
+  } catch (error) {
+    // Best effort: without it the update waits for those fetches instead.
+    logger.warn("Could not ask the outgoing worker to drop its fetches", error)
+  }
+}
+
 /** Resolves once `worker` has finished installing (or was discarded). */
 const waitUntilInstalled = (worker: ServiceWorker): Promise<void> =>
   new Promise((resolve) => {
@@ -412,6 +434,7 @@ const activateNewestWorker = async (
         worker,
         async () => {
           worker.postMessage({ type: "SKIP_WAITING" })
+          abandonOutgoingFetches(registration, worker)
         },
         timeoutMs
       )
@@ -472,6 +495,12 @@ export const initUpdateService = () => {
     }
 
     const runningWorker = navigator.serviceWorker?.controller
+    // Another window's update aborted whatever this one was still loading
+    // through the old worker; ask for those images again from the new one.
+    navigator.serviceWorker?.addEventListener?.("controllerchange", () => {
+      const retried = retryBrokenImages()
+      if (retried) logger.info("Retried images dropped by the update", retried)
+    })
     let workerRegistration: ServiceWorkerRegistration | undefined
     // Register service worker with update detection
     const updateSW = registerSW({
