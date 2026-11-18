@@ -148,11 +148,18 @@ export async function downloadArtifactFile(
 export async function saveRemoteFile(
   url: string,
   filename: string,
-  deps: { save?: (blob: Blob, filename: string) => void } = {}
+  deps: {
+    save?: (blob: Blob, filename: string) => void
+    signal?: AbortSignal
+  } = {}
 ): Promise<void> {
   const response = isDittoAPIURL(url)
-    ? await fetchWithDittoHeaders(url)
-    : await fetch(url, { mode: "cors", credentials: "omit" })
+    ? await fetchWithDittoHeaders(url, { signal: deps.signal })
+    : await fetch(url, {
+        mode: "cors",
+        credentials: "omit",
+        signal: deps.signal,
+      })
   if (!response.ok) {
     throw new Error(`Media request failed with ${response.status}`)
   }

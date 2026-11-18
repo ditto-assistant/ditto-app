@@ -64,7 +64,7 @@ const storedIds = (): string[] =>
 
 function Welcome() {
   markWelcomeOnScreen()
-  return <p>Before we start, a quick yes from you:</p>
+  return <p>First, a quick yes:</p>
 }
 
 beforeEach(() => {

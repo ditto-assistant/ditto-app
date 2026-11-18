@@ -78,6 +78,11 @@ import type { GroupMeRichReference } from "@/api/groupme"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import { useDesktopExternalURL } from "@/hooks/useDesktopExternalLink"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
+import { downloadBlob } from "@/lib/artifactDownloads"
+import { saveRemoteFile } from "@/lib/artifactFileDownload"
+import { isDesktopApp } from "@/lib/platform"
 import { isScrollbarPointerDown } from "@/lib/chat/scrollbarGesture"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { hasRestorableMeta } from "@/lib/composerDrafts"
@@ -98,7 +103,7 @@ import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationT
 import ComposerFrame from "@/components/shell/ComposerFrame"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { BrandIcon, Glyph } from "@/components/shell/Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
@@ -178,9 +183,7 @@ import {
 } from "@/lib/discordOAuth"
 import { msg, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
-import "@/components/chat-message/ConnectorTranscript.css"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
-import "./ConnectorChat.css"
 import { liveDockObstacleRef } from "@/lib/liveDockObstacles"
 import type { JSX } from "@solidjs/web"
 
@@ -352,43 +355,10 @@ function clampMenuAxis(
   return Math.max(min, Math.min(requested, Math.max(min, max - size)))
 }
 
-/**
- * Loading wireframe for the native connector chat.
- *
- * It carries a placeholder composer footer — including the Thread | Ditto
- * toggle — because that control must never blink out of the surface: the
- * skeleton→loaded swap is the one path that could remove it, and a toggle
- * that appears late also shifts the composer's layout under the user's thumb.
- * Inert and aria-hidden; the real toggle takes over on the next frame.
- */
-export const ConnectorChatSkeleton: Component = () => (
-  <div class="connector-chat-skeleton-surface" aria-hidden="true">
-    <div class="connector-chat-skeleton">
-      <div class="is-bar" />
-      <div class="is-bar is-own" />
-      <div class="is-bar" />
-      <div class="is-bar" />
-      <div class="is-bar is-own" />
-    </div>
-    <div class="connector-composer">
-      <div class="connector-composer-row">
-        <span class="connector-composer-attach" />
-        <div class="connector-composer-fieldwrap">
-          <div class="connector-mode-toggle">
-            <span class="connector-mode-option" aria-pressed="true">
-              <BrandIcon name="chat" />
-            </span>
-            <span class="connector-mode-option">
-              <Glyph size={24} />
-            </span>
-          </div>
-          <div class="connector-composer-field" />
-        </div>
-        <span class="connector-composer-send" />
-      </div>
-    </div>
-  </div>
-)
+// Its stylesheets (ConnectorTranscript.css, ConnectorChat.css) are imported by
+// ConnectorChatSkeleton, which ChatFeed loads with the app: this surface loads
+// on demand, and importing them here would split them out of the app
+// stylesheet and reorder the cascade (DITTO-2802).
 
 interface ConnectorChatSurfaceProps {
   session: Session
@@ -488,6 +458,7 @@ export const ConnectorAttachmentView: Component<{
 }> = (props) => {
   const t = useT()
   const modal = useModal()
+  const openExternalURL = useDesktopExternalURL()
   const { setMediaUrl } = useMediaViewer()
   const [state, setState] = createSignal<AttachmentLoadState>("idle")
   const [localURL, setLocalURL] = createSignal("")
@@ -589,11 +560,52 @@ export const ConnectorAttachmentView: Component<{
   }
 
   const download = async () => {
+    if (state() === "loading") return
     const href = await load()
-    if (!href) return
+    if (!href || !root?.isConnected || href !== localURL()) return
+    const filename = props.attachment.name || "attachment"
+    const url = isDesktopApp() ? URL.parse(href, window.location.href) : null
+    if (
+      url?.protocol === "https:" &&
+      url.origin !== window.location.origin &&
+      !url.username &&
+      !url.password
+    ) {
+      // A cross-origin download attribute can become a navigation, which Electron blocks.
+      if (state() === "loading") return
+      const request = new AbortController()
+      controller = request
+      const scope = getNotificationScopeRevision()
+      const isCurrent = () =>
+        !request.signal.aborted &&
+        controller === request &&
+        root?.isConnected &&
+        scope === getNotificationScopeRevision()
+      setState("loading")
+      try {
+        await saveRemoteFile(url.href, filename, {
+          signal: request.signal,
+          save: (blob, name) => {
+            if (isCurrent()) downloadBlob(blob, name)
+          },
+        })
+      } catch {
+        if (isCurrent() && !openExternalURL(url)) {
+          toast.error(t(msg("Failed to download file")), {
+            retention: "transient",
+          })
+        }
+      } finally {
+        if (controller === request && !request.signal.aborted) {
+          controller = undefined
+          setState("ready")
+        }
+      }
+      return
+    }
     const anchor = document.createElement("a")
     anchor.href = href
-    anchor.download = props.attachment.name || "attachment"
+    anchor.download = filename
     anchor.rel = "noopener"
     anchor.click()
   }
@@ -903,7 +915,7 @@ function groupConnectorAttachments(
   attachments: ConnectorAttachment[]
 ): AttachmentGroup[] {
   const groups: AttachmentGroup[] = []
-  for (let index = 0; index < attachments.length; ) {
+  for (let index = 0; index < attachments.length;) {
     const attachment = attachments[index]
     if (attachment.type !== "image") {
       groups.push({ kind: "other", start: index, attachment })

@@ -136,8 +136,11 @@ import {
   ChatAccountConnectionCard,
   parseConnectorAccountAction,
 } from "./ChatAccountConnectionCard"
-import { AgentRosterCard } from "./AgentRosterCard"
-import { parseAgentRosterResult } from "@/api/agentRosters"
+import { AgentRosterCard, AgentRosterUpdateMarker } from "./AgentRosterCard"
+import {
+  parseAgentRosterResult,
+  parseAgentRosterUpdate,
+} from "@/api/agentRosters"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
@@ -187,6 +190,11 @@ const TOOL_META: Record<
     icon: Users,
     activeLabel: msg("Putting a team together..."),
     doneLabel: msg("Suggested a team"),
+  },
+  update_agent_roster: {
+    icon: Users,
+    activeLabel: msg("Updating the team..."),
+    doneLabel: msg("Updated the team"),
   },
   list_connected_accounts: {
     icon: Plug,
@@ -904,26 +912,37 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         part.toolCallResponse.originToolName,
       part.toolCallResponse.output
     )
-  // A suggested team (DITTO-2785) is a card with its own Add buttons, drawn
-  // only for suggest_agents' own result.
-  // With the flag off the card draws nothing, so the result falls back to the
-  // ordinary tool row instead of disappearing.
+  // A suggested team (DITTO-2785) is a live card with its own Add buttons,
+  // drawn only for suggest_agents' own result; a later update_agent_roster
+  // result changes that same card and draws a short marker of what changed.
+  // With the flag off neither draws, so the result falls back to the ordinary
+  // tool row instead of disappearing.
   const suggestAgentsEnabled = useFeature("suggest_agents")
-  const agentRosterOf = (part: ContentV2) =>
+  const rosterToolOf = (part: ContentV2) =>
     suggestAgentsEnabled() &&
     part.type === "tool_result" &&
     part.toolCallResponse
-      ? parseAgentRosterResult(
-          toolCallNames().get(part.toolCallResponse.id) ??
+      ? {
+          name:
+            toolCallNames().get(part.toolCallResponse.id) ??
             part.toolCallResponse.originToolName,
-          part.toolCallResponse.output
-        )
+          output: part.toolCallResponse.output,
+        }
       : null
+  const agentRosterOf = (part: ContentV2) => {
+    const result = rosterToolOf(part)
+    return result ? parseAgentRosterResult(result.name, result.output) : null
+  }
+  const agentRosterUpdateOf = (part: ContentV2) => {
+    const result = rosterToolOf(part)
+    return result ? parseAgentRosterUpdate(result.name, result.output) : null
+  }
   const isGenerativeToolResult = (part: ContentV2) =>
     isOtherGenerativeToolResult(part) ||
     hasConnectionOffers(part) ||
     hasAccountAction(part) ||
-    !!agentRosterOf(part)
+    !!agentRosterOf(part) ||
+    !!agentRosterUpdateOf(part)
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
@@ -3734,9 +3753,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     isVisible: () => boolean
   }) => renderPart(bodyProps.part, bodyProps.index, bodyProps.isVisible)
 
-  // A suggested team is chosen here, reactively, so a result drawn before the
-  // suggest_agents flag loaded becomes the card once it does. Everything else
-  // stays behind PartBody's untracked boundary.
+  // A suggested team (or a change to one) is chosen here, reactively, so a
+  // result drawn before the suggest_agents flag loaded becomes the card once
+  // it does. Everything else stays behind PartBody's untracked boundary.
   const PartOrRoster = (bodyProps: {
     part: ContentV2
     index: number
@@ -3745,11 +3764,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     <Show
       when={agentRosterOf(bodyProps.part)}
       fallback={
-        <PartBody
-          part={bodyProps.part}
-          index={bodyProps.index}
-          isVisible={bodyProps.isVisible}
-        />
+        <Show
+          when={agentRosterUpdateOf(bodyProps.part)}
+          fallback={
+            <PartBody
+              part={bodyProps.part}
+              index={bodyProps.index}
+              isVisible={bodyProps.isVisible}
+            />
+          }
+        >
+          {(update) => <AgentRosterUpdateMarker update={update()} />}
+        </Show>
       }
     >
       {(roster) => <AgentRosterCard card={roster()} />}

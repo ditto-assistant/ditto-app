@@ -86,6 +86,30 @@ describe("BrandIcon", () => {
     expect(icon.querySelector("g")).toHaveAttribute("stroke-width", "1.5")
   })
 
+  it("swaps the glyph in place when the name changes", () => {
+    // Settings turns into Back while Settings is open by changing the name
+    // of the icon it already shows.
+    const [name, setName] = createSignal<"sliders" | "back">("sliders")
+    render(() => <BrandIcon name={name()} label="Settings" />)
+    const icon = screen.getByRole("img", { name: "Settings" })
+    expect(icon).toHaveAttribute("data-v2-icon-source", "hugeicons")
+    const gear = icon.innerHTML
+
+    setName("back")
+    flush()
+    expect(icon).toHaveAttribute("data-v2-icon", "back")
+    expect(icon).toHaveAttribute("data-v2-utility-icon", "back")
+    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
+    expect(icon).toHaveAttribute("data-v2-provided-icon", "back-return-arrow")
+    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
+    expect(icon.innerHTML).not.toBe(gear)
+
+    setName("sliders")
+    flush()
+    expect(icon).toHaveAttribute("data-v2-icon-source", "hugeicons")
+    expect(icon.innerHTML).toBe(gear)
+  })
+
   it("renders the supplied checked card-stack glyph", () => {
     render(() => <BrandIcon name="card-stack-check" label="Cards" />)
 

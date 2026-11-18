@@ -15,8 +15,8 @@ import {
 } from "@/lib/connectorTyping"
 import ConnectorChatSurface, {
   ConnectorAttachmentView,
-  ConnectorChatSkeleton,
 } from "./ConnectorChatSurface"
+import { ConnectorChatSkeleton } from "./ConnectorChatSkeleton"
 
 const mocks = vi.hoisted(() => ({
   recorderCleanup: vi.fn(),
@@ -836,6 +836,87 @@ describe("ConnectorChatSurface attachments", () => {
       vi.restoreAllMocks()
     }
   )
+
+  it.each([true, false])(
+    "downloads a direct provider file with CORS on desktop (%s)",
+    async (hasCORS) => {
+      const url = "https://files.example.com/report.csv"
+      const openExternal = vi.fn(async () => ({ ok: true }))
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      const fetch = vi.spyOn(window, "fetch")
+      if (hasCORS) {
+        fetch.mockResolvedValueOnce(new Response("a,b\n1,2"))
+      } else {
+        fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      }
+      const createURL = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:download")
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {})
+      onTestFinished(() => {
+        vi.unstubAllGlobals()
+        fetch.mockRestore()
+        createURL.mockRestore()
+        click.mockRestore()
+      })
+      render(() => (
+        <ConnectorAttachmentView
+          attachment={{ type: "file", name: "report.csv", url }}
+        />
+      ))
+
+      fireEvent.click(screen.getByRole("button", { name: "report.csv" }))
+
+      if (hasCORS) {
+        await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+        const link = click.mock.instances[0] as HTMLAnchorElement
+        expect(link.href).toBe("blob:download")
+        expect(link.download).toBe("report.csv")
+        expect(openExternal).not.toHaveBeenCalled()
+      } else {
+        await waitFor(() => expect(openExternal).toHaveBeenCalledWith(url))
+        expect(click).not.toHaveBeenCalled()
+      }
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(url, {
+        mode: "cors",
+        credentials: "omit",
+        signal: expect.any(AbortSignal),
+      })
+      expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+    }
+  )
+
+  it("cancels a pending desktop download when the attachment URL changes", async () => {
+    const openExternal = vi.fn(async () => ({ ok: true }))
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    const pending = Promise.withResolvers<Response>()
+    const fetch = vi.spyOn(window, "fetch").mockReturnValueOnce(pending.promise)
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+      fetch.mockRestore()
+    })
+    const [url, setURL] = createSignal("https://files.example.com/report.csv")
+    render(() => (
+      <ConnectorAttachmentView
+        attachment={{ type: "file", name: "report.csv", url: url() }}
+      />
+    ))
+    const button = screen.getByRole("button", { name: "report.csv" })
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    const signal = fetch.mock.calls[0][1]?.signal
+
+    setURL("https://files.example.com/replacement.csv")
+    flush()
+    expect(signal?.aborted).toBe(true)
+    expect(button).toBeEnabled()
+
+    pending.reject(new TypeError("Failed to fetch"))
+    await pending.promise.catch(() => {})
+    expect(openExternal).not.toHaveBeenCalled()
+  })
 
   it.each(["report.pdf", "REPORT.PDF"])(
     "previews %s without downloading",
