@@ -1,8 +1,10 @@
-import type { MenuItemConstructorOptions } from "electron"
+import type { BaseWindow, MenuItemConstructorOptions } from "electron"
+import type { DesktopEditCommand } from "./edit"
 
 export type DesktopCommand = "new-chat" | "settings"
 
 interface DesktopMenuOptions {
+  onEdit: (command: DesktopEditCommand, window?: BaseWindow) => void
   appName: string
   isMac: boolean
   isPackaged: boolean
@@ -24,6 +26,7 @@ interface DesktopContextMenuOptions {
 }
 
 export function buildDesktopMenuTemplate({
+  onEdit,
   appName,
   isMac,
   isPackaged,
@@ -83,8 +86,16 @@ export function buildDesktopMenuTemplate({
     {
       label: "Edit",
       submenu: [
-        { role: "undo" },
-        { role: "redo" },
+        {
+          label: "Undo",
+          accelerator: "CmdOrCtrl+Z",
+          click: (_item, window) => onEdit("undo", window),
+        },
+        {
+          label: "Redo",
+          accelerator: isMac ? "Shift+Command+Z" : "Control+Y",
+          click: (_item, window) => onEdit("redo", window),
+        },
         { type: "separator" },
         { role: "cut" },
         { role: "copy" },

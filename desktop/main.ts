@@ -17,6 +17,7 @@ import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
 import { btcliAvailable } from "./btcli"
+import { runDesktopEditCommand } from "./edit"
 import {
   type BrowserSignInHandle,
   isBrowserSignInProvider,
@@ -648,6 +649,18 @@ function createAppMenu(onCheckUpdates?: () => void): void {
       openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {
         logDesktopError("Failed to open docs", error)
       })
+    },
+    onEdit: (command, window) => {
+      const target =
+        window instanceof BrowserWindow
+          ? window
+          : BrowserWindow.getFocusedWindow()
+      if (!target || target.isDestroyed()) return
+      void runDesktopEditCommand(
+        target.webContents,
+        command,
+        process.platform === "darwin"
+      ).catch((error) => logDesktopError("Failed to apply edit command", error))
     },
   })
 
