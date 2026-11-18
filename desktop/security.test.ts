@@ -327,6 +327,24 @@ describe("desktop security policy", () => {
     expect(isAllowedExternalURL("ditto://auth/callback")).toBe(false)
   })
 
+  it("hands the Hippius scoped-credentials guide to the system browser", () => {
+    expect(
+      classifyWindowOpenURL(
+        "https://docs.hippius.com/storage/s3/advanced#give-an-app-scoped-credentials",
+        hostedOrigin
+      )
+    ).toBe("open-external")
+  })
+
+  it.each([
+    "https://docs.hippius.com/storage/s3/quickstart",
+    "https://console.hippius.com/",
+    "http://docs.hippius.com/storage/s3/advanced#give-an-app-scoped-credentials",
+    "https://docs.hippius.com:444/storage/s3/advanced#give-an-app-scoped-credentials",
+  ])("does not broaden the Hippius handoff to %s", (url) => {
+    expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
+  })
+
   it("classifies main-window navigation separately from external handoffs", () => {
     expect(
       classifyNavigationURL("https://assistant.heyditto.ai/chat", hostedOrigin)

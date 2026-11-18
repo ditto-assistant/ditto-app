@@ -169,6 +169,17 @@ describe("StorageTabContent", () => {
     })
   })
 
+  it("links directly to the Hippius scoped-credentials instructions", () => {
+    render(() => <StorageTabContent />)
+
+    expect(
+      screen.getByRole("link", { name: "Open Hippius S3 token documentation" })
+    ).toHaveAttribute(
+      "href",
+      "https://docs.hippius.com/storage/s3/advanced#give-an-app-scoped-credentials"
+    )
+  })
+
   // Storage lives in Data & Privacy while Teleport stays with Ditto Code
   // (DITTO-2126): the per-bucket mirror links to where capsules are managed.
   it("links the Teleport mirror to Ditto Code's Teleport section", () => {

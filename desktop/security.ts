@@ -1,3 +1,5 @@
+import { HIPPIUS_TOKEN_DOCS_URL } from "../src/lib/hippiusStorageDocs"
+
 const DEFAULT_HOSTED_APP_URL = "https://assistant.heyditto.ai"
 const DEVELOPMENT_APP_URL = "http://localhost:3000"
 
@@ -380,6 +382,7 @@ export function isAuthPopupNavigationURL(
 }
 
 export function isAllowedExternalURL(value: string): boolean {
+  if (value === HIPPIUS_TOKEN_DOCS_URL) return true
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
 
