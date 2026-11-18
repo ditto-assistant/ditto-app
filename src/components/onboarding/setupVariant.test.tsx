@@ -1,0 +1,257 @@
+import { render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags } from "@/test/featureFlags"
+import ConversationalWelcome from "./ConversationalWelcome"
+import { resetSetupVariantForTests } from "./setupVariant"
+
+// The holdout gate and exposure calls (DITTO-2989): what the server answers,
+// and every call the app makes, with the account it was made for.
+const rollouts = vi.hoisted(() => ({
+  answer: null as unknown,
+  resolveAssignment: undefined as undefined | (() => void),
+  hold: false,
+  assignments: [] as Array<{ rollout: string; uid: string }>,
+  exposures: [] as Array<{
+    rollout: string
+    uid: string
+    variant: string
+    surface: string
+  }>,
+  exposureOutcome: "done" as "done" | "retry",
+}))
+vi.mock("@/api/featureRollouts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/featureRollouts")>()),
+  requestRolloutAssignment: vi.fn(async (rollout: string, uid: string) => {
+    rollouts.assignments.push({ rollout, uid })
+    if (rollouts.hold)
+      await new Promise<void>((resolve) => {
+        rollouts.resolveAssignment = resolve
+      })
+    return rollouts.answer
+  }),
+  reportRolloutExposure: vi.fn(
+    async (
+      rollout: string,
+      uid: string,
+      e: { variant: string; surface: string }
+    ) => {
+      rollouts.exposures.push({ rollout, uid, ...e })
+      return rollouts.exposureOutcome
+    }
+  ),
+}))
+const invalidated = vi.hoisted(() => [] as unknown[])
+vi.mock("@/lib/queryClient", () => ({
+  queryClient: {
+    invalidateQueries: vi.fn(async (opts: { queryKey: unknown }) => {
+      invalidated.push(opts.queryKey)
+    }),
+  },
+}))
+vi.mock("@/hooks/useFeatures", async () => {
+  const mock = (await import("@/test/featureFlags")).featuresMock
+  return {
+    ...mock,
+    // Flags a test marks stale have not answered for this mount yet.
+    useFeaturesCurrent: () => () => !flagsStale.value,
+  }
+})
+const flagsStale = vi.hoisted(() => ({ value: false }))
+const account = vi.hoisted(() => ({ uid: "u1" }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: account.uid }) }),
+}))
+vi.mock("@/components/onboarding/useAcceptTerms", () => ({
+  useAcceptTerms: () => ({
+    tos: { tos: null, status: { has_accepted: true }, error: null },
+    loading: () => false,
+    saving: () => false,
+    saveError: () => null,
+    setSaveError: vi.fn(),
+    accept: vi.fn(),
+    decline: vi.fn(),
+  }),
+}))
+vi.mock("@/hooks/useOnboardingProfile", () => ({
+  usePatchOnboardingProfile: () => ({ mutate: vi.fn(async () => ({})) }),
+}))
+vi.mock("@/components/AIDataConsentDetails", () => ({
+  AIDataConsentDetails: () => null,
+}))
+vi.mock("@/components/MarkdownRenderer", () => ({ default: () => null }))
+vi.mock("@/components/onboarding/InboxFirstSetup", () => ({
+  default: () => <div data-testid="setup-inbox" />,
+}))
+vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
+  useComposioConnectionCompletion: vi.fn(),
+}))
+vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
+  default: () => null,
+}))
+
+const ROLLOUT = "inbox-first-setup-2026-11"
+const askAnything = () => screen.queryByText(/Ask me anything to get started/)
+
+function setVisibility(state: "visible" | "hidden") {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => state,
+  })
+}
+
+describe("setup variant and exposure (DITTO-2989)", () => {
+  beforeEach(() => {
+    resetSetupVariantForTests()
+    rollouts.answer = null
+    rollouts.hold = false
+    rollouts.resolveAssignment = undefined
+    rollouts.assignments = []
+    rollouts.exposures = []
+    rollouts.exposureOutcome = "done"
+    invalidated.length = 0
+    flagsStale.value = false
+    account.uid = "u1"
+    setVisibility("visible")
+    setTestFlags({})
+  })
+  afterEach(() => setVisibility("visible"))
+
+  it("without the gate: the flag decides, nothing is assigned, the drawn variant is reported once", async () => {
+    setTestFlags({ inbox_first_setup: false })
+    const first = render(() => <ConversationalWelcome phase="agreed" />)
+    expect(askAnything()).toBeInTheDocument()
+    await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
+    expect(rollouts.exposures[0]).toEqual({
+      rollout: ROLLOUT,
+      uid: "u1",
+      variant: "control",
+      surface: "setup_ask_anything",
+    })
+    expect(rollouts.assignments).toEqual([])
+    // A remount (navigation, reload of the chat) reports nothing new.
+    first.unmount()
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await Promise.resolve()
+    expect(rollouts.exposures).toHaveLength(1)
+  })
+
+  it("before consent nothing is assigned or reported", async () => {
+    setTestFlags({ inbox_first_setup_holdout: true })
+    render(() => <ConversationalWelcome phase="consent" />)
+    await Promise.resolve()
+    expect(rollouts.assignments).toEqual([])
+    expect(rollouts.exposures).toEqual([])
+  })
+
+  it("with the gate: draws nothing until the arm is known, then the treatment", async () => {
+    setTestFlags({ inbox_first_setup_holdout: true })
+    rollouts.hold = true
+    rollouts.answer = { variant: "treatment", arm: "treatment" }
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() => expect(rollouts.assignments).toHaveLength(1))
+    // Pending: neither setup on screen, nothing reported.
+    expect(askAnything()).toBeNull()
+    expect(screen.queryByTestId("setup-inbox")).toBeNull()
+    expect(rollouts.exposures).toEqual([])
+    rollouts.resolveAssignment?.()
+    await waitFor(() =>
+      expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
+    )
+    await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
+    expect(rollouts.exposures[0]).toMatchObject({
+      variant: "treatment",
+      surface: "setup_inbox",
+    })
+    // The server pins the flag to the arm: this account's flags refetch.
+    expect(invalidated).toContainEqual(["features", "u1"])
+  })
+
+  it("the holdout arm is served the existing setup even where the flag is on", async () => {
+    setTestFlags({ inbox_first_setup: true, inbox_first_setup_holdout: true })
+    rollouts.answer = { variant: "control", arm: "holdout" }
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() => expect(askAnything()).toBeInTheDocument())
+    expect(screen.queryByTestId("setup-inbox")).toBeNull()
+    await waitFor(() =>
+      expect(rollouts.exposures).toEqual([
+        {
+          rollout: ROLLOUT,
+          uid: "u1",
+          variant: "control",
+          surface: "setup_ask_anything",
+        },
+      ])
+    )
+  })
+
+  it("asks the gate once per account: remounts keep the arm", async () => {
+    setTestFlags({ inbox_first_setup_holdout: true })
+    rollouts.answer = { variant: "treatment", arm: "treatment" }
+    const first = render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() =>
+      expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
+    )
+    first.unmount()
+    // Even if the server would now answer differently, the page keeps the arm.
+    rollouts.answer = { variant: "control", arm: "holdout" }
+    render(() => <ConversationalWelcome phase="agreed" />)
+    expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
+    expect(rollouts.assignments).toHaveLength(1)
+    await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
+  })
+
+  it("an older backend without the gate leaves the flag in charge", async () => {
+    setTestFlags({ inbox_first_setup: true, inbox_first_setup_holdout: true })
+    rollouts.answer = "unavailable"
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() =>
+      expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
+    )
+    await waitFor(() =>
+      expect(rollouts.exposures[0]).toMatchObject({ variant: "treatment" })
+    )
+  })
+
+  it("not eligible: the flag decides", async () => {
+    setTestFlags({ inbox_first_setup: false, inbox_first_setup_holdout: true })
+    rollouts.answer = null
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() => expect(askAnything()).toBeInTheDocument())
+    expect(rollouts.assignments).toHaveLength(1)
+    expect(invalidated).toEqual([])
+  })
+
+  it("waits for current flags before asking or reporting", async () => {
+    flagsStale.value = true
+    setTestFlags({ inbox_first_setup_holdout: true })
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await Promise.resolve()
+    expect(rollouts.assignments).toEqual([])
+    expect(rollouts.exposures).toEqual([])
+  })
+
+  it("reports only once the page is visible", async () => {
+    setVisibility("hidden")
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await Promise.resolve()
+    expect(rollouts.exposures).toEqual([])
+    setVisibility("visible")
+    document.dispatchEvent(new Event("visibilitychange"))
+    await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
+  })
+
+  it("retries a failed report on a later render, and keys reports by account", async () => {
+    rollouts.exposureOutcome = "retry"
+    const first = render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
+    first.unmount()
+    rollouts.exposureOutcome = "done"
+    const second = render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() => expect(rollouts.exposures).toHaveLength(2))
+    second.unmount()
+    account.uid = "u2"
+    render(() => <ConversationalWelcome phase="agreed" />)
+    await waitFor(() => expect(rollouts.exposures).toHaveLength(3))
+    expect(rollouts.exposures.map((e) => e.uid)).toEqual(["u1", "u1", "u2"])
+  })
+})

@@ -7,13 +7,15 @@ import {
   Switch,
 } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import {
+  INBOX_FIRST_SETUP_ROLLOUT,
+  INBOX_FIRST_SETUP_SURFACES,
+} from "@/api/featureRollouts"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDetails"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
 import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
@@ -23,6 +25,7 @@ import {
 } from "./conversationalOnboardingState"
 import { reportSetupWrite } from "./reportSetupWrite"
 import SetupConversation from "./SetupConversation"
+import { ExposureMark, useSetupVariant } from "./setupVariant"
 import {
   initialSignupEmailChoices,
   SIGNUP_EMAIL_CARD_NOTICE_VERSION,
@@ -46,7 +49,10 @@ import "./conversationalWelcome.css"
  * After consent, with `inbox_first_setup` on, the same chat carries setup
  * (SetupConversation). With it off (and while flags load) it is exactly what
  * shipped before: Ditto's invitation to ask anything. There is always a quiet
- * way out of setup, so nobody is held in it.
+ * way out of setup, so nobody is held in it. With the holdout's gate on, the
+ * account's randomized arm chooses between the two instead, and neither is
+ * drawn until it is known (useSetupVariant, DITTO-2989). Whichever is drawn
+ * is reported once as that account's exposure (ExposureMark).
  *
  * `reconsent` is an established account owing a newer Terms version: the
  * card alone, with no greeting, no email choices and nothing of setup.
@@ -57,7 +63,9 @@ export default function ConversationalWelcome(props: {
   const t = useT()
   const { user } = useAuth()
   // The setup chat ships behind its flag; off, nothing after consent changes.
-  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  // A holdout arm, when the account holds one, decides instead.
+  const setup = useSetupVariant(() => props.phase === "agreed")
+  const setupChat = () => setup.variant() === "treatment"
   const reconsent = () => props.phase === "reconsent"
   // A re-acceptance (an account that accepted an earlier version, here or
   // mid-setup) must never send signup email choices: the backend refuses
@@ -320,11 +328,18 @@ export default function ConversationalWelcome(props: {
         </div>
       </div>
 
-      <Show when={props.phase === "agreed"}>
+      <Show when={props.phase === "agreed" && setup.variant() !== "pending"}>
         <Show
           when={setupChat()}
           fallback={
             <>
+              <Show when={setup.settled()}>
+                <ExposureMark
+                  rollout={INBOX_FIRST_SETUP_ROLLOUT}
+                  variant="control"
+                  surface={INBOX_FIRST_SETUP_SURFACES.control}
+                />
+              </Show>
               <div class="ditto-welcome__reply" data-testid="consent-agreed">
                 <p class="ditto-welcome__bubble is-user is-last">
                   <BrandIcon name="check" size={16} />
@@ -354,6 +369,13 @@ export default function ConversationalWelcome(props: {
             </>
           }
         >
+          <Show when={setup.settled()}>
+            <ExposureMark
+              rollout={INBOX_FIRST_SETUP_ROLLOUT}
+              variant="treatment"
+              surface={INBOX_FIRST_SETUP_SURFACES.treatment}
+            />
+          </Show>
           <SetupConversation onSkip={skipSetup} />
         </Show>
       </Show>

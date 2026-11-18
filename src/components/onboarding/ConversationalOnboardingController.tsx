@@ -5,7 +5,6 @@ import {
   onSettled,
   untrack,
 } from "solid-js"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useFeature } from "@/hooks/useFeatures"
@@ -27,6 +26,7 @@ import {
   useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
 import { inboxFirstSetupAnswered, SUGGEST_AGENTS_FLAG } from "./inboxFirstSteps"
+import { useInboxFirstSetup } from "./setupVariant"
 
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
@@ -61,7 +61,8 @@ export default function ConversationalOnboardingController(props: {
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
   // The setup chat (and its keys card) ships behind its flag.
-  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
+  // inbox_first_setup, or the account's holdout arm once the gate answered.
+  const inboxFirst = useInboxFirstSetup()
   const agentsOffered = useFeature(SUGGEST_AGENTS_FLAG)
 
   // Fixed for this mount: the gate decides once.

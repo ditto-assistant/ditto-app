@@ -72,6 +72,13 @@ vi.mock(
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <p>Provider keys form</p>,
 }))
+// Exposure reports and the holdout gate have their own tests
+// (setupVariant.test.tsx); here they go nowhere.
+vi.mock("@/api/featureRollouts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/featureRollouts")>()),
+  requestRolloutAssignment: vi.fn(async () => null),
+  reportRolloutExposure: vi.fn(async () => "done"),
+}))
 
 describe("ConversationalWelcome", () => {
   beforeEach(() => {
