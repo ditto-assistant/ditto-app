@@ -1,6 +1,5 @@
 import { ChevronDown, Loader2 } from "lucide-solid"
 import { createSignal, onSettled, Show } from "solid-js"
-import GateUpdateNotice from "@/components/onboarding/GateUpdateNotice"
 import { Button } from "@/components/ui/button"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { T } from "@/i18n"
@@ -77,9 +76,6 @@ export default function StepFrame(props: {
       class={cn("onboarding-step flex min-h-full flex-col", props.class)}
       aria-labelledby="onboarding-step-title"
     >
-      {/* /onboarding renders without the shell, so its notification bell and
-          the Update button in it are not on screen here (DITTO-2140). */}
-      <GateUpdateNotice class="mb-6" />
       <header class="mb-8">
         <Show when={props.eyebrow}>
           <p class="mb-3 text-sm font-medium text-muted-foreground">

@@ -32,6 +32,12 @@ import {
   X,
 } from "lucide-solid"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  chatHeldForConsent,
+  useChatHeldForConsent,
+  useTermsSendState,
+} from "@/components/onboarding/conversationalOnboardingState"
+import TermsReadHint from "@/components/onboarding/TermsReadHint"
 import { LiveModeButton } from "@/components/live/LiveModeDock"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
@@ -59,6 +65,8 @@ import {
 } from "@/lib/homeLayout"
 import { homeImageURL } from "@/lib/continueHome"
 import { msg, useT } from "@/i18n"
+import { awayDigestHoldsFocus, awayDigestPending } from "@/lib/awayDigest"
+import { AwayDigestTurn } from "./AwayDigestTurn"
 
 export interface HomeVisualSource extends HomeSource {
   imageURL?: string
@@ -764,12 +772,54 @@ export function HomeChatWorkspace(props: {
     props.onFocusChange?.(false)
   })
   const [draft, setDraft] = createSignal(restoredDraft)
+  // A question asked before the Terms are accepted waits in the box, with a
+  // line saying why (DITTO-2776); typing again, or the hold lifting (the
+  // Terms accepted), clears it. A Terms read that failed has its own line.
+  const [consentHint, setConsentHint] = createSignal(false)
+  const consentHeld = useChatHeldForConsent()
+  const termsState = useTermsSendState()
+  createEffect(consentHeld, (held) => {
+    if (!held) setConsentHint(false)
+  })
   useAutoResizeTextarea(() => input ?? null, { value: draft, maxHeight: 200 })
   // The composer is the page's primary action: take focus where that cannot
-  // raise a soft keyboard over the dashboard.
+  // raise a soft keyboard over the dashboard. When Ditto is about to speak
+  // first, or just did (DITTO-2887), its turn is the primary thing on the
+  // page: wait for the open, and take focus only if Ditto said nothing.
+  const holdsFocus = () => awayDigestHoldsFocus(auth.user()?.uid)
+  let launchFocusPending = true
+  const cancelLaunchFocus = () => {
+    launchFocusPending = false
+  }
   onSettled(() => {
-    if (finePointer()) focusComposer()
+    if (!finePointer()) return
+    if (!holdsFocus()) {
+      launchFocusPending = false
+      focusComposer()
+      return
+    }
+    document.addEventListener("pointerdown", cancelLaunchFocus, true)
+    document.addEventListener("keydown", cancelLaunchFocus, true)
+    return () => {
+      document.removeEventListener("pointerdown", cancelLaunchFocus, true)
+      document.removeEventListener("keydown", cancelLaunchFocus, true)
+    }
   })
+  createEffect(
+    () => awayDigestPending(auth.user()?.uid),
+    (pending, wasPending) => {
+      if (pending || !wasPending || !launchFocusPending) return
+      launchFocusPending = false
+      // The open settled. Focus only if Ditto did not speak and nothing else
+      // took focus meanwhile.
+      if (
+        finePointer() &&
+        !holdsFocus() &&
+        (!document.activeElement || document.activeElement === document.body)
+      )
+        focusComposer()
+    }
+  )
   createEffect(
     () => props.scope,
     (_scope, previous) => {
@@ -862,6 +912,15 @@ export function HomeChatWorkspace(props: {
   const submit = async (text = draft()) => {
     const question = text.trim()
     if (!question || assistant.busy() || props.loading) return
+    // Nothing is asked before the person agrees to the Terms (DITTO-2776).
+    // The question stays (an example chip's goes into the box) and the
+    // composer says why, in place: never a toast over the consent card.
+    if (chatHeldForConsent(auth.user()?.uid)) {
+      if (!untrack(draft).trim()) setDraft(question)
+      setConsentHint(true)
+      return
+    }
+    setConsentHint(false)
     const followUp = docked()
     if (!followUp) changeView(true)
     // The box is ready for the next question as soon as this one is sent.
@@ -949,6 +1008,9 @@ export function HomeChatWorkspace(props: {
       data-home-chat
       data-home-focused={docked()}
     >
+      <Show when={!docked()}>
+        <AwayDigestTurn />
+      </Show>
       <section
         ref={(element) => {
           composer = element
@@ -981,7 +1043,10 @@ export function HomeChatWorkspace(props: {
             // draw a box inside it.
             style={{ "box-shadow": "none", outline: "none" }}
             value={draft()}
-            onInput={(event) => setDraft(event.currentTarget.value)}
+            onInput={(event) => {
+              setDraft(event.currentTarget.value)
+              setConsentHint(false)
+            }}
             placeholder={
               docked()
                 ? t(msg("Ask a follow-up"))
@@ -1042,6 +1107,20 @@ export function HomeChatWorkspace(props: {
             </Show>
           </div>
         </form>
+        <Show when={termsState() === "error"}>
+          <TermsReadHint class="mx-auto mt-2 max-w-[720px] px-2 text-sm text-muted-foreground" />
+        </Show>
+        <Show when={consentHint() && termsState() !== "error"}>
+          <p
+            role="status"
+            data-testid="home-consent-hint"
+            class="mx-auto mt-2 max-w-[720px] px-2 text-sm text-muted-foreground"
+          >
+            {t(
+              msg("Agree to the Terms to start. Your question will wait here.")
+            )}
+          </p>
+        </Show>
         <div class={docked() ? "hidden" : "mt-3 flex items-center gap-2"}>
           <div class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)] sm:flex-wrap">
             <For each={examples}>

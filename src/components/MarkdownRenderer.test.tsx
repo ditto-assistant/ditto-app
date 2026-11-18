@@ -604,6 +604,19 @@ describe("MarkdownRenderer link text formatting", () => {
       href: "/settings/workflows/edit",
       follow: false,
     },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/talk/@peyton/agent_main?ref=share#agent",
+      follow: true,
+    },
+    { desktop: true, href: "/talk/@peyton", follow: true },
+    { desktop: true, href: "/talk/@peyton/agent_main/edit", follow: false },
+    { desktop: false, href: "/talk/@peyton/agent_main", follow: false },
+    {
+      desktop: true,
+      href: "https://share.heyditto.ai/talk/@peyton/agent_main",
+      follow: false,
+    },
     { desktop: true, href: "/chat/thread-42", metaKey: true, follow: false },
   ])(
     "routes supported plain desktop link clicks in the current deployment (%j)",

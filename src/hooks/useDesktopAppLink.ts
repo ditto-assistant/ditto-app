@@ -11,6 +11,7 @@ function isSupportedPath(link: HTMLAnchorElement): boolean {
   const { pathname, search } = link
   return (
     /^\/chat(?:\/[^/]+)?\/?$/.test(pathname) ||
+    /^\/talk\/[^/]+(?:\/[^/]+)?\/?$/.test(pathname) ||
     isWorkflowsPath(pathname) ||
     (/^\/files(?:\/[^/]+)?\/?$/.test(pathname) &&
       !!parsePathToView(pathname, search).artifactId?.trim())
