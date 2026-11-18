@@ -33,6 +33,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { msg, T, useT, Var } from "@/i18n"
+import { isDesktopApp } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 // Paper Ditto's face is a 38 KB inline SVG that is only on screen in an
@@ -576,32 +577,34 @@ export default function LiveMode() {
               <Phone class="h-6 w-6 rotate-[135deg]" />
             </Button>
 
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={liveMode.toggleCamera}
-              disabled={!liveMode.cameraOn() && !liveMode.cameraAvailable()}
-              aria-pressed={liveMode.cameraOn() ? "true" : "false"}
-              aria-busy={liveMode.cameraBusy() ? "true" : "false"}
-              aria-label={
-                liveMode.cameraOn()
-                  ? t(msg("Turn off camera"))
-                  : t(msg("Turn on camera"))
-              }
-              class={cn(
-                "h-12 w-12 rounded-full ring-1 transition-all",
-                liveMode.cameraOn()
-                  ? "ring-green-500/50 bg-green-500/10 hover:bg-green-500/20"
-                  : "ring-border hover:ring-foreground/50"
-              )}
-            >
-              <Show
-                when={liveMode.cameraOn()}
-                fallback={<CameraOff class="h-5 w-5" />}
+            <Show when={!isDesktopApp()}>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={liveMode.toggleCamera}
+                disabled={!liveMode.cameraOn() && !liveMode.cameraAvailable()}
+                aria-pressed={liveMode.cameraOn() ? "true" : "false"}
+                aria-busy={liveMode.cameraBusy() ? "true" : "false"}
+                aria-label={
+                  liveMode.cameraOn()
+                    ? t(msg("Turn off camera"))
+                    : t(msg("Turn on camera"))
+                }
+                class={cn(
+                  "h-12 w-12 rounded-full ring-1 transition-all",
+                  liveMode.cameraOn()
+                    ? "ring-green-500/50 bg-green-500/10 hover:bg-green-500/20"
+                    : "ring-border hover:ring-foreground/50"
+                )}
               >
-                <Camera class="h-5 w-5 text-green-400" />
-              </Show>
-            </Button>
+                <Show
+                  when={liveMode.cameraOn()}
+                  fallback={<CameraOff class="h-5 w-5" />}
+                >
+                  <Camera class="h-5 w-5 text-green-400" />
+                </Show>
+              </Button>
+            </Show>
           </div>
         </div>
       </Show>
