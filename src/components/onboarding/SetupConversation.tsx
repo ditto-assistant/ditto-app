@@ -1,5 +1,8 @@
 import { createEffect, createUniqueId, lazy, Loading, Show } from "solid-js"
-import { FLAG_CONVERSATIONAL_ONBOARDING } from "@/api/features"
+import {
+  FLAG_CONVERSATIONAL_ONBOARDING,
+  FLAG_INBOX_FIRST_SETUP,
+} from "@/api/features"
 import {
   ChatAppConnectionsCard,
   type ChatAppDiscoveryApp,
@@ -8,6 +11,7 @@ import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
+import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -17,6 +21,7 @@ import {
 } from "@/lib/setupAside"
 import type { JSX } from "@solidjs/web"
 import { useSetupSteps } from "./conversationalOnboardingState"
+import InboxFirstSetup from "./InboxFirstSetup"
 import { reportSetupWrite } from "./reportSetupWrite"
 import { connectStepAnswer, connectStepRecord } from "./setupConnectStep"
 
@@ -36,6 +41,8 @@ const APIKeysTabContent = lazy(
  *   into the person's reply, like the consent card, and Ditto's next line
  *   takes over. The answer is the setup record's `apps`, `inbox` and
  *   `messaging` steps, so a reload lands on the same place.
+ *   With `inbox_first_setup` (DITTO-2777) it is InboxFirstSetup instead:
+ *   Ditto asks about the inbox first, and carries on in Main.
  * - Provider keys, when something asks for them (the model picker's "Add a
  *   provider key"): Settings › Models' keys as a card at the end of the chat.
  * - Skip setup, always last.
@@ -53,6 +60,7 @@ export default function SetupConversation(props: {
   const patch = usePatchOnboardingProfile()
   const answer = () => connectStepAnswer(steps())
   const offersApps = () => props.apps === undefined || props.apps.length > 0
+  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
 
   // A Gmail or Calendar connection started in the card asks for no reply, so
   // its verification is this chat's to finish: the card folds away once the
@@ -88,99 +96,108 @@ export default function SetupConversation(props: {
         </p>
       </div>
 
-      <Show
-        when={offersApps()}
-        fallback={
-          <DittoSays testid="setup-ready">
-            <T>Thanks! Ask me anything to get started.</T>
-          </DittoSays>
-        }
-      >
-        <div class="ditto-welcome__group" data-testid="setup-connect">
-          <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
-          <div
-            class={["ditto-welcome__bubbles", { "is-wide": answer() === null }]}
-          >
-            <p
+      {/* Inbox-first setup (DITTO-2777) asks about the inbox first and lets
+          Ditto carry on in Main; it has no "ask me anything" line. */}
+      <Show when={!inboxFirst()} fallback={<InboxFirstSetup />}>
+        <Show
+          when={offersApps()}
+          fallback={
+            <DittoSays testid="setup-ready">
+              <T>Thanks! Ask me anything to get started.</T>
+            </DittoSays>
+          }
+        >
+          <div class="ditto-welcome__group" data-testid="setup-connect">
+            <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+            <div
               class={[
-                "ditto-welcome__bubble",
-                { "is-last": answer() !== null },
+                "ditto-welcome__bubbles",
+                { "is-wide": answer() === null },
               ]}
             >
-              <T>
-                Thanks! Connect the apps you use, and I can help with what's in
-                them.
-              </T>
-            </p>
-            <Show when={answer() === null && props.apps}>
-              {(apps) => (
-                <div class="ditto-welcome__attachment">
-                  <ChatAppConnectionsCard
-                    apps={apps()}
-                    flag={FLAG_CONVERSATIONAL_ONBOARDING}
-                    title={t(msg("Your apps"))}
-                    footer={(connected) => (
-                      <div
-                        class="ditto-welcome__actions mt-4"
-                        data-testid="setup-connect-actions"
-                      >
-                        <Show
-                          when={connected().length > 0}
-                          fallback={
+              <p
+                class={[
+                  "ditto-welcome__bubble",
+                  { "is-last": answer() !== null },
+                ]}
+              >
+                <T>
+                  Thanks! Connect the apps you use, and I can help with what's
+                  in them.
+                </T>
+              </p>
+              <Show when={answer() === null && props.apps}>
+                {(apps) => (
+                  <div class="ditto-welcome__attachment">
+                    <ChatAppConnectionsCard
+                      apps={apps()}
+                      flag={FLAG_CONVERSATIONAL_ONBOARDING}
+                      title={t(msg("Your apps"))}
+                      footer={(connected) => (
+                        <div
+                          class="ditto-welcome__actions mt-4"
+                          data-testid="setup-connect-actions"
+                        >
+                          <Show
+                            when={connected().length > 0}
+                            fallback={
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                data-testid="setup-connect-skip"
+                                onClick={() => answerConnectStep([])}
+                              >
+                                <T>Not now</T>
+                              </Button>
+                            }
+                          >
                             <Button
                               type="button"
-                              variant="secondary"
-                              data-testid="setup-connect-skip"
-                              onClick={() => answerConnectStep([])}
+                              data-testid="setup-connect-done"
+                              onClick={() => answerConnectStep(connected())}
                             >
-                              <T>Not now</T>
+                              <T>Done</T>
                             </Button>
-                          }
-                        >
-                          <Button
-                            type="button"
-                            data-testid="setup-connect-done"
-                            onClick={() => answerConnectStep(connected())}
-                          >
-                            <T>Done</T>
-                          </Button>
-                        </Show>
-                      </div>
-                    )}
-                  />
-                </div>
-              )}
-            </Show>
+                          </Show>
+                        </div>
+                      )}
+                    />
+                  </div>
+                )}
+              </Show>
+            </div>
           </div>
-        </div>
 
-        <Show when={answer()}>
-          {(answered) => (
-            <>
-              <div
-                class="ditto-welcome__reply"
-                data-testid="setup-connect-answer"
-              >
-                <p class="ditto-welcome__bubble is-user is-last">
+          <Show when={answer()}>
+            {(answered) => (
+              <>
+                <div
+                  class="ditto-welcome__reply"
+                  data-testid="setup-connect-answer"
+                >
+                  <p class="ditto-welcome__bubble is-user is-last">
+                    <Show
+                      when={answered() === "connected"}
+                      fallback={<T>Not now</T>}
+                    >
+                      <BrandIcon name="check" size={16} />
+                      <T>Done</T>
+                    </Show>
+                  </p>
+                </div>
+                <DittoSays testid="setup-ready">
                   <Show
                     when={answered() === "connected"}
-                    fallback={<T>Not now</T>}
+                    fallback={
+                      <T>No problem. Ask me anything to get started.</T>
+                    }
                   >
-                    <BrandIcon name="check" size={16} />
-                    <T>Done</T>
+                    <T>Great. Ask me anything to get started.</T>
                   </Show>
-                </p>
-              </div>
-              <DittoSays testid="setup-ready">
-                <Show
-                  when={answered() === "connected"}
-                  fallback={<T>No problem. Ask me anything to get started.</T>}
-                >
-                  <T>Great. Ask me anything to get started.</T>
-                </Show>
-              </DittoSays>
-            </>
-          )}
+                </DittoSays>
+              </>
+            )}
+          </Show>
         </Show>
       </Show>
 

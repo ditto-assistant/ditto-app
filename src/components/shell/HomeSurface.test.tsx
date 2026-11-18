@@ -305,6 +305,23 @@ describe("ThreadEmptyState", () => {
     )
   })
 
+  it("drops the static no-apps task under inbox-first setup (DITTO-2777)", () => {
+    appsMocks.connected = false
+    setTestFlags({ inbox_first_setup: true })
+    render(() => <ThreadEmptyState />)
+    // With nothing connected the static task can only give a generic plan,
+    // so the account gets its suggestions instead.
+    expect(
+      screen.queryByRole("button", { name: "Plan tomorrow morning" })
+    ).toBeNull()
+    expect(
+      screen.queryByText(/Start with a small task, no connected apps needed/)
+    ).toBeNull()
+    const starters = screen.getByRole("group", { name: "Start with a prompt" })
+    expect(starters.querySelector("[data-primary-starter]")).toBeNull()
+    expect(starters.querySelectorAll("button").length).toBeGreaterThan(0)
+  })
+
   it("keeps a person's existing draft when a starter is pressed", async () => {
     appsMocks.connected = false
     render(() => <ThreadEmptyState />)

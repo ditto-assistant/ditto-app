@@ -28,6 +28,7 @@ import { useAllServices } from "@/hooks/useAllServices"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { settingsHeld } from "@/lib/settingsHold"
+import { useProviderKeysInSetup } from "@/components/onboarding/conversationalOnboardingState"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   useModelCuration,
@@ -166,6 +167,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     manualModelAccess(resourceBilling.snapshot(), savedKeys())
   const autoOnly = () =>
     resourceBilling.snapshot() === undefined || modelAccess() === "auto"
+  // During setup the keys open as a card in the setup chat, which only that
+  // chat after consent, on screen, can draw (DITTO-2778).
+  const keysInSetup = useProviderKeysInSetup()
   const modelPrefs = useModelPreferences(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     autoOnly
@@ -721,7 +725,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               </T>
             </p>
             {/* Plans live in Settings, which setup keeps shut (DITTO-2778);
-                a provider key opens in the setup chat instead. */}
+                a provider key opens in the setup chat instead, and only
+                while that chat can draw it (agreed, on screen). Before
+                consent there is no action here at all. */}
             <Show
               when={settingsHeld()}
               fallback={
@@ -738,17 +744,19 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 </Button>
               }
             >
-              <Button
-                variant="outline"
-                class="mt-2"
-                data-testid="model-picker-add-key"
-                onClick={() => {
-                  props.onClose()
-                  openProviderKeys()
-                }}
-              >
-                <T>Add a provider key</T>
-              </Button>
+              <Show when={keysInSetup()}>
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  data-testid="model-picker-add-key"
+                  onClick={() => {
+                    props.onClose()
+                    openProviderKeys()
+                  }}
+                >
+                  <T>Add a provider key</T>
+                </Button>
+              </Show>
             </Show>
           </Show>
           <Show when={modelAccess() === "own_keys"}>

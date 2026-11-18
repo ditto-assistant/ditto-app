@@ -52,6 +52,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   onSettled,
   Show,
 } from "solid-js"
@@ -169,6 +171,13 @@ import {
   FeedTextTail,
   keptIndices,
 } from "./FeedLazy"
+import { messagingAppsCardApps } from "@/lib/systemNotificationEvent"
+
+// Drawn only during inbox-first setup (DITTO-2777), so it stays out of the
+// chat bundle.
+const MessagingAppsCard = lazy(
+  () => import("@/components/onboarding/MessagingAppsCard")
+)
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -1688,6 +1697,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   p.type === "compaction" && !!parseTurnCompaction(p.content)
               )}
           />
+        )
+      }
+      // A system notification's card (DITTO-2784). Only the chat apps card
+      // of inbox-first setup (DITTO-2777) is drawn; any other kind is
+      // skipped, and the text part before it carries the message.
+      case "ditto_card": {
+        const apps = messagingAppsCardApps(part.content)
+        if (!apps) return null
+        return (
+          <Loading fallback={null}>
+            <MessagingAppsCard apps={apps} />
+          </Loading>
         )
       }
       case "text":

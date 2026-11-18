@@ -91,6 +91,12 @@ vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <p>Provider keys form</p>,
 }))
+// Every flag off: the setup chat's own connect step. Inbox-first setup has
+// its own tests (InboxFirstSetup.test.tsx).
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 
 describe("ConversationalWelcome", () => {
   beforeEach(() => {

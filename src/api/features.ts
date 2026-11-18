@@ -38,6 +38,11 @@ export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
 // cards instead of the welcome modal. Ships off; with it off the first run is
 // exactly the welcome modal. Fails closed while flags are unresolved.
 export const FLAG_CONVERSATIONAL_ONBOARDING = "conversational_onboarding"
+// Inbox-first setup (DITTO-2777): right after the Terms, Ditto asks to help
+// with the inbox and offers Gmail in its chat; a "No, I'm good" gets the chat
+// apps instead, and the suggested agents come last. Needs conversational
+// onboarding. Ships off (omniaura.ai override); fails closed while unresolved.
+export const FLAG_INBOX_FIRST_SETUP = "inbox_first_setup"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"

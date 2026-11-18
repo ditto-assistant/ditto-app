@@ -22,8 +22,7 @@ import {
   clearSetupSteps,
   publishSetupSteps,
   setConversationalOnboarding,
-  useConversationalOnboarding,
-  welcomeOnScreen,
+  useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
 
 /**
@@ -55,7 +54,6 @@ export default function ConversationalOnboardingController(props: {
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
-  const phase = useConversationalOnboarding()
 
   // Fixed for this mount: the gate decides once.
   const reconsent = untrack(() => props.mode) === "reconsent"
@@ -75,15 +73,13 @@ export default function ConversationalOnboardingController(props: {
   // shortcut, say) is told when it opens, once; the way out of setup stays
   // Skip setup in the chat, which is not a way into Settings.
   const heldNotice = "onboarding:settings-held"
+  const keysInSetup = useProviderKeysInSetup()
   const stopAnswering = answerHeldSettingsRequests((tab) => {
     // Only the setup chat after consent, on screen, draws the keys card;
     // otherwise (before consent, a re-acceptance, another view) the request
-    // gets the notice like any other.
-    if (
-      tab === "models" &&
-      untrack(phase) === "agreed" &&
-      untrack(welcomeOnScreen)
-    ) {
+    // gets the notice like any other. The model picker reads the same
+    // condition, so it offers the keys only when this would show them.
+    if (tab === "models" && untrack(keysInSetup)) {
       // The keys are on screen in the chat: no reveal is left for a later
       // visit to Settings.
       finishProviderKeysReveal()

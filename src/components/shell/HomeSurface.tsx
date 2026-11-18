@@ -1,6 +1,10 @@
 import { queryData } from "@/lib/queryData"
 import { createMemo, createUniqueId, For, lazy, Loading, Show } from "solid-js"
-import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
+import {
+  FLAG_CHAT_CONNECTORS,
+  FLAG_CHAT_ONBOARDING,
+  FLAG_INBOX_FIRST_SETUP,
+} from "@/api/features"
 import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
@@ -119,10 +123,14 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
           : t(msg("What can I help with?"))))
   const surfaces = useSurfaceCoordinator()
   const hasConnectedApps = useHasConnectedApps()
+  // Inbox-first setup (DITTO-2777) replaces the static no-apps task: with
+  // nothing connected, "Plan tomorrow morning" can only give a generic answer.
+  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
   // A no-app task is safe before the connection reads settle, including when
   // either read fails. Only the optional setup nudge needs a confirmed empty
   // catalog, so existing connections never flash a setup request.
   const offerNoAppsStarter = () =>
+    !inboxFirst() &&
     !bot() &&
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
     hasConnectedApps() !== true
@@ -328,9 +336,14 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                 />
               </Loading>
               {/* Nothing to start until the person has agreed and answered
-                  the connect step. */}
+                  the connect step. Inbox-first setup has none at all: Ditto
+                  carries on in Main. */}
               <Show
-                when={onboardingPhase() === "agreed" && !setupConnectOpen()}
+                when={
+                  onboardingPhase() === "agreed" &&
+                  !setupConnectOpen() &&
+                  !inboxFirst()
+                }
               >
                 <div class="thread-zero-welcome-starters">{starterRow()}</div>
               </Show>
