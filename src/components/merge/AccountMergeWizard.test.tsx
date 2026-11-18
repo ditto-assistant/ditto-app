@@ -487,5 +487,12 @@ describe("AccountMergeWizard", () => {
     await submitAndConfirm(GMAIL.email)
     const notice = await screen.findByTestId("merge-run-notice")
     expect(notice).toHaveTextContent("still saving")
+    // Leaving the step ends the notice; coming back starts clean.
+    await fireEvent.click(screen.getByRole("button", { name: "Back" }))
+    flush()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    expect(screen.getByTestId("merge-step-review")).toBeInTheDocument()
+    expect(screen.queryByTestId("merge-run-notice")).toBeNull()
   })
 })

@@ -511,6 +511,11 @@ export function AccountMergeWizard(props: {
   const [runNotice, setRunNotice] = createSignal<
     { title: string; message: string } | undefined
   >()
+  // A notice explains the last submit on this step; leaving the step ends it,
+  // so coming back starts clean rather than showing an old reason.
+  createEffect(phase, (current) => {
+    if (current !== "review") setRunNotice(undefined)
+  })
   const noticeFor = (reason: ReviewBlockReason) => {
     const title = t(msg("The merge didn't start"))
     switch (reason) {
