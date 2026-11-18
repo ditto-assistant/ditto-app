@@ -13,6 +13,11 @@ import {
   Loading,
   Show,
 } from "solid-js"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
@@ -42,7 +47,6 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
-import { CodeSidebarPanel } from "@/components/code/CodeSidebarPanel"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -56,6 +60,12 @@ import "./StudioSidebar.css"
 const FilesSidebarDirectory = lazy(() =>
   import("../files/FilesSurface").then((module) => ({
     default: module.FilesSidebarDirectory,
+  }))
+)
+// The Code panel is only on screen in the Code view (DITTO-2802).
+const CodeSidebarPanel = lazy(() =>
+  import("@/components/code/CodeSidebarPanel").then((module) => ({
+    default: module.CodeSidebarPanel,
   }))
 )
 
@@ -296,7 +306,17 @@ function StudioDesktopSidebar(props: {
         </Show>
         <Show when={codeActive()}>
           <div class="studio-sidebar-scroll">
-            <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+            <Errored
+              fallback={
+                <p class="studio-sidebar-status" role="alert">
+                  <T>Couldn't load Code. Reload to try again.</T>
+                </p>
+              }
+            >
+              <Loading fallback={null}>
+                <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+              </Loading>
+            </Errored>
           </div>
         </Show>
         <Show when={studioActive()}>
@@ -382,6 +402,7 @@ function StudioDesktopSidebar(props: {
           settings={
             <SettingsButton
               active={settingsActive()}
+              rail
               onNavigate={props.onNavigate}
             />
           }
@@ -413,28 +434,45 @@ function BackToAgents(props: { onNavigate?: () => void }) {
   )
 }
 
-function SettingsButton(props: { active: boolean; onNavigate?: () => void }) {
+/**
+ * Settings, which turns into Back while Settings is open. On the rail it is
+ * named by a tooltip to its right, like the rail's other buttons.
+ */
+function SettingsButton(props: {
+  active: boolean
+  rail?: boolean
+  onNavigate?: () => void
+}) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const label = () =>
     props.active ? t(msg("Exit settings")) : t(msg("Settings"))
   return (
-    <button
-      type="button"
-      class={[
-        "studio-icon-button studio-footer-settings-icon",
-        { "is-selected": props.active },
-      ]}
-      aria-label={label()}
-      title={label()}
-      onClick={() => {
-        if (props.active) surfaces.returnFromSettings()
-        else surfaces.openSettings()
-        props.onNavigate?.()
-      }}
+    <Tooltip
+      placement="right"
+      gutter={10}
+      open={props.rail ? undefined : false}
     >
-      <BrandIcon name={props.active ? "back" : "sliders"} />
-    </button>
+      <TooltipTrigger
+        type="button"
+        class={[
+          "studio-icon-button studio-footer-settings-icon",
+          { "is-selected": props.active },
+        ]}
+        aria-label={label()}
+        title={props.rail ? undefined : label()}
+        onClick={() => {
+          if (props.active) surfaces.returnFromSettings()
+          else surfaces.openSettings()
+          props.onNavigate?.()
+        }}
+      >
+        <BrandIcon name={props.active ? "back" : "sliders"} />
+      </TooltipTrigger>
+      <Show when={props.rail}>
+        <TooltipContent class="studio-rail__tooltip">{label()}</TooltipContent>
+      </Show>
+    </Tooltip>
   )
 }
 

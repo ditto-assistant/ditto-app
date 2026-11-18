@@ -53385,6 +53385,118 @@
     "Use the desktop sidebar as a compact icon rail": {
       "hash": "8b62eab85bb1ef0d",
       "source": "Use the desktop sidebar as a compact icon rail"
+    },
+    "{{appName}} is coming soon.": {
+      "hash": "a4438669dc229fd4",
+      "source": "{{appName}} is coming soon."
+    },
+    "{{appName}} is connected.": {
+      "hash": "9d398e344f4dd1ed",
+      "source": "{{appName}} is connected."
+    },
+    "Connected. Taking you back…": {
+      "hash": "b90ae03941d04270",
+      "source": "Connected. Taking you back…"
+    },
+    "Connected. You can go back to the chat.": {
+      "hash": "748f454748b12712",
+      "source": "Connected. You can go back to the chat."
+    },
+    "Connecting chat apps comes with a paid plan. You can add one after setup.": {
+      "hash": "f43ae9e42506f31e",
+      "source": "Connecting chat apps comes with a paid plan. You can add one after setup."
+    },
+    "Finish signing in to {{appName}} in the window that opened. This chat updates when you're done.": {
+      "hash": "2d82868617e75abd",
+      "source": "Finish signing in to {{appName}} in the window that opened. This chat updates when you're done."
+    },
+    "Loading your apps…": {
+      "hash": "27024d6dfebaacec",
+      "source": "Loading your apps…"
+    },
+    "On paid plans": {
+      "hash": "e6c447e7b9ebc1d9",
+      "source": "On paid plans"
+    },
+    "Settings opens once setup is done.": {
+      "hash": "8b3db2fe344d028b",
+      "source": "Settings opens once setup is done."
+    },
+    "This app can't be connected right now.": {
+      "hash": "5d3fad6ac2eb781e",
+      "source": "This app can't be connected right now."
+    },
+    "Your apps couldn't load. Check your connection and try again.": {
+      "hash": "8182bbbce2c23e3f",
+      "source": "Your apps couldn't load. Check your connection and try again."
+    },
+    "Connect chat apps without leaving setup": {
+      "hash": "42dfad6c95168071",
+      "source": "Connect chat apps without leaving setup"
+    },
+    "Connect supported chat apps from their setup cards, with sign-in opening in a separate window when needed. Settings and other destinations stay out of the way until you finish setup.": {
+      "hash": "18b4f436b639670c",
+      "source": "Connect supported chat apps from their setup cards, with sign-in opening in a separate window when needed. Settings and other destinations stay out of the way until you finish setup."
+    },
+    "Live mode now uses a single model, so Voice & audio settings no longer show a Fast or Smart model choice.": {
+      "hash": "c55f15758eae0c62",
+      "source": "Live mode now uses a single model, so Voice & audio settings no longer show a Fast or Smart model choice."
+    },
+    "Live mode uses one model": {
+      "hash": "e509f120912c8c7e",
+      "source": "Live mode uses one model"
+    },
+    "Set up Ditto in chat": {
+      "hash": "00ee3c849b458f6b",
+      "source": "Set up Ditto in chat"
+    },
+    "Simpler Live settings": {
+      "hash": "fd3f045419008f09",
+      "source": "Simpler Live settings"
+    },
+    "Clearer Settings navigation": {
+      "source": "Clearer Settings navigation",
+      "hash": "ef984476dd6a4241"
+    },
+    "Couldn't load Code. Reload to try again.": {
+      "source": "Couldn't load Code. Reload to try again.",
+      "hash": "368960092d7826ad"
+    },
+    "Couldn't load remote control. Reload to try again.": {
+      "source": "Couldn't load remote control. Reload to try again.",
+      "hash": "622a9c4bb9374eca"
+    },
+    "Find your way around Settings": {
+      "source": "Find your way around Settings",
+      "hash": "03f5e418f969026a"
+    },
+    "The Settings button changes to a back arrow when you enter Settings, making it clear how to return. On the collapsed sidebar, tooltips identify Settings sections and the Settings or Exit settings button.": {
+      "source": "The Settings button changes to a back arrow when you enter Settings, making it clear how to return. On the collapsed sidebar, tooltips identify Settings sections and the Settings or Exit settings button.",
+      "hash": "40dbc2541a022fe8"
+    },
+    "Connector Chat, Code, Memories, Remote Control, and Quick Search now load when you open or use them, reducing work when Ditto starts. If Quick Search has trouble loading, it retries when you type again; Code and Remote Control show a reload hint if they cannot load.": {
+      "hash": "ef6511bd7a543c71",
+      "source": "Connector Chat, Code, Memories, Remote Control, and Quick Search now load when you open or use them, reducing work when Ditto starts. If Quick Search has trouble loading, it retries when you type again; Code and Remote Control show a reload hint if they cannot load."
+    },
+    "Less to load at startup": {
+      "hash": "5c4a5dd84219cbf1",
+      "source": "Less to load at startup"
+    },
+    "Load features when you need them": {
+      "hash": "a74a9ba787d74d2c",
+      "source": "Load features when you need them"
+    },
+    "Quicker agent selection": {
+      "hash": "9f9d904b56970fed",
+      "source": "Quicker agent selection"
+    },
+    "See your agent selection right away": {
+      "hash": "ccad4c2ad84db714",
+      "source": "See your agent selection right away"
+    },
+    "Selecting an agent now highlights its row immediately, before its chat opens. If you choose another chat or navigate elsewhere in the meantime, Ditto opens the destination you chose instead.": {
+      "hash": "ad4b118d4d1f069c",
+      "source": "Selecting an agent now highlights its row immediately, before its chat opens. If you choose another chat or navigate elsewhere in the meantime, Ditto opens the destination you chose instead."
     }
   }
 }
