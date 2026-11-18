@@ -16,6 +16,10 @@ const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
 }))
 
+// Settings entry points read the onboarding stage, scoped to this account.
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "launcher-user" }) }),
+}))
 vi.mock("./agentPane", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./agentPane")>()),
   useAgentPaneDirectory: () => ({
