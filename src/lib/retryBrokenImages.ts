@@ -68,13 +68,13 @@ export const retryBrokenImages = (doc: Document = document): number => {
   for (const image of doc.querySelectorAll("img")) {
     // A retry just restarted makes its image incomplete; one retry each.
     if (image.complete || retried.has(image)) continue
-    image.addEventListener(
-      "error",
-      () => {
-        if (Date.now() <= deadline) reload(image)
-      },
-      { once: true }
-    )
+    const onError = () => {
+      image.removeEventListener("load", onLoad)
+      if (Date.now() <= deadline) reload(image)
+    }
+    const onLoad = () => image.removeEventListener("error", onError)
+    image.addEventListener("error", onError, { once: true })
+    image.addEventListener("load", onLoad, { once: true })
   }
   return retried.size
 }

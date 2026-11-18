@@ -81,6 +81,15 @@ describe("retryBrokenImages", () => {
     expect(broken.writes).toEqual(["src=/a.png"])
   })
 
+  it("forgets the late retry once the image loads", () => {
+    trackFailedImages()
+    const pending = image("/p.png", false)
+    retryBrokenImages()
+    pending.element.dispatchEvent(new Event("load"))
+    fail(pending.element)
+    expect(pending.writes).toEqual([])
+  })
+
   it("skips images that left the page", () => {
     trackFailedImages()
     const gone = image("/gone.png", true)

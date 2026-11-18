@@ -75,6 +75,24 @@ describe("update-sw.js", () => {
     expect(signal?.aborted).toBe(true)
   })
 
+  it("drops a fetch from tracking only long after its headers arrived", async () => {
+    vi.useFakeTimers()
+    try {
+      const worker = loadWorker({ answer: true })
+      await worker.fetch("https://app.heyditto.ai/old.png")
+      const old = worker.calls[0].init?.signal
+      vi.advanceTimersByTime(10 * 60_000 + 1)
+      // The next fetch prunes the old one; an abandon no longer touches it.
+      await worker.fetch("https://app.heyditto.ai/new.png")
+      const recent = worker.calls[1].init?.signal
+      worker.message({ type: "DITTO_ABANDON_FETCHES" })
+      expect(old?.aborted).toBe(false)
+      expect(recent?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("ignores other messages", async () => {
     const worker = loadWorker()
     const image = worker.fetch("https://app.heyditto.ai/a.png")
