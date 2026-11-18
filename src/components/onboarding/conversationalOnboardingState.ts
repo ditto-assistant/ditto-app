@@ -37,24 +37,30 @@ const [setupSteps, setSetupSteps] = createSignal<{
   steps: SetupSteps
 } | null>(null)
 
+// The controller that owns the record: the newest to claim it. An older one
+// (an account switch) can neither publish over it nor clear it.
+let setupStepsOwner = 0
+
+/** ConversationalOnboardingController only, once per mount. */
+export function claimSetupSteps(): number {
+  setupStepsOwner += 1
+  return setupStepsOwner
+}
+
 /**
  * ConversationalOnboardingController only: the setup record it reads (the
  * server's, with any step this browser recorded and could not save).
  */
-export function publishSetupSteps(next: {
-  uid: string
-  steps: SetupSteps
-}): void {
-  setSetupSteps(next)
+export function publishSetupSteps(
+  owner: number,
+  next: { uid: string; steps: SetupSteps }
+): void {
+  if (owner === setupStepsOwner) setSetupSteps(next)
 }
 
-/**
- * ConversationalOnboardingController only, when it goes: clears its own
- * account's record, never one a newer controller (an account switch) has
- * published since.
- */
-export function clearSetupSteps(uid: string): void {
-  setSetupSteps((current) => (current?.uid === uid ? null : current))
+/** ConversationalOnboardingController only, when it goes. */
+export function clearSetupSteps(owner: number): void {
+  if (owner === setupStepsOwner) setSetupSteps(null)
 }
 
 /**

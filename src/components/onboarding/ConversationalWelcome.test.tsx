@@ -5,6 +5,7 @@ import type { ChatAppDiscoveryApp } from "@/components/chat-message/ChatAppConne
 import { closeSetupAside, openSetupAside } from "@/lib/setupAside"
 import ConversationalWelcome from "./ConversationalWelcome"
 import {
+  claimSetupSteps,
   type ConversationalOnboardingPhase,
   publishSetupSteps,
 } from "./conversationalOnboardingState"
@@ -210,6 +211,7 @@ describe("ConversationalWelcome", () => {
 
 // DITTO-2778: after consent, setup's connect step happens in the same chat.
 describe("ConversationalWelcome setup conversation", () => {
+  let owner = 0
   const apps: ChatAppDiscoveryApp[] = [
     {
       slug: "gmail",
@@ -230,7 +232,9 @@ describe("ConversationalWelcome setup conversation", () => {
     vi.clearAllMocks()
     patch.mutate.mockImplementation(async () => ({}))
     card.connected = []
-    publishSetupSteps({ uid: "u1", steps: { terms: "completed" } })
+    // This file stands in for the controller that owns the record.
+    owner = claimSetupSteps()
+    publishSetupSteps(owner, { uid: "u1", steps: { terms: "completed" } })
     closeSetupAside()
   })
 
@@ -272,7 +276,7 @@ describe("ConversationalWelcome setup conversation", () => {
   })
 
   it("folds the answered step into the person's reply, and Ditto carries on", () => {
-    publishSetupSteps({
+    publishSetupSteps(owner, {
       uid: "u1",
       steps: { terms: "completed", apps: "completed", inbox: "completed" },
     })
@@ -285,7 +289,7 @@ describe("ConversationalWelcome setup conversation", () => {
   })
 
   it("says Not now for a skipped step, and keeps it on another account's record", () => {
-    publishSetupSteps({
+    publishSetupSteps(owner, {
       uid: "u1",
       steps: { terms: "completed", apps: "skipped" },
     })
@@ -298,7 +302,7 @@ describe("ConversationalWelcome setup conversation", () => {
     )
     first.unmount()
     // Another account's record is not this one's answer.
-    publishSetupSteps({ uid: "u2", steps: { apps: "skipped" } })
+    publishSetupSteps(owner, { uid: "u2", steps: { apps: "skipped" } })
     agreed({ apps })
     expect(screen.queryByTestId("setup-connect-answer")).toBeNull()
     expect(card.rendered).toEqual(["gmail", "slack"])

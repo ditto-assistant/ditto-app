@@ -18,6 +18,7 @@ import { closeSetupAside, openSetupAside } from "@/lib/setupAside"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import {
+  claimSetupSteps,
   clearSetupSteps,
   publishSetupSteps,
   setConversationalOnboarding,
@@ -101,11 +102,12 @@ export default function ConversationalOnboardingController(props: {
   })
 
   // The setup chat's own steps read the same record the stage does.
+  const stepsOwner = claimSetupSteps()
   createEffect(
     () => props.steps(),
-    (steps) => publishSetupSteps({ uid: props.uid, steps })
+    (steps) => publishSetupSteps(stepsOwner, { uid: props.uid, steps })
   )
-  onCleanup(() => clearSetupSteps(props.uid))
+  onCleanup(() => clearSetupSteps(stepsOwner))
 
   createEffect(
     () => {

@@ -6,6 +6,7 @@ import { requestSettings } from "@/hooks/useHomeScreen"
 import { setupAside } from "@/lib/setupAside"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import {
+  claimSetupSteps,
   clearSetupSteps,
   markWelcomeOnScreen,
   publishSetupSteps,
@@ -117,24 +118,25 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
     flush()
   })
 
-  it("leaves a newer account's record alone when an old controller goes", () => {
+  it("never lets an older controller publish over or clear a newer one's record", () => {
     let read!: () => Steps
     const dispose = createRoot((dispose) => {
       read = useSetupSteps()
       return dispose
     })
+    // An account switch: the older controller's claim predates this one's,
+    // and its late publish and cleanup land in the same flush.
+    const older = claimSetupSteps()
     const view = mount()
     flush()
     expect(read()).toEqual({ terms: "completed" })
-    // An account switch: the new controller publishes, then the old one's
-    // cleanup lands in the same flush.
-    publishSetupSteps({
+    publishSetupSteps(older, {
       uid: "u1",
-      steps: { terms: "completed", apps: "skipped" },
+      steps: { terms: "completed", apps: "completed" },
     })
-    clearSetupSteps("u0")
+    clearSetupSteps(older)
     flush()
-    expect(read()).toEqual({ terms: "completed", apps: "skipped" })
+    expect(read()).toEqual({ terms: "completed" })
     view.unmount()
     flush()
     expect(read()).toEqual({})
