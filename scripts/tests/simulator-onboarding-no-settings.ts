@@ -3,7 +3,7 @@
  * Conversational onboarding never sends anyone to Settings (DITTO-2778).
  *
  * Walks a brand-new account (`?scenario=empty`, `conversational_onboarding`
- * on) through every onboarding stage on a desktop and a phone viewport:
+ * and the setup chat's `inbox_first_setup` on) through every onboarding stage on a desktop and a phone viewport:
  * consent, chat, connect (inbox and messaging decided), agents. At each stage
  * it opens every menu the stage reveals (the phone's app menu and chat menu,
  * the account menu, the launcher, the create sheet), presses the Settings
@@ -246,6 +246,8 @@ for (const [name, viewport] of [
     (window as any).__dittoSimulator.setFlags({
       conversational_onboarding: true,
       chat_onboarding: true,
+      // The setup chat (its connect step and keys card) ships behind this.
+      inbox_first_setup: true,
     })
   )
   await page.reload()

@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, onCleanup } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAppDiscoveryApp } from "@/components/chat-message/ChatAppConnectionsCard"
 import { closeSetupAside, openSetupAside } from "@/lib/setupAside"
+import { setTestFlags } from "@/test/featureFlags"
 import ConversationalWelcome from "./ConversationalWelcome"
 import {
   claimSetupSteps,
@@ -88,6 +89,11 @@ vi.mock("@/api/onboardingProfile", async (importOriginal) => ({
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
   useComposioConnectionCompletion: errors.completion,
 }))
+// The setup chat ships behind inbox_first_setup; every flag starts off.
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <p>Provider keys form</p>,
 }))
@@ -220,6 +226,7 @@ describe("ConversationalWelcome", () => {
   })
 
   it("folds into the person's own reply, with a quiet way out of setup", async () => {
+    setTestFlags({ inbox_first_setup: true })
     const [phase, setPhase] =
       createSignal<ConversationalOnboardingPhase>("consent")
     render(() => <ConversationalWelcome phase={phase()} />)
@@ -233,10 +240,58 @@ describe("ConversationalWelcome", () => {
     expect(screen.queryByTestId("setup-connect")).toBeNull()
     await fireEvent.click(screen.getByTestId("onboarding-skip"))
     expect(patch.mutate).toHaveBeenCalledWith({ dismissed: true })
+    setTestFlags({})
   })
 })
 
-// DITTO-2778: after consent, setup's connect step happens in the same chat.
+// With inbox_first_setup off (and while flags load), the welcome after
+// consent is exactly what shipped before the setup chat: Ditto's invitation
+// and Skip setup, whatever apps the account could connect.
+describe("ConversationalWelcome with the setup chat off", () => {
+  const apps: ChatAppDiscoveryApp[] = [
+    {
+      slug: "gmail",
+      name: "Gmail",
+      source: "composio",
+      connectionStatus: "available",
+      connectUrl: "/connections/apps?connect=gmail",
+    },
+  ]
+  beforeEach(() => {
+    vi.clearAllMocks()
+    patch.mutate.mockImplementation(async () => ({}))
+    setTestFlags({})
+  })
+
+  it("shows Ditto's invitation and Skip setup, not the connect step", () => {
+    render(() => <ConversationalWelcome phase="agreed" apps={apps} />)
+    expect(screen.getByTestId("consent-agreed")).toHaveTextContent("I agree")
+    expect(
+      screen.getByText("Thanks! Ask me anything to get started.")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("setup-connect")).toBeNull()
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+    expect(screen.queryByTestId("setup-ready")).toBeNull()
+    expect(screen.getByTestId("onboarding-skip")).toHaveTextContent(
+      "Skip setup"
+    )
+  })
+
+  it("skips setup with the same silent write as before", async () => {
+    patch.mutate.mockRejectedValueOnce(new Error("offline"))
+    render(() => <ConversationalWelcome phase="agreed" apps={apps} />)
+    await fireEvent.click(screen.getByTestId("onboarding-skip"))
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({ dismissed: true })
+    await Promise.resolve()
+    await Promise.resolve()
+    // No setup-chat notice or retry: the failure stays in this browser's
+    // mirror, as it did.
+    expect(errors.notifyError).not.toHaveBeenCalled()
+  })
+})
+
+// DITTO-2778: after consent, setup's connect step happens in the same chat,
+// behind inbox_first_setup.
 describe("ConversationalWelcome setup conversation", () => {
   let owner = 0
   const apps: ChatAppDiscoveryApp[] = [
@@ -263,7 +318,9 @@ describe("ConversationalWelcome setup conversation", () => {
     owner = claimSetupSteps()
     publishSetupSteps(owner, { uid: "u1", steps: { terms: "completed" } })
     closeSetupAside()
+    setTestFlags({ inbox_first_setup: true })
   })
+  afterEach(() => setTestFlags({}))
 
   const agreed = (props: { apps?: ChatAppDiscoveryApp[]; loading?: boolean }) =>
     render(() => (

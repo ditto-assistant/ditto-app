@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { setupAside } from "@/lib/setupAside"
+import { setTestFlags } from "@/test/featureFlags"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import {
   claimSetupSteps,
@@ -26,6 +27,11 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   usePatchOnboardingProfile: () => ({ mutate: vi.fn(async () => ({})) }),
 }))
+// The setup chat's keys card ships behind inbox_first_setup.
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openNewChat: vi.fn(),
@@ -58,9 +64,26 @@ describe("ConversationalOnboardingController in the setup chat (DITTO-2778)", ()
   beforeEach(() => {
     toast.mockClear()
     setSteps({ terms: "completed" })
+    setTestFlags({ inbox_first_setup: true })
     flush()
   })
-  afterEach(() => flush())
+  afterEach(() => {
+    setTestFlags({})
+    flush()
+  })
+
+  it("gives every held request the notice while the setup chat is off", () => {
+    // As before the setup chat: no keys card to answer with.
+    setTestFlags({})
+    const view = mount()
+    flush()
+    requestSettings("models")
+    flush()
+    expect(setupAside()).toBeNull()
+    expect(toast).toHaveBeenCalledOnce()
+    view.unmount()
+    flush()
+  })
 
   it("answers a held request for the provider keys with the chat's own card", () => {
     const view = mount()

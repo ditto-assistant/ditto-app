@@ -1,6 +1,10 @@
 import { queryData } from "@/lib/queryData"
 import { createMemo, createUniqueId, For, lazy, Loading, Show } from "solid-js"
-import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
+import {
+  FLAG_CHAT_CONNECTORS,
+  FLAG_CHAT_ONBOARDING,
+  FLAG_INBOX_FIRST_SETUP,
+} from "@/api/features"
 import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
@@ -143,9 +147,11 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     !bot() &&
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId))
   const chatConnectors = useFeature(FLAG_CHAT_CONNECTORS)
-  // The setup chat's connect step offers the same apps (DITTO-2778).
+  // The setup chat's connect step offers the same apps (DITTO-2778). It ships
+  // behind its flag: off, the welcome after consent is unchanged.
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
   const setupConnect = () =>
-    welcomeConversation() && onboardingPhase() === "agreed"
+    setupChat() && welcomeConversation() && onboardingPhase() === "agreed"
   const loadOnboardingConnectors = createMemo(
     () => (greetNewUser() || setupConnect()) && chatConnectors()
   )
@@ -179,6 +185,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   const setupSteps = useSetupSteps()
   // The starters wait for the connect step: one thing at a time.
   const setupConnectOpen = () =>
+    setupConnect() &&
     connectStepOpen(
       onboardingAppsLoading() ? undefined : onboardingApps(),
       setupSteps()

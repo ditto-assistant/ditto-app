@@ -5,8 +5,10 @@ import {
   onSettled,
   untrack,
 } from "solid-js"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { onboardingStage } from "@/lib/onboardingStage"
@@ -56,6 +58,8 @@ export default function ConversationalOnboardingController(props: {
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
   const phase = useConversationalOnboarding()
+  // The setup chat (and its keys card) ships behind its flag.
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
 
   // Fixed for this mount: the gate decides once.
   const reconsent = untrack(() => props.mode) === "reconsent"
@@ -77,10 +81,11 @@ export default function ConversationalOnboardingController(props: {
   const heldNotice = "onboarding:settings-held"
   const stopAnswering = answerHeldSettingsRequests((tab) => {
     // Only the setup chat after consent, on screen, draws the keys card;
-    // otherwise (before consent, a re-acceptance, another view) the request
-    // gets the notice like any other.
+    // otherwise (its flag off, before consent, a re-acceptance, another
+    // view) the request gets the notice like any other.
     if (
       tab === "models" &&
+      untrack(setupChat) &&
       untrack(phase) === "agreed" &&
       untrack(welcomeOnScreen)
     ) {

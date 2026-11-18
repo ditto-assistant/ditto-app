@@ -409,6 +409,8 @@ describe("connecting a chat app during setup", () => {
   })
 
   it("hands its footer what is connected, and connects Gmail with no reply in another chat", async () => {
+    // The setup chat (DITTO-2778) ships behind its flag.
+    setTestFlags({ chat_app_discovery: true, inbox_first_setup: true })
     const gmail: ChatAppDiscoveryApp = {
       slug: "gmail",
       name: "Gmail",
@@ -472,6 +474,38 @@ describe("connecting a chat app during setup", () => {
     popup.closed = false
     render(() => <ChatAppConnectionsCard apps={[gmail]} />)
     expect(await connect()).toMatchObject({
+      replyTarget: { threadId: "main" },
+    })
+    popup.closed = true
+  })
+
+  it("asks for Ditto's reply as before when the setup chat is off", async () => {
+    // In onboarding, with inbox_first_setup off: the card connects exactly
+    // as it does on main, reply target and all.
+    const gmail: ChatAppDiscoveryApp = {
+      slug: "gmail",
+      name: "Gmail",
+      source: "composio",
+      connectionStatus: "available",
+      connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
+    }
+    const popup = {
+      closed: false,
+      close: vi.fn(),
+      location: { href: "" },
+    } as unknown as Window & { closed: boolean }
+    vi.spyOn(window, "open").mockReturnValue(popup)
+    composio.mutate.mockReset().mockResolvedValue({
+      redirectUrl: "https://connect.example/authorize",
+      connectedAccountId: "ca-1",
+    })
+    render(() => (
+      <ChatAppConnectionsCard apps={[gmail, tile("telegram", "Telegram")]} />
+    ))
+    await readyTile("Telegram")
+    await fireEvent.click(screen.getByRole("button", { name: "Connect Gmail" }))
+    await waitFor(() => expect(composio.mutate).toHaveBeenCalledOnce())
+    expect(composio.mutate.mock.calls[0]![0]).toMatchObject({
       replyTarget: { threadId: "main" },
     })
     popup.closed = true

@@ -28,6 +28,8 @@ import { useAllServices } from "@/hooks/useAllServices"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { settingsHeld } from "@/lib/settingsHold"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   useModelCuration,
@@ -166,6 +168,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     manualModelAccess(resourceBilling.snapshot(), savedKeys())
   const autoOnly = () =>
     resourceBilling.snapshot() === undefined || modelAccess() === "auto"
+  // The setup chat's keys card ships behind its flag; off, the picker offers
+  // plans as it always has.
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
   const modelPrefs = useModelPreferences(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     autoOnly
@@ -721,9 +726,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               </T>
             </p>
             {/* Plans live in Settings, which setup keeps shut (DITTO-2778);
-                a provider key opens in the setup chat instead. */}
+                with the setup chat on, a provider key opens there instead. */}
             <Show
-              when={settingsHeld()}
+              when={setupChat() && settingsHeld()}
               fallback={
                 <Button
                   variant="outline"
