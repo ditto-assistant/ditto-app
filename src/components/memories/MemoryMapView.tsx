@@ -1398,7 +1398,11 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
               })),
             })
           }
-        )
+          )
+          .catch(() => {
+            // A failed search offers nothing rather than an older answer.
+            if (seq === offMapSeq) setOffMapFound(undefined)
+          })
       }, OFF_MAP_SEARCH_DELAY_MS)
       return () => window.clearTimeout(timer)
     }

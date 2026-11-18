@@ -497,15 +497,32 @@ export function AccountMergeWizard(props: {
   const confirmAndRun = () => {
     if (!canContinue("review", gate())) return
     const deleted = sourceEmail() || sourceName()
+    // Requesting only asks the other account; nothing is deleted until it
+    // approves, so say that rather than "deleted, can't be undone".
+    const requesting = mode() === "source_only" && !pendingRequestId()
     showConfirmationDialog({
-      title: t(msg("Delete {{account}}?"), { account: deleted }),
-      content: t(
-        msg(
-          "Its Spaces, chats, files and purchased credits move into {{target}}. Then {{account}} is deleted and can't be signed in to again. This can't be undone."
-        ),
-        { account: deleted, target: targetName() }
-      ),
-      confirmLabel: t(msg("Delete {{account}}"), { account: deleted }),
+      title: requesting
+        ? t(msg("Merge {{account}} into {{target}}?"), {
+            account: deleted,
+            target: targetName(),
+          })
+        : t(msg("Delete {{account}}?"), { account: deleted }),
+      content: requesting
+        ? t(
+            msg(
+              "{{target}} is asked to approve. If it does, {{account}}'s Spaces, chats, files and purchased credits move there and {{account}} is deleted."
+            ),
+            { account: deleted, target: targetName() }
+          )
+        : t(
+            msg(
+              "Its Spaces, chats, files and purchased credits move into {{target}}. Then {{account}} is deleted and can't be signed in to again. This can't be undone."
+            ),
+            { account: deleted, target: targetName() }
+          ),
+      confirmLabel: requesting
+        ? t(msg("Send merge request"))
+        : t(msg("Delete {{account}}"), { account: deleted }),
       variant: "destructive",
       onConfirm: () => void runMerge(),
     })

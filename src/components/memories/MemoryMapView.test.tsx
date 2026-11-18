@@ -237,3 +237,13 @@ it("offers subjects the map does not draw when the search matches them", async (
   })
   expect(panel).toHaveTextContent("Biscuit")
 })
+
+it("offers nothing when the whole-graph subject search fails", async () => {
+  mocks.searchSubjects.mockRejectedValue(new Error("network"))
+  const search = await openMap()
+  fireEvent.input(search, { target: { value: "Biscuit" } })
+  flush()
+  await waitFor(() => expect(mocks.searchSubjects).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(screen.queryByTestId("memory-map-off-map-matches")).toBeNull()
+})

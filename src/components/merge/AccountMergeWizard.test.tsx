@@ -361,7 +361,18 @@ describe("AccountMergeWizard", () => {
     expect(screen.getByTestId("merge-accounts-submit")).toHaveTextContent(
       "Request merge"
     )
-    await submitAndConfirm(ME.email)
+    // A request deletes nothing until the other account approves, and the
+    // confirmation says so instead of "Delete …".
+    await fireEvent.click(screen.getByTestId("merge-accounts-submit"))
+    expect(
+      await screen.findByText(/other@work\.com is asked to approve/)
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: `Delete ${ME.email}` })
+    ).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Send merge request" })
+    )
     await waitFor(() =>
       expect(screen.getByTestId("merge-step-waiting")).toHaveTextContent(
         "Waiting for other@work.com to approve"

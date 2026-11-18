@@ -123,7 +123,11 @@ export function useMergeTargetSpaces(target: Accessor<MergeSide | null>) {
 async function invalidateAfterAccountMerge(
   queryClient: ReturnType<typeof useQueryClient>
 ): Promise<void> {
-  await queryClient.invalidateQueries()
+  // Except the preview: it reads as the account that was just merged away,
+  // which can no longer sign in, so refetching it only fails.
+  await queryClient.invalidateQueries({
+    predicate: (query) => query.queryKey[0] !== PREVIEW_KEY,
+  })
 }
 
 /**
