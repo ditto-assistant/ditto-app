@@ -20,8 +20,6 @@ const rollouts = vi.hoisted(() => ({
   exposureOutcome: "done" as "done" | "retry",
   exposureThrows: false,
   throwAssignment: false,
-  // Resolved with each report's outcome once the mock has answered.
-  settled: [] as Array<PromiseWithResolvers<void>>,
   // When set, the next report stays in flight until it resolves.
   holdExposure: undefined as undefined | PromiseWithResolvers<void>,
 }))
@@ -46,9 +44,6 @@ vi.mock("@/api/featureRollouts", async (importOriginal) => ({
       const hold = rollouts.holdExposure
       rollouts.holdExposure = undefined
       if (hold) await hold.promise
-      const settled = Promise.withResolvers<void>()
-      rollouts.settled.push(settled)
-      queueMicrotask(() => settled.resolve())
       if (rollouts.exposureThrows) throw new Error("network")
       return rollouts.exposureOutcome
     }
@@ -155,7 +150,6 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     rollouts.exposureOutcome = "done"
     rollouts.exposureThrows = false
     rollouts.throwAssignment = false
-    rollouts.settled = []
     rollouts.holdExposure = undefined
     invalidated.length = 0
     flagsStale.value = false
@@ -396,21 +390,50 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
   })
 
-  it("retries a failed report on a later render, and keys reports by account", async () => {
-    rollouts.exposureOutcome = "retry"
-    const first = render(() => <ConversationalWelcome phase="agreed" />)
-    await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
-    first.unmount()
-    // The failed report has been answered and released its hold.
-    await rollouts.settled[0].promise
-    await waitFor(() => expect(exposureHeldForTests("u1", ROLLOUT)).toBe(false))
-    rollouts.exposureOutcome = "done"
-    const second = render(() => <ConversationalWelcome phase="agreed" />)
-    await waitFor(() => expect(rollouts.exposures).toHaveLength(2))
-    second.unmount()
-    account.uid = "u2"
-    render(() => <ConversationalWelcome phase="agreed" />)
-    await waitFor(() => expect(rollouts.exposures).toHaveLength(3))
-    expect(rollouts.exposures.map((e) => e.uid)).toEqual(["u1", "u1", "u2"])
+  it("keeps the retry delay and attempt cap across visibility events", async () => {
+    vi.useFakeTimers()
+    try {
+      rollouts.exposureOutcome = "retry"
+      render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rollouts.exposures).toHaveLength(1)
+      for (const callback of intersectionCallbacks) notifyIntersection(callback)
+      document.dispatchEvent(new Event("visibilitychange"))
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(rollouts.exposures).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(30_001)
+      expect(rollouts.exposures).toHaveLength(4)
+      for (const callback of intersectionCallbacks) notifyIntersection(callback)
+      document.dispatchEvent(new Event("visibilitychange"))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(rollouts.exposures).toHaveLength(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("shares retry delay across remounts and keys reports by account", async () => {
+    vi.useFakeTimers()
+    try {
+      rollouts.exposureOutcome = "retry"
+      const first = render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rollouts.exposures).toHaveLength(1)
+      first.unmount()
+      expect(exposureHeldForTests("u1", ROLLOUT)).toBe(false)
+      rollouts.exposureOutcome = "done"
+      const second = render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(rollouts.exposures).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(rollouts.exposures).toHaveLength(2)
+      second.unmount()
+      account.uid = "u2"
+      render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rollouts.exposures.map((e) => e.uid)).toEqual(["u1", "u1", "u2"])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

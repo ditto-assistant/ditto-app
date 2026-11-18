@@ -187,9 +187,11 @@ function sendReport(
   uid: string,
   exposure: { rollout: string; variant: RolloutVariant; surface: string }
 ): void {
-  if (reported.has(key)) return
+  const attempted = attempts.get(key) ?? 0
+  if (reported.has(key) || retryTimers.has(key) || attempted >= MAX_ATTEMPTS)
+    return
   reported.add(key)
-  attempts.set(key, (attempts.get(key) ?? 0) + 1)
+  attempts.set(key, attempted + 1)
   void reportRolloutExposure(exposure.rollout, uid, {
     variant: exposure.variant,
     surface: exposure.surface,
@@ -198,8 +200,7 @@ function sendReport(
     .then((outcome) => {
       if (outcome !== "retry") return
       reported.delete(key)
-      if ((attempts.get(key) ?? 0) >= MAX_ATTEMPTS || retryTimers.has(key))
-        return
+      if (attempted + 1 >= MAX_ATTEMPTS) return
       retryTimers.set(
         key,
         setTimeout(() => {
