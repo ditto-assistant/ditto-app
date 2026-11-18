@@ -72,6 +72,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 })
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   client.clear()
   vi.unstubAllEnvs()
@@ -453,6 +454,7 @@ it("lets a tapped web push route a cold launch and keeps the tap out of the URL"
   // In the app the tap routes on mount, before auth settles and the startup
   // path is hydrated; that hydration must not put the launch surface back.
   authLoading.set(true)
+  vi.useFakeTimers({ shouldAdvanceTime: true })
   mount(
     `/?${WEB_PUSH_CLICK_PARAM}=${encodeURIComponent(JSON.stringify(tap))}`,
     true
@@ -463,7 +465,8 @@ it("lets a tapped web push route a cold launch and keeps the tap out of the URL"
   await waitFor(() => expect(window.location.pathname).toBe("/friends"))
   expect(mainSurface()).toBe("friends")
   // Neither the launch view nor a later reflection puts the tap back.
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await vi.runOnlyPendingTimersAsync()
+  vi.useRealTimers()
   expect(window.location.search).toBe("")
   expect(mainSurface()).toBe("friends")
 })

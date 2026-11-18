@@ -19,7 +19,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "@/lib/toast"
 import { msg, T, useT, Var } from "@/i18n"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
-import { isMainThread } from "@/components/threads/agentFolders"
+import { isMainThread, sessionAgentId } from "@/components/threads/agentFolders"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
@@ -42,6 +42,7 @@ import {
   type AgentToolMode,
   AgentToolPicker,
 } from "@/components/threads/AgentToolPicker"
+import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
 import { AgentModelField } from "@/components/threads/AgentModelField"
 import {
   useAgentTools,
@@ -565,10 +566,16 @@ export function NewThreadModal() {
             }
           >
             {(session) => (
-              <AgentModelField
-                threadId={session().id}
-                kgId={activeKgID() ?? ""}
-              />
+              <>
+                <AgentModelField
+                  threadId={session().id}
+                  kgId={activeKgID() ?? ""}
+                />
+                {/* Publishing to anyone on Ditto with a fee per message
+                    (DITTO-2182). Renders nothing unless the backend says
+                    it is available for this account. */}
+                <AgentPublishSection agentId={sessionAgentId(session())} />
+              </>
             )}
           </Show>
 

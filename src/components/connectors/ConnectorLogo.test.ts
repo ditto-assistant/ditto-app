@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it } from "vitest"
 import ConnectorLogo, { presentationalSvg, swayableSvg } from "./ConnectorLogo"
@@ -119,13 +120,26 @@ it.each([
   expect(container.querySelector("svg.text-muted-foreground")).toBeNull()
 })
 
-it.each([
-  [{ logoKey: "leadpoet", provider: "mcp-leadpoet" }],
-  [{ provider: "mcp-leadpoet" }],
-])("shows Leadpoet's own mark for %o", (props) => {
-  const { container } = render(() => ConnectorLogo(props))
-  expect(container.querySelector("img")?.getAttribute("src")).toBe(
-    "/assets/integrations/leadpoet-mark.svg"
+it("draws a branded connector's API-served logo over any bundled mark", () => {
+  const url = "https://api.example/api/v5/branded-connectors/acme/logo?v=1"
+  const { container } = render(() =>
+    ConnectorLogo({ logoKey: "slack", logoUrl: url })
   )
+  expect(container.querySelector("img")?.getAttribute("src")).toBe(url)
   expect(container.querySelector("svg.text-muted-foreground")).toBeNull()
+})
+
+it("falls back from an API-served logo that fails to load", () => {
+  const { container } = render(() =>
+    ConnectorLogo({
+      logoKey: "unbranded",
+      logoUrl: "https://api.example/broken.svg",
+    })
+  )
+  const img = container.querySelector("img")
+  expect(img).not.toBeNull()
+  img?.dispatchEvent(new Event("error"))
+  flush()
+  expect(container.querySelector("img")).toBeNull()
+  expect(container.querySelector("svg.text-muted-foreground")).not.toBeNull()
 })

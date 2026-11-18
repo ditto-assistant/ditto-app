@@ -4,6 +4,7 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import HomeSurface, { ThreadEmptyState } from "./HomeSurface"
 import { setTestFlags } from "@/test/featureFlags"
+import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { setMainSurface } from "@/hooks/useHomeScreen"
 import { type Connector, ConnectorSchema } from "@/api/connectors"
 import {
@@ -140,6 +141,13 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openNewChat: mocks.openNewChat,
     openSettings: mocks.openSettings,
   }),
+}))
+
+// The welcome conversation has its own tests; here it only marks its place.
+vi.mock("@/components/onboarding/ConversationalWelcome", () => ({
+  default: (props: { phase: string }) => (
+    <div data-testid="welcome-stub" data-phase={props.phase} />
+  ),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -305,6 +313,23 @@ describe("ThreadEmptyState", () => {
     )
   })
 
+  it("drops the static no-apps task under inbox-first setup (DITTO-2777)", () => {
+    appsMocks.connected = false
+    setTestFlags({ inbox_first_setup: true })
+    render(() => <ThreadEmptyState />)
+    // With nothing connected the static task can only give a generic plan,
+    // so the account gets its suggestions instead.
+    expect(
+      screen.queryByRole("button", { name: "Plan tomorrow morning" })
+    ).toBeNull()
+    expect(
+      screen.queryByText(/Start with a small task, no connected apps needed/)
+    ).toBeNull()
+    const starters = screen.getByRole("group", { name: "Start with a prompt" })
+    expect(starters.querySelector("[data-primary-starter]")).toBeNull()
+    expect(starters.querySelectorAll("button").length).toBeGreaterThan(0)
+  })
+
   it("keeps a person's existing draft when a starter is pressed", async () => {
     appsMocks.connected = false
     render(() => <ThreadEmptyState />)
@@ -448,6 +473,44 @@ describe("ThreadEmptyState", () => {
     expect(
       screen.queryByRole("button", { name: "Use Ditto in ChatGPT or Claude" })
     ).not.toBeInTheDocument()
+  })
+})
+
+// After consent: with inbox_first_setup on, the setup chat asks about the
+// inbox and Ditto carries on in Main, with no starters (DITTO-2777); off, the
+// starters show at once, as before the setup chat.
+describe("ThreadEmptyState after consent", () => {
+  const agreed = () => {
+    setConversationalOnboarding({ uid: "empty-state-user", stage: "chat" })
+    flush()
+  }
+  const starters = () => document.querySelector(".thread-zero-welcome-starters")
+
+  it("shows the starters right away while the setup chat is off", async () => {
+    setTestFlags({ chat_connectors: true })
+    agreed()
+    try {
+      render(() => <ThreadEmptyState />)
+      expect(await screen.findByTestId("welcome-stub")).toHaveAttribute(
+        "data-phase",
+        "agreed"
+      )
+      expect(starters()).not.toBeNull()
+    } finally {
+      setConversationalOnboarding(null, { teardown: true })
+    }
+  })
+
+  it("offers no starters after consent with the setup chat on", async () => {
+    setTestFlags({ chat_connectors: true, inbox_first_setup: true })
+    agreed()
+    try {
+      render(() => <ThreadEmptyState />)
+      expect(await screen.findByTestId("welcome-stub")).toBeInTheDocument()
+      expect(starters()).toBeNull()
+    } finally {
+      setConversationalOnboarding(null, { teardown: true })
+    }
   })
 })
 

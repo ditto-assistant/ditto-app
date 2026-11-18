@@ -8,6 +8,10 @@ import telegramIcon from "@/components/connectors/brand-icons/telegram.svg?raw"
 import whatsappIcon from "@/components/connectors/brand-icons/whatsapp.svg?raw"
 import { resolveShareURL } from "@/lib/apiBase"
 import {
+  brandedConnectorForMcpMention,
+  brandedConnectorLogoURL,
+} from "@/lib/brandedConnectors"
+import {
   memoryMentionPattern,
   memoryMentionTokenSource,
 } from "@/lib/memoryLinks"
@@ -40,6 +44,9 @@ const memoryIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stro
 const genericAppIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>`
 const workflowIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>`
 const serverIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>`
+
+const logoMarkup = (url: string) =>
+  `<img src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}" alt="" aria-hidden="true" />`
 
 const appLabels: Record<string, string> = {
   composio: "Composio",
@@ -161,6 +168,19 @@ export const resolveContextMentionDisplay = (
     }
   }
   if (kind === "mcp_server") {
+    // A branded connector's server reads as its app, not as an MCP server.
+    const connector = brandedConnectorForMcpMention(id)
+    if (connector) {
+      const displayLabel = label || connector.name
+      const logo = brandedConnectorLogoURL(connector)
+      return {
+        kind,
+        id,
+        label: displayLabel,
+        accessibleLabel: `App: ${displayLabel}`,
+        iconMarkup: logo ? logoMarkup(logo) : genericAppIcon,
+      }
+    }
     const displayLabel = label || humanizeContextMention(id)
     return {
       kind,

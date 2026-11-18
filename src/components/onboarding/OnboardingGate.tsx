@@ -1,6 +1,9 @@
 import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect, createSignal, lazy, Loading, Show } from "solid-js"
-import { FLAG_CHAT_ONBOARDING } from "@/api/features"
+import {
+  FLAG_CHAT_ONBOARDING,
+  FLAG_CONVERSATIONAL_ONBOARDING,
+} from "@/api/features"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
@@ -11,10 +14,21 @@ import {
 } from "@/hooks/useTermsOfService"
 import { isCrossToolIntent } from "@/api/crossTool"
 import { readCrossToolIntent } from "@/lib/crossToolIntent"
-import { effectiveOnboardingProfile } from "@/lib/onboardingLocalState"
+import { inConversationalOnboarding } from "@/lib/conversationalOnboarding"
+import {
+  effectiveOnboardingProfile,
+  onboardingLocalRevision,
+} from "@/lib/onboardingLocalState"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { decideOnboardingGate } from "./onboardingGateDecision"
+import ConversationalOnboardingController from "./ConversationalOnboardingController"
+import { noteOnboardingGateSettled } from "./conversationalOnboardingState"
+import {
+  clearsStageHintOnRepeat,
+  conversationalModeFor,
+  decideOnboardingGate,
+  nextGateAction,
+} from "./onboardingGateDecision"
 
 // Only a brand-new account ever opens it, so it stays out of the shell bundle.
 const WelcomeGateModal = lazy(() =>
@@ -49,10 +63,30 @@ export default function OnboardingGate() {
   const profile = useOnboardingProfile()
   const flagsCurrent = useFeaturesCurrent()
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  const conversational = useFeature(FLAG_CONVERSATIONAL_ONBOARDING)
+  // The account this mount met in Ditto's chat (conversational onboarding).
+  const [conversationalUid, setConversationalUid] = createSignal<string | null>(
+    null
+  )
+  const [conversationalMode, setConversationalMode] = createSignal<
+    "onboarding" | "reconsent"
+  >("onboarding")
   const [welcome, setWelcome] = createSignal<{
     needsTerms: boolean
     chat: boolean
   } | null>(null)
+
+  // The account's setup record as this browser should act on it, and whether
+  // it has accepted the current Terms. Read in tracked scopes only.
+  const effectiveProfile = () =>
+    effectiveOnboardingProfile(
+      user()?.uid ?? "",
+      profile.profile(),
+      profile.unavailable()
+    )
+  const termsAccepted = () =>
+    skipTOSForLocalTesting() ||
+    hasAcceptedCurrentTOS(tos.status, tos.tos, user()?.uid)
 
   // A plain signal written from an effect, not a getter or memo over the
   // profile query: the count query's options must not depend on another
@@ -63,11 +97,7 @@ export default function OnboardingGate() {
     () => {
       const uid = user()?.uid ?? ""
       if (!uid || !profile.settled()) return false
-      return !effectiveOnboardingProfile(
-        uid,
-        profile.profile(),
-        profile.unavailable()
-      ).finished
+      return !effectiveProfile().finished
     },
     (next) => {
       setNeedsCount(next)
@@ -83,7 +113,14 @@ export default function OnboardingGate() {
     retry: 1,
   })
 
-  let decided = false
+  // Accounts the gate has decided for during this mount. The gate stays
+  // mounted across in-app account switches: switching back to an account
+  // never repeats its one-time effects (welcome, navigation, settlement),
+  // but reopens Ditto's chat setup if its fresh decision still asks for it.
+  const decidedUids = new Set<string>()
+  // The account of the last settled result, to tell a return from a switch
+  // apart from a refetch for the account already on screen.
+  let lastResultUid: string | undefined
   createEffect(
     () => {
       const uid = user()?.uid ?? ""
@@ -94,11 +131,7 @@ export default function OnboardingGate() {
       if (!flagsCurrent()) return
       const skipTOS = skipTOSForLocalTesting()
       const tosKnown = skipTOS || (!!tos.status && !!tos.tos)
-      const effective = effectiveOnboardingProfile(
-        uid,
-        profile.profile(),
-        profile.unavailable()
-      )
+      const effective = effectiveProfile()
       const countValue = count.isSuccess
         ? (untrackedQueryData(count)?.count ?? 0)
         : count.isError
@@ -106,24 +139,64 @@ export default function OnboardingGate() {
             1
           : null
       const recorded = profile.profile()
-      return decideOnboardingGate({
+      const tosAccepted = termsAccepted()
+      const decision = decideOnboardingGate({
         crossTool:
           isCrossToolIntent(recorded.lastTouch.intent) ||
           isCrossToolIntent(recorded.acquisition.intent) ||
           !!readCrossToolIntent(uid),
         tosKnown,
-        tosAccepted: skipTOS || hasAcceptedCurrentTOS(tos.status, tos.tos, uid),
+        tosAccepted,
         profileSettled: profile.settled(),
         finished: effective.finished,
         conversationCount: countValue,
         path: location.pathname,
         search: location.search,
+        conversational: conversational(),
+        inConversationalOnboarding: inConversationalOnboarding({
+          everAcceptedTerms: tos.status?.ever_accepted,
+          profile: effective,
+          finished: effective.finished,
+        }),
+        neverAcceptedTerms: !tosAccepted && tos.status?.ever_accepted === false,
+        reacceptance: !tosAccepted && tos.status?.ever_accepted === true,
       })
+      return { uid, decision, finished: effective.finished }
     },
-    (decision) => {
-      if (decided || !decision || decision.kind === "wait") return
-      decided = true
-      if (decision.kind === "onboarding") {
+    (result) => {
+      const decision = result?.decision
+      if (!result || !decision || decision.kind === "wait") return
+      const returning = result.uid !== lastResultUid
+      lastResultUid = result.uid
+      const action = nextGateAction(
+        decidedUids,
+        result.uid,
+        conversationalModeFor(decision.kind)
+      )
+      if (action.kind === "restore") {
+        noteOnboardingGateSettled(result.uid, true)
+        setConversationalMode(action.mode)
+        setConversationalUid(result.uid)
+        return
+      }
+      if (action.kind === "ignore") {
+        // Never repeat one-time effects (welcome, navigation). Only a return
+        // from a switch to an account whose setup has finished clears its
+        // stale stage hint: a refetch or a deep link for an account still in
+        // setup must keep it.
+        if (clearsStageHintOnRepeat({ returning, finished: result.finished }))
+          noteOnboardingGateSettled(result.uid, false)
+        return
+      }
+      decidedUids.add(result.uid)
+      noteOnboardingGateSettled(result.uid, decision.kind === "conversational")
+      const mode = conversationalModeFor(decision.kind)
+      if (mode) {
+        // Ditto's own chat is where setup happens: open it, so the welcome
+        // is the first thing on screen rather than Home.
+        setConversationalMode(mode)
+        setConversationalUid(result.uid)
+      } else if (decision.kind === "onboarding") {
         setWelcome({ needsTerms: decision.needsTerms, chat: chatOnboarding() })
       } else if (decision.kind === "cross-tool") {
         navigate("/onboarding", { replace: true })
@@ -138,17 +211,48 @@ export default function OnboardingGate() {
     }
   )
 
+  // The setup record's optimistic writes keep the server's clock, so the
+  // local mirror's revision is what announces a skip or a finish at once.
+  const setupFinished = () => {
+    onboardingLocalRevision()
+    return effectiveProfile().finished
+  }
+
   return (
-    <Show when={welcome()}>
-      {(state) => (
-        <Loading fallback={null}>
-          <WelcomeGateModal
-            needsTerms={state().needsTerms}
-            chat={state().chat}
-            onClosed={() => setWelcome(null)}
+    <>
+      <Show when={welcome()}>
+        {(state) => (
+          <Loading fallback={null}>
+            <WelcomeGateModal
+              needsTerms={state().needsTerms}
+              chat={state().chat}
+              onClosed={() => setWelcome(null)}
+            />
+          </Loading>
+        )}
+      </Show>
+      <Show
+        when={
+          conversationalUid() && conversationalUid() === user()?.uid
+            ? conversationalUid()
+            : null
+        }
+      >
+        {(uid) => (
+          <ConversationalOnboardingController
+            uid={uid()}
+            mode={conversationalMode()}
+            termsAccepted={termsAccepted}
+            setupFinished={setupFinished}
+            steps={() => {
+              // A step recorded only in this browser (a failed write) still
+              // moves the stage.
+              onboardingLocalRevision()
+              return effectiveProfile().steps
+            }}
           />
-        </Loading>
-      )}
-    </Show>
+        )}
+      </Show>
+    </>
   )
 }

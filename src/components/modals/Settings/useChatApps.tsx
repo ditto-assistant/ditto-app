@@ -1,3 +1,4 @@
+import { InAppBrowser } from "@capacitor/inappbrowser"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, refresh } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -23,7 +24,12 @@ import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
-import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
+import {
+  savePendingConnectorOAuth,
+  savePendingNativeConnectorOAuth,
+  savePopupConnectorOAuth,
+  usesNativeConnectorOAuth,
+} from "@/lib/connectorOAuth"
 import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
 
 // Apps whose Ditto bot lives inside the chat app itself, in the order they
@@ -247,7 +253,14 @@ export function useChatApps(
   const handleConnect = async (
     provider: string,
     creds: ConnectorCredentials,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    connectOptions: {
+      /**
+       * A pop-out opened in the person's click (openConnectorOAuthPopup). An
+       * OAuth step loads there instead of leaving this tab (DITTO-2778).
+       */
+      oauthWindow?: Window | null
+    } = {}
   ): Promise<ConnectStep> => {
     let billingSnapshot = resourceBilling.snapshot()
     if (!billingSnapshot) {
@@ -288,12 +301,42 @@ export function useChatApps(
       return { kind: "error", error: result.err }
     }
     const challenge = result.ok.challenge
+    if (challenge?.kind === "oauth" && usesNativeConnectorOAuth(provider)) {
+      try {
+        savePendingNativeConnectorOAuth(provider, challenge.prompt, {
+          state: challenge.state,
+        })
+        await InAppBrowser.openInExternalBrowser({ url: challenge.prompt })
+        return { kind: "oauth-opened" }
+      } catch (error) {
+        track("connectors", { action: "connect_failed", provider })
+        notifyError(error, t, {
+          operation: t(msg("Couldn't open the authorization page")),
+          where: options.where ?? "Apps › Connect",
+        })
+        return { kind: "error" }
+      }
+    }
     if (challenge) {
       // An "oauth" challenge is a redirect, not an input: stash the encrypted
       // state for the callback screen, then leave for the authorize page.
       // Same-tab on purpose, since popups are unreliable on mobile and the
       // callback lands the user back on this tab's Apps view.
       if (challenge.kind === "oauth") {
+        const popup = connectOptions.oauthWindow
+        if (
+          popup &&
+          !popup.closed &&
+          savePopupConnectorOAuth(provider, challenge.prompt, {
+            state: challenge.state,
+          })
+        ) {
+          popup.location.href = challenge.prompt
+          return { kind: "oauth-opened" }
+        }
+        // The pop-out could not take the trip: this tab does, and the
+        // pop-out must not stay behind on its blank page.
+        if (popup && !popup.closed) popup.close()
         savePendingConnectorOAuth(provider, { state: challenge.state })
         window.location.href = challenge.prompt
       }
