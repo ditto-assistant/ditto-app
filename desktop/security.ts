@@ -68,6 +68,17 @@ const EXTERNAL_LINK_DOMAINS = [
   "perplexity.ai",
 ] as const
 
+// Launcher and documentation links from cross-tool onboarding and MCP setup.
+const MCP_CLIENT_SETUP_URLS = new Set([
+  "https://claude.ai/customize/connectors",
+  "https://claude.ai/new",
+  "https://chatgpt.com/",
+  "https://chatgpt.com/plugins",
+  "https://grok.com/connectors",
+  "https://docs.x.ai/grok/connectors",
+  "https://docs.x.ai/build/features/mcp-servers",
+])
+
 export type NavigationPolicyDecision =
   | "allow-in-app"
   | "block"
@@ -382,6 +393,7 @@ export function isAuthPopupNavigationURL(
 export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
+  if (MCP_CLIENT_SETUP_URLS.has(url.href)) return true
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)

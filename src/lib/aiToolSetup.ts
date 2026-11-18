@@ -36,13 +36,13 @@ export const TOOL_SETUPS: Record<SetupTool, ToolSetup> = {
     icon: SiClaude,
     where: msg("Web and desktop"),
     steps: [
-      msg("Open Claude, then Settings and Connectors."),
+      msg("Open Claude, then Customize and Connectors."),
       msg(
         "Choose Add custom connector, name it Ditto and paste the URL below."
       ),
       msg("Choose Connect, then approve Ditto on the screen that opens."),
     ],
-    openURL: "https://claude.ai/settings/connectors",
+    openURL: "https://claude.ai/customize/connectors",
     openLabel: msg("Open Claude connectors"),
     note: msg("Claude's Free plan allows one custom connector."),
     continueURL: "https://claude.ai/new",
