@@ -124,6 +124,58 @@ describe("TermsSendHoldSync", () => {
     expect(refetch).toHaveBeenCalledTimes(6)
   })
 
+  it("stays `error` while a failed read is re-read", () => {
+    vi.useFakeTimers()
+    let terms: () => string = () => ""
+    render(() => {
+      terms = useTermsSendState()
+      return <TermsSendHoldSync />
+    })
+    setReadError("HTTP 500")
+    flush()
+    expect(terms()).toBe("error")
+    // A re-read starts: the query is pending again, its error cleared, with
+    // still no answer. That is not "loading" (Home's skeleton): still error.
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS[0])
+    setReadError(null)
+    flush()
+    expect(terms()).toBe("error")
+    // It fails again: still error.
+    setReadError("HTTP 500")
+    flush()
+    expect(terms()).toBe("error")
+    // Only an answer ends it.
+    setReadError(null)
+    setStatus({ has_accepted: false })
+    flush()
+    expect(terms()).toBe("owed")
+  })
+
+  it("a re-read that fails again does not restart the backoff", () => {
+    vi.useFakeTimers()
+    render(() => <TermsSendHoldSync />)
+    setReadError("HTTP 500")
+    flush()
+    // First re-read after the first delay (t = 2 s).
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS[0])
+    expect(refetch).toHaveBeenCalledTimes(2)
+    // It runs as a real query does: pending again with its error cleared,
+    // then failing again a second later (t = 3 s).
+    setReadError(null)
+    flush()
+    vi.advanceTimersByTime(1_000)
+    setReadError("HTTP 500")
+    flush()
+    // A restarted backoff would re-read 2 s after that failure (t = 5 s).
+    vi.advanceTimersByTime(TERMS_RETRY_DELAYS_MS[0])
+    expect(refetch).toHaveBeenCalledTimes(2)
+    // The next re-read is the second delay after the first (t = 2 + 5 s).
+    vi.advanceTimersByTime(
+      TERMS_RETRY_DELAYS_MS[0] + TERMS_RETRY_DELAYS_MS[1] - 5_000
+    )
+    expect(refetch).toHaveBeenCalledTimes(4)
+  })
+
   it("does not hold an account whose Terms are current (control)", () => {
     setUid("established")
     setStatus({ has_accepted: true, tos_version: "2.0" })
