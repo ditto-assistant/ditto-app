@@ -26,6 +26,7 @@ import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
   SettingsEmpty,
+  SettingsGroup,
   SettingsIntro,
   SettingsPage,
 } from "@/components/shell/SettingsPrimitives"
