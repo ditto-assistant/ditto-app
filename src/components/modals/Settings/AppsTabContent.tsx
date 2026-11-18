@@ -398,7 +398,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       <Show when={officialMcp.skillsReview()}>
         {(app) => (
           <PluginBundleDialog
-            app={app()}
+            app={{ slug: app().id, name: app().name }}
             onClose={officialMcp.closeSkillsReview}
           />
         )}

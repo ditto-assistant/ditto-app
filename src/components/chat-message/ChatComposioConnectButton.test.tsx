@@ -60,15 +60,18 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 const mount = () =>
   render(() => <ChatComposioConnectButton slug="outlook" name="Outlook" />)
 const click = () =>
   fireEvent.click(screen.getByRole("button", { name: "Connect Outlook" }))
-const succeed = async () => {
+const succeed = async (
+  redirectUrl = "https://login.microsoftonline.com/authorize"
+) => {
   resolveRequest({
-    redirectUrl: "https://login.microsoftonline.com/authorize",
+    redirectUrl,
     connectedAccountId: "ca-outlook",
   })
   await Promise.resolve()
@@ -104,6 +107,64 @@ it("one click reserves OAuth before the request and never navigates the chat", a
   vi.advanceTimersByTime(250)
   expect(mocks.release).toHaveBeenCalledWith("chat-user", "ca-outlook")
   expect(screen.getByRole("button")).toBeEnabled()
+})
+
+const desktopAuthorizationURL = "https://connect.composio.dev/link/outlook"
+const setDesktopBridge = () => {
+  const openExternal = vi.fn().mockResolvedValue({ ok: true })
+  vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+  return openExternal
+}
+
+it("hands a fresh desktop connection to the browser and keeps tracking its reply", async () => {
+  const openExternal = setDesktopBridge()
+  mocks.open.mockReturnValue(null)
+  mount()
+  click()
+  expect(mocks.open).not.toHaveBeenCalled()
+  expect(openExternal).not.toHaveBeenCalled()
+  expect(mocks.mutate).toHaveBeenCalledWith({
+    slug: "outlook",
+    replyTarget: { threadId: "romanee-thread", kgID: "" },
+  })
+
+  await succeed(desktopAuthorizationURL)
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith(desktopAuthorizationURL)
+  expect(mocks.enabled?.()).toBe(true)
+  expect(mocks.release).not.toHaveBeenCalled()
+  await vi.waitFor(() => {
+    flush()
+    expect(screen.getByRole("button")).not.toHaveAttribute("aria-busy")
+  })
+})
+
+it("releases the desktop authorization guard if the browser cannot open", async () => {
+  const openExternal = setDesktopBridge()
+  openExternal.mockResolvedValueOnce({ ok: false })
+  mocks.open.mockReturnValue(null)
+  mount()
+  click()
+
+  await succeed(desktopAuthorizationURL)
+  expect(mocks.release).toHaveBeenCalledWith("chat-user", "ca-outlook")
+  expect(mocks.error).toHaveBeenCalledWith(
+    "Couldn't start the Outlook connection."
+  )
+  flush()
+  click()
+  expect(mocks.mutate).toHaveBeenCalledTimes(2)
+})
+
+it("does not hand off a desktop authorization after the signed-in account changes", async () => {
+  const openExternal = setDesktopBridge()
+  mocks.open.mockReturnValue(null)
+  mount()
+  click()
+  mocks.uid = "different-user"
+
+  await succeed(desktopAuthorizationURL)
+  expect(openExternal).not.toHaveBeenCalled()
+  expect(mocks.release).toHaveBeenCalledWith("chat-user", "ca-outlook")
 })
 
 it("does not create a connection when the popup is blocked", () => {

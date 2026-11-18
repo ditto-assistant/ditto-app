@@ -33,6 +33,11 @@ export const FLAG_NOTIFICATIONS = "notifications"
 // carries consent, Ditto's own empty chat asks what to connect with connect
 // tiles, and the backend has Ditto reply in Main as soon as an app connects.
 export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
+// Conversational onboarding (DITTO-2676): a brand-new account meets Ditto in
+// its main chat, which asks for the Terms and AI-processing consent as chat
+// cards instead of the welcome modal. Ships off; with it off the first run is
+// exactly the welcome modal. Fails closed while flags are unresolved.
+export const FLAG_CONVERSATIONAL_ONBOARDING = "conversational_onboarding"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"
@@ -57,6 +62,11 @@ export const FLAG_CHAT_PLACEMENT = "chat_placement"
 // in its main chat at the time they happened, and new chats inside an agent
 // cannot be started. Fails closed to the thread UI while flags are unresolved.
 export const FLAG_FOLD_THREADS = "fold_threads"
+
+// Ditto speaks first (DITTO-2887): on open after time away, Home shows the
+// "while you were away" message the backend wrote into Main and leaves the
+// keyboard closed. Fails closed while flags are unresolved.
+export const FLAG_AWAY_DIGEST = "away_digest"
 
 // Streamed prompt continuations and suggested follow-ups. Ships off; the
 // account preference is a second gate, not a substitute for rollout access.

@@ -148,6 +148,8 @@ export type NativeCatalogApp = {
   description: string
   categories: string[]
   logoKey?: string
+  /** A logo served by the API (a branded connector's), drawn before any bundled mark. */
+  logoUrl?: string
   connected: boolean
   status?: SettingsAppStatus
   /** Bundle issues are counted by their individual catalog services. */
@@ -2036,6 +2038,7 @@ export const AppCatalog: Component<{
                                 <ConnectorLogo
                                   avatar
                                   logoKey={app.logoKey}
+                                  logoUrl={app.logoUrl}
                                   provider={app.slug}
                                   size={22}
                                 />
@@ -2295,6 +2298,7 @@ const NativeCatalogAppRow: Component<{
               fallback={
                 <ConnectorLogo
                   logoKey={props.app.logoKey}
+                  logoUrl={props.app.logoUrl}
                   provider={props.app.slug}
                   size={22}
                   aria-label={`${props.app.name} logo`}

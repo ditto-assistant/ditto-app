@@ -11,6 +11,8 @@ import {
 } from "@/hooks/useComposioConnectionCompletion"
 import { msg, useT } from "@/i18n"
 import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { isDesktopApp } from "@/lib/platform"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
@@ -85,12 +87,17 @@ export function ChatComposioConnectButton(props: {
       )
       return
     }
-    // Reserve the window synchronously, before the network request, so the
-    // provider's consent can open from this single user gesture.
-    const popup = openComposioConnectPopup(props.slug, {
-      closeButtonText: t(msg("Cancel")),
-    })
-    if (!popup) {
+    const reconnectId = reconnect() ? props.reconnectId : undefined
+    // Fresh connections can be verified from the backend. Reconnects rely on
+    // the hosted callback sharing browser storage with this chat.
+    const openInSystemBrowser = isDesktopApp() && !reconnectId
+    // Reserve the popup synchronously within the click where it's needed.
+    const popup = openInSystemBrowser
+      ? null
+      : openComposioConnectPopup(props.slug, {
+          closeButtonText: t(msg("Cancel")),
+        })
+    if (!popup && !openInSystemBrowser) {
       toast.error(
         t(msg("Allow pop-ups to connect {{name}}."), { name: props.name })
       )
@@ -106,13 +113,23 @@ export function ChatComposioConnectButton(props: {
       const { redirectUrl, connectedAccountId } = await connect.mutate({
         slug: props.slug,
         replyTarget,
-        ...(reconnect()
-          ? { connectionId: props.reconnectId, verifyReconnect: true }
+        ...(reconnectId
+          ? { connectionId: reconnectId, verifyReconnect: true }
           : {}),
       })
-      if (popup.closed || user()?.uid !== uid) {
-        popup.close()
+      if (popup?.closed || user()?.uid !== uid) {
+        popup?.close()
         releaseComposioAuthorization(uid, connectedAccountId)
+        finish()
+        return
+      }
+      if (!popup) {
+        try {
+          await openURLForCurrentPlatform(redirectUrl)
+        } catch (error) {
+          releaseComposioAuthorization(uid, connectedAccountId)
+          throw error
+        }
         finish()
         return
       }
@@ -129,7 +146,7 @@ export function ChatComposioConnectButton(props: {
         finish()
       }, 250)
     } catch {
-      popup.close()
+      popup?.close()
       finish()
       if (user()?.uid === uid)
         toast.error(

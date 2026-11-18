@@ -355,9 +355,10 @@ describe("WelcomeModal", () => {
     expect(terms.decline).toHaveBeenCalled()
   })
 
-  it("offers a waiting app update while consent is still owed", async () => {
+  it("never puts an app update over the welcome or the consent", async () => {
+    // DITTO-2769: the update banner rendered inside this modal and covered
+    // the welcome copy. An update now waits until the modal is gone.
     render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
-    expect(screen.queryByTestId("gate-update-notice")).toBeNull()
     window.dispatchEvent(
       new CustomEvent("update-ready", {
         detail: {
@@ -368,8 +369,8 @@ describe("WelcomeModal", () => {
         },
       })
     )
-    expect(
-      await screen.findByRole("button", { name: "Update now" })
-    ).toBeInTheDocument()
+    await Promise.resolve()
+    expect(screen.queryByRole("button", { name: "Update now" })).toBeNull()
+    expect(screen.queryByText("A new version of Ditto is ready.")).toBeNull()
   })
 })
