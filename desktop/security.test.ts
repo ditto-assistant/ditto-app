@@ -281,6 +281,36 @@ describe("desktop security policy", () => {
     ).toBe("open-external")
   })
 
+  it.each([
+    "https://saygm.com",
+    "https://engy.ai/docs",
+    "https://instantnetwork.ai/portal",
+    "https://api.together.ai/settings/api-keys",
+    "https://app.fireworks.ai/settings/users/api-keys",
+    "https://app.requesty.ai/api-keys",
+    "https://console.groq.com/keys",
+    "https://console.x.ai",
+    "https://deepinfra.com/dash/api_keys",
+    "https://developers.cloudflare.com/ai-gateway/usage/rest-api/",
+    "https://vercel.com/docs/ai-gateway",
+  ])("hands off the configured provider key page %s", (url) => {
+    expect(isAllowedExternalURL(url)).toBe(true)
+    expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("open-external")
+  })
+
+  it.each([
+    "http://saygm.com/",
+    "https://docs.saygm.com/",
+    "https://saygm.com/account",
+    "https://engy.ai:8443/docs",
+    "https://engy.ai/docs?next=elsewhere",
+    "https://engy.ai.evil.example/docs",
+    "https://account@instantnetwork.ai/portal",
+    "https://instantnetwork.ai/portal#elsewhere",
+  ])("rejects unlisted provider URLs such as %s", (url) => {
+    expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
+  })
+
   it("allowlists trusted HTTPS external domains and subdomains", () => {
     for (const url of [
       "https://checkout.stripe.com/session/test",

@@ -37,6 +37,21 @@ const AUTH_POPUP_NAVIGATION_HOSTS = new Set([
 
 const AUTH_CALLBACK_PATH_PREFIXES = ["/__/auth/"] as const
 
+// Provider key settings use the exact documentation URLs from the registry.
+const PROVIDER_KEY_DOC_URLS = new Set([
+  "https://saygm.com/",
+  "https://engy.ai/docs",
+  "https://instantnetwork.ai/portal",
+  "https://api.together.ai/settings/api-keys",
+  "https://app.fireworks.ai/settings/users/api-keys",
+  "https://app.requesty.ai/api-keys",
+  "https://console.groq.com/keys",
+  "https://console.x.ai/",
+  "https://deepinfra.com/dash/api_keys",
+  "https://developers.cloudflare.com/ai-gateway/usage/rest-api/",
+  "https://vercel.com/docs/ai-gateway",
+])
+
 const EXTERNAL_LINK_DOMAINS = [
   // Ditto app, support, billing, auth, and source-control destinations.
   "heyditto.ai",
@@ -381,6 +396,7 @@ export function isAuthPopupNavigationURL(
 
 export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
+  if (url && PROVIDER_KEY_DOC_URLS.has(url.href)) return true
   if (!url || url.protocol !== "https:") return false
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
