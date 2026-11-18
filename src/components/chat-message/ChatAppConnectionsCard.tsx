@@ -293,8 +293,17 @@ function CardBody(props: {
                 when={app.source === "composio"}
                 fallback={
                   <Switch>
-                    {/* Setup: the app's form opens in this card. */}
-                    <Match when={inSetup() && status() !== "connected"}>
+                    {/* Setup: the app's form opens in this card. An app this
+                        account cannot connect here (a paid plan, coming
+                        soon) is a receipt that says so. */}
+                    <Match
+                      when={
+                        inSetup() &&
+                        status() !== "connected" &&
+                        status() !== "paid_plan" &&
+                        status() !== "coming_soon"
+                      }
+                    >
                       <Button
                         type="button"
                         variant="outline"
@@ -305,7 +314,12 @@ function CardBody(props: {
                         aria-expanded={
                           setup?.open() === app.slug ? "true" : "false"
                         }
-                        aria-controls={panelId(app.slug)}
+                        // Only the open app's panel exists to point at.
+                        aria-controls={
+                          setup?.open() === app.slug
+                            ? panelId(app.slug)
+                            : undefined
+                        }
                         aria-busy={setup ? undefined : "true"}
                         disabled={!setup}
                         data-connection-status={status()}

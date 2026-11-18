@@ -216,7 +216,8 @@ describe("CreateControl", () => {
       // Connection opens Settings › Apps; setup's agents come from its team
       // card (DITTO-2778, DITTO-2785).
       expect(screen.queryByRole("button", { name: /Connection/ })).toBeNull()
-      expect(screen.queryByRole("button", { name: /New agent/ })).toBeNull()
+      // The agent action's label is "New Ditto".
+      expect(screen.queryByRole("button", { name: /New Ditto/ })).toBeNull()
       expect(
         screen.getByRole("button", { name: /New chat/ })
       ).toBeInTheDocument()

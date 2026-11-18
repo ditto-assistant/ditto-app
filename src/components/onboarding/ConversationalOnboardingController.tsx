@@ -69,6 +69,9 @@ export default function ConversationalOnboardingController(props: {
   onCleanup(() => {
     stopAnswering()
     toast.dismiss(heldNotice)
+    // Sign-out or an account switch: a trip this account started must not
+    // bring the next account's sign-in back to the setup chat.
+    clearOnboardingReturn()
   })
 
   createEffect(

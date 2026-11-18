@@ -186,9 +186,20 @@ export function takePendingConnectorOAuth(
  */
 export function takePopupConnectorOAuth(
   provider: string,
-  oauthState: string
+  oauthState: string,
+  /**
+   * A provider error can come back without `state`: then the provider's own
+   * pop-out entry, if any, is this one. Only for ending an attempt, never to
+   * exchange a code.
+   */
+  options: { anyState?: boolean } = {}
 ): PendingConnectorOAuth | null {
-  const popup = readPopupConnectorOAuth(provider, oauthState, true)
+  const popup = readPopupConnectorOAuth(
+    provider,
+    oauthState,
+    true,
+    options.anyState === true && !oauthState
+  )
   if (popup) {
     try {
       sessionStorage.setItem(POPUP_TAB_KEY_PREFIX + provider, "1")
@@ -280,9 +291,10 @@ export function savePopupConnectorOAuth(
 function readPopupConnectorOAuth(
   provider: string,
   oauthState: string,
-  consume: boolean
+  consume: boolean,
+  anyState = false
 ): PendingConnectorOAuth | null {
-  if (!oauthState) return null
+  if (!oauthState && !anyState) return null
   try {
     const key = POPUP_KEY_PREFIX + provider
     const raw = localStorage.getItem(key)
@@ -296,7 +308,7 @@ function readPopupConnectorOAuth(
       localStorage.removeItem(key)
       return null
     }
-    if (pending.oauthState !== oauthState) return null
+    if (!anyState && pending.oauthState !== oauthState) return null
     if (consume) localStorage.removeItem(key)
     return { state: pending.state, popup: true }
   } catch {

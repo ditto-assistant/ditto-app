@@ -281,13 +281,14 @@ describe("connecting a chat app during setup", () => {
     const { container } = render(() => (
       <ChatAppConnectionsCard apps={[tile("telegram", "Telegram")]} />
     ))
-    const button = await readyTile("Telegram")
-    await waitFor(() => expect(button).toHaveTextContent("On paid plans"))
-    await fireEvent.click(button)
-    flush()
-    await screen.findByText(
-      "Connecting chat apps comes with a paid plan. You can add one after setup."
-    )
+    // A receipt that says so, not a control that opens a form.
+    const receipt = await screen.findByRole("group", {
+      name: "Telegram: On paid plans",
+    })
+    expect(receipt).toHaveTextContent("On paid plans")
+    expect(
+      screen.queryByRole("button", { name: "Connect Telegram" })
+    ).toBeNull()
     expect(screen.queryByTestId("connect-form-submit")).toBeNull()
     expect(links(container)).toEqual([])
     expect(screen.queryByText(/Settings/)).toBeNull()

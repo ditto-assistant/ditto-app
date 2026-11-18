@@ -69,9 +69,12 @@ export default function ConnectorOAuthCallback() {
     asPopup: boolean,
     outcome: "connected" | "failed"
   ) => {
-    // A pop-out ends here: the chat that opened it is still where it was.
+    // A pop-out ends here: the chat that opened it is still where it was. A
+    // failure was already reported when it was shown (fail), so its Close
+    // only closes.
     if (asPopup) {
-      signalConnectorOAuthPopupDone(params.provider, outcome)
+      if (phase() !== "error")
+        signalConnectorOAuthPopupDone(params.provider, outcome)
       closeConnectionWindow()
       return
     }
@@ -217,8 +220,9 @@ export default function ConnectorOAuthCallback() {
         // same-tab attempt keeps its state, so going back to the provider's
         // page and trying again still finishes.
         const asPopup =
-          takePopupConnectorOAuth(provider, oauthState) !== null ||
-          isConnectorOAuthPopupTab(provider)
+          takePopupConnectorOAuth(provider, oauthState, {
+            anyState: true,
+          }) !== null || isConnectorOAuthPopupTab(provider)
         setPopup(asPopup)
         // access_denied is the user backing out, not a failure of ours — but it
         // still ends the callback, so it is tracked and told apart by `reason`

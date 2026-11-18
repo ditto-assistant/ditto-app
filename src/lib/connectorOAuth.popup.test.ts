@@ -70,6 +70,17 @@ describe("pop-out pending state", () => {
     expect(isConnectorOAuthPopupTab("slack")).toBe(false)
   })
 
+  it("finds the pop-out for a provider error that came back without state", () => {
+    savePopupConnectorOAuth("slack", AUTHORIZE, { state: "pop-out" })
+    // An exchange always needs the bound state.
+    expect(takePopupConnectorOAuth("slack", "")).toBeNull()
+    expect(takePopupConnectorOAuth("slack", "", { anyState: true })).toEqual({
+      state: "pop-out",
+      popup: true,
+    })
+    expect(isConnectorOAuthPopupTab("slack")).toBe(true)
+  })
+
   it("keeps a same-tab trip's state when only the pop-out's is taken (a provider error)", () => {
     savePendingConnectorOAuth("slack", { state: "same-tab" })
     expect(takePopupConnectorOAuth("slack", "s-1")).toBeNull()
