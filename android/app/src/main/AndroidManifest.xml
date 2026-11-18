@@ -67,6 +67,20 @@
                     android:pathPrefix="/callback" />
             </intent-filter>
 
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="ai.omniaura.ditto"
+                    android:host="slack"
+                    android:path="/callback" />
+                <data
+                    android:scheme="ai.omniaura.ditto"
+                    android:host="discord"
+                    android:path="/callback" />
+            </intent-filter>
+
         </activity>
 
         <provider

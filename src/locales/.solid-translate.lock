@@ -52229,6 +52229,538 @@
     "This sign-in hasn't finished. If you closed the sign-in window, disconnect this attempt and connect another account to try again.": {
       "hash": "0827bd0f8a2c7935",
       "source": "This sign-in hasn't finished. If you closed the sign-in window, disconnect this attempt and connect another account to try again."
+    },
+    "Ditto now loads older conversation pages only while the transcript is visible, avoiding unnecessary work after you leave a chat. If you leave while a page is loading, Ditto resumes the request when you return so you can keep browsing earlier messages.": {
+      "hash": "736224bc16cb2039",
+      "source": "Ditto now loads older conversation pages only while the transcript is visible, avoiding unnecessary work after you leave a chat. If you leave while a page is loading, Ditto resumes the request when you return so you can keep browsing earlier messages."
+    },
+    "Load chat history when you need it": {
+      "hash": "cc2899da3beff317",
+      "source": "Load chat history when you need it"
+    },
+    "Pause older-message loading when you leave": {
+      "hash": "a34bb69b4fe48b7f",
+      "source": "Pause older-message loading when you leave"
+    },
+    "Keep controls responsive during refreshes": {
+      "hash": "e897ceff80bbfb31",
+      "source": "Keep controls responsive during refreshes"
+    },
+    "The sidebar fold and notifications drawer now respond without waiting for data to refresh after a reload or space switch. Their contents load just after the controls open, so you can use them sooner.": {
+      "hash": "422b02aee422a01b",
+      "source": "The sidebar fold and notifications drawer now respond without waiting for data to refresh after a reload or space switch. Their contents load just after the controls open, so you can use them sooner."
+    },
+    "Use the sidebar and notifications sooner": {
+      "hash": "6b6b818b60ec1c3e",
+      "source": "Use the sidebar and notifications sooner"
+    },
+    "Keep tapped fields clear": {
+      "hash": "ad711ce3d0788cee",
+      "source": "Keep tapped fields clear"
+    },
+    "Make text fields easier to use on touch screens": {
+      "hash": "04b918a23ce8c81d",
+      "source": "Make text fields easier to use on touch screens"
+    },
+    "On touch screens, tapping a text field no longer adds a dark focus box inside its border. Keyboard focus remains clearly visible on desktop, including around search fields.": {
+      "hash": "de7a595a3d10587f",
+      "source": "On touch screens, tapping a text field no longer adds a dark focus box inside its border. Keyboard focus remains clearly visible on desktop, including around search fields."
+    },
+    "Choosing Camera from the composer menu no longer leaves the menu active while the camera opens. When you return from the camera or a file picker, an extra tap will no longer trigger another composer action.": {
+      "hash": "f6f1a26a8d6653b5",
+      "source": "Choosing Camera from the composer menu no longer leaves the menu active while the camera opens. When you return from the camera or a file picker, an extra tap will no longer trigger another composer action."
+    },
+    "Prevent extra actions after taking a photo": {
+      "hash": "e5b1bd39b6a621e4",
+      "source": "Prevent extra actions after taking a photo"
+    },
+    "Use the camera from the composer": {
+      "hash": "7a936652604e7d8e",
+      "source": "Use the camera from the composer"
+    },
+    "Clearer focus in Settings": {
+      "hash": "9e00c2b6c31d3b7d",
+      "source": "Clearer focus in Settings"
+    },
+    "Focus rings around Settings fields and controls are no longer clipped at the edge of the scroll area. Keyboard navigation stays clear across Settings pages and screen sizes.": {
+      "hash": "1aeea5a91a4cdf8a",
+      "source": "Focus rings around Settings fields and controls are no longer clipped at the edge of the scroll area. Keyboard navigation stays clear across Settings pages and screen sizes."
+    },
+    "Keep keyboard focus rings visible": {
+      "hash": "ea7d7d58eedc9ca8",
+      "source": "Keep keyboard focus rings visible"
+    },
+    "Get a note from Ditto after time away": {
+      "hash": "ee0c5571df842267",
+      "source": "Get a note from Ditto after time away"
+    },
+    "Reply in chat": {
+      "hash": "7824e53cb3c7f7d7",
+      "source": "Reply in chat"
+    },
+    "When this feature is available for your account, Ditto can leave you an opening message when you return after time away. Reply in chat to continue the conversation, or dismiss the message if you're all caught up.": {
+      "hash": "396c6edb523ced7d",
+      "source": "When this feature is available for your account, Ditto can leave you an opening message when you return after time away. Reply in chat to continue the conversation, or dismiss the message if you're all caught up."
+    },
+    "While you were away": {
+      "hash": "f55eaca07cdde997",
+      "source": "While you were away"
+    },
+    "Auto now uses the Ditto Router mark in the model picker, composer, and current-model details, making it easier to tell when Ditto is choosing a model for you.": {
+      "hash": "4dc2a8a1774f26a2",
+      "source": "Auto now uses the Ditto Router mark in the model picker, composer, and current-model details, making it easier to tell when Ditto is choosing a model for you."
+    },
+    "Recognize Ditto Auto": {
+      "hash": "a348b0aa7c49c93b",
+      "source": "Recognize Ditto Auto"
+    },
+    "See Ditto Router branding for Auto": {
+      "hash": "77c2ba2312646f9a",
+      "source": "See Ditto Router branding for Auto"
+    },
+    "A copy of everything in your account, including chats, memories, to-dos, settings and receipts, as files you can keep. We email you a download link when it's ready.": {
+      "hash": "8d72c83aab027a64",
+      "source": "A copy of everything in your account, including chats, memories, to-dos, settings and receipts, as files you can keep. We email you a download link when it's ready."
+    },
+    "A few items couldn't be included. The README in the download lists them and why.": {
+      "hash": "0bdcee3c02c4d155",
+      "source": "A few items couldn't be included. The README in the download lists them and why."
+    },
+    "Account, settings and consent": {
+      "hash": "6aa230a3609bea45",
+      "source": "Account, settings and consent"
+    },
+    "An export is already being prepared. We'll email you when it's ready.": {
+      "hash": "ea4c7f81cd3be93e",
+      "source": "An export is already being prepared. We'll email you when it's ready."
+    },
+    "Automations, recipes and workflows": {
+      "hash": "f1972fff12161b0b",
+      "source": "Automations, recipes and workflows"
+    },
+    "Billing receipts": {
+      "hash": "cfc7ae38f5a6516d",
+      "source": "Billing receipts"
+    },
+    "Connected chat apps: messages and contacts": {
+      "hash": "709b70884daf385b",
+      "source": "Connected chat apps: messages and contacts"
+    },
+    "Couldn't load your exports": {
+      "hash": "b525f9dfaa92d1f0",
+      "source": "Couldn't load your exports"
+    },
+    "Couldn't open your export": {
+      "hash": "a40b8515c47273a2",
+      "source": "Couldn't open your export"
+    },
+    "Couldn't start the download": {
+      "hash": "3385c64a32d51d48",
+      "source": "Couldn't start the download"
+    },
+    "Couldn't start your export": {
+      "hash": "38228b38477282d2",
+      "source": "Couldn't start your export"
+    },
+    "Ditto Router endpoints and traces": {
+      "hash": "ea607a8c5e70ffeb",
+      "source": "Ditto Router endpoints and traces"
+    },
+    "Email me a full export": {
+      "hash": "3ce5cfb07f44263c",
+      "source": "Email me a full export"
+    },
+    "Export your account by email": {
+      "hash": "89ca435545f4eb07",
+      "source": "Export your account by email"
+    },
+    "Feedback you sent": {
+      "hash": "91e209bbf36137ef",
+      "source": "Feedback you sent"
+    },
+    "Full exports aren't available right now. Try again later.": {
+      "hash": "41137a31a6c5d95e",
+      "source": "Full exports aren't available right now. Try again later."
+    },
+    "Full exports can't be prepared at the moment. Try again later.": {
+      "hash": "13b37d5a551abcb7",
+      "source": "Full exports can't be prepared at the moment. Try again later."
+    },
+    "Get a full account export download link": {
+      "hash": "4ca574c783fb17db",
+      "source": "Get a full account export download link"
+    },
+    "In Settings → Export & backup, request a full account export and receive an email when it’s ready. Open the link and sign in to download your files, connected apps, automations, and Router data; the download link is one-time and expires.": {
+      "hash": "9ae5736d51995f40",
+      "source": "In Settings → Export & backup, request a full account export and receive an email when it’s ready. Open the link and sign in to download your files, connected apps, automations, and Router data; the download link is one-time and expires."
+    },
+    "It was deleted on {0}. Ask for a new one any time.": {
+      "hash": "a058dad462cb70ae",
+      "source": "It was deleted on {0}. Ask for a new one any time."
+    },
+    "Memory spaces: memories, subjects, links and facts": {
+      "hash": "5fb5ba4901ddb93e",
+      "source": "Memory spaces: memories, subjects, links and facts"
+    },
+    "Not available right now": {
+      "hash": "64833438f39ec81d",
+      "source": "Not available right now"
+    },
+    "Not started": {
+      "hash": "ba35f0c47d862763",
+      "source": "Not started"
+    },
+    "Nothing was sent. You can ask for a new one now.": {
+      "hash": "06b08f58ef9b48c5",
+      "source": "Nothing was sent. You can ask for a new one now."
+    },
+    "Open the download link from your export email to download this file.": {
+      "hash": "167d8fabd222ea60",
+      "source": "Open the download link from your export email to download this file."
+    },
+    "Open the link we sent to {0} to download it. You'll be asked to sign in to this account.": {
+      "hash": "9f5617e4a9fe3981",
+      "source": "Open the link we sent to {0} to download it. You'll be asked to sign in to this account."
+    },
+    "Prepared {0}. The link works until {1}.": {
+      "hash": "32d2c8587cca2ed0",
+      "source": "Prepared {0}. The link works until {1}."
+    },
+    "Preparing your export": {
+      "hash": "12611bc17e43e8f5",
+      "source": "Preparing your export"
+    },
+    "Sending the email": {
+      "hash": "785116ff8608f8d6",
+      "source": "Sending the email"
+    },
+    "Sent to your email": {
+      "hash": "673ff645b46003a8",
+      "source": "Sent to your email"
+    },
+    "Sign in to the Ditto app to export your data.": {
+      "hash": "95c22cf321278502",
+      "source": "Sign in to the Ditto app to export your data."
+    },
+    "Size: {0}.": {
+      "hash": "c49ac632121023a8",
+      "source": "Size: {0}."
+    },
+    "That download link was already used. Press Download again.": {
+      "hash": "ae104a9b50ed64db",
+      "source": "That download link was already used. Press Download again."
+    },
+    "The link goes to {0} and expires after 7 days. One export a day.": {
+      "hash": "7d035ce87e0d5774",
+      "source": "The link goes to {0} and expires after 7 days. One export a day."
+    },
+    "The link goes to your account's verified email address.": {
+      "hash": "ad52a0d761ddad12",
+      "source": "The link goes to your account's verified email address."
+    },
+    "The link works until {0}.": {
+      "hash": "e9a3b7d0ca3cf326",
+      "source": "The link works until {0}."
+    },
+    "This export didn't finish, so there's nothing to download. You can ask for a new one in Settings, under Export & backup.": {
+      "hash": "3450b2b2a51d148c",
+      "source": "This export didn't finish, so there's nothing to download. You can ask for a new one in Settings, under Export & backup."
+    },
+    "This export has expired and was deleted. You can ask for a new one in Settings, under Export & backup.": {
+      "hash": "f11814049fc65c0f",
+      "source": "This export has expired and was deleted. You can ask for a new one in Settings, under Export & backup."
+    },
+    "This export is still being prepared. We'll email you when it's ready.": {
+      "hash": "ff37d165c8938517",
+      "source": "This export is still being prepared. We'll email you when it's ready."
+    },
+    "This export isn't ready to download yet.": {
+      "hash": "3b85957f21a73eb0",
+      "source": "This export isn't ready to download yet."
+    },
+    "This export wasn't found. It may belong to a different account: sign in to the account that asked for it.": {
+      "hash": "46196ef7a2e83be7",
+      "source": "This export wasn't found. It may belong to a different account: sign in to the account that asked for it."
+    },
+    "To download, open the link from your export email on this device. For your security the download needs that link and this account.": {
+      "hash": "6ea5ad6a4c852edd",
+      "source": "To download, open the link from your export email on this device. For your security the download needs that link and this account."
+    },
+    "Verify your email address first. The export link is sent there.": {
+      "hash": "5ce802463f162b60",
+      "source": "Verify your email address first. The export link is sent there."
+    },
+    "We'll email {0} when it's ready. This can take a few minutes; you can close this page.": {
+      "hash": "4cc8f5541bbfd9e7",
+      "source": "We'll email {0} when it's ready. This can take a few minutes; you can close this page."
+    },
+    "What's included": {
+      "hash": "9f05cde557b18609",
+      "source": "What's included"
+    },
+    "Where it goes": {
+      "hash": "4d1ca74fb716ec7b",
+      "source": "Where it goes"
+    },
+    "You've already asked for an export today. You can ask again tomorrow.": {
+      "hash": "9adbd158c7663a35",
+      "source": "You've already asked for an export today. You can ask again tomorrow."
+    },
+    "Your account holds more than one export can carry right now, so there's nothing to download. Nothing in your account changed.": {
+      "hash": "3e5a0ac97d51b2e2",
+      "source": "Your account holds more than one export can carry right now, so there's nothing to download. Nothing in your account changed."
+    },
+    "Your account is being deleted, so a new export can't be made.": {
+      "hash": "2a3cd5f30146ba27",
+      "source": "Your account is being deleted, so a new export can't be made."
+    },
+    "Your Ditto data export": {
+      "hash": "4648a6e0a81128d6",
+      "source": "Your Ditto data export"
+    },
+    "Your download should start now. If it doesn't, press Download again.": {
+      "hash": "607dc20b96062475",
+      "source": "Your download should start now. If it doesn't, press Download again."
+    },
+    "Your export is ready. We're emailing the link to {0}.": {
+      "hash": "5dd645950fa3a2fb",
+      "source": "Your export is ready. We're emailing the link to {0}."
+    },
+    "Your files: uploads, attachments, artifacts and images": {
+      "hash": "bc48c6d19101eb07",
+      "source": "Your files: uploads, attachments, artifacts and images"
+    },
+    "Your last export didn't finish": {
+      "hash": "dcd0dd22eae33bd0",
+      "source": "Your last export didn't finish"
+    },
+    "Your last export expired": {
+      "hash": "b0dd0d9c74310bac",
+      "source": "Your last export expired"
+    },
+    "Its owner archived this Space, so it's left out of memory search. It comes back if they restore it.": {
+      "hash": "facdf50721abcfd5",
+      "source": "Its owner archived this Space, so it's left out of memory search. It comes back if they restore it."
+    },
+    "Know when the owner archives a subscribed Space": {
+      "hash": "551224a01da20220",
+      "source": "Know when the owner archives a subscribed Space"
+    },
+    "Settings now marks the Space as archived and explains that it stays out of memory search until its owner restores it.": {
+      "hash": "0cda8095e271ca44",
+      "source": "Settings now marks the Space as archived and explains that it stays out of memory search until its owner restores it."
+    },
+    "Understand archived Spaces": {
+      "hash": "a81bcb2651122c41",
+      "source": "Understand archived Spaces"
+    },
+    "{0} keeps everything. {1} after its data moves.": {
+      "source": "{0} keeps everything. {1} after its data moves.",
+      "hash": "bd32ecfa5964f97a"
+    },
+    "Agree to the Terms to start chatting.": {
+      "source": "Agree to the Terms to start chatting.",
+      "hash": "6fb90acc9f1b156b"
+    },
+    "Before we start, a quick yes from you:": {
+      "source": "Before we start, a quick yes from you:",
+      "hash": "fda286bbd5374537"
+    },
+    "Ditto is still saving its latest memories": {
+      "source": "Ditto is still saving its latest memories",
+      "hash": "0bf3ac84f00a129d"
+    },
+    "Ditto is still saving the latest memories": {
+      "source": "Ditto is still saving the latest memories",
+      "hash": "a3d90d8d7c364dc2"
+    },
+    "Ditto is still saving this account's latest memories": {
+      "source": "Ditto is still saving this account's latest memories",
+      "hash": "bec5712798713d5e"
+    },
+    "Hey, I'm Ditto. I remember what matters to you and help in the apps you already use.": {
+      "source": "Hey, I'm Ditto. I remember what matters to you and help in the apps you already use.",
+      "hash": "cd115e1c96e7ee6c"
+    },
+    "I agree": {
+      "source": "I agree",
+      "hash": "99955b75e0544165"
+    },
+    "I use AI to process what you share, so I can help": {
+      "source": "I use AI to process what you share, so I can help",
+      "hash": "9d340a5222f2c028"
+    },
+    "Keeps everything": {
+      "source": "Keeps everything",
+      "hash": "e3b95137d50e42fa"
+    },
+    "Merge history": {
+      "source": "Merge history",
+      "hash": "a0d1f0485a5ca655"
+    },
+    "One personal Space with both histories. Topics with the same name are combined; all memories are kept. Its chats come over as their own agent, named after this Space, next to your Main agent.": {
+      "source": "One personal Space with both histories. Topics with the same name are combined; all memories are kept. Its chats come over as their own agent, named after this Space, next to your Main agent.",
+      "hash": "0536af4ee75fe81b"
+    },
+    "Review account merges with confidence": {
+      "source": "Review account merges with confidence",
+      "hash": "2717e78007ff5c22"
+    },
+    "See what Combine does and keep track of finished merges": {
+      "source": "See what Combine does and keep track of finished merges",
+      "hash": "22d38e6dddfecc81"
+    },
+    "Start with a prompt": {
+      "source": "Start with a prompt",
+      "hash": "71ede043d1f2795d"
+    },
+    "Thanks! Ask me anything to get started.": {
+      "source": "Thanks! Ask me anything to get started.",
+      "hash": "34267241ffd22240"
+    },
+    "The merge wizard explains that Combine brings the other account’s chats into their own agent, and clearly identifies which account keeps its data and which Ditto will delete. Completed merges now remain available in Merge history. If Ditto is still saving recent memories, wait and try again.": {
+      "source": "The merge wizard explains that Combine brings the other account’s chats into their own agent, and clearly identifies which account keeps its data and which Ditto will delete. Completed merges now remain available in Merge history. If Ditto is still saving recent memories, wait and try again.",
+      "hash": "89b66cba81cb2153"
+    },
+    "Wait a minute for its newest memories to finish saving, then try again, so none of them are left behind.": {
+      "source": "Wait a minute for its newest memories to finish saving, then try again, so none of them are left behind.",
+      "hash": "534d0d0510632537"
+    },
+    "Wait a minute for them to finish saving, then try again.": {
+      "source": "Wait a minute for them to finish saving, then try again.",
+      "hash": "47fbc5c68ce4a55f"
+    },
+    "We've updated our Terms. A quick yes to keep going:": {
+      "source": "We've updated our Terms. A quick yes to keep going:",
+      "hash": "a4082569f3f0c568"
+    },
+    "What's shared": {
+      "source": "What's shared",
+      "hash": "8ff4d52e95859d28"
+    },
+    "You agree to our Terms of Service": {
+      "source": "You agree to our Terms of Service",
+      "hash": "95af20154a458962"
+    },
+    "Accept Terms from a welcome chat": {
+      "hash": "3f44e4cba26132e7",
+      "source": "Accept Terms from a welcome chat"
+    },
+    "Attachment previews that use temporary file links now display correctly in the desktop app.": {
+      "hash": "d9fb846438585cfa",
+      "source": "Attachment previews that use temporary file links now display correctly in the desktop app."
+    },
+    "Expand recalled memories directly below the reply to browse the list in context. Open a memory to view it, and menus and other overlays opened from an agent message now stay above its details dialog.": {
+      "hash": "3b8ac30a4b9bd8c7",
+      "source": "Expand recalled memories directly below the reply to browse the list in context. Open a memory to view it, and menus and other overlays opened from an agent message now stay above its details dialog."
+    },
+    "Follow Ditto’s system updates in chat": {
+      "hash": "2d5a8d0a746b8ad9",
+      "source": "Follow Ditto’s system updates in chat"
+    },
+    "Open recalled memories without losing your place": {
+      "hash": "741927153b2fe8f2",
+      "source": "Open recalled memories without losing your place"
+    },
+    "Restore attachment previews": {
+      "hash": "5400b982c9ad96fc",
+      "source": "Restore attachment previews"
+    },
+    "Review consent with Ditto in chat": {
+      "hash": "346bb36a9707fb4e",
+      "source": "Review consent with Ditto in chat"
+    },
+    "See system notifications as chat markers": {
+      "hash": "0812d7815be64676",
+      "source": "See system notifications as chat markers"
+    },
+    "View attachments on desktop": {
+      "hash": "c4d5f7598ad404c9",
+      "source": "View attachments on desktop"
+    },
+    "When Ditto sends a system notification, its first line now appears as a marker above Ditto’s message instead of looking like something you wrote. Notifications without a marker remain hidden from the conversation.": {
+      "hash": "3deea0621ee41e11",
+      "source": "When Ditto sends a system notification, its first line now appears as a marker above Ditto’s message instead of looking like something you wrote. Notifications without a marker remain hidden from the conversation."
+    },
+    "When Ditto turns on conversational onboarding for your account, a new chat can welcome you with a consent card for the Terms and AI processing. Review the linked policies and choose whether to agree; you can also opt in to product emails. If you need to accept updated Terms, Ditto presents the consent card without restarting the rest of setup.": {
+      "hash": "dda5510af5effebe",
+      "source": "When Ditto turns on conversational onboarding for your account, a new chat can welcome you with a consent card for the Terms and AI processing. Review the linked policies and choose whether to agree; you can also opt in to product emails. If you need to accept updated Terms, Ditto presents the consent card without restarting the rest of setup."
+    },
+    "Work with recalled memories in chat": {
+      "hash": "ff1154edb21103f8",
+      "source": "Work with recalled memories in chat"
+    },
+    "Branded integrations now show their app name and logo in the composer, connection settings, and tool pickers. When you connect more than one server for an app, each option is clearly identified so you can choose the one you want.": {
+      "hash": "c1cdd944a10bba32",
+      "source": "Branded integrations now show their app name and logo in the composer, connection settings, and tool pickers. When you connect more than one server for an app, each option is clearly identified so you can choose the one you want."
+    },
+    "Recognize your connected apps": {
+      "hash": "8c074aa2536d2c3e",
+      "source": "Recognize your connected apps"
+    },
+    "See branded connectors throughout Ditto": {
+      "hash": "0fc238eb3b9f3857",
+      "source": "See branded connectors throughout Ditto"
+    },
+    "Keep connected app mentions accurate": {
+      "hash": "00b625caa2826854",
+      "source": "Keep connected app mentions accurate"
+    },
+    "Keep mentions current when connections change": {
+      "hash": "345c946acc7b1424",
+      "source": "Keep mentions current when connections change"
+    },
+    "Older app mentions continue to resolve after you rename a connection when it is the only matching one. If you remove a connection or Ditto finds more than one match, it avoids showing a stale or incorrect app name.": {
+      "hash": "d6c2a12586322e07",
+      "source": "Older app mentions continue to resolve after you rename a connection when it is the only matching one. If you remove a connection or Ditto finds more than one match, it avoids showing a stale or incorrect app name."
+    },
+    "Accept the current Terms before sending": {
+      "hash": "64dc929c074a7fe6",
+      "source": "Accept the current Terms before sending"
+    },
+    "Agree to the Terms to start. Your question will wait here.": {
+      "hash": "a7732608b94c656e",
+      "source": "Agree to the Terms to start. Your question will wait here."
+    },
+    "If you need to accept the current Terms, Ditto shows you the consent card and holds messages until you do. This applies from Home and chat, and the To-dos page asks you to accept before you use it. If Ditto can't confirm your Terms status, it explains the issue and lets you retry.": {
+      "hash": "3113203f1c4628e5",
+      "source": "If you need to accept the current Terms, Ditto shows you the consent card and holds messages until you do. This applies from Home and chat, and the To-dos page asks you to accept before you use it. If Ditto can't confirm your Terms status, it explains the issue and lets you retry."
+    },
+    "Review Terms before chatting": {
+      "hash": "552f2c6d1a69f8b8",
+      "source": "Review Terms before chatting"
+    },
+    "We couldn't confirm your Terms. Retrying…": {
+      "hash": "319ad334c9e25966",
+      "source": "We couldn't confirm your Terms. Retrying…"
+    },
+    "If Ditto can't confirm that you've accepted the current Terms, it keeps the dashboard in place while it retries, so a question you've typed isn't lost. Sending remains paused until Ditto confirms your Terms status.": {
+      "hash": "cbcdf6e328d411a3",
+      "source": "If Ditto can't confirm that you've accepted the current Terms, it keeps the dashboard in place while it retries, so a question you've typed isn't lost. Sending remains paused until Ditto confirms your Terms status."
+    },
+    "Keep your question during Terms checks": {
+      "hash": "d01344edf0e4f5cc",
+      "source": "Keep your question during Terms checks"
+    },
+    "Stay on the dashboard while Ditto retries": {
+      "hash": "502342c213e2b8f6",
+      "source": "Stay on the dashboard while Ditto retries"
+    },
+    "Connect Slack and Discord on mobile": {
+      "hash": "49544823ec9f1df9",
+      "source": "Connect Slack and Discord on mobile"
+    },
+    "Couldn't open the authorization page": {
+      "hash": "9f50f24c46a51f6d",
+      "source": "Couldn't open the authorization page"
+    },
+    "Return to Ditto to finish connecting": {
+      "hash": "bc3203768570a990",
+      "source": "Return to Ditto to finish connecting"
+    },
+    "When you connect or reconnect Slack or Discord in the mobile app, authorization now returns you to Ditto to finish setting up the connection.": {
+      "hash": "3184523e9c21ac26",
+      "source": "When you connect or reconnect Slack or Discord in the mobile app, authorization now returns you to Ditto to finish setting up the connection."
     }
   }
 }

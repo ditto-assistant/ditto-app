@@ -1,6 +1,6 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { onCleanup } from "solid-js"
+import { flush, onCleanup } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { connectDesktopLiveActions } from "@/desktop/desktopLiveActions"
@@ -145,7 +145,13 @@ describe("Live action agent lookup", () => {
           client.getQueryState(["chatAgents", "", "account-c"])
         ).toBeDefined()
       )
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      flush()
+      expect(
+        client
+          .getQueryCache()
+          .find({ queryKey: ["chatAgents", "", "account-c"], exact: true })
+          ?.isDisabled()
+      ).toBe(true)
       expect(mocks.requests).toEqual(["account-a", "account-b"])
     }
   )
@@ -174,7 +180,13 @@ describe("Live action agent lookup", () => {
       </QueryClientProvider>
     ))
     await waitFor(() => expect(liveActionDriver()).not.toBeNull())
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    flush()
+    expect(
+      client
+        .getQueryCache()
+        .find({ queryKey: ["chatAgents", "", "account-a"], exact: true })
+        ?.isDisabled()
+    ).toBe(true)
     expect(mocks.requests).toEqual([])
 
     const run = () =>

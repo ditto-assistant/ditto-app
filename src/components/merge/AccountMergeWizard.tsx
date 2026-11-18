@@ -843,6 +843,21 @@ function AccountsStep(props: {
 }) {
   const t = useT()
   const myEmail = () => props.me?.email ?? t(msg("this account"))
+  // Which account stays and which is deleted, once both are known.
+  const deleteSummary = () => {
+    const chosen = props.others.find((a) => a.id === props.otherChoice)
+    const other =
+      props.otherChoice === BY_EMAIL
+        ? props.typedEmail.trim()
+        : chosen
+          ? sessionIdentity(chosen).email ||
+            identityLabel(sessionIdentity(chosen))
+          : ""
+    if (!other || props.typedEmailInvalid) return undefined
+    return props.direction === "in"
+      ? { keep: myEmail(), delete: other }
+      : { keep: other, delete: myEmail() }
+  }
   return (
     <div class="space-y-5" data-testid="merge-step-accounts">
       <div
@@ -914,13 +929,17 @@ function AccountsStep(props: {
                 <AccountLine
                   account={sessionIdentity(account())}
                   caption={
-                    props.direction === "in" ? (
-                      <span class="text-destructive">
-                        <T>Will be deleted</T>
-                      </span>
-                    ) : (
-                      <T>Stays</T>
-                    )
+                    // Only the chosen account is labelled: every account
+                    // listed here could be the one deleted.
+                    <Show when={props.otherChoice === account().id}>
+                      {props.direction === "in" ? (
+                        <span class="text-destructive">
+                          <T>Will be deleted</T>
+                        </span>
+                      ) : (
+                        <T>Keeps everything</T>
+                      )}
+                    </Show>
                   }
                 />
               }
@@ -966,6 +985,23 @@ function AccountsStep(props: {
               here afterwards.
             </T>
           </p>
+        </Show>
+        <Show when={deleteSummary()}>
+          {(summary) => (
+            <p
+              class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+              role="status"
+              data-testid="merge-delete-summary"
+            >
+              <T>
+                <Var name="keep">{summary().keep}</Var> keeps everything.{" "}
+                <strong class="text-destructive">
+                  <Var name="delete">{summary().delete}</Var> is deleted
+                </strong>{" "}
+                after its data moves.
+              </T>
+            </p>
+          )}
         </Show>
         <Show when={props.restoreError}>
           <p class="text-sm text-destructive" role="alert">
@@ -1256,7 +1292,9 @@ function SpaceChoiceCard(props: {
             description={
               <T>
                 One personal Space with both histories. Topics with the same
-                name are combined; all memories are kept.
+                name are combined; all memories are kept. Its chats come over as
+                their own agent, named after this Space, next to your Main
+                agent.
               </T>
             }
             badge={<RecommendedBadge />}

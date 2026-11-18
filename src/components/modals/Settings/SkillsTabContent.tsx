@@ -1,6 +1,6 @@
 import { createMemo, For } from "solid-js"
+import { useBrandedConnectors } from "@/api/brandedConnectors"
 import { ACCOUNT_PLUGIN_SCOPE } from "@/api/plugins"
-import { OFFICIAL_MCP_APPS } from "@/components/apps/officialMcpApps"
 import {
   SettingsGroup,
   SettingsPage,
@@ -16,10 +16,6 @@ import {
 } from "@/lib/pluginSkills"
 import { queryData } from "@/lib/queryData"
 
-const APP_NAMES = Object.fromEntries(
-  OFFICIAL_MCP_APPS.map((app) => [app.slug, app.name])
-)
-
 /**
  * Settings → Skills (DITTO-1580): Markdown skills from Claude Code, Codex and
  * Cursor plugin stores, installed for the person's account or a team
@@ -32,6 +28,13 @@ export default function SkillsTabContent() {
     (queryData(companies)?.companies ?? []).filter(isTeamOrganization)
   )
   const managed = createMemo(() => teams().filter(canManageOrganizationPlugins))
+  // A vendor's bundled skills name the branded connector they came with.
+  const connectors = useBrandedConnectors()
+  const appNames = createMemo(() =>
+    Object.fromEntries(
+      (queryData(connectors)?.connectors ?? []).map((c) => [c.id, c.name])
+    )
+  )
 
   return (
     <SettingsPage class="settings-skills-page">
@@ -61,7 +64,7 @@ export default function SkillsTabContent() {
           </T>
         }
         canManage
-        appNames={APP_NAMES}
+        appNames={appNames()}
         emptyHint={
           <T>Preview a repository above to choose skills to install.</T>
         }
@@ -91,7 +94,7 @@ export default function SkillsTabContent() {
             }
             canManage={canManageOrganizationPlugins(company())}
             hideWhenEmpty={!canManageOrganizationPlugins(company())}
-            appNames={APP_NAMES}
+            appNames={appNames()}
           />
         )}
       </For>

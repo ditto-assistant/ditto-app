@@ -679,10 +679,17 @@ describe("Shell desktop sidebar", () => {
     mocks.openPrimary.mockReset()
   })
 
-  it.each([false, true])(
-    "routes desktop New Chat through the shell with folded threads=%s",
-    (threadsFolded) => {
+  it.each([
+    { threadsFolded: false, stage: undefined, canOpen: true },
+    { threadsFolded: true, stage: undefined, canOpen: false },
+    { threadsFolded: false, stage: "chat", canOpen: false },
+    { threadsFolded: false, stage: "connect", canOpen: true },
+  ])(
+    "routes desktop New Chat through the shell with $threadsFolded folded and stage $stage",
+    ({ threadsFolded, stage, canOpen }) => {
       let command: ((value: "new-chat" | "settings") => void) | undefined
+      const stageKey = "ditto:onboarding-stage:user-1"
+      if (stage) window.localStorage.setItem(stageKey, stage)
       mocks.threadsFolded = threadsFolded
       vi.stubGlobal("dittoDesktop", {
         platform: "electron",
@@ -701,13 +708,14 @@ describe("Shell desktop sidebar", () => {
         command?.("new-chat")
         command?.("settings")
 
-        expect(mocks.openNewChat).toHaveBeenCalledTimes(threadsFolded ? 0 : 1)
+        expect(mocks.openNewChat).toHaveBeenCalledTimes(canOpen ? 1 : 0)
         expect(mocks.openSettings).toHaveBeenCalledOnce()
         view.unmount()
         expect(command).toBeUndefined()
       } finally {
         vi.unstubAllGlobals()
         mocks.threadsFolded = false
+        window.localStorage.removeItem(stageKey)
       }
     }
   )
@@ -901,11 +909,12 @@ describe("Shell desktop sidebar", () => {
       const controls = document.querySelector<HTMLElement>(
         ".shell-sidebar-controls"
       )!
+      // The folded tools mount one task after the fold (DITTO-2802).
       expect(
-        within(controls).getByRole("button", { name: "New chat" })
+        await within(controls).findByRole("button", { name: "New chat" })
       ).toBeVisible()
       expect(
-        within(controls).getByRole("button", {
+        await within(controls).findByRole("button", {
           name: /^Apps, code and tools/,
         })
       ).toBeVisible()
@@ -1047,8 +1056,10 @@ describe("Shell desktop sidebar", () => {
     // While folded, New chat and the launcher sit beside the toggle in the
     // top bar, so Library, Code and the other tools stay one click away.
     const controls = toggle.closest<HTMLElement>(".shell-sidebar-controls")!
+    // They mount one task after the fold, so the fold itself never waits on
+    // the data they read (DITTO-2802).
     await fireEvent.click(
-      within(controls).getByRole("button", { name: "New chat" })
+      await within(controls).findByRole("button", { name: "New chat" })
     )
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     const launcher = within(controls).getByRole("button", {
@@ -1082,11 +1093,14 @@ describe("Shell desktop sidebar", () => {
 
     await fireEvent.click(toggle)
 
+    // The fold itself is synchronous; its tools follow one task later.
     expect(sidebar).toHaveAttribute("data-sidebar-state", "collapsed")
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(toggle)
     expect(pane).not.toBeVisible()
     expect(
-      within(controls).getByRole("button", { name: "Apps, code and tools" })
+      await within(controls).findByRole("button", {
+        name: "Apps, code and tools",
+      })
     ).toBeVisible()
     await waitFor(() => expect(toggle).toHaveFocus())
   })

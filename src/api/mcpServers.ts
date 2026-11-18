@@ -1,4 +1,8 @@
 import { z } from "zod"
+import {
+  BrandedConnectorSchema,
+  rememberBrandedMcpServers,
+} from "@/lib/brandedConnectors"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
@@ -36,11 +40,21 @@ export const MCPServerSchema = z.object({
   metadata: z.record(z.string(), z.any()).optional(),
   // Present only for servers with config.auth_type === "oauth"
   oauth_status: MCPServerOAuthStatusSchema.optional(),
+  // The branded connector this server's URL belongs to (see
+  // lib/brandedConnectors.ts). Present: draw the partner's app. Absent: a
+  // custom MCP server.
+  connector: BrandedConnectorSchema.optional(),
 })
 
-export const MCPServerListResponseSchema = z.object({
-  servers: z.array(MCPServerSchema),
-})
+export const MCPServerListResponseSchema = z
+  .object({
+    servers: z.array(MCPServerSchema),
+  })
+  .transform((list) => {
+    // Every loaded list re-indexes sent-message mentions of these servers.
+    rememberBrandedMcpServers(list.servers)
+    return list
+  })
 
 export const MCPToolSchema = z.object({
   name: z.string(),

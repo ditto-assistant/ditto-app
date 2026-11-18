@@ -84,6 +84,7 @@ const catalogApp = (status: string) => ({
   maxConnections: 10,
 })
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
   localStorage.clear()
   vi.clearAllMocks()
   setTestFlags({ chat_app_discovery: true })
@@ -121,7 +122,8 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup()
   popup.closed = true
-  await new Promise((r) => setTimeout(r, 300))
+  await vi.advanceTimersByTimeAsync(300)
+  vi.useRealTimers()
   client.clear()
   localStorage.clear()
   setTestFlags({})

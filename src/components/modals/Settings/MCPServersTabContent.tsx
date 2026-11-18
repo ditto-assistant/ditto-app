@@ -48,6 +48,8 @@ import {
 } from "@/hooks/useMCPServers"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { brandedConnectorLogoURL } from "@/lib/brandedConnectors"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
 import { cn } from "@/lib/utils"
@@ -81,6 +83,9 @@ const ServerRow: Component<{
   isReconnectTarget?: boolean
 }> = (props) => {
   const t = useT()
+  // A branded connector's server is named as the partner's app everywhere
+  // in the row, visible and accessible names alike.
+  const displayName = () => props.server.connector?.name ?? props.server.name
   const auth = useAuth()
   const queryClient = useQueryClient()
   const toolsQuery = useMCPServerTools(
@@ -166,11 +171,11 @@ const ServerRow: Component<{
           props.isExpanded
             ? msg("Collapse details for {{name}}")
             : msg("Expand details for {{name}}"),
-          { name: props.server.name }
+          { name: displayName() }
         )}
         title={
           <span class="flex min-w-0 flex-wrap items-center gap-2">
-            <span class="truncate">{props.server.name}</span>
+            <span class="truncate">{displayName()}</span>
             <Show when={!props.server.enabled}>
               <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                 <T>Disabled</T>
@@ -191,20 +196,45 @@ const ServerRow: Component<{
           </span>
         }
         description={
-          <span class="flex min-w-0 flex-col gap-1">
-            <span class="truncate">{configSummary()}</span>
-            <Show when={props.server.description}>
-              <span>{props.server.description}</span>
-            </Show>
-          </span>
+          // A branded connector's server is the partner's app: its own copy,
+          // not a URL and transport.
+          <Show
+            when={props.server.connector}
+            fallback={
+              <span class="flex min-w-0 flex-col gap-1">
+                <span class="truncate">{configSummary()}</span>
+                <Show when={props.server.description}>
+                  <span>{props.server.description}</span>
+                </Show>
+              </span>
+            }
+          >
+            {(connector) => <span>{t(connector().description)}</span>}
+          </Show>
         }
         icon={
-          <Server
-            class={cn(
-              "h-4 w-4",
-              props.server.enabled ? "text-foreground" : "text-muted-foreground"
+          <Show
+            when={props.server.connector}
+            fallback={
+              <Server
+                class={cn(
+                  "h-4 w-4",
+                  props.server.enabled
+                    ? "text-foreground"
+                    : "text-muted-foreground"
+                )}
+              />
+            }
+          >
+            {(connector) => (
+              <ConnectorLogo
+                logoKey={connector().id}
+                logoUrl={brandedConnectorLogoURL(connector())}
+                size={20}
+                decorative
+              />
             )}
-          />
+          </Show>
         }
         action={
           <span class="flex items-center gap-1">
@@ -217,7 +247,7 @@ const ServerRow: Component<{
                 disabled={props.isConnecting}
                 aria-label={
                   props.isReconnectTarget
-                    ? t(msg("Reconnect {{name}}"), { name: props.server.name })
+                    ? t(msg("Reconnect {{name}}"), { name: displayName() })
                     : "Connect via OAuth"
                 }
                 data-mcp-reconnect=""

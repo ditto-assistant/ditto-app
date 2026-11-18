@@ -158,8 +158,10 @@ import {
   AGENT_WELCOME_ORIGIN,
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
+import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import { systemNotificationMarker } from "@/lib/systemNotificationEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
   type FeedInferencePresentation,
@@ -902,6 +904,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     userGesture = false,
     underfill = false
   ) => {
+    // Every automatic page starts here: none for a transcript nobody can see.
+    if (!canPageHistory()) return
     const scope = feedKey()
     if (userGesture) underfillRounds.delete(scope)
     const failure = autoLoadFailed.get(scope)
@@ -919,6 +923,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     let succeeded = false
     try {
       succeeded = await conversationHistory.fetchNextPageIfIdle()
+      if (succeeded && resumeOlderPage === scope) resumeOlderPage = undefined
       if (succeeded && underfill && feedKey() === scope)
         underfillRounds.set(scope, (underfillRounds.get(scope) ?? 0) + 1)
     } catch (error) {
@@ -929,7 +934,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           where: "Chat history",
           onRetry: () => {
             autoLoadFailed.delete(scope)
-            if (feedKey() === scope) void fetchApproachingOlderMessages()
+            if (feedKey() !== scope) return
+            // A retry pressed away from the transcript runs on return.
+            if (canPageHistory()) void fetchApproachingOlderMessages()
+            else resumeOlderPage = scope
           },
         })
       }
@@ -1496,17 +1504,57 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
+  // DITTO-2802: "If it is not visible, don't load it." Older history is paged
+  // only into a transcript the reader can see. Memories, Files, Settings and
+  // the other surfaces unmount the scroller; the notification cards keep it
+  // mounted under their stage, and Home renders in place of its rows.
+  const transcriptShown = createMemo(
+    () =>
+      feedScrollReady() &&
+      !showHome() &&
+      !(hasNotificationsSurface() && cardSurfaceView() === "cards")
+  )
+  // Asked when a page would start, so a background tab or a pane laid out
+  // with no box (display: none) does not page either.
+  const canPageHistory = () => {
+    const view = feedScroll?.element
+    return (
+      transcriptShown() &&
+      !!view?.isConnected &&
+      view.clientHeight > 0 &&
+      document.visibilityState !== "hidden"
+    )
+  }
+  // Leaving stops the older page this feed asked for: its rows would land
+  // where nobody reads them. A head refresh is left alone, and the pages
+  // already held stay (the cancel reverts to the cache as it stands). The
+  // reader did ask for that page, so it is asked for again on their return;
+  // a reader parked at the oldest row has no scroll left to ask with. The
+  // ask is kept until a page for it has landed.
+  let resumeOlderPage: string | undefined
+  createEffect(transcriptShown, (shown, wasShown) => {
+    if (
+      !shown &&
+      wasShown &&
+      autoLoadPending.has(feedKey()) &&
+      conversationHistory.cancelOlderPageFetch()
+    )
+      resumeOlderPage = feedKey()
+  })
+
   // A refresh can temporarily make an automatic page request a no-op.
-  // Recheck once it completes even when the feed's dimensions did not change.
+  // Recheck once it completes even when the feed's dimensions did not change,
+  // and when the transcript is shown again: it resumes filling where it left.
   createEffect(
     () =>
-      [feedKey(), feedScrollReady(), conversationHistory.isFetching()] as const,
-    ([scope, ready, fetching]) => {
-      if (!ready || fetching) return
+      [feedKey(), transcriptShown(), conversationHistory.isFetching()] as const,
+    ([scope, shown, fetching]) => {
+      if (!shown || fetching) return
       requestAnimationFrame(() => {
+        if (feedKey() !== scope || !feedScroll?.element.isConnected) return
+        if (resumeOlderPage === scope) void fetchApproachingOlderMessages()
+        // Skipped by its own guard when the resumed page just started.
         if (
-          feedKey() === scope &&
-          feedScroll?.element.isConnected &&
           feedScroll.metrics().maxScroll === 0 &&
           feedScroll.element.querySelector(".message-pair[data-message-id]")
         )
@@ -1540,6 +1588,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       setReserveLatestTurn(false)
       autoLoadFailed.clear()
       underfillRounds.clear()
+      resumeOlderPage = undefined
     },
     { defer: true }
   )
@@ -2636,8 +2685,22 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (origin !== AGENT_WELCOME_ORIGIN && !ownTurn) return null
     return agentWelcomeMarker(getMemoryText(props.message).prompt, origin)
   })
+  // Ditto speaking first after time away (DITTO-2887): the pair's input is a
+  // fixed marker, the output is Ditto's message. Origin only, no text fallback.
+  const awayDigest = createMemo(
+    () => props.message.messageOrigin === AWAY_DIGEST_ORIGIN
+  )
   const workflowAuthoring = createMemo(() =>
     workflowAuthoringMarker(
+      getMemoryText(props.message).prompt,
+      props.message.messageOrigin
+    )
+  )
+  // Ditto speaking first from account state (DITTO-2784): the input is a
+  // server event drawn as a marker. Origin only, no text fallback; a
+  // notification with no marker still never shows a user bubble.
+  const systemNotification = createMemo(() =>
+    systemNotificationMarker(
       getMemoryText(props.message).prompt,
       props.message.messageOrigin
     )
@@ -2857,10 +2920,24 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
+      <Show when={awayDigest()}>
+        <p class="app-connected-marker" data-away-digest-marker>
+          <BotIcon size={14} aria-hidden="true" />
+          <span>{t(msg("While you were away"))}</span>
+        </p>
+      </Show>
       <Show when={workflowAuthoring()}>
         {(marker) => (
           <p class="app-connected-marker" data-workflow-authoring-marker>
             <WorkflowIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
+      <Show when={systemNotification()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-system-notification-marker>
+            <BotIcon size={14} aria-hidden="true" />
             <span>{marker()}</span>
           </p>
         )}
@@ -2871,7 +2948,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           !appConnected() &&
           !approvalOutcome() &&
           !agentWelcome() &&
+          !awayDigest() &&
           !workflowAuthoring() &&
+          systemNotification() === null &&
           props.message.input &&
           props.message.input.length > 0
         }
