@@ -47,7 +47,7 @@ export default function MessagingAppsCard(props: { apps: readonly string[] }) {
   const chatConnectors = useFeature(FLAG_CHAT_CONNECTORS)
   const open = () =>
     inboxFirst() && phase() === "agreed" && steps().messaging === undefined
-  // Shared with the setup chat's own connect step (HomeSurface).
+  // Shared with Home's connect tiles (HomeSurface).
   const connectors = useDittoQuery({
     queryKey: "onboarding-connectors",
     url: (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connectors`,

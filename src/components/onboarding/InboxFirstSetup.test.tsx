@@ -122,8 +122,7 @@ function startSetup(steps: Record<string, "completed" | "skipped"> = {}) {
   setup.publish({ terms: "completed", ...steps })
 }
 
-const renderSetup = () =>
-  render(() => <ConversationalWelcome phase="agreed" />)
+const renderSetup = () => render(() => <ConversationalWelcome phase="agreed" />)
 
 describe("inbox-first setup (DITTO-2777)", () => {
   beforeEach(() => {

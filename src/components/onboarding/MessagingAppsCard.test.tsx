@@ -131,6 +131,14 @@ describe("MessagingAppsCard (DITTO-2777)", () => {
     expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument()
   })
 
+  it("draws nothing with inbox-first setup off", () => {
+    setTestFlags({ chat_connectors: true })
+    inSetup()
+    render(() => <MessagingAppsCard apps={OFFERED} />)
+    expect(screen.queryByTestId("messaging-apps-card")).toBeNull()
+    expect(card.rendered).toEqual([])
+  })
+
   it("records the messaging step, then asks for the suggested agents", async () => {
     inSetup()
     render(() => <MessagingAppsCard apps={OFFERED} />)

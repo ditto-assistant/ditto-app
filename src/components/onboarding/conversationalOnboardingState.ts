@@ -65,7 +65,7 @@ export function clearSetupSteps(owner: number): void {
 
 /**
  * Reactive: the signed-in account's recorded setup steps, for the setup
- * chat's own steps (its connect step, say). Empty outside setup.
+ * chat's own steps (its inbox question, say). Empty outside setup.
  */
 export function useSetupSteps(): Accessor<SetupSteps> {
   const { user } = useAuth()

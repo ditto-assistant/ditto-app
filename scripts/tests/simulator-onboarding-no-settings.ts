@@ -266,9 +266,7 @@ for (const [name, viewport] of [
   // Main.
   const inboxCard =
     '[data-testid="setup-inbox"] [data-testid="chat-app-connections"]'
-  await page
-    .locator(inboxCard)
-    .waitFor({ state: "visible", timeout: 20_000 })
+  await page.locator(inboxCard).waitFor({ state: "visible", timeout: 20_000 })
   await page.waitForTimeout(900)
   inspected += 1
   const tiles = await page

@@ -112,8 +112,8 @@ export function ChatAppConnectionsCard(props: {
   /** The card's heading; defaults to "Apps for this request". */
   title?: string
   /**
-   * Drawn at the card's foot with the apps verified connected so far: the
-   * setup chat's own answer to its connect step (DITTO-2778).
+   * Drawn at the card's foot with the apps verified connected so far: how
+   * setup's cards take their answer in the chat (DITTO-2777).
    */
   footer?: (connected: Accessor<ChatAppDiscoveryApp[]>) => JSX.Element
 }) {

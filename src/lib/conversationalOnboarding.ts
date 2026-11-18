@@ -5,8 +5,8 @@ import type { OnboardingProfile } from "@/api/onboardingProfile"
  * asks them. Each is a key of `account_onboarding.steps`, written with
  * `PATCH /api/v5/onboarding/profile` as "completed" or "skipped", and each
  * belongs to a stage of the shell's chrome (src/lib/onboardingStage.ts). A
- * slice that adds a step adds its id here. The connect step also records the
- * backend's own `apps` step (SETUP_APPS_STEP below), which gates no chrome.
+ * slice that adds a step adds its id here. Setup also records the backend's
+ * own `apps` step (SETUP_APPS_STEP below), which gates no chrome.
  */
 export const CONVERSATIONAL_ONBOARDING_STEPS = [
   "terms",
@@ -30,11 +30,11 @@ export type ConversationalOnboardingStep =
 export const CONVERSATIONAL_ONBOARDING_MARKER = "chat-consent"
 
 /**
- * The setup chat's connect step (DITTO-2778): "completed" when the person
- * finished it with at least one app connected, "skipped" otherwise. It is
- * the backend's own connect-apps step id (onboarding.StepConnectApps), which
- * its setup reminders read. The step also records `inbox` and `messaging`
- * from the apps that were connected; it does not decide `ai-apps`.
+ * The backend's own connect-apps step id (onboarding.StepConnectApps), which
+ * its setup reminders read. Inbox-first setup (DITTO-2777) records it with
+ * the answer that settles it: "completed" with Gmail connected, or with the
+ * chat apps' card after a no ("completed" when one is connected, "skipped"
+ * otherwise).
  */
 export const SETUP_APPS_STEP = "apps"
 
