@@ -85,7 +85,7 @@ export type ConnectStep =
   | { kind: "challenge"; challenge: Challenge; oauthInPopup?: boolean }
   | { kind: "done" }
   | { kind: "error"; error?: Error }
-  | { kind: "oauth-opened" }
+  | { kind: "oauth-opened"; popup?: true }
 
 /**
  * One app's settings: history sync on top, the in-app /ditto bot underneath.
@@ -675,7 +675,7 @@ export const CONNECTION_DIAGNOSTICS_REFRESH_MS = 5_000
  * (phone), then follows any challenge rounds (e.g. Telegram's login code, then
  * 2FA password) until connected.
  */
-const ConnectForm: Component<{
+export const ConnectForm: Component<{
   connector: Connector
   onCancel: () => void
   onConnect: (

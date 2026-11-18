@@ -34,6 +34,7 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
+import { CONNECTOR_SETUP_WINDOW_PREFIX } from "../src/lib/connectorOAuthWindow"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
 import { installDesktopUpdater } from "./update"
 import {
@@ -592,8 +593,18 @@ function installNavigationGuards(contents: WebContents): void {
         new URL(details.url),
         desktopAppURL.origin
       )
-      if (authorization)
-        installConnectorAuthorizationGuards(contents, window, authorization)
+      if (authorization) {
+        const setupWindow =
+          desktopAppWebContents.has(contents) &&
+          URL.parse(contents.getURL())?.origin ===
+            authorization.callback.origin &&
+          details.frameName ===
+            CONNECTOR_SETUP_WINDOW_PREFIX + authorization.provider
+        installConnectorAuthorizationGuards(contents, window, {
+          ...authorization,
+          returnToOpener: authorization.returnToOpener && !setupWindow,
+        })
+      }
     }
   })
 

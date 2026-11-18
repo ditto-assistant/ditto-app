@@ -219,6 +219,59 @@ describe("useChatApps error handling", () => {
     }
   )
 
+  it.each(["slack", "discord"])(
+    "keeps the Desktop setup callback for %s in the popup",
+    async (provider) => {
+      vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      const popup = { closed: false, focus: vi.fn() }
+      const open = vi
+        .spyOn(window, "open")
+        .mockReturnValue(popup as unknown as Window)
+      try {
+        mocks.billing = resourcesFixture({ status: "legacy" })
+        const challenge = {
+          kind: "oauth",
+          field: "code",
+          prompt: `https://${provider}.example/authorize?state=setup-nonce`,
+          state: "setup-envelope",
+        }
+        mocks.connectProvider.mockResolvedValue({ ok: { challenge } })
+        let chatApps: ReturnType<typeof useChatApps> | undefined
+        render(() => {
+          chatApps = useChatApps()
+          return <p>ready</p>
+        })
+        flush()
+        const begin = () =>
+          chatApps!.handleConnect(provider, {}, undefined, {
+            oauthWindow: null,
+          })
+
+        expect(await begin()).toEqual({ kind: "oauth-opened", popup: true })
+        expect(open).toHaveBeenCalledExactlyOnceWith(
+          challenge.prompt,
+          `ditto-connector-setup-${provider}`,
+          expect.stringContaining("popup")
+        )
+        expect(sessionStorage.getItem(`connector-oauth:${provider}`)).toBeNull()
+        expect(takePendingConnectorOAuth(provider, "setup-nonce")).toEqual({
+          state: "setup-envelope",
+          popup: true,
+        })
+        popup.closed = true
+        open.mockReturnValue(null)
+        expect(await begin()).toEqual({ kind: "error" })
+        expect(takePendingConnectorOAuth(provider, "setup-nonce")).toBeNull()
+      } finally {
+        popup.closed = true
+        sessionStorage.clear()
+        localStorage.clear()
+        open.mockRestore()
+        vi.unstubAllGlobals()
+      }
+    }
+  )
+
   it("exposes a failed initial billing read and retries without connecting", async () => {
     mocks.billingError = true
     let chatApps: ReturnType<typeof useChatApps> | undefined

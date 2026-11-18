@@ -35,6 +35,7 @@ import {
   settingsReturnSurface,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -47,6 +48,7 @@ import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
 import Launcher from "./Launcher"
+import StudioRail from "./StudioRail"
 import "./StudioSidebar.css"
 
 // DITTO-2802: the Files module (and the document editor behind it) loads
@@ -65,14 +67,19 @@ const FilesSidebarDirectory = lazy(() =>
  */
 export default function StudioSidebar(props: {
   collapsed?: boolean
+  /** Folded on desktop: show the icon rail in place of the panel. */
+  rail?: boolean
   mobile?: boolean
   onToggle?: () => void
   onNavigate?: () => void
 }) {
+  // Settings stays shut during conversational onboarding (DITTO-2778).
+  const chrome = useShellChrome()
   if (!props.mobile)
     return (
       <StudioDesktopSidebar
         collapsed={props.collapsed}
+        rail={props.rail}
         onNavigate={props.onNavigate}
       />
     )
@@ -171,7 +178,9 @@ export default function StudioSidebar(props: {
         </Loading>
       </div>
       <footer class="studio-sidebar-footer studio-pane-foot">
-        <ConnectAppsCard onNavigate={props.onNavigate} />
+        <Show when={chrome.shows("settings")}>
+          <ConnectAppsCard onNavigate={props.onNavigate} />
+        </Show>
         <div class="studio-pane-account">
           <Loading
             fallback={
@@ -180,10 +189,12 @@ export default function StudioSidebar(props: {
           >
             <StudioAccount onNavigate={props.onNavigate} />
           </Loading>
-          <SettingsButton
-            active={settingsActive()}
-            onNavigate={props.onNavigate}
-          />
+          <Show when={chrome.shows("settings")}>
+            <SettingsButton
+              active={settingsActive()}
+              onNavigate={props.onNavigate}
+            />
+          </Show>
         </div>
       </footer>
     </div>
@@ -193,12 +204,16 @@ export default function StudioSidebar(props: {
 /**
  * Desktop: one panel. Its header holds Search and the launcher; Library,
  * Code and Settings take over the panel when open, with a way
- * back to the agents. The shell's top-bar toggle folds the panel away.
+ * back to the agents. The shell's top-bar toggle folds the panel to an icon
+ * rail (StudioRail).
  */
 function StudioDesktopSidebar(props: {
   collapsed?: boolean
+  rail?: boolean
   onNavigate?: () => void
 }) {
+  // Settings stays shut during conversational onboarding (DITTO-2778).
+  const chrome = useShellChrome()
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
@@ -271,7 +286,9 @@ function StudioDesktopSidebar(props: {
             <span>{configurationExitLabel()}</span>
           </button>
         </Show>
-        <Show when={settingsActive()}>
+        {/* Folded, the rail carries the sections (one tablist, one set of
+            tab ids). */}
+        <Show when={settingsActive() && !props.collapsed}>
           <StudioSidebarSettings onNavigate={props.onNavigate} />
         </Show>
         <Show when={!agentsActive() && !settingsActive()}>
@@ -331,7 +348,9 @@ function StudioDesktopSidebar(props: {
           </div>
         </div>
         <footer class="studio-panel-foot studio-pane-foot">
-          <ConnectAppsCard onNavigate={props.onNavigate} />
+          <Show when={chrome.shows("settings")}>
+            <ConnectAppsCard onNavigate={props.onNavigate} />
+          </Show>
           <div class="studio-pane-account">
             <Loading
               fallback={
@@ -340,13 +359,37 @@ function StudioDesktopSidebar(props: {
             >
               <StudioAccount onNavigate={props.onNavigate} />
             </Loading>
+            <Show when={chrome.shows("settings")}>
+              <SettingsButton
+                active={settingsActive()}
+                onNavigate={props.onNavigate}
+              />
+            </Show>
+          </div>
+        </footer>
+      </section>
+      <Show when={props.collapsed && props.rail}>
+        <StudioRail
+          account={
+            <Loading
+              fallback={
+                <div class="studio-account-placeholder" aria-hidden="true" />
+              }
+            >
+              <StudioAccount collapsed onNavigate={props.onNavigate} />
+            </Loading>
+          }
+          settings={
             <SettingsButton
               active={settingsActive()}
               onNavigate={props.onNavigate}
             />
-          </div>
-        </footer>
-      </section>
+          }
+          settingsNav={() => (
+            <StudioSidebarSettings collapsed onNavigate={props.onNavigate} />
+          )}
+        />
+      </Show>
     </div>
   )
 }
@@ -469,6 +512,8 @@ function StudioAccount(props: {
   collapsed?: boolean
   onNavigate?: () => void
 }) {
+  // Settings stays shut during conversational onboarding (DITTO-2778).
+  const chrome = useShellChrome()
   const t = useT()
   const identity = useProfileIdentity()
   const surfaces = useSurfaceCoordinator()
@@ -498,7 +543,9 @@ function StudioAccount(props: {
       open={menuOpen()}
       onOpenChange={setMenuOpen}
       placement={props.collapsed ? "right-end" : "top-start"}
-      gutter={6}
+      // On the rail the menu clears the rail's edge (40px trigger centred
+      // in the 60px rail: 10px to the edge, then the usual 4px).
+      gutter={props.collapsed ? 14 : 6}
     >
       <DropdownMenuTrigger
         class="studio-account"
@@ -554,12 +601,14 @@ function StudioAccount(props: {
           onNavigate={props.onNavigate}
         />
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() => go(() => surfaces.openSettings("general"))}
-        >
-          <UserRound size={16} aria-hidden="true" />
-          <T>Account</T>
-        </DropdownMenuItem>
+        <Show when={chrome.shows("settings")}>
+          <DropdownMenuItem
+            onSelect={() => go(() => surfaces.openSettings("general"))}
+          >
+            <UserRound size={16} aria-hidden="true" />
+            <T>Account</T>
+          </DropdownMenuItem>
+        </Show>
         <DropdownMenuItem
           closeOnSelect={false}
           aria-label={dark() ? "Switch to light theme" : "Switch to dark theme"}

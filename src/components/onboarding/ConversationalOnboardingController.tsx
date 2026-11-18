@@ -5,23 +5,27 @@ import {
   onSettled,
   untrack,
 } from "solid-js"
+import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { onboardingStage } from "@/lib/onboardingStage"
+import { clearOnboardingReturn } from "@/lib/onboardingReturn"
 import { onPromptSent } from "@/lib/promptSent"
-import {
-  type ConversationalOnboardingPhase,
-  setConversationalOnboarding,
-} from "./conversationalOnboardingState"
+import { answerHeldSettingsRequests } from "@/lib/settingsHold"
+import { toast } from "@/lib/toast"
+import { msg, useT } from "@/i18n"
+import { setConversationalOnboarding } from "./conversationalOnboardingState"
 
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
  * Ditto's chat (DITTO-2676). Renders nothing.
  *
  * - Opens Ditto's own chat, where the welcome and the consent card live.
- * - Publishes the phase: `consent` until both the Terms and the AI-processing
- *   consent are on record, then `agreed` until setup is completed or
- *   dismissed (here or on another device). Both writes come from the card, so
+ * - Publishes the stage (src/lib/onboardingStage.ts): `consent` until both
+ *   the Terms and the AI-processing consent are on record, then one stage
+ *   per group of setup steps resolved, until setup is completed or dismissed
+ *   (here or on another device). Both writes come from the card, so
  *   waiting for the second keeps the composer locked, and the shell's own
  *   AI-consent dialog away, while it is still saving.
  * - Until Ditto's setup conversation lands (DITTO-2777), the first message
@@ -36,7 +40,9 @@ export default function ConversationalOnboardingController(props: {
   mode: "onboarding" | "reconsent"
   termsAccepted: Accessor<boolean>
   setupFinished: Accessor<boolean>
+  steps: Accessor<Readonly<Record<string, OnboardingStepResolution>>>
 }) {
+  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
@@ -52,23 +58,51 @@ export default function ConversationalOnboardingController(props: {
     else surfaces.openMainAgent()
   })
 
+  // Settings stays shut during setup (DITTO-2778), and setup never sends
+  // anyone there: apps connect in the chat's cards. An action that still asks
+  // for Settings (a shortcut, say) is told when it opens, once; the way out
+  // of setup stays Skip setup in the chat, which is not a way into Settings.
+  const heldNotice = "onboarding:settings-held"
+  const stopAnswering = answerHeldSettingsRequests(() => {
+    toast(t(msg("Settings opens once setup is done.")), { id: heldNotice })
+  })
+  onCleanup(() => {
+    stopAnswering()
+    toast.dismiss(heldNotice)
+    // Sign-out or an account switch: a trip this account started must not
+    // bring the next account's sign-in back to the setup chat.
+    clearOnboardingReturn()
+  })
+
   createEffect(
-    (): { uid: string; phase: ConversationalOnboardingPhase } | null => {
+    () => {
       // Unknown AI status reads as given once the Terms are, so a returning
       // account never flashes the card while that status loads.
       const consented =
         props.termsAccepted() &&
         (aiConsent.isLoading() || aiConsent.hasAccepted())
       if (reconsent)
-        return consented ? null : { uid: props.uid, phase: "reconsent" }
-      if (props.setupFinished()) return null
-      return { uid: props.uid, phase: consented ? "agreed" : "consent" }
+        return consented ? null : { uid: props.uid, reconsent: true as const }
+      const stage = onboardingStage({
+        inOnboarding: true,
+        consented,
+        steps: props.steps(),
+        finished: props.setupFinished(),
+      })
+      return stage === "complete" ? null : { uid: props.uid, stage }
     },
     (next) => {
       setConversationalOnboarding(next)
+      if (next === null) {
+        toast.dismiss(heldNotice)
+        // A sign-in trip abandoned during setup must not bring a later one,
+        // after setup, back to the setup chat instead of Settings.
+        clearOnboardingReturn()
+      }
     }
   )
-  onCleanup(() => setConversationalOnboarding(null))
+  // Unmounting (sign-out, account switch) is not setup ending.
+  onCleanup(() => setConversationalOnboarding(null, { teardown: true }))
 
   // Same rule as the phase. The notice only fires once the server has the
   // turn, which it accepts only from an account with both consents.

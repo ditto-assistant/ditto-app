@@ -293,7 +293,7 @@ describe("Home conversation UI", () => {
     await waitFor(() => expect(input).toHaveFocus())
   })
   it("asks nothing while the account still owes consent (DITTO-2776)", async () => {
-    setConversationalOnboarding({ uid: "alice", phase: "consent" })
+    setConversationalOnboarding({ uid: "alice", stage: "consent" })
     try {
       mount()
       const input = screen.getByRole("textbox", {
@@ -327,7 +327,7 @@ describe("Home conversation UI", () => {
   })
 
   it("keeps a typed draft over a held example chip, and says why (DITTO-2776)", async () => {
-    setConversationalOnboarding({ uid: "alice", phase: "consent" })
+    setConversationalOnboarding({ uid: "alice", stage: "consent" })
     try {
       mount()
       const input = screen.getByRole("textbox", {
@@ -355,7 +355,7 @@ describe("Home conversation UI", () => {
   })
 
   it("clears the consent line once the Terms are accepted, not only on typing", async () => {
-    setConversationalOnboarding({ uid: "alice", phase: "consent" })
+    setConversationalOnboarding({ uid: "alice", stage: "consent" })
     mount()
     const input = screen.getByRole("textbox", {
       name: "Ask Ditto about your Home",

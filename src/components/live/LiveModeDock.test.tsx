@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LiveModeFaceState } from "@/components/LiveModeFace"
+import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { liveDockLift } from "@/lib/liveDockObstacles"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import {
@@ -296,6 +297,39 @@ describe("LiveModeDock", () => {
     fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
     flush()
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+  })
+
+  it("waits for setup's tools stage: no button and no Alt+L before it", () => {
+    // DITTO-2778: Live can open any surface, so it is one of setup's tools
+    // and arrives with them (DITTO-2775), never mid-chat setup.
+    setConversationalOnboarding({ uid: "u1", stage: "chat" })
+    flush()
+    try {
+      render(() => (
+        <>
+          <LiveModeButton placement="composer" />
+          <LiveModeDock />
+        </>
+      ))
+      expect(
+        screen.queryByRole("button", { name: "Start live mode" })
+      ).not.toBeInTheDocument()
+      fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+      flush()
+      expect(mocks.startLiveMode).not.toHaveBeenCalled()
+      // The agents stage reveals the tools: both work again.
+      setConversationalOnboarding({ uid: "u1", stage: "agents" })
+      flush()
+      expect(
+        screen.getByRole("button", { name: "Start live mode" })
+      ).toBeInTheDocument()
+      fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+      flush()
+      expect(mocks.startLiveMode).toHaveBeenCalledOnce()
+    } finally {
+      setConversationalOnboarding(null, { teardown: true })
+      flush()
+    }
   })
 
   /** Start a call on the thread on screen, the way LiveModeProvider does. */
