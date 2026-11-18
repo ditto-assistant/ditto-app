@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
@@ -490,6 +491,45 @@ export function AccountMergeWizard(props: {
     }
   }
 
+  // A separate last step names the account that is deleted, after the typed
+  // confirmation, so the wrong account can't be deleted by momentum.
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const confirmAndRun = () => {
+    if (!canContinue("review", gate())) return
+    const deleted = sourceEmail() || sourceName()
+    // With only this account here the run only asks the other account (even
+    // a retry of an earlier request, which waits for its approval again);
+    // nothing is deleted until it approves, so say that rather than
+    // "deleted, can't be undone".
+    const requesting = mode() === "source_only"
+    showConfirmationDialog({
+      title: requesting
+        ? t(msg("Merge {{account}} into {{target}}?"), {
+            account: deleted,
+            target: targetName(),
+          })
+        : t(msg("Delete {{account}}?"), { account: deleted }),
+      content: requesting
+        ? t(
+            msg(
+              "{{target}} is asked to approve. If it does, {{account}}'s Spaces, chats, files and purchased credits move there and {{account}} is deleted."
+            ),
+            { account: deleted, target: targetName() }
+          )
+        : t(
+            msg(
+              "Its Spaces, chats, files and purchased credits move into {{target}}. Then {{account}} is deleted and can't be signed in to again. This can't be undone."
+            ),
+            { account: deleted, target: targetName() }
+          ),
+      confirmLabel: requesting
+        ? t(msg("Send merge request"))
+        : t(msg("Delete {{account}}"), { account: deleted }),
+      variant: "destructive",
+      onConfirm: () => void runMerge(),
+    })
+  }
+
   /** This account was merged away: move to the one that kept everything. */
   const continueAsTarget = async () => {
     const session = otherSession()
@@ -667,7 +707,7 @@ export function AccountMergeWizard(props: {
                         approvalFailed={!!pendingRequestId()}
                         sourceIsActive={direction() === "out"}
                         onExport={exportFirst}
-                        onSubmit={() => void runMerge()}
+                        onSubmit={confirmAndRun}
                       />
                     }
                   >
