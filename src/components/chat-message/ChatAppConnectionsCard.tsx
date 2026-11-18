@@ -26,7 +26,7 @@ import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
-import { useChatAppSetup } from "./chatAppSetupContext"
+import { setupTileId, useChatAppSetup } from "./chatAppSetupContext"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
 // Only conversational onboarding connects chat apps in the card, so its forms
@@ -283,6 +283,10 @@ function CardBody(props: {
                       })
                 }
                 data-connection-status={status()}
+                // In setup an app's panel can outlive its button (it starts
+                // connecting); closing the panel returns focus here.
+                id={inSetup() ? setupTileId(panelId(app.slug)) : undefined}
+                tabindex={inSetup() ? -1 : undefined}
                 class={`${connectionTileClass} flex items-center border`}
               >
                 {identity()}
@@ -295,11 +299,13 @@ function CardBody(props: {
                   <Switch>
                     {/* Setup: the app's form opens in this card. An app this
                         account cannot connect here (a paid plan, coming
-                        soon) is a receipt that says so. */}
+                        soon), or one already connecting, is a receipt that
+                        says so: no second attempt on top of the first. */}
                     <Match
                       when={
                         inSetup() &&
                         status() !== "connected" &&
+                        status() !== "connecting" &&
                         status() !== "paid_plan" &&
                         status() !== "coming_soon"
                       }
@@ -307,6 +313,7 @@ function CardBody(props: {
                       <Button
                         type="button"
                         variant="outline"
+                        id={setupTileId(panelId(app.slug))}
                         class={connectionTileClass}
                         aria-label={t(msg("Connect {{appName}}"), {
                           appName: app.name,

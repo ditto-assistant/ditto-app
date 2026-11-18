@@ -134,6 +134,9 @@ export function savePendingConnectorOAuth(
 ): void {
   try {
     sessionStorage.setItem(KEY_PREFIX + provider, JSON.stringify(pending))
+    // This tab's own trip from here on: a pop-out it once was (a callback
+    // that could not close itself) must not route this one as a pop-out.
+    sessionStorage.removeItem(POPUP_TAB_KEY_PREFIX + provider)
   } catch {
     // Storage unavailable (private mode): the callback will show a clear
     // "start over" error rather than half-connecting.
@@ -183,23 +186,16 @@ export function takePendingConnectorOAuth(
  * The pop-out's own pending state for this authorization, consumed, and the
  * tab marked as a setup pop-out so a reload of its callback still reports
  * back and closes instead of opening the app. Leaves any same-tab state.
+ *
+ * Only the exact OAuth state binds a callback to a pop-out. A callback with
+ * no state (a provider that drops it from an error, against RFC 6749
+ * §4.1.2.1) cannot be told from another tab's, so it claims nothing.
  */
 export function takePopupConnectorOAuth(
   provider: string,
-  oauthState: string,
-  /**
-   * A provider error can come back without `state`: then the provider's own
-   * pop-out entry, if any, is this one. Only for ending an attempt, never to
-   * exchange a code.
-   */
-  options: { anyState?: boolean } = {}
+  oauthState: string
 ): PendingConnectorOAuth | null {
-  const popup = readPopupConnectorOAuth(
-    provider,
-    oauthState,
-    true,
-    options.anyState === true && !oauthState
-  )
+  const popup = readPopupConnectorOAuth(provider, oauthState, true)
   if (popup) {
     try {
       sessionStorage.setItem(POPUP_TAB_KEY_PREFIX + provider, "1")
@@ -291,10 +287,9 @@ export function savePopupConnectorOAuth(
 function readPopupConnectorOAuth(
   provider: string,
   oauthState: string,
-  consume: boolean,
-  anyState = false
+  consume: boolean
 ): PendingConnectorOAuth | null {
-  if (!oauthState && !anyState) return null
+  if (!oauthState) return null
   try {
     const key = POPUP_KEY_PREFIX + provider
     const raw = localStorage.getItem(key)
@@ -308,7 +303,7 @@ function readPopupConnectorOAuth(
       localStorage.removeItem(key)
       return null
     }
-    if (!anyState && pending.oauthState !== oauthState) return null
+    if (pending.oauthState !== oauthState) return null
     if (consume) localStorage.removeItem(key)
     return { state: pending.state, popup: true }
   } catch {

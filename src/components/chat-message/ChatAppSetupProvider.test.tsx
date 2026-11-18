@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import {
@@ -87,16 +88,34 @@ const tile = (slug: string, name: string): ChatAppDiscoveryApp => ({
   connectionStatus: "available",
   connectUrl: `/connections/apps?connect=${slug}&connectSource=ditto`,
 })
-const chatApp = (id: string, name: string, connected = false): ChatApp =>
+// The catalog's auth kinds, as the backend serves them.
+const AUTH_KIND: Record<string, string> = {
+  slack: "oauth",
+  discord: "oauth",
+  telegram: "phone",
+  googlemessages: "qr",
+}
+const chatApp = (
+  id: string,
+  name: string,
+  connected = false,
+  options: { authKind?: string; pending?: boolean } = {}
+): ChatApp =>
   ({
     id,
     name,
     logoKey: id,
     description: "",
-    connector: { id, name },
+    connector: {
+      id,
+      name,
+      authKind: options.authKind ?? AUTH_KIND[id] ?? "token",
+    },
     connection: connected
       ? { id: `c-${id}`, provider: id, status: "active" }
-      : undefined,
+      : options.pending
+        ? { id: `c-${id}`, provider: id, status: "pending" }
+        : undefined,
     bot: null,
     botInstalls: 0,
     connected,
@@ -292,5 +311,90 @@ describe("connecting a chat app during setup", () => {
     expect(screen.queryByTestId("connect-form-submit")).toBeNull()
     expect(links(container)).toEqual([])
     expect(screen.queryByText(/Settings/)).toBeNull()
+  })
+
+  it("shows an app that is already connecting as a receipt, not a second attempt", async () => {
+    setApps([
+      chatApp("telegram", "Telegram", false, { pending: true }),
+      chatApp("slack", "Slack"),
+    ])
+    render(() => (
+      <ChatAppConnectionsCard
+        apps={[tile("telegram", "Telegram"), tile("slack", "Slack")]}
+      />
+    ))
+    // Control: an available app is still a button.
+    await readyTile("Slack")
+    expect(
+      screen.getByRole("group", { name: "Telegram: Connecting" })
+    ).toHaveTextContent("Connecting")
+    expect(
+      screen.queryByRole("button", { name: "Connect Telegram" })
+    ).toBeNull()
+  })
+
+  it("decides a provider sign-in from the catalog, not from the app's name", async () => {
+    const popup = {
+      closed: false,
+      close: vi.fn(),
+      location: { href: "" },
+      opener: {},
+    } as unknown as Window
+    const open = vi.spyOn(window, "open").mockReturnValue(popup)
+    handleConnect.mockResolvedValue({ kind: "oauth-opened" })
+    // A provider sign-in that is neither Slack nor Discord.
+    setApps([chatApp("teams", "Teams", false, { authKind: "oauth" })])
+    render(() => <ChatAppConnectionsCard apps={[tile("teams", "Teams")]} />)
+    await fireEvent.click(await readyTile("Teams"))
+    flush()
+    await fireEvent.click(await screen.findByTestId("connect-form-submit"))
+    flush()
+    await waitFor(() =>
+      expect(handleConnect).toHaveBeenCalledWith("teams", {}, undefined, {
+        oauthWindow: popup,
+      })
+    )
+    expect(open).toHaveBeenCalledTimes(1)
+    cleanup()
+
+    // Control: a code-based app opens no pop-out.
+    open.mockClear()
+    handleConnect.mockReset().mockResolvedValue({ kind: "done" })
+    setApps([chatApp("telegram", "Telegram")])
+    render(() => (
+      <ChatAppConnectionsCard apps={[tile("telegram", "Telegram")]} />
+    ))
+    await fireEvent.click(await readyTile("Telegram"))
+    flush()
+    await fireEvent.click(await screen.findByTestId("connect-form-submit"))
+    flush()
+    await waitFor(() =>
+      expect(handleConnect).toHaveBeenCalledWith("telegram", {}, undefined, {
+        oauthWindow: null,
+      })
+    )
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it("gives focus back to the tile when its panel closes", async () => {
+    render(() => (
+      <ChatAppConnectionsCard apps={[tile("telegram", "Telegram")]} />
+    ))
+    const button = await readyTile("Telegram")
+    await fireEvent.click(button)
+    flush()
+    const panel = await screen.findByTestId("chat-app-inline-connect")
+    const close = within(panel).getByRole("button", { name: "Close" })
+    close.focus()
+    await fireEvent.click(close)
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByTestId("chat-app-inline-connect")).toBeNull()
+    )
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Connect Telegram" })
+      )
+    )
   })
 })

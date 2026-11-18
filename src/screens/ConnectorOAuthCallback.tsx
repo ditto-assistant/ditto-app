@@ -218,11 +218,11 @@ export default function ConnectorOAuthCallback() {
       if (providerError) {
         // Ends a pop-out's attempt and says whether this window is one. A
         // same-tab attempt keeps its state, so going back to the provider's
-        // page and trying again still finishes.
+        // page and trying again still finishes. An error without `state`
+        // binds to no pop-out (takePopupConnectorOAuth).
         const asPopup =
-          takePopupConnectorOAuth(provider, oauthState, {
-            anyState: true,
-          }) !== null || isConnectorOAuthPopupTab(provider)
+          takePopupConnectorOAuth(provider, oauthState) !== null ||
+          isConnectorOAuthPopupTab(provider)
         setPopup(asPopup)
         // access_denied is the user backing out, not a failure of ours — but it
         // still ends the callback, so it is tracked and told apart by `reason`

@@ -32,10 +32,8 @@ import {
   type ChatAppSetup,
   ChatAppSetupContext,
   type ChatAppSetupStatus,
+  setupTileId,
 } from "./chatAppSetupContext"
-
-/** Chat apps whose first step on the web is the provider's authorize page. */
-const OAUTH_APPS = new Set(["slack", "discord"])
 
 /** What the open form needs from the provider that owns it. */
 interface SetupState {
@@ -69,6 +67,10 @@ export default function ChatAppSetupProvider(props: { children: JSX.Element }) {
   const [waiting, setWaiting] = createSignal<string | null>(null)
 
   const appFor = (slug: string) => chat.apps().find((app) => app.id === slug)
+  // Whose first step on the web is the provider's authorize page: the
+  // catalog says so (Slack and Discord today), not a list of names.
+  const signsInWithProvider = (slug: string) =>
+    appFor(slug)?.connector?.authKind === "oauth"
 
   const status = (slug: string): ChatAppSetupStatus | undefined => {
     const app = appFor(slug)
@@ -91,7 +93,7 @@ export default function ChatAppSetupProvider(props: { children: JSX.Element }) {
   // visited; its callback page reports through storage instead.
   onCleanup(
     onConnectorOAuthPopupDone((provider, outcome) => {
-      if (!OAUTH_APPS.has(provider)) return
+      if (!signsInWithProvider(provider)) return
       // Refreshed even when the panel has moved on (Start over, closed, or
       // another app): the pop-out may still have finished the connection.
       if (waiting() === provider) setWaiting(null)
@@ -129,7 +131,7 @@ export default function ChatAppSetupProvider(props: { children: JSX.Element }) {
   ): Promise<ConnectStep> => {
     // Opened inside the person's click, before anything is awaited, so popup
     // blockers let it through; only an authorize step uses it.
-    const oauth = OAUTH_APPS.has(provider)
+    const oauth = signsInWithProvider(provider)
     const popup = oauth ? openConnectorOAuthPopup(provider) : null
     // A sign-in can leave this tab (no pop-out, a pop-out closed before the
     // authorize page was ready, or the native app's system browser): it comes
@@ -185,6 +187,12 @@ function SetupPanel(props: { slug: string; name: string; id: string }) {
   const state = useContext(SetupStateContext)
   if (!state) return null
   const app = () => state.app(props.slug)
+  // Closing removes the control that had focus (Close, Cancel): move focus
+  // to the tile that opened this panel first, so it never drops to the page.
+  const close = () => {
+    document.getElementById(setupTileId(props.id))?.focus()
+    state.close()
+  }
   return (
     <section
       id={props.id}
@@ -204,7 +212,7 @@ function SetupPanel(props: { slug: string; name: string; id: string }) {
           size="icon"
           class="ml-auto size-9"
           aria-label={t(msg("Close"))}
-          onClick={state.close}
+          onClick={close}
         >
           <X class="size-4" aria-hidden="true" />
         </Button>
@@ -284,7 +292,7 @@ function SetupPanel(props: { slug: string; name: string; id: string }) {
           {(connector) => (
             <ConnectForm
               connector={connector()}
-              onCancel={state.close}
+              onCancel={close}
               onConnect={state.connect}
             />
           )}

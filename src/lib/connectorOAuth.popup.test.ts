@@ -70,15 +70,28 @@ describe("pop-out pending state", () => {
     expect(isConnectorOAuthPopupTab("slack")).toBe(false)
   })
 
-  it("finds the pop-out for a provider error that came back without state", () => {
+  it("lets a callback without state claim no pop-out, in any tab", () => {
+    // Another tab's (or an abandoned) pop-out attempt for the same provider.
     savePopupConnectorOAuth("slack", AUTHORIZE, { state: "pop-out" })
-    // An exchange always needs the bound state.
+    // A provider error that dropped `state` cannot be bound to it.
     expect(takePopupConnectorOAuth("slack", "")).toBeNull()
-    expect(takePopupConnectorOAuth("slack", "", { anyState: true })).toEqual({
+    expect(takePendingConnectorOAuth("slack", "")).toBeNull()
+    // This tab is not marked a pop-out, and the attempt is still there for
+    // the pop-out whose callback does carry the state.
+    expect(isConnectorOAuthPopupTab("slack")).toBe(false)
+    expect(takePopupConnectorOAuth("slack", "s-1")).toEqual({
       state: "pop-out",
       popup: true,
     })
+  })
+
+  it("forgets this tab was a pop-out once it starts its own same-tab trip", () => {
+    savePopupConnectorOAuth("slack", AUTHORIZE, { state: "pop-out" })
+    expect(takePopupConnectorOAuth("slack", "s-1")).not.toBeNull()
     expect(isConnectorOAuthPopupTab("slack")).toBe(true)
+    // A callback that could not close itself, then a same-tab connect here.
+    savePendingConnectorOAuth("slack", { state: "same-tab" })
+    expect(isConnectorOAuthPopupTab("slack")).toBe(false)
   })
 
   it("keeps a same-tab trip's state when only the pop-out's is taken (a provider error)", () => {

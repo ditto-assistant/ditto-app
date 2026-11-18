@@ -32,5 +32,8 @@ export interface ChatAppSetup {
 
 export const ChatAppSetupContext = createContext<ChatAppSetup | null>(null)
 
+/** The id of the tile that opens an app's panel, so closing it can refocus. */
+export const setupTileId = (panelId: string) => `${panelId}-tile`
+
 export const useChatAppSetup = (): ChatAppSetup | null =>
   useContext(ChatAppSetupContext)
