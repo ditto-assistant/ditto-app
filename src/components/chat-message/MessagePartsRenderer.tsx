@@ -31,6 +31,7 @@ import {
   Search,
   SlidersHorizontal,
   Terminal,
+  Users,
   Volume2,
   Waypoints,
   Wrench,
@@ -135,6 +136,8 @@ import {
   ChatAccountConnectionCard,
   parseConnectorAccountAction,
 } from "./ChatAccountConnectionCard"
+import { AgentRosterCard } from "./AgentRosterCard"
+import { parseAgentRosterResult } from "@/api/agentRosters"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
@@ -179,6 +182,11 @@ const TOOL_META: Record<
     icon: Plug,
     activeLabel: msg("Preparing app connections..."),
     doneLabel: msg("Presented app connections"),
+  },
+  suggest_agents: {
+    icon: Users,
+    activeLabel: msg("Putting a team together..."),
+    doneLabel: msg("Suggested a team"),
   },
   list_connected_accounts: {
     icon: Plug,
@@ -896,10 +904,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         part.toolCallResponse.originToolName,
       part.toolCallResponse.output
     )
+  // A suggested team (DITTO-2785) is a card with its own Add buttons, drawn
+  // only for suggest_agents' own result.
+  // With the flag off the card draws nothing, so the result falls back to the
+  // ordinary tool row instead of disappearing.
+  const suggestAgentsEnabled = useFeature("suggest_agents")
+  const agentRosterOf = (part: ContentV2) =>
+    suggestAgentsEnabled() &&
+    part.type === "tool_result" &&
+    part.toolCallResponse
+      ? parseAgentRosterResult(
+          toolCallNames().get(part.toolCallResponse.id) ??
+            part.toolCallResponse.originToolName,
+          part.toolCallResponse.output
+        )
+      : null
   const isGenerativeToolResult = (part: ContentV2) =>
     isOtherGenerativeToolResult(part) ||
     hasConnectionOffers(part) ||
-    hasAccountAction(part)
+    hasAccountAction(part) ||
+    !!agentRosterOf(part)
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
@@ -3704,6 +3728,34 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // A component boundary keeps derived tool maps from subscribing the parent
   // list's JSX fallback and recreating a focused approval as other parts append.
+  const PartBody = (bodyProps: {
+    part: ContentV2
+    index: number
+    isVisible: () => boolean
+  }) => renderPart(bodyProps.part, bodyProps.index, bodyProps.isVisible)
+
+  // A suggested team is chosen here, reactively, so a result drawn before the
+  // suggest_agents flag loaded becomes the card once it does. Everything else
+  // stays behind PartBody's untracked boundary.
+  const PartOrRoster = (bodyProps: {
+    part: ContentV2
+    index: number
+    isVisible: () => boolean
+  }) => (
+    <Show
+      when={agentRosterOf(bodyProps.part)}
+      fallback={
+        <PartBody
+          part={bodyProps.part}
+          index={bodyProps.index}
+          isVisible={bodyProps.isVisible}
+        />
+      }
+    >
+      {(roster) => <AgentRosterCard card={roster()} />}
+    </Show>
+  )
+
   const RenderedPart = (partProps: {
     part: ContentV2
     index: number
@@ -3715,19 +3767,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           address={props.feed.address}
           part={partProps.part}
           side={props.feed.side}
-          render={(full) =>
-            renderPart(
-              full,
-              partProps.index,
-              partProps.isVisible ?? (() => true)
-            )
-          }
+          render={(full) => (
+            <PartOrRoster
+              part={full}
+              index={partProps.index}
+              isVisible={partProps.isVisible ?? (() => true)}
+            />
+          )}
         />
       )
-    return renderPart(
-      partProps.part,
-      partProps.index,
-      partProps.isVisible ?? (() => true)
+    return (
+      <PartOrRoster
+        part={partProps.part}
+        index={partProps.index}
+        isVisible={partProps.isVisible ?? (() => true)}
+      />
     )
   }
 
