@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from "@solidjs/router"
+import { useLocation, useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle2, Loader2, XCircle } from "lucide-solid"
 import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import {
@@ -11,6 +11,7 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   markConnectorOAuthComplete,
   takePendingConnectorOAuth,
+  usesNativeConnectorOAuth,
   wasConnectorOAuthCompleted,
 } from "@/lib/connectorOAuth"
 import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
@@ -38,6 +39,7 @@ type Phase = "working" | "choose" | "done" | "error"
  */
 export default function ConnectorOAuthCallback() {
   const params = useParams<{ provider: string }>()
+  const location = useLocation()
   const navigate = useNavigate()
   const t = useT()
   const [phase, setPhase] = createSignal<Phase>("working")
@@ -50,7 +52,7 @@ export default function ConnectorOAuthCallback() {
   const [bonus, setBonus] = createSignal(0)
 
   const authorizationCode = (): string =>
-    new URLSearchParams(window.location.search).get("code") ?? ""
+    new URLSearchParams(location.search).get("code") ?? ""
 
   const finishToConnections = () => {
     // A trip that started in onboarding goes back to the step it came from.
@@ -177,12 +179,15 @@ export default function ConnectorOAuthCallback() {
   onSettled(() => {
     void (async () => {
       const provider = params.provider
-      const search = new URLSearchParams(window.location.search)
+      const search = new URLSearchParams(location.search)
       const code = search.get("code")
       const oauthState = search.get("state") ?? ""
       const providerError = search.get("error")
 
       if (providerError) {
+        if (usesNativeConnectorOAuth(provider)) {
+          takePendingConnectorOAuth(provider, oauthState)
+        }
         // access_denied is the user backing out, not a failure of ours — but it
         // still ends the callback, so it is tracked and told apart by `reason`
         // rather than left out. A metric you have to remember is incomplete is
@@ -196,7 +201,7 @@ export default function ConnectorOAuthCallback() {
         )
         return
       }
-      const pending = takePendingConnectorOAuth(provider)
+      const pending = takePendingConnectorOAuth(provider, oauthState)
       if (!pending && code && wasConnectorOAuthCompleted(provider, code)) {
         // This tab already exchanged THIS code. The pending state is single-use,
         // so a repeat load of the callback URL would otherwise report the

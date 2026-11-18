@@ -10,6 +10,7 @@ import {
   Show,
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
+import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
 import AwayDigestController from "@/components/AwayDigestController"
 import WebPushNotificationsController from "@/components/WebPushNotificationsController"
@@ -272,6 +273,7 @@ const FullAppRouter = createRouter({
         <RouterErrorBoundary onRendered={markAppRendered}>
           <GraphParamProvider>
             <LiveActionBridge />
+            <NativeConnectorOAuthController />
             {props.children}
           </GraphParamProvider>
         </RouterErrorBoundary>
