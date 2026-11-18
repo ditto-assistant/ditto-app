@@ -855,26 +855,28 @@ describe("Shell desktop sidebar", () => {
       expect(
         window.localStorage.getItem("ditto.v2.desktopSidebarCollapsed")
       ).toBe("true")
-      // Folded, the whole panel hides (there is no rail); New chat and the
-      // launcher stay reachable in the shell's top-bar controls.
+      // Folded, the panel hides and the icon rail takes its place, with
+      // New chat and the launcher on it.
+      expect(shell).toHaveClass("is-desktop-icon-rail")
       expect(document.getElementById("desktop-context-pane")).not.toBeVisible()
+      // The rail mounts one task after the fold (DITTO-2802).
+      const rail = await within(sidebar).findByRole("navigation", {
+        name: "Collapsed sidebar",
+      })
       expect(
-        within(sidebar).queryByRole("navigation", {
-          name: "Primary navigation",
-        })
-      ).toBeNull()
-      const controls = document.querySelector<HTMLElement>(
-        ".shell-sidebar-controls"
-      )!
-      // The folded tools mount one task after the fold (DITTO-2802).
-      expect(
-        await within(controls).findByRole("button", { name: "New chat" })
+        within(rail).getByRole("button", { name: "New chat" })
       ).toBeVisible()
       expect(
-        await within(controls).findByRole("button", {
-          name: /^Apps, code and tools/,
-        })
+        within(rail).getByRole("button", { name: /^Apps, code and tools/ })
       ).toBeVisible()
+      // Settings shows its sections on the rail, one tablist in the page.
+      if (surface === "settings")
+        expect(
+          within(rail).getByRole("tablist", { name: "Settings sections" })
+        ).toBeVisible()
+      expect(
+        screen.queryAllByRole("tablist", { name: "Settings sections" })
+      ).toHaveLength(surface === "settings" ? 1 : 0)
     }
     // The toggle lives in the shell's top bar, not inside the sidebar.
     expect(
@@ -884,6 +886,10 @@ describe("Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Expand sidebar" })
     )
     expect(shell).not.toHaveClass("is-desktop-rail-only")
+    expect(shell).not.toHaveClass("is-desktop-icon-rail")
+    expect(
+      within(sidebar).queryByRole("navigation", { name: "Collapsed sidebar" })
+    ).toBeNull()
     expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
       "288px"
     )
@@ -977,7 +983,7 @@ describe("Shell desktop sidebar", () => {
     expect(expectDesktopLauncher()).toBeVisible()
   })
 
-  it("keeps the desktop sidebar toggle in the top bar, outside the sidebar, and the launcher reachable when collapsed", async () => {
+  it("keeps the desktop sidebar toggle in the top bar, outside the sidebar, and folds the pane to an icon rail", async () => {
     window.localStorage.setItem("ditto.v2.desktopSidebarCollapsed", "true")
 
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
@@ -1006,24 +1012,32 @@ describe("Shell desktop sidebar", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(toggle).toHaveAttribute("aria-controls", "desktop-context-pane")
 
-    // Collapsed folds the whole panel away: no rail remains beside it.
+    // Collapsed hides the panel and shows the icon rail in its place.
     expect(pane).not.toBeVisible()
     expect(pane.hasAttribute("inert") || pane.inert === true).toBe(true)
-
-    // While folded, New chat and the launcher sit beside the toggle in the
-    // top bar, so Library, Code and the other tools stay one click away.
     const controls = toggle.closest<HTMLElement>(".shell-sidebar-controls")!
-    // They mount one task after the fold, so the fold itself never waits on
-    // the data they read (DITTO-2802).
+    expect(
+      within(controls).queryByRole("button", { name: "New chat" })
+    ).toBeNull()
+
+    // The rail carries Search, New chat and the launcher, so Library, Code
+    // and the other tools stay one click away. It mounts one task after the
+    // fold, so the fold itself never waits on the data it reads
+    // (DITTO-2802).
+    const rail = await within(sidebar).findByRole("navigation", {
+      name: "Collapsed sidebar",
+    })
+    expect(within(rail).getByRole("button", { name: "Search" })).toBeVisible()
     await fireEvent.click(
-      await within(controls).findByRole("button", { name: "New chat" })
+      within(rail).getByRole("button", { name: "New chat" })
     )
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
-    const launcher = within(controls).getByRole("button", {
+    // The account and Settings close the rail, as they close the panel.
+    expect(within(rail).getByRole("button", { name: "Settings" })).toBeVisible()
+    const launcher = within(rail).getByRole("button", {
       name: "Apps, code and tools",
     })
     expect(launcher).toBeVisible()
-    expect(sidebar).not.toContainElement(launcher)
     const menu = await openMenu(launcher)
     for (const name of ["Ditto Code", "Library", "Temporary chat"])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
@@ -1044,20 +1058,21 @@ describe("Shell desktop sidebar", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(pane).toBeVisible()
     expect(
-      within(controls).queryByRole("button", { name: "New chat" })
+      within(sidebar).queryByRole("navigation", { name: "Collapsed sidebar" })
     ).toBeNull()
     await waitFor(() => expect(toggle).toHaveFocus())
 
     await fireEvent.click(toggle)
 
-    // The fold itself is synchronous; its tools follow one task later.
+    // The fold itself is synchronous; the rail follows one task later.
     expect(sidebar).toHaveAttribute("data-sidebar-state", "collapsed")
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(toggle)
     expect(pane).not.toBeVisible()
+    const refolded = await within(sidebar).findByRole("navigation", {
+      name: "Collapsed sidebar",
+    })
     expect(
-      await within(controls).findByRole("button", {
-        name: "Apps, code and tools",
-      })
+      within(refolded).getByRole("button", { name: "Apps, code and tools" })
     ).toBeVisible()
     await waitFor(() => expect(toggle).toHaveFocus())
   })
