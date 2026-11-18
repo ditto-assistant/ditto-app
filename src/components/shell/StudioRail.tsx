@@ -192,17 +192,28 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
 
   // A heavy account lists hundreds of agents. The rail builds a slice at a
   // time as it scrolls near the end, and reads further directory pages
-  // itself once the loaded ones are all on it.
-  // Faces are kept by agent id, not position, as in the pane: the directory
-  // reorders by activity, and a positional slice would swap a built face out
-  // for a new one whenever an agent moved up from past the budget.
-  const [budget, setBudget] = createSignal(RAIL_AGENT_SLICE)
+  // itself once the loaded ones are all on it. Faces are kept by agent id,
+  // not position, as in the pane: the directory reorders by activity, and a
+  // positional slice would swap a built face out whenever an agent moved up
+  // from past the budget. Another account or space reads its directory from
+  // the first page, and its rail starts from the first slice in its first
+  // frame.
+  let budget = RAIL_AGENT_SLICE
+  let seenLoaded = 0
+  const [grown, setGrown] = createSignal(0)
   const mountedIds = new Set<string>()
   const shown = createMemo(() => {
+    grown()
     const all = pane.others()
+    const loaded = directory.agents().length
+    if (loaded < seenLoaded) {
+      budget = RAIL_AGENT_SLICE
+      mountedIds.clear()
+    }
+    seenLoaded = loaded
     const present = new Set(all.map((agent) => agent.id))
     for (const id of mountedIds) if (!present.has(id)) mountedIds.delete(id)
-    let left = budget() - mountedIds.size
+    let left = budget - mountedIds.size
     return all.filter((agent) => {
       if (mountedIds.has(agent.id)) return true
       if (left <= 0) return false
@@ -250,12 +261,13 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
       loaded: directory.agents().length,
     }),
     (state) => {
-      // Another account or space reads its directory from the first page.
+      // A new directory gets its own page-read bound.
       if (state.loaded < lastLoaded) requests = 0
       lastLoaded = state.loaded
       if (!state.near) return
       if (state.shown < state.total) {
-        setBudget((current) => current + RAIL_AGENT_SLICE)
+        budget += RAIL_AGENT_SLICE
+        setGrown((count) => count + 1)
         return
       }
       if (

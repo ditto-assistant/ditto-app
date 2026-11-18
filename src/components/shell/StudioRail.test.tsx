@@ -302,6 +302,12 @@ describe("StudioRail", () => {
     // happens, and it is built anyway.
     setAgents([main, ...page(0, 60)])
     expect(faces()).toBe(60)
+
+    // Another account's smaller directory starts from the first slice, not
+    // the grown one.
+    setNearEnd(false)
+    setAgents([main, ...page(100, 130)])
+    expect(faces()).toBe(24)
   })
 
   it("shows Settings' sections in place of the agents while Settings is open", () => {
