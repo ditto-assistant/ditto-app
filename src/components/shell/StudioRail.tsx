@@ -25,6 +25,7 @@ import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
+import { shouldShowChatHistory } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
 import Launcher from "./Launcher"
@@ -67,6 +68,9 @@ export default function StudioRail(props: {
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
+  // The rail's scroller, handed to the agents so their read-ahead observer
+  // has its root even when they are built before the rail is attached.
+  const [scroller, setScroller] = createSignal<HTMLElement>()
   const searchLabel = () =>
     `${t(msg("Search Ditto"))} ${shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}`
   return (
@@ -91,12 +95,12 @@ export default function StudioRail(props: {
         </Show>
         <Launcher placement="right-start" onDrill={navigation.openSidebar} />
       </div>
-      <div class="studio-rail__scroll">
+      <div ref={setScroller} class="studio-rail__scroll">
         <Show
           when={settingsActive()}
           fallback={
             <Loading fallback={<RailSkeleton />}>
-              <RailAgents />
+              <RailAgents scroller={scroller} />
             </Loading>
           }
         >
@@ -112,7 +116,7 @@ export default function StudioRail(props: {
 }
 
 /** Ditto, the chat apps and the person's agents, as faces on the rail. */
-function RailAgents() {
+function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
@@ -189,18 +193,34 @@ function RailAgents() {
   // A heavy account lists hundreds of agents. The rail builds a slice at a
   // time as it scrolls near the end, and reads further directory pages
   // itself once the loaded ones are all on it.
+  // Faces are kept by agent id, not position, as in the pane: the directory
+  // reorders by activity, and a positional slice would swap a built face out
+  // for a new one whenever an agent moved up from past the budget.
   const [budget, setBudget] = createSignal(RAIL_AGENT_SLICE)
-  const shown = createMemo(() => pane.others().slice(0, budget()))
+  const mountedIds = new Set<string>()
+  const shown = createMemo(() => {
+    const all = pane.others()
+    let left = budget()
+    for (const agent of all) if (mountedIds.has(agent.id)) left -= 1
+    return all.filter((agent) => {
+      if (mountedIds.has(agent.id)) return true
+      if (left <= 0) return false
+      left -= 1
+      mountedIds.add(agent.id)
+      return true
+    })
+  })
   const [end, setEnd] = createSignal<HTMLElement>()
   let requests = 0
   createEffect(
-    () => end(),
-    (element) => {
-      if (!element || typeof IntersectionObserver === "undefined") return
+    () => ({ element: end(), root: props.scroller() }),
+    ({ element, root }) => {
+      if (!element || !root || typeof IntersectionObserver === "undefined")
+        return
       const observer = new IntersectionObserver(
         (entries) => {
           if (!entries.some((entry) => entry.isIntersecting)) return
-          if (budget() < pane.others().length) {
+          if (shown().length < pane.others().length) {
             setBudget(budget() + RAIL_AGENT_SLICE)
             return
           }
@@ -213,10 +233,7 @@ function RailAgents() {
             void directory.fetchNextPage()
           }
         },
-        {
-          root: element.closest(".studio-rail__scroll"),
-          rootMargin: "240px 0px",
-        }
+        { root, rootMargin: "240px 0px" }
       )
       observer.observe(element)
       return () => observer.disconnect()
@@ -251,9 +268,15 @@ function RailAgents() {
               label={APP_LABELS[app().provider] ?? app().provider}
               badge={unreadBadge(app().unread ?? 0)}
               onClick={() => {
-                // An app's chats are a list that needs the pane's width.
+                // An app's chats are a list that needs the pane's width, and
+                // the pane lists them only on a chat surface: leave Library,
+                // Code or Settings first, as the launcher does.
+                if (
+                  !shouldShowChatHistory(mainSurface()) ||
+                  mainSurface() === "temporary"
+                )
+                  surfaces.openPrimary("chats")
                 setSidebarDrill({ kind: "app", provider: app().provider })
-                if (mainSurface() === "settings") surfaces.openPrimary("chats")
                 navigation.openSidebar()
               }}
             >

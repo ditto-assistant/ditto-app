@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import { ShellNavigationContext } from "./ShellNavigationContext"
@@ -12,7 +13,8 @@ import StudioRail from "./StudioRail"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
 
 const mocks = vi.hoisted(() => ({
-  agents: [] as ChatAgent[],
+  // Replaced per test by a signal, so a reorder reaches the rail.
+  agents: (() => []) as () => ChatAgent[],
   apps: [] as { provider: string; unread?: number; total: number }[],
   activeThreadId: null as string | null,
   surface: "chat",
@@ -35,9 +37,9 @@ vi.mock("./agentPane", async (importOriginal) => {
         isFetching: () => false,
         fetchNextPage: vi.fn(),
       },
-      agents: () => mocks.agents,
-      primary: () => mocks.agents.find((agent) => agent.kind === "main"),
-      others: () => mocks.agents.filter((agent) => agent.kind !== "main"),
+      agents: () => mocks.agents(),
+      primary: () => mocks.agents().find((agent) => agent.kind === "main"),
+      others: () => mocks.agents().filter((agent) => agent.kind !== "main"),
       apps: () => mocks.apps,
       clients: () => [],
       routers: () => [],
@@ -109,8 +111,15 @@ const renderRail = () =>
     </ShellNavigationContext>
   ))
 
+let setAgents: (next: ChatAgent[]) => void = () => {}
 beforeEach(() => {
-  mocks.agents = [
+  const [agents, set] = createSignal<ChatAgent[]>([])
+  mocks.agents = agents
+  setAgents = (next) => {
+    set(next)
+    flush()
+  }
+  setAgents([
     agent({ id: "main", kind: "main", name: "", unreadMessages: 120 }),
     agent({
       id: "romanee",
@@ -126,7 +135,7 @@ beforeEach(() => {
       unreadMessages: 1,
       pendingApprovals: 2,
     }),
-  ]
+  ])
   mocks.apps = [
     { provider: "telegram", unread: 98, total: 400 },
     { provider: "groupme", unread: 0, total: 12 },
@@ -204,6 +213,43 @@ describe("StudioRail", () => {
     expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
     expect(mocks.openSidebar).toHaveBeenCalledOnce()
     expect(mocks.openPrimary).not.toHaveBeenCalled()
+  })
+
+  it("leaves Library for the chats before unfolding onto an app", async () => {
+    // The pane lists an app's chats only on a chat surface; from Library the
+    // unfolded pane would otherwise show Library's folders.
+    mocks.surface = "files"
+    renderRail()
+    await fireEvent.click(screen.getByRole("button", { name: /^Telegram/ }))
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+    expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+    expect(mocks.openSidebar).toHaveBeenCalledOnce()
+  })
+
+  it("keeps built faces when activity reorders the directory", () => {
+    const many = Array.from({ length: 30 }, (_, index) =>
+      agent({ id: `agent-${index}`, kind: "chat", name: `Agent ${index}` })
+    )
+    setAgents([agent({ id: "main", kind: "main", name: "" }), ...many])
+    renderRail()
+    const faces = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          ".studio-rail__agent:not(.studio-rail__ditto)"
+        ),
+      ].map((element) => element.getAttribute("aria-label"))
+    // The first slice is built; the rest wait for the rail to scroll.
+    expect(faces()).toHaveLength(24)
+    const before = new Set(faces())
+    // Agent 28, not built yet, becomes the most recent.
+    setAgents([
+      agent({ id: "main", kind: "main", name: "" }),
+      many[28],
+      ...many.filter((_, index) => index !== 28),
+    ])
+    // Every face built before is still there; nothing was swapped out.
+    expect(faces()).toHaveLength(24)
+    expect(new Set(faces())).toEqual(before)
   })
 
   it("shows Settings' sections in place of the agents while Settings is open", () => {
