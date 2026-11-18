@@ -63,7 +63,8 @@ export default function ConversationalOnboardingController(props: {
   // The setup chat (and its keys card) ships behind its flag.
   // inbox_first_setup, or the account's holdout arm once the gate answered.
   const inboxFirst = useInboxFirstSetup()
-  // While the holdout gate answers, neither setup's rule may end setup.
+  // Until the flags are current and the holdout gate (when on) has
+  // answered, neither setup's rule may end setup.
   const assignmentPending = useSetupAssignmentPending()
   const agentsOffered = useFeature(SUGGEST_AGENTS_FLAG)
 
@@ -181,6 +182,7 @@ export default function ConversationalOnboardingController(props: {
   createEffect(
     () =>
       !reconsent &&
+      !assignmentPending() &&
       inboxFirst() &&
       !props.setupFinished() &&
       props.termsAccepted() &&

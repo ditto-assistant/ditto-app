@@ -253,6 +253,19 @@ describe("ConversationalOnboardingController finishing setup", () => {
     view.unmount()
   })
 
+  it("does not finish inbox-first setup while the holdout's arm is unknown (DITTO-2989)", () => {
+    setTestFlags({ inbox_first_setup: true })
+    setSteps({ terms: "completed", inbox: "completed" })
+    gate.set(true)
+    const view = mount()
+    flush()
+    expect(finished()).toBe(0)
+    gate.set(false)
+    flush()
+    expect(finished()).toBe(1)
+    view.unmount()
+  })
+
   it("stays open through messages until inbox-first setup's answers are in (DITTO-2777)", () => {
     setTestFlags({ inbox_first_setup: true, suggest_agents: true })
     const view = mount()

@@ -82,14 +82,21 @@ function assignedVariant(uid: string | undefined): RolloutVariant | undefined {
 }
 
 /**
- * Whether the gate is still answering for the signed-in account: until it
- * has, no rule may act on which setup the account is in.
+ * Whether which setup the signed-in account is in is still unknown: the
+ * flags are not current yet, or the holdout's gate has not answered. Until
+ * it is known, no rule may act on it.
  */
 export function useSetupAssignmentPending(): Accessor<boolean> {
   const { user } = useAuth()
+  const holdout = useFeature(FLAG_INBOX_FIRST_SETUP_HOLDOUT)
+  const current = useFeaturesCurrent()
   return () => {
+    // Stale flags may not show the gate yet: nothing is decided until they
+    // are current.
+    if (!current()) return true
     const uid = user()?.uid
-    return !!uid && answers()[entryKey(uid)]?.pending === true
+    const entry = uid ? answers()[entryKey(uid)] : undefined
+    return holdout() && (!entry || entry.pending)
   }
 }
 
@@ -146,19 +153,55 @@ export function useSetupVariant(active: Accessor<boolean>): {
   }
 }
 
-// Exposures already reported (or in flight) this page, per `uid|rollout`.
+// Per `uid|rollout`, for this page: the report is done or in flight
+// (reported); failed attempts so far; the retry timer; and the mounted marks
+// that can send it (each sends only while the page is visible).
 const reported = new Set<string>()
+const attempts = new Map<string, number>()
+const retryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const senders = new Map<string, Set<() => void>>()
 
-// A failed report is retried while its branch stays on screen, this long
-// apart, at most this many times; a later mount starts over.
+// A failed report is retried this long apart, at most this many attempts in
+// all, by whichever mark for it is still on screen; a later mount retries too.
 const RETRY_DELAY_MS = 15_000
 const MAX_ATTEMPTS = 4
+
+function sendReport(
+  key: string,
+  uid: string,
+  exposure: { rollout: string; variant: RolloutVariant; surface: string }
+): void {
+  if (reported.has(key)) return
+  reported.add(key)
+  attempts.set(key, (attempts.get(key) ?? 0) + 1)
+  void reportRolloutExposure(exposure.rollout, uid, {
+    variant: exposure.variant,
+    surface: exposure.surface,
+  })
+    .catch(() => "retry" as const)
+    .then((outcome) => {
+      if (outcome !== "retry") return
+      reported.delete(key)
+      if ((attempts.get(key) ?? 0) >= MAX_ATTEMPTS || retryTimers.has(key))
+        return
+      retryTimers.set(
+        key,
+        setTimeout(() => {
+          retryTimers.delete(key)
+          // Any mark for it still on screen; none: a later mount sends it.
+          const [send] = senders.get(key) ?? []
+          send?.()
+        }, RETRY_DELAY_MS)
+      )
+    })
+}
 
 /**
  * Reports, once per account, that this variant was drawn: when it mounts
  * with the page visible, or the first time the page becomes visible while it
- * is still mounted. Renders nothing. Place it inside the branch it reports,
- * and only once the variant is settled.
+ * is still mounted. A failed report is retried the same way. Renders
+ * nothing. Place it inside the branch it reports, and only once the variant
+ * is settled.
  */
 export function ExposureMark(props: {
   rollout: string
@@ -167,51 +210,45 @@ export function ExposureMark(props: {
 }) {
   const { user } = useAuth()
   let onVisible: (() => void) | undefined
-  let retryTimer: ReturnType<typeof setTimeout> | undefined
-  let mounted = true
+  let unregister: (() => void) | undefined
   onCleanup(() => {
-    mounted = false
-    if (retryTimer) clearTimeout(retryTimer)
+    unregister?.()
     if (onVisible) document.removeEventListener("visibilitychange", onVisible)
   })
   onSettled(() => {
     const uid = user()?.uid
-    if (!uid) return
+    if (!uid || typeof document === "undefined") return
     const key = `${uid}|${props.rollout}`
-    let attempts = 0
-    const report = () => {
-      if (reported.has(key)) return
-      reported.add(key)
-      attempts += 1
-      void reportRolloutExposure(props.rollout, uid, {
-        variant: props.variant,
-        surface: props.surface,
-      })
-        .catch(() => "retry" as const)
-        .then((outcome) => {
-          if (outcome !== "retry") return
-          // Free the key so this mount, or a later one, can try again.
-          reported.delete(key)
-          if (mounted && attempts < MAX_ATTEMPTS)
-            retryTimer = setTimeout(() => {
-              if (mounted && user()?.uid === uid) report()
-            }, RETRY_DELAY_MS)
-        })
+    const exposure = {
+      rollout: props.rollout,
+      variant: props.variant,
+      surface: props.surface,
     }
-    if (typeof document === "undefined") return
-    if (document.visibilityState === "visible") {
-      report()
-      return
+    // Sends now if the page is visible, else on its next visible moment.
+    const send = () => {
+      if (user()?.uid !== uid) return
+      if (document.visibilityState === "visible") {
+        sendReport(key, uid, exposure)
+        return
+      }
+      if (onVisible) return
+      const listener = () => {
+        if (document.visibilityState !== "visible") return
+        document.removeEventListener("visibilitychange", listener)
+        onVisible = undefined
+        send()
+      }
+      onVisible = listener
+      document.addEventListener("visibilitychange", listener)
     }
-    const listener = () => {
-      if (document.visibilityState !== "visible") return
-      document.removeEventListener("visibilitychange", listener)
-      onVisible = undefined
-      // Still the same account: an account switch unmounts this first.
-      if (user()?.uid === uid) report()
+    const mine = senders.get(key) ?? new Set<() => void>()
+    mine.add(send)
+    senders.set(key, mine)
+    unregister = () => {
+      mine.delete(send)
+      if (mine.size === 0) senders.delete(key)
     }
-    onVisible = listener
-    document.addEventListener("visibilitychange", listener)
+    send()
   })
   return null
 }
@@ -226,4 +263,8 @@ export function resetSetupVariantForTests(): void {
   setAnswers({})
   requested.clear()
   reported.clear()
+  attempts.clear()
+  for (const timer of retryTimers.values()) clearTimeout(timer)
+  retryTimers.clear()
+  senders.clear()
 }

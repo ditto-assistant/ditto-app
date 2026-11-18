@@ -22,6 +22,8 @@ const rollouts = vi.hoisted(() => ({
   throwAssignment: false,
   // Resolved with each report's outcome once the mock has answered.
   settled: [] as Array<PromiseWithResolvers<void>>,
+  // When set, the next report stays in flight until it resolves.
+  holdExposure: undefined as undefined | PromiseWithResolvers<void>,
 }))
 vi.mock("@/api/featureRollouts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/featureRollouts")>()),
@@ -41,6 +43,9 @@ vi.mock("@/api/featureRollouts", async (importOriginal) => ({
       e: { variant: string; surface: string }
     ) => {
       rollouts.exposures.push({ rollout, uid, ...e })
+      const hold = rollouts.holdExposure
+      rollouts.holdExposure = undefined
+      if (hold) await hold.promise
       const settled = Promise.withResolvers<void>()
       rollouts.settled.push(settled)
       queueMicrotask(() => settled.resolve())
@@ -120,6 +125,7 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     rollouts.exposureThrows = false
     rollouts.throwAssignment = false
     rollouts.settled = []
+    rollouts.holdExposure = undefined
     invalidated.length = 0
     flagsStale.value = false
     account.uid = "u1"
@@ -248,6 +254,55 @@ describe("setup variant and exposure (DITTO-2989)", () => {
       // Done: nothing more.
       await vi.advanceTimersByTimeAsync(60_000)
       expect(rollouts.exposures).toHaveLength(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("retries only while the page is visible", async () => {
+    vi.useFakeTimers()
+    try {
+      rollouts.exposureOutcome = "retry"
+      render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rollouts.exposures).toHaveLength(1)
+      setVisibility("hidden")
+      rollouts.exposureOutcome = "done"
+      await vi.advanceTimersByTimeAsync(15_000)
+      // Hidden when the retry came due: nothing sent.
+      expect(rollouts.exposures).toHaveLength(1)
+      setVisibility("visible")
+      document.dispatchEvent(new Event("visibilitychange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rollouts.exposures).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("a remounted mark sends the retry the unmounted one started", async () => {
+    vi.useFakeTimers()
+    try {
+      rollouts.exposureOutcome = "retry"
+      const inFlight = Promise.withResolvers<void>()
+      rollouts.holdExposure = inFlight
+      const first = render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rollouts.exposures).toHaveLength(1)
+      first.unmount()
+      // Remounted while the first report is still in flight: it holds the
+      // key, so the new mark sends nothing yet.
+      render(() => <ConversationalWelcome phase="agreed" />)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rollouts.exposures).toHaveLength(1)
+      // The first report fails after its mark is gone; the new mark retries.
+      inFlight.resolve()
+      await vi.advanceTimersByTimeAsync(0)
+      rollouts.exposureOutcome = "done"
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(rollouts.exposures).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(rollouts.exposures).toHaveLength(2)
     } finally {
       vi.useRealTimers()
     }

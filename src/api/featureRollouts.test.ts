@@ -18,6 +18,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   ),
 }))
 vi.mock("@/lib/platform", () => ({ getPlatformString: () => "pwa" }))
+vi.mock("@/lib/appVersion", () => ({ APP_VERSION: "3.127.2" }))
 
 const httpError = (status: number) =>
   Object.assign(Object.create(DittoHTTPError.prototype), {
@@ -74,7 +75,12 @@ describe("feature rollouts API", () => {
       method: "POST",
       expectedUserID: "u1",
       // A PWA is the web platform to the server's allowlist.
-      body: { variant: "treatment", surface: "setup_inbox", platform: "web" },
+      body: {
+        variant: "treatment",
+        surface: "setup_inbox",
+        platform: "web",
+        appVersion: "3.127.2",
+      },
     })
     for (const [err, want] of [
       [httpError(404), "done"],

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { APP_VERSION } from "@/lib/appVersion"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getPlatformString } from "@/lib/platform"
 import { getErrorStatus, ResponseValidationError } from "@/types/errors"
@@ -96,7 +97,12 @@ export async function reportRolloutExposure(
     ExposureResponseSchema,
     {
       method: "POST",
-      body: { ...exposure, platform: exposurePlatform() },
+      // The build that drew it: the backend keeps a strict X.Y.Z only.
+      body: {
+        ...exposure,
+        platform: exposurePlatform(),
+        appVersion: APP_VERSION,
+      },
       expectedUserID: uid,
     }
   )
