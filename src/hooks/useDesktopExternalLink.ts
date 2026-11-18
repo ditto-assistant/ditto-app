@@ -6,6 +6,8 @@ import { isDesktopApp } from "@/lib/platform"
 import { toast } from "@/lib/toast"
 import { isAuthPopupURL, isTrustedAppURL } from "../../desktop/security"
 
+const externalLinkProtocols = new Set(["http:", "https:", "mailto:"])
+
 export function useDesktopExternalURL(
   onFailure?: (url: string) => void
 ): (url: Pick<URL, "href" | "protocol" | "username" | "password">) => boolean {
@@ -44,7 +46,7 @@ export function useDesktopExternalURL(
     if (!isDesktopApp()) return false
     const appOrigin = window.location.origin
     if (
-      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      !externalLinkProtocols.has(url.protocol) ||
       isTrustedAppURL(url.href, appOrigin) ||
       url.username ||
       url.password ||

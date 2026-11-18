@@ -53497,6 +53497,102 @@
     "Selecting an agent now highlights its row immediately, before its chat opens. If you choose another chat or navigate elsewhere in the meantime, Ditto opens the destination you chose instead.": {
       "hash": "ad4b118d4d1f069c",
       "source": "Selecting an agent now highlights its row immediately, before its chat opens. If you choose another chat or navigate elsewhere in the meantime, Ditto opens the destination you chose instead."
+    },
+    "Add a provider key": {
+      "hash": "3495389b9013ab5d",
+      "source": "Add a provider key"
+    },
+    "Add your own model provider key here. Anything that runs on it is free in Ditto: no credits and no markup.": {
+      "hash": "66950d33ff40efc0",
+      "source": "Add your own model provider key here. Anything that runs on it is free in Ditto: no credits and no markup."
+    },
+    "Connect apps during setup": {
+      "hash": "ac6c5826f24355f7",
+      "source": "Connect apps during setup"
+    },
+    "Couldn't save your answer": {
+      "hash": "c6c9651bbe0071cb",
+      "source": "Couldn't save your answer"
+    },
+    "Couldn't skip setup": {
+      "hash": "1f7819fd8922ea7b",
+      "source": "Couldn't skip setup"
+    },
+    "Great. Ask me anything to get started.": {
+      "hash": "d607d9b5c201efec",
+      "source": "Great. Ask me anything to get started."
+    },
+    "If your account has access to the updated setup experience, you can connect apps and add provider keys right in the setup chat.": {
+      "hash": "5e723ed90dc97b0c",
+      "source": "If your account has access to the updated setup experience, you can connect apps and add provider keys right in the setup chat."
+    },
+    "Loading your keys…": {
+      "hash": "8f8e4317f4b5a725",
+      "source": "Loading your keys…"
+    },
+    "No problem. Ask me anything to get started.": {
+      "hash": "aacda1437dc5fc92",
+      "source": "No problem. Ask me anything to get started."
+    },
+    "Set up apps in chat": {
+      "hash": "0449952e4c25e0af",
+      "source": "Set up apps in chat"
+    },
+    "Thanks! Connect the apps you use, and I can help with what's in them.": {
+      "hash": "a755f7025fd06de1",
+      "source": "Thanks! Connect the apps you use, and I can help with what's in them."
+    },
+    "Ditto couldn't follow up": {
+      "hash": "04956b81d8c2dc8a",
+      "source": "Ditto couldn't follow up"
+    },
+    "Gmail is connected. Give me a moment to look through it.": {
+      "hash": "47a729dc43c95bec",
+      "source": "Gmail is connected. Give me a moment to look through it."
+    },
+    "If you connect Gmail, I'll go through your recent mail and tell you what needs you. I can also search it and draft or send emails when you ask, and I check with you before I send, delete or change anything.": {
+      "hash": "d89af2784dc3bddc",
+      "source": "If you connect Gmail, I'll go through your recent mail and tell you what needs you. I can also search it and draft or send emails when you ask, and I check with you before I send, delete or change anything."
+    },
+    "No, I'm good": {
+      "hash": "d079c92b39d9c2ff",
+      "source": "No, I'm good"
+    },
+    "Thanks! Can I help with your inbox?": {
+      "hash": "84eb7286af8fd540",
+      "source": "Thanks! Can I help with your inbox?"
+    },
+    "Your chat apps": {
+      "hash": "45cbc53729853d36",
+      "source": "Your chat apps"
+    },
+    "Your inbox": {
+      "hash": "86f39ad7136af624",
+      "source": "Your inbox"
+    },
+    "For accounts with access to the inbox-first setup, Ditto asks whether you want help with Gmail first. Connect Gmail to review recent mail, or skip it to explore supported chat apps instead; suggested agents follow as you continue setup.": {
+      "hash": "e89e7201006e2cb2",
+      "source": "For accounts with access to the inbox-first setup, Ditto asks whether you want help with Gmail first. Connect Gmail to review recent mail, or skip it to explore supported chat apps instead; suggested agents follow as you continue setup."
+    },
+    "Set up with Gmail or chat apps": {
+      "hash": "cb6d9ac088b0234d",
+      "source": "Set up with Gmail or chat apps"
+    },
+    "Start setup with your inbox": {
+      "hash": "d4af5a920629c915",
+      "source": "Start setup with your inbox"
+    },
+    "Continue inbox setup smoothly": {
+      "hash": "cf6d7404b3901f0c",
+      "source": "Continue inbox setup smoothly"
+    },
+    "For accounts with access to inbox-first setup, Ditto now asks the next setup question when a saved inbox answer arrives after the chat opens.": {
+      "hash": "ff82707ad792034c",
+      "source": "For accounts with access to inbox-first setup, Ditto now asks the next setup question when a saved inbox answer arrives after the chat opens."
+    },
+    "Pick up saved inbox answers": {
+      "hash": "baaba2d332d8967c",
+      "source": "Pick up saved inbox answers"
     }
   }
 }

@@ -784,6 +784,8 @@ describe("MarkdownRenderer attribute escaping", () => {
 
 describe("MarkdownRenderer desktop external links", () => {
   const url = "https://example.com/guide?section=parity#step"
+  const email =
+    "mailto:team@example.test?subject=Checklist%20review&body=See%20the%20notes."
   const openExternal = vi.fn()
 
   beforeEach(() => {
@@ -798,27 +800,32 @@ describe("MarkdownRenderer desktop external links", () => {
     vi.unstubAllGlobals()
   })
 
-  it("offers to copy the exact URL when an external handoff is denied", async () => {
-    openExternal.mockResolvedValue({ ok: false })
-    render(() => <MarkdownRenderer>{`[**Guide**](${url})`}</MarkdownRenderer>)
+  it.each([url, email])(
+    "offers to copy the exact URL when its handoff is denied: %s",
+    async (href) => {
+      openExternal.mockResolvedValue({ ok: false })
+      render(() => (
+        <MarkdownRenderer>{`[**Guide**](${href})`}</MarkdownRenderer>
+      ))
 
-    expect(fireEvent.click(screen.getByText("Guide"))).toBe(false)
-    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
-    await waitFor(() =>
-      expect(linkNotices.error).toHaveBeenCalledWith(
-        "Couldn't open this link.",
-        expect.objectContaining({
-          retention: "transient",
-          action: expect.objectContaining({ label: "Copy link" }),
-        })
+      expect(fireEvent.click(screen.getByText("Guide"))).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(href)
+      await waitFor(() =>
+        expect(linkNotices.error).toHaveBeenCalledWith(
+          "Couldn't open this link.",
+          expect.objectContaining({
+            retention: "transient",
+            action: expect.objectContaining({ label: "Copy link" }),
+          })
+        )
       )
-    )
-    await linkNotices.error.mock.calls[0][1]?.action?.onClick?.(
-      new MouseEvent("click")
-    )
-    expect(copyTextToClipboardMock).toHaveBeenCalledExactlyOnceWith(url)
-    expect(linkNotices.success).toHaveBeenCalledWith("Link copied")
-  })
+      await linkNotices.error.mock.calls[0][1]?.action?.onClick?.(
+        new MouseEvent("click")
+      )
+      expect(copyTextToClipboardMock).toHaveBeenCalledExactlyOnceWith(href)
+      expect(linkNotices.success).toHaveBeenCalledWith("Link copied")
+    }
+  )
 
   it("hands off an approved link without showing an error", async () => {
     const github = "https://github.com/ditto-assistant/ditto-app"
@@ -838,7 +845,8 @@ describe("MarkdownRenderer desktop external links", () => {
   it.each([
     ["/chat/123", {}, true],
     ["https://app.heyditto.ai/chat/123", {}, true],
-    ["mailto:team@example.com", {}, true],
+    [email, { shiftKey: true }, true],
+    [email, {}, false],
     ["https://accounts.google.com/o/oauth2/v2/auth", {}, true],
     [url, { metaKey: true }, true],
     [url, {}, false],
