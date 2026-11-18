@@ -148,6 +148,8 @@ const UPDATE_ACTIVATION_ERROR =
 let activationAttempt = 0
 let activationTimeout: ReturnType<typeof setTimeout> | undefined
 let reviewActivation: "ready" | "applying" | "error" | undefined
+/** The outgoing worker this page told to drop its fetches, if any. */
+let abandonedWorker: ServiceWorker | undefined
 
 const clearActivationTimeout = (): void => {
   if (activationTimeout !== undefined) clearTimeout(activationTimeout)
@@ -160,6 +162,7 @@ const failActivation = (attempt: number, error?: unknown): void => {
   activationAttempt += 1
   clearActivationTimeout()
   if (error) logger.error("Update activation did not complete", error)
+  resumeAbandonedFetches()
   setApplyError(UPDATE_ACTIVATION_ERROR)
   setApplying(false)
 }
@@ -377,9 +380,21 @@ const abandonOutgoingFetches = (
   if (!outgoing || outgoing === incoming) return
   try {
     outgoing.postMessage({ type: "DITTO_ABANDON_FETCHES" })
+    abandonedWorker = outgoing
   } catch (error) {
     // Best effort: without it the update waits for those fetches instead.
     logger.warn("Could not ask the outgoing worker to drop its fetches", error)
+  }
+}
+
+/** A failed attempt leaves the old worker in charge; let it fetch again. */
+const resumeAbandonedFetches = (): void => {
+  const worker = abandonedWorker
+  abandonedWorker = undefined
+  try {
+    worker?.postMessage({ type: "DITTO_RESUME_FETCHES" })
+  } catch {
+    // The worker is gone; its refusal window ends on its own anyway.
   }
 }
 

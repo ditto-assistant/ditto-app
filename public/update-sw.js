@@ -7,13 +7,18 @@
  * finished every request it is answering, in every window. One slow image
  * therefore held a requested update until the page gave up with "Update
  * didn't finish". When the user presses Update, the page sends this (outgoing)
- * worker ABANDON_MESSAGE and every fetch it still has open is aborted: the
- * page that asked reloads, and other windows retry their broken images once the
- * new worker controls them (src/lib/updateService.ts). Losing a half-loaded
- * image is cheaper than holding the update.
+ * worker ABANDON_MESSAGE and every image fetch it still has open is aborted:
+ * the page that asked reloads, and other windows retry their broken images
+ * once the new worker controls them (src/lib/updateService.ts). Losing a
+ * half-loaded image is cheaper than holding the update. Only images: they are
+ * what is slow in practice and what the page knows how to retry, whereas a
+ * dropped locale dictionary or release note in another window would just fail.
+ * If the attempt fails, the page sends RESUME_MESSAGE and fetching goes back
+ * to normal at once.
  */
 
 const ABANDON_MESSAGE = "DITTO_ABANDON_FETCHES"
+const RESUME_MESSAGE = "DITTO_RESUME_FETCHES"
 // How long a fetch stays abortable after its headers arrive. Headers are not
 // the end of a request: a CacheFirst route keeps the fetch event open while
 // the body streams into the cache, and nothing short of wrapping the Response
@@ -21,11 +26,12 @@ const ABANDON_MESSAGE = "DITTO_ABANDON_FETCHES"
 // that body ends. Aborting a finished fetch does nothing, so keep it well past
 // any real image body. A fetch still waiting for headers is never dropped.
 const BODY_LIMIT_MS = 10 * 60_000
-// After an abandon, new fetches are refused for this long too: until the new
+// After an abandon, new image fetches are refused for this long too: until the new
 // worker activates, this one still answers every window, and a request it
 // started now would hold the update up again. Matches the page's whole update
 // attempt (ACTIVATION_TIMEOUT_MS in src/lib/updateService.ts), and bounded so a
-// worker whose replacement never activates goes back to serving normally.
+// worker whose replacement never activates goes back to serving normally even
+// if the page never sends RESUME_MESSAGE.
 const ABANDON_WINDOW_MS = 30_000
 // Controller -> { release, answeredAt }; answeredAt is set when headers arrive.
 const pending = new Map()
@@ -37,10 +43,9 @@ const updating = () => new DOMException("Ditto is updating", "AbortError")
 self.fetch = (input, init) => {
   const request = input instanceof Request ? input : undefined
   const method = (init && init.method) || (request && request.method) || "GET"
-  // A navigation request cannot be re-wrapped with a RequestInit (it throws),
-  // and a request with a body could not be replayed; neither is what holds an
-  // update up. Pass them through untouched.
-  if ((request && request.mode === "navigate") || method !== "GET") {
+  // Only image GETs are tracked. Anything else passes through untouched,
+  // including navigations, which cannot be re-wrapped with a RequestInit.
+  if (!request || request.destination !== "image" || method !== "GET") {
     return nativeFetch(input, init)
   }
   if (Date.now() < abandonUntil) return Promise.reject(updating())
@@ -84,7 +89,12 @@ self.fetch = (input, init) => {
 }
 
 self.addEventListener("message", (event) => {
-  if (!event.data || event.data.type !== ABANDON_MESSAGE) return
+  const type = event.data && event.data.type
+  if (type === RESUME_MESSAGE) {
+    abandonUntil = 0
+    return
+  }
+  if (type !== ABANDON_MESSAGE) return
   abandonUntil = Date.now() + ABANDON_WINDOW_MS
   for (const [controller, entry] of [...pending]) {
     controller.abort(updating())

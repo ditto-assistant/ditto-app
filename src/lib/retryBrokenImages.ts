@@ -17,7 +17,7 @@ const LATE_FAILURE_WINDOW_MS = 5000
 // virtualized away. Detached images are pruned on every add.
 const MAX_FAILED = 200
 const failed = new Set<HTMLImageElement>()
-let tracking = false
+let untrack: (() => void) | undefined
 
 const record = (image: HTMLImageElement): void => {
   for (const entry of failed) if (!entry.isConnected) failed.delete(entry)
@@ -27,23 +27,20 @@ const record = (image: HTMLImageElement): void => {
 
 /** Starts recording failed <img> loads for this document. Idempotent. */
 export const trackFailedImages = (doc: Document = document): void => {
-  if (tracking) return
-  tracking = true
+  if (untrack) return
   // `error` and `load` do not bubble from <img>, but they do capture.
-  doc.addEventListener(
-    "error",
-    (event) => {
-      if (event.target instanceof HTMLImageElement) record(event.target)
-    },
-    true
-  )
-  doc.addEventListener(
-    "load",
-    (event) => {
-      if (event.target instanceof HTMLImageElement) failed.delete(event.target)
-    },
-    true
-  )
+  const onError = (event: Event) => {
+    if (event.target instanceof HTMLImageElement) record(event.target)
+  }
+  const onLoad = (event: Event) => {
+    if (event.target instanceof HTMLImageElement) failed.delete(event.target)
+  }
+  doc.addEventListener("error", onError, true)
+  doc.addEventListener("load", onLoad, true)
+  untrack = () => {
+    doc.removeEventListener("error", onError, true)
+    doc.removeEventListener("load", onLoad, true)
+  }
 }
 
 const reload = (image: HTMLImageElement): boolean => {
@@ -79,8 +76,9 @@ export const retryBrokenImages = (doc: Document = document): number => {
   return retried.size
 }
 
-/** Test seam: forget recorded failures and listeners' state. */
+/** Test seam: detach the listeners and forget recorded failures. */
 export const resetFailedImagesForTest = (): void => {
+  untrack?.()
+  untrack = undefined
   failed.clear()
-  tracking = false
 }

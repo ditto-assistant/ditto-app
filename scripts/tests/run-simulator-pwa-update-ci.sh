@@ -16,6 +16,12 @@ for build in a:9.0.0 b:9.0.1; do
     bunx vite build --mode simulator --outDir "$BUILD_ROOT/$name" --emptyOutDir
 done
 
+for name in a b; do
+  if [[ ! -f "$BUILD_ROOT/$name/sw.js" ]]; then
+    echo "build $name produced no sw.js; is VITE_SIMULATOR_PWA honoured?" >&2
+    exit 1
+  fi
+done
 # Two builds with the same sw.js would make every scenario vacuous: the
 # browser would find no update to install.
 if cmp -s "$BUILD_ROOT/a/sw.js" "$BUILD_ROOT/b/sw.js"; then

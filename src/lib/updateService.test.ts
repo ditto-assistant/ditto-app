@@ -840,6 +840,37 @@ describe("updateService", () => {
       })
     })
 
+    it("lets the outgoing worker fetch again when the attempt fails", async () => {
+      const outgoing = Object.assign(new EventTarget(), {
+        state: "activated",
+        postMessage: vi.fn(),
+      })
+      const incoming = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        active: outgoing,
+        waiting: incoming,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        updateApplyError,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(updateApplyError()).toBeTruthy()
+      expect(outgoing.postMessage).toHaveBeenLastCalledWith({
+        type: "DITTO_RESUME_FETCHES",
+      })
+    })
+
     it("adopts a worker activated by another client only after consent", async () => {
       const active = Object.assign(new EventTarget(), { state: "activating" })
       Object.defineProperty(navigator, "serviceWorker", {
