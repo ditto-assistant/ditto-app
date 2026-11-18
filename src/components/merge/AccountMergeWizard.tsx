@@ -497,9 +497,11 @@ export function AccountMergeWizard(props: {
   const confirmAndRun = () => {
     if (!canContinue("review", gate())) return
     const deleted = sourceEmail() || sourceName()
-    // Requesting only asks the other account; nothing is deleted until it
-    // approves, so say that rather than "deleted, can't be undone".
-    const requesting = mode() === "source_only" && !pendingRequestId()
+    // With only this account here the run only asks the other account (even
+    // a retry of an earlier request, which waits for its approval again);
+    // nothing is deleted until it approves, so say that rather than
+    // "deleted, can't be undone".
+    const requesting = mode() === "source_only"
     showConfirmationDialog({
       title: requesting
         ? t(msg("Merge {{account}} into {{target}}?"), {
