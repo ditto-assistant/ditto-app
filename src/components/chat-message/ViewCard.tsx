@@ -15,6 +15,7 @@ import {
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { ResponseActionIcon } from "@/components/shell/ResponseActions"
 import { Button } from "@/components/ui/button"
+import { useDesktopExternalURL } from "@/hooks/useDesktopExternalLink"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -26,8 +27,8 @@ import type { ViewValue } from "./viewProtocol"
 
 /**
  * A view the chat model laid out (`show_<kind>`), drawn through the A2UI
- * catalog. The bridge decides the component tree; this component only hosts
- * the surface and supplies the one local function a view can call.
+ * catalog. The bridge decides the component tree. This component hosts
+ * the surface and connects its actions to the chat.
  *
  * A follow-up button fills the composer and focuses it. It never sends: the
  * person reads the words and decides, so a card cannot act on their behalf.
@@ -35,6 +36,7 @@ import type { ViewValue } from "./viewProtocol"
 export const ViewCard: Component<{ view: ViewValue }> = (props) => {
   const compose = useComposeContext()
   const t = useT()
+  const openDesktopURL = useDesktopExternalURL()
   const markdown = createMemo(() => viewToMarkdownTable(props.view))
   const [copied, setCopied] = createSignal(false)
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
@@ -64,6 +66,7 @@ export const ViewCard: Component<{ view: ViewValue }> = (props) => {
   const surface = createMemo(() => {
     const { components, data } = viewToA2UI(props.view)
     const s = createSurface({
+      openURL: openDesktopURL,
       functions: {
         [VIEW_FILL_COMPOSER]: (args) => {
           const text = typeof args.text === "string" ? args.text : ""

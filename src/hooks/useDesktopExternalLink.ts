@@ -6,9 +6,9 @@ import { isDesktopApp } from "@/lib/platform"
 import { toast } from "@/lib/toast"
 import { isAuthPopupURL, isTrustedAppURL } from "../../desktop/security"
 
-export function useDesktopExternalLink(
+export function useDesktopExternalURL(
   onFailure?: (url: string) => void
-): (event: MouseEvent) => boolean {
+): (url: Pick<URL, "href" | "protocol" | "username" | "password">) => boolean {
   const t = useT()
 
   const openLink = async (url: string) => {
@@ -40,9 +40,32 @@ export function useDesktopExternalLink(
     }
   }
 
+  return (url) => {
+    if (!isDesktopApp()) return false
+    const appOrigin = window.location.origin
+    if (
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      isTrustedAppURL(url.href, appOrigin) ||
+      url.username ||
+      url.password ||
+      isAuthPopupURL(url.href, appOrigin)
+    ) {
+      return false
+    }
+
+    // The desktop popup guard cannot report a denied handoff to the renderer.
+    void openLink(url.href)
+    return true
+  }
+}
+
+export function useDesktopExternalLink(
+  onFailure?: (url: string) => void
+): (event: MouseEvent) => boolean {
+  const openURL = useDesktopExternalURL(onFailure)
+
   return (e) => {
     if (
-      !isDesktopApp() ||
       e.defaultPrevented ||
       e.button !== 0 ||
       e.altKey ||
@@ -55,21 +78,8 @@ export function useDesktopExternalLink(
     }
 
     const link = e.target.closest<HTMLAnchorElement>('a[href][target="_blank"]')
-    const appOrigin = window.location.origin
-    if (
-      !link ||
-      (link.protocol !== "http:" && link.protocol !== "https:") ||
-      isTrustedAppURL(link.href, appOrigin) ||
-      link.username ||
-      link.password ||
-      isAuthPopupURL(link.href, appOrigin)
-    ) {
-      return false
-    }
-
-    // The desktop popup guard cannot report a denied handoff to the renderer.
+    if (!link || !openURL(link)) return false
     e.preventDefault()
-    void openLink(link.href)
     return true
   }
 }

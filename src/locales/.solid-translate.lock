@@ -52925,6 +52925,234 @@
     "Your account also pays the answer's inference cost.": {
       "hash": "eab739e2412ff290",
       "source": "Your account also pays the answer's inference cost."
+    },
+    "≈ {{usd}} per message": {
+      "source": "≈ {{usd}} per message",
+      "hash": "628cc215f581c61b"
+    },
+    "Agent earnings": {
+      "source": "Agent earnings",
+      "hash": "e8116be2e6ff2d2f"
+    },
+    "Anyone on Ditto can message this agent": {
+      "source": "Anyone on Ditto can message this agent",
+      "hash": "0310644c1358a65b"
+    },
+    "Anyone on Ditto can now message this agent": {
+      "source": "Anyone on Ditto can now message this agent",
+      "hash": "6bebc7ddf3b253d9"
+    },
+    "Check these settings and try again.": {
+      "source": "Check these settings and try again.",
+      "hash": "d60f27733ce24916"
+    },
+    "Check this description and try again.": {
+      "source": "Check this description and try again.",
+      "hash": "0e7c014dbafa94e2"
+    },
+    "Check this fee and try again.": {
+      "source": "Check this fee and try again.",
+      "hash": "5a90f0e641375368"
+    },
+    "Check this name and try again.": {
+      "source": "Check this name and try again.",
+      "hash": "0feb37247e4efd6d"
+    },
+    "Check this note and try again.": {
+      "source": "Check this note and try again.",
+      "hash": "e2c1796ccfb9b851"
+    },
+    "Claim a Ditto handle before you publish an agent.": {
+      "source": "Claim a Ditto handle before you publish an agent.",
+      "hash": "e1855c51b88a4bd1"
+    },
+    "Claim a handle": {
+      "source": "Claim a handle",
+      "hash": "31f6fcc2e7e6e33f"
+    },
+    "Copy share page link": {
+      "source": "Copy share page link",
+      "hash": "a9129707569e36ad"
+    },
+    "Copy talk link": {
+      "source": "Copy talk link",
+      "hash": "00c16cd6e07683b2"
+    },
+    "Couldn't save this agent's publish settings": {
+      "source": "Couldn't save this agent's publish settings",
+      "hash": "cc25b771ad43a242"
+    },
+    "e.g. My public travel plans, nothing about my work.": {
+      "source": "e.g. My public travel plans, nothing about my work.",
+      "hash": "c39a90b3a13eecbb"
+    },
+    "Earned credits can be spent in Ditto. Cash-out isn't available yet.": {
+      "source": "Earned credits can be spent in Ditto. Cash-out isn't available yet.",
+      "hash": "83aa267dd8139680"
+    },
+    "Earned: {0}": {
+      "source": "Earned: {0}",
+      "hash": "aabe1d787e08457f"
+    },
+    "Enter a whole number of credits.": {
+      "source": "Enter a whole number of credits.",
+      "hash": "7b39fd7bc259ffa1"
+    },
+    "Fee per message (credits)": {
+      "source": "Fee per message (credits)",
+      "hash": "6c0cd99b344fdbaf"
+    },
+    "Free: people pay only for the answer.": {
+      "source": "Free: people pay only for the answer.",
+      "hash": "ad017d39d1fc61e3"
+    },
+    "People see this note before they message the agent.": {
+      "source": "People see this note before they message the agent.",
+      "hash": "e37e8d93589e6f5a"
+    },
+    "Public description": {
+      "source": "Public description",
+      "hash": "05a15f069975c70e"
+    },
+    "Public name": {
+      "source": "Public name",
+      "hash": "8bb1664e67fa5823"
+    },
+    "Publish settings saved": {
+      "source": "Publish settings saved",
+      "hash": "01ea644863b22ce8"
+    },
+    "Publish your agent and track earnings": {
+      "source": "Publish your agent and track earnings",
+      "hash": "5529dbd96d91d277"
+    },
+    "Publishing agents isn't available on your account right now.": {
+      "source": "Publishing agents isn't available on your account right now.",
+      "hash": "028631e79925d39b"
+    },
+    "Save publish settings": {
+      "source": "Save publish settings",
+      "hash": "45cea5896efc00da"
+    },
+    "Set a fee for messages to your agent": {
+      "source": "Set a fee for messages to your agent",
+      "hash": "7432476282d2a2a1"
+    },
+    "Share page": {
+      "source": "Share page",
+      "hash": "0694a9b331cc0ef3"
+    },
+    "Talk link": {
+      "source": "Talk link",
+      "hash": "83a9a20f5e7dc470"
+    },
+    "The most an agent can charge is {{max}} credits.": {
+      "source": "The most an agent can charge is {{max}} credits.",
+      "hash": "74e8b87ed0701bf6"
+    },
+    "This agent is private again": {
+      "source": "This agent is private again",
+      "hash": "e108e86869e31d2e"
+    },
+    "What can people ask this agent?": {
+      "source": "What can people ask this agent?",
+      "hash": "99c2a50681c92503"
+    },
+    "What this agent may share": {
+      "source": "What this agent may share",
+      "hash": "b08037eaf9b8d6a7"
+    },
+    "When publishing is available for your account, let anyone on Ditto message your agent and set its public name, description, sharing note, and fee per message. Copy links to share the agent, then see earned and spent credits in Plans & usage; earnings are credits you can spend in Ditto, and cash-out isn't available yet.": {
+      "source": "When publishing is available for your account, let anyone on Ditto message your agent and set its public name, description, sharing note, and fee per message. Copy links to share the agent, then see earned and spent credits in Plans & usage; earnings are credits you can spend in Ditto, and cash-out isn't available yet.",
+      "hash": "df9dda1aa04bd825"
+    },
+    "Your agent earnings couldn't be loaded.": {
+      "source": "Your agent earnings couldn't be loaded.",
+      "hash": "9e885f3d78a83a08"
+    },
+    "Your latest {0}. The totals above count all of them.": {
+      "source": "Your latest {0}. The totals above count all of them.",
+      "hash": "3cdec019ad0a1317"
+    },
+    "{{count}} agents picked from what Ditto knows about you": {
+      "hash": "38973f11650897c4",
+      "source": "{{count}} agents picked from what Ditto knows about you"
+    },
+    "A starter team while Ditto gets to know you": {
+      "hash": "e12014f6c7d7fbf2",
+      "source": "A starter team while Ditto gets to know you"
+    },
+    "Add {{name}}": {
+      "hash": "27b604fcdd6f6f34",
+      "source": "Add {{name}}"
+    },
+    "Add the rest": {
+      "hash": "15b798fb38a0c0ee",
+      "source": "Add the rest"
+    },
+    "Adding": {
+      "hash": "0a6691ef373d7074",
+      "source": "Adding"
+    },
+    "Build a suggested team in one step": {
+      "hash": "a2b686249f43d410",
+      "source": "Build a suggested team in one step"
+    },
+    "Couldn't add {{name}}": {
+      "hash": "4d4f68a62215caa8",
+      "source": "Couldn't add {{name}}"
+    },
+    "Couldn't hide this team": {
+      "hash": "e53c2b1fb68a42cd",
+      "source": "Couldn't hide this team"
+    },
+    "Couldn't load this team.": {
+      "hash": "f887f185a2054890",
+      "source": "Couldn't load this team."
+    },
+    "Create a team of agents": {
+      "hash": "0722f0b95203fd6d",
+      "source": "Create a team of agents"
+    },
+    "Create all": {
+      "hash": "fdd759665294d9fa",
+      "source": "Create all"
+    },
+    "Creating your team": {
+      "hash": "7ee7183e3583b657",
+      "source": "Creating your team"
+    },
+    "Hidden from suggestions": {
+      "hash": "3df00d0ceb774cd9",
+      "source": "Hidden from suggestions"
+    },
+    "Nothing left to add from this team.": {
+      "hash": "af9ca277af84dc35",
+      "source": "Nothing left to add from this team."
+    },
+    "Open chat": {
+      "hash": "0600175af8429c3c",
+      "source": "Open chat"
+    },
+    "Putting a team together...": {
+      "hash": "a70b0b5bde8a3e47",
+      "source": "Putting a team together..."
+    },
+    "Suggested a team": {
+      "hash": "1fe58c74a7ace359",
+      "source": "Suggested a team"
+    },
+    "Try adding {{name}} again": {
+      "hash": "4ba87853c607e4ac",
+      "source": "Try adding {{name}} again"
+    },
+    "When agent team suggestions are available for your account, review a suggested group of agents and choose Create all to add the team at once.": {
+      "hash": "28861fd49bf43865",
+      "source": "When agent team suggestions are available for your account, review a suggested group of agents and choose Create all to add the team at once."
+    },
+    "Your team is ready. Each agent says hello in its own chat.": {
+      "hash": "bb5c6ca39642b6cb",
+      "source": "Your team is ready. Each agent says hello in its own chat."
     }
   }
 }

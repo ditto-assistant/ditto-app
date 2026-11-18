@@ -42,22 +42,8 @@ export interface SurfaceOptions {
   onEvent?: (event: A2UIClientEvent) => void
   /** Local functions callable via `functionCall`. Merged over the defaults. */
   functions?: LocalFunctions
-}
-
-const defaultFunctions: LocalFunctions = {
-  openUrl: (args) => {
-    const url = typeof args.url === "string" ? args.url : ""
-    if (!url) return
-    // Only http(s) — never let agent output reach javascript:/data: URLs.
-    let parsed: URL
-    try {
-      parsed = new URL(url, window.location.origin)
-    } catch {
-      return
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return
-    window.open(parsed.href, "_blank", "noopener,noreferrer")
-  },
+  /** Return true if the host handled a validated HTTP(S) URL. */
+  openURL?: (url: URL) => boolean
 }
 
 export function createSurface(options: SurfaceOptions = {}) {
@@ -99,7 +85,20 @@ export function createSurface(options: SurfaceOptions = {}) {
   }
 
   const functions: LocalFunctions = {
-    ...defaultFunctions,
+    openUrl: (args) => {
+      const url = typeof args.url === "string" ? args.url : ""
+      if (!url) return
+      // Only http(s) — never let agent output reach javascript:/data: URLs.
+      let parsed: URL
+      try {
+        parsed = new URL(url, window.location.origin)
+      } catch {
+        return
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return
+      if (options.openURL?.(parsed)) return
+      window.open(parsed.href, "_blank", "noopener,noreferrer")
+    },
     ...stateFunctions,
     ...options.functions,
   }
