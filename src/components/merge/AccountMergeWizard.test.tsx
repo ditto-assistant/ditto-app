@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -147,7 +147,7 @@ const requestFor = (status: "pending" | "running") => ({
     status === "running" ? { spaces: [], credits: 42_500_000_000 } : undefined,
 })
 
-function renderWizard() {
+function renderWizard(open: () => boolean = () => true) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -159,7 +159,7 @@ function renderWizard() {
     () => (
       <QueryClientProvider client={client}>
         <ConfirmationDialogProvider>
-          <AccountMergeWizard open onOpenChange={vi.fn()} />
+          <AccountMergeWizard open={open()} onOpenChange={vi.fn()} />
         </ConfirmationDialogProvider>
       </QueryClientProvider>
     ),
@@ -493,6 +493,39 @@ describe("AccountMergeWizard", () => {
     await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
     flush()
     expect(screen.getByTestId("merge-step-review")).toBeInTheDocument()
+    expect(screen.queryByTestId("merge-run-notice")).toBeNull()
+  })
+
+  it("forgets the notice when the wizard closes on the last step", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({
+      err: new DittoBackendError({
+        status: 409,
+        code: "account_merge_saving",
+        action: "wait",
+        message: "internal",
+        ref: "ref-saving",
+      }),
+    })
+    const [open, setOpen] = createSignal(true)
+    renderWizard(open)
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    await screen.findByTestId("merge-run-notice")
+    // Export a copy first closes the wizard without leaving this step.
+    setOpen(false)
+    flush()
+    setOpen(true)
+    flush()
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-review")).toBeInTheDocument()
+    )
     expect(screen.queryByTestId("merge-run-notice")).toBeNull()
   })
 })
