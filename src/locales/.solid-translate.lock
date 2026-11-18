@@ -53429,6 +53429,30 @@
     "Your apps couldn't load. Check your connection and try again.": {
       "hash": "8182bbbce2c23e3f",
       "source": "Your apps couldn't load. Check your connection and try again."
+    },
+    "Connect chat apps without leaving setup": {
+      "hash": "42dfad6c95168071",
+      "source": "Connect chat apps without leaving setup"
+    },
+    "Connect supported chat apps from their setup cards, with sign-in opening in a separate window when needed. Settings and other destinations stay out of the way until you finish setup.": {
+      "hash": "18b4f436b639670c",
+      "source": "Connect supported chat apps from their setup cards, with sign-in opening in a separate window when needed. Settings and other destinations stay out of the way until you finish setup."
+    },
+    "Live mode now uses a single model, so Voice & audio settings no longer show a Fast or Smart model choice.": {
+      "hash": "c55f15758eae0c62",
+      "source": "Live mode now uses a single model, so Voice & audio settings no longer show a Fast or Smart model choice."
+    },
+    "Live mode uses one model": {
+      "hash": "e509f120912c8c7e",
+      "source": "Live mode uses one model"
+    },
+    "Set up Ditto in chat": {
+      "hash": "00ee3c849b458f6b",
+      "source": "Set up Ditto in chat"
+    },
+    "Simpler Live settings": {
+      "hash": "fd3f045419008f09",
+      "source": "Simpler Live settings"
     }
   }
 }
