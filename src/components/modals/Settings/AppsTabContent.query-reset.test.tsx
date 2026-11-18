@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { For, Loading } from "solid-js"
+import { createSignal, flush, For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
@@ -28,6 +28,10 @@ const state = vi.hoisted(() => ({
   officialMcpError: false,
   retryOfficialMcp: vi.fn(),
   officialMcpServers: [] as unknown[],
+  // Reactive overrides, for tests where the list or its state changes.
+  officialMcpServersNow: undefined as (() => unknown[]) | undefined,
+  officialMcpErrorNow: undefined as (() => boolean) | undefined,
+  officialMcpRefreshing: undefined as (() => boolean) | undefined,
   connectOfficialMcp: vi.fn(),
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
@@ -89,13 +93,15 @@ vi.mock("@/components/apps/useOfficialMcpApps", async () => {
         },
       ],
       catalog: () => [granola],
-      serversFor: () => state.officialMcpServers,
+      serversFor: () =>
+        state.officialMcpServersNow?.() ?? state.officialMcpServers,
+      refreshing: () => state.officialMcpRefreshing?.() ?? false,
       status: () => "attention",
       connecting: () => false,
       connect: state.connectOfficialMcp,
       setEnabled: vi.fn(),
       disconnect: vi.fn(),
-      isError: () => state.officialMcpError,
+      isError: () => state.officialMcpErrorNow?.() ?? state.officialMcpError,
       isPending: () => false,
       retry: state.retryOfficialMcp,
       skillsReview: () => undefined,
@@ -292,6 +298,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   state.officialMcpServers = []
+  state.officialMcpServersNow = undefined
+  state.officialMcpErrorNow = undefined
+  state.officialMcpRefreshing = undefined
   state.connectOfficialMcp.mockReset()
 })
 
@@ -375,6 +384,85 @@ describe("Official MCP apps", () => {
       expect.objectContaining({ id: "granola" }),
       { server, popup }
     )
+  })
+
+  const granolaServer = {
+    id: "srv-granola",
+    name: "Granola",
+    config: { url: "https://mcp.granola.ai/mcp", auth_type: "oauth" },
+    enabled: true,
+    oauth_status: "expired",
+  }
+  const renderApps = () =>
+    render(() => (
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+
+  it("keeps a connector request through a failed load and takes it after the retry", async () => {
+    const [failed, setFailed] = createSignal(true)
+    state.officialMcpErrorNow = failed
+    state.officialMcpServers = [granolaServer]
+    const popup = { close: vi.fn() } as unknown as Window
+    requestConnectorManager({
+      connectorId: "granola",
+      serverId: "srv-granola",
+      popup,
+    })
+    renderApps()
+    flush()
+    expect(state.connectOfficialMcp).not.toHaveBeenCalled()
+    expect(popup.close).not.toHaveBeenCalled()
+    setFailed(false)
+    await waitFor(() =>
+      expect(state.connectOfficialMcp).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "granola" }),
+        { server: granolaServer, popup }
+      )
+    )
+  })
+
+  it("waits for a refreshing list to show the requested server before signing in", async () => {
+    const [servers, setServers] = createSignal<unknown[]>([])
+    const [refreshing, setRefreshing] = createSignal(true)
+    state.officialMcpServersNow = servers
+    state.officialMcpRefreshing = refreshing
+    const popup = { close: vi.fn() } as unknown as Window
+    requestConnectorManager({
+      connectorId: "granola",
+      serverId: "srv-granola",
+      popup,
+    })
+    renderApps()
+    flush()
+    expect(popup.close).not.toHaveBeenCalled()
+    setServers([granolaServer])
+    setRefreshing(false)
+    await waitFor(() =>
+      expect(state.connectOfficialMcp).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "granola" }),
+        { server: granolaServer, popup }
+      )
+    )
+    expect(popup.close).not.toHaveBeenCalled()
+  })
+
+  it("closes the window when a settled list does not have the requested server", () => {
+    const popup = { close: vi.fn() } as unknown as Window
+    requestConnectorManager({
+      connectorId: "granola",
+      serverId: "gone",
+      popup,
+    })
+    renderApps()
+    flush()
+    expect(popup.close).toHaveBeenCalled()
+    expect(state.connectOfficialMcp).not.toHaveBeenCalled()
   })
 
   it("says when the MCP server list could not load and retries it", async () => {

@@ -24,14 +24,27 @@ const [pendingConnectorManager, setPendingConnectorManager] =
 
 export { pendingConnectorManager }
 
+// A sign-in window left blank this long (Connectors could not load) is closed;
+// the request itself stays, so the manager still opens once it can.
+const POPUP_TIMEOUT_MS = 30_000
+let popupTimeout: ReturnType<typeof setTimeout> | undefined
+
 /** Opens Settings → Connectors with this connector's manager. */
 export function requestConnectorManager(request: ConnectorManagerRequest) {
   pendingConnectorManager()?.popup?.close()
+  clearTimeout(popupTimeout)
   setPendingConnectorManager(request)
+  if (request.popup)
+    popupTimeout = setTimeout(() => {
+      if (pendingConnectorManager() !== request) return
+      request.popup?.close()
+      setPendingConnectorManager({ ...request, popup: undefined })
+    }, POPUP_TIMEOUT_MS)
   requestSettings("apps")
 }
 
 /** The Connectors page took the request (or could not): forget it. */
 export function clearConnectorManagerRequest() {
+  clearTimeout(popupTimeout)
   setPendingConnectorManager(null)
 }

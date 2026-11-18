@@ -274,24 +274,34 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   // Another page asked for a connector's manager (an MCP reconnect link, a
   // partner's URL added by hand): open it once the catalog is in, and start
   // the sign-in the person already clicked for in the window it opened.
+  // A failed load keeps the request for the retry, and a list still
+  // refreshing (a server just added) keeps it until the server can be there.
   createEffect(
-    () => ({
-      request: pendingConnectorManager(),
-      pending: officialMcp.isPending(),
-      catalog: officialMcp.catalog(),
-    }),
-    ({ request, pending, catalog }) => {
-      if (!request || pending) return
+    () => {
+      const request = pendingConnectorManager()
+      if (!request || officialMcp.isPending() || officialMcp.isError())
+        return undefined
+      const app = officialMcp
+        .catalog()
+        .find((each) => each.id === request.connectorId)
+      const server = app
+        ? officialMcp
+            .serversFor(app)
+            .find((each) => each.id === request.serverId)
+        : undefined
+      if (app && request.serverId && !server && officialMcp.refreshing())
+        return undefined
+      return { request, app, server }
+    },
+    (ready) => {
+      if (!ready) return
+      const { request, app, server } = ready
       clearConnectorManagerRequest()
-      const app = catalog.find((each) => each.id === request.connectorId)
       if (!app) {
         request.popup?.close()
         return
       }
       setOpenAppId(brandedAppId(app.id))
-      const server = officialMcp
-        .serversFor(app)
-        .find((each) => each.id === request.serverId)
       if (request.popup !== undefined) {
         if (server)
           void officialMcp.connect(app, { server, popup: request.popup })

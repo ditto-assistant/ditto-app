@@ -43,6 +43,8 @@ export type OfficialMcpApps = {
   /** The person's servers that are this app (usually one). */
   serversFor: (app: OfficialMcpApp) => MCPServer[]
   status: (app: OfficialMcpApp) => SettingsAppStatus
+  /** The person's server list is being fetched again. */
+  refreshing: Accessor<boolean>
   /** Whether a sign-in for this app is starting. */
   connecting: (app: OfficialMcpApp) => boolean
   /**
@@ -90,7 +92,14 @@ export function useOfficialMcpApps(options: {
   const updateServer = useUpdateMCPServer({ silent: true })
   const deleteServer = useDeleteMCPServer({ silent: true })
   const startOAuth = useStartMCPServerOAuth()
-  const [busySlug, setBusySlug] = createSignal("")
+  const [busySlug, setBusySignal] = createSignal("")
+  // The signal draws the busy state; the guard reads this, which is current
+  // at once (a signal write shows only after the next flush).
+  let busy = ""
+  const setBusySlug = (slug: string) => {
+    busy = slug
+    setBusySignal(slug)
+  }
   // Skills a vendor bundles with its app (DITTO-1580). Optional: a failed or
   // missing list only hides the offer; connecting never waits on it.
   const plugins = usePluginList(() => ACCOUNT_PLUGIN_SCOPE)
@@ -172,7 +181,13 @@ export function useOfficialMcpApps(options: {
   )
 
   const connect: OfficialMcpApps["connect"] = async (app, request = {}) => {
-    if (busySlug() === app.id) {
+    if (busy === app.id) {
+      request.popup?.close()
+      return
+    }
+    // Without the person's real list, an existing server looks absent and
+    // connecting would add a duplicate.
+    if (!request.server && !loaded()) {
       request.popup?.close()
       return
     }
@@ -243,7 +258,11 @@ export function useOfficialMcpApps(options: {
     }
   }
 
+  // Never alongside a sign-in to the same app: one would act on a server
+  // the other is removing.
   const disconnect: OfficialMcpApps["disconnect"] = async (app, server) => {
+    if (busy === app.id) return
+    setBusySlug(app.id)
     try {
       track("apps", { action: "official_mcp_disconnect", app: app.id })
       stops.get(app.id)?.()
@@ -251,6 +270,8 @@ export function useOfficialMcpApps(options: {
       toast.success(t(msg("{{name}} disconnected"), { name: app.name }))
     } catch {
       // The mutation hook already showed the error.
+    } finally {
+      setBusySlug("")
     }
   }
 
@@ -296,6 +317,7 @@ export function useOfficialMcpApps(options: {
     catalog: () => (loaded() ? catalog() : []),
     serversFor: (app) => officialMcpServers(app, servers()),
     status,
+    refreshing: () => serversQuery.isFetching,
     connecting: (app) => busySlug() === app.id,
     connect,
     setEnabled,

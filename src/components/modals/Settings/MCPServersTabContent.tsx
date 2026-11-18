@@ -673,7 +673,8 @@ const MCPServersTabContent: Component = () => {
   const auth = useAuth()
   const queryClient = useQueryClient()
   const serversQuery = useMCPServersList()
-  const createServerMutation = useCreateMCPServer()
+  // Silent: a partner's server is announced as its app, not as a server.
+  const createServerMutation = useCreateMCPServer({ silent: true })
   const updateServerMutation = useUpdateMCPServer()
   const deleteServerMutation = useDeleteMCPServer()
   const startOAuthMutation = useStartMCPServerOAuth()
@@ -977,6 +978,7 @@ const MCPServersTabContent: Component = () => {
         if (!isOAuth) popup?.close()
         return
       }
+      toast.success(t(msg("MCP server created")))
       if (isOAuth) {
         await connectOAuth(created.id, popup)
       }

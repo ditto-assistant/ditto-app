@@ -34,6 +34,7 @@ vi.mock("@/hooks/useMCPServers", () => ({
       return !mocks.loaded
     },
     isPending: false,
+    isFetching: false,
     get isError() {
       return mocks.refetchError
     },
@@ -510,6 +511,32 @@ describe("useOfficialMcpApps", () => {
       expect(popup.location.href).toBe(
         "https://mcp-auth.granola.ai/oauth2/authorize?x=1"
       )
+    })
+
+    it("will not disconnect while a sign-in to the same app is starting", async () => {
+      const server = granolaServer({ oauth_status: "expired" })
+      mocks.servers = [server]
+      let finishStart!: (value: { authorization_url: string }) => void
+      mocks.startOAuth.mockReturnValue(
+        new Promise((done) => (finishStart = done))
+      )
+      render(() => <Harness />)
+      const connecting = official.connect(granola(), { server })
+      await official.disconnect(granola(), server)
+      expect(mocks.deleteServer).not.toHaveBeenCalled()
+      finishStart({ authorization_url: "https://auth.example.com/x" })
+      await connecting
+      await official.disconnect(granola(), server)
+      expect(mocks.deleteServer).toHaveBeenCalledWith("existing")
+    })
+
+    it("adds no server before the person's list has loaded", async () => {
+      mocks.loaded = false
+      render(() => <Harness />)
+      const app = FIXTURE_CONNECTORS.find((each) => each.id === "granola")!
+      await official.connect(app, { popup: popup as unknown as Window })
+      expect(mocks.createServer).not.toHaveBeenCalled()
+      expect(popup.close).toHaveBeenCalled()
     })
 
     it("does not announce a sign-in again before it has happened", async () => {

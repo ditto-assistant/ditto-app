@@ -90,6 +90,7 @@ vi.mock("@/hooks/useMCPServers", () => ({
   }),
   useCreateMCPServer: () => ({
     isPending: false,
+    mutate: mocks.createServer,
     mutateAsync: mocks.createServer,
   }),
   useUpdateMCPServer: () => ({
@@ -264,6 +265,52 @@ describe("MCPServersTabContent branded connectors", () => {
     ).toBeInTheDocument()
     // With only branded servers, the list itself is empty.
     expect(screen.getByText("No third-party servers yet")).toBeInTheDocument()
+  })
+
+  const addServer = async (url: string) => {
+    await fireEvent.click(screen.getByRole("button", { name: "Add Server" }))
+    fireEvent.input(screen.getByLabelText("Name *"), {
+      target: { value: "hand added" },
+    })
+    fireEvent.input(screen.getByLabelText("URL *"), {
+      target: { value: url },
+    })
+    flush()
+    await fireEvent.submit(screen.getByLabelText("URL *").closest("form")!)
+  }
+
+  it("hands a partner's server added by hand to its app on Connectors, announced once", async () => {
+    const [connector] = FIXTURE_CONNECTORS
+    mocks.createServer.mockResolvedValue(
+      brandedServer(connector, {
+        id: "created",
+        config: { url: connector.url },
+      })
+    )
+    renderTab()
+    await addServer(connector.url)
+    await vi.waitFor(() =>
+      expect(mocks.requestConnectorManager).toHaveBeenCalledWith({
+        connectorId: connector.id,
+        serverId: "created",
+        popup: undefined,
+      })
+    )
+    expect(mocks.toastSuccess).toHaveBeenCalledExactlyOnceWith(
+      `${connector.name} is on Connectors with your other apps`
+    )
+  })
+
+  it("announces the person's own new server once, as a server", async () => {
+    mocks.createServer.mockResolvedValue(makeServer({ id: "created" }))
+    renderTab()
+    await addServer("https://mcp.example.com")
+    await vi.waitFor(() =>
+      expect(mocks.toastSuccess).toHaveBeenCalledExactlyOnceWith(
+        "MCP server created"
+      )
+    )
+    expect(mocks.requestConnectorManager).not.toHaveBeenCalled()
   })
 
   it("says nothing about Connectors when every server is the person's own", () => {
