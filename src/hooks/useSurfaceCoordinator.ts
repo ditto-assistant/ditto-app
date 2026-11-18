@@ -47,6 +47,7 @@ import {
 import type { ParsedView } from "@/lib/viewRoutes"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
+import { settingsHeld } from "@/lib/settingsHold"
 
 export type PrimarySurfaceDestination =
   | "chats"
@@ -300,6 +301,13 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openSettings = (tab?: SettingsSurfaceTab): void => {
+    // Held during setup (DITTO-2778): answer before leaving anything, or the
+    // setup chat's unsent opening message is gone and Home shows its
+    // dashboard instead of the chat.
+    if (settingsHeld()) {
+      requestSettings(tab ?? getLastSettingsTab())
+      return
+    }
     leaveCardSurface()
     requestSettings(tab ?? getLastSettingsTab())
   }

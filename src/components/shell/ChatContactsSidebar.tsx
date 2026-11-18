@@ -106,6 +106,7 @@ import {
   saveContactNavigation,
 } from "./contactNavigation"
 import type { JSX } from "@solidjs/web"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 
 type ContactTab = "chats" | "files" | "images"
 
@@ -159,6 +160,9 @@ export default function ChatContactsSidebar(props: {
   const t = useT()
   // One chat per agent under `fold_threads` (DITTO-2110): no "New chat".
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  // Configure opens the agent's settings, which wait for setup to finish
+  // (DITTO-2778), like every other way into Settings.
+  const chrome = useShellChrome()
   const shellNavigation = useShellNavigation()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   // Desktop and drawer controls must label their own instance.
@@ -957,15 +961,17 @@ export default function ChatContactsSidebar(props: {
               </span>
             </button>
           </Show>
-          <button
-            type="button"
-            disabled={openingSettings()}
-            aria-busy={openingSettings() ? "true" : "false"}
-            onClick={() => void openContactSettings(profileProps.contact)}
-          >
-            <SlidersHorizontal size={18} />
-            <span>{openingSettings() ? "Opening…" : "Configure"}</span>
-          </button>
+          <Show when={chrome.shows("settings")}>
+            <button
+              type="button"
+              disabled={openingSettings()}
+              aria-busy={openingSettings() ? "true" : "false"}
+              onClick={() => void openContactSettings(profileProps.contact)}
+            >
+              <SlidersHorizontal size={18} />
+              <span>{openingSettings() ? "Opening…" : "Configure"}</span>
+            </button>
+          </Show>
         </div>
       </section>
 

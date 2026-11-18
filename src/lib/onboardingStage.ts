@@ -48,6 +48,11 @@ export type ShellChrome =
   | "tools"
   /** The Space switcher ("Personal Space"). */
   | "workspace"
+  /**
+   * Every way into Settings: the sidebar's Settings and Connect apps, the
+   * account menu, the launcher's Connect apps (DITTO-2778).
+   */
+  | "settings"
 
 /** The stage at which each piece of chrome appears. */
 export const CHROME_STAGE: Readonly<Record<ShellChrome, OnboardingStage>> = {
@@ -57,6 +62,7 @@ export const CHROME_STAGE: Readonly<Record<ShellChrome, OnboardingStage>> = {
   navigation: "connect",
   tools: "agents",
   workspace: "complete",
+  settings: "complete",
 }
 
 const resolved = (

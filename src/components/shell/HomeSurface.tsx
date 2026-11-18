@@ -1,6 +1,10 @@
 import { queryData } from "@/lib/queryData"
 import { createMemo, createUniqueId, For, lazy, Loading, Show } from "solid-js"
-import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_ONBOARDING } from "@/api/features"
+import {
+  FLAG_CHAT_CONNECTORS,
+  FLAG_CHAT_ONBOARDING,
+  FLAG_INBOX_FIRST_SETUP,
+} from "@/api/features"
 import { ConnectorListSchema } from "@/api/connectors"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
@@ -117,10 +121,14 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
           : t(msg("What can I help with?"))))
   const surfaces = useSurfaceCoordinator()
   const hasConnectedApps = useHasConnectedApps()
+  // Inbox-first setup (DITTO-2777) replaces the static no-apps task: with
+  // nothing connected, "Plan tomorrow morning" can only give a generic answer.
+  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
   // A no-app task is safe before the connection reads settle, including when
   // either read fails. Only the optional setup nudge needs a confirmed empty
   // catalog, so existing connections never flash a setup request.
   const offerNoAppsStarter = () =>
+    !inboxFirst() &&
     !bot() &&
     (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
     hasConnectedApps() !== true
@@ -307,8 +315,9 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
               <Loading fallback={null}>
                 <ConversationalWelcome phase={onboardingPhase() ?? "consent"} />
               </Loading>
-              {/* Nothing to start until the person has agreed. */}
-              <Show when={onboardingPhase() === "agreed"}>
+              {/* Nothing to start until the person has agreed. Inbox-first
+                  setup has none at all: Ditto carries on in Main. */}
+              <Show when={onboardingPhase() === "agreed" && !inboxFirst()}>
                 <div class="thread-zero-welcome-starters">{starterRow()}</div>
               </Show>
             </section>
@@ -369,38 +378,41 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                       />
                     </details>
                   </Show>
-                  {/* These step aside with the starters while drafting. */}
-                  <div
-                    class="thread-zero-optional-links"
-                    data-drafting={drafting() ? "true" : undefined}
-                    aria-hidden={drafting() ? "true" : undefined}
-                    inert={drafting()}
-                  >
-                    {/* Same destination as Connect apps in the launcher. */}
-                    <button
-                      type="button"
-                      data-connect-apps-starter
-                      onClick={() => surfaces.openSettings("apps")}
+                  {/* These step aside with the starters while drafting. Both
+                      open Settings, which onboarding keeps shut (DITTO-2778). */}
+                  <Show when={onboardingPhase() === null}>
+                    <div
+                      class="thread-zero-optional-links"
+                      data-drafting={drafting() ? "true" : undefined}
+                      aria-hidden={drafting() ? "true" : undefined}
+                      inert={drafting()}
                     >
-                      <BrandIcon name="plug" size={16} />
-                      <span>
-                        {greetNewUser()
-                          ? t(msg("More apps"))
-                          : t(msg("Connect apps"))}
-                      </span>
-                    </button>
-                    {/* The other way round: Ditto's memory inside the AI app
+                      {/* Same destination as Connect apps in the launcher. */}
+                      <button
+                        type="button"
+                        data-connect-apps-starter
+                        onClick={() => surfaces.openSettings("apps")}
+                      >
+                        <BrandIcon name="plug" size={16} />
+                        <span>
+                          {greetNewUser()
+                            ? t(msg("More apps"))
+                            : t(msg("Connect apps"))}
+                        </span>
+                      </button>
+                      {/* The other way round: Ditto's memory inside the AI app
                       someone already uses. Without it the only way in was two
                       levels down in Settings (DITTO-2651). */}
-                    <button
-                      type="button"
-                      data-use-ditto-elsewhere-starter
-                      onClick={() => surfaces.openSettings("ditto-mcp")}
-                    >
-                      <BrandIcon name="link" size={16} />
-                      <span>{t(msg("Use Ditto in ChatGPT or Claude"))}</span>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        data-use-ditto-elsewhere-starter
+                        onClick={() => surfaces.openSettings("ditto-mcp")}
+                      >
+                        <BrandIcon name="link" size={16} />
+                        <span>{t(msg("Use Ditto in ChatGPT or Claude"))}</span>
+                      </button>
+                    </div>
+                  </Show>
                 </div>
               </Show>
             </div>

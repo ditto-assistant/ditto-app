@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up Ditto in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Connect chat apps without leaving setup",
+          "description": "Connect supported chat apps from their setup cards, with sign-in opening in a separate window when needed. Settings and other destinations stay out of the way until you finish setup."
+        }
+      ]
+    }
+  ]
+}
