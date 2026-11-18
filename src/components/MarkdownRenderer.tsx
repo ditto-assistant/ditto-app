@@ -24,6 +24,7 @@ import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { brandedConnectorsVersion } from "@/lib/brandedConnectors"
 import {
   type ContextMentionKind,
   decorateContextMentionsForMarkdown,
@@ -794,9 +795,15 @@ export const renderMarkdownBlocks = (source: string, math = false) => {
       ? JSON.stringify(tokens.links)
       : ""
     const mode = math ? (mathRendererReady() ? "math+" : "math") : "plain"
+    // A branded connector's mention draws as its app once its server list
+    // has loaded; a block rendered before that renders again.
+    const brands = /ditto-context:\/\/mcp_server\//.test(preprocessed)
+      ? brandedConnectorsVersion()
+      : 0
     return tokens.map((token) =>
-      blockHtmlCache.get(`${mode}\u0000${links}\u0000${token.raw}`, () =>
-        sanitizeRenderedMarkdown(marked.parser([token]) as string)
+      blockHtmlCache.get(
+        `${mode}\u0000${brands}\u0000${links}\u0000${token.raw}`,
+        () => sanitizeRenderedMarkdown(marked.parser([token]) as string)
       )
     )
   }

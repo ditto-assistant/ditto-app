@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import RecalledMemories, { recalledMemories } from "./RecalledMemories"
 
 const viewMemory = vi.fn()
@@ -82,13 +83,68 @@ describe("RecalledMemories", () => {
     expect(screen.queryByTestId("recalled-memory-pill")).toBeNull()
   })
 
-  it("lists every memory from the finished reply's line", async () => {
-    render(() => <RecalledMemories parts={[seed(3)]} starting={false} />)
-    fireEvent.click(screen.getByTestId("recalled-memories-trigger"))
-    const list = await screen.findByTestId("recalled-memories-list")
-    expect(list.querySelectorAll("li button")).toHaveLength(3 + 1)
+  it("expands every memory in place from the finished reply's line", () => {
+    const { container } = render(() => (
+      <RecalledMemories parts={[seed(3)]} starting={false} />
+    ))
+    const trigger = screen.getByTestId("recalled-memories-trigger")
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).not.toHaveAttribute("aria-controls")
+    expect(screen.queryByTestId("recalled-memories-list")).toBeNull()
+
+    fireEvent.click(trigger)
+    flush()
+    const list = screen.getByTestId("recalled-memories-list")
+    // Inline in the reply, not portalled to a floating layer.
+    expect(container.contains(list)).toBe(true)
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(trigger.getAttribute("aria-controls")).toBe(list.id)
+    expect(screen.getAllByTestId("recalled-memory-row")).toHaveLength(3)
+
     fireEvent.click(screen.getByText("Memory number 3"))
+    flush()
     expect(viewMemory).toHaveBeenCalledWith("memory-3")
+    // Opening a memory leaves the list where it was.
+    expect(screen.getByTestId("recalled-memories-list")).toBe(list)
+
+    fireEvent.click(trigger)
+    flush()
+    expect(screen.queryByTestId("recalled-memories-list")).toBeNull()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+  })
+
+  // DITTO-2860: the memory viewer is a separate window in #modal-root, below
+  // the dialog layer; left open, the audit dialog covered it.
+  it("closes an enclosing dialog before opening a memory", () => {
+    const onOpenChange = vi.fn()
+    render(() => (
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent>
+          <DialogTitle>Agent message via MCP</DialogTitle>
+          <RecalledMemories parts={[seed(2)]} starting={false} />
+        </DialogContent>
+      </Dialog>
+    ))
+    flush()
+    fireEvent.click(screen.getByTestId("recalled-memories-trigger"))
+    flush()
+    fireEvent.click(screen.getByText("Memory number 2"))
+    flush()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(viewMemory).toHaveBeenCalledWith("memory-2")
+  })
+
+  it("expands the rest in place from +N while the reply starts", () => {
+    render(() => <RecalledMemories parts={[seed(5)]} starting />)
+    fireEvent.click(screen.getByTestId("recalled-memories-more"))
+    flush()
+    expect(screen.getAllByTestId("recalled-memory-row")).toHaveLength(5)
+    // The list replaces the pills rather than repeating them.
+    expect(screen.queryByTestId("recalled-memory-pill")).toBeNull()
+    expect(screen.getByTestId("recalled-memories-trigger")).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
   })
 
   it("draws nothing when Ditto recalled nothing", () => {

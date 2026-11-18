@@ -63,4 +63,37 @@ describe("MobileAgentMenu", () => {
     expect(onHistory).not.toHaveBeenCalled()
     expect(onMemory).not.toHaveBeenCalled()
   })
+
+  it("offers only the actions it is handed (onboarding stages, DITTO-2775)", async () => {
+    render(() => (
+      <MobileAgentMenu
+        triggerRef={() => {}}
+        onSearch={vi.fn()}
+        onNotifications={vi.fn()}
+        onDetails={vi.fn()}
+      />
+    ))
+    const trigger = screen.getByRole("button", {
+      name: "Chat actions, 3 unread notifications",
+    })
+    trigger.focus()
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
+    await screen.findByRole("menu")
+    const names = screen
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim())
+    expect(names).toEqual([
+      "Search this chat",
+      "Chat details",
+      expect.stringMatching(/^Notifications/),
+    ])
+  })
+
+  it("does not point at unread notifications it does not offer", () => {
+    render(() => <MobileAgentMenu triggerRef={() => {}} onSearch={vi.fn()} />)
+    expect(
+      screen.getByRole("button", { name: "Chat actions" })
+    ).toBeInTheDocument()
+  })
 })

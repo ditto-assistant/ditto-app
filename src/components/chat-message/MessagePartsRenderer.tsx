@@ -31,6 +31,7 @@ import {
   Search,
   SlidersHorizontal,
   Terminal,
+  Users,
   Volume2,
   Waypoints,
   Wrench,
@@ -52,6 +53,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   onSettled,
   Show,
 } from "solid-js"
@@ -135,6 +138,11 @@ import {
   ChatAccountConnectionCard,
   parseConnectorAccountAction,
 } from "./ChatAccountConnectionCard"
+import { AgentRosterCard, AgentRosterUpdateMarker } from "./AgentRosterCard"
+import {
+  parseAgentRosterResult,
+  parseAgentRosterUpdate,
+} from "@/api/agentRosters"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
@@ -169,6 +177,13 @@ import {
   FeedTextTail,
   keptIndices,
 } from "./FeedLazy"
+import { messagingAppsCardApps } from "@/lib/systemNotificationEvent"
+
+// Drawn only during inbox-first setup (DITTO-2777), so it stays out of the
+// chat bundle.
+const MessagingAppsCard = lazy(
+  () => import("@/components/onboarding/MessagingAppsCard")
+)
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -179,6 +194,16 @@ const TOOL_META: Record<
     icon: Plug,
     activeLabel: msg("Preparing app connections..."),
     doneLabel: msg("Presented app connections"),
+  },
+  suggest_agents: {
+    icon: Users,
+    activeLabel: msg("Putting a team together..."),
+    doneLabel: msg("Suggested a team"),
+  },
+  update_agent_roster: {
+    icon: Users,
+    activeLabel: msg("Updating the team..."),
+    doneLabel: msg("Updated the team"),
   },
   list_connected_accounts: {
     icon: Plug,
@@ -896,10 +921,37 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         part.toolCallResponse.originToolName,
       part.toolCallResponse.output
     )
+  // A suggested team (DITTO-2785) is a live card with its own Add buttons,
+  // drawn only for suggest_agents' own result; a later update_agent_roster
+  // result changes that same card and draws a short marker of what changed.
+  // With the flag off neither draws, so the result falls back to the ordinary
+  // tool row instead of disappearing.
+  const suggestAgentsEnabled = useFeature("suggest_agents")
+  const rosterToolOf = (part: ContentV2) =>
+    suggestAgentsEnabled() &&
+    part.type === "tool_result" &&
+    part.toolCallResponse
+      ? {
+          name:
+            toolCallNames().get(part.toolCallResponse.id) ??
+            part.toolCallResponse.originToolName,
+          output: part.toolCallResponse.output,
+        }
+      : null
+  const agentRosterOf = (part: ContentV2) => {
+    const result = rosterToolOf(part)
+    return result ? parseAgentRosterResult(result.name, result.output) : null
+  }
+  const agentRosterUpdateOf = (part: ContentV2) => {
+    const result = rosterToolOf(part)
+    return result ? parseAgentRosterUpdate(result.name, result.output) : null
+  }
   const isGenerativeToolResult = (part: ContentV2) =>
     isOtherGenerativeToolResult(part) ||
     hasConnectionOffers(part) ||
-    hasAccountAction(part)
+    hasAccountAction(part) ||
+    !!agentRosterOf(part) ||
+    !!agentRosterUpdateOf(part)
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
@@ -1688,6 +1740,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   p.type === "compaction" && !!parseTurnCompaction(p.content)
               )}
           />
+        )
+      }
+      // A system notification's card (DITTO-2784). Only the chat apps card
+      // of inbox-first setup (DITTO-2777) is drawn; any other kind is
+      // skipped, and the text part before it carries the message.
+      case "ditto_card": {
+        const apps = messagingAppsCardApps(part.content)
+        if (!apps) return null
+        return (
+          <Loading fallback={null}>
+            <MessagingAppsCard apps={apps} />
+          </Loading>
         )
       }
       case "text":
@@ -3704,6 +3768,41 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // A component boundary keeps derived tool maps from subscribing the parent
   // list's JSX fallback and recreating a focused approval as other parts append.
+  const PartBody = (bodyProps: {
+    part: ContentV2
+    index: number
+    isVisible: () => boolean
+  }) => renderPart(bodyProps.part, bodyProps.index, bodyProps.isVisible)
+
+  // A suggested team (or a change to one) is chosen here, reactively, so a
+  // result drawn before the suggest_agents flag loaded becomes the card once
+  // it does. Everything else stays behind PartBody's untracked boundary.
+  const PartOrRoster = (bodyProps: {
+    part: ContentV2
+    index: number
+    isVisible: () => boolean
+  }) => (
+    <Show
+      when={agentRosterOf(bodyProps.part)}
+      fallback={
+        <Show
+          when={agentRosterUpdateOf(bodyProps.part)}
+          fallback={
+            <PartBody
+              part={bodyProps.part}
+              index={bodyProps.index}
+              isVisible={bodyProps.isVisible}
+            />
+          }
+        >
+          {(update) => <AgentRosterUpdateMarker update={update()} />}
+        </Show>
+      }
+    >
+      {(roster) => <AgentRosterCard card={roster()} />}
+    </Show>
+  )
+
   const RenderedPart = (partProps: {
     part: ContentV2
     index: number
@@ -3715,19 +3814,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           address={props.feed.address}
           part={partProps.part}
           side={props.feed.side}
-          render={(full) =>
-            renderPart(
-              full,
-              partProps.index,
-              partProps.isVisible ?? (() => true)
-            )
-          }
+          render={(full) => (
+            <PartOrRoster
+              part={full}
+              index={partProps.index}
+              isVisible={partProps.isVisible ?? (() => true)}
+            />
+          )}
         />
       )
-    return renderPart(
-      partProps.part,
-      partProps.index,
-      partProps.isVisible ?? (() => true)
+    return (
+      <PartOrRoster
+        part={partProps.part}
+        index={partProps.index}
+        isVisible={partProps.isVisible ?? (() => true)}
+      />
     )
   }
 

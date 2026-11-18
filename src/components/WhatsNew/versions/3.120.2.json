@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Complete account merges with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See account merge confirmations and errors",
+          "description": "The delete confirmation now appears while you merge accounts, and cancelling returns you to the wizard with your email intact. The wizard also explains when a step blocks the merge or the server rejects it, so you know why it can't continue."
+        }
+      ]
+    }
+  ]
+}

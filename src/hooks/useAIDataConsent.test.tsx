@@ -151,21 +151,21 @@ describe("consent shell stability", () => {
   })
 
   it("settles a failed passive startup check without repeatedly refetching", async () => {
-    mocks.fetch.mockRejectedValue(new Error("offline"))
-    const view = renderConsent(true)
-    await waitFor(
-      () => expect(mocks.fetch.mock.calls.length).toBeGreaterThanOrEqual(4),
-      { timeout: 5000 }
-    )
-    await waitFor(
-      () => expect(client.getQueryState(queryKey())?.fetchStatus).toBe("idle"),
-      { timeout: 5000 }
-    )
-    const count = mocks.fetch.mock.calls.length
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(mocks.fetch).toHaveBeenCalledTimes(count)
-    expect(view.getByTestId("prompt").textContent).toBe("false")
-    expect(view.getByTestId("accepted").textContent).toBe("false")
+    vi.useFakeTimers()
+    try {
+      mocks.fetch.mockRejectedValue(new Error("offline"))
+      const view = renderConsent(true)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mocks.fetch.mock.calls.length).toBeGreaterThanOrEqual(4)
+      expect(client.getQueryState(queryKey())?.fetchStatus).toBe("idle")
+      const count = mocks.fetch.mock.calls.length
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mocks.fetch).toHaveBeenCalledTimes(count)
+      expect(view.getByTestId("prompt").textContent).toBe("false")
+      expect(view.getByTestId("accepted").textContent).toBe("false")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("prompts for a successful response without consent", async () => {

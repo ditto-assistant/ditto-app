@@ -37,11 +37,8 @@ import {
   type SettingsNavItem,
   settingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
-import {
-  type Capability,
-  parseCapabilityDeepLink,
-  searchCapabilities,
-} from "@/capabilities"
+import type { Capability } from "@/capabilities/schema"
+import { parseCapabilityDeepLink } from "@/capabilities/deepLink"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
@@ -70,6 +67,24 @@ import {
   searchWorkflowRows,
   type WorkflowSearchResult,
 } from "@/components/workflows/workflowSearch"
+
+// The capability manifest (about 90 KB) is only read once someone searches, so
+// it loads when the panel opens, not with the app (DITTO-2802).
+type CapabilitySearch = typeof import("@/capabilities").searchCapabilities
+let capabilitySearchLoad: Promise<CapabilitySearch> | undefined
+let capabilitySearchLoaded: CapabilitySearch | undefined
+const loadCapabilitySearch = (): Promise<CapabilitySearch> =>
+  (capabilitySearchLoad ??= import("@/capabilities").then(
+    (module) => {
+      capabilitySearchLoaded = module.searchCapabilities
+      return module.searchCapabilities
+    },
+    (error: unknown) => {
+      // A failed chunk load is retried by the next open.
+      capabilitySearchLoad = undefined
+      throw error
+    }
+  ))
 
 // The kinds of result this palette can show. One component, configured by
 // props — the global ⌘K search shows all of them; the agent/thread picker
@@ -230,6 +245,28 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       isHeaderClosing() && previous !== undefined ? previous : current()
     )
   }
+
+  const [capabilitySearch, setCapabilitySearch] = createSignal<
+    { search: CapabilitySearch } | undefined
+  >(capabilitySearchLoaded ? { search: capabilitySearchLoaded } : undefined)
+  let capabilitySearchRequested = !!capabilitySearchLoaded
+  // Loads when the global palette opens. A failed load is logged and tried
+  // again on the next keystroke while the panel is open; until then Features
+  // stays empty and the other groups still answer.
+  createEffect(
+    () => (props.isOpen && props.sections === undefined ? inputValue() : null),
+    (input) => {
+      if (input === null || capabilitySearchRequested) return
+      capabilitySearchRequested = true
+      loadCapabilitySearch().then(
+        (search) => setCapabilitySearch({ search }),
+        (error: unknown) => {
+          console.warn("[quick-search] capability search unavailable", error)
+          capabilitySearchRequested = false
+        }
+      )
+    }
+  )
 
   const sections = createMemo(() => props.sections ?? ALL_SECTIONS)
   const hasSection = (s: QuickSearchSection) => sections().includes(s)
@@ -468,8 +505,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const visibleSettingsResults = createMemo(() => settingsResults().slice(0, 5))
 
-  // Capability "Features" results come from the local manifest — synchronous,
-  // no backend round-trip, so they appear instantly as the user types.
+  // Capability "Features" results come from the local manifest, loaded when
+  // the panel opens; no backend round-trip, so they appear as the user types.
   // Settings-tab capabilities are dropped here because the "Settings" group
   // above already covers them; this group surfaces the additive capabilities
   // (image generation, web search, code tasks, the memory map…).
@@ -480,7 +517,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     if (!term) return []
     // Filter BEFORE capping so dropped settings-tab matches don't eat result
     // slots and leave fewer feature rows than exist.
-    return searchCapabilities(term, 16)
+    const capabilities = capabilitySearch()
+    if (!capabilities) return []
+    return capabilities
+      .search(term, 16)
       .filter((c) => c.kind !== "settings-tab")
       .slice(0, 5)
   })
