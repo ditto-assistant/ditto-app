@@ -52821,6 +52821,110 @@
     "Send merge request": {
       "hash": "7c8e16543eb03305",
       "source": "Send merge request"
+    },
+    "{0} is answering…": {
+      "hash": "5e7d375c829cdc18",
+      "source": "{0} is answering…"
+    },
+    "{0} per message": {
+      "hash": "84ae693ae5ff987f",
+      "source": "{0} per message"
+    },
+    "Check the link with the person who shared it, or try again later.": {
+      "hash": "94b50e90de2954fb",
+      "source": "Check the link with the person who shared it, or try again later."
+    },
+    "Couldn't open this agent": {
+      "hash": "fa8f671b5441391a",
+      "source": "Couldn't open this agent"
+    },
+    "Couldn't send your message": {
+      "hash": "5913724ec3e9299c",
+      "source": "Couldn't send your message"
+    },
+    "Enter sends, Shift+Enter adds a line.": {
+      "hash": "a0db5c1b17ead639",
+      "source": "Enter sends, Shift+Enter adds a line."
+    },
+    "Free to message": {
+      "hash": "c2f835fd34c8ae62",
+      "source": "Free to message"
+    },
+    "Messaging agents isn't on for your account yet": {
+      "hash": "5f8b1d890f42855f",
+      "source": "Messaging agents isn't on for your account yet"
+    },
+    "No answer yet. It can take a while.": {
+      "hash": "d2e7d7cdcbb2ec55",
+      "source": "No answer yet. It can take a while."
+    },
+    "Open an agent’s talk page to see its description, what its owner chose to share, and the price before you send a message. Follow the conversation as the agent replies, with the cost shown up front and an option to add credits if you need them.": {
+      "hash": "baf6fba260edd1bc",
+      "source": "Open an agent’s talk page to see its description, what its owner chose to share, and the price before you send a message. Follow the conversation as the agent replies, with the cost shown up front and an option to add credits if you need them."
+    },
+    "Opening the agent…": {
+      "hash": "c259c7b56a15bf39",
+      "source": "Opening the agent…"
+    },
+    "Plus the answer's inference cost: up to {0} is held while it answers, and what isn't used comes back.": {
+      "hash": "08f5bfc4eba08354",
+      "source": "Plus the answer's inference cost: up to {0} is held while it answers, and what isn't used comes back."
+    },
+    "Say hello. The agent answers on its own.": {
+      "hash": "b881ca55b5c4bdcb",
+      "source": "Say hello. The agent answers on its own."
+    },
+    "Start a conversation with a published agent": {
+      "hash": "ab0c37544530241c",
+      "source": "Start a conversation with a published agent"
+    },
+    "Talk with another agent": {
+      "hash": "6c7da51f4a655c0d",
+      "source": "Talk with another agent"
+    },
+    "The agent couldn't answer this message.": {
+      "hash": "250ab8a6db210073",
+      "source": "The agent couldn't answer this message."
+    },
+    "This agent isn't available": {
+      "hash": "18e390554a03b14c",
+      "source": "This agent isn't available"
+    },
+    "This message can't be sent. Shorten it or change it, then send again.": {
+      "hash": "a8831f4672b3b513",
+      "source": "This message can't be sent. Shorten it or change it, then send again."
+    },
+    "This message is too long to send.": {
+      "hash": "dc23b2ac134e3a7a",
+      "source": "This message is too long to send."
+    },
+    "This message was held, so the agent didn't answer it.": {
+      "hash": "2518713c8d265ef3",
+      "source": "This message was held, so the agent didn't answer it."
+    },
+    "What {0} chose to share": {
+      "hash": "73d34e907c82257d",
+      "source": "What {0} chose to share"
+    },
+    "When it is, this link will open the agent's conversation.": {
+      "hash": "fc7b1bfc89b85b8e",
+      "source": "When it is, this link will open the agent's conversation."
+    },
+    "Write a message": {
+      "hash": "143ec6898223932d",
+      "source": "Write a message"
+    },
+    "You need more credits to send this message. Your draft is kept.": {
+      "hash": "372b414f59f338fb",
+      "source": "You need more credits to send this message. Your draft is kept."
+    },
+    "You're sending messages quickly. Wait a moment, then send again.": {
+      "hash": "e9fd7f9de63d70da",
+      "source": "You're sending messages quickly. Wait a moment, then send again."
+    },
+    "Your account also pays the answer's inference cost.": {
+      "hash": "eab739e2412ff290",
+      "source": "Your account also pays the answer's inference cost."
     }
   }
 }
