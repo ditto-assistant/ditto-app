@@ -355,18 +355,11 @@ export default defineConfig(({ mode }) => ({
                 // older module graph after Cloudflare Pages swaps deployments,
                 // which leaves Vite dynamic imports requesting stale chunks.
                 {
-                  // Same-origin only. Every request this worker answers holds
-                  // up the NEXT worker's activation: Chromium activates a
-                  // skip-waiting worker only once the outgoing one has
-                  // finished all of them, in every window. Routing every
-                  // avatar and connector thumbnail through here meant one slow
-                  // image held "Update now" until it gave up with "Update
-                  // didn't finish" (scripts/tests/simulator-pwa-update.ts,
-                  // scenario slow-image-cross-origin). Cross-origin <img> loads
-                  // are opaque, which CacheFirst never caches anyway, so they
-                  // gained nothing from the detour.
-                  urlPattern: ({ request, sameOrigin }) =>
-                    sameOrigin && request.destination === "image",
+                  // Cross-origin too: this serves useUserAvatar's offline
+                  // avatars. A slow image here no longer holds an update up;
+                  // Update now aborts this worker's open fetches
+                  // (public/update-sw.js).
+                  urlPattern: ({ request }) => request.destination === "image",
                   handler: "CacheFirst",
                   options: {
                     cacheName: "images",

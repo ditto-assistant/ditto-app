@@ -56,7 +56,7 @@ describe("update-sw.js", () => {
         worker.fetch("https://app.heyditto.ai/b.png")
       ).rejects.toMatchObject({ name: "AbortError" })
       expect(worker.calls).toHaveLength(0)
-      vi.advanceTimersByTime(10_001)
+      vi.advanceTimersByTime(30_001)
       void worker.fetch("https://app.heyditto.ai/b.png")
       expect(worker.calls).toHaveLength(1)
     } finally {

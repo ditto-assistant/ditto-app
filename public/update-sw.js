@@ -23,9 +23,10 @@ const ABANDON_MESSAGE = "DITTO_ABANDON_FETCHES"
 const MAX_TRACKED = 256
 // After an abandon, new fetches are refused for this long too: until the new
 // worker activates, this one still answers every window, and a request it
-// started now would hold the update up again. Bounded, so a worker whose
-// replacement never activates goes back to serving normally.
-const ABANDON_WINDOW_MS = 10_000
+// started now would hold the update up again. Matches the page's whole update
+// attempt (ACTIVATION_TIMEOUT_MS in src/lib/updateService.ts), and bounded so a
+// worker whose replacement never activates goes back to serving normally.
+const ABANDON_WINDOW_MS = 30_000
 // Controller -> its cleanup, in start order (oldest first).
 const pending = new Map()
 const nativeFetch = self.fetch.bind(self)

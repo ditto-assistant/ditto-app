@@ -416,9 +416,8 @@ else in this repo can:
   tab. Chromium activates a skip-waiting worker only once the outgoing worker
   has answered every request it is handling, so Update now tells that worker
   to abort its open fetches (`public/update-sw.js`); the page reloads and other
-  windows retry their broken images on `controllerchange`. Keep runtime routes
-  same-origin, and keep any new fetch in the worker going through `self.fetch`
-  so it can be dropped.
+  windows retry their broken images on `controllerchange`. Keep any new fetch
+  in the worker going through `self.fetch` so it can be dropped.
 - A **real page reload** against a real backend is the case composer drafts
   exist for; a unit test's unmount/remount keeps the same JS context.
 

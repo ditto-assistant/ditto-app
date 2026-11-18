@@ -316,7 +316,7 @@ const scenarios: Record<string, Scenario> = {
     await startSlow(page, "image", origin, "&body")
     return [await pressUpdate(page)]
   },
-  /** A cross-origin image (API-hosted avatar or media) still loading. */
+  /** A cross-origin image (an avatar, connector media) still loading. */
   async "slow-image-cross-origin"(context) {
     const page = await openControlled(context)
     await discoverUpdate(page)
