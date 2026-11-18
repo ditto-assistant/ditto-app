@@ -1517,7 +1517,6 @@ html
       small,
       .studio-settings-nav-label,
       .dev-active,
-      .voice-choice-recommended,
       .personalization-theme-selected,
       :where(.account-plan > span:last-child),
       .settings-row-description,
