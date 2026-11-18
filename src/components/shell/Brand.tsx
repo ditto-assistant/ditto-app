@@ -1,4 +1,4 @@
-import { For, omit } from "solid-js"
+import { For, omit, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { DittoGlyph, type DittoIconProps, DittoLogo } from "@/components/brand"
 import {
@@ -140,10 +140,13 @@ function UtilityIcon(
 ): JSX.Element {
   const local = props
   const rest = omit(props, "name")
-  const providedIcon = isProvidedIconName(local.name) ? local.name : undefined
-  const hugeicon = providedIcon
-    ? undefined
-    : (local.name as HugeiconSemanticName)
+  // Read through accessors: a caller may swap the icon in place (Settings
+  // turns into Back while Settings is open), and a value read once at setup
+  // kept the first glyph.
+  const providedIcon = () =>
+    isProvidedIconName(local.name) ? local.name : undefined
+  const hugeicon = () =>
+    providedIcon() ? undefined : (local.name as HugeiconSemanticName)
 
   return (
     <svg
@@ -155,31 +158,35 @@ function UtilityIcon(
       stroke-linejoin="round"
       {...rest}
       data-v2-utility-icon={local.name}
-      data-v2-icon-source={providedIcon ? "provided" : "hugeicons"}
-      data-hugeicon-icon={hugeicon ? HUGEICON_SOURCE[hugeicon] : undefined}
+      data-v2-icon-source={providedIcon() ? "provided" : "hugeicons"}
+      data-hugeicon-icon={hugeicon() ? HUGEICON_SOURCE[hugeicon()!] : undefined}
       data-v2-provided-icon={
-        providedIcon ? PROVIDED_ICON_SOURCE[providedIcon] : undefined
+        providedIcon() ? PROVIDED_ICON_SOURCE[providedIcon()!] : undefined
       }
     >
-      {providedIcon ? (
-        <ProvidedGlyph name={providedIcon} />
-      ) : (
-        // Rendered as real elements rather than an `innerHTML` string. The
-        // icon data is a bundled constant, so the string form was never
-        // actually reachable by untrusted input — but building DOM from
-        // markup is a sink CodeQL flags, and letting Solid create the nodes
-        // removes the pattern instead of arguing with it.
-        <g>
-          <For each={hugeiconPrimitives(hugeicon!)}>
-            {(primitive) => (
-              <Dynamic
-                component={primitive.element}
-                {...primitive.attributes}
-              />
-            )}
-          </For>
-        </g>
-      )}
+      <Show when={local.name} keyed>
+        {(name) =>
+          isProvidedIconName(name) ? (
+            <ProvidedGlyph name={name} />
+          ) : (
+            // Rendered as real elements rather than an `innerHTML` string. The
+            // icon data is a bundled constant, so the string form was never
+            // actually reachable by untrusted input — but building DOM from
+            // markup is a sink CodeQL flags, and letting Solid create the
+            // nodes removes the pattern instead of arguing with it.
+            <g>
+              <For each={hugeiconPrimitives(name as HugeiconSemanticName)}>
+                {(primitive) => (
+                  <Dynamic
+                    component={primitive.element}
+                    {...primitive.attributes}
+                  />
+                )}
+              </For>
+            </g>
+          )
+        }
+      </Show>
     </svg>
   )
 }
@@ -187,19 +194,16 @@ function UtilityIcon(
 export function BrandIcon(props: IconProps): JSX.Element {
   const local = props
   const rest = omit(props, "name", "class", "label", "size")
-  const size = local.size ?? 20
-  const commonProps = {
-    ...rest,
-    "data-v2-icon": local.name,
-    width: size,
-    height: size,
-    role: local.label ? "img" : undefined,
-    "aria-label": local.label || undefined,
-    "aria-hidden": local.label ? undefined : "true",
-  } as const
+  // Every prop is read in JSX so a caller can change the icon in place.
   return (
     <UtilityIcon
-      {...commonProps}
+      {...rest}
+      data-v2-icon={local.name}
+      width={local.size ?? 20}
+      height={local.size ?? 20}
+      role={local.label ? "img" : undefined}
+      aria-label={local.label || undefined}
+      aria-hidden={local.label ? undefined : "true"}
       class={`brand-icon ${local.class ?? ""}`}
       name={local.name}
     />
