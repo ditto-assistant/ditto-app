@@ -513,9 +513,18 @@ export const initUpdateService = () => {
     // Another window's update aborted whatever this one was still loading
     // through the old worker; ask for those images again from the new one.
     trackFailedImages()
-    navigator.serviceWorker?.addEventListener?.("controllerchange", () => {
+    const retryDroppedImages = () => {
       const retried = retryBrokenImages()
       if (retried) logger.info("Retried images dropped by the update", retried)
+    }
+    navigator.serviceWorker?.addEventListener?.(
+      "controllerchange",
+      retryDroppedImages
+    )
+    // An attempt that failed leaves the old worker in charge, so no worker
+    // change will come; it says so instead (public/update-sw.js).
+    navigator.serviceWorker?.addEventListener?.("message", (event) => {
+      if (event.data?.type === "DITTO_RETRY_IMAGES") retryDroppedImages()
     })
     let workerRegistration: ServiceWorkerRegistration | undefined
     // Register service worker with update detection
@@ -801,7 +810,12 @@ const activateNow = async (
     if (attempt !== undefined && attempt !== activationAttempt) return
     logger.error("Failed to apply update", error)
     if (attempt !== undefined) failActivation(attempt, error)
-    else window.location.reload()
+    else {
+      // Recovery reloads onto whichever worker is still in charge; it must not
+      // be one still refusing images for an abandoned attempt.
+      resumeAbandonedFetches()
+      window.location.reload()
+    }
   }
 }
 

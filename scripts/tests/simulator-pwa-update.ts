@@ -101,14 +101,14 @@ const server = createServer((request, response) => {
       response.writeHead(200, headers)
       response.write(PIXEL.subarray(0, 8))
       const timer = setTimeout(() => response.end(PIXEL.subarray(8)), ms)
-      request.on("close", () => clearTimeout(timer))
+      response.on("close", () => clearTimeout(timer))
       return
     }
     const timer = setTimeout(() => {
       response.writeHead(200, headers)
       response.end(PIXEL)
     }, ms)
-    request.on("close", () => clearTimeout(timer))
+    response.on("close", () => clearTimeout(timer))
     return
   }
   void send(
@@ -119,6 +119,15 @@ const server = createServer((request, response) => {
 })
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
 const port = (server.address() as AddressInfo).port
+// `localhost` (the cross-origin host below) may resolve to ::1 only; answer
+// there too when the host has IPv6 loopback.
+const server6 = createServer((request, response) =>
+  server.emit("request", request, response)
+)
+await new Promise<void>((done) => {
+  server6.once("error", () => done())
+  server6.listen(port, "::1", done)
+})
 const origin = `http://127.0.0.1:${port}`
 // Same server, different origin: stands in for avatars and connector media
 // served by the API host rather than the app's own origin.
@@ -394,6 +403,7 @@ for (const name of selected) {
 }
 await browser.close()
 server.close()
+server6.close()
 log("summary", JSON.stringify(summary))
 log(`scenarios=${selected.length} failed=${failed}`)
 process.exit(failed ? 1 : 0)

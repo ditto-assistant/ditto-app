@@ -20,7 +20,9 @@ const image = (path: string) =>
 function loadWorker(options: { answer?: boolean } = {}) {
   const handlers = new Map<string, Handler>()
   const calls: { input: unknown; init?: RequestInit }[] = []
+  const windows = [{ postMessage: vi.fn() }, { postMessage: vi.fn() }]
   const worker = {
+    clients: { matchAll: vi.fn(async () => windows) },
     fetch: vi.fn((input: unknown, init?: RequestInit) => {
       calls.push({ input, init })
       if (options.answer) return Promise.resolve(new Response("headers"))
@@ -34,7 +36,14 @@ function loadWorker(options: { answer?: boolean } = {}) {
       handlers.set(type, handler),
   }
   new Function("self", source)(worker)
-  const message = (data: unknown) => handlers.get("message")!({ data })
+  let waited: Promise<unknown> = Promise.resolve()
+  const message = (data: unknown) =>
+    handlers.get("message")!({
+      data,
+      waitUntil: (promise: Promise<unknown>) => {
+        waited = promise
+      },
+    } as never)
   return {
     fetch: worker.fetch as (
       input: unknown,
@@ -42,6 +51,8 @@ function loadWorker(options: { answer?: boolean } = {}) {
     ) => Promise<Response>,
     calls,
     message,
+    windows,
+    settled: () => waited,
   }
 }
 
@@ -132,6 +143,17 @@ describe("update-sw.js", () => {
     worker.message({ type: "DITTO_ABANDON_FETCHES" })
     expect(old?.aborted).toBe(false)
     expect(recent?.aborted).toBe(true)
+  })
+
+  it("tells every window to retry its images when an attempt is resumed", async () => {
+    const worker = loadWorker()
+    worker.message({ type: "DITTO_ABANDON_FETCHES" })
+    worker.message({ type: "DITTO_RESUME_FETCHES" })
+    await worker.settled()
+    for (const client of worker.windows)
+      expect(client.postMessage).toHaveBeenCalledWith({
+        type: "DITTO_RETRY_IMAGES",
+      })
   })
 
   it("keeps a caller's own abort signal working", async () => {

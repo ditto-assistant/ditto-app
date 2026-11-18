@@ -13,12 +13,14 @@
  * half-loaded image is cheaper than holding the update. Only images: they are
  * what is slow in practice and what the page knows how to retry, whereas a
  * dropped locale dictionary or release note in another window would just fail.
- * If the attempt fails, the page sends RESUME_MESSAGE and fetching goes back
- * to normal at once.
+ * If the attempt fails, the page sends RESUME_MESSAGE: fetching goes back to
+ * normal at once, and every window is told (RETRY_IMAGES_MESSAGE) to ask again
+ * for the images this worker dropped, since no worker change will prompt it.
  */
 
 const ABANDON_MESSAGE = "DITTO_ABANDON_FETCHES"
 const RESUME_MESSAGE = "DITTO_RESUME_FETCHES"
+const RETRY_IMAGES_MESSAGE = "DITTO_RETRY_IMAGES"
 // How long a fetch stays abortable after its headers arrive. Headers are not
 // the end of a request: a CacheFirst route keeps the fetch event open while
 // the body streams into the cache, and nothing short of wrapping the Response
@@ -92,6 +94,15 @@ self.addEventListener("message", (event) => {
   const type = event.data && event.data.type
   if (type === RESUME_MESSAGE) {
     abandonUntil = 0
+    event.waitUntil?.(
+      self.clients
+        .matchAll({ type: "window" })
+        .then((windows) => {
+          for (const client of windows)
+            client.postMessage({ type: RETRY_IMAGES_MESSAGE })
+        })
+        .catch(() => undefined)
+    )
     return
   }
   if (type !== ABANDON_MESSAGE) return

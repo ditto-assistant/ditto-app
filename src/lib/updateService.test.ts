@@ -871,6 +871,37 @@ describe("updateService", () => {
       })
     })
 
+    it("a failed recovery lets the outgoing worker fetch again before reloading", async () => {
+      // Recovery is budgeted per session; earlier tests in this file spend it.
+      sessionStorage.clear()
+      const outgoing = Object.assign(new EventTarget(), {
+        state: "activated",
+        postMessage: vi.fn(),
+      })
+      const incoming = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        active: outgoing,
+        waiting: incoming,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const { initUpdateService, recoverFromBrokenBuild } = await freshImport()
+      initUpdateService()
+      swCallbacks.onRegistered?.(registration)
+      expect(recoverFromBrokenBuild("stale chunk import failed")).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(outgoing.postMessage).toHaveBeenCalledWith({
+        type: "DITTO_ABANDON_FETCHES",
+      })
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(outgoing.postMessage).toHaveBeenLastCalledWith({
+        type: "DITTO_RESUME_FETCHES",
+      })
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+    })
+
     it("adopts a worker activated by another client only after consent", async () => {
       const active = Object.assign(new EventTarget(), { state: "activating" })
       Object.defineProperty(navigator, "serviceWorker", {
