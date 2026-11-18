@@ -12,7 +12,10 @@ import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
-import { releaseComposioAppAuthorizations } from "@/hooks/useComposioConnectionCompletion"
+import {
+  releaseComposioAppAuthorizations,
+  releaseComposioAuthorization,
+} from "@/hooks/useComposioConnectionCompletion"
 import { useAuth } from "@/hooks/useAuth"
 import {
   beginComposioBundleRun,
@@ -22,12 +25,15 @@ import {
   type ComposioBundleStepState,
   composioBundleStepStates,
   type ComposioLinkNavigator,
+  isCurrentComposioBundleStep,
   onComposioConnectionComplete,
   openComposioConnectPopup,
   readComposioBundleRun,
+  resumeComposioBundleRun,
   resumeNativeComposioBundleRun,
 } from "@/lib/composioConnectFlow"
-import { isNativePlatform } from "@/lib/platform"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { isDesktopApp, isNativePlatform } from "@/lib/platform"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
@@ -111,6 +117,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
   const t = useT()
   const { user } = useAuth()
   const connect = useConnectComposioApp()
+  const desktop = isDesktopApp()
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set())
   // The run lives in shared storage because the window making progress is the
   // popup, not this one. Mirror it into a signal and follow its updates.
@@ -122,16 +129,17 @@ export const GoogleWorkspaceBundleDialog: Component<{
     const current = run()
     return current ? composioBundleStepStates(current) : {}
   }
-  let finishedRunAt = 0
-  onCleanup(onComposioConnectionComplete(() => setRun(readComposioBundleRun())))
+  const [finishedRunAt, setFinishedRunAt] = createSignal(0)
+  const syncRun = () => setRun(readComposioBundleRun())
+  onCleanup(onComposioConnectionComplete(syncRun))
 
   // A run ends in another window, so completion is observed rather than
   // awaited: report it once, refresh what the catalog now says, and let the
   // dialog fall back to its normal selection state.
   createEffect(run, (current) => {
     if (!current || current.status === "running") return
-    if (current.startedAt === finishedRunAt) return
-    finishedRunAt = current.startedAt
+    if (current.startedAt === finishedRunAt()) return
+    setFinishedRunAt(current.startedAt)
     props.bundle.refetch()
     if (current.connected.length > 0) props.onConnected?.()
     if (current.failed.length > 0) {
@@ -205,9 +213,110 @@ export const GoogleWorkspaceBundleDialog: Component<{
   const allSelected = () =>
     connectable().length > 0 && selectedApps().length === connectable().length
 
+  const [desktopStep, setDesktopStep] = createSignal<{
+    uid: string
+    slug: string
+    run: ComposioBundleRun
+    navigator: ComposioLinkNavigator
+  }>()
+  const [desktopRunOwner, setDesktopRunOwner] = createSignal<{
+    uid: string
+    startedAt: number
+  }>()
+
+  const abandonDesktopRun = () => {
+    const owner = desktopRunOwner()
+    if (!owner) return
+    setDesktopStep(undefined)
+    setDesktopRunOwner(undefined)
+    if (readComposioBundleRun()?.startedAt === owner.startedAt)
+      clearComposioBundleRun()
+    releaseComposioAppAuthorizations(owner.uid, owner.startedAt)
+  }
+
+  if (desktop) {
+    // Desktop and the system browser have separate storage. Wait for the
+    // pending authorization queue to verify the account and refresh the catalog.
+    createEffect(
+      () => ({
+        step: desktopStep(),
+        uid: user()?.uid,
+        connectedSlugs: props.bundle.summary().connectedSlugs,
+      }),
+      ({ step, uid, connectedSlugs }) => {
+        if (!step || uid !== step.uid || !connectedSlugs.includes(step.slug))
+          return
+        setDesktopStep(undefined)
+        if (isCurrentComposioBundleStep(step.run))
+          void resumeComposioBundleRun(step.navigator).then(syncRun)
+      }
+    )
+    createEffect(
+      () => user()?.uid,
+      (uid, previousUid) => {
+        if (!previousUid || uid === previousUid) return
+        abandonDesktopRun()
+        syncRun()
+      }
+    )
+    onCleanup(abandonDesktopRun)
+  }
+
+  const startDesktopRun = (queue: string[], uid: string) => {
+    let connectionId: string
+    const navigator: ComposioLinkNavigator = {
+      mintLink: async (slug, step) => {
+        const { startedAt } = step
+        setDesktopRunOwner({ uid, startedAt })
+        const authorization = await connect.mutate({
+          slug,
+          bundleRun: startedAt,
+        })
+        connectionId = authorization.connectedAccountId
+        if (user()?.uid !== uid || !isCurrentComposioBundleStep(step)) {
+          releaseComposioAuthorization(uid, connectionId)
+          throw new Error("Google Workspace connection was stopped.")
+        }
+        return authorization.redirectUrl
+      },
+      navigate: async (url, step) => {
+        try {
+          await openURLForCurrentPlatform(url)
+        } catch (error) {
+          releaseComposioAuthorization(uid, connectionId)
+          throw error
+        }
+        if (user()?.uid === uid && isCurrentComposioBundleStep(step)) {
+          setDesktopStep({
+            uid,
+            slug: step.slugs[step.index],
+            run: step,
+            navigator,
+          })
+        }
+      },
+      close: () => setDesktopStep(undefined),
+    }
+    void beginComposioBundleRun(queue, navigator).then(syncRun)
+    syncRun()
+  }
+
+  const recordStart = (count: number) => {
+    track("apps", { action: "google_workspace_bundle_connect", count })
+    setFinishedRunAt(0)
+  }
+
   const runConnect = () => {
     const queue = selectedApps().map((app) => app.slug)
     if (queue.length === 0 || running()) return
+
+    if (desktop) {
+      const uid = user()?.uid
+      if (!uid) return
+      recordStart(queue.length)
+      startDesktopRun(queue, uid)
+      return
+    }
 
     // The window has to be created inside this click, or the browser treats
     // step one as an unsolicited popup.
@@ -224,9 +333,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
             void resumeNativeComposioBundleRun(
               navigator,
               props.bundle.isConnected
-            ).then((next) => {
-              if (next) setRun(next)
-            })
+            ).then(syncRun)
           },
         }
       : undefined
@@ -250,13 +357,9 @@ export const GoogleWorkspaceBundleDialog: Component<{
       },
       close: () => popup?.close(),
     }
-    track("apps", {
-      action: "google_workspace_bundle_connect",
-      count: queue.length,
-    })
-    finishedRunAt = 0
-    void beginComposioBundleRun(queue, navigator).then(setRun)
-    setRun(readComposioBundleRun())
+    recordStart(queue.length)
+    void beginComposioBundleRun(queue, navigator).then(syncRun)
+    syncRun()
   }
 
   /**
@@ -275,6 +378,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
       return
     }
     cancelComposioBundleRun()
+    setDesktopStep(undefined)
     // This window never sees the Google window close, so stopping is the
     // person's word that its consent screen is abandoned. Without releasing
     // it, connecting the same service again was refused as an overlapping
@@ -294,8 +398,8 @@ export const GoogleWorkspaceBundleDialog: Component<{
           <DialogDescription class="text-pretty">
             <T>
               Pick the Google services Ditto should work with. Google asks for
-              consent once per service; Ditto walks you through them in one
-              window and keeps each one separately disconnectable.
+              consent once per service; Ditto walks you through them in order
+              and keeps each one separately disconnectable.
             </T>
           </DialogDescription>
         </DialogHeader>
