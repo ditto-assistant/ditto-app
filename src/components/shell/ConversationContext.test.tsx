@@ -138,7 +138,16 @@ describe("compact conversation details", () => {
         if (desktop) expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
         else expect(openExternal).not.toHaveBeenCalled()
         openExternal.mockClear()
-        expect(fireEvent.click(screen.getByText("Source"))).toBe(!desktop)
+        expect(
+          fireEvent(
+            screen.getByText("Source"),
+            new MouseEvent("auxclick", {
+              button: 1,
+              bubbles: true,
+              cancelable: true,
+            })
+          )
+        ).toBe(!desktop)
         if (desktop) expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
         else expect(openExternal).not.toHaveBeenCalled()
       } finally {

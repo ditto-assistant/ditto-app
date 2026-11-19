@@ -540,6 +540,7 @@ export function PluginReview(props: {
       aria-label={t(msg("Review {{name}}"), { name: title() })}
       data-testid="plugin-review"
       onClick={followDesktopLink}
+      onAuxClick={followDesktopLink}
     >
       <PluginDetails plugin={props.plugin} catalog={props.catalog} />
       <Show when={recovery()}>

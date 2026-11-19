@@ -90,29 +90,41 @@ afterEach(() => {
 })
 
 describe("PluginReview", () => {
-  it("keeps approved source links on the Desktop browser handoff", async () => {
-    vi.stubGlobal("dittoDesktop", {
-      platform: "electron",
-      openExternal: mocks.openExternal,
-    })
-    mocks.openExternal.mockResolvedValue({ ok: true })
-    render(() => (
-      <PluginReview
-        plugin={plugin}
-        install={{ kind: "pin", pin }}
-        organizations={[]}
-        onInstalled={mocks.installed}
-        onChanged={vi.fn()}
-      />
-    ))
-    await fireEvent.click(screen.getByRole("link", { name: /^acme\/plugins/ }))
-    await waitFor(() => expect(mocks.openExternal).toHaveBeenCalledOnce())
-    expect(mocks.openExternal).toHaveBeenCalledWith(
-      `${repository}/tree/${commit}/plugins/reports`
-    )
-    expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull()
-    expect(mocks.install).not.toHaveBeenCalled()
-  })
+  it.each(["click", "auxclick"])(
+    "keeps approved source links on the Desktop browser handoff (%s)",
+    async (type) => {
+      vi.stubGlobal("dittoDesktop", {
+        platform: "electron",
+        openExternal: mocks.openExternal,
+      })
+      mocks.openExternal.mockResolvedValue({ ok: true })
+      render(() => (
+        <PluginReview
+          plugin={plugin}
+          install={{ kind: "pin", pin }}
+          organizations={[]}
+          onInstalled={mocks.installed}
+          onChanged={vi.fn()}
+        />
+      ))
+      expect(
+        fireEvent(
+          screen.getByRole("link", { name: /^acme\/plugins/ }),
+          new MouseEvent(type, {
+            button: type === "auxclick" ? 1 : 0,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      ).toBe(false)
+      await waitFor(() => expect(mocks.openExternal).toHaveBeenCalledOnce())
+      expect(mocks.openExternal).toHaveBeenCalledWith(
+        `${repository}/tree/${commit}/plugins/reports`
+      )
+      expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull()
+      expect(mocks.install).not.toHaveBeenCalled()
+    }
+  )
 
   it("removes a link recovery when the reviewed plugin changes", async () => {
     vi.stubGlobal("dittoDesktop", {
@@ -143,9 +155,13 @@ describe("PluginReview", () => {
 
   it.each(
     ["Acme", "Homepage"].flatMap((name) =>
-      [{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }].map(
-        (modifiers) => ({ name, modifiers })
-      )
+      [
+        {},
+        { metaKey: true },
+        { ctrlKey: true },
+        { shiftKey: true },
+        { button: 1 },
+      ].map((modifiers) => ({ name, modifiers }))
     )
   )(
     "recovers a blocked Desktop $name link inside the review with $modifiers",
@@ -169,7 +185,19 @@ describe("PluginReview", () => {
           onChanged={vi.fn()}
         />
       ))
-      await fireEvent.click(screen.getByRole("link", { name }), modifiers)
+      const link = screen.getByRole("link", { name })
+      if ("button" in modifiers) {
+        expect(
+          fireEvent(
+            link,
+            new MouseEvent("auxclick", {
+              button: 1,
+              bubbles: true,
+              cancelable: true,
+            })
+          )
+        ).toBe(false)
+      } else await fireEvent.click(link, modifiers)
       const copy = await screen.findByRole("button", { name: "Copy link" })
       expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(
         name === "Acme" ? author : homepage
@@ -182,6 +210,37 @@ describe("PluginReview", () => {
       )
       expect(await screen.findByText("Link copied")).toBeInTheDocument()
       expect(screen.getByTestId("plugin-review")).toBeVisible()
+      expect(mocks.install).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(["Acme", "Homepage"])(
+    "keeps web middle-clicks native for %s",
+    (name) => {
+      render(() => (
+        <PluginReview
+          plugin={{
+            ...plugin,
+            author: { name: "Acme", url: "https://example.com/author" },
+            homepage: "https://example.com/plugin",
+          }}
+          install={{ kind: "pin", pin }}
+          organizations={[]}
+          onInstalled={mocks.installed}
+          onChanged={vi.fn()}
+        />
+      ))
+      expect(
+        fireEvent(
+          screen.getByRole("link", { name }),
+          new MouseEvent("auxclick", {
+            button: 1,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      ).toBe(true)
+      expect(mocks.openExternal).not.toHaveBeenCalled()
       expect(mocks.install).not.toHaveBeenCalled()
     }
   )
