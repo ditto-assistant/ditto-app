@@ -17,5 +17,6 @@ describe("Discord local conversation links", () => {
 
   it("rejects untrusted channel IDs", () => {
     expect(discordConversationURLs({ id: "../evil", title: "Bad", kind: "direct" })).toBeUndefined()
+    expect(discordConversationURLs({ id: "12345678901234567", title: "Thread", kind: "thread" })).toBeUndefined()
   })
 })
