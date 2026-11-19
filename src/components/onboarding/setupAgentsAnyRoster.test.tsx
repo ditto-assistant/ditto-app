@@ -65,6 +65,11 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/lib/toast", () => ({
   toast: Object.assign(vi.fn(), { dismiss: vi.fn(), error: vi.fn() }),
 }))
+const errors = vi.hoisted(() => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: errors.notifyError,
+}))
 const writes = vi.hoisted(() => ({
   bodies: [] as unknown[],
 }))
@@ -219,6 +224,7 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
     auth.uid = `u-prod-${n}`
     localStorage.clear()
     writes.bodies.length = 0
+    errors.notifyError.mockReset()
     setRosterState({
       rosterId: ROSTER_ID,
       source: "chat",
@@ -245,6 +251,8 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
   })
 
   it("an agent added from the chat roster ends setup: chrome revealed, no redirect", async () => {
+    const reported = Promise.withResolvers<void>()
+    errors.notifyError.mockImplementation(() => reported.resolve())
     const effective = mountSetup()
     fireEvent.click(screen.getByRole("button", { name: "Add Inbox Triage" }))
     await waitFor(() => expect(chrome.shows("sidebar")).toBe(true))
@@ -255,6 +263,13 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
     // The writes were attempted (and failed); the mirror carried them.
     expect(writes.bodies).toContainEqual({ steps: { agents: "completed" } })
     expect(writes.bodies).toContainEqual({ completed: true })
+    // The refused agents write says so, with a retry, so the server (and
+    // with it other devices and reminders) can still get the answer.
+    await reported.promise
+    expect(errors.notifyError.mock.calls[0]![2]).toMatchObject({
+      operation: "Couldn't save your answer",
+      onRetry: expect.any(Function),
+    })
     expect(gateOnReload(effective())).toBe("stay")
   })
 

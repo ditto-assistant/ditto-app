@@ -326,15 +326,17 @@ function useOnboardingStage(): Accessor<OnboardingStage> {
 
 /**
  * Whether the shell offers its own Skip setup (DITTO-2985): setup is holding
- * back some of the chrome and the chat is not waiting on the consent card,
- * which is the way in rather than a trap. That includes the moments before
- * the gate decides, when only this browser's hint holds the chrome back: a
- * setup record that never loads must not leave anyone without a way out.
+ * back some of the chrome, and it is past consent. Consent is the way in, not
+ * a trap, and skipping setup must never skip it, so neither the consent card
+ * nor a `consent` stage hint (a reload before the gate has decided) offers
+ * it. Any later hint does: a setup record that never loads must not leave
+ * anyone without a way out.
  */
 export function useSetupEscape(): Accessor<boolean> {
   const stage = useOnboardingStage()
   const phase = useConversationalOnboarding()
-  return () => stage() !== "complete" && !awaitingConsent(phase())
+  return () =>
+    stage() !== "complete" && stage() !== "consent" && !awaitingConsent(phase())
 }
 
 /** The signed-in account's phase, or null when it is not in the flow. */

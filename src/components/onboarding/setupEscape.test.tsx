@@ -235,14 +235,21 @@ describe("the header's Skip setup (DITTO-2985)", () => {
     expect(localStorage.getItem(`ditto:onboarding-stage:${uid}`)).toBeNull()
   })
 
-  it("is not offered while the chat waits on the consent card, nor after setup", () => {
+  it("is not offered at consent (card or hint), nor after setup", () => {
     const uid = mockUid()
+    // A reload before the gate decides, with only a `consent` hint: skipping
+    // setup there would skip consent.
+    localStorage.setItem(`ditto:onboarding-stage:${uid}`, "consent")
+    noteOnboardingGateSettled("someone-else", false)
     render(() => (
       <QueryClientProvider client={client()}>
         <SetupEscapeButton />
         <ChromeProbe />
       </QueryClientProvider>
     ))
+    flush()
+    expect(chrome.shows("sidebar")).toBe(false)
+    expect(skipButton()).toBeNull()
     noteOnboardingGateSettled(uid, true)
     setConversationalOnboarding({ uid, stage: "consent" })
     flush()
