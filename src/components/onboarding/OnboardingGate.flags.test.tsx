@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { FEATURES_RETRY_DELAYS_MS } from "@/hooks/useFeatures"
 import OnboardingGate from "./OnboardingGate"
@@ -24,13 +24,18 @@ const { fetchAPI, welcomeRendered, navigate } = vi.hoisted(() => ({
   navigate: vi.fn(),
 }))
 // Set before each mount; one account per test (a fresh uid per test keeps
-// the onboarding module state of one test out of the next).
-let uid = "gate-fresh-1"
+// the onboarding module state of one test out of the next). A signal, so a
+// test can switch accounts in-app under the mounted gate.
+const [uid, setUid] = createSignal("gate-fresh-1")
+const useAccount = (next: string) => {
+  setUid(next)
+  flush()
+}
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     isLoading: () => false,
-    user: () => ({ uid, providerData: [] }),
+    user: () => ({ uid: uid(), providerData: [] }),
   }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: fetchAPI }))
@@ -74,17 +79,26 @@ vi.mock("./ConversationalOnboardingController", () => ({
   ),
 }))
 
-/** Route the gate's requests: the flags as given, and no conversations. */
-const serve = (flags: () => Promise<Flags>) => {
+/**
+ * Route the gate's requests: the flags as given (per signed-in account), and
+ * no conversations.
+ */
+const serve = (flags: (account?: string) => Promise<Flags>) => {
   const flagCalls = { count: 0 }
-  fetchAPI.mockImplementation(async (url: string) => {
-    if (url === "/api/v5/features") {
-      flagCalls.count += 1
-      return flags()
+  fetchAPI.mockImplementation(
+    async (
+      url: string,
+      _schema: unknown,
+      options?: { user?: { uid?: string } }
+    ) => {
+      if (url === "/api/v5/features") {
+        flagCalls.count += 1
+        return flags(options?.user?.uid)
+      }
+      if (url.endsWith("/conversation-count")) return { count: 0 }
+      throw new Error(`unexpected request ${url}`)
     }
-    if (url.endsWith("/conversation-count")) return { count: 0 }
-    throw new Error(`unexpected request ${url}`)
-  })
+  )
   return flagCalls
 }
 
@@ -111,7 +125,7 @@ afterEach(() => {
 
 describe("OnboardingGate when the flags request fails first", () => {
   it("waits for a real answer and opens chat setup, never the legacy welcome", async () => {
-    uid = "gate-fresh-1"
+    useAccount("gate-fresh-1")
     let failures = 1
     const flagCalls = serve(async () => {
       if (failures-- > 0) throw new Error("Failed to fetch")
@@ -139,7 +153,7 @@ describe("OnboardingGate when the flags request fails first", () => {
     // A fresh account must never be left with no consent step: once the
     // bounded re-reads are spent, the gate goes ahead on what it has, and
     // the welcome carries the Terms. Before that it only waits.
-    uid = "gate-fresh-3"
+    useAccount("gate-fresh-3")
     vi.useFakeTimers()
     try {
       const flagCalls = serve(async () => {
@@ -175,7 +189,7 @@ describe("OnboardingGate when the flags request fails first", () => {
   it("replaces that welcome with chat setup when a later fetch answers", async () => {
     // The welcome the gate fell back to must not stay up beside chat setup
     // once the flags do answer: consent would be asked for twice.
-    uid = "gate-fresh-4"
+    useAccount("gate-fresh-4")
     vi.useFakeTimers()
     try {
       let online = false
@@ -198,7 +212,7 @@ describe("OnboardingGate when the flags request fails first", () => {
       expect(screen.getByTestId("welcome-modal")).toBeTruthy()
 
       online = true
-      await client.refetchQueries({ queryKey: ["features", uid], exact: true })
+      await client.refetchQueries({ queryKey: ["features", uid()], exact: true })
       await settle(0)
       await settle(0)
       expect(
@@ -213,7 +227,7 @@ describe("OnboardingGate when the flags request fails first", () => {
   it("a real answer with conversational onboarding off still opens the welcome", async () => {
     // The kill switch: a real map that turns the flag off keeps the legacy
     // first run.
-    uid = "gate-fresh-2"
+    useAccount("gate-fresh-2")
     const flagCalls = serve(async () => ({
       features: { conversational_onboarding: false, chat_onboarding: true },
     }))
@@ -229,5 +243,30 @@ describe("OnboardingGate when the flags request fails first", () => {
     expect(screen.queryByTestId("conversational-setup")).toBeNull()
     expect(flagCalls.count).toBe(1)
     await waitFor(() => expect(navigate).not.toHaveBeenCalled())
+  })
+
+  it("keeps each account's welcome to that account across an in-app switch", async () => {
+    // Account A is given the welcome (its real flags turn chat setup off);
+    // B is met in chat setup. A's welcome, and its consent, must not sit
+    // over B's setup, and it comes back, still unanswered, with A.
+    const a = "gate-switch-a"
+    const b = "gate-switch-b"
+    useAccount(a)
+    serve(async (account) => ({
+      features: {
+        conversational_onboarding: account !== a,
+        chat_onboarding: true,
+      },
+    }))
+    mountGate()
+    await screen.findByTestId("welcome-modal", {}, { timeout: 3_000 })
+
+    useAccount(b)
+    await screen.findByTestId("conversational-setup", {}, { timeout: 3_000 })
+    expect(screen.queryByTestId("welcome-modal")).toBeNull()
+
+    useAccount(a)
+    await screen.findByTestId("welcome-modal", {}, { timeout: 3_000 })
+    expect(screen.queryByTestId("conversational-setup")).toBeNull()
   })
 })

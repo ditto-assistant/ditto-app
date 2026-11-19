@@ -71,10 +71,25 @@ export default function OnboardingGate() {
   const [conversationalMode, setConversationalMode] = createSignal<
     "onboarding" | "reconsent"
   >("onboarding")
-  const [welcome, setWelcome] = createSignal<{
-    needsTerms: boolean
-    chat: boolean
-  } | null>(null)
+  // The welcome each account was given this mount, by uid. Account-scoped:
+  // an in-app switch must neither show one account's welcome (and consent)
+  // over another's chat setup, nor throw away the first account's pending
+  // welcome, which comes back with it.
+  type WelcomeState = { uid: string; needsTerms: boolean; chat: boolean }
+  const [welcomes, setWelcomes] = createSignal<
+    Readonly<Record<string, WelcomeState>>
+  >({})
+  const dropWelcome = (uid: string) =>
+    setWelcomes((prev) => {
+      if (!(uid in prev)) return prev
+      const next = { ...prev }
+      delete next[uid]
+      return next
+    })
+  const currentWelcome = () => {
+    const uid = user()?.uid
+    return uid ? welcomes()[uid] : undefined
+  }
 
   // The account's setup record as this browser should act on it, and whether
   // it has accepted the current Terms. Read in tracked scopes only.
@@ -184,10 +199,10 @@ export default function OnboardingGate() {
         noteOnboardingGateSettled(result.uid, true)
         setConversationalMode(action.mode)
         setConversationalUid(result.uid)
-        // Chat setup replaces a welcome this mount opened earlier: one the
-        // gate fell back to on unreadable flags, before a later fetch
-        // answered. Both on screen would ask for consent twice.
-        setWelcome(null)
+        // Chat setup replaces a welcome this mount opened earlier for this
+        // account: one the gate fell back to on unreadable flags, before a
+        // later fetch answered. Both on screen would ask for consent twice.
+        dropWelcome(result.uid)
         return
       }
       if (action.kind === "ignore") {
@@ -208,7 +223,12 @@ export default function OnboardingGate() {
         setConversationalMode(mode)
         setConversationalUid(result.uid)
       } else if (decision.kind === "onboarding") {
-        setWelcome({ needsTerms: decision.needsTerms, chat: chatOnboarding() })
+        const state: WelcomeState = {
+          uid: result.uid,
+          needsTerms: decision.needsTerms,
+          chat: chatOnboarding(),
+        }
+        setWelcomes((prev) => ({ ...prev, [state.uid]: state }))
       } else if (decision.kind === "cross-tool") {
         navigate("/onboarding", { replace: true })
       } else if (decision.kind === "terms") {
@@ -231,13 +251,15 @@ export default function OnboardingGate() {
 
   return (
     <>
-      <Show when={welcome()}>
+      {/* Keyed: another account's welcome is a fresh modal, never this one's
+          half-ticked consent carried over. */}
+      <Show when={currentWelcome()} keyed>
         {(state) => (
           <Loading fallback={null}>
             <WelcomeGateModal
-              needsTerms={state().needsTerms}
-              chat={state().chat}
-              onClosed={() => setWelcome(null)}
+              needsTerms={state.needsTerms}
+              chat={state.chat}
+              onClosed={() => dropWelcome(state.uid)}
             />
           </Loading>
         )}
