@@ -51,6 +51,18 @@ const failed = (t: TranslateFn): Verdict => ({
 })
 
 /**
+ * Merge refusals whose verdict is final: the copy deliberately offers no
+ * action, so neither an action nor a retry flag the backend sends may add one.
+ * The vault belongs to the account being kept (usually not the one signed in),
+ * and a team's key never moves.
+ */
+export const FINAL_MERGE_REFUSALS: ReadonlySet<string> = new Set([
+  "account_merge_encrypted_target_vault",
+  "space_merge_team_encrypted",
+  "space_merge_encryption_unsupported",
+])
+
+/**
  * Space merge (DITTO-2669) and account merge (DITTO-2670) refusals. Copy is
  * fixed per code; the backend's message is never shown. Every refusal leaves
  * both sides as they were, which the failure copy says.
@@ -104,6 +116,13 @@ export function mergeRefusal(
       return unavailable(
         t(msg("Encrypted Spaces can't be merged right now")),
         t(msg("Nothing was changed. Try again later."))
+      )
+    // An older kind of encryption that only its owner can open: no merge can
+    // carry it, so there is nothing to retry.
+    case "space_merge_encryption_unsupported":
+      return refused(
+        t(msg("One of these Spaces can't be merged")),
+        t(msg("It uses an older kind of encryption that can't be merged."))
       )
     case "space_merge_saving":
       return wait(
@@ -214,6 +233,15 @@ export function mergeRefusal(
       return unavailable(
         t(msg("Encrypted Spaces can't be moved right now")),
         t(msg("Nothing was changed. Try again later."))
+      )
+    case "account_merge_encryption_unsupported":
+      return fix(
+        t(msg("A Space you chose can't take part in the merge")),
+        t(
+          msg(
+            "It uses an older kind of encryption that can't be merged. Choose a different Space for it."
+          )
+        )
       )
     default:
       return undefined

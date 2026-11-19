@@ -45,6 +45,16 @@ describe("merge error copy", () => {
       "space_merge_team_encrypted",
       "A team's encryption key protects one of these Spaces",
     ],
+    [
+      409,
+      "space_merge_encryption_unsupported",
+      "One of these Spaces can't be merged",
+    ],
+    [
+      409,
+      "account_merge_encryption_unsupported",
+      "A Space you chose can't take part in the merge",
+    ],
     [500, "space_merge_failed", "The merge didn't finish"],
     [400, "account_merge_invalid", "Check where each Space goes"],
     [400, "account_merge_confirm_mismatch", "The email doesn't match"],
@@ -83,6 +93,8 @@ describe("merge error copy", () => {
     "account_merge_encrypted_target_shared",
     "account_merge_encryption_unavailable",
     "space_merge_team_encrypted",
+    "space_merge_encryption_unsupported",
+    "account_merge_encryption_unsupported",
   ])("%s never asks to turn encryption off", (code) => {
     const ue = toUserFacingError(backend(409, code))
     expect(`${ue.title} ${ue.message}`.toLowerCase()).not.toMatch(
@@ -93,17 +105,41 @@ describe("merge error copy", () => {
   // The fix is on the account being kept, so no shortcut opens this account's
   // settings.
   it("sends the vault refusal to the other account without a settings shortcut", () => {
-    const ue = toUserFacingError(
-      backend(409, "account_merge_encrypted_target_vault")
-    )
-    expect(ue.action).toBeUndefined()
-    expect(ue.message).toContain("Settings › Privacy & security › Secrets")
+    // Even when a backend still sends update_settings for it.
+    for (const action of [undefined, "update_settings"]) {
+      const ue = toUserFacingError(
+        backend(409, "account_merge_encrypted_target_vault", action)
+      )
+      expect(ue.action).toBeUndefined()
+      expect(ue.message).toContain("Settings › Privacy & security › Secrets")
+    }
   })
 
-  // A team's key never moves: retrying would only be refused again.
-  it("does not offer a retry for a team's key", () => {
-    const ue = toUserFacingError(backend(409, "space_merge_team_encrypted"))
-    expect(ue.action).toBeUndefined()
+  // A team's key never moves, and an older kind of encryption never becomes
+  // mergeable: retrying would only be refused again.
+  it.each(["space_merge_team_encrypted", "space_merge_encryption_unsupported"])(
+    "%s offers no retry, even when the backend says it may be retried",
+    (code) => {
+      const ue = toUserFacingError(
+        new DittoBackendError({
+          status: 409,
+          code,
+          action: "retry",
+          retryable: true,
+          message: "internal",
+          ref: `ref-${code}`,
+        })
+      )
+      expect(ue.action).toBeUndefined()
+      expect(ue.retryable).toBe(false)
+    }
+  )
+
+  it("asks for another Space when one uses an older kind of encryption", () => {
+    const ue = toUserFacingError(
+      backend(409, "account_merge_encryption_unsupported", "fix_input")
+    )
+    expect(ue.action).toBe("fix_input")
     expect(ue.retryable).toBe(false)
   })
 
