@@ -82,6 +82,12 @@ vi.mock("@/hooks/useAgentRoster", () => ({
     },
   }),
 }))
+// Setup's agents answer (DITTO-2985); the hook itself is tested with the
+// setup flow in src/components/onboarding/setupAgentsAnyRoster.test.tsx.
+const recordSetupAgents = vi.hoisted(() => vi.fn())
+vi.mock("@/components/onboarding/useRecordSetupAgents", () => ({
+  useRecordSetupAgents: () => recordSetupAgents,
+}))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread }),
 }))
@@ -153,6 +159,7 @@ beforeEach(() => {
   dismissCalls.length = 0
   openThread.mockReset()
   registerThreadMetadata.mockReset()
+  recordSetupAgents.mockReset()
   adopted.length = 0
   setUpdatedCards({})
   resetAgentRosterRows()
@@ -711,5 +718,30 @@ describe("AgentRosterUpdateMarker", () => {
     expect(marker).toHaveTextContent("Created Deal Notes")
     await waitFor(() => expect(adopted).toHaveLength(1))
     expect(adopted[0].card.revision).toBe(2)
+  })
+})
+
+describe("AgentRosterCard and setup's agents answer (DITTO-2985)", () => {
+  it("records an add and a Not now, on any roster, once each succeeds", async () => {
+    setServerState(state())
+    render(() => <AgentRosterCard card={card} />)
+    fireEvent.click(screen.getByRole("button", { name: "Add Lead Follow-up" }))
+    await waitFor(() => expect(recordSetupAgents).toHaveBeenCalledWith("added"))
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }))
+    await waitFor(() =>
+      expect(recordSetupAgents).toHaveBeenCalledWith("dismissed")
+    )
+  })
+
+  it("records nothing for an add that fails", async () => {
+    setServerState(state())
+    addImpl = async () => {
+      throw new Error("nope")
+    }
+    render(() => <AgentRosterCard card={card} />)
+    fireEvent.click(screen.getByRole("button", { name: "Add Lead Follow-up" }))
+    await waitFor(() => expect(addCalls).toEqual(["aaaa1111"]))
+    await Promise.resolve()
+    expect(recordSetupAgents).not.toHaveBeenCalled()
   })
 })

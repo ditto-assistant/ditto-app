@@ -25,6 +25,7 @@ import {
   Users,
 } from "@/components/shell/AppIcons"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { useRecordSetupAgents } from "@/components/onboarding/useRecordSetupAgents"
 import { Button } from "@/components/ui/button"
 import {
   latestUpdatedCard,
@@ -112,6 +113,8 @@ export function AgentRosterCard(props: {
   const dismiss = useDismissAgentRoster()
   const surfaces = useSurfaceCoordinator()
   const { registerThreadMetadata } = useThreads()
+  // An answer on any team, during setup, is setup's agents answer.
+  const recordSetupAgents = useRecordSetupAgents()
 
   const state = () => queryData(roster)
   // The roster's newest text: the server's, unless a later update result or
@@ -163,6 +166,7 @@ export function AgentRosterCard(props: {
     try {
       await add.mutate({ rosterId: id, agent })
       setRow(key, undefined)
+      recordSetupAgents("added")
     } catch (error) {
       const message = toUserFacingError(error, t, {
         operation: t(msg("Couldn't add {{name}}"), { name: agent.name }),
@@ -210,6 +214,7 @@ export function AgentRosterCard(props: {
     dismissing.add(id)
     try {
       await dismiss.mutate(id)
+      recordSetupAgents("dismissed")
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't hide this team")) })
     } finally {

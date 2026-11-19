@@ -14,7 +14,10 @@ import {
 } from "@/hooks/useTermsOfService"
 import { isCrossToolIntent } from "@/api/crossTool"
 import { readCrossToolIntent } from "@/lib/crossToolIntent"
-import { inConversationalOnboarding } from "@/lib/conversationalOnboarding"
+import {
+  inConversationalOnboarding,
+  setupStale,
+} from "@/lib/conversationalOnboarding"
 import {
   effectiveOnboardingProfile,
   onboardingLocalRevision,
@@ -179,6 +182,13 @@ export default function OnboardingGate() {
           everAcceptedTerms: tos.status?.ever_accepted,
           profile: effective,
           finished: effective.finished,
+          // A setup left open for a day no longer holds the account in the
+          // chat or hides its chrome (DITTO-2985).
+          stale: setupStale({
+            startedAt: effective.startedAt,
+            termsAcceptedAt: tos.status?.accepted_at,
+            now: Date.now(),
+          }),
         }),
         neverAcceptedTerms: !tosAccepted && tos.status?.ever_accepted === false,
         reacceptance: !tosAccepted && tos.status?.ever_accepted === true,

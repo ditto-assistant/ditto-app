@@ -250,15 +250,39 @@ export function noteOnboardingGateSettled(uid: string, inFlow: boolean): void {
   setSettledUid(uid)
 }
 
+// Accounts that left setup from the shell's own Skip setup in this session
+// (DITTO-2985). It holds whatever the setup record says, or fails to say: the
+// record's write can fail, its read can fail or never settle, and none of that
+// may hide the navigation again once the person asked for it.
+const [leftSetup, setLeftSetup] = createSignal<ReadonlySet<string>>(new Set())
+
+/**
+ * The shell's Skip setup: the account's chrome shows at once, with its reveal,
+ * whatever the setup record says. The caller records the dismissal (which
+ * this browser's mirror keeps when the write fails).
+ */
+export function leaveSetupHere(uid: string): void {
+  if (!uid) return
+  setLeftSetup((prev) => new Set(prev).add(uid))
+  const current = untrack(state)
+  if (current?.uid === uid && current.stage) setConversationalOnboarding(null)
+  // The hint must not hide it again before the gate has decided.
+  writeHint(uid, null)
+}
+
 /**
  * ConversationalOnboardingController only. `teardown` is the controller
  * unmounting (sign-out, account switch) rather than setup ending: nothing is
  * revealed and the hint is kept for the account's next visit.
  */
 export function setConversationalOnboarding(
-  next: State | null,
+  requested: State | null,
   options: { teardown?: boolean } = {}
 ): void {
+  // An account that left setup from the shell is not in it any more, whatever
+  // a later read of its record says.
+  const next =
+    requested?.stage && untrack(leftSetup).has(requested.uid) ? null : requested
   const current = untrack(state)
   if (
     current?.uid === next?.uid &&
@@ -292,11 +316,25 @@ function useOnboardingStage(): Accessor<OnboardingStage> {
   return () => {
     const uid = user()?.uid
     const current = state()
+    if (uid && leftSetup().has(uid)) return "complete"
     if (uid && current?.uid === uid)
       return current.reconsent ? "complete" : current.stage
     if (uid && settledUid() !== uid) return readHint(uid) ?? "complete"
     return "complete"
   }
+}
+
+/**
+ * Whether the shell offers its own Skip setup (DITTO-2985): setup is holding
+ * back some of the chrome and the chat is not waiting on the consent card,
+ * which is the way in rather than a trap. That includes the moments before
+ * the gate decides, when only this browser's hint holds the chrome back: a
+ * setup record that never loads must not leave anyone without a way out.
+ */
+export function useSetupEscape(): Accessor<boolean> {
+  const stage = useOnboardingStage()
+  const phase = useConversationalOnboarding()
+  return () => stage() !== "complete" && !awaitingConsent(phase())
 }
 
 /** The signed-in account's phase, or null when it is not in the flow. */
