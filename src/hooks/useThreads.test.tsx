@@ -173,6 +173,8 @@ function sidebarCountsResponse() {
   }
 }
 
+const SEARCH_DEBOUNCE_MS = 250
+
 const recentKey = (kgID = "", uid = "user-1") =>
   ["sessions", kgID, uid, "recent", ""] as const
 const unreadKey = (kgID = "", uid = "user-1") =>
@@ -279,6 +281,23 @@ function rejectSelectedItem(sessionId: string, error: Error) {
   )
 }
 
+/** Resolve once the selected-item query for `sessionId` publishes its error to observers. */
+function selectedItemFailed(sessionId: string) {
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event.type === "observerResultsUpdated" &&
+      event.query.queryKey[3] === "selected" &&
+      event.query.queryKey[4] === sessionId &&
+      event.query.state.status === "error"
+    ) {
+      unsubscribe()
+      resolve()
+    }
+  })
+  return promise
+}
+
 describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
   it.each([404, 403])(
     "falls back to Main when the selected chat answers %i",
@@ -352,7 +371,6 @@ describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
       flush()
 
       await waitFor(() => expect(threads().activeThreadId()).toBeNull())
-      await new Promise((resolve) => setTimeout(resolve, 20))
       expect(errorMocks.notifyError).not.toHaveBeenCalled()
     })
 
@@ -394,19 +412,18 @@ describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
       new DittoBackendError({ status: 503, message: "unavailable" })
     )
     const threads = renderThreadProvider()
+    const failed = selectedItemFailed("thread-1")
     threads().setActiveThreadId("thread-1")
     flush()
 
-    await waitFor(() =>
-      expect(
-        threadMocks.fetchDittoAPIOrThrow.mock.calls.some(([url]) =>
-          String(typeof url === "function" ? url() : url).includes(
-            "/items/thread-1"
-          )
+    await failed
+    expect(
+      threadMocks.fetchDittoAPIOrThrow.mock.calls.some(([url]) =>
+        String(typeof url === "function" ? url() : url).includes(
+          "/items/thread-1"
         )
-      ).toBe(true)
-    )
-    await new Promise((resolve) => setTimeout(resolve, 20))
+      )
+    ).toBe(true)
     flush()
     expect(threads().activeThreadId()).toBe("thread-1")
     expect(errorMocks.notifyError).not.toHaveBeenCalled()
@@ -2775,11 +2792,13 @@ describe("ThreadProvider", () => {
       </QueryClientProvider>
     ))
 
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     setQuery("Aaliyah")
     flush()
     flush()
     expect(seenUrls).toHaveLength(0)
-    await new Promise((resolve) => setTimeout(resolve, 280))
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS)
+    vi.useRealTimers()
 
     await waitFor(() => expect(search.hasNextPage()).toBe(true))
     await search.fetchNextPage()
@@ -2886,9 +2905,11 @@ describe("ThreadProvider", () => {
     setOpen(false)
     flush()
     const count = urls.length
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     setQuery("another")
     flush()
-    await new Promise((resolve) => setTimeout(resolve, 280))
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS)
+    vi.useRealTimers()
     flush()
     expect(urls).toHaveLength(count)
   })
@@ -2921,9 +2942,11 @@ describe("ThreadProvider", () => {
       </QueryClientProvider>
     ))
 
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     setQuery("agent")
     flush()
-    await new Promise((resolve) => setTimeout(resolve, 280))
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS)
+    vi.useRealTimers()
 
     await waitFor(() => expect(search.hasNextPage()).toBe(true))
     await search.fetchNextPage()

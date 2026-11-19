@@ -75,6 +75,7 @@ import {
 import { createStore } from "solid-js"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { toast } from "@/lib/toast"
+import { notePromptSent } from "@/lib/promptSent"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
   composerModeFor,
@@ -152,6 +153,7 @@ import {
   type UploadedAudio,
   type UploadedDocument,
 } from "@/lib/composerAttachmentUploads"
+import { chatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
@@ -299,8 +301,10 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
+import { mcpServerMentionOptions } from "@/lib/mcpServerMentionOption"
 import {
   mentionAllowedByPolicy,
+  mentionPolicyTarget,
   mentionToolPolicy,
   mergeAppMentionOptions,
 } from "@/lib/mentionToolPolicy"
@@ -420,7 +424,6 @@ import {
   composerMentionDisplayToken,
   fuzzyFileScore,
   githubRepoMentionToken,
-  mcpServerMentionToken,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
   workflowMentionToken,
@@ -1146,6 +1149,15 @@ export default function SendMessage(props: SendMessageProps) {
   // same mentions, drafts and keyboard as Chats, but submit hands the prompt
   // to the Code surface instead of sending a chat turn (codeComposer.ts).
   const codeComposerAuth = useAuth()
+  // Consent first (DITTO-2776): no send path leaves before the person agrees
+  // to the current Terms, including before the onboarding gate has decided.
+  // Every way this composer sends checks this one boundary: typed submits,
+  // asides (Live voice prompts, retries, error feedback), generated-UI card
+  // responses and Code tasks.
+  const consentHold = (): ComposeSubmitReceipt | null =>
+    chatHeldForConsent(codeComposerAuth.user()?.uid)
+      ? { status: "blocked", reason: "Agree to the Terms to start chatting." }
+      : null
   const surfaceAccountScope = () =>
     `${codeComposerAuth.accountScopedStateVersion()}:${codeComposerAuth.user()?.uid ?? ""}`
   const [appliedCodeSurfaceScope, setAppliedCodeSurfaceScope] = createSignal<
@@ -2802,23 +2814,12 @@ export default function SendMessage(props: SendMessageProps) {
             "mcpServers",
             authUser()?.uid,
           ])?.servers ?? [])
-    const servers = cachedMCPServers
-      .filter((server) => server.enabled)
-      .map((server) => {
-        const token = mcpServerMentionToken(server.name, server.id)
-        return {
-          key: `mcp:${server.id}`,
-          kind: "mcp_server" as const,
-          label: server.name,
-          detail: server.description?.trim() || "Connected MCP server",
-          token,
-          contextMention: {
-            type: "mcp_server" as const,
-            id: server.id,
-            token,
-          },
-        }
-      })
+    // A branded connector's server is offered as its app (under Apps, with
+    // its logo); a custom server under MCP servers.
+    const servers = mcpServerMentionOptions(
+      cachedMCPServers.filter((server) => server.enabled),
+      t
+    )
     const repos =
       githubRepos.isPending || githubRepos.status !== "success"
         ? []
@@ -2896,10 +2897,7 @@ export default function SendMessage(props: SendMessageProps) {
       ...servers,
       ...repos,
     ].filter((item) =>
-      mentionAllowedByPolicy(
-        { kind: item.kind, id: item.contextMention?.id ?? "" },
-        policy
-      )
+      mentionAllowedByPolicy(mentionPolicyTarget(item), policy)
     )
     return retainedMentionItems
   })
@@ -6716,6 +6714,8 @@ export default function SendMessage(props: SendMessageProps) {
   // exactly as they do for a chat message, and the draft clears only once the
   // task was accepted.
   const submitCodeTask = async (): Promise<ComposeSubmitReceipt> => {
+    const consentHeld = consentHold()
+    if (consentHeld) return consentHeld
     if (
       !isCurrentPrincipal() ||
       appliedAccountScope() !== activeComposerAccountScope() ||
@@ -6798,6 +6798,10 @@ export default function SendMessage(props: SendMessageProps) {
       (textAreaRef?.isConnected && !composerFieldBelongsToActiveAccount())
     )
       return { status: "blocked", reason: "The account is still switching." }
+    // Consent first (consentHold): the chat's own composer is replaced while
+    // the card waits; this holds for every other composer too.
+    const consentHeld = consentHold()
+    if (consentHeld) return consentHeld
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
     if (composerField.composing()) await composerField.commitComposition()
@@ -7952,6 +7956,9 @@ export default function SendMessage(props: SendMessageProps) {
           }
           ownedSubmission.acked = true
           ownedSubmission.ackedTurnID = result.command.turnID
+          // The server has the turn: a first message finishes
+          // conversational onboarding (ConversationalOnboardingController).
+          notePromptSent()
           adoptAcceptedTurn(result.command.turnID)
           // The server queued it behind another turn after all: show it.
           if (result.command.disposition === "starting")
@@ -8033,6 +8040,9 @@ export default function SendMessage(props: SendMessageProps) {
           voiceAgent,
           onOpen: () => {
             ownedSubmission.streamOpened = true
+            // The server has the turn: a first message finishes
+            // conversational onboarding (ConversationalOnboardingController).
+            if (sameSubmissionAccount()) notePromptSent()
           },
           textCallback: (chunk) => {
             if (!sameSubmissionAccount()) return
@@ -8325,6 +8335,9 @@ export default function SendMessage(props: SendMessageProps) {
             // one row either way, never both.
             if (acceptedTurnID && adoptAcceptedTurn)
               adoptAcceptedTurn(acceptedTurnID)
+            // The server has the turn here too: a first message finishes
+            // conversational onboarding, as on the ack and stream-open paths.
+            if (!ownedSubmission.streamOpened) notePromptSent()
             if (holdStop) {
               if (acceptedTurnID) setActiveCommandTurnID(acceptedTurnID)
               setThreadWaiting(targetAgentID, true, undefined, target.kgID)
@@ -8666,6 +8679,9 @@ export default function SendMessage(props: SendMessageProps) {
             status: "blocked",
             reason: "The account is still switching.",
           }
+        // Before the draft is set aside for the card's response.
+        const consentHeld = consentHold()
+        if (consentHeld) return consentHeld
         pendingGenUIAction = a2uiAction
         pendingGenUIMeta = cardTitle
           ? { uiId, cardTitle, actionLabel: actionLabel ?? "" }
@@ -8841,6 +8857,9 @@ export default function SendMessage(props: SendMessageProps) {
     control?: LivePromptControl
   ): Promise<ComposeSubmitReceipt> => {
     const scope = actionDraftScope()
+    // Before the queue: a held aside never swaps the person's draft out.
+    const heldBefore = consentHold()
+    if (heldBefore) return Promise.resolve(heldBefore)
     return enqueueAside(() => {
       if (
         composerDisposed ||
@@ -8851,6 +8870,8 @@ export default function SendMessage(props: SendMessageProps) {
           status: "blocked" as const,
           reason: "The account is still switching.",
         })
+      const heldNow = consentHold()
+      if (heldNow) return Promise.resolve(heldNow)
       return runAside(asideComposer, text, options, control)
     })
   }
@@ -11495,7 +11516,8 @@ export default function SendMessage(props: SendMessageProps) {
                               currentModelDetails()?.provider as
                                 | Vendor
                                 | undefined,
-                              "size-4"
+                              "size-4",
+                              currentModelName()
                             ) ?? <Bot class="size-4" />}
                           </span>
                           <span class="composer-model-name">
@@ -11637,7 +11659,8 @@ export default function SendMessage(props: SendMessageProps) {
                               currentModelDetails()?.provider as
                                 | Vendor
                                 | undefined,
-                              "size-5"
+                              "size-5",
+                              currentModelName()
                             ) ?? <Bot class="size-5" />}
                           </span>
                           <span class="composer-model-choice-name">
@@ -11954,7 +11977,8 @@ export default function SendMessage(props: SendMessageProps) {
                                             currentModelDetails()?.provider as
                                               | Vendor
                                               | undefined,
-                                            "h-5 w-5 shrink-0"
+                                            "h-5 w-5 shrink-0",
+                                            currentModelName()
                                           ) ?? <Bot class="h-5 w-5 shrink-0" />}
                                         </Match>
                                       </Switch>

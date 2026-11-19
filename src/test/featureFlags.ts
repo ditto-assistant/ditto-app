@@ -32,6 +32,7 @@ export const featuresMock = {
   useFeature: (key: string) => () => flags()[key] === true,
   // The double's answer is always current.
   useFeaturesCurrent: () => () => true,
+  useFeaturesAnswer: () => () => "current" as const,
   useFeatures: () => ({
     isSuccess: true,
     isPending: false,

@@ -1,5 +1,5 @@
 import { route } from "../lib/router"
-import { simulatorTOSAccepted } from "./misc"
+import { simulatorTerms } from "./misc"
 
 export function registerUserRoutes() {
   route("GET", "/api/v2/users/:user_id", (_req, _url, _params, scenario) => {
@@ -114,13 +114,9 @@ export function registerUserRoutes() {
   })
 
   route("GET", "/api/v2/users/:user_id/tos-status", () => {
-    return Response.json({
-      has_accepted: simulatorTOSAccepted,
-      tos_version: simulatorTOSAccepted ? "2.0" : undefined,
-      accepted_at: simulatorTOSAccepted
-        ? "2026-01-01T00:00:00.000Z"
-        : undefined,
-    })
+    return Response.json(
+      simulatorTerms.status("2.0", "2026-01-01T00:00:00.000Z")
+    )
   })
 
   route("GET", "/api/v4/users/:user_id/prompt-stats", () => {
