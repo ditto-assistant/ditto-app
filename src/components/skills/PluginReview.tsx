@@ -11,16 +11,20 @@ import {
   type PluginSkill,
 } from "@/api/plugins"
 import { RadioList } from "@/components/merge/mergeParts"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useInstallPlugin, usePluginList } from "@/hooks/usePlugins"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
 import { msg, T, useT, Var } from "@/i18n"
 import { toUserFacingError, type UserFacingError } from "@/lib/errors"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   repositoryName,
   reviewParts,
   safeHttpUrl,
   shortCommit,
+  sourceUrl,
 } from "@/lib/pluginSkills"
 import { queryData } from "@/lib/queryData"
 import { getErrorCode } from "@/types/errors"
@@ -431,6 +435,46 @@ export function PluginReview(props: {
   onChanged: () => void
 }) {
   const t = useT()
+  const [linkRecovery, setLinkRecovery] = createSignal<{
+    href: string
+    scope: number
+    message: string
+  }>()
+  const reviewLinks = () => [
+    safeHttpUrl(props.plugin.homepage),
+    safeHttpUrl(props.plugin.author.url),
+    safeHttpUrl(props.catalog?.owner.url),
+    sourceUrl(props.plugin.source),
+    props.catalog && sourceUrl(props.catalog),
+  ]
+  const followDesktopLink = useDesktopExternalLink((href) => {
+    if (!reviewLinks().includes(href)) return
+    setLinkRecovery({
+      href,
+      scope: getNotificationScopeRevision(),
+      message: t(msg("Couldn't open this link.")),
+    })
+  })
+  const recovery = () => {
+    const current = linkRecovery()
+    return current &&
+      current.scope === getNotificationScopeRevision() &&
+      reviewLinks().includes(current.href)
+      ? current
+      : undefined
+  }
+  const copyLink = async () => {
+    const current = recovery()
+    if (!current) return
+    const copied = await copyTextToClipboard(current.href)
+    if (current !== recovery()) return
+    setLinkRecovery({
+      ...current,
+      message: copied
+        ? t(msg("Link copied"))
+        : t(msg("Failed to copy to clipboard")),
+    })
+  }
   const targetLabelId = createUniqueId()
   const importable = createMemo(() => reviewParts(props.plugin).importable)
   const title = () => props.plugin.displayName || props.plugin.name
@@ -495,8 +539,25 @@ export function PluginReview(props: {
       class="grid min-w-0 gap-5"
       aria-label={t(msg("Review {{name}}"), { name: title() })}
       data-testid="plugin-review"
+      onClick={followDesktopLink}
+      onAuxClick={followDesktopLink}
     >
       <PluginDetails plugin={props.plugin} catalog={props.catalog} />
+      <Show when={recovery()}>
+        {(link) => (
+          <div class="flex flex-wrap items-center gap-2 text-sm" role="status">
+            <span>{link().message}</span>
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11"
+              onClick={() => void copyLink()}
+            >
+              <T>Copy link</T>
+            </Button>
+          </div>
+        )}
+      </Show>
       <form
         class="grid min-w-0 gap-3 border-t border-border pt-4"
         onSubmit={(event) => {
