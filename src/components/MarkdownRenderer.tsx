@@ -851,10 +851,15 @@ function MarkdownBlocks(props: {
   blocks: readonly string[]
   class: string
   onClick: (event: MouseEvent) => void
+  onAuxClick: (event: MouseEvent) => void
   ref: (element: HTMLDivElement) => void
 }) {
   const element = (
-    <div class={props.class} onClick={props.onClick} />
+    <div
+      class={props.class}
+      onClick={props.onClick}
+      onAuxClick={props.onAuxClick}
+    />
   ) as HTMLDivElement
   // load does not bubble, so listen in the capture phase.
   element.addEventListener("load", markLoadedMarkdownImage, true)
@@ -1088,6 +1093,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
         blocks={blocks()}
         class={`markdown-content ${cssClass()}`}
         onClick={handleClick}
+        onAuxClick={followDesktopExternalLink}
         ref={(element) => {
           contentElement = element
         }}

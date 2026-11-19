@@ -134,9 +134,20 @@ describe("compact conversation details", () => {
         expect(link).toHaveAttribute("rel", "noopener noreferrer")
         expect(
           fireEvent.click(screen.getByText("Source"), { metaKey: true })
-        ).toBe(true)
-        expect(openExternal).not.toHaveBeenCalled()
-        expect(fireEvent.click(screen.getByText("Source"))).toBe(!desktop)
+        ).toBe(!desktop)
+        if (desktop) expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+        else expect(openExternal).not.toHaveBeenCalled()
+        openExternal.mockClear()
+        expect(
+          fireEvent(
+            screen.getByText("Source"),
+            new MouseEvent("auxclick", {
+              button: 1,
+              bubbles: true,
+              cancelable: true,
+            })
+          )
+        ).toBe(!desktop)
         if (desktop) expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
         else expect(openExternal).not.toHaveBeenCalled()
       } finally {

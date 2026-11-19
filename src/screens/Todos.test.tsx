@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Todo } from "@/api/todos"
@@ -261,13 +267,63 @@ describe("Todos", () => {
     })
   })
 
-  it("offers to copy a to-do link when Electron blocks it", async () => {
-    const url = "https://issues.example.com/todo?section=links#details"
-    const openExternal = vi.fn().mockResolvedValue({ ok: false })
-    const fallback = Promise.withResolvers<() => Promise<void>>()
-    mocks.toastError.mockImplementationOnce((_message, options) => {
-      fallback.resolve(options.action.onClick)
-    })
+  it.each([
+    ["ordinary", "click", {}],
+    ["modified", "click", { metaKey: true }],
+    ["middle", "auxclick", { button: 1 }],
+  ] as const)(
+    "offers to copy a to-do link when Electron blocks its %s activation",
+    async (_label, type, options) => {
+      const url = "https://issues.example.com/todo?section=links#details"
+      const openExternal = vi.fn().mockResolvedValue({ ok: false })
+      const fallback = Promise.withResolvers<() => Promise<void>>()
+      mocks.toastError.mockImplementationOnce((_message, options) => {
+        fallback.resolve(options.action.onClick)
+      })
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      mocks.query.data = {
+        extractionEnabled: false,
+        items: [
+          todo({
+            links: [
+              {
+                id: "l1",
+                url,
+                ref: "TASK-1",
+                provider: "web",
+                kind: "link",
+                createdAt: "",
+              },
+            ],
+          }),
+        ],
+      }
+      render(() => <Todos />)
+      const link = screen.getByRole("link", { name: "TASK-1" })
+      const event = new MouseEvent(type, {
+        ...options,
+        bubbles: true,
+        cancelable: true,
+      })
+      expect(fireEvent(link, event)).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+      await waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce())
+      const copy = await fallback.promise
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Couldn't open this link.",
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "Copy link" }),
+        })
+      )
+      await copy()
+      expect(mocks.copyLink).toHaveBeenCalledExactlyOnceWith(url)
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Link copied")
+    }
+  )
+
+  it("hands an approved middle-click to Electron exactly once", () => {
+    const url = "https://github.com/ditto-assistant/ditto-app/issues/42"
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
     vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
     mocks.query.data = {
       extractionEnabled: false,
@@ -278,8 +334,8 @@ describe("Todos", () => {
               id: "l1",
               url,
               ref: "TASK-1",
-              provider: "web",
-              kind: "link",
+              provider: "github",
+              kind: "issue",
               createdAt: "",
             },
           ],
@@ -287,22 +343,16 @@ describe("Todos", () => {
       ],
     }
     render(() => <Todos />)
-    const link = screen.getByRole("link", { name: "TASK-1" })
-    expect(fireEvent.click(link, { metaKey: true })).toBe(true)
-    expect(openExternal).not.toHaveBeenCalled()
-
-    expect(fireEvent.click(link)).toBe(false)
-    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
-    const copy = await fallback.promise
-    expect(mocks.toastError).toHaveBeenCalledWith(
-      "Couldn't open this link.",
-      expect.objectContaining({
-        action: expect.objectContaining({ label: "Copy link" }),
-      })
+    const event = new MouseEvent("auxclick", {
+      button: 1,
+      bubbles: true,
+      cancelable: true,
+    })
+    expect(fireEvent(screen.getByRole("link", { name: "TASK-1" }), event)).toBe(
+      false
     )
-    await copy()
-    expect(mocks.copyLink).toHaveBeenCalledExactlyOnceWith(url)
-    expect(mocks.toastSuccess).toHaveBeenCalledWith("Link copied")
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    expect(mocks.toastError).not.toHaveBeenCalled()
   })
 
   it("never makes a non-http link navigable", () => {

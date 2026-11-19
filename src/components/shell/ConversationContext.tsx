@@ -107,6 +107,7 @@ export default function ConversationContext() {
                   class="context-source"
                   href={source.url}
                   onClick={openDesktopLink}
+                  onAuxClick={openDesktopLink}
                   target="_blank"
                   rel="noopener noreferrer"
                 >

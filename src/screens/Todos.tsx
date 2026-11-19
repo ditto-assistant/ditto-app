@@ -276,6 +276,7 @@ function LinkChip(props: { link: TodoLink; onRemove: () => void }) {
       <a
         href={safeLinkHref(props.link.url)}
         onClick={openDesktopLink}
+        onAuxClick={openDesktopLink}
         target="_blank"
         rel="noopener noreferrer"
         class="truncate underline-offset-2 hover:underline"

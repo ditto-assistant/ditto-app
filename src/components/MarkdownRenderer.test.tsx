@@ -827,15 +827,85 @@ describe("MarkdownRenderer desktop external links", () => {
     }
   )
 
-  it("hands off an approved link without showing an error", async () => {
-    const github = "https://github.com/ditto-assistant/ditto-app"
+  it.each([{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }])(
+    "hands off an approved link once without showing an error: %j",
+    async (modifiers) => {
+      const github = "https://github.com/ditto-assistant/ditto-app"
+      openExternal.mockResolvedValue({ ok: true })
+      render(() => (
+        <MarkdownRenderer>{`[Repository](${github})`}</MarkdownRenderer>
+      ))
+
+      expect(
+        fireEvent.click(
+          screen.getByRole("link", { name: "Repository" }),
+          modifiers
+        )
+      ).toBe(false)
+      await Promise.resolve()
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(github)
+      expect(linkNotices.error).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }])(
+    "offers recovery for a denied desktop modified click: %j",
+    async (modifiers) => {
+      openExternal.mockResolvedValue({ ok: false })
+      render(() => <MarkdownRenderer>{`[Guide](${url})`}</MarkdownRenderer>)
+      expect(
+        fireEvent.click(screen.getByRole("link", { name: "Guide" }), modifiers)
+      ).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+      await waitFor(() =>
+        expect(linkNotices.error).toHaveBeenCalledWith(
+          "Couldn't open this link.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Copy link" }),
+          })
+        )
+      )
+    }
+  )
+
+  it("recovers a denied desktop middle-click and copies the full target", async () => {
+    openExternal.mockResolvedValue({ ok: false })
+    render(() => <MarkdownRenderer>{`[**Guide**](${url})`}</MarkdownRenderer>)
+    expect(
+      fireEvent(
+        screen.getByText("Guide"),
+        new MouseEvent("auxclick", {
+          button: 1,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    ).toBe(false)
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    await waitFor(() => expect(linkNotices.error).toHaveBeenCalled())
+    await linkNotices.error.mock.calls[0][1]?.action?.onClick?.(
+      new MouseEvent("click")
+    )
+    expect(copyTextToClipboardMock).toHaveBeenCalledExactlyOnceWith(url)
+    expect(linkNotices.success).toHaveBeenCalledWith("Link copied")
+  })
+
+  it("hands an approved desktop middle-click to the shell exactly once", async () => {
+    const github =
+      "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
     openExternal.mockResolvedValue({ ok: true })
     render(() => (
       <MarkdownRenderer>{`[Repository](${github})`}</MarkdownRenderer>
     ))
-
     expect(
-      fireEvent.click(screen.getByRole("link", { name: "Repository" }))
+      fireEvent(
+        screen.getByRole("link", { name: "Repository" }),
+        new MouseEvent("auxclick", {
+          button: 1,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
     ).toBe(false)
     await Promise.resolve()
     expect(openExternal).toHaveBeenCalledExactlyOnceWith(github)
@@ -843,12 +913,43 @@ describe("MarkdownRenderer desktop external links", () => {
   })
 
   it.each([
+    [url, 1, false, false],
+    [url, 0, false, true],
+    [url, 2, false, true],
+    [url, 1, true, true],
+    ["https://app.heyditto.ai/chat/123", 1, false, true],
+    ["https://accounts.google.com/o/oauth2/v2/auth", 1, false, true],
+  ])(
+    "preserves native auxiliary behavior for %s (%s, alt=%s, desktop=%s)",
+    (href, button, altKey, desktop) => {
+      if (!desktop) vi.stubGlobal("dittoDesktop", undefined)
+      render(() => <MarkdownRenderer>{`[Guide](${href})`}</MarkdownRenderer>)
+      expect(
+        fireEvent(
+          screen.getByRole("link", { name: "Guide" }),
+          new MouseEvent("auxclick", {
+            button,
+            altKey,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      ).toBe(true)
+      expect(openExternal).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
     ["/chat/123", {}, true],
     ["https://app.heyditto.ai/chat/123", {}, true],
-    [email, { shiftKey: true }, true],
+    [email, { shiftKey: true }, false],
     [email, {}, false],
     ["https://accounts.google.com/o/oauth2/v2/auth", {}, true],
-    [url, { metaKey: true }, true],
+    [url, { metaKey: true }, false],
+    [url, { ctrlKey: true }, false],
+    [url, { shiftKey: true }, false],
+    [url, { altKey: true }, true],
+    [url, { button: 1 }, true],
     [url, {}, false],
   ])(
     "keeps native clicks for %s with %j (desktop %s)",

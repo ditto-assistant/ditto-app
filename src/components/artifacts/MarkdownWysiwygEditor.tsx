@@ -2034,6 +2034,9 @@ export const MarkdownWysiwygEditor: Component<{
           style={{ zoom: documentLayout() ? `${tools.zoom()}%` : undefined }}
           role="textbox"
           aria-label={props.ariaLabel ?? t(msg("Markdown artifact content"))}
+          onAuxClick={(event) => {
+            if (!props.canEdit) followDesktopExternalLink(event)
+          }}
           aria-multiline="true"
           spellcheck="true"
           onPaste={handleMarkdownPaste}

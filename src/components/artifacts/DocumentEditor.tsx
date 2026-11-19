@@ -296,6 +296,9 @@ export default function DocumentEditor(props: {
             canvas = element
           }}
           class="document-content-scroll doc-canvas"
+          onAuxClick={(event) => {
+            if (!canEdit()) followDesktopExternalLink(event)
+          }}
           onClick={(event) => {
             const target =
               event.target instanceof Element

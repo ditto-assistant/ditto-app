@@ -53605,6 +53605,66 @@
     "When you choose Update now, Ditto can finish updating without waiting for slow images to load. Ditto retries interrupted images in your open windows once the new version is ready.": {
       "hash": "3e0a24aa08acbad8",
       "source": "When you choose Update now, Ditto can finish updating without waiting for slow images to load. Ditto retries interrupted images in your open windows once the new version is ready."
+    },
+    "Keep chat navigation in sync": {
+      "hash": "7fb9e5ae61fd3877",
+      "source": "Keep chat navigation in sync"
+    },
+    "Stay in the chat you opened": {
+      "hash": "7114c02d28d2d0f1",
+      "source": "Stay in the chat you opened"
+    },
+    "When you open chats in quick succession, Ditto now keeps the address bar in sync with the chat you opened most recently instead of unexpectedly returning to an earlier chat.": {
+      "hash": "016b46ce6780d221",
+      "source": "When you open chats in quick succession, Ditto now keeps the address bar in sync with the chat you opened most recently instead of unexpectedly returning to an earlier chat."
+    },
+    "Continue a conversation in Discord": {
+      "hash": "a846fea2d7e6b929",
+      "source": "Continue a conversation in Discord"
+    },
+    "From a local Discord chat in Ditto Desktop, choose Open in Discord to jump to the same conversation in the Discord app or web version.": {
+      "hash": "859e9c8725a1d113",
+      "source": "From a local Discord chat in Ditto Desktop, choose Open in Discord to jump to the same conversation in the Discord app or web version."
+    },
+    "Open conversations in Discord": {
+      "hash": "5ac7a59454b7485a",
+      "source": "Open conversations in Discord"
+    },
+    "Make onboarding more reliable": {
+      "hash": "ff148eb5b6a9c807",
+      "source": "Make onboarding more reliable"
+    },
+    "New accounts now wait for a valid feature-settings response before choosing an onboarding flow, instead of treating a temporary loading error as a final answer. If settings remain unavailable, you can still continue to the welcome and terms screen.": {
+      "hash": "77e76c521f89289e",
+      "source": "New accounts now wait for a valid feature-settings response before choosing an onboarding flow, instead of treating a temporary loading error as a final answer. If settings remain unavailable, you can still continue to the welcome and terms screen."
+    },
+    "Wait for feature settings before choosing your setup": {
+      "hash": "7012660512d5909e",
+      "source": "Wait for feature settings before choosing your setup"
+    },
+    "Keep chat links in sync": {
+      "hash": "1ef7a5b685c01cb3",
+      "source": "Keep chat links in sync"
+    },
+    "Open the chat you selected from its URL": {
+      "hash": "19b1777128d05367",
+      "source": "Open the chat you selected from its URL"
+    },
+    "The address bar now updates as soon as you switch chats, even while the new chat is still loading. Copying or reloading the link opens the selected chat, and Back and Forward continue to work as expected.": {
+      "hash": "cc97b861d3108f3a",
+      "source": "The address bar now updates as soon as you switch chats, even while the new chat is still loading. Copying or reloading the link opens the selected chat, and Back and Forward continue to work as expected."
+    },
+    "Finish setup without getting stuck": {
+      "hash": "a2d2623a6b8642c2",
+      "source": "Finish setup without getting stuck"
+    },
+    "Keep a way out of setup in reach": {
+      "hash": "64824e4b15b8f147",
+      "source": "Keep a way out of setup in reach"
+    },
+    "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer.": {
+      "hash": "b60aa714bb4c131a",
+      "source": "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer."
     }
   }
 }
