@@ -96,6 +96,16 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
 // (DITTO-2957 passed every test here while the confirmation never appeared).
 
 import { AccountMergeWizard } from "./AccountMergeWizard"
+import { blockerCopy, moveItems } from "./mergeParts"
+
+// Plain English, with {{params}} filled in, as the app renders without a
+// catalog.
+const identityT = (key: string, params?: Record<string, string | number>) =>
+  params
+    ? key.replace(/\{\{(\w+)\}\}/g, (m, n: string) =>
+        n in params ? String(params[n]) : m
+      )
+    : key
 
 const summary = {
   memories: 842,
@@ -243,19 +253,76 @@ describe("AccountMergeWizard", () => {
   it("can't continue while the account has blockers", async () => {
     state.preview = gmailPreview({
       blockers: [
-        { code: "encrypted_spaces", count: 1 },
+        { code: "retained_traffic_encrypted" },
         { code: "team_endpoints", count: 1 },
       ],
     })
     renderWizard()
     await toSpacesStep()
     expect(screen.getByTestId("merge-blockers")).toHaveTextContent(
-      "Some of its Spaces are encrypted"
+      "It encrypts its retained AI traffic with its own key"
     )
     expect(screen.getByTestId("merge-blockers")).toHaveTextContent(
       "A team's inference endpoint saves into one of its Spaces"
     )
     expect(screen.getByTestId("merge-spaces-continue")).toBeDisabled()
+  })
+
+  // Encryption is one-way: no blocker may tell anyone to turn it off.
+  it.each([
+    "encrypted_spaces",
+    "retained_traffic_encrypted",
+    "team_encrypted_spaces",
+    "encryption_unsupported",
+    "encryption_changing",
+    "encryption_key_unavailable",
+    "encryption_unavailable",
+  ])(
+    "explains the %s blocker without asking to turn encryption off",
+    (code) => {
+      const copy = blockerCopy(identityT as never, { code })
+      expect(copy.title).not.toBe(
+        "Something needs attention before it can be merged"
+      )
+      expect(`${copy.title} ${copy.fix}`.toLowerCase()).not.toMatch(
+        /turn (off|their) encryption|turn encryption off|disable encryption/
+      )
+    }
+  )
+
+  it("says an encrypted Space stays encrypted, and so does what it joins", () => {
+    const encrypted = { ...summary, encrypted: true }
+    const items = moveItems(identityT as never, {
+      spaces: [
+        { source: "main", appId: "", name: "", main: true, summary: encrypted },
+        {
+          source: "work",
+          appId: "work",
+          name: "Work",
+          main: false,
+          summary: encrypted,
+        },
+        {
+          source: "notes",
+          appId: "notes",
+          name: "Notes",
+          main: false,
+          summary,
+        },
+      ],
+      choiceFor: (source) =>
+        source === "main"
+          ? { action: "merge", into: "main" }
+          : { action: "move" },
+      intoName: () => "Taylor's personal Space",
+      credits: 0,
+    })
+    expect(items[0].detail).toContain(
+      "Stays encrypted. Taylor's personal Space will be encrypted too."
+    )
+    expect(items[1].detail).toContain("Stays encrypted.")
+    expect(items[1].detail).not.toContain("will be encrypted too")
+    expect(items[2].detail).not.toContain("encrypted")
   })
 
   it("enables the merge once the source email is typed, in any case", async () => {

@@ -17,7 +17,28 @@ describe("merge error copy", () => {
     [400, "space_merge_confirm_mismatch", "The name doesn't match"],
     [404, "space_merge_not_found", "This Space isn't available"],
     [400, "space_merge_same_space", "A Space can't merge into itself"],
-    [409, "space_merge_encrypted", "Encrypted Spaces can't be merged"],
+    [409, "space_merge_encrypted", "Encrypted Spaces can't be merged yet"],
+    [409, "space_merge_encrypted_shared", "That Space is shared"],
+    [
+      409,
+      "space_merge_encryption_unavailable",
+      "Encrypted Spaces can't be merged right now",
+    ],
+    [
+      409,
+      "account_merge_encrypted_target_vault",
+      "The account you're keeping needs a vault",
+    ],
+    [
+      409,
+      "account_merge_encrypted_target_shared",
+      "A Space you chose is shared",
+    ],
+    [
+      409,
+      "account_merge_encryption_unavailable",
+      "Encrypted Spaces can't be moved right now",
+    ],
     [409, "space_merge_team_space", "Team Spaces can't be merged here"],
     [500, "space_merge_failed", "The merge didn't finish"],
     [400, "account_merge_invalid", "Check where each Space goes"],
@@ -46,6 +67,21 @@ describe("merge error copy", () => {
     expect(ue.referenceId).toBe(`ref-${code}`)
     // The backend's own wording never reaches the screen.
     expect(`${ue.title} ${ue.message}`).not.toContain("internal")
+  })
+
+  // Encryption is one-way: no merge refusal may tell anyone to turn it off.
+  it.each([
+    "space_merge_encrypted",
+    "space_merge_encrypted_shared",
+    "space_merge_encryption_unavailable",
+    "account_merge_encrypted_target_vault",
+    "account_merge_encrypted_target_shared",
+    "account_merge_encryption_unavailable",
+  ])("%s never asks to turn encryption off", (code) => {
+    const ue = toUserFacingError(backend(409, code))
+    expect(`${ue.title} ${ue.message}`.toLowerCase()).not.toMatch(
+      /turn (off|their) encryption|turn encryption off|disable encryption/
+    )
   })
 
   it.each(["space_merge_saving", "account_merge_saving"])(

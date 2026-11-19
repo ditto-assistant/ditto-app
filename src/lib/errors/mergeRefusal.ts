@@ -30,6 +30,16 @@ const wait = (title: string, message: string): Verdict => ({
   reportable: false,
 })
 
+// Encryption could not be arranged this time; nothing changed, and trying
+// again later can work.
+const unavailable = (title: string, message: string): Verdict => ({
+  title,
+  message,
+  action: "retry",
+  retryable: true,
+  reportable: false,
+})
+
 // Also what a failed retry of the finishing step answers, after the data
 // has moved, so it doesn't claim nothing changed.
 const failed = (t: TranslateFn): Verdict => ({
@@ -70,14 +80,30 @@ export function mergeRefusal(
         t(msg("A Space can't merge into itself")),
         t(msg("Choose a different Space to merge into."))
       )
+    // Older backends refused encrypted Spaces with this code. Encryption
+    // can't be turned off, so the copy never asks for that.
     case "space_merge_encrypted":
       return refused(
-        t(msg("Encrypted Spaces can't be merged")),
+        t(msg("Encrypted Spaces can't be merged yet")),
         t(
           msg(
-            "Turn off encryption for both Spaces in Settings › Privacy & security, then try again."
+            "Ditto is being updated to merge encrypted Spaces. Try again in a little while."
           )
         )
+      )
+    case "space_merge_encrypted_shared":
+      return fix(
+        t(msg("That Space is shared")),
+        t(
+          msg(
+            "Merging an encrypted Space into it would encrypt it, and encrypted Spaces can't be shared. Stop sharing it first, or choose another Space."
+          )
+        )
+      )
+    case "space_merge_encryption_unavailable":
+      return unavailable(
+        t(msg("Encrypted Spaces can't be merged right now")),
+        t(msg("Nothing was changed. Try again later."))
       )
     case "space_merge_saving":
       return wait(
@@ -152,6 +178,32 @@ export function mergeRefusal(
       return refused(
         t(msg("This account can't be merged yet")),
         t(msg("Resolve the items the merge lists, then try again."))
+      )
+    case "account_merge_encrypted_target_vault":
+      return {
+        ...refused(
+          t(msg("The account you're keeping needs a vault")),
+          t(
+            msg(
+              "Encrypted Spaces stay encrypted, so that account needs a vault to keep their keys. Sign in to it, set one up in Settings › Privacy & security › Secrets, then try again."
+            )
+          )
+        ),
+        action: "update_settings",
+      }
+    case "account_merge_encrypted_target_shared":
+      return fix(
+        t(msg("A Space you chose is shared")),
+        t(
+          msg(
+            "An encrypted Space would merge into it and encrypt it, and encrypted Spaces can't be shared. Stop sharing that Space, or move the encrypted Space as a Space of its own."
+          )
+        )
+      )
+    case "account_merge_encryption_unavailable":
+      return unavailable(
+        t(msg("Encrypted Spaces can't be moved right now")),
+        t(msg("Nothing was changed. Try again later."))
       )
     default:
       return undefined

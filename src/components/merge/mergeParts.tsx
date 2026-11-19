@@ -422,14 +422,65 @@ export function blockerCopy(
           )
         ),
       }
+    // Encrypted Spaces merge and stay encrypted. Older backends refused them
+    // with this code; the app says to wait for the update, never to turn
+    // encryption off, which nothing can do.
     case "encrypted_spaces":
       return {
         title: t(msg("Some of its Spaces are encrypted")),
         fix: t(
           msg(
-            "Turn off encryption in Settings › Privacy & security while signed in to that account."
+            "Ditto is being updated to move encrypted Spaces. Try again in a little while."
           )
         ),
+      }
+    case "retained_traffic_encrypted":
+      return {
+        title: t(msg("It encrypts its retained AI traffic with its own key")),
+        fix: t(
+          msg(
+            "That key can't move to another account yet. Send feedback from Settings › Help and feedback so the team can help."
+          )
+        ),
+      }
+    case "team_encrypted_spaces":
+      return {
+        title: t(msg("A team's encryption key protects some of its Spaces")),
+        fix: t(
+          msg(
+            "That key belongs to the team and doesn't move. Send feedback from Settings › Help and feedback so the team can help."
+          )
+        ),
+      }
+    case "encryption_unsupported":
+      return {
+        title: t(msg("Some of its Spaces use an earlier kind of encryption")),
+        fix: t(
+          msg(
+            "Those Spaces can't move yet. Send feedback from Settings › Help and feedback so the team can update them."
+          )
+        ),
+      }
+    case "encryption_changing":
+      return {
+        title: t(msg("The encryption of some of its Spaces is being changed")),
+        fix: t(msg("Try again once Ditto support has finished.")),
+      }
+    case "encryption_key_unavailable":
+      return {
+        title: t(
+          msg("Ditto can't open the key of some of its encrypted Spaces")
+        ),
+        fix: t(
+          msg(
+            "Moving them now could leave them unreadable, so the merge waits. Try again later."
+          )
+        ),
+      }
+    case "encryption_unavailable":
+      return {
+        title: t(msg("Encrypted Spaces can't be moved right now")),
+        fix: t(msg("Nothing has changed. Try again later.")),
       }
     case "credits_reserved":
       return {
@@ -673,14 +724,23 @@ export function moveItems(
               })
             : t(msg("{{space}} → moves as its own Space"), { space: name })
       const parts = summaryParts(t, space.summary)
+      const counts = options.withoutCounts
+        ? undefined
+        : parts.length > 0
+          ? parts.join(" · ")
+          : t(msg("Empty"))
+      // An encrypted Space stays encrypted, and so does what it joins.
+      const encryption = !space.summary.encrypted
+        ? undefined
+        : action === "merge"
+          ? t(msg("Stays encrypted. {{into}} will be encrypted too."), {
+              into: options.intoName(choice?.into || MERGE_INTO_MAIN),
+            })
+          : t(msg("Stays encrypted."))
       return {
         key: space.source,
         title,
-        detail: options.withoutCounts
-          ? undefined
-          : parts.length > 0
-            ? parts.join(" · ")
-            : t(msg("Empty")),
+        detail: [counts, encryption].filter(Boolean).join(" · ") || undefined,
       }
     })
   if (options.credits > 0)
