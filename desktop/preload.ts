@@ -6,12 +6,16 @@ import { identityBridge } from "./identity/preload"
 import { computerLivePreload } from "./preloadComputerLive"
 import { edgeNodePreload } from "./preloadEdgeNode"
 
-type DesktopCommand = "new-chat" | "settings"
+type DesktopCommand = "new-chat" | "settings" | "find-in-page"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
 type AuthSessionClearResult = { ok: true } | { error: string; ok: false }
 type SmokeHookResult = { ok: true } | { error: string; ok: false }
 
-const DESKTOP_COMMANDS = new Set<DesktopCommand>(["new-chat", "settings"])
+const DESKTOP_COMMANDS = new Set<DesktopCommand>([
+  "new-chat",
+  "settings",
+  "find-in-page",
+])
 
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
@@ -119,6 +123,17 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     schedule: (uid: string, reviewID: string) =>
       ipcRenderer.invoke("desktop:legacy-import", "schedule", uid, reviewID),
     restart: () => ipcRenderer.invoke("desktop:legacy-import", "restart"),
+  },
+  onFindClosed(callback: () => void) {
+    const listener = () => callback()
+    ipcRenderer.on("desktop:find-closed", listener)
+    return () => ipcRenderer.removeListener("desktop:find-closed", listener)
+  },
+  openFindInPage() {
+    return ipcRenderer.invoke("desktop:open-find-in-page")
+  },
+  closeFindInPage() {
+    return ipcRenderer.invoke("desktop:close-find-in-page")
   },
   openExternal(url: string): Promise<ExternalOpenResult> {
     return ipcRenderer.invoke("desktop:open-external", url)

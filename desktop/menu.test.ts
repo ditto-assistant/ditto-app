@@ -52,6 +52,16 @@ function roles(items: MenuItemConstructorOptions[]): string[] {
 }
 
 describe("buildDesktopMenuTemplate", () => {
+  it("offers Find in Page on both platforms", () => {
+    for (const isMac of [false, true]) {
+      const { commands, template } = buildMenu({ isMac })
+      const find = child(template, "View", "Find in Page…")
+      expect(find.accelerator).toBe("CmdOrCtrl+F")
+      find.click?.(undefined as never, undefined, undefined as never)
+      expect(commands).toEqual(["find-in-page"])
+    }
+  })
+
   it("wires common desktop commands to renderer command events", () => {
     const { commands, template } = buildMenu()
 

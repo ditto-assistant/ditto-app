@@ -42,13 +42,16 @@ export default defineConfig({
     build: {
       outDir: "dist-electron/preload",
       lib: {
-        entry: resolve(configDir, "desktop/preload.ts"),
+        entry: {
+          preload: resolve(configDir, "desktop/preload.ts"),
+          find: resolve(configDir, "desktop/findPreload.ts"),
+        },
         formats: ["cjs"],
       },
       rollupOptions: {
         external: ["electron"],
         output: {
-          entryFileNames: "preload.cjs",
+          entryFileNames: "[name].cjs",
         },
       },
     },

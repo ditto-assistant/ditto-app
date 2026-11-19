@@ -1,6 +1,6 @@
 import type { MenuItemConstructorOptions } from "electron"
 
-export type DesktopCommand = "new-chat" | "settings"
+export type DesktopCommand = "new-chat" | "settings" | "find-in-page"
 
 interface DesktopMenuOptions {
   appName: string
@@ -106,6 +106,12 @@ export function buildDesktopMenuTemplate({
               { role: "toggleDevTools" },
               { type: "separator" },
             ] satisfies MenuItemConstructorOptions[])),
+        {
+          accelerator: "CmdOrCtrl+F",
+          label: "Find in Page…",
+          click: () => onCommand("find-in-page"),
+        },
+        { type: "separator" },
         { role: "resetZoom" },
         { role: "zoomIn" },
         { role: "zoomOut" },

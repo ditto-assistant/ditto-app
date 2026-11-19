@@ -10,6 +10,7 @@ import {
 } from "electron"
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
+import { installDesktopFindInPage } from "./findInPage"
 import { readDeviceNetworkStatus } from "./transport/status"
 import { installLegacyImport } from "./legacyImport"
 import { registerDesktopCapabilities } from "./capabilities"
@@ -715,6 +716,30 @@ function createMainWindow(): BrowserWindow {
 
   return mainWindow
 }
+
+installDesktopFindInPage({
+  ipcMain,
+  trustedSender,
+  fromContents: BrowserWindow.fromWebContents,
+  createWindow: (parent) =>
+    new BrowserWindow({
+      parent,
+      show: false,
+      frame: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      title: "Find in page",
+      width: 400,
+      height: 48,
+      webPreferences: createSecureWebPreferences({
+        devTools: !app.isPackaged,
+        preload: resolve(desktopMainDir, "../preload/find.cjs"),
+      }),
+    }),
+})
 
 ipcMain.handle("desktop:open-external", async (event, url: unknown) => {
   if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
