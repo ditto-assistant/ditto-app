@@ -59,11 +59,15 @@ function kgKey(kg?: Accessor<string>): string {
 // Owner-side sharing hooks take an optional `kg` accessor — the appID of a
 // dedicated graph to configure, or "" for the user's main memory. The kg is part
 // of the query key so switching graphs refetches that graph's settings.
+// Friend shares exist only for main memory. The backend refuses the read for a
+// company Space (403), and the sharing panel never shows them for any other
+// Space, so only main memory asks.
 export function useKnowledgeGraphFriendShares(kg?: Accessor<string>) {
   return useDittoQuery({
     queryKey: () => [...knowledgeGraphFriendSharesQueryKey, kgKey(kg)],
     url: (userId) => `/api/v4/users/${userId}/kg/friend-shares${kgSuffix(kg)}`,
     schema: KnowledgeGraphFriendSharesSchema,
+    enabled: () => kgKey(kg) === "",
     staleTime: 60 * 1000,
   })
 }
