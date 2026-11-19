@@ -1262,6 +1262,18 @@ export default function WorkbookEditor(props: {
 
         const key = event.key.toLowerCase()
         if (
+          key === "s" &&
+          event.metaKey !== event.ctrlKey &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          !event.altKey &&
+          !event.shiftKey
+        ) {
+          event.preventDefault()
+          if (!event.repeat) void saveToLibrary()
+          return
+        }
+        if (
           key === "f" &&
           event.metaKey !== event.ctrlKey &&
           !event.defaultPrevented &&
