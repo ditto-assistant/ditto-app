@@ -384,13 +384,52 @@ export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
   if (!url) return false
   if (url.protocol === "discord:")
-    return /^discord:\/\/-\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(url.href)
+    return /^discord:\/\/-\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(
+      url.href
+    )
   if (url.protocol !== "https:") return false
   if (url.hostname === "discord.com")
-    return /^\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(url.pathname) && !url.search && !url.hash && !url.username && !url.password && !url.port
+    return (
+      /^\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(
+        url.pathname
+      ) &&
+      !url.search &&
+      !url.hash &&
+      !url.username &&
+      !url.password &&
+      !url.port
+    )
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)
+  )
+}
+
+export function shouldDownloadAccountExport(
+  sourceURL: string,
+  targetURL: string,
+  desktopAppOrigin: string
+): boolean {
+  if (!isTrustedAppURL(sourceURL, desktopAppOrigin)) return false
+
+  const exportID = parseURL(sourceURL)?.pathname.match(
+    /^\/account-export\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i
+  )?.[1]
+  const target = parseURL(targetURL)
+  if (!exportID || !target || target.protocol !== "https:") return false
+
+  // The export service returns a single-use ticket on the API origin.
+  const apiHost =
+    /^(?:api|staging-api|(?:pr|be|br)-[1-9]\d*-api)\.heyditto\.ai$/
+  return (
+    apiHost.test(target.hostname) &&
+    !target.port &&
+    !target.username &&
+    !target.password &&
+    !target.hash &&
+    target.pathname === `/api/v5/account-export-archives/${exportID}` &&
+    target.searchParams.size === 1 &&
+    /^[\w-]+$/.test(target.searchParams.get("ticket") ?? "")
   )
 }
 

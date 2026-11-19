@@ -11,6 +11,7 @@ import {
   isAuthPopupURL,
   isTrustedAppURL,
   resolveDesktopAppURL,
+  shouldDownloadAccountExport,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
   shouldInjectDesktopContentSecurityPolicy,
@@ -118,6 +119,65 @@ describe("desktop security policy", () => {
         releaseChannel: "development",
       }).toString()
     ).toBe("https://assistant.heyditto.ai/")
+  })
+
+  it("accepts a ticket for the export open in the trusted desktop app", () => {
+    const id = "00000000-0000-4000-8000-000000000001"
+    const page = `${hostedOrigin}/account-export/${id}`
+    for (const host of [
+      "api.heyditto.ai",
+      "staging-api.heyditto.ai",
+      "pr-4159-api.heyditto.ai",
+      "be-4559-api.heyditto.ai",
+      "br-4159-api.heyditto.ai",
+    ]) {
+      expect(
+        shouldDownloadAccountExport(
+          page,
+          `https://${host}/api/v5/account-export-archives/${id}?ticket=ab_c-123`,
+          hostedOrigin
+        ),
+        host
+      ).toBe(true)
+    }
+  })
+
+  it("rejects archive URLs outside the matching export, API hosts and ticket format", () => {
+    const id = "00000000-0000-4000-8000-000000000001"
+    const page = `${hostedOrigin}/account-export/${id}`
+    const archive = `https://api.heyditto.ai/api/v5/account-export-archives/${id}`
+    for (const [source, target] of [
+      [`${hostedOrigin}/chat`, `${archive}?ticket=fixture`],
+      [
+        `https://untrusted.test/account-export/${id}`,
+        `${archive}?ticket=fixture`,
+      ],
+      [page, `${archive.replace(/1$/, "2")}?ticket=fixture`],
+      [page, archive],
+      [page, `${archive}?ticket=`],
+      [page, `${archive}?ticket=un%20safe`],
+      [page, `${archive}?ticket=fixture&ticket=second`],
+      [page, `${archive}?ticket=fixture#unexpected`],
+      [page, `${archive.replace("https:", "http:")}?ticket=fixture`],
+      [page, `${archive.replace(".ai/", ".ai:4433/")}?ticket=fixture`],
+      [
+        page,
+        `${archive.replace("api.heyditto.ai", "user@api.heyditto.ai")}?ticket=fixture`,
+      ],
+      [
+        page,
+        `${archive.replace("api.heyditto.ai", "files.heyditto.ai")}?ticket=fixture`,
+      ],
+      [
+        page,
+        `${archive.replace(".ai/", ".ai.lookalike.test/")}?ticket=fixture`,
+      ],
+    ]) {
+      expect(
+        shouldDownloadAccountExport(source, target, hostedOrigin),
+        target
+      ).toBe(false)
+    }
   })
 
   it("prefers the runtime desktop URL over the build-time URL", () => {
@@ -317,16 +377,46 @@ describe("desktop security policy", () => {
   })
 
   it("blocks unsafe external protocols and lookalike domains", () => {
-    expect(isAllowedExternalURL("discord://-/channels/@me/12345678901234567")).toBe(true)
-    expect(isAllowedExternalURL("Discord://-/channels/@me/12345678901234567")).toBe(true)
-    expect(isAllowedExternalURL("discord:\n//-/channels/@me/12345678901234567")).toBe(false)
-    expect(isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567")).toBe(true)
-    expect(isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567?redirect=evil")).toBe(false)
-    expect(isAllowedExternalURL("https://discord.com:8080/channels/@me/12345678901234567")).toBe(false)
-    expect(isAllowedExternalURL("https://user:pass@discord.com/channels/@me/12345678901234567")).toBe(false)
-    expect(isAllowedExternalURL("discord://-/channels/12345678901234567/12345678901234568/threads/12345678901234569")).toBe(true)
-    expect(isAllowedExternalURL("discord://-/channels/@me/12345678901234567/../../evil")).toBe(false)
-    expect(isAllowedExternalURL("discord://evil.example/channels/12345678901234567")).toBe(false)
+    expect(
+      isAllowedExternalURL("discord://-/channels/@me/12345678901234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("Discord://-/channels/@me/12345678901234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("discord:\n//-/channels/@me/12345678901234567")
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL(
+        "https://discord.com/channels/@me/12345678901234567?redirect=evil"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL(
+        "https://discord.com:8080/channels/@me/12345678901234567"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL(
+        "https://user:pass@discord.com/channels/@me/12345678901234567"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL(
+        "discord://-/channels/12345678901234567/12345678901234568/threads/12345678901234569"
+      )
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL(
+        "discord://-/channels/@me/12345678901234567/../../evil"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL("discord://evil.example/channels/12345678901234567")
+    ).toBe(false)
     expect(
       isAllowedExternalURL("http://checkout.stripe.com/session/test")
     ).toBe(false)

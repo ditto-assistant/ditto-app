@@ -48,6 +48,7 @@ import {
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   isAllowedExternalURL,
   resolveDesktopAppURL,
+  shouldDownloadAccountExport,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
   withDesktopContentSecurityPolicy,
@@ -466,7 +467,9 @@ async function openExternalAllowlisted(url: string): Promise<boolean> {
   if (/^discord:\/\//i.test(url)) {
     const parsed = new URL(url)
     const web = `https://discord.com${parsed.pathname}`
-    if (!await Promise.resolve(app.getApplicationNameForProtocol(parsed.href))) {
+    if (
+      !(await Promise.resolve(app.getApplicationNameForProtocol(parsed.href)))
+    ) {
       await shell.openExternal(web)
       return true
     }
@@ -552,6 +555,18 @@ function installNavigationGuards(contents: WebContents): void {
 
     event.preventDefault()
     if (decision === "open-external") {
+      if (
+        desktopAppWebContents.has(contents) &&
+        shouldDownloadAccountExport(
+          contents.getURL(),
+          navigationURL,
+          desktopAppURL.origin
+        )
+      ) {
+        contents.downloadURL(navigationURL)
+        return
+      }
+
       openExternalAllowlisted(navigationURL).catch((error) => {
         logDesktopError("Failed to open external navigation URL", error)
       })
