@@ -26,6 +26,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import type ConnectorChatSurfaceComponent from "@/components/shell/ConnectorChatSurface"
 import {
   canSendLocally,
+  discordConversationURLs,
   isLocalSessionID,
   type LocalConversation,
   localError,
@@ -292,6 +293,15 @@ export function LocalChatSurface(props: {
       setPacketBusy(false)
     }
   }
+  const openInDiscord = async () => {
+    const urls = selection().conversation && discordConversationURLs(selection().conversation!)
+    if (!urls) return
+    try {
+      const result = await window.dittoDesktop?.openExternal(urls.app)
+      if (result?.ok) return
+    } catch { /* The Discord app may not be installed. */ }
+    await window.dittoDesktop?.openExternal(urls.web)
+  }
   return (
     <section
       class="ditto-integrated-chat"
@@ -438,6 +448,11 @@ export function LocalChatSurface(props: {
         </Show>
       </Show>
       <Show when={selection().conversation && state()?.status?.connected}>
+        <Show when={service() === "discord" && discordConversationURLs(selection().conversation!)}>
+          <button type="button" onClick={() => void openInDiscord()}>
+            Open in Discord
+          </button>
+        </Show>
         <div class="connector-destination-shelf ditto-local-destination-shelf">
           <div class="connector-mode-toggle" role="group" aria-label="Send to">
             <button

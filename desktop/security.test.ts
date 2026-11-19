@@ -317,6 +317,10 @@ describe("desktop security policy", () => {
   })
 
   it("blocks unsafe external protocols and lookalike domains", () => {
+    expect(isAllowedExternalURL("discord://channels/@me/12345678901234567")).toBe(true)
+    expect(isAllowedExternalURL("discord://channels/12345678901234567/12345678901234568/threads/12345678901234569")).toBe(true)
+    expect(isAllowedExternalURL("discord://channels/@me/12345678901234567/../../evil")).toBe(false)
+    expect(isAllowedExternalURL("discord://evil.example/channels/12345678901234567")).toBe(false)
     expect(
       isAllowedExternalURL("http://checkout.stripe.com/session/test")
     ).toBe(false)
