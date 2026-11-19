@@ -690,10 +690,40 @@ describe("MarkdownRenderer link text formatting", () => {
     },
     { desktop: true, href: "/companies/join", follow: false },
     { desktop: true, href: "/companies/join/team-42/extra", follow: false },
+    ...[
+      "/chat",
+      "/chat/thread-42",
+      "/files/docs?artifact=file-42&owner=main",
+      "/talk/@peyton/agent_main",
+      "/settings/workflows?recipe=weekly-review",
+      "/connections/apps?connect=notion&connectSource=composio",
+    ].map((path) => ({
+      desktop: true,
+      href: `${path}${path.includes("?") ? "&" : "?"}apiBase=${encodeURIComponent(getAPIBaseURL() === "https://api.heyditto.ai" ? "https://staging-api.heyditto.ai" : "https://api.heyditto.ai")}`,
+      follow: false,
+      deploymentChange: true,
+    })),
+    {
+      desktop: true,
+      href: `/chat?apiBase=${encodeURIComponent(getAPIBaseURL())}`,
+      follow: true,
+    },
     { desktop: true, href: "/chat/thread-42", metaKey: true, follow: false },
   ])(
     "routes supported plain desktop link clicks in the current deployment (%j)",
-    async ({ desktop, href, follow, metaKey }) => {
+    async ({
+      desktop,
+      href,
+      follow,
+      metaKey,
+      deploymentChange,
+    }: {
+      desktop: boolean
+      href: string
+      follow: boolean
+      metaKey?: boolean
+      deploymentChange?: boolean
+    }) => {
       vi.stubGlobal(
         "dittoDesktop",
         desktop ? { platform: "electron" } : undefined
@@ -716,6 +746,7 @@ describe("MarkdownRenderer link text formatting", () => {
         const link = screen.getByRole("link", { name: "Open destination" })
         expect(link).toHaveAttribute("target", "_blank")
         const defaultAllowed = fireEvent.click(link, { metaKey })
+        if (deploymentChange) expect(defaultAllowed).toBe(true)
         if (follow) {
           expect(defaultAllowed).toBe(false)
           const { pathname, search, hash } = new URL(href, window.location.href)

@@ -15,10 +15,11 @@ const productionAppOrigins = new Set([
 
 function isSupportedPath(link: HTMLAnchorElement): boolean {
   const { pathname, search } = link
+  const linkAPIBase = readDevAPIBaseURLFromSearch(search)
+  // A different deployment selection is applied at startup, outside the router.
+  if (linkAPIBase && linkAPIBase !== getAPIBaseURL()) return false
   if (/^\/companies\/join\/[^/]+\/?$/.test(pathname)) {
-    const inviteAPIBase = readDevAPIBaseURLFromSearch(search)
-    // A new deployment selection is applied at startup, outside the router.
-    return !inviteAPIBase || inviteAPIBase === getAPIBaseURL()
+    return true
   }
   if (/^\/(?:settings|connections)\/apps\/?$/.test(pathname)) {
     const params = new URLSearchParams(search)
