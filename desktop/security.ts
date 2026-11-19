@@ -380,6 +380,7 @@ export function isAuthPopupNavigationURL(
 }
 
 export function isAllowedExternalURL(value: string): boolean {
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false
   const url = parseURL(value)
   if (!url) return false
   if (url.protocol === "discord:")

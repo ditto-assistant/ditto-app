@@ -464,14 +464,16 @@ async function openExternalAllowlisted(url: string): Promise<boolean> {
   }
 
   if (/^discord:\/\//i.test(url)) {
-    const web = url.replace(/^discord:\/\/-\//i, "https://discord.com/")
-    if (!await Promise.resolve(app.getApplicationNameForProtocol(url))) {
+    const parsed = new URL(url)
+    const web = `https://discord.com${parsed.pathname}`
+    if (!await Promise.resolve(app.getApplicationNameForProtocol(parsed.href))) {
       await shell.openExternal(web)
       return true
     }
     try {
-      await shell.openExternal(url)
-    } catch {
+      await shell.openExternal(parsed.href)
+    } catch (error) {
+      logDesktopError("Failed to open Discord app link", error)
       await shell.openExternal(web)
     }
     return true
