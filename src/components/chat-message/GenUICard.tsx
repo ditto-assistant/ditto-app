@@ -166,6 +166,10 @@ const GenUISectionView: Component<{
                           event.stopPropagation()
                           props.onOpenLink(event)
                         }}
+                        onAuxClick={(event) => {
+                          event.stopPropagation()
+                          props.onOpenLink(event)
+                        }}
                       >
                         Open
                       </a>

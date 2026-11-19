@@ -300,3 +300,43 @@ describe("document find workflows", () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 })
+
+it.each([false, true])(
+  "handles middle-click source links only in read mode (editable=%s)",
+  (canEdit) => {
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    const url = "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
+    const setContent = vi.fn()
+    try {
+      render(() => (
+        <DocumentEditor
+          content={`[Repository](${url})`}
+          setContent={setContent}
+          onSave={vi.fn()}
+          restoreToken={0}
+          imageHydrationToken={0}
+          canEdit={canEdit}
+          showToolbar={false}
+        />
+      ))
+      flush()
+      const link = screen.getByRole("link", { name: "Repository" })
+      expect(
+        fireEvent(
+          link,
+          new MouseEvent("auxclick", {
+            button: 1,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      ).toBe(canEdit)
+      if (canEdit) expect(openExternal).not.toHaveBeenCalled()
+      else expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+      expect(setContent).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+)

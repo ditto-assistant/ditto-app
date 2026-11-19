@@ -869,6 +869,7 @@ function AccountLanding(props: {
                       target="_blank"
                       rel="noreferrer"
                       onClick={openDesktopLink}
+                      onAuxClick={openDesktopLink}
                     >
                       {link.title}
                     </a>

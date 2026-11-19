@@ -257,3 +257,37 @@ describe("Markdown formatting toolbar", () => {
     expect(toolbar.scrollLeft).toBe(42)
   })
 })
+
+it.each([false, true])(
+  "handles middle-click source links only in read mode (editable=%s)",
+  (canEdit) => {
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    const url = "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
+    try {
+      const { setCanEdit, content, onSave } = mount(
+        true,
+        `[Repository](${url})`
+      )
+      setCanEdit(canEdit)
+      flush()
+      const link = screen.getByRole("link", { name: "Repository" })
+      expect(
+        fireEvent(
+          link,
+          new MouseEvent("auxclick", {
+            button: 1,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      ).toBe(canEdit)
+      if (canEdit) expect(openExternal).not.toHaveBeenCalled()
+      else expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+      expect(content()).toBe(`[Repository](${url})`)
+      expect(onSave).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+)
