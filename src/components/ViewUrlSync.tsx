@@ -73,8 +73,7 @@ function writeAddressBar(url: string, replace: boolean, state?: unknown) {
     const base =
       state && typeof state === "object" ? { ...(state as object) } : {}
     if (replace) {
-      const depth = (window.history.state as { _depth?: number } | null)
-        ?._depth
+      const depth = (window.history.state as { _depth?: number } | null)?._depth
       window.history.replaceState({ ...base, _depth: depth }, "", url)
     } else {
       window.history.pushState(base, "", url)

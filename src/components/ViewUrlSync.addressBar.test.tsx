@@ -156,9 +156,12 @@ describe("ViewUrlSync writes the selected chat to the address bar at once", () =
       expect(addressBar()).toBe(`/chat/${agent}`)
     }
     // The router follows each one by replacing that entry, adding none.
-    expect(navigate).toHaveBeenLastCalledWith(`/chat/${DANA}?graph=team-space`, {
-      replace: true,
-    })
+    expect(navigate).toHaveBeenLastCalledWith(
+      `/chat/${DANA}?graph=team-space`,
+      {
+        replace: true,
+      }
+    )
   })
 
   it("writes a switch back to a chat whose own write is still held", () => {
@@ -184,14 +187,17 @@ describe("ViewUrlSync writes the selected chat to the address bar at once", () =
     expect(addressBar()).toBe(`/chat/${ALEX}`)
   })
 
-  it.each([TAYLOR, DANA, ALEX])("reloading /chat/%s opens that agent", (agent) => {
-    setPathname(`/chat/${agent}`)
-    flush()
-    window.history.replaceState(null, "", `/chat/${agent}?graph=team-space`)
-    mount()
-    expect(threadId()).toBe(agent)
-    expect(navigate).not.toHaveBeenCalled()
-  })
+  it.each([TAYLOR, DANA, ALEX])(
+    "reloading /chat/%s opens that agent",
+    (agent) => {
+      setPathname(`/chat/${agent}`)
+      flush()
+      window.history.replaceState(null, "", `/chat/${agent}?graph=team-space`)
+      mount()
+      expect(threadId()).toBe(agent)
+      expect(navigate).not.toHaveBeenCalled()
+    }
+  )
 
   it("opens the chat Back returns to, though its own write never landed", async () => {
     const surfaces = mount()
