@@ -53641,6 +53641,18 @@
     "Wait for feature settings before choosing your setup": {
       "hash": "7012660512d5909e",
       "source": "Wait for feature settings before choosing your setup"
+    },
+    "Keep chat links in sync": {
+      "hash": "1ef7a5b685c01cb3",
+      "source": "Keep chat links in sync"
+    },
+    "Open the chat you selected from its URL": {
+      "hash": "19b1777128d05367",
+      "source": "Open the chat you selected from its URL"
+    },
+    "The address bar now updates as soon as you switch chats, even while the new chat is still loading. Copying or reloading the link opens the selected chat, and Back and Forward continue to work as expected.": {
+      "hash": "cc97b861d3108f3a",
+      "source": "The address bar now updates as soon as you switch chats, even while the new chat is still loading. Copying or reloading the link opens the selected chat, and Back and Forward continue to work as expected."
     }
   }
 }
