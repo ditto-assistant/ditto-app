@@ -973,6 +973,30 @@
   flex: 1;
   min-width: 0;
 }
+/* Skip setup while chat setup holds back the navigation (DITTO-2985): a
+   quiet text button, never an icon a new account has to guess at. */
+.header-skip-setup {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 36px;
+  border: 1px solid var(--app-line, var(--app-border, transparent));
+  border-radius: 8px;
+  padding: 0 12px;
+  color: var(--app-ink);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.header-skip-setup:hover {
+  background: var(--app-studio-hover, var(--app-raised));
+}
+@media (pointer: coarse) {
+  .header-skip-setup {
+    min-height: 44px;
+  }
+}
 .studio-breadcrumbs {
   display: flex;
   align-items: center;

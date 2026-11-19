@@ -25,6 +25,7 @@ import {
   Users,
 } from "@/components/shell/AppIcons"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { useRecordSetupAgents } from "@/components/onboarding/useRecordSetupAgents"
 import { Button } from "@/components/ui/button"
 import {
   latestUpdatedCard,
@@ -33,6 +34,7 @@ import {
   useAgentRoster,
   useDismissAgentRoster,
 } from "@/hooks/useAgentRoster"
+import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
@@ -112,6 +114,9 @@ export function AgentRosterCard(props: {
   const dismiss = useDismissAgentRoster()
   const surfaces = useSurfaceCoordinator()
   const { registerThreadMetadata } = useThreads()
+  // An answer on any team, during setup, is setup's agents answer.
+  const recordSetupAgents = useRecordSetupAgents()
+  const { user } = useAuth()
 
   const state = () => queryData(roster)
   // The roster's newest text: the server's, unless a later update result or
@@ -160,9 +165,11 @@ export function AgentRosterCard(props: {
     }
     inFlight.add(key)
     setRow(key, { pending: true })
+    const uid = user()?.uid
     try {
       await add.mutate({ rosterId: id, agent })
       setRow(key, undefined)
+      recordSetupAgents("added", uid)
     } catch (error) {
       const message = toUserFacingError(error, t, {
         operation: t(msg("Couldn't add {{name}}"), { name: agent.name }),
@@ -208,8 +215,10 @@ export function AgentRosterCard(props: {
     const id = rosterId()
     if (dismissing.has(id)) return
     dismissing.add(id)
+    const uid = user()?.uid
     try {
       await dismiss.mutate(id)
+      recordSetupAgents("dismissed", uid)
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't hide this team")) })
     } finally {

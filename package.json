@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.127.1",
+  "version": "3.128.3",
   "private": true,
   "type": "module",
   "main": "dist-electron/main/main.js",
@@ -91,6 +91,7 @@
     "test:simulator-atlas-refresh": "bun scripts/tests/simulator-atlas-refresh.ts",
     "test:simulator-summary-swipe": "bun scripts/tests/simulator-summary-swipe.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",
+    "test:simulator-pwa-update:ci": "bash scripts/tests/run-simulator-pwa-update-ci.sh",
     "test:simulator-stability": "bun scripts/tests/simulator-stability-harness.ts",
     "test:simulator-agent-chats": "bun scripts/tests/simulator-agent-chats.ts",
     "test:simulator-file-suggestions": "bun scripts/tests/simulator-file-suggestions.ts",
