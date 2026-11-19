@@ -334,7 +334,12 @@ export default function WorkbookEditor(props: {
     persistence = persistence.then(async () => {
       try {
         await storage(key, record)
-        if (!quiet && scope() === key && revision() === currentRevision)
+        if (
+          !quiet &&
+          scope() === key &&
+          revision() === currentRevision &&
+          status() === "Saving locally…"
+        )
           setStatus("Saved locally")
       } catch {
         if (scope() === key) {
@@ -1261,6 +1266,18 @@ export default function WorkbookEditor(props: {
           return
 
         const key = event.key.toLowerCase()
+        if (
+          key === "s" &&
+          event.metaKey !== event.ctrlKey &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          !event.altKey &&
+          !event.shiftKey
+        ) {
+          event.preventDefault()
+          if (!event.repeat) void saveToLibrary()
+          return
+        }
         if (
           key === "f" &&
           event.metaKey !== event.ctrlKey &&

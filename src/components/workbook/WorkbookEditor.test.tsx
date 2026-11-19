@@ -8,7 +8,7 @@ import {
   waitFor as waitForDOM,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { IDBFactory } from "fake-indexeddb"
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import WorkbookEditor from "./WorkbookEditor"
 import { newWorkbook } from "./workbookEngine"
@@ -98,6 +98,134 @@ async function seedDraft(
   db.close()
 }
 describe("Workbook editor persistence and permissions", () => {
+  it("keeps the Library acknowledgement when a pending local write finishes", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const key = `${mocks.uid}::qa-workbook`
+    const written = Promise.withResolvers<void>()
+    let releaseLocalWrite: (() => void) | undefined
+    let writes = 0
+    const put = IDBObjectStore.prototype.put
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(
+      function (this: IDBObjectStore, value, recordKey) {
+        const request = put.call(this, value, recordKey)
+        if (recordKey !== key) return request
+        const transaction = this.transaction
+        if (++writes === 1) {
+          // Hold the actual local write's acknowledgement until the Library
+          // save succeeds, without guessing how long IndexedDB or XLSX takes.
+          Object.defineProperty(transaction, "oncomplete", {
+            set(handler) {
+              transaction.addEventListener("complete", (event) => {
+                releaseLocalWrite = () => handler.call(transaction, event)
+              })
+            },
+          })
+        } else if (writes === 2) {
+          // The quiet post-save write is queued after the held edit write.
+          transaction.addEventListener("complete", () => written.resolve())
+        }
+        return request
+      }
+    )
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "Pending save" } })
+    await fireEvent.keyDown(formula, { key: "s", metaKey: true })
+    await waitFor(() =>
+      expect(screen.getByText("Saved to Library")).toBeVisible()
+    )
+    await waitFor(() => expect(releaseLocalWrite).toBeTypeOf("function"))
+    releaseLocalWrite!()
+    await written.promise
+    flush()
+    expect(screen.getByText("Saved to Library")).toBeVisible()
+
+    await fireEvent.input(formula, { target: { value: "Newer local edit" } })
+    await fireEvent.keyDown(formula, { key: "Enter" })
+    await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
+  })
+
+  it.each([
+    ["toolbar", "ctrl"],
+    ["toolbar", "meta"],
+    ["formula", "ctrl"],
+    ["formula", "meta"],
+    ["grid", "ctrl"],
+    ["grid", "meta"],
+  ] as const)("saves from the %s with %s+S", async (location, modifier) => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, {
+      target: { value: "Keyboard save fixture" },
+    })
+    flush()
+    const target =
+      location === "formula"
+        ? formula
+        : location === "grid"
+          ? screen.getByRole("button", { name: "A1: 42" })
+          : screen.getByRole("button", { name: "Download Excel workbook" })
+    target.focus()
+    expect(
+      await fireEvent.keyDown(target, {
+        key: "s",
+        ctrlKey: modifier === "ctrl",
+        metaKey: modifier === "meta",
+      })
+    ).toBe(false)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce())
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifactId: "qa-workbook",
+        baseRevision: 3,
+        content: expect.stringContaining("Keyboard save fixture"),
+      })
+    )
+  })
+
+  it.each(["read-only", "repeat"])(
+    "does not save a %s shortcut",
+    async (mode) => {
+      await seedDraft(3, true)
+      mount(mode !== "read-only")
+      const cell = await screen.findByRole("button", { name: "A1: 42" })
+      expect(
+        await fireEvent.keyDown(cell, {
+          key: "s",
+          ctrlKey: true,
+          repeat: mode === "repeat",
+        })
+      ).toBe(false)
+      expect(mocks.upload).not.toHaveBeenCalled()
+      expect(mocks.update).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    { altKey: true },
+    { shiftKey: true },
+    { isComposing: true },
+    { metaKey: true },
+  ])("keeps other Save chords unhandled: %j", async (modifiers) => {
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(
+      await fireEvent.keyDown(save, {
+        key: "s",
+        ctrlKey: true,
+        ...modifiers,
+      })
+    ).toBe(true)
+    expect(mocks.upload).not.toHaveBeenCalled()
+  })
+
   beforeEach(() => {
     vi.resetAllMocks()
     // A save/cleanup transaction from the previous fixture must not adopt the
