@@ -6,7 +6,14 @@ import {
   Paperclip,
   Send,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import {
   FEEDBACK_CATEGORY_LABELS,
   FEEDBACK_ENGINEERING_LABELS,
@@ -17,6 +24,10 @@ import {
   ticketLabel,
 } from "@/api/feedbackReports"
 import { Badge } from "@/components/ui/badge"
+import {
+  getNotificationScopeRevision,
+  onNotificationScopeReset,
+} from "@/components/notifications/notificationList"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -34,6 +45,8 @@ import {
   useSetFeedbackAttachmentIncluded,
 } from "@/hooks/useFeedbackReports"
 import { msg, T, useT, Var } from "@/i18n"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -106,6 +119,48 @@ export const FeedbackAttachmentList: Component<{
 }> = (props) => {
   const t = useT()
   const toggle = useSetFeedbackAttachmentIncluded()
+  const [linkRecovery, setLinkRecovery] = createSignal<{
+    href: string
+    reportId: string
+    scope: number
+    message: string
+  }>()
+  onCleanup(onNotificationScopeReset(() => setLinkRecovery()))
+  // Bind pending handoffs to the report that initiated them.
+  const followDesktopLink = createMemo(() => {
+    const reportId = props.report.id
+    return useDesktopExternalLink((href) => {
+      setLinkRecovery({
+        href,
+        reportId,
+        scope: getNotificationScopeRevision(),
+        message: t(msg("Couldn't open this link.")),
+      })
+    })
+  })
+  const recovery = () => {
+    const current = linkRecovery()
+    return current &&
+      current.reportId === props.report.id &&
+      current.scope === getNotificationScopeRevision() &&
+      props.report.attachments.some(
+        (att) => !att.storagePath && att.url === current.href
+      )
+      ? current
+      : undefined
+  }
+  const copyLink = async () => {
+    const current = recovery()
+    if (!current) return
+    const copied = await copyTextToClipboard(current.href)
+    if (current !== recovery()) return
+    setLinkRecovery({
+      ...current,
+      message: copied
+        ? t(msg("Link copied"))
+        : t(msg("Failed to copy to clipboard")),
+    })
+  }
   return (
     <ul class="space-y-1.5">
       <For each={props.report.attachments}>
@@ -117,6 +172,12 @@ export const FeedbackAttachmentList: Component<{
                 "flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-sm",
                 !att.included && "opacity-60"
               )}
+              onClick={(event) => {
+                if (!att.storagePath) followDesktopLink()(event)
+              }}
+              onAuxClick={(event) => {
+                if (!att.storagePath) followDesktopLink()(event)
+              }}
             >
               <Icon size={14} class="shrink-0 text-muted-foreground" />
               <Show
@@ -168,6 +229,21 @@ export const FeedbackAttachmentList: Component<{
           )
         }}
       </For>
+      <Show when={recovery()}>
+        {(link) => (
+          <li class="flex flex-wrap items-center gap-2 text-sm" role="status">
+            <span>{link().message}</span>
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11"
+              onClick={() => void copyLink()}
+            >
+              <T>Copy link</T>
+            </Button>
+          </li>
+        )}
+      </Show>
     </ul>
   )
 }
