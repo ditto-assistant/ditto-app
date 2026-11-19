@@ -140,4 +140,37 @@ describe("shared Settings navigation", () => {
       "true"
     )
   })
+
+  it("names each folded section with a tooltip to its right", async () => {
+    render(() => (
+      <StudioSettingsNav
+        activeTab="general"
+        items={visibleSettingsTabItems(() => true)}
+        onSelect={() => {}}
+        collapsed
+      />
+    ))
+    const general = screen.getByRole("tab", { name: "General" })
+    // The tooltip names it; no second, native tooltip on top.
+    expect(general).not.toHaveAttribute("title")
+    expect(screen.queryByRole("tooltip")).toBeNull()
+    await fireEvent.pointerEnter(general, { pointerType: "mouse" })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("General")
+    await fireEvent.pointerLeave(general, { pointerType: "mouse" })
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull())
+  })
+
+  it("keeps the expanded list free of tooltips", async () => {
+    render(() => (
+      <StudioSettingsNav
+        activeTab="general"
+        items={visibleSettingsTabItems(() => true)}
+        onSelect={() => {}}
+      />
+    ))
+    const general = screen.getByRole("tab", { name: "General" })
+    await fireEvent.pointerEnter(general, { pointerType: "mouse" })
+    flush()
+    expect(screen.queryByRole("tooltip")).toBeNull()
+  })
 })

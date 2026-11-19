@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make text fields easier to use on touch screens",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep tapped fields clear",
+          "description": "On touch screens, tapping a text field no longer adds a dark focus box inside its border. Keyboard focus remains clearly visible on desktop, including around search fields."
+        }
+      ]
+    }
+  ]
+}

@@ -13,6 +13,11 @@ import {
   Loading,
   Show,
 } from "solid-js"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { AppMark, BrandIcon, Wordmark } from "./Brand"
@@ -35,18 +40,19 @@ import {
   settingsReturnSurface,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
-import { CodeSidebarPanel } from "@/components/code/CodeSidebarPanel"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
 import Launcher from "./Launcher"
+import StudioRail from "./StudioRail"
 import "./StudioSidebar.css"
 
 // DITTO-2802: the Files module (and the document editor behind it) loads
@@ -54,6 +60,12 @@ import "./StudioSidebar.css"
 const FilesSidebarDirectory = lazy(() =>
   import("../files/FilesSurface").then((module) => ({
     default: module.FilesSidebarDirectory,
+  }))
+)
+// The Code panel is only on screen in the Code view (DITTO-2802).
+const CodeSidebarPanel = lazy(() =>
+  import("@/components/code/CodeSidebarPanel").then((module) => ({
+    default: module.CodeSidebarPanel,
   }))
 )
 
@@ -65,14 +77,19 @@ const FilesSidebarDirectory = lazy(() =>
  */
 export default function StudioSidebar(props: {
   collapsed?: boolean
+  /** Folded on desktop: show the icon rail in place of the panel. */
+  rail?: boolean
   mobile?: boolean
   onToggle?: () => void
   onNavigate?: () => void
 }) {
+  // Settings stays shut during conversational onboarding (DITTO-2778).
+  const chrome = useShellChrome()
   if (!props.mobile)
     return (
       <StudioDesktopSidebar
         collapsed={props.collapsed}
+        rail={props.rail}
         onNavigate={props.onNavigate}
       />
     )
@@ -171,7 +188,9 @@ export default function StudioSidebar(props: {
         </Loading>
       </div>
       <footer class="studio-sidebar-footer studio-pane-foot">
-        <ConnectAppsCard onNavigate={props.onNavigate} />
+        <Show when={chrome.shows("settings")}>
+          <ConnectAppsCard onNavigate={props.onNavigate} />
+        </Show>
         <div class="studio-pane-account">
           <Loading
             fallback={
@@ -180,10 +199,12 @@ export default function StudioSidebar(props: {
           >
             <StudioAccount onNavigate={props.onNavigate} />
           </Loading>
-          <SettingsButton
-            active={settingsActive()}
-            onNavigate={props.onNavigate}
-          />
+          <Show when={chrome.shows("settings")}>
+            <SettingsButton
+              active={settingsActive()}
+              onNavigate={props.onNavigate}
+            />
+          </Show>
         </div>
       </footer>
     </div>
@@ -193,12 +214,16 @@ export default function StudioSidebar(props: {
 /**
  * Desktop: one panel. Its header holds Search and the launcher; Library,
  * Code and Settings take over the panel when open, with a way
- * back to the agents. The shell's top-bar toggle folds the panel away.
+ * back to the agents. The shell's top-bar toggle folds the panel to an icon
+ * rail (StudioRail).
  */
 function StudioDesktopSidebar(props: {
   collapsed?: boolean
+  rail?: boolean
   onNavigate?: () => void
 }) {
+  // Settings stays shut during conversational onboarding (DITTO-2778).
+  const chrome = useShellChrome()
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
@@ -271,7 +296,9 @@ function StudioDesktopSidebar(props: {
             <span>{configurationExitLabel()}</span>
           </button>
         </Show>
-        <Show when={settingsActive()}>
+        {/* Folded, the rail carries the sections (one tablist, one set of
+            tab ids). */}
+        <Show when={settingsActive() && !props.collapsed}>
           <StudioSidebarSettings onNavigate={props.onNavigate} />
         </Show>
         <Show when={!agentsActive() && !settingsActive()}>
@@ -279,7 +306,17 @@ function StudioDesktopSidebar(props: {
         </Show>
         <Show when={codeActive()}>
           <div class="studio-sidebar-scroll">
-            <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+            <Errored
+              fallback={
+                <p class="studio-sidebar-status" role="alert">
+                  <T>Couldn't load Code. Reload to try again.</T>
+                </p>
+              }
+            >
+              <Loading fallback={null}>
+                <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+              </Loading>
+            </Errored>
           </div>
         </Show>
         <Show when={studioActive()}>
@@ -331,7 +368,9 @@ function StudioDesktopSidebar(props: {
           </div>
         </div>
         <footer class="studio-panel-foot studio-pane-foot">
-          <ConnectAppsCard onNavigate={props.onNavigate} />
+          <Show when={chrome.shows("settings")}>
+            <ConnectAppsCard onNavigate={props.onNavigate} />
+          </Show>
           <div class="studio-pane-account">
             <Loading
               fallback={
@@ -340,13 +379,38 @@ function StudioDesktopSidebar(props: {
             >
               <StudioAccount onNavigate={props.onNavigate} />
             </Loading>
-            <SettingsButton
-              active={settingsActive()}
-              onNavigate={props.onNavigate}
-            />
+            <Show when={chrome.shows("settings")}>
+              <SettingsButton
+                active={settingsActive()}
+                onNavigate={props.onNavigate}
+              />
+            </Show>
           </div>
         </footer>
       </section>
+      <Show when={props.collapsed && props.rail}>
+        <StudioRail
+          account={
+            <Loading
+              fallback={
+                <div class="studio-account-placeholder" aria-hidden="true" />
+              }
+            >
+              <StudioAccount collapsed onNavigate={props.onNavigate} />
+            </Loading>
+          }
+          settings={
+            <SettingsButton
+              active={settingsActive()}
+              rail
+              onNavigate={props.onNavigate}
+            />
+          }
+          settingsNav={() => (
+            <StudioSidebarSettings collapsed onNavigate={props.onNavigate} />
+          )}
+        />
+      </Show>
     </div>
   )
 }
@@ -370,28 +434,45 @@ function BackToAgents(props: { onNavigate?: () => void }) {
   )
 }
 
-function SettingsButton(props: { active: boolean; onNavigate?: () => void }) {
+/**
+ * Settings, which turns into Back while Settings is open. On the rail it is
+ * named by a tooltip to its right, like the rail's other buttons.
+ */
+function SettingsButton(props: {
+  active: boolean
+  rail?: boolean
+  onNavigate?: () => void
+}) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const label = () =>
     props.active ? t(msg("Exit settings")) : t(msg("Settings"))
   return (
-    <button
-      type="button"
-      class={[
-        "studio-icon-button studio-footer-settings-icon",
-        { "is-selected": props.active },
-      ]}
-      aria-label={label()}
-      title={label()}
-      onClick={() => {
-        if (props.active) surfaces.returnFromSettings()
-        else surfaces.openSettings()
-        props.onNavigate?.()
-      }}
+    <Tooltip
+      placement="right"
+      gutter={10}
+      open={props.rail ? undefined : false}
     >
-      <BrandIcon name={props.active ? "back" : "sliders"} />
-    </button>
+      <TooltipTrigger
+        type="button"
+        class={[
+          "studio-icon-button studio-footer-settings-icon",
+          { "is-selected": props.active },
+        ]}
+        aria-label={label()}
+        title={props.rail ? undefined : label()}
+        onClick={() => {
+          if (props.active) surfaces.returnFromSettings()
+          else surfaces.openSettings()
+          props.onNavigate?.()
+        }}
+      >
+        <BrandIcon name={props.active ? "back" : "sliders"} />
+      </TooltipTrigger>
+      <Show when={props.rail}>
+        <TooltipContent class="studio-rail__tooltip">{label()}</TooltipContent>
+      </Show>
+    </Tooltip>
   )
 }
 
@@ -469,6 +550,8 @@ function StudioAccount(props: {
   collapsed?: boolean
   onNavigate?: () => void
 }) {
+  // Settings stays shut during conversational onboarding (DITTO-2778).
+  const chrome = useShellChrome()
   const t = useT()
   const identity = useProfileIdentity()
   const surfaces = useSurfaceCoordinator()
@@ -498,7 +581,9 @@ function StudioAccount(props: {
       open={menuOpen()}
       onOpenChange={setMenuOpen}
       placement={props.collapsed ? "right-end" : "top-start"}
-      gutter={6}
+      // On the rail the menu clears the rail's edge (40px trigger centred
+      // in the 60px rail: 10px to the edge, then the usual 4px).
+      gutter={props.collapsed ? 14 : 6}
     >
       <DropdownMenuTrigger
         class="studio-account"
@@ -554,12 +639,14 @@ function StudioAccount(props: {
           onNavigate={props.onNavigate}
         />
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() => go(() => surfaces.openSettings("general"))}
-        >
-          <UserRound size={16} aria-hidden="true" />
-          <T>Account</T>
-        </DropdownMenuItem>
+        <Show when={chrome.shows("settings")}>
+          <DropdownMenuItem
+            onSelect={() => go(() => surfaces.openSettings("general"))}
+          >
+            <UserRound size={16} aria-hidden="true" />
+            <T>Account</T>
+          </DropdownMenuItem>
+        </Show>
         <DropdownMenuItem
           closeOnSelect={false}
           aria-label={dark() ? "Switch to light theme" : "Switch to dark theme"}

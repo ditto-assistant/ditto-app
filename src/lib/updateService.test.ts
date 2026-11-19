@@ -756,7 +756,9 @@ describe("updateService", () => {
       markAppBooted()
       swCallbacks.onRegistered?.(registration)
       applyUpdate()
-      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(updateApplying()).toBe(true)
+      await vi.advanceTimersByTimeAsync(1)
       expect(updateApplying()).toBe(false)
       expect(updateApplyError()).toBeTruthy()
       worker.state = "activated"
@@ -765,6 +767,139 @@ describe("updateService", () => {
       await vi.advanceTimersByTimeAsync(0)
       expect(window.location.reload).not.toHaveBeenCalled()
       expect(window.caches.delete).not.toHaveBeenCalled()
+    })
+
+    // Reproduced in Chromium (scripts/tests/simulator-pwa-update.ts): a worker
+    // told to skip waiting stays `installed` until the outgoing worker has
+    // answered every request in flight, such as a slow image in any window.
+    // A fixed 10 s per-worker deadline reported that as "Update didn't finish"
+    // and the update then completed on its own a few seconds later.
+    it("keeps waiting while the outgoing worker finishes in-flight requests", async () => {
+      const worker = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        waiting: worker,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      mockUpdateSW.mockResolvedValue(undefined)
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        updateApplying,
+        updateApplyError,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" })
+      expect(updateApplying()).toBe(true)
+      expect(updateApplyError()).toBeUndefined()
+      expect(window.location.reload).not.toHaveBeenCalled()
+
+      worker.state = "activated"
+      worker.dispatchEvent(new Event("statechange"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
+      expect(updateApplyError()).toBeUndefined()
+    })
+
+    it("asks the outgoing worker to drop its open fetches", async () => {
+      const outgoing = Object.assign(new EventTarget(), {
+        state: "activated",
+        postMessage: vi.fn(),
+      })
+      const incoming = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        active: outgoing,
+        waiting: incoming,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const { initUpdateService, markAppBooted, applyUpdate } =
+        await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(incoming.postMessage).toHaveBeenCalledWith({
+        type: "SKIP_WAITING",
+      })
+      expect(outgoing.postMessage).toHaveBeenCalledWith({
+        type: "DITTO_ABANDON_FETCHES",
+      })
+      expect(incoming.postMessage).not.toHaveBeenCalledWith({
+        type: "DITTO_ABANDON_FETCHES",
+      })
+    })
+
+    it("lets the outgoing worker fetch again when the attempt fails", async () => {
+      const outgoing = Object.assign(new EventTarget(), {
+        state: "activated",
+        postMessage: vi.fn(),
+      })
+      const incoming = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        active: outgoing,
+        waiting: incoming,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const {
+        initUpdateService,
+        markAppBooted,
+        applyUpdate,
+        updateApplyError,
+      } = await freshImport()
+      initUpdateService()
+      markAppBooted()
+      swCallbacks.onRegistered?.(registration)
+      applyUpdate()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(updateApplyError()).toBeTruthy()
+      expect(outgoing.postMessage).toHaveBeenLastCalledWith({
+        type: "DITTO_RESUME_FETCHES",
+      })
+    })
+
+    it("a failed recovery lets the outgoing worker fetch again before reloading", async () => {
+      // Recovery is budgeted per session; earlier tests in this file spend it.
+      sessionStorage.clear()
+      const outgoing = Object.assign(new EventTarget(), {
+        state: "activated",
+        postMessage: vi.fn(),
+      })
+      const incoming = Object.assign(new EventTarget(), {
+        state: "installed",
+        postMessage: vi.fn(),
+      })
+      const registration = {
+        active: outgoing,
+        waiting: incoming,
+        update: vi.fn().mockResolvedValue(undefined),
+      } as unknown as ServiceWorkerRegistration
+      const { initUpdateService, recoverFromBrokenBuild } = await freshImport()
+      initUpdateService()
+      swCallbacks.onRegistered?.(registration)
+      expect(recoverFromBrokenBuild("stale chunk import failed")).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(outgoing.postMessage).toHaveBeenCalledWith({
+        type: "DITTO_ABANDON_FETCHES",
+      })
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(outgoing.postMessage).toHaveBeenLastCalledWith({
+        type: "DITTO_RESUME_FETCHES",
+      })
+      expect(window.location.reload).toHaveBeenCalledTimes(1)
     })
 
     it("adopts a worker activated by another client only after consent", async () => {

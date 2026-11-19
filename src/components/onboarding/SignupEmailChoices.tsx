@@ -4,12 +4,20 @@ import { T } from "@/i18n"
 /**
  * The signup email notice a person is shown. v3 (DITTO-1761) replaced the
  * separate newsletter and product-updates boxes with one optional opt-in that
- * sets both topics; the backend refuses a v3 choice that splits them, and
+ * sets both topics; the backend refuses a one-box choice that splits them, and
  * still accepts v2 from native builds that bundle the older web app.
+ *
+ * This component shows v3. The chat consent card shows v4, the same terms in
+ * its own shorter, first-person wording (DITTO-2776), so it records
+ * SIGNUP_EMAIL_CARD_NOTICE_VERSION instead. Each surface records the notice
+ * it actually showed.
  */
 export const SIGNUP_EMAIL_NOTICE_VERSION = "signup-email-2026-11-04-v3"
-export const initialSignupEmailChoices = (): Choices => ({
-  noticeVersion: SIGNUP_EMAIL_NOTICE_VERSION,
+export const SIGNUP_EMAIL_CARD_NOTICE_VERSION = "signup-email-2026-11-18-v4"
+export const initialSignupEmailChoices = (
+  noticeVersion: string = SIGNUP_EMAIL_NOTICE_VERSION
+): Choices => ({
+  noticeVersion,
   onboarding: true,
   newsletter: false,
   productUpdates: false,

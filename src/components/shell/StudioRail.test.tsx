@@ -1,0 +1,330 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import { ShellNavigationContext } from "./ShellNavigationContext"
+import StudioRail from "./StudioRail"
+import { setSidebarDrill, sidebarDrill } from "./agentPane"
+
+const mocks = vi.hoisted(() => ({
+  // Replaced per test by a signal, so a reorder reaches the rail.
+  agents: (() => []) as () => ChatAgent[],
+  apps: [] as { provider: string; unread?: number; total: number }[],
+  activeThreadId: null as string | null,
+  surface: "chat",
+  openMainAgent: vi.fn(),
+  openThread: vi.fn(),
+  openNewChat: vi.fn(),
+  openPrimary: vi.fn(),
+  openSidebar: vi.fn(),
+  openQuickSearch: vi.fn(),
+  openNewAgent: vi.fn(),
+  hasNextPage: false,
+  fetchNextPage: vi.fn(),
+}))
+
+vi.mock("./agentPane", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./agentPane")>()
+  return {
+    ...actual,
+    useAgentPaneDirectory: () => ({
+      directory: {
+        agents: () => mocks.agents(),
+        hasNextPage: () => mocks.hasNextPage,
+        isFetching: () => false,
+        isError: () => false,
+        fetchNextPage: mocks.fetchNextPage,
+      },
+      agents: () => mocks.agents(),
+      primary: () => mocks.agents().find((agent) => agent.kind === "main"),
+      others: () => mocks.agents().filter((agent) => agent.kind !== "main"),
+      apps: () => mocks.apps,
+      clients: () => [],
+      routers: () => [],
+      unreadApps: () => 0,
+    }),
+  }
+})
+vi.mock("./Launcher", () => ({
+  default: () => (
+    <button type="button" aria-label="Apps, code and tools">
+      Launcher
+    </button>
+  ),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sessions: () => [],
+    activeThreadId: () => mocks.activeThreadId,
+    registerThreadMetadata: vi.fn(),
+    setEditingSession: vi.fn(),
+  }),
+}))
+vi.mock("@/hooks/useThreadStreaming", () => ({
+  useThreadStreaming: () => ({
+    streamingThreadIds: () => [],
+    threadAgentId: () => undefined,
+  }),
+}))
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: "newThread" },
+  useModal: () => ({ createOpenHandler: () => mocks.openNewAgent }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/hooks/usePendingAgentThread", () => ({
+  pendingAgentThread: () => null,
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openMainAgent: mocks.openMainAgent,
+    openThread: mocks.openThread,
+    openNewChat: mocks.openNewChat,
+    openPrimary: mocks.openPrimary,
+  }),
+}))
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
+  mainSurface: () => mocks.surface,
+}))
+
+const agent = (fields: Record<string, unknown>): ChatAgent =>
+  ChatAgentSchema.parse(fields)
+
+const renderRail = () =>
+  render(() => (
+    <ShellNavigationContext
+      value={{
+        openSidebar: mocks.openSidebar,
+        sidebarOpen: () => false,
+        openQuickSearch: mocks.openQuickSearch,
+      }}
+    >
+      <StudioRail
+        account={<button type="button">Account menu</button>}
+        settings={<button type="button">Settings</button>}
+        settingsNav={() => (
+          <nav role="tablist" aria-label="Settings sections" />
+        )}
+      />
+    </ShellNavigationContext>
+  ))
+
+// The rail's read-ahead watches its end marker; tests say when it is near.
+let observers: ((entries: IntersectionObserverEntry[]) => void)[] = []
+const setNearEnd = (near: boolean): void => {
+  for (const notify of observers)
+    notify([{ isIntersecting: near } as IntersectionObserverEntry])
+  flush()
+}
+class FakeIntersectionObserver {
+  constructor(callback: (entries: IntersectionObserverEntry[]) => void) {
+    observers.push(callback)
+  }
+  observe(): void {}
+  disconnect(): void {}
+}
+
+let setAgents: (next: ChatAgent[]) => void = () => {}
+beforeEach(() => {
+  observers = []
+  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver)
+  mocks.hasNextPage = false
+  const [agents, set] = createSignal<ChatAgent[]>([])
+  mocks.agents = agents
+  setAgents = (next) => {
+    set(next)
+    flush()
+  }
+  setAgents([
+    agent({ id: "main", kind: "main", name: "", unreadMessages: 120 }),
+    agent({
+      id: "romanee",
+      kind: "chat",
+      name: "Romanee",
+      mainThreadId: "thread-romanee",
+    }),
+    agent({
+      id: "subnet",
+      kind: "chat",
+      name: "subnet",
+      mainThreadId: "thread-subnet",
+      unreadMessages: 1,
+      pendingApprovals: 2,
+    }),
+  ])
+  mocks.apps = [
+    { provider: "telegram", unread: 98, total: 400 },
+    { provider: "groupme", unread: 0, total: 12 },
+  ]
+  mocks.activeThreadId = "thread-romanee"
+  mocks.surface = "chat"
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+  setSidebarDrill(null)
+})
+
+describe("StudioRail", () => {
+  it("lists Ditto, the chat apps and the agents as named, badged icons", async () => {
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    // Ditto leads, then the apps, then the agents and New agent.
+    const names = within(rail)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent)
+    expect(names).toEqual([
+      "Search",
+      "New chat",
+      "Apps, code and tools",
+      "Ditto, 120 unread messages",
+      "Telegram, 98 unread messages",
+      "GroupMe",
+      "Romanee",
+      "subnet, subnet needs 2 approvals",
+      "New agent",
+      "Account menu",
+      "Settings",
+    ])
+    // The visible badge caps at 99+; waiting on you outranks unread.
+    const ditto = within(rail).getByRole("button", { name: /^Ditto/ })
+    expect(ditto.querySelector(".studio-rail__badge")).toHaveTextContent("99+")
+    const subnet = within(rail).getByRole("button", { name: /^subnet/ })
+    const badge = subnet.querySelector(".studio-rail__badge")!
+    expect(badge).toHaveAttribute("data-kind", "needs-you")
+    expect(badge).toHaveTextContent("2")
+    expect(
+      within(rail)
+        .getByRole("button", { name: "GroupMe" })
+        .querySelector(".studio-rail__badge")
+    ).toBeNull()
+  })
+
+  it("marks the open agent and opens an agent where it left off", async () => {
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    expect(
+      within(rail).getByRole("button", { name: "Romanee" })
+    ).toHaveAttribute("aria-current", "page")
+    expect(
+      within(rail).getByRole("button", { name: /^Ditto/ })
+    ).not.toHaveAttribute("aria-current")
+
+    await fireEvent.click(within(rail).getByRole("button", { name: /^subnet/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith("thread-subnet")
+    await fireEvent.click(within(rail).getByRole("button", { name: /^Ditto/ }))
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    await fireEvent.click(within(rail).getByRole("button", { name: "Search" }))
+    expect(mocks.openQuickSearch).toHaveBeenCalledOnce()
+    await fireEvent.click(
+      within(rail).getByRole("button", { name: "New agent" })
+    )
+    expect(mocks.openNewAgent).toHaveBeenCalledOnce()
+  })
+
+  it("unfolds the pane onto a chat app's chats, which need its width", async () => {
+    renderRail()
+    await fireEvent.click(screen.getByRole("button", { name: /^Telegram/ }))
+    expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+    expect(mocks.openSidebar).toHaveBeenCalledOnce()
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+  })
+
+  it("leaves Library for the chats before unfolding onto an app", async () => {
+    // The pane lists an app's chats only on a chat surface; from Library the
+    // unfolded pane would otherwise show Library's folders.
+    mocks.surface = "files"
+    renderRail()
+    await fireEvent.click(screen.getByRole("button", { name: /^Telegram/ }))
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+    expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+    expect(mocks.openSidebar).toHaveBeenCalledOnce()
+  })
+
+  it("keeps built faces when activity reorders the directory", () => {
+    const many = Array.from({ length: 30 }, (_, index) =>
+      agent({ id: `agent-${index}`, kind: "chat", name: `Agent ${index}` })
+    )
+    setAgents([agent({ id: "main", kind: "main", name: "" }), ...many])
+    renderRail()
+    const faces = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          ".studio-rail__agent:not(.studio-rail__ditto)"
+        ),
+      ].map((element) => element.getAttribute("aria-label"))
+    // The first slice is built; the rest wait for the rail to scroll.
+    expect(faces()).toHaveLength(24)
+    const before = new Set(faces())
+    // Agent 28, not built yet, becomes the most recent.
+    setAgents([
+      agent({ id: "main", kind: "main", name: "" }),
+      many[28],
+      ...many.filter((_, index) => index !== 28),
+    ])
+    // Every face built before is still there; nothing was swapped out.
+    expect(faces()).toHaveLength(24)
+    expect(new Set(faces())).toEqual(before)
+  })
+
+  it("keeps reading ahead while the end stays in reach, including pages that land then", () => {
+    const page = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, offset) =>
+        agent({
+          id: `agent-${from + offset}`,
+          kind: "chat",
+          name: `Agent ${from + offset}`,
+        })
+      )
+    const main = agent({ id: "main", kind: "main", name: "" })
+    mocks.hasNextPage = true
+    setAgents([main, ...page(0, 30)])
+    renderRail()
+    const faces = () =>
+      document.querySelectorAll(".studio-rail__agent:not(.studio-rail__ditto)")
+        .length
+    expect(faces()).toBe(24)
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+    // Scrolled near the end: the loaded agents are built, then the next page
+    // is read.
+    setNearEnd(true)
+    expect(faces()).toBe(30)
+    expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+    // The page lands while the end is still in reach; no new crossing
+    // happens, and it is built anyway.
+    setAgents([main, ...page(0, 60)])
+    expect(faces()).toBe(60)
+
+    // Another space's directory of the same size starts from the first
+    // slice too, not the grown one.
+    setNearEnd(false)
+    setAgents([main, ...page(200, 260)])
+    expect(faces()).toBe(24)
+
+    // Another account's smaller directory starts from the first slice, not
+    // the grown one.
+    setAgents([main, ...page(100, 130)])
+    expect(faces()).toBe(24)
+  })
+
+  it("shows Settings' sections in place of the agents while Settings is open", () => {
+    mocks.surface = "settings"
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    expect(
+      within(rail).getByRole("tablist", { name: "Settings sections" })
+    ).toBeInTheDocument()
+    expect(within(rail).queryByRole("button", { name: /^Ditto/ })).toBeNull()
+    // Search, New chat, the launcher, the account and Settings stay.
+    expect(within(rail).getByRole("button", { name: "Settings" })).toBeVisible()
+    expect(within(rail).getByRole("button", { name: "New chat" })).toBeVisible()
+  })
+})

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Export your account by email",
+      "features": [
+        {
+          "type": "new",
+          "title": "Get a full account export download link",
+          "description": "In Settings → Export & backup, request a full account export and receive an email when it’s ready. Open the link and sign in to download your files, connected apps, automations, and Router data; the download link is one-time and expires."
+        }
+      ]
+    }
+  ]
+}
