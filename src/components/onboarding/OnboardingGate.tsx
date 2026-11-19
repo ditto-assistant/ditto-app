@@ -6,7 +6,7 @@ import {
 } from "@/api/features"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
+import { useFeature, useFeaturesAnswer } from "@/hooks/useFeatures"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import {
   hasAcceptedCurrentTOS,
@@ -61,7 +61,7 @@ export default function OnboardingGate() {
   const { user } = useAuth()
   const tos = useTermsOfService()
   const profile = useOnboardingProfile()
-  const flagsCurrent = useFeaturesCurrent()
+  const flagsAnswer = useFeaturesAnswer()
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
   const conversational = useFeature(FLAG_CONVERSATIONAL_ONBOARDING)
   // The account this mount met in Ditto's chat (conversational onboarding).
@@ -125,14 +125,17 @@ export default function OnboardingGate() {
     () => {
       const uid = user()?.uid ?? ""
       if (!uid) return
-      // Which first run to show depends on the flags, so decide only on a
-      // real, current answer (useFeaturesCurrent): never on a map restored
-      // from last session's cache, and never on the empty map a failed
-      // request leaves. That map reads as every flag off, and the legacy
-      // welcome it chose for a fresh account recorded setup as complete, so
-      // one failed request skipped chat setup for good (DITTO-3012). A failed
-      // request is re-read; while none gets through, the gate keeps waiting.
-      if (!flagsCurrent()) return
+      // Which first run to show depends on the flags, so wait for a real,
+      // current answer (useFeaturesAnswer): never decide on a map restored
+      // from last session's cache, nor on the empty map a failed request
+      // leaves while it is re-read. That map reads as every flag off, and
+      // the legacy welcome it chose for a fresh account recorded setup as
+      // complete, so one failed request skipped chat setup for good
+      // (DITTO-3012). Only when every re-read has failed too (`unreadable`)
+      // does the gate go ahead on what it has, like /onboarding: a fresh
+      // account must still be asked for the Terms, which the welcome
+      // carries, rather than be left with no consent step at all.
+      if (flagsAnswer() === "waiting") return
       const skipTOS = skipTOSForLocalTesting()
       const tosKnown = skipTOS || (!!tos.status && !!tos.tos)
       const effective = effectiveProfile()

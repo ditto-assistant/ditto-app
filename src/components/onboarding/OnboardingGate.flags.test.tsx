@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { FEATURES_RETRY_DELAYS_MS } from "@/hooks/useFeatures"
 import OnboardingGate from "./OnboardingGate"
 
 /**
@@ -131,6 +132,43 @@ describe("OnboardingGate when the flags request fails first", () => {
     expect(screen.queryByTestId("welcome-modal")).toBeNull()
     expect(welcomeRendered).not.toHaveBeenCalled()
     expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("still asks for the Terms when every re-read of the flags fails", async () => {
+    // A fresh account must never be left with no consent step: once the
+    // bounded re-reads are spent, the gate goes ahead on what it has, and
+    // the welcome carries the Terms. Before that it only waits.
+    uid = "gate-fresh-3"
+    vi.useFakeTimers()
+    try {
+      const flagCalls = serve(async () => {
+        throw new Error("Failed to fetch")
+      })
+      mountGate()
+      const settle = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms)
+        flush()
+        await vi.advanceTimersByTimeAsync(0)
+        flush()
+      }
+
+      await settle(0)
+      const retries = FEATURES_RETRY_DELAYS_MS.length
+      // Up to the last re-read, nothing is decided.
+      for (const delay of FEATURES_RETRY_DELAYS_MS.slice(0, -1))
+        await settle(delay)
+      expect(screen.queryByTestId("welcome-modal")).toBeNull()
+      expect(screen.queryByTestId("conversational-setup")).toBeNull()
+
+      await settle(FEATURES_RETRY_DELAYS_MS[retries - 1])
+      await settle(0)
+      const welcome = screen.getByTestId("welcome-modal")
+      expect(welcome.getAttribute("data-needs-terms")).toBe("true")
+      expect(flagCalls.count).toBe(retries + 1)
+      expect(navigate).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("a real answer with conversational onboarding off still opens the welcome", async () => {
