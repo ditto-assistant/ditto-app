@@ -125,9 +125,13 @@ export default function OnboardingGate() {
     () => {
       const uid = user()?.uid ?? ""
       if (!uid) return
-      // Which first run to show depends on chat_onboarding; never decide
-      // before the flags answer (a failed fetch settles as "off"), nor on a
-      // map restored from last session's cache (useFeaturesCurrent).
+      // Which first run to show depends on the flags, so decide only on a
+      // real, current answer (useFeaturesCurrent): never on a map restored
+      // from last session's cache, and never on the empty map a failed
+      // request leaves. That map reads as every flag off, and the legacy
+      // welcome it chose for a fresh account recorded setup as complete, so
+      // one failed request skipped chat setup for good (DITTO-3012). A failed
+      // request is re-read; while none gets through, the gate keeps waiting.
       if (!flagsCurrent()) return
       const skipTOS = skipTOSForLocalTesting()
       const tosKnown = skipTOS || (!!tos.status && !!tos.tos)

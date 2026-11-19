@@ -1,4 +1,10 @@
-import { type Accessor, createMemo, createSignal, onCleanup } from "solid-js"
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+} from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { type FeaturesResponse, FeaturesResponseSchema } from "@/api/features"
@@ -20,25 +26,42 @@ export function useFeatures() {
 }
 
 /**
- * Whether the flags this component sees are a current answer: fetched since
- * it mounted, or still fresh enough that no refetch will run. A map restored
- * from the persisted cache is last session's answer, and an idle query holding
- * it reads as settled, so a one-time decision taken on `!isPending` alone can
- * latch a stale flag. Fail-safe both ways: stale data waits for its mount
- * refetch, and fresh data (which gets no refetch) is accepted at once instead
- * of waiting forever.
- *
- * It is a point-in-time answer for a decision taken once (the onboarding gate
- * and step list latch on its first `true`): it does not turn back to `false`
- * as the clock passes staleTime, and nothing should rely on that.
+ * Delays before each automatic re-read of a flags request that failed (an
+ * empty map, see `featuresLoaded`). Bounded: after the last one a caller sees
+ * `"unreadable"` instead of waiting on a timer forever.
  */
-export function useFeaturesCurrent(): Accessor<boolean> {
+export const FEATURES_RETRY_DELAYS_MS = [1_000, 3_000, 9_000] as const
+
+/**
+ * Where the flags this component sees stand, for a decision taken once:
+ *
+ * - `"current"`: a real answer, fetched since this component mounted or
+ *   still fresh enough that no refetch will run.
+ * - `"waiting"`: loading or refetching; a map restored from the persisted
+ *   cache (last session's answer, which an idle query reads as settled)
+ *   waiting for its mount refetch; or a failed request's empty map while it
+ *   is re-read with `FEATURES_RETRY_DELAYS_MS`.
+ * - `"unreadable"`: every re-read of the failed request has failed too.
+ *
+ * The empty map matters because `useFeatures` caches its fallback on any
+ * error as a successful answer, stamped now. Read as current, it said every
+ * flag was off, and the onboarding gate latched a fresh account into the
+ * legacy welcome (and out of chat setup for good) on one failed request
+ * (DITTO-3012).
+ *
+ * Point-in-time: it does not turn back to `"waiting"` as the clock passes
+ * staleTime, and nothing should rely on that. Re-reads are bounded per
+ * account per mount and stop when the component unmounts.
+ */
+export type FeaturesAnswer = "current" | "waiting" | "unreadable"
+
+export function useFeaturesAnswer(): Accessor<FeaturesAnswer> {
   const q = useFeatures()
   const client = useQueryClient()
   const { user: authUser } = useAuth()
   const mountedAt = Date.now()
-  // dataUpdatedAt is a plain cache read; a write to this uid's flags (a
-  // refetch or a setQueryData) must re-evaluate it, as useFeature does.
+  // The cache entry is a plain read; a write to this uid's flags (a refetch
+  // or a setQueryData) must re-evaluate it, as useFeature does.
   const [revision, setRevision] = createSignal(0, { ownedWrite: true })
   onCleanup(
     client.getQueryCache().subscribe((event) => {
@@ -55,33 +78,100 @@ export function useFeaturesCurrent(): Accessor<boolean> {
       setRevision((n) => n + 1)
     })
   )
-  return () => {
+  const entry = () => {
     void revision()
     const uid = authUser()?.uid
-    return featuresAnswerCurrent({
+    return {
+      uid,
       busy: q.isPending || q.isFetching || !uid,
-      updatedAt: uid
-        ? (client.getQueryState(featuresQueryKey(uid))?.dataUpdatedAt ?? 0)
-        : 0,
+      state: uid
+        ? client.getQueryState<FeaturesResponse>(featuresQueryKey(uid))
+        : undefined,
+    }
+  }
+
+  // The account whose failed request has used every re-read.
+  const [exhaustedFor, setExhaustedFor] = createSignal<string | null>(null)
+  let spentFor: string | undefined
+  let spent = 0
+  // `<uid>:<settled answers>` while this account's request has settled on
+  // the empty map, so each failed re-read is a new value; null otherwise. A
+  // memo, because a Solid 2 effect has no equality check: fed straight from
+  // `entry`, every cache event would restart the pending re-read's timer.
+  const failedAnswer = createMemo((): string | null => {
+    const { uid, busy, state } = entry()
+    if (!uid || busy || !state || hasFlags(state.data)) return null
+    return `${uid}:${state.dataUpdateCount + state.errorUpdateCount}`
+  })
+  createEffect(failedAnswer, (key) => {
+    if (!key) return
+    const uid = key.slice(0, key.lastIndexOf(":"))
+    if (spentFor !== uid) {
+      spentFor = uid
+      spent = 0
+    }
+    if (spent >= FEATURES_RETRY_DELAYS_MS.length) {
+      setExhaustedFor(uid)
+      return
+    }
+    const timer = setTimeout(() => {
+      spent += 1
+      // Join a fetch already running (another component's mount) rather
+      // than cancel it.
+      void client.refetchQueries(
+        { queryKey: featuresQueryKey(uid), exact: true },
+        { cancelRefetch: false }
+      )
+    }, FEATURES_RETRY_DELAYS_MS[spent])
+    return () => clearTimeout(timer)
+  })
+
+  return () => {
+    const { uid, busy, state } = entry()
+    return featuresAnswer({
+      busy,
+      empty: !hasFlags(state?.data),
+      exhausted: !!uid && exhaustedFor() === uid,
+      updatedAt: state?.dataUpdatedAt ?? 0,
       mountedAt,
       now: Date.now(),
     })
   }
 }
 
-/** useFeaturesCurrent's rule, without the query plumbing. */
-export function featuresAnswerCurrent(input: {
+/**
+ * Whether the flags are a current, real answer (`useFeaturesAnswer` is
+ * `"current"`). It stays false while a failed request's empty map stands, so
+ * a decision that waits on it never takes "the flags never loaded" for "the
+ * flag is off".
+ */
+export function useFeaturesCurrent(): Accessor<boolean> {
+  const answer = useFeaturesAnswer()
+  return () => answer() === "current"
+}
+
+/** useFeaturesAnswer's rule, without the query plumbing. */
+export function featuresAnswer(input: {
   busy: boolean
+  /** The cached map holds no flags: the request failed (see featuresLoaded). */
+  empty: boolean
+  /** Every automatic re-read of that failed request has been spent. */
+  exhausted: boolean
   updatedAt: number
   mountedAt: number
   now: number
-}): boolean {
-  if (input.busy) return false
-  return (
-    input.updatedAt >= input.mountedAt ||
+}): FeaturesAnswer {
+  if (input.busy) return "waiting"
+  if (input.empty) return input.exhausted ? "unreadable" : "waiting"
+  return input.updatedAt >= input.mountedAt ||
     input.now - input.updatedAt < FEATURES_STALE_TIME
-  )
+    ? "current"
+    : "waiting"
 }
+
+/** A real flags answer: the backend's map always holds at least one flag. */
+const hasFlags = (data: FeaturesResponse | undefined): boolean =>
+  Object.keys(data?.features ?? {}).length > 0
 
 /**
  * Whether the flags have really answered. `useFeatures` resolves to an empty
@@ -94,8 +184,7 @@ export function featuresAnswerCurrent(input: {
 export const featuresLoaded = (query: {
   isSuccess: boolean
   data?: FeaturesResponse
-}): boolean =>
-  query.isSuccess && Object.keys(query.data?.features ?? {}).length > 0
+}): boolean => query.isSuccess && hasFlags(query.data)
 
 /** Explicit access UI needs to distinguish a disabled flag from a fetch failure. */
 export function useFeatureAccess() {

@@ -1,0 +1,156 @@
+/// <reference lib="dom" />
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { flush } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import OnboardingGate from "./OnboardingGate"
+
+/**
+ * DITTO-3012: a fresh account on production met the legacy welcome modal
+ * instead of Ditto's chat setup. Its first flags request failed in the
+ * browser; `useFeatures` cached the fallback's empty map as a success; the
+ * gate read conversational onboarding as off and opened `WelcomeGateModal`,
+ * whose accept records setup as complete, so the account never got chat
+ * setup. These tests run the real flags query (only the network is mocked)
+ * under the gate.
+ */
+
+type Flags = { features: Record<string, boolean> }
+
+const { fetchAPI, welcomeRendered, navigate } = vi.hoisted(() => ({
+  fetchAPI: vi.fn(),
+  welcomeRendered: vi.fn(),
+  navigate: vi.fn(),
+}))
+// Set before each mount; one account per test (a fresh uid per test keeps
+// the onboarding module state of one test out of the next).
+let uid = "gate-fresh-1"
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    isLoading: () => false,
+    user: () => ({ uid, providerData: [] }),
+  }),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: fetchAPI }))
+vi.mock("@solidjs/router", () => ({
+  useLocation: () => ({ pathname: "/", search: "" }),
+  useNavigate: () => navigate,
+}))
+// A fresh, verified account: it has never accepted any Terms version...
+vi.mock("@/hooks/useTermsOfService", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useTermsOfService")>()),
+  useTermsOfService: () => ({
+    status: { has_accepted: false, ever_accepted: false },
+    tos: { id: 2, version: "2.0", content: "", published_at: "" },
+  }),
+}))
+// ...and no setup record.
+vi.mock("@/hooks/useOnboardingProfile", async () => {
+  const { EMPTY_ONBOARDING_PROFILE } = await import("@/api/onboardingProfile")
+  return {
+    useOnboardingProfile: () => ({
+      profile: () => EMPTY_ONBOARDING_PROFILE,
+      settled: () => true,
+      unavailable: () => false,
+    }),
+  }
+})
+vi.mock("./WelcomeModal", () => ({
+  WelcomeGateModal: (props: { needsTerms: boolean }) => {
+    welcomeRendered()
+    return (
+      <div
+        data-testid="welcome-modal"
+        data-needs-terms={String(props.needsTerms)}
+      />
+    )
+  },
+}))
+vi.mock("./ConversationalOnboardingController", () => ({
+  default: (props: { mode: string }) => (
+    <div data-testid="conversational-setup" data-mode={props.mode} />
+  ),
+}))
+
+/** Route the gate's requests: the flags as given, and no conversations. */
+const serve = (flags: () => Promise<Flags>) => {
+  const flagCalls = { count: 0 }
+  fetchAPI.mockImplementation(async (url: string) => {
+    if (url === "/api/v5/features") {
+      flagCalls.count += 1
+      return flags()
+    }
+    if (url.endsWith("/conversation-count")) return { count: 0 }
+    throw new Error(`unexpected request ${url}`)
+  })
+  return flagCalls
+}
+
+const mountGate = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <OnboardingGate />
+    </QueryClientProvider>
+  ))
+}
+
+afterEach(() => {
+  cleanup()
+  fetchAPI.mockReset()
+  welcomeRendered.mockReset()
+  navigate.mockReset()
+  globalThis.localStorage?.clear()
+  flush()
+})
+
+describe("OnboardingGate when the flags request fails first", () => {
+  it("waits for a real answer and opens chat setup, never the legacy welcome", async () => {
+    uid = "gate-fresh-1"
+    let failures = 1
+    const flagCalls = serve(async () => {
+      if (failures-- > 0) throw new Error("Failed to fetch")
+      return {
+        features: { conversational_onboarding: true, chat_onboarding: true },
+      }
+    })
+    mountGate()
+
+    // The first re-read runs a second after the failure.
+    const setup = await screen.findByTestId(
+      "conversational-setup",
+      {},
+      { timeout: 3_000 }
+    )
+    expect(setup.getAttribute("data-mode")).toBe("onboarding")
+    // The failed request was re-read rather than taken as "every flag off".
+    expect(flagCalls.count).toBe(2)
+    expect(screen.queryByTestId("welcome-modal")).toBeNull()
+    expect(welcomeRendered).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("a real answer with conversational onboarding off still opens the welcome", async () => {
+    // The kill switch: a real map that turns the flag off keeps the legacy
+    // first run.
+    uid = "gate-fresh-2"
+    const flagCalls = serve(async () => ({
+      features: { conversational_onboarding: false, chat_onboarding: true },
+    }))
+    mountGate()
+
+    const welcome = await screen.findByTestId(
+      "welcome-modal",
+      {},
+      { timeout: 3_000 }
+    )
+    // The welcome carries the Terms this account still owes.
+    expect(welcome.getAttribute("data-needs-terms")).toBe("true")
+    expect(screen.queryByTestId("conversational-setup")).toBeNull()
+    expect(flagCalls.count).toBe(1)
+    await waitFor(() => expect(navigate).not.toHaveBeenCalled())
+  })
+})
