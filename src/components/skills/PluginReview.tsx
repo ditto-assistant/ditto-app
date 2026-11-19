@@ -549,6 +549,7 @@ export function PluginReview(props: {
             <Button
               type="button"
               variant="outline"
+              class="min-h-11"
               onClick={() => void copyLink()}
             >
               <T>Copy link</T>
