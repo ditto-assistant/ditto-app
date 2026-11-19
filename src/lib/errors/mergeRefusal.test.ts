@@ -84,6 +84,17 @@ describe("merge error copy", () => {
     )
   })
 
+  // Each says nothing changed and to try again later, so each offers the retry.
+  it.each([
+    "space_merge_encrypted",
+    "space_merge_encryption_unavailable",
+    "account_merge_encryption_unavailable",
+  ])("%s offers a retry", (code) => {
+    const ue = toUserFacingError(backend(409, code))
+    expect(ue.action).toBe("retry")
+    expect(ue.retryable).toBe(true)
+  })
+
   it.each(["space_merge_saving", "account_merge_saving"])(
     "%s asks to wait and try again, without feedback",
     (code) => {

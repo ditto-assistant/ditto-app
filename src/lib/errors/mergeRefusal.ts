@@ -83,11 +83,11 @@ export function mergeRefusal(
     // Older backends refused encrypted Spaces with this code. Encryption
     // can't be turned off, so the copy never asks for that.
     case "space_merge_encrypted":
-      return refused(
+      return unavailable(
         t(msg("Encrypted Spaces can't be merged yet")),
         t(
           msg(
-            "Ditto is being updated to merge encrypted Spaces. Try again in a little while."
+            "Ditto is being updated to merge encrypted Spaces. Nothing was changed. Try again in a little while."
           )
         )
       )
