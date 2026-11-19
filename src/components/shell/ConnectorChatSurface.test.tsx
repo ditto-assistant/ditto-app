@@ -15,8 +15,8 @@ import {
 } from "@/lib/connectorTyping"
 import ConnectorChatSurface, {
   ConnectorAttachmentView,
-  ConnectorChatSkeleton,
 } from "./ConnectorChatSurface"
+import { ConnectorChatSkeleton } from "./ConnectorChatSkeleton"
 
 const mocks = vi.hoisted(() => ({
   recorderCleanup: vi.fn(),

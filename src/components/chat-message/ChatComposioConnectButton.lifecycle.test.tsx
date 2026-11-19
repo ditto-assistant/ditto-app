@@ -44,6 +44,7 @@ let popup: {
   close: ReturnType<typeof vi.fn>
 }
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
   localStorage.clear()
   vi.clearAllMocks()
   client = new QueryClient({
@@ -63,7 +64,8 @@ afterEach(async () => {
   cleanup()
   popup.closed = true
   // The deliberately independent popup observer must be allowed to settle.
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  await vi.advanceTimersByTimeAsync(300)
+  vi.useRealTimers()
   client.clear()
 })
 it("redirects and releases a real TanStack mutation after its observer unmounts", async () => {

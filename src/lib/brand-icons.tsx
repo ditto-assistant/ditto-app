@@ -61,6 +61,11 @@ const engySvg = `<svg viewBox="205 246 614 533" fill="none" xmlns="http://www.w3
 // (instant-symbol-circle-20261004), without its white circle backdrop.
 const instantSvg = `<svg viewBox="0 0 262 213" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M159.104 0C184.713 7.42186e-05 205.473 20.7599 205.473 46.3682C205.473 48.7351 205.293 51.0605 204.951 53.332C208.332 52.5473 211.856 52.1328 215.476 52.1328C241.084 52.1329 261.844 72.8927 261.844 98.501C261.844 124.109 241.084 144.869 215.476 144.869C214.765 144.869 214.058 144.852 213.355 144.82V144.86H167.935L155.83 166.359H184.52L145.945 212.004H114.037L132.293 169.625H85.4609L90.1885 144.86H47.2168C46.9345 144.865 46.6516 144.869 46.3682 144.869C46.0847 144.869 45.8018 144.865 45.5195 144.86H43.6426V144.786C19.303 143.375 7.1576e-05 123.194 0 98.501C0 72.8926 20.7598 52.1328 46.3682 52.1328C49.9861 52.1328 53.5072 52.5472 56.8867 53.3311C56.5447 51.0599 56.3672 48.7347 56.3672 46.3682C56.3672 20.7598 77.127 0 102.735 0C113.338 3.07295e-05 123.108 3.56151 130.919 9.5498C138.73 3.561 148.501 0 159.104 0ZM95.0078 76.0078V101.343H120.343V76.0078H95.0078ZM140.135 101.343H165.471V76.0078H140.135V101.343Z" fill="currentColor"/></svg>`
 
+// Ditto Router "Switchstream" mark: three lanes merging into one point
+// (brand-kit round 4 #06, chosen for the model picker in DITTO-2770).
+// Traced from the 1254px source and baked into a padded 24-unit square.
+const dittoRouterSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M1 4.34C1 5.34 1.01 5.58 1.04 5.74C1.22 6.61 1.91 7.28 2.83 7.49C3.05 7.54 3.15 7.54 6.2 7.56C8.29 7.57 9.41 7.59 9.57 7.61C11.54 7.85 12.67 8.41 14.17 9.87C15.59 11.25 16.78 11.89 18.52 12.21L18.82 12.27L18.61 12.3C17.06 12.53 15.78 13.16 14.29 14.44C12.8 15.72 11.58 16.31 9.9 16.55C9.53 16.6 9.41 16.6 6.27 16.62C3.37 16.63 3.01 16.64 2.85 16.67C1.95 16.89 1.35 17.43 1.07 18.24C1.02 18.42 1.02 18.44 1.01 19.64L1 20.86L4.89 20.85C9.28 20.84 9.08 20.85 9.95 20.61C11.53 20.19 12.36 19.6 14.85 17.13C17.33 14.67 18.29 14.18 20.96 13.98C22.41 13.87 22.99 13.38 22.98 12.25C22.98 11.14 22.4 10.66 20.93 10.55C17.96 10.33 16.93 9.74 14.54 6.88C12.51 4.47 11.53 3.71 9.89 3.33C9.15 3.15 9.46 3.16 5.02 3.15L1 3.14L1 4.34ZM2.42 11.34L2.43 12.47L2.49 12.65C2.71 13.25 3.19 13.68 3.87 13.86L4.12 13.93L7.4 13.94C9.64 13.94 10.77 13.94 10.98 13.92C13.49 13.69 13.69 11.19 11.26 10.41C10.64 10.21 10.94 10.23 6.43 10.22L2.41 10.21L2.42 11.34Z"/></svg>`
+
 interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   size?: number | string
 }
@@ -124,6 +129,8 @@ export const SiGM = createLobeIcon(gmSvg, "GM")
 export const SiChutes = createLobeIcon(chutesSvg, "Chutes")
 export const SiEngy = createLobeIcon(engySvg, "Engy")
 export const SiInstant = createLobeIcon(instantSvg, "Instant")
+// Ditto's own mark for Auto, where Ditto picks the model.
+export const SiDittoRouter = createLobeIcon(dittoRouterSvg, "Ditto Router")
 export const SiCursor = createLobeIcon(cursorSvg, "Cursor")
 export const SiGoogle = createLobeIcon(googleSvg, "Google")
 export const SiGoogleColor = createLobeIcon(googleColorSvg, "Google")

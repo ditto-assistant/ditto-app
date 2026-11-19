@@ -6,7 +6,7 @@ import {
 } from "@tanstack/solid-query"
 import { createRoot, createSignal, flush, Loading, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createDeferredOpen } from "./deferredOpen"
+import { createDeferredOpen, createRetainedOpen } from "./deferredOpen"
 import { queryData } from "./queryData"
 
 describe("createDeferredOpen", () => {
@@ -49,6 +49,61 @@ describe("createDeferredOpen", () => {
   })
 })
 
+describe("createRetainedOpen", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const setup = () =>
+    createRoot((dispose) => {
+      const [open, setOpen] = createSignal(false)
+      return {
+        setOpen,
+        mounted: createRetainedOpen(open, { idleTimeoutMs: 1000 }),
+        dispose,
+      }
+    })
+
+  it("mounts while idle before any open, then stays mounted through close", () => {
+    vi.useFakeTimers()
+    const { setOpen, mounted, dispose } = setup()
+    flush()
+    expect(mounted()).toBe(false)
+    // jsdom has no requestIdleCallback: the timeout fallback stands in.
+    vi.advanceTimersByTime(1000)
+    flush()
+    expect(mounted()).toBe(true)
+
+    setOpen(true)
+    flush()
+    expect(mounted()).toBe(true)
+    setOpen(false)
+    flush()
+    expect(mounted()).toBe(true)
+    dispose()
+  })
+
+  it("mounts one task after a first open that beats the idle period, never in its flush", () => {
+    vi.useFakeTimers()
+    const { setOpen, mounted, dispose } = setup()
+    flush()
+    setOpen(true)
+    flush()
+    expect(mounted()).toBe(false)
+    vi.advanceTimersByTime(0)
+    flush()
+    expect(mounted()).toBe(true)
+
+    setOpen(false)
+    flush()
+    setOpen(true)
+    flush()
+    // A reopen has nothing left to wait for.
+    expect(mounted()).toBe(true)
+    dispose()
+  })
+})
+
 /**
  * The DITTO-2802 hazard, reduced: a refetch that a rendered reader waits on
  * holds its transaction, and every other query result that lands meanwhile
@@ -67,7 +122,7 @@ describe("a toggle that mounts query-backed content during an unrelated hold", (
     queryClient.clear()
   })
 
-  const setup = (mode: "direct" | "deferred") => {
+  const setup = (mode: "direct" | "deferred" | "retained") => {
     queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false, staleTime: 0, gcTime: Infinity },
@@ -97,7 +152,12 @@ describe("a toggle that mounts query-backed content during an unrelated hold", (
 
     function Harness() {
       const [open, setOpen] = createSignal(false)
-      const mounted = mode === "deferred" ? createDeferredOpen(open) : open
+      const mounted =
+        mode === "deferred"
+          ? createDeferredOpen(open)
+          : mode === "retained"
+            ? createRetainedOpen(open, { idleTimeoutMs: 0 })
+            : open
       const slow = useQuery(() => ({ queryKey: ["slow"], queryFn: slowFetch }))
       return (
         <>
@@ -134,8 +194,11 @@ describe("a toggle that mounts query-backed content during an unrelated hold", (
   }
 
   const holdThenClick = async () => {
+    // Mounted with an answer (a warm-up mount may already have refetched it).
     await waitFor(() =>
-      expect(screen.getByTestId("panel-always").textContent).toBe("panel-v1")
+      expect(screen.getByTestId("panel-always").textContent).toMatch(
+        /^panel-v[12]$/
+      )
     )
     // The mount fetches settle first, so the hang below is a fresh refetch.
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
@@ -173,5 +236,17 @@ describe("a toggle that mounts query-backed content during an unrelated hold", (
     await waitFor(() =>
       expect(screen.getByTestId("panel-toggled").textContent).toBe("panel-v2")
     )
+  })
+
+  it("a retained mount is already there when a toggle lands during the hold", async () => {
+    setup("retained")
+    // Warmed up before the hold, as the drawer body is while the app idles.
+    // holdThenClick then waits for the warm-up's own refetch to settle.
+    await screen.findByTestId("panel-toggled")
+    const toggle = await holdThenClick()
+    expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    // No placeholder in between: the content was mounted all along.
+    expect(screen.queryByTestId("panel-loading")).toBeNull()
+    expect(screen.getByTestId("panel-toggled")).toBeInTheDocument()
   })
 })

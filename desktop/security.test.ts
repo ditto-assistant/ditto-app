@@ -317,6 +317,16 @@ describe("desktop security policy", () => {
   })
 
   it("blocks unsafe external protocols and lookalike domains", () => {
+    expect(isAllowedExternalURL("discord://-/channels/@me/12345678901234567")).toBe(true)
+    expect(isAllowedExternalURL("Discord://-/channels/@me/12345678901234567")).toBe(true)
+    expect(isAllowedExternalURL("discord:\n//-/channels/@me/12345678901234567")).toBe(false)
+    expect(isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567")).toBe(true)
+    expect(isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567?redirect=evil")).toBe(false)
+    expect(isAllowedExternalURL("https://discord.com:8080/channels/@me/12345678901234567")).toBe(false)
+    expect(isAllowedExternalURL("https://user:pass@discord.com/channels/@me/12345678901234567")).toBe(false)
+    expect(isAllowedExternalURL("discord://-/channels/12345678901234567/12345678901234568/threads/12345678901234569")).toBe(true)
+    expect(isAllowedExternalURL("discord://-/channels/@me/12345678901234567/../../evil")).toBe(false)
+    expect(isAllowedExternalURL("discord://evil.example/channels/12345678901234567")).toBe(false)
     expect(
       isAllowedExternalURL("http://checkout.stripe.com/session/test")
     ).toBe(false)
@@ -538,6 +548,15 @@ describe("desktop security policy", () => {
     expect(getDesktopContentSecurityPolicy()).toContain(
       "connect-src 'self' https: wss: ws:"
     )
+  })
+
+  it("allows the wrapped app to fetch blob URLs for attachment previews", () => {
+    const connectSources = getDesktopContentSecurityPolicy()
+      .split("; ")
+      .find((directive) => directive.startsWith("connect-src "))
+      ?.split(" ")
+
+    expect(connectSources).toContain("blob:")
   })
 
   it("allows Firebase Auth's Google popup loader scripts in desktop CSP", () => {

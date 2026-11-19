@@ -118,7 +118,7 @@ function MemoryMentionChip(props: { shareId: string }) {
       aria-label={display().accessibleLabel}
     >
       <span
-        class="h-3 w-3 shrink-0 [&>svg]:h-full [&>svg]:w-full"
+        class="h-3 w-3 shrink-0 [&>img]:h-full [&>img]:w-full [&>img]:object-contain [&>svg]:h-full [&>svg]:w-full"
         aria-hidden="true"
         innerHTML={display().iconMarkup}
       />
@@ -138,7 +138,7 @@ export function ContextMentionIcon(props: {
       when={props.iconUrl}
       fallback={
         <span
-          class="h-3 w-3 [&>svg]:h-full [&>svg]:w-full"
+          class="h-3 w-3 [&>img]:h-full [&>img]:w-full [&>img]:object-contain [&>svg]:h-full [&>svg]:w-full"
           innerHTML={
             resolveContextMentionDisplay(props.kind, props.id).iconMarkup
           }

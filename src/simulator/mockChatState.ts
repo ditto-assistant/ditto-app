@@ -1624,6 +1624,8 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           "2026-04-30T01:31:00.000Z"
         ),
         messageOrigin: "mcp",
+        // The reply's recalled memories are read inside the audit dialog.
+        seedMemories: simulatorSeedMemories,
       },
     ],
   ],
