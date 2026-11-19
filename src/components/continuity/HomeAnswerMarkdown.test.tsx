@@ -53,18 +53,61 @@ it.each([{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }])(
   }
 )
 
-it("keeps approved card links on the desktop browser handoff", async () => {
-  const url = "https://github.com/ditto-assistant/ditto-app?from=home#readme"
+it("recovers a blocked desktop middle-click with the complete URL", async () => {
+  const url = "https://example.com/?from=home#guide"
   vi.stubGlobal("dittoDesktop", {
     platform: "electron",
     openExternal: links.open,
   })
-  links.open.mockResolvedValue({ ok: true })
-  render(() => <HomeAnswerMarkdown text={`[Repository](${url})`} />)
-  expect(fireEvent.click(screen.getByRole("link"))).toBe(false)
+  render(() => <HomeAnswerMarkdown text={`[**Guide**](${url})`} />)
+  expect(
+    fireEvent(
+      screen.getByText("Guide"),
+      new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true })
+    )
+  ).toBe(false)
   expect(links.open).toHaveBeenCalledExactlyOnceWith(url)
-  await Promise.resolve()
-  expect(links.error).not.toHaveBeenCalled()
+  await waitFor(() => expect(links.error).toHaveBeenCalled())
+  await links.error.mock.calls[0][1].action.onClick()
+  expect(links.copy).toHaveBeenCalledExactlyOnceWith(url)
+  expect(links.success).toHaveBeenCalledWith("Link copied")
+})
+
+it.each(["click", "auxclick"])(
+  "keeps approved card links on the desktop browser handoff (%s)",
+  async (type) => {
+    const url = "https://github.com/ditto-assistant/ditto-app?from=home#readme"
+    vi.stubGlobal("dittoDesktop", {
+      platform: "electron",
+      openExternal: links.open,
+    })
+    links.open.mockResolvedValue({ ok: true })
+    render(() => <HomeAnswerMarkdown text={`[Repository](${url})`} />)
+    expect(
+      fireEvent(
+        screen.getByRole("link"),
+        new MouseEvent(type, {
+          button: type === "auxclick" ? 1 : 0,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    ).toBe(false)
+    expect(links.open).toHaveBeenCalledExactlyOnceWith(url)
+    await Promise.resolve()
+    expect(links.error).not.toHaveBeenCalled()
+  }
+)
+
+it("keeps web middle-clicks native", () => {
+  render(() => <HomeAnswerMarkdown text="[Guide](https://example.com/)" />)
+  expect(
+    fireEvent(
+      screen.getByRole("link"),
+      new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true })
+    )
+  ).toBe(true)
+  expect(links.open).not.toHaveBeenCalled()
 })
 
 it.each([{}, { metaKey: true }])(
