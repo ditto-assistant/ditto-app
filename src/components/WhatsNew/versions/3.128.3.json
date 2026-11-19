@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Finish setup without getting stuck",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep a way out of setup in reach",
+          "description": "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer."
+        }
+      ]
+    }
+  ]
+}
