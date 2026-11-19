@@ -78,7 +78,13 @@ export default function ViewUrlSync() {
   // the path has been hydrated into signals (guards against effect-order races
   // and a deep link being clobbered by the default surface on first paint).
   const [hydrated, setHydrated] = createSignal(false)
-  let reflectedPath: string | undefined
+  // Every path this component wrote that the router has not landed yet, oldest
+  // first. The router commits a navigation after navigate() returns, so a
+  // second chat opened before the first lands has TWO writes in flight. Only
+  // remembering the last one made the first look like a link the person
+  // followed when it landed: it reopened the chat they had just left and left
+  // the address bar a click behind (DITTO-2997).
+  const reflectionsInFlight: string[] = []
   let reflecting = false
   let replaceNormalization = false
   // Leaving Settings pops its entry; until the router lands there, the
@@ -175,12 +181,17 @@ export default function ViewUrlSync() {
         // A URL we just wrote reflects state that is already authoritative.
         // Re-applying it would discard state not encoded in the URL, such as
         // the chosen agent for an unsent chat (all such drafts share "/").
-        const isReflection = destination === reflectedPath
-        reflectedPath = undefined
-        if (isReflection) {
+        // A URL we wrote: the latest one is the current state; an earlier one
+        // was overtaken by a newer write still on its way, so it is stale.
+        // Either way the signals already hold what it says, or newer.
+        const written = reflectionsInFlight.indexOf(destination)
+        if (written !== -1) {
+          reflectionsInFlight.splice(0, written + 1)
           replaceNormalization = false
           return
         }
+        // Somewhere else (a link, Back/Forward): it supersedes every write.
+        reflectionsInFlight.length = 0
 
         // Legacy `?openModal=…`/`?openTab=…` deep links are handled by
         // HomeScreen on mount; don't clobber them with the home surface
@@ -247,14 +258,20 @@ export default function ViewUrlSync() {
     (plan) => {
       if (!plan) return
       const { desired, current, hash } = plan
-      if (desired !== current && desired !== pendingTraversal) {
+      // A write of this same path already on its way lands it; writing it
+      // again could be a no-op the router never reports back.
+      if (
+        desired !== current &&
+        desired !== pendingTraversal &&
+        !reflectionsInFlight.includes(desired)
+      ) {
         const step = planSettingsHistoryStep({
           current,
           desired,
           normalize: replaceNormalization,
           entryState: window.history.state,
         })
-        reflectedPath = desired
+        reflectionsInFlight.push(desired)
         reflecting = true
         try {
           if (step.kind === "back") {
