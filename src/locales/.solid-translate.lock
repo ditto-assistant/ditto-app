@@ -53665,6 +53665,14 @@
     "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer.": {
       "hash": "b60aa714bb4c131a",
       "source": "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer."
+    },
+    "Open sharing settings in a company Space": {
+      "hash": "b56c3d8eee97cae2",
+      "source": "Open sharing settings in a company Space"
+    },
+    "Spaces & sharing now stays available when friend-sharing settings aren't supported for the company Space you're viewing.": {
+      "hash": "fd8f1857d026026c",
+      "source": "Spaces & sharing now stays available when friend-sharing settings aren't supported for the company Space you're viewing."
     }
   }
 }
