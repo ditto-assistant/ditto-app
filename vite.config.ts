@@ -17,6 +17,11 @@ import {
 } from "./scripts/build/release-notes-cache"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
+// A simulator build normally drops the service worker. The PWA update harness
+// (scripts/tests/simulator-pwa-update.ts) keeps the real Workbox worker so the
+// update prompt can be exercised across two builds with no backend.
+const simulatorKeepsPwa =
+  isSimulator && process.env.VITE_SIMULATOR_PWA === "true"
 
 /** Status-bar / splash color of the dark palette (THEMES.dark in src/lib/appearance.ts). */
 const DARK_MANIFEST_COLOR = "#08090c"
@@ -171,7 +176,7 @@ export default defineConfig(({ mode }) => ({
       translate: false,
     }),
     // Disable PWA in simulator mode
-    ...(isSimulator
+    ...(isSimulator && !simulatorKeepsPwa
       ? []
       : [
           VitePWA({
@@ -244,7 +249,9 @@ export default defineConfig(({ mode }) => ({
               // Web push for the installed app: `push` shows FCM messages as
               // system notifications and `notificationclick` routes the tap
               // back into the app (src/lib/webPush.ts).
-              importScripts: ["push-sw.js"],
+              // update-sw.js lets a requested update abort this worker's
+              // open fetches instead of waiting for them (see that file).
+              importScripts: ["push-sw.js", "update-sw.js"],
               // A freshly-installed worker WAITS instead of taking over. This
               // is what makes deferring an update safe: the running page keeps
               // the exact asset set it booted with, so a lazy import after
@@ -348,6 +355,10 @@ export default defineConfig(({ mode }) => ({
                 // older module graph after Cloudflare Pages swaps deployments,
                 // which leaves Vite dynamic imports requesting stale chunks.
                 {
+                  // Cross-origin too: this serves useUserAvatar's offline
+                  // avatars. A slow image here no longer holds an update up;
+                  // Update now aborts this worker's open fetches
+                  // (public/update-sw.js).
                   urlPattern: ({ request }) => request.destination === "image",
                   handler: "CacheFirst",
                   options: {
@@ -462,13 +473,17 @@ export default defineConfig(({ mode }) => ({
                 "src/simulator/mockFirebaseApp.ts"
               ),
             },
-            {
-              find: "virtual:pwa-register",
-              replacement: resolve(
-                __dirname,
-                "src/simulator/mockPwaRegister.ts"
-              ),
-            },
+            ...(simulatorKeepsPwa
+              ? []
+              : [
+                  {
+                    find: "virtual:pwa-register",
+                    replacement: resolve(
+                      __dirname,
+                      "src/simulator/mockPwaRegister.ts"
+                    ),
+                  },
+                ]),
           ]
         : []),
       // Outside the simulator, the simulator's window hooks are a no-op, so

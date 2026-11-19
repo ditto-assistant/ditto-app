@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep key destinations close",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use the desktop sidebar as a compact icon rail",
+          "description": "Collapse the desktop sidebar to a slim rail while keeping Search, New chat, and the launcher close by. Open Ditto, connected chat apps, agents, your account, and Settings from the rail, or select a chat app to see its chats."
+        }
+      ]
+    }
+  ]
+}
