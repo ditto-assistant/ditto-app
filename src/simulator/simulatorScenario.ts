@@ -1,3 +1,4 @@
+import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
 /**
  * Simulator account scenarios.
  *
@@ -139,6 +140,21 @@ let cached: SimulatorScenario | null = null
 export function simulatorScenario(): SimulatorScenario {
   if (cached === null) cached = readScenario()
   return cached
+}
+
+/**
+ * This load's Terms state: `?terms=never|outdated|current` (read once, not
+ * kept, so a reload without it is the scenario's own state, as if the server
+ * had kept an acceptance), else `never` for the `empty` account and `current`
+ * for everyone else. `outdated` is an account that accepted an earlier
+ * version and owes the current one.
+ */
+export function simulatorTermsState(): SimulatorTermsName {
+  if (typeof window !== "undefined") {
+    const fromQuery = new URLSearchParams(window.location.search).get("terms")
+    if (isSimulatorTermsName(fromQuery)) return fromQuery
+  }
+  return isEmptyAccountScenario() ? "never" : "current"
 }
 
 /** A fresh account: `new-user`, or the completely `empty` one. */

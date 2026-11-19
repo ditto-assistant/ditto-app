@@ -123,6 +123,12 @@ export const ALLOWED: Allowed[] = [
   },
   // Other surfaces with their own scrollers.
   {
+    file: "src/screens/PeerTalk.tsx",
+    kind: "scrollTop=",
+    receiver: "list",
+    reason: "the Talk page's own message list, following its newest message",
+  },
+  {
     file: "src/components/shell/ConnectorChatSurface.tsx",
     kind: "scrollTop=",
     receiver: "anchor.scroller",

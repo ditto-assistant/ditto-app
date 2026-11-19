@@ -155,9 +155,16 @@ export const ChatSocketEventSchema = z.object({
   messageContext: MessageContextSchema.optional().catch(undefined),
   // Server-owned delivery origins the live feed draws differently. Anything
   // else is dropped, never trusted as a label. approval_outcome is the turn
-  // the backend starts once a card's decision lands (DITTO-2468).
+  // the backend starts once a card's decision lands (DITTO-2468);
+  // system_notification is Ditto speaking first from account state
+  // (DITTO-2784).
   messageOrigin: z
-    .enum(["mcp", "approval_outcome", "workflow_authoring"])
+    .enum([
+      "mcp",
+      "approval_outcome",
+      "workflow_authoring",
+      "system_notification",
+    ])
     .optional()
     .catch(undefined),
   metadata: MetadataSchema,
