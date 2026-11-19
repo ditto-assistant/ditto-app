@@ -3,7 +3,6 @@ import {
   createMemo,
   createSignal,
   For,
-  Loading,
   onCleanup,
   onSettled,
   Show,
@@ -38,6 +37,7 @@ import {
   updateApplying,
 } from "@/lib/updateService"
 import { openWhatsNewVersion } from "@/components/WhatsNew/whatsNewState"
+import { welcomeOnScreen } from "@/components/onboarding/conversationalOnboardingState"
 import {
   getTopDrawerPortalRoot,
   observeTopDrawerGeometry,
@@ -47,6 +47,9 @@ import {
 import { msg, useT } from "@/i18n"
 import "@/components/shell/app.css"
 import type { JSX } from "@solidjs/web"
+
+/** The app's own update notices (UpdateNotification). */
+const UPDATE_NOTICE = /^(app-update:|app-updated:|release-notes-ready:)/
 
 /** Compatibility name for the single notification host. */
 export function AppToaster(_props: {
@@ -58,10 +61,27 @@ export function AppToaster(_props: {
     const entry = notificationPeek()
     return entry ? getNotificationPresentationId(entry.id) : undefined
   })
+  // Nothing about updates covers Ditto's welcome or consent card
+  // (DITTO-2769). The notice stays where it is, in the shared history and at
+  // the head of the queue, paused like any peek that cannot show, and appears
+  // once the card is gone. A required update, or one already applying or
+  // failed, still shows.
+  const updateHeld = () => {
+    const entry = notificationPeek()
+    return (
+      welcomeOnScreen() &&
+      !!entry &&
+      UPDATE_NOTICE.test(entry.id) &&
+      entry.severity !== "critical" &&
+      entry.feedback?.status !== "loading" &&
+      entry.feedback?.status !== "error"
+    )
+  }
   const visible = () =>
     !topDrawerDialogOpen() &&
     !topDrawerHeaderBusy() &&
-    !notificationsPopoverOpen()
+    !notificationsPopoverOpen() &&
+    !updateHeld()
   const [hovered, setHovered] = createSignal(false)
   const [focused, setFocused] = createSignal(false)
   const hasInteractiveFeedback = () => {
@@ -335,17 +355,9 @@ export function AppToaster(_props: {
             )
           }}
         </Show>
-        <Show when={!topDrawerDialogOpen() && notificationsPopoverOpen()}>
-          <Loading
-            fallback={
-              <div class="top-drawer-peek" role="status">
-                {t(msg("Loading notifications…"))}
-              </div>
-            }
-          >
-            <NotificationsPopover />
-          </Loading>
-        </Show>
+        {/* Always mounted: the drawer hides itself while closed so opening
+            it renders nothing new (its body warms up while the app is idle). */}
+        <NotificationsPopover suppressed={topDrawerDialogOpen()} />
         <WhatsNew />
       </Portal>
     </>

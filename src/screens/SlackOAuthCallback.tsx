@@ -1,4 +1,4 @@
-import { createSignal, onSettled } from "solid-js"
+import { createSignal, onSettled, Show } from "solid-js"
 import { msg, useT } from "@/i18n"
 import {
   createSlackNativeCallbackURL,
@@ -13,6 +13,7 @@ import {
 export default function SlackOAuthCallback() {
   const t = useT()
   const [message, setMessage] = createSignal(t(msg("Connecting Slack...")))
+  const [nativeReturnURL, setNativeReturnURL] = createSignal("")
 
   onSettled(() => {
     const params = new URLSearchParams(window.location.search)
@@ -31,7 +32,9 @@ export default function SlackOAuthCallback() {
     }
 
     setMessage(t(msg("Returning to Ditto...")))
-    window.location.href = createSlackNativeCallbackURL(window.location.search)
+    const nativeURL = createSlackNativeCallbackURL(window.location.search)
+    setNativeReturnURL(nativeURL)
+    window.location.assign(nativeURL)
 
     window.setTimeout(() => {
       setMessage(t(msg("Return to Ditto to finish connecting Slack.")))
@@ -39,8 +42,20 @@ export default function SlackOAuthCallback() {
   })
 
   return (
-    <div class="flex items-center justify-center h-screen">
-      <p class="text-muted-foreground">{message()}</p>
+    <div class="flex h-screen items-center justify-center p-6">
+      <div class="flex flex-col items-center gap-4 text-center">
+        <p class="text-muted-foreground">{message()}</p>
+        <Show when={nativeReturnURL()}>
+          {(url) => (
+            <a
+              class="inline-flex min-h-11 items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+              href={url()}
+            >
+              {t(msg("Open Ditto"))}
+            </a>
+          )}
+        </Show>
+      </div>
     </div>
   )
 }

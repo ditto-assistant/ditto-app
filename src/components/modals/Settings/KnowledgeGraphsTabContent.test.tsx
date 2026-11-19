@@ -11,6 +11,7 @@ type MockQuery<T> = {
   isLoading: boolean
   isSuccess: boolean
   isError: boolean
+  isRefetchError: boolean
   data: T | undefined
 }
 
@@ -38,6 +39,7 @@ const {
     isLoading: true,
     isSuccess: false,
     isError: false,
+    isRefetchError: false,
     data: undefined,
   })
   const successQuery = <T,>(data: T): MockQuery<T> => ({
@@ -45,6 +47,7 @@ const {
     isLoading: false,
     isSuccess: true,
     isError: false,
+    isRefetchError: false,
     data,
   })
   const errorQuery = <T,>(data?: T): MockQuery<T> => ({
@@ -52,6 +55,8 @@ const {
     isLoading: false,
     isSuccess: false,
     isError: true,
+    // v6: an error with cached data is a refetch error; without, a cold error.
+    isRefetchError: data !== undefined,
     data,
   })
   return {
@@ -177,9 +182,64 @@ vi.mock("@/components/UsernameAutocomplete", () => ({
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   canEditVisibility,
+  GraphIdentity,
   GraphSharingPanel,
 } from "@/components/modals/Settings/KnowledgeGraphsTabContent"
+import type { KnowledgeGraphSubscription } from "@/api/knowledgeGraphs"
 import type { JSX } from "@solidjs/web"
+
+const subscription = (
+  over: Partial<KnowledgeGraphSubscription>
+): KnowledgeGraphSubscription => ({
+  id: 1,
+  subscriberUserId: "test-uid",
+  graphUserId: "owner-uid",
+  graphUsername: "casefirm",
+  graphFirstName: "",
+  graphLastName: "",
+  graphTitle: "Case file",
+  graphDescription: "Closed matters",
+  graphEnabled: true,
+  createdAt: "",
+  updatedAt: "",
+  ...over,
+})
+
+describe("GraphIdentity", () => {
+  it("says an archived Space was archived, not that sharing stopped", () => {
+    render(() => (
+      <GraphIdentity
+        graph={subscription({ graphEnabled: false, graphArchived: true })}
+      />
+    ))
+
+    expect(screen.getByText("Archived")).toBeInTheDocument()
+    expect(
+      screen.getByText(/Its owner archived this Space/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText("No access")).not.toBeInTheDocument()
+    expect(screen.queryByText(/stopped sharing/)).not.toBeInTheDocument()
+    expect(screen.queryByText("Closed matters")).not.toBeInTheDocument()
+  })
+
+  it("keeps the stopped-sharing notice for a Space that is not archived", () => {
+    render(() => (
+      <GraphIdentity graph={subscription({ graphEnabled: false })} />
+    ))
+
+    expect(screen.getByText("No access")).toBeInTheDocument()
+    expect(screen.getByText(/stopped sharing/)).toBeInTheDocument()
+    expect(screen.queryByText("Archived")).not.toBeInTheDocument()
+  })
+
+  it("shows the description of an enabled subscription", () => {
+    render(() => <GraphIdentity graph={subscription({})} />)
+
+    expect(screen.getByText("Closed matters")).toBeInTheDocument()
+    expect(screen.queryByText("Archived")).not.toBeInTheDocument()
+    expect(screen.queryByText("No access")).not.toBeInTheDocument()
+  })
+})
 
 const renderPanel = (kg = "") => {
   const queryClient = new QueryClient({

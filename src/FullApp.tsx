@@ -10,6 +10,7 @@ import {
   Show,
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
+import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
 import AwayDigestController from "@/components/AwayDigestController"
 import WebPushNotificationsController from "@/components/WebPushNotificationsController"
@@ -33,6 +34,7 @@ import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import ConsentGate, {
   LinkedAPIConsentGate,
 } from "@/components/onboarding/ConsentGate"
+import { captureAccountExportLinkToken } from "@/lib/accountExportLink"
 import {
   ImageViewerProvider,
   MediaViewerModalScope,
@@ -59,6 +61,7 @@ import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
+import TermsSendHoldSync from "@/components/onboarding/TermsSendHoldSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
 import { markAppBooted } from "@/lib/updateService"
@@ -95,12 +98,16 @@ const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
+const PeerTalk = lazy(() => import("@/screens/PeerTalk"))
 const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
+const AccountExportDownload = lazy(
+  () => import("@/screens/AccountExportDownload")
+)
 const Todos = lazy(() => import("@/screens/Todos"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
@@ -267,6 +274,7 @@ const FullAppRouter = createRouter({
         <RouterErrorBoundary onRendered={markAppRendered}>
           <GraphParamProvider>
             <LiveActionBridge />
+            <NativeConnectorOAuthController />
             {props.children}
           </GraphParamProvider>
         </RouterErrorBoundary>
@@ -502,6 +510,24 @@ const FullAppRouter = createRouter({
         },
 
         {
+          // "Talk to this agent" (DITTO-2183): another account's published
+          // agent, opened from its share page. `handle` is "@username".
+          path: "/talk/:handle/:address?",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  {/* Sending runs AI on the visitor's account: consent first. */}
+                  <ConsentGate>
+                    <PeerTalk />
+                  </ConsentGate>
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
           path: "/apps/invite/:token",
           component: () => (
             <Loading fallback={<PageLoader />}>
@@ -541,6 +567,25 @@ const FullAppRouter = createRouter({
         },
 
         {
+          // Where the full account export email lands (DITTO-2790). The
+          // link's secret is in the fragment, which the sign-in redirect does
+          // not keep, so it is captured before AuthenticatedRoute runs.
+          path: "/account-export/:id",
+          component: (props: RouteSectionProps) => {
+            captureAccountExportLinkToken(props.params.id ?? "")
+            return (
+              <Loading fallback={<PageLoader />}>
+                <AuthenticatedRoute>
+                  <Layout class="device-auth-layout">
+                    <AccountExportDownload />
+                  </Layout>
+                </AuthenticatedRoute>
+              </Loading>
+            )
+          },
+        },
+
+        {
           path: "/graphs/transfers",
           component: () => (
             <Loading fallback={<PageLoader />}>
@@ -555,14 +600,18 @@ const FullAppRouter = createRouter({
 
         {
           // Ditto to-dos (DITTO-2398); the "Ditto found a to-do" notification
-          // links here.
+          // links here. A standalone page outside the app shell's onboarding
+          // gate, so it asks for the Terms itself before anything can be
+          // added (DITTO-2776).
           path: "/todos",
           component: () => (
             <Loading fallback={<PageLoader />}>
               <AuthenticatedRoute>
-                <Layout class="device-auth-layout">
-                  <Todos />
-                </Layout>
+                <ConsentGate>
+                  <Layout class="device-auth-layout">
+                    <Todos />
+                  </Layout>
+                </ConsentGate>
               </AuthenticatedRoute>
             </Loading>
           ),
@@ -723,6 +772,7 @@ const FullApp = () => {
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
+                              <TermsSendHoldSync />
                               <ReferralClaimSync />
                               <MemoryLinkHandler />
                               <ComposeModal />

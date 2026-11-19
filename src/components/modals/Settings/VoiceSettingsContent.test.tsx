@@ -6,7 +6,6 @@ import VoiceSettingsContent from "./VoiceSettingsContent"
 
 const mocks = vi.hoisted(() => ({
   setVoice: vi.fn(),
-  setModel: vi.fn(),
   requestVoicePreview: vi.fn(),
   audio: vi.fn(),
   supported: true,
@@ -60,14 +59,6 @@ vi.mock("@/hooks/useVoicePreference", () => ({
   useVoicePreference: () => ({
     voice: () => "en-US-Chirp3-HD-Charon",
     setVoice: mocks.setVoice,
-  }),
-}))
-
-vi.mock("@/hooks/useRealtimeModelPreference", () => ({
-  useRealtimeModelPreference: () => ({
-    model: () => "smart",
-    setModel: mocks.setModel,
-    isPending: () => false,
   }),
 }))
 

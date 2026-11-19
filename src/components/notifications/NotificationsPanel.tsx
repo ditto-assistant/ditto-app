@@ -4,7 +4,14 @@ import {
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
 import { NotificationRunQuestion } from "@/components/workflows/NotificationRunQuestion"
-import { type Component, createEffect, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  For,
+  Loading,
+  Show,
+} from "solid-js"
 import {
   AlertTriangle,
   Bot,
@@ -67,7 +74,7 @@ import {
   declineToolApproval,
 } from "@/hooks/toolApprovalDecisions"
 import { msg, useT } from "@/i18n"
-import { createDeferredOpen } from "@/lib/deferredOpen"
+import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { openMCPReconnect } from "@/lib/mcpReconnect"
 import {
@@ -416,6 +423,8 @@ const ErrorNotificationDetail: Component<{
 export const NotificationList: Component<{
   emptyHint?: string
   onDismiss?: (entry: Notification) => void
+  /** False while the list's container is closed but kept mounted. */
+  active?: boolean
 }> = (props) => {
   const t = useT()
   const workspaceDirectory = useWorkspaceDirectory()
@@ -554,8 +563,26 @@ export const NotificationList: Component<{
     }
   }
 
+  // A closed drawer keeps its list mounted, so closing must still cancel what
+  // the list was in the middle of: a row waiting on the workspace directory
+  // must not navigate after the person has closed the drawer, and an opened
+  // error starts collapsed next time, as it did when closing unmounted it.
   createEffect(
-    () => (workspaceDirectory.isPending() ? null : pendingWorkspaceEntry()),
+    () => props.active !== false,
+    (active) => {
+      if (active) return
+      setPendingWorkspaceEntry(null)
+      setExpandedErrorId(null)
+    }
+  )
+
+  // Gated on `active` too, so a close that lands in the same flush as the
+  // directory settling cannot activate the row behind a closed drawer.
+  createEffect(
+    () =>
+      props.active === false || workspaceDirectory.isPending()
+        ? null
+        : pendingWorkspaceEntry(),
     (entry) => {
       if (!entry) return
       setPendingWorkspaceEntry(null)
@@ -773,20 +800,39 @@ export const NotificationList: Component<{
   )
 }
 
+/** Only while open: a closed (or closing) drawer shows no status. */
+const DrawerLoadingStatus: Component<{ visible: boolean }> = (props) => {
+  const t = useT()
+  return (
+    <Show when={props.visible}>
+      <p class="notifications-loading" role="status">
+        {t(msg("Loading notifications…"))}
+      </p>
+    </Show>
+  )
+}
+
 /**
  * Notifications expand from the shell header, sharing its card and theme.
  * "View all" opens the full-screen notification surface.
  */
-export const NotificationsPopover: Component = () => {
-  const t = useT()
+export const NotificationsPopover: Component<{
+  /** Another top drawer (a dialog) owns the slot: stay closed under it. */
+  suppressed?: boolean
+}> = (props) => {
   let panelRef: HTMLElement | undefined
   let focusRevision = 0
+  const active = () => notificationsPopoverOpen() && !props.suppressed
   // The drawer frame is chrome; its body reads query-backed notification
   // state. Mounting the body in the bell's own flush entangled the click with
   // whatever refetch held that state, so the drawer did not open until it
-  // landed (DITTO-2802). The frame opens on the click; the body follows one
-  // task later behind a status line.
-  const bodyReady = createDeferredOpen(notificationsPopoverOpen)
+  // landed (DITTO-2802). Remounting it one task later on every open fixed
+  // that but made every open wait a beat behind "Loading notifications…".
+  // The body now mounts once, while the app is idle (or one task after a
+  // first open that beats it), and stays mounted behind the closed drawer's
+  // hidden, inert frame. Opening flips chrome state only, so the list is
+  // there on the first frame of the open animation.
+  const bodyReady = createRetainedOpen(active)
   const closeAndRestoreFocus = () => {
     const trigger =
       document.querySelector<HTMLElement>(
@@ -799,11 +845,11 @@ export const NotificationsPopover: Component = () => {
   }
   // Escape closes the popover and hands focus back to the bell that opened
   // it, so keyboard users return to the control that opened the drawer.
-  createEffect(notificationsPopoverOpen, (open) => {
+  createEffect(active, (open) => {
     if (!open) return
     const revision = focusRevision
     queueMicrotask(() => {
-      if (revision === focusRevision && notificationsPopoverOpen())
+      if (revision === focusRevision && active())
         panelRef?.focus({ preventScroll: true })
     })
     const onKeyDown = (event: KeyboardEvent) => {
@@ -845,9 +891,9 @@ export const NotificationsPopover: Component = () => {
       }}
       id="header-notifications-drawer"
       class="notifications-popover header-notifications-drawer top-drawer-history"
-      data-active={notificationsPopoverOpen() ? "true" : "false"}
-      inert={!notificationsPopoverOpen()}
-      aria-hidden={notificationsPopoverOpen() ? undefined : "true"}
+      data-active={active() ? "true" : "false"}
+      inert={!active()}
+      aria-hidden={active() ? undefined : "true"}
       role="dialog"
       tabindex={-1}
       aria-label="Notifications"
@@ -886,20 +932,18 @@ export const NotificationsPopover: Component = () => {
       </header>
       <Show
         when={bodyReady()}
-        fallback={
-          // Only while opening: a closing drawer shows no status.
-          <Show when={notificationsPopoverOpen()}>
-            <p class="notifications-loading" role="status">
-              {t(msg("Loading notifications…"))}
-            </p>
-          </Show>
-        }
+        fallback={<DrawerLoadingStatus visible={active()} />}
       >
-        <NotificationList
-          onDismiss={(entry) =>
-            entry.serverId && dismissInboxNotification(entry.serverId)
-          }
-        />
+        {/* Local, so a body that suspends while warming up never reaches a
+            boundary that would show a status over a closed drawer. */}
+        <Loading fallback={<DrawerLoadingStatus visible={active()} />}>
+          <NotificationList
+            active={active()}
+            onDismiss={(entry) =>
+              entry.serverId && dismissInboxNotification(entry.serverId)
+            }
+          />
+        </Loading>
       </Show>
     </section>
   )
