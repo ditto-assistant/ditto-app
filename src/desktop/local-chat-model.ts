@@ -20,9 +20,19 @@ export interface LocalConversation {
   id: string
   title: string
   kind: string
+  guildId?: string
+  parentId?: string
   handle?: string
   guildName?: string
   latestMessageAt?: string
+}
+export function discordConversationURLs(conversation: LocalConversation) {
+  if (!/^\d{5,25}$/.test(conversation.id)) return undefined
+  const isDM = conversation.kind === "direct" || conversation.kind === "group"
+  if (!isDM && !/^\d{5,25}$/.test(conversation.guildId ?? "")) return undefined
+  const guild = isDM ? "@me" : conversation.guildId!
+  const path = `channels/${guild}/${conversation.id}`
+  return { app: `discord://-/${path}`, web: `https://discord.com/${path}` }
 }
 export interface LocalStatus {
   connected: boolean
