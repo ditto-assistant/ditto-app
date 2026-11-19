@@ -90,10 +90,13 @@ export function useFeaturesAnswer(): Accessor<FeaturesAnswer> {
     }
   }
 
-  // The account whose failed request has used every re-read.
-  const [exhaustedFor, setExhaustedFor] = createSignal<string | null>(null)
-  let spentFor: string | undefined
-  let spent = 0
+  // Re-reads spent per account, and the accounts that have spent them all.
+  // Per account, so switching away and back neither re-arms a spent budget
+  // nor leaves a re-armed one marked exhausted.
+  const spentFor = new Map<string, number>()
+  const [exhausted, setExhausted] = createSignal<ReadonlySet<string>>(
+    new Set()
+  )
   // `<uid>:<settled answers>` while this account's request has settled on
   // the empty map, so each failed re-read is a new value; null otherwise. A
   // memo, because a Solid 2 effect has no equality check: fed straight from
@@ -106,16 +109,15 @@ export function useFeaturesAnswer(): Accessor<FeaturesAnswer> {
   createEffect(failedAnswer, (key) => {
     if (!key) return
     const uid = key.slice(0, key.lastIndexOf(":"))
-    if (spentFor !== uid) {
-      spentFor = uid
-      spent = 0
-    }
+    const spent = spentFor.get(uid) ?? 0
     if (spent >= FEATURES_RETRY_DELAYS_MS.length) {
-      setExhaustedFor(uid)
+      setExhausted((prev) => (prev.has(uid) ? prev : new Set(prev).add(uid)))
       return
     }
+    // Spent only when it fires: a re-read cancelled by a switch or an
+    // unmount never ran.
     const timer = setTimeout(() => {
-      spent += 1
+      spentFor.set(uid, spent + 1)
       // Join a fetch already running (another component's mount) rather
       // than cancel it.
       void client.refetchQueries(
@@ -131,7 +133,7 @@ export function useFeaturesAnswer(): Accessor<FeaturesAnswer> {
     return featuresAnswer({
       busy,
       empty: !hasFlags(state?.data),
-      exhausted: !!uid && exhaustedFor() === uid,
+      exhausted: !!uid && exhausted().has(uid),
       updatedAt: state?.dataUpdatedAt ?? 0,
       mountedAt,
       now: Date.now(),
