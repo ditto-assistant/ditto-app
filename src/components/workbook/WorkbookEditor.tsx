@@ -334,7 +334,12 @@ export default function WorkbookEditor(props: {
     persistence = persistence.then(async () => {
       try {
         await storage(key, record)
-        if (!quiet && scope() === key && revision() === currentRevision)
+        if (
+          !quiet &&
+          scope() === key &&
+          revision() === currentRevision &&
+          status() === "Saving locally…"
+        )
           setStatus("Saved locally")
       } catch {
         if (scope() === key) {

@@ -8,7 +8,7 @@ import {
   waitFor as waitForDOM,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { IDBFactory } from "fake-indexeddb"
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import WorkbookEditor from "./WorkbookEditor"
 import { newWorkbook } from "./workbookEngine"
@@ -98,6 +98,56 @@ async function seedDraft(
   db.close()
 }
 describe("Workbook editor persistence and permissions", () => {
+  it("keeps the Library acknowledgement when a pending local write finishes", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const key = `${mocks.uid}::qa-workbook`
+    const written = Promise.withResolvers<void>()
+    let releaseLocalWrite: (() => void) | undefined
+    let writes = 0
+    const put = IDBObjectStore.prototype.put
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(
+      function (this: IDBObjectStore, value, recordKey) {
+        const request = put.call(this, value, recordKey)
+        if (recordKey !== key) return request
+        const transaction = this.transaction
+        if (++writes === 1) {
+          // Hold the actual local write's acknowledgement until the Library
+          // save succeeds, without guessing how long IndexedDB or XLSX takes.
+          Object.defineProperty(transaction, "oncomplete", {
+            set(handler) {
+              transaction.addEventListener("complete", (event) => {
+                releaseLocalWrite = () => handler.call(transaction, event)
+              })
+            },
+          })
+        } else if (writes === 2) {
+          // The quiet post-save write is queued after the held edit write.
+          transaction.addEventListener("complete", () => written.resolve())
+        }
+        return request
+      }
+    )
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "Pending save" } })
+    await fireEvent.keyDown(formula, { key: "s", metaKey: true })
+    await waitFor(() =>
+      expect(screen.getByText("Saved to Library")).toBeVisible()
+    )
+    await waitFor(() => expect(releaseLocalWrite).toBeTypeOf("function"))
+    releaseLocalWrite!()
+    await written.promise
+    flush()
+    expect(screen.getByText("Saved to Library")).toBeVisible()
+
+    await fireEvent.input(formula, { target: { value: "Newer local edit" } })
+    await fireEvent.keyDown(formula, { key: "Enter" })
+    await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
+  })
+
   it.each([
     ["toolbar", "ctrl"],
     ["toolbar", "meta"],
