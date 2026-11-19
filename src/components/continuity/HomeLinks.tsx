@@ -121,6 +121,14 @@ export function HomeLinks(props: {
             rel="noopener noreferrer"
             referrerpolicy="no-referrer"
             onClick={(event) => void links.open(props.link, event)}
+            onAuxClick={(event) => {
+              if (
+                event.button === 1 &&
+                !event.altKey &&
+                !event.defaultPrevented
+              )
+                void links.open(props.link, event)
+            }}
             class={`flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left ${focus}`}
           >
             <Show

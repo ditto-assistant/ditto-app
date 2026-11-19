@@ -38,6 +38,18 @@ const AgentTasksSurface = lazy(() =>
     default: module.AgentTasksSurface,
   }))
 )
+// A connector chat (Telegram, Slack, GroupMe, ...), the Code surface and
+// Memories are only on screen once opened; each renders inside its own
+// <Loading>.
+const MemoriesSurface = lazy(() => import("@/components/MemoriesSurface"))
+const ConnectorChatSurface = lazy(
+  () => import("@/components/shell/ConnectorChatSurface")
+)
+const CodeSurface = lazy(() =>
+  import("@/components/code/CodeSurface").then((module) => ({
+    default: module.CodeSurface,
+  }))
+)
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
@@ -116,8 +128,6 @@ import {
   isCodeThreadMetadata,
   setActiveCodeThreadId,
 } from "@/lib/codeThreads"
-import { CodeSurface } from "@/components/code/CodeSurface"
-import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
@@ -158,8 +168,10 @@ import {
   AGENT_WELCOME_ORIGIN,
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
+import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import { systemNotificationMarker } from "@/lib/systemNotificationEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
   type FeedInferencePresentation,
@@ -239,9 +251,7 @@ import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { ThreadEmptyState } from "@/components/shell/HomeSurface"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
-import ConnectorChatSurface, {
-  ConnectorChatSkeleton,
-} from "@/components/shell/ConnectorChatSurface"
+import { ConnectorChatSkeleton } from "@/components/shell/ConnectorChatSkeleton"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
 import {
   closeConnectorDittoChat,
@@ -2683,8 +2693,22 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (origin !== AGENT_WELCOME_ORIGIN && !ownTurn) return null
     return agentWelcomeMarker(getMemoryText(props.message).prompt, origin)
   })
+  // Ditto speaking first after time away (DITTO-2887): the pair's input is a
+  // fixed marker, the output is Ditto's message. Origin only, no text fallback.
+  const awayDigest = createMemo(
+    () => props.message.messageOrigin === AWAY_DIGEST_ORIGIN
+  )
   const workflowAuthoring = createMemo(() =>
     workflowAuthoringMarker(
+      getMemoryText(props.message).prompt,
+      props.message.messageOrigin
+    )
+  )
+  // Ditto speaking first from account state (DITTO-2784): the input is a
+  // server event drawn as a marker. Origin only, no text fallback; a
+  // notification with no marker still never shows a user bubble.
+  const systemNotification = createMemo(() =>
+    systemNotificationMarker(
       getMemoryText(props.message).prompt,
       props.message.messageOrigin
     )
@@ -2904,10 +2928,24 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
+      <Show when={awayDigest()}>
+        <p class="app-connected-marker" data-away-digest-marker>
+          <BotIcon size={14} aria-hidden="true" />
+          <span>{t(msg("While you were away"))}</span>
+        </p>
+      </Show>
       <Show when={workflowAuthoring()}>
         {(marker) => (
           <p class="app-connected-marker" data-workflow-authoring-marker>
             <WorkflowIcon size={14} aria-hidden="true" />
+            <span>{marker()}</span>
+          </p>
+        )}
+      </Show>
+      <Show when={systemNotification()}>
+        {(marker) => (
+          <p class="app-connected-marker" data-system-notification-marker>
+            <BotIcon size={14} aria-hidden="true" />
             <span>{marker()}</span>
           </p>
         )}
@@ -2918,7 +2956,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           !appConnected() &&
           !approvalOutcome() &&
           !agentWelcome() &&
+          !awayDigest() &&
           !workflowAuthoring() &&
+          systemNotification() === null &&
           props.message.input &&
           props.message.input.length > 0
         }

@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { HomeLinksSchema, homeLinksURL, markHomeLink } from "@/api/homeLinks"
 import type { HomeLink, HomeLinks } from "@/api/homeLinks"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
@@ -81,23 +82,30 @@ export function useHomeLinks() {
       event?.preventDefault()
       const account = activeAccountID()
       const graphId = kg()
+      const scope = getNotificationScopeRevision()
       const stillActive = () =>
         isCurrentPrincipal() &&
         activeAccountID() === account &&
-        kg() === graphId
+        kg() === graphId &&
+        getNotificationScopeRevision() === scope
 
       try {
         await openURLForCurrentPlatform(href)
       } catch {
         if (!stillActive()) return
         toast.error(t(msg("Couldn't open this link.")), {
+          retention: "transient",
           action: {
             label: t(msg("Copy link")),
             onClick: async () => {
               if (!stillActive()) return
-              if (await copyTextToClipboard(href))
-                toast.success(t(msg("Link copied")))
-              else toast.error(t(msg("Could not copy the link")))
+              const copied = await copyTextToClipboard(href)
+              if (!stillActive()) return
+              if (copied) toast.success(t(msg("Link copied")))
+              else
+                toast.error(t(msg("Could not copy the link")), {
+                  retention: "transient",
+                })
             },
           },
         })

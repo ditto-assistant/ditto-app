@@ -13,6 +13,8 @@ import { HomeLinks } from "./HomeLinks"
 const mocks = vi.hoisted(() => ({
   data: undefined as HomeLinksData | undefined,
   account: "default",
+  graph: "",
+  scope: 0,
   markLink: vi.fn(async () => {}),
   copy: vi.fn(async () => true),
   error: vi.fn(),
@@ -29,7 +31,7 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ ready: true, kgID: "" }),
+  useActiveGraphState: () => () => ({ ready: true, kgID: mocks.graph }),
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
@@ -40,6 +42,15 @@ vi.mock("@/lib/useDittoQuery", () => ({
     isRefetchError: false,
   }),
 }))
+vi.mock(
+  "@/components/notifications/notificationList",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/components/notifications/notificationList")
+    >()),
+    getNotificationScopeRevision: () => mocks.scope,
+  })
+)
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: mocks.copy,
 }))
@@ -79,6 +90,8 @@ describe("HomeLinks", () => {
     vi.clearAllMocks()
     vi.unstubAllGlobals()
     mocks.account = "default"
+    mocks.graph = ""
+    mocks.scope = 0
   })
 
   it("renders nothing when there are no links", () => {
@@ -132,45 +145,65 @@ describe("HomeLinks", () => {
     )
   })
 
-  it("keeps a blocked Desktop link unread and offers to copy it", async () => {
-    const missed = link({ unread: true })
-    mocks.data = { sealed: false, recent: [], missed: [missed] }
-    const openExternal = vi.fn(async () => ({ ok: false }))
-    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
-    renderLinks()
+  it.each(["click", "auxclick"])(
+    "keeps a blocked Desktop link unread and offers to copy it on %s",
+    async (type) => {
+      const missed = link({ unread: true })
+      mocks.data = { sealed: false, recent: [], missed: [missed] }
+      const openExternal = vi.fn(async () => ({ ok: false }))
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      renderLinks()
 
-    await fireEvent.click(screen.getByRole("link"))
-    await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
-    expect(openExternal).toHaveBeenCalledWith(missed.url)
-    expect(mocks.markLink).not.toHaveBeenCalled()
-    expect(screen.getByRole("img", { name: "Unread" })).toBeInTheDocument()
+      await fireEvent(
+        screen.getByRole("link"),
+        new MouseEvent(type, {
+          button: type === "auxclick" ? 1 : 0,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+      await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+      expect(openExternal).toHaveBeenCalledWith(missed.url)
+      expect(mocks.markLink).not.toHaveBeenCalled()
+      expect(screen.getByRole("img", { name: "Unread" })).toBeInTheDocument()
 
-    const [title, options] = mocks.error.mock.calls[0]
-    expect(title).toBe("Couldn't open this link.")
-    expect(options.action.label).toBe("Copy link")
-    await options.action.onClick()
-    expect(mocks.copy).toHaveBeenCalledWith(missed.url)
-    expect(mocks.markLink).not.toHaveBeenCalled()
-  })
+      const [title, options] = mocks.error.mock.calls[0]
+      expect(title).toBe("Couldn't open this link.")
+      expect(options.action.label).toBe("Copy link")
+      await options.action.onClick()
+      expect(mocks.copy).toHaveBeenCalledWith(missed.url)
+      expect(mocks.markLink).not.toHaveBeenCalled()
+    }
+  )
 
-  it("records a Desktop link only once the handoff succeeds", async () => {
-    const recent = link({})
-    mocks.data = { sealed: false, recent: [recent], missed: [] }
-    const handoff = Promise.withResolvers<{ ok: boolean }>()
-    vi.stubGlobal("dittoDesktop", {
-      platform: "electron",
-      openExternal: () => handoff.promise,
-    })
-    renderLinks()
+  it.each(["click", "auxclick"])(
+    "records a Desktop link only once the %s handoff succeeds",
+    async (type) => {
+      const recent = link({})
+      mocks.data = { sealed: false, recent: [recent], missed: [] }
+      const handoff = Promise.withResolvers<{ ok: boolean }>()
+      vi.stubGlobal("dittoDesktop", {
+        platform: "electron",
+        openExternal: () => handoff.promise,
+      })
+      renderLinks()
 
-    await fireEvent.click(screen.getByRole("link"))
-    expect(mocks.markLink).not.toHaveBeenCalled()
-    handoff.resolve({ ok: true })
-    await waitFor(() =>
-      expect(mocks.markLink).toHaveBeenCalledWith("a", "opened")
-    )
-    expect(mocks.error).not.toHaveBeenCalled()
-  })
+      await fireEvent(
+        screen.getByRole("link"),
+        new MouseEvent(type, {
+          button: type === "auxclick" ? 1 : 0,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+      expect(mocks.markLink).not.toHaveBeenCalled()
+      handoff.resolve({ ok: true })
+      await waitFor(() =>
+        expect(mocks.markLink).toHaveBeenCalledWith("a", "opened")
+      )
+      expect(mocks.error).not.toHaveBeenCalled()
+    }
+  )
 
   it("skips recording a Desktop handoff when the active account changes", async () => {
     mocks.data = { sealed: false, recent: [link({})], missed: [] }
@@ -184,10 +217,102 @@ describe("HomeLinks", () => {
     await fireEvent.click(screen.getByRole("link"))
     mocks.account = "other"
     handoff.resolve({ ok: true })
-    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    await handoff.promise
+    await Promise.resolve()
 
     expect(mocks.markLink).not.toHaveBeenCalled()
   })
+
+  it("records a browser middle-click without preventing native navigation", async () => {
+    mocks.data = { sealed: false, recent: [link({})], missed: [] }
+    renderLinks()
+    const event = new MouseEvent("auxclick", {
+      button: 1,
+      bubbles: true,
+      cancelable: true,
+    })
+    await fireEvent(screen.getByRole("link"), event)
+    expect(event.defaultPrevented).toBe(false)
+    await waitFor(() =>
+      expect(mocks.markLink).toHaveBeenCalledWith("a", "opened")
+    )
+    expect(mocks.markLink).toHaveBeenCalledOnce()
+  })
+
+  it.each([{ button: 2 }, { button: 1, altKey: true }])(
+    "leaves other auxiliary gestures native: %o",
+    async (options) => {
+      mocks.data = { sealed: false, recent: [link({})], missed: [] }
+      const openExternal = vi.fn(async () => ({ ok: true }))
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      renderLinks()
+      const event = new MouseEvent("auxclick", {
+        ...options,
+        bubbles: true,
+        cancelable: true,
+      })
+      await fireEvent(screen.getByRole("link"), event)
+      expect(event.defaultPrevented).toBe(false)
+      expect(openExternal).not.toHaveBeenCalled()
+      expect(mocks.markLink).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(["account", "graph", "scope"] as const)(
+    "discards pending handoff results after a %s change",
+    async (scope) => {
+      mocks.data = { sealed: false, recent: [link({})], missed: [] }
+      const handoff = Promise.withResolvers<{ ok: boolean }>()
+      vi.stubGlobal("dittoDesktop", {
+        platform: "electron",
+        openExternal: () => handoff.promise,
+      })
+      renderLinks()
+      await fireEvent.click(screen.getByRole("link"))
+      if (scope === "scope") mocks.scope++
+      else mocks[scope] = "other"
+      handoff.resolve({ ok: false })
+      await handoff.promise
+      await Promise.resolve()
+      expect(mocks.markLink).not.toHaveBeenCalled()
+      expect(mocks.error).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ["account", true],
+    ["account", false],
+    ["graph", true],
+    ["graph", false],
+    ["scope", true],
+    ["scope", false],
+  ] as const)(
+    "discards pending clipboard feedback after a %s change (copied=%s)",
+    async (scope, copied) => {
+      mocks.data = {
+        sealed: false,
+        recent: [link({ unread: true })],
+        missed: [],
+      }
+      vi.stubGlobal("dittoDesktop", {
+        platform: "electron",
+        openExternal: async () => ({ ok: false }),
+      })
+      renderLinks()
+      await fireEvent.click(screen.getByRole("link"))
+      await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+      const copy = Promise.withResolvers<boolean>()
+      mocks.copy.mockReturnValueOnce(copy.promise)
+      const pending = mocks.error.mock.calls[0][1].action.onClick()
+      if (scope === "scope") mocks.scope++
+      else mocks[scope] = "other"
+      copy.resolve(copied)
+      await pending
+      expect(mocks.success).not.toHaveBeenCalled()
+      expect(mocks.error).toHaveBeenCalledOnce()
+      expect(mocks.markLink).not.toHaveBeenCalled()
+    }
+  )
 
   it("never renders a non-http link", () => {
     mocks.data = {

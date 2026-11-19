@@ -1,0 +1,79 @@
+{
+  "connectors": [
+    {
+      "id": "granola",
+      "name": "Granola",
+      "description": "Search your Granola meeting notes, transcripts and action items. Signs in with your Granola account.",
+      "categories": [
+        "Productivity"
+      ],
+      "auth": "oauth",
+      "url": "https://mcp.granola.ai/mcp",
+      "tools": {
+        "holds_undeclared_writes": false
+      }
+    },
+    {
+      "id": "netlify",
+      "name": "Netlify",
+      "description": "Look up your Netlify projects, deploys and build logs. Signs in with your Netlify account.",
+      "categories": [
+        "Developer tools"
+      ],
+      "auth": "oauth",
+      "url": "https://netlify-mcp.netlify.app/mcp",
+      "tools": {
+        "holds_undeclared_writes": false
+      }
+    },
+    {
+      "id": "wispr-flow",
+      "name": "Wispr Flow",
+      "description": "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account.",
+      "categories": [
+        "Productivity"
+      ],
+      "auth": "oauth",
+      "url": "https://api.wisprflow.ai/connect/mcp",
+      "tools": {
+        "holds_undeclared_writes": false
+      }
+    },
+    {
+      "id": "highlevel",
+      "name": "HighLevel",
+      "description": "Work with your HighLevel contacts, opportunities, calendars and more. Sign in with HighLevel and choose which sub-accounts Ditto can use. Ditto asks before running any HighLevel action.",
+      "categories": [
+        "CRM",
+        "Marketing"
+      ],
+      "auth": "oauth",
+      "url": "https://services.leadconnectorhq.com/mcp/v2",
+      "logo_url": "/api/v5/branded-connectors/highlevel/logo?v=f8c072ec1237",
+      "tools": {
+        "expose": [
+          "list_locations",
+          "search_operations",
+          "describe_operation",
+          "execute_operation"
+        ],
+        "holds_undeclared_writes": false
+      }
+    },
+    {
+      "id": "leadpoet",
+      "name": "Leadpoet",
+      "description": "Find B2B leads, run email and LinkedIn outreach and manage your sales pipeline. Signs in with your Leadpoet account. Ditto asks before anything that sends, spends credits or changes records.",
+      "categories": [
+        "Sales",
+        "CRM"
+      ],
+      "auth": "oauth",
+      "url": "https://leadpoet.com/mcp",
+      "logo_url": "/api/v5/branded-connectors/leadpoet/logo?v=3229269973ef",
+      "tools": {
+        "holds_undeclared_writes": true
+      }
+    }
+  ]
+}

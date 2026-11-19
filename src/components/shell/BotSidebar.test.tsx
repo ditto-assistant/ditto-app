@@ -318,7 +318,19 @@ describe("BotSidebar", () => {
         }
       )
     })
-    afterEach(() => vi.unstubAllGlobals())
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+    const useFakeFrameTimers = () =>
+      vi.useFakeTimers({
+        toFake: [
+          "setTimeout",
+          "clearTimeout",
+          "requestAnimationFrame",
+          "cancelAnimationFrame",
+        ],
+      })
     const many = Array.from({ length: 60 }, (_, i) =>
       agent(`agent-${String(i).padStart(2, "0")}`)
     )
@@ -330,10 +342,12 @@ describe("BotSidebar", () => {
         agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
         ...many,
       ]
+      useFakeFrameTimers()
       render(() => <BotSidebar />)
       setNear(false)
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      await vi.runAllTimersAsync()
       expect(rowCount()).toBe(16)
+      vi.useRealTimers()
 
       setNear(true)
       await vi.waitFor(() => expect(rowCount()).toBe(60))
@@ -345,10 +359,12 @@ describe("BotSidebar", () => {
         ...many,
       ]
       mocks.hasMore = true
+      useFakeFrameTimers()
       render(() => <BotSidebar />)
       setNear(false)
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      await vi.runAllTimersAsync()
       expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+      vi.useRealTimers()
 
       setNear(true)
       await vi.waitFor(() => expect(rowCount()).toBe(60))
@@ -754,7 +770,7 @@ describe("BotSidebar", () => {
 
   // DITTO-2145: a new account has no Main row until its first message, and
   // the pane showed only "Your agents" and "New agent" until then.
-  it("shows Ditto before the first message, by name alone", () => {
+  it("shows Ditto before the first message, by name alone", async () => {
     mocks.agents = () => []
     render(() => <BotSidebar />)
     const ditto = screen.getByRole("button", { name: "Ditto" })
@@ -766,7 +782,7 @@ describe("BotSidebar", () => {
     ).toBeVisible()
     // Main's draft: it writes Main on the first send.
     fireEvent.click(ditto)
-    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
@@ -862,9 +878,10 @@ describe("BotSidebar", () => {
     ).toBeVisible()
   })
 
-  it("opens an agent's main chat, registering it first, and Ditto's", () => {
+  it("opens an agent's main chat, registering it first, and Ditto's", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    await vi.waitFor(() => expect(mocks.openThread).toHaveBeenCalled())
     expect(mocks.register).toHaveBeenCalledWith(
       expect.objectContaining({ id: "ops-main" }),
       [expect.objectContaining({ id: "ops" })]
@@ -872,12 +889,105 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
   })
 
-  it("opens Ditto on its conversation's latest messages", () => {
+  it("selects an agent row in the click's own frame, then opens its chat", async () => {
+    render(() => <BotSidebar />)
+    const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    expect(ditto).toHaveAttribute("aria-current", "page")
+    fireEvent.click(ops)
+    flush()
+    // DITTO-2802: the selection commits with the click; opening the chat
+    // (composer, transcript) waits for the frame to paint.
+    expect(ops).toHaveAttribute("aria-current", "page")
+    expect(ditto).not.toHaveAttribute("aria-current")
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    await vi.waitFor(() =>
+      expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+    )
+    // The guarded navigation kept the reader where they were (this mock never
+    // changes the active thread), so the row shows the real selection again.
+    flush()
+    expect(ops).not.toHaveAttribute("aria-current")
+    expect(ditto).toHaveAttribute("aria-current", "page")
+  })
+
+  it("opens only the last of two quick agent clicks", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Ditto" }))
+    await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("lets a recent chat clicked before the paint win over a pending agent open", async () => {
+    mocks.sessions = [
+      thread("ops-today", {
+        agentId: "ops",
+        lastActivityAt: new Date(Date.now() - 7_200_000).toISOString(),
+      }),
+    ]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^ops-today/ }))
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("ops-today")
+    // The agent open that was waiting for the paint never runs: let that
+    // frame and the task after it pass.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0))
+    )
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("ops-today")
+  })
+
+  it("leaves a navigation from elsewhere before the paint in place of a pending agent open", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    // Another surface opens before the frame paints (a remote session, the
+    // header, a shortcut): none of them go through this pane.
+    mocks.surface = "settings"
+    try {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => setTimeout(resolve, 0))
+      )
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    } finally {
+      mocks.surface = "chat"
+    }
+  })
+
+  it("runs the latest agent click even after a navigation between two clicks", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    // Something else navigates, then the reader clicks Ditto: that last click
+    // came after the navigation and must still open.
+    mocks.surface = "settings"
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Ditto" }))
+      await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    } finally {
+      mocks.surface = "chat"
+    }
+  })
+
+  it("drops a pending agent open when New agent is chosen before the paint", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    fireEvent.click(screen.getByRole("button", { name: "New agent" }))
+    expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
+    // The agent open that was waiting for the paint never runs behind the
+    // modal: let that frame and the task after it pass.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0))
+    )
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("opens Ditto on its conversation's latest messages", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ditto" }))
     // Main's conversation itself: not the empty new-chat screen, not a New
     // Thread draft.
-    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(mocks.openMainChat).not.toHaveBeenCalled()
     expect(mocks.openNewChat).not.toHaveBeenCalled()
   })
@@ -1059,6 +1169,22 @@ describe("BotSidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to agents" }))
     flush()
     expect(screen.getByRole("list", { name: "Agents" })).toBeVisible()
+  })
+
+  it("lets a chat opened from an agent's history before the paint win over a pending agent open", async () => {
+    mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /^Incident 7/ }))
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("incident-7")
+    // The agent open that was waiting for the paint never runs: let that
+    // frame and the task after it pass.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0))
+    )
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("incident-7")
   })
 
   it("lists a coding client's live remote sessions when the launcher opens it", async () => {

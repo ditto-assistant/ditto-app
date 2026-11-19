@@ -872,6 +872,39 @@ html
   margin: 0 auto;
   padding: 16px 16px 0;
 }
+/* Conversational onboarding (DITTO-2776): Ditto's welcome sits low in the
+   empty chat, next to the composer, like the start of any conversation. Its
+   own class, not .thread-zero, so the centred empty-state rules stay out. */
+.thread-zero-welcome {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 55dvh;
+  /* The composer overlaps the feed's foot; clear it like the message list. */
+  padding-bottom: var(--chat-feed-bottom-reserve, 72px);
+}
+.thread-zero-welcome-starters {
+  width: 100%;
+  max-width: var(--app-chat-rail, 48rem);
+  margin: 0 auto;
+  /* In line with the bubbles: inset, then the avatar and its gap. */
+  padding: 0 16px 8px 52px;
+}
+.thread-zero-welcome-starters .chat-starters {
+  justify-content: flex-start;
+  margin-top: 0;
+}
+@media (max-width: 767px) {
+  .thread-zero-welcome {
+    min-height: 48dvh;
+  }
+  .thread-zero-welcome-starters {
+    padding: 0 14px 8px 50px;
+  }
+}
+
 .thread-departing__bubble {
   max-width: 80%;
   padding: 12px 16px;
