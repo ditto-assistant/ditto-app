@@ -358,7 +358,7 @@ import {
   fileToBase64,
 } from "@/lib/artifactDrop"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
-import { getPlatformInfo } from "@/lib/platform"
+import { getPlatformInfo, isDesktopApp } from "@/lib/platform"
 import { formatMediaTime } from "@/lib/time"
 import {
   cn,
@@ -2869,7 +2869,7 @@ export const hippiusBucketViewerRead = (
   }
 }
 
-const HippiusBucketArtifactViewer: Component<{
+export const HippiusBucketArtifactViewer: Component<{
   bucket: HippiusStorageBucket
   artifact: AgentArtifact | null
   nativeArtifact: AgentArtifact | null
@@ -3327,23 +3327,28 @@ const HippiusBucketArtifactViewer: Component<{
                     <Download class="h-4 w-4" />
                   </ArtifactHeaderAction>
                 </Show>
-                <Show
-                  when={
-                    // Loose bucket objects carry a synthetic `hippius:` id the
-                    // content route cannot serve; adopted rows are real artifacts.
-                    !artifact().id.startsWith("hippius:") &&
-                    canDownloadArtifactFile(artifact(), draftContent())
-                  }
-                >
-                  <ArtifactHeaderAction
-                    label={t(msg("Download file"))}
-                    onClick={() => void fileDownload.download(artifact())}
-                    disabled={
-                      props.loading || fileDownload.downloading(artifact().id)
-                    }
-                  >
-                    <Download class="h-4 w-4" />
-                  </ArtifactHeaderAction>
+                <Show when={actionArtifact()}>
+                  {(downloadSource) => (
+                    <Show
+                      when={canDownloadArtifactFile(
+                        downloadSource(),
+                        draftContent()
+                      )}
+                    >
+                      <ArtifactHeaderAction
+                        label={t(msg("Download file"))}
+                        onClick={() =>
+                          void fileDownload.download(downloadSource())
+                        }
+                        disabled={
+                          props.loading ||
+                          fileDownload.downloading(downloadSource().id)
+                        }
+                      >
+                        <Download class="h-4 w-4" />
+                      </ArtifactHeaderAction>
+                    </Show>
+                  )}
                 </Show>
                 <Show
                   when={
@@ -3377,7 +3382,9 @@ const HippiusBucketArtifactViewer: Component<{
                     />
                   </div>
                 </Show>
-                <Show when={props.showOpenAction && openURL()}>
+                <Show
+                  when={!isDesktopApp() && props.showOpenAction && openURL()}
+                >
                   <Button
                     size="sm"
                     variant="ghost"
@@ -3469,6 +3476,7 @@ const HippiusBucketArtifactViewer: Component<{
                   <Match when={true}>
                     <ArtifactBody
                       artifact={artifact()}
+                      downloadSource={actionArtifact()}
                       readLoading={bodyLoading() && !draftContent()}
                       readError={props.error}
                       viewMode={activeViewMode(artifact())}
@@ -11653,10 +11661,17 @@ const ArtifactAudioPreview: Component<{
 
           <Show when={hasPlaybackError()}>
             <p class="mt-3 text-xs text-destructive">
-              <T>
-                This audio file could not be played inline. Open it in a browser
-                tab to try the original file.
-              </T>
+              <T>This audio file could not be played inline.</T>{" "}
+              <Show
+                when={isDesktopApp()}
+                fallback={
+                  <T>Open it in a browser tab to try the original file.</T>
+                }
+              >
+                <Show when={props.onDownload}>
+                  <T>Download the original file to try it in another player.</T>
+                </Show>
+              </Show>
             </p>
           </Show>
 
@@ -11669,15 +11684,17 @@ const ArtifactAudioPreview: Component<{
                 </Button>
               )}
             </Show>
-            <Button
-              variant="outline"
-              onClick={() =>
-                window.open(props.openURL, "_blank", "noopener,noreferrer")
-              }
-            >
-              <ExternalLink class="h-4 w-4" />
-              <T>Open file</T>
-            </Button>
+            <Show when={!isDesktopApp()}>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  window.open(props.openURL, "_blank", "noopener,noreferrer")
+                }
+              >
+                <ExternalLink class="h-4 w-4" />
+                <T>Open file</T>
+              </Button>
+            </Show>
           </div>
         </section>
       </div>
@@ -12065,6 +12082,8 @@ const CsvTablePreview: Component<{
 
 export const ArtifactBody: Component<{
   artifact: AgentArtifact
+  /** Bucket previews keep a synthetic identity; downloads use the saved row. */
+  downloadSource?: AgentArtifact | null
   readLoading: boolean
   readError: Error | null
   viewMode: ViewMode
@@ -12095,8 +12114,14 @@ export const ArtifactBody: Component<{
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const activeKgID = useActiveGraphKgID()
   const fileDownload = useArtifactFileDownload({ entry: "artifact_body" })
-  const downloadFile = () => fileDownload.download(props.artifact)
-  const downloading = () => fileDownload.downloading(props.artifact.id)
+  const downloadSource = () =>
+    props.downloadSource === undefined ? props.artifact : props.downloadSource
+  const downloadFile = () => {
+    const source = downloadSource()
+    return source ? fileDownload.download(source) : Promise.resolve(false)
+  }
+  const downloading = () =>
+    !downloadSource() || fileDownload.downloading(downloadSource()!.id)
   const displayKind = createMemo(() => {
     const kind = artifactDisplayKind(props.artifact, {
       attachment: props.attachment,
@@ -12535,7 +12560,7 @@ export const ArtifactBody: Component<{
         <ArtifactAudioPreview
           url={audioURL()}
           openURL={audioOpenURL()}
-          onDownload={() => void downloadFile()}
+          onDownload={downloadSource() ? () => void downloadFile() : undefined}
           filename={audioFilename()}
         />
       </Match>
@@ -12589,15 +12614,17 @@ export const ArtifactBody: Component<{
               <Download class="h-4 w-4" />
               <T>Download</T>
             </Button>
-            <Button
-              variant="outline"
-              onClick={() =>
-                window.open(openURL(), "_blank", "noopener,noreferrer")
-              }
-            >
-              <ExternalLink class="h-4 w-4" />
-              <T>Open file</T>
-            </Button>
+            <Show when={!isDesktopApp()}>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  window.open(openURL(), "_blank", "noopener,noreferrer")
+                }
+              >
+                <ExternalLink class="h-4 w-4" />
+                <T>Open file</T>
+              </Button>
+            </Show>
           </div>
         </div>
       </Match>

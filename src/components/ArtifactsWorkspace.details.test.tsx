@@ -12,9 +12,14 @@ import type {
   AgentArtifact,
   AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
-import { ArtifactsWorkspace } from "./ArtifactsModal"
+import {
+  ArtifactBody,
+  ArtifactsWorkspace,
+  HippiusBucketArtifactViewer,
+} from "./ArtifactsModal"
 
 const fixture = vi.hoisted(() => ({
+  download: vi.fn().mockResolvedValue("parity-image.png"),
   rows: [] as AgentArtifact[],
   read: undefined as AgentArtifactReadResult | undefined,
   query: <T,>(getData: () => T) => ({
@@ -97,7 +102,7 @@ vi.mock("@/hooks/useImageViewerHandler", () => ({
 }))
 vi.mock("@/hooks/useArtifactFileDownload", () => ({
   useArtifactFileDownload: () => ({
-    download: vi.fn(),
+    download: fixture.download,
     downloading: () => false,
   }),
 }))
@@ -175,6 +180,7 @@ const file = (id: string, title: string): AgentArtifact => ({
   kgId: "",
 })
 beforeEach(() => {
+  fixture.download.mockClear()
   localStorage.clear()
   vi.spyOn(window, "scrollTo").mockImplementation(() => {})
   vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
@@ -219,6 +225,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
   localStorage.clear()
 })
@@ -286,4 +293,141 @@ describe("artifact row details read attachment context", () => {
       expect(await openRowDetails("Selected clip")).toBe("Attachment")
     }
   )
+})
+
+it.each(
+  [false, true].flatMap((desktop) =>
+    ["png", "wav", "bin"].map((type) => ({ desktop, type }))
+  )
+)(
+  "downloads the saved storage artifact while keeping the bucket preview identity ($type, desktop=$desktop)",
+  async ({ desktop, type }) => {
+    if (desktop) vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    const native = {
+      ...file("11111111-1111-4111-8111-111111111111", "Parity image"),
+      agentId: "main",
+      path: `parity-file.${type}`,
+      storageKey: `ditto/main/parity-file.${type}`,
+      fileType: type,
+      contentType:
+        type === "png"
+          ? "image/png"
+          : type === "wav"
+            ? "audio/wav"
+            : "application/octet-stream",
+      fileURL: `https://s3.hippius.com/parity-file.${type}`,
+      downloadURL: `https://s3.hippius.com/parity-file.${type}`,
+    }
+    const display = {
+      ...native,
+      id: "hippius:bucket:ditto/main/parity-image.png",
+      agentId: "hippius:bucket",
+      path: `ditto/main/${native.path}`,
+    }
+    const open = vi.fn()
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <HippiusBucketArtifactViewer
+          bucket={{
+            id: "bucket",
+            name: "Storage",
+            bucket: "storage",
+            endpoint: "https://s3.hippius.com",
+            region: "decentralized",
+            enabled: true,
+            default: true,
+            credentialState: "ready",
+            teleportMirror: false,
+          }}
+          artifact={display}
+          nativeArtifact={native}
+          read={null}
+          content=""
+          loading={false}
+          error={null}
+          ensuringArtifact={false}
+          showOpenAction={true}
+          deleting={false}
+          confirmDelete={false}
+          onOpen={open}
+          onDelete={vi.fn()}
+          onCancelDelete={vi.fn()}
+          onRetry={vi.fn()}
+          onEnsureArtifact={async () => native}
+          onSaved={vi.fn()}
+        />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Download file" }))
+    await waitFor(() => expect(fixture.download).toHaveBeenCalledOnce())
+    expect(fixture.download.mock.calls[0][0]).toMatchObject({
+      id: native.id,
+      agentId: "main",
+    })
+    expect(fixture.download.mock.calls[0][0].id).not.toBe(display.id)
+    expect(screen.getByText(display.path, { exact: true })).toBeInTheDocument()
+    if (type === "wav") {
+      fireEvent.error(document.querySelector("audio")!)
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            desktop
+              ? /Download the original file to try it/
+              : /Open it in a browser tab/
+          )
+        ).toBeInTheDocument()
+      )
+    }
+    if (type !== "png") {
+      await fireEvent.click(screen.getByRole("button", { name: "Download" }))
+      await waitFor(() => expect(fixture.download).toHaveBeenCalledTimes(2))
+      expect(fixture.download.mock.calls[1][0]).toMatchObject({
+        id: native.id,
+        agentId: "main",
+      })
+      if (desktop)
+        expect(screen.queryByRole("button", { name: "Open file" })).toBeNull()
+      else
+        expect(
+          screen.getByRole("button", { name: "Open file" })
+        ).toBeInTheDocument()
+    }
+    if (desktop)
+      expect(screen.queryByRole("button", { name: "Open" })).toBeNull()
+    else {
+      await fireEvent.click(screen.getByRole("button", { name: "Open" }))
+      expect(open).toHaveBeenCalledOnce()
+    }
+  }
+)
+
+it("never sends an unadopted bucket display ID to the download API", () => {
+  vi.stubGlobal("dittoDesktop", { platform: "electron" })
+  const display = {
+    ...file("hippius:bucket:loose.bin", "Loose file"),
+    fileURL: "https://s3.hippius.com/loose.bin",
+  }
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <ArtifactBody
+        artifact={display}
+        downloadSource={null}
+        readLoading={false}
+        readError={null}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane
+      />
+    </QueryClientProvider>
+  ))
+  const button = screen.getByRole("button", { name: "Download" })
+  expect(button).toBeDisabled()
+  fireEvent.click(button)
+  expect(fixture.download).not.toHaveBeenCalled()
 })
