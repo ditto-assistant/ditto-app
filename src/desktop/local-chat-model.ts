@@ -28,12 +28,10 @@ export interface LocalConversation {
 }
 export function discordConversationURLs(conversation: LocalConversation) {
   if (!/^\d{5,25}$/.test(conversation.id)) return undefined
-  if (conversation.kind === "thread" && (!conversation.guildId || !/^\d{5,25}$/.test(conversation.guildId) || !conversation.parentId || !/^\d{5,25}$/.test(conversation.parentId))) return undefined
-  const guild = conversation.guildId && /^\d{5,25}$/.test(conversation.guildId)
-    ? conversation.guildId : "@me"
-  const path = conversation.kind === "thread" && conversation.parentId && /^\d{5,25}$/.test(conversation.parentId) && guild !== "@me"
-    ? `channels/${guild}/${conversation.parentId}/threads/${conversation.id}`
-    : `channels/${guild}/${conversation.id}`
+  const isDM = conversation.kind === "direct" || conversation.kind === "group"
+  if (!isDM && !/^\d{5,25}$/.test(conversation.guildId ?? "")) return undefined
+  const guild = isDM ? "@me" : conversation.guildId!
+  const path = `channels/${guild}/${conversation.id}`
   return { app: `discord://-/${path}`, web: `https://discord.com/${path}` }
 }
 export interface LocalStatus {

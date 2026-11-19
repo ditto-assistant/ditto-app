@@ -463,6 +463,20 @@ async function openExternalAllowlisted(url: string): Promise<boolean> {
     return true
   }
 
+  if (/^discord:\/\//i.test(url)) {
+    const web = url.replace(/^discord:\/\/-\//i, "https://discord.com/")
+    if (!await Promise.resolve(app.getApplicationNameForProtocol(url))) {
+      await shell.openExternal(web)
+      return true
+    }
+    try {
+      await shell.openExternal(url)
+    } catch {
+      await shell.openExternal(web)
+    }
+    return true
+  }
+
   await shell.openExternal(url)
   return true
 }
@@ -704,9 +718,6 @@ ipcMain.handle("desktop:open-external", async (event, url: unknown) => {
   if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
   if (typeof url !== "string") {
     return { error: "URL must be a string", ok: false }
-  }
-  if (/^discord:\/\//i.test(url) && !await Promise.resolve(app.getApplicationNameForProtocol(url))) {
-    return { error: "Discord is not installed", ok: false }
   }
 
   const ok = await openExternalAllowlisted(url)

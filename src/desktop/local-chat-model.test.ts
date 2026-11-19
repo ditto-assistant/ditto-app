@@ -9,14 +9,15 @@ describe("Discord local conversation links", () => {
     })
   })
 
-  it("opens a server thread at its parent", () => {
+  it("opens a server thread by its own channel ID", () => {
     expect(discordConversationURLs({ id: "12345678901234569", title: "Thread", kind: "thread", guildId: "12345678901234567", parentId: "12345678901234568" })?.web).toBe(
-      "https://discord.com/channels/12345678901234567/12345678901234568/threads/12345678901234569"
+      "https://discord.com/channels/12345678901234567/12345678901234569"
     )
   })
 
   it("rejects untrusted channel IDs", () => {
     expect(discordConversationURLs({ id: "../evil", title: "Bad", kind: "direct" })).toBeUndefined()
     expect(discordConversationURLs({ id: "12345678901234567", title: "Thread", kind: "thread" })).toBeUndefined()
+    expect(discordConversationURLs({ id: "12345678901234567", title: "Channel", kind: "channel" })).toBeUndefined()
   })
 })
