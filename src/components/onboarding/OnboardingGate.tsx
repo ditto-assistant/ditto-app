@@ -184,6 +184,10 @@ export default function OnboardingGate() {
         noteOnboardingGateSettled(result.uid, true)
         setConversationalMode(action.mode)
         setConversationalUid(result.uid)
+        // Chat setup replaces a welcome this mount opened earlier: one the
+        // gate fell back to on unreadable flags, before a later fetch
+        // answered. Both on screen would ask for consent twice.
+        setWelcome(null)
         return
       }
       if (action.kind === "ignore") {

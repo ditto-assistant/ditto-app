@@ -97,6 +97,7 @@ const mountGate = () => {
       <OnboardingGate />
     </QueryClientProvider>
   ))
+  return client
 }
 
 afterEach(() => {
@@ -166,6 +167,44 @@ describe("OnboardingGate when the flags request fails first", () => {
       expect(welcome.getAttribute("data-needs-terms")).toBe("true")
       expect(flagCalls.count).toBe(retries + 1)
       expect(navigate).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("replaces that welcome with chat setup when a later fetch answers", async () => {
+    // The welcome the gate fell back to must not stay up beside chat setup
+    // once the flags do answer: consent would be asked for twice.
+    uid = "gate-fresh-4"
+    vi.useFakeTimers()
+    try {
+      let online = false
+      serve(async () => {
+        if (!online) throw new Error("Failed to fetch")
+        return {
+          features: { conversational_onboarding: true, chat_onboarding: true },
+        }
+      })
+      const client = mountGate()
+      const settle = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms)
+        flush()
+        await vi.advanceTimersByTimeAsync(0)
+        flush()
+      }
+      await settle(0)
+      for (const delay of FEATURES_RETRY_DELAYS_MS) await settle(delay)
+      await settle(0)
+      expect(screen.getByTestId("welcome-modal")).toBeTruthy()
+
+      online = true
+      await client.refetchQueries({ queryKey: ["features", uid], exact: true })
+      await settle(0)
+      await settle(0)
+      expect(
+        screen.getByTestId("conversational-setup").getAttribute("data-mode")
+      ).toBe("onboarding")
+      expect(screen.queryByTestId("welcome-modal")).toBeNull()
     } finally {
       vi.useRealTimers()
     }
