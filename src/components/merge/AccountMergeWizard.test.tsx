@@ -96,7 +96,7 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
 // (DITTO-2957 passed every test here while the confirmation never appeared).
 
 import { AccountMergeWizard } from "./AccountMergeWizard"
-import { blockerCopy, moveItems } from "./mergeParts"
+import { blockerCopy, moveItems, spaceMergeEncryptionNote } from "./mergeParts"
 
 // Plain English, with {{params}} filled in, as the app renders without a
 // catalog.
@@ -323,6 +323,27 @@ describe("AccountMergeWizard", () => {
     expect(items[1].detail).toContain("Stays encrypted.")
     expect(items[1].detail).not.toContain("will be encrypted too")
     expect(items[2].detail).not.toContain("encrypted")
+  })
+
+  it("warns in the Space merge preview that the target ends up encrypted", () => {
+    expect(
+      spaceMergeEncryptionNote(
+        identityT as never,
+        { encrypted: true },
+        "Work",
+        "your personal Space"
+      )
+    ).toBe(
+      "Work is encrypted and stays encrypted, so your personal Space is encrypted after the merge too. Encryption can't be turned off."
+    )
+    expect(
+      spaceMergeEncryptionNote(
+        identityT as never,
+        { encrypted: false },
+        "Work",
+        "your personal Space"
+      )
+    ).toBeUndefined()
   })
 
   it("enables the merge once the source email is typed, in any case", async () => {

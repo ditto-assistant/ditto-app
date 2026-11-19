@@ -150,6 +150,26 @@ export function summaryParts(
   return parts
 }
 
+/**
+ * What a Space merge does to encryption, for its preview: an encrypted Space
+ * stays encrypted, so the Space it joins is encrypted afterwards, one way. The
+ * preview does not say whether that Space already is, so this holds either way.
+ */
+export function spaceMergeEncryptionNote(
+  t: Translate,
+  summary: Pick<SpaceMergeSummary, "encrypted">,
+  source: string,
+  into: string
+): string | undefined {
+  if (!summary.encrypted) return undefined
+  return t(
+    msg(
+      "{{source}} is encrypted and stays encrypted, so {{into}} is encrypted after the merge too. Encryption can't be turned off."
+    ),
+    { source, into }
+  )
+}
+
 export function SpaceCounts(props: {
   summary: Pick<SpaceMergeSummary, "memories" | "threads" | "files">
   class?: string
