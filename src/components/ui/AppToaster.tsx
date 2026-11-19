@@ -3,7 +3,6 @@ import {
   createMemo,
   createSignal,
   For,
-  Loading,
   onCleanup,
   onSettled,
   Show,
@@ -356,17 +355,9 @@ export function AppToaster(_props: {
             )
           }}
         </Show>
-        <Show when={!topDrawerDialogOpen() && notificationsPopoverOpen()}>
-          <Loading
-            fallback={
-              <div class="top-drawer-peek" role="status">
-                {t(msg("Loading notifications…"))}
-              </div>
-            }
-          >
-            <NotificationsPopover />
-          </Loading>
-        </Show>
+        {/* Always mounted: the drawer hides itself while closed so opening
+            it renders nothing new (its body warms up while the app is idle). */}
+        <NotificationsPopover suppressed={topDrawerDialogOpen()} />
         <WhatsNew />
       </Portal>
     </>

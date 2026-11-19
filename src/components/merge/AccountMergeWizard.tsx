@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
@@ -38,6 +39,8 @@ import { msg, T, useT, Var } from "@/i18n"
 import {
   buildMergePlan,
   canContinue,
+  reviewBlockReason,
+  type ReviewBlockReason,
   defaultSpaceChoices,
   emailsMatch,
   MERGE_SPACE_NAME_MAX,
@@ -50,6 +53,7 @@ import {
 import { formatDollarBalance } from "@/lib/billingFormat"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { getErrorCode } from "@/types/errors"
+import { toUserFacingError } from "@/lib/errors/userFacingError"
 import { restoreAccountSessionUser } from "@/lib/firebase"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
@@ -453,7 +457,11 @@ export function AccountMergeWizard(props: {
   const runMerge = async () => {
     const data = previewData()
     const source = sourceSide()
-    if (!data || !source || !canContinue("review", gate())) return
+    const blocked = reviewBlockReason(gate())
+    if (!data || !source || blocked) {
+      setRunNotice(noticeFor(blocked ?? "preview"))
+      return
+    }
     const target = targetSide()
     const targetRef = target
       ? { targetUid: target.uid }
@@ -471,6 +479,11 @@ export function AccountMergeWizard(props: {
       // not retried; the next submission asks again.
       const gone = getErrorCode(outcome.error) === "account_merge_not_found"
       setPendingRequestId(gone ? undefined : outcome.requestId)
+      // Also said here, not only in a toast: the toast can sit behind this
+      // drawer. The classifier picks the copy from the error's code, so its
+      // own title ("still saving", "can't be merged yet") is kept.
+      const shown = toUserFacingError(outcome.error, t)
+      setRunNotice({ title: shown.title, message: shown.message })
       return
     }
     setFinished(outcome.request ?? null)
@@ -488,6 +501,109 @@ export function AccountMergeWizard(props: {
         console.warn("[account merge] couldn't remove merged account", err)
       })
     }
+  }
+
+  // A separate last step names the account that is deleted, after the typed
+  // confirmation, so the wrong account can't be deleted by momentum.
+  const { showConfirmationDialog } = useConfirmationDialog()
+  // Why the last step didn't run, shown in the wizard itself. A toast can sit
+  // behind this open drawer, and a submit must never do nothing silently.
+  const [runNotice, setRunNotice] = createSignal<
+    { title: string; message: string } | undefined
+  >()
+  // A notice explains the last submit on this step; leaving the step, or
+  // closing the wizard (Export a copy first closes it on this step), ends it,
+  // so coming back starts clean rather than showing an old reason.
+  createEffect(
+    () => (props.open ? phase() : "closed"),
+    (current) => {
+      if (current !== "review") setRunNotice(undefined)
+    }
+  )
+  const noticeFor = (reason: ReviewBlockReason) => {
+    const title = t(msg("The merge didn't start"))
+    switch (reason) {
+      case "running":
+        return { title, message: t(msg("The merge is already running.")) }
+      case "other_account":
+        return {
+          title,
+          message: t(msg("Sign in to the other account again to continue.")),
+        }
+      case "preview":
+        return {
+          title,
+          message: t(
+            msg("The merge details are still loading. Try again in a moment.")
+          ),
+        }
+      case "blocked":
+        return {
+          title,
+          message: t(
+            msg(
+              "This account can't be merged yet. Go back to see what needs resolving first."
+            )
+          ),
+        }
+      case "plan":
+        return {
+          title,
+          message: t(msg("Go back and choose where each Space goes.")),
+        }
+      case "confirm":
+        return {
+          title,
+          message: t(msg("Type {{email}} exactly to confirm."), {
+            email: sourceEmail(),
+          }),
+        }
+    }
+  }
+
+  const confirmAndRun = () => {
+    setRunNotice(undefined)
+    const blocked = reviewBlockReason(gate())
+    if (blocked) {
+      setRunNotice(noticeFor(blocked))
+      return
+    }
+    const deleted = sourceEmail() || sourceName()
+    // With only this account here the run only asks the other account (even
+    // a retry of an earlier request, which waits for its approval again);
+    // nothing is deleted until it approves, so say that rather than
+    // "deleted, can't be undone".
+    const requesting = mode() === "source_only"
+    showConfirmationDialog({
+      title: requesting
+        ? t(msg("Merge {{account}} into {{target}}?"), {
+            account: deleted,
+            target: targetName(),
+          })
+        : t(msg("Delete {{account}}?"), { account: deleted }),
+      content: requesting
+        ? t(
+            msg(
+              "{{target}} is asked to approve. If it does, {{account}}'s Spaces, chats, files and purchased credits move there and {{account}} is deleted."
+            ),
+            { account: deleted, target: targetName() }
+          )
+        : t(
+            msg(
+              "Its Spaces, chats, files and purchased credits move into {{target}}. Then {{account}} is deleted and can't be signed in to again. This can't be undone."
+            ),
+            { account: deleted, target: targetName() }
+          ),
+      confirmLabel: requesting
+        ? t(msg("Send merge request"))
+        : t(msg("Delete {{account}}"), { account: deleted }),
+      variant: "destructive",
+      // The wizard is the open drawer, and this decision is its own: without
+      // priority the confirmation waits for the wizard to close and never
+      // shows, so the button seemed to do nothing (DITTO-2957).
+      drawerPriority: true,
+      onConfirm: () => void runMerge(),
+    })
   }
 
   /** This account was merged away: move to the one that kept everything. */
@@ -667,7 +783,8 @@ export function AccountMergeWizard(props: {
                         approvalFailed={!!pendingRequestId()}
                         sourceIsActive={direction() === "out"}
                         onExport={exportFirst}
-                        onSubmit={() => void runMerge()}
+                        onSubmit={confirmAndRun}
+                        notice={runNotice()}
                       />
                     }
                   >
@@ -1352,6 +1469,8 @@ function ReviewStep(props: {
   sourceIsActive: boolean
   onExport: () => void
   onSubmit: () => void
+  /** Why the last submit didn't run, if it didn't. */
+  notice?: { title: string; message: string }
 }) {
   const t = useT()
   const intoName = (into: string) =>
@@ -1416,6 +1535,18 @@ function ReviewStep(props: {
           </button>
         </Show>
       </DeletionWarning>
+      <Show when={props.notice}>
+        {(notice) => (
+          <div
+            role="alert"
+            class="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
+            data-testid="merge-run-notice"
+          >
+            <p class="font-medium text-foreground">{notice().title}</p>
+            <p class="text-muted-foreground">{notice().message}</p>
+          </div>
+        )}
+      </Show>
       <Show when={props.approvalFailed}>
         <p class="text-sm text-muted-foreground" role="status">
           <T>

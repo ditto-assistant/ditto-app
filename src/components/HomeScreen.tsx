@@ -5,6 +5,9 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
+  lazy,
+  Loading,
   Match,
   onSettled,
   Show,
@@ -22,7 +25,6 @@ import {
 } from "@/components/onboarding/conversationalOnboardingState"
 import TermsReadHint from "@/components/onboarding/TermsReadHint"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
-import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
 import { Eye } from "@/components/shell/AppIcons"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -48,6 +50,12 @@ import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { remoteSessionId } from "@/lib/remoteSessions"
 import { noteSubscriptionCheckoutReturn } from "@/lib/billingHandoff"
+import { settingsHeld } from "@/lib/settingsHold"
+
+// Only on screen while this browser drives a remote session (DITTO-2802).
+const RemoteControlComposer = lazy(
+  () => import("@/components/RemoteControlComposer")
+)
 
 export default function HomeScreen() {
   const location = useLocation()
@@ -264,7 +272,9 @@ export default function HomeScreen() {
         <Shell
           chatFeed={
             <div class="flex h-full min-h-0 flex-col">
-              <Show when={location.pathname === "/"}>
+              {/* Each one links to /onboarding, out of the setup chat:
+                  not while it holds (DITTO-2778). */}
+              <Show when={location.pathname === "/" && !settingsHeld()}>
                 <div class="shrink-0 px-4">
                   <PendingOnboardingSetups />
                 </div>
@@ -313,12 +323,35 @@ export default function HomeScreen() {
                           </div>
                         </Match>
                         <Match when={remoteControlled()}>
-                          <RemoteControlComposer
-                            threadId={activeThreadId() ?? ""}
-                            controlId={controlId() ?? ""}
-                            session={activeSession()}
-                            remote={remote}
-                          />
+                          <Errored
+                            fallback={
+                              <div
+                                class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
+                                role="alert"
+                              >
+                                <T>
+                                  Couldn't load remote control. Reload to try
+                                  again.
+                                </T>
+                              </div>
+                            }
+                          >
+                            <Loading
+                              fallback={
+                                <div
+                                  class="min-h-14 w-full border-t border-border"
+                                  aria-hidden="true"
+                                />
+                              }
+                            >
+                              <RemoteControlComposer
+                                threadId={activeThreadId() ?? ""}
+                                controlId={controlId() ?? ""}
+                                session={activeSession()}
+                                remote={remote}
+                              />
+                            </Loading>
+                          </Errored>
                         </Match>
                         <Match when={!activeGraph().canWrite}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">

@@ -973,6 +973,30 @@
   flex: 1;
   min-width: 0;
 }
+/* Skip setup while chat setup holds back the navigation (DITTO-2985): a
+   quiet text button, never an icon a new account has to guess at. */
+.header-skip-setup {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 36px;
+  border: 1px solid var(--app-line, var(--app-border, transparent));
+  border-radius: 8px;
+  padding: 0 12px;
+  color: var(--app-ink);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.header-skip-setup:hover {
+  background: var(--app-studio-hover, var(--app-raised));
+}
+@media (pointer: coarse) {
+  .header-skip-setup {
+    min-height: 44px;
+  }
+}
 .studio-breadcrumbs {
   display: flex;
   align-items: center;
@@ -2116,11 +2140,25 @@ html[data-interface-input="keyboard"]
   .studio-shell.product-shell.is-desktop-rail-only .desktop-sidebar {
     border-radius: 0;
   }
-  /* Folded, the pane takes no width: the stage's own edge and outer curve
-     belong to the panel and stand down with it. */
-  .studio-shell.product-shell.is-desktop-rail-only::after,
-  .studio-shell.product-shell.is-desktop-rail-only .shell-stage::before {
+  /* Held back (onboarding), the pane takes no width: the stage's own edge
+     and outer curve belong to the panel and stand down with it. */
+  .studio-shell.product-shell.is-desktop-rail-only:not(
+      .is-desktop-icon-rail
+    )::after,
+  .studio-shell.product-shell.is-desktop-rail-only:not(.is-desktop-icon-rail)
+    .shell-stage::before {
     display: none;
+  }
+  /* Folded by the person, the pane is an icon rail (StudioRail.css): a
+     narrow track that keeps the panel's edge and outer curve. */
+  .studio-shell.product-shell {
+    --app-desktop-icon-rail-width: 60px;
+  }
+  .studio-shell.product-shell.is-desktop-rail-only.is-desktop-icon-rail {
+    grid-template-columns: var(--app-desktop-icon-rail-width) minmax(0, 1fr);
+  }
+  .studio-shell.product-shell.is-desktop-icon-rail .desktop-sidebar {
+    border-radius: 0 0 var(--app-shell-corner-radius) 0;
   }
 
   .studio-panel {
@@ -2142,7 +2180,7 @@ html[data-interface-input="keyboard"]
     gap: 4px;
     flex: none;
     height: var(--app-desktop-header-height);
-    padding-left: 38px;
+    padding-left: 44px;
     margin-inline-end: -4px;
   }
   .studio-panel-head > h2 {
@@ -2187,12 +2225,13 @@ html[data-interface-input="keyboard"]
   }
 
   /* The sidebar button: in the top bar, at the same pixel whether the pane
-     is open or folded. */
+     is open or folded, and centred on the folded rail
+     ((--app-desktop-icon-rail-width - 36px) / 2). */
   .shell-sidebar-controls {
     position: absolute;
     z-index: 45;
     top: calc((var(--app-desktop-header-height) - 36px) / 2);
-    left: calc(var(--app-desktop-rail-width) + 6px);
+    left: calc(var(--app-desktop-rail-width) + 12px);
     display: flex;
     align-items: center;
     gap: 4px;
@@ -2205,11 +2244,6 @@ html[data-interface-input="keyboard"]
   .shell-sidebar-controls .studio-icon-button > .brand-icon {
     width: 18px;
     height: 18px;
-  }
-  /* Folded: the stage's header keeps that slot (toggle, New chat and the
-     launcher: 6 + 3 × 36 + 2 × 4 = 122px) free. */
-  .studio-shell.product-shell.is-desktop-rail-only .shell-header[data-device] {
-    padding-left: 132px;
   }
   /* Native iPad draws the web view under the status bar. The rail, the
      panel title row, the floating sidebar toggle and the top bar share one

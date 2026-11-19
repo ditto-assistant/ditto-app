@@ -37,7 +37,6 @@ import MobileAgentMenu from "@/components/shell/MobileAgentMenu"
 import MobileAppMenu from "@/components/shell/MobileAppMenu"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
 import StudioSidebar from "./StudioSidebar"
-import Launcher from "./Launcher"
 import StudioHeaderCard from "./StudioHeaderCard"
 import SettingsHeaderSwitcher from "./SettingsHeaderSwitcher"
 import {
@@ -47,6 +46,7 @@ import {
 import FileSuggestionsReviewDialog from "@/components/files/FileSuggestionsReviewDialog"
 import WorkspaceStrip from "@/components/shell/WorkspaceStrip"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
+import { SetupEscapeButton } from "@/components/onboarding/SetupEscapeButton"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -253,7 +253,7 @@ export default function Shell(props: ShellProps) {
         isDesktop()
           ? desktopContextPaneVisible()
             ? ".studio-panel-search"
-            : ".shell-sidebar-toggle"
+            : ".studio-rail__search, .shell-sidebar-toggle"
           : ".studio-header-leading .studio-icon-button"
       )
       trigger?.focus({ preventScroll: true })
@@ -336,8 +336,8 @@ export default function Shell(props: ShellProps) {
   // and all, and comes back as the person left it.
   const desktopContextPaneVisible = (): boolean =>
     desktopShowsContextPane() && !desktopSidebarCollapsed() && sidebarShown()
-  // The folded pane's tools (New chat and the Launcher) read query-backed
-  // state as they mount: the feature flags, the agent directory, the unread
+  // The folded rail (New chat, the Launcher, the agents) reads query-backed
+  // state as it mounts: the feature flags, the agent directory, the unread
   // counts. Mounting them in the fold's own flush entangled the click with
   // any refetch holding that state, so the pane did not fold until it landed
   // (~2 s at 4x CPU after a warm reload or a space switch, DITTO-2802). The
@@ -772,6 +772,10 @@ export default function Shell(props: ShellProps) {
           "product-shell studio-shell",
           {
             "is-desktop-rail-only": isDesktop() && !desktopContextPaneVisible(),
+            // Folded by the person (not held back by onboarding): the pane
+            // becomes an icon rail rather than taking no width.
+            "is-desktop-icon-rail":
+              isDesktop() && desktopSidebarCollapsed() && sidebarShown(),
             "is-desktop-sidebar-resizing": desktopSidebarResizing(),
             "is-mobile-sidebar-dragging": sidebarDragging(),
             "is-mobile-sidebar-open": sidebarOpen(),
@@ -809,6 +813,7 @@ export default function Shell(props: ShellProps) {
           >
             <DesktopSidebarBoundary
               collapsed={desktopSidebarCollapsed() || !sidebarShown()}
+              rail={foldedToolsMounted() && sidebarShown()}
               onToggle={toggleDesktopSidebar}
             />
             <Show when={desktopSidebarCanResize()}>
@@ -840,9 +845,8 @@ export default function Shell(props: ShellProps) {
 
         <Show when={isDesktop() && sidebarShown()}>
           {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar
-              and never moves. It folds the whole pane (there is no icon
-              rail, DITTO-1753). While folded, New chat and the launcher sit
-              beside it, so chatting and every tool stay one click away. */}
+              and never moves. It folds the pane to an icon rail, which
+              carries Search, New chat, the launcher and the agents. */}
           <div class="shell-sidebar-controls">
             <button
               type="button"
@@ -863,23 +867,6 @@ export default function Shell(props: ShellProps) {
             >
               <BrandIcon name="sidebar" />
             </button>
-            <Show when={foldedToolsMounted()}>
-              {/* One chat per agent under fold_threads (DITTO-2110). */}
-              <Show when={!threadsFolded()}>
-                <button
-                  type="button"
-                  class="studio-icon-button"
-                  aria-label={t(msg("New chat"))}
-                  title={t(msg("New chat"))}
-                  onClick={() => shellSurfaces.openNewChat()}
-                >
-                  <BrandIcon name="chat-plus" />
-                </button>
-              </Show>
-              {/* Library, Code and the other tools stay one click away while the
-                  pane is folded: there is no icon rail any more. */}
-              <Launcher placement="bottom-start" />
-            </Show>
           </div>
         </Show>
 
@@ -947,11 +934,16 @@ function desktopShowsContextPane(): boolean {
 
 function DesktopSidebarBoundary(props: {
   collapsed: boolean
+  rail: boolean
   onToggle: () => void
 }) {
   return (
     <Loading fallback={<div class="studio-sidebar" aria-busy="true" />}>
-      <StudioSidebar collapsed={props.collapsed} onToggle={props.onToggle} />
+      <StudioSidebar
+        collapsed={props.collapsed}
+        rail={props.rail}
+        onToggle={props.onToggle}
+      />
     </Loading>
   )
 }
@@ -1326,6 +1318,7 @@ function ShellHeader(props: {
     >
       <StudioHeaderCard />
       <div class="studio-header-leading">
+        <SetupEscapeButton />
         <Show
           when={
             !isContinueHome() &&

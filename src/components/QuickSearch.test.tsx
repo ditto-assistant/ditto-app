@@ -756,7 +756,8 @@ describe("QuickSearch keyboard navigation", () => {
 
     setChatsOnly(false)
     flush()
-    expect(screen.getByText("Features")).toBeVisible()
+    // The capability manifest loads when global search opens (DITTO-2802).
+    expect(await screen.findByText("Features")).toBeVisible()
   })
 
   it("removes previous memory rows as soon as the query changes", () => {
