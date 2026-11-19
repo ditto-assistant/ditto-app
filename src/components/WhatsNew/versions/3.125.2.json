@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Less to load at startup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load features when you need them",
+          "description": "Connector Chat, Code, Memories, Remote Control, and Quick Search now load when you open or use them, reducing work when Ditto starts. If Quick Search has trouble loading, it retries when you type again; Code and Remote Control show a reload hint if they cannot load."
+        }
+      ]
+    }
+  ]
+}

@@ -37,7 +37,6 @@ import MobileAgentMenu from "@/components/shell/MobileAgentMenu"
 import MobileAppMenu from "@/components/shell/MobileAppMenu"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
 import StudioSidebar from "./StudioSidebar"
-import Launcher from "./Launcher"
 import StudioHeaderCard from "./StudioHeaderCard"
 import SettingsHeaderSwitcher from "./SettingsHeaderSwitcher"
 import {
@@ -46,6 +45,8 @@ import {
 } from "@/components/shell/ShellNavigationContext"
 import FileSuggestionsReviewDialog from "@/components/files/FileSuggestionsReviewDialog"
 import WorkspaceStrip from "@/components/shell/WorkspaceStrip"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
+import { SetupEscapeButton } from "@/components/onboarding/SetupEscapeButton"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -192,6 +193,13 @@ export default function Shell(props: ShellProps) {
   )
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
+  // Conversational onboarding reveals the chrome as setup progresses
+  // (DITTO-2775). Everyone else sees all of it.
+  const chrome = useShellChrome()
+  // Settings keeps its navigation in the pane, so the pane shows whenever
+  // Settings is open, however it was reached.
+  const sidebarShown = () =>
+    chrome.shows("sidebar") || mainSurface() === "settings"
   // Search shares the persistent header on every viewport.
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchChatsOnly, setQuickSearchChatsOnly] = createSignal(false)
@@ -199,6 +207,8 @@ export default function Shell(props: ShellProps) {
     entry: "keyboard_shortcut" | "sidebar" | "header",
     chatsOnly = false
   ): void => {
+    // Search is navigation; it waits with the rest of it during onboarding.
+    if (!chrome.shows("navigation")) return
     if (
       rightSidebarOpen() &&
       deferSurfaceLeave(() => openQuickSearch(entry, chatsOnly))
@@ -242,7 +252,7 @@ export default function Shell(props: ShellProps) {
         isDesktop()
           ? desktopContextPaneVisible()
             ? ".studio-panel-search"
-            : ".shell-sidebar-toggle"
+            : ".studio-rail__search, .shell-sidebar-toggle"
           : ".studio-header-leading .studio-icon-button"
       )
       trigger?.focus({ preventScroll: true })
@@ -262,6 +272,7 @@ export default function Shell(props: ShellProps) {
     sidebarCloseTimer = undefined
   }
   const openSidebar = (returnFocusTo?: HTMLElement): void => {
+    if (!sidebarShown()) return
     if (isDesktop()) {
       if (desktopSidebarCollapsed()) {
         setDesktopSidebarCollapsed(false)
@@ -320,10 +331,12 @@ export default function Shell(props: ShellProps) {
       setRightSidebarOpen(false)
     }
   )
+  // Held back during onboarding, the pane folds away entirely, fold controls
+  // and all, and comes back as the person left it.
   const desktopContextPaneVisible = (): boolean =>
-    desktopShowsContextPane() && !desktopSidebarCollapsed()
-  // The folded pane's tools (New chat and the Launcher) read query-backed
-  // state as they mount: the feature flags, the agent directory, the unread
+    desktopShowsContextPane() && !desktopSidebarCollapsed() && sidebarShown()
+  // The folded rail (New chat, the Launcher, the agents) reads query-backed
+  // state as it mounts: the feature flags, the agent directory, the unread
   // counts. Mounting them in the fold's own flush entangled the click with
   // any refetch holding that state, so the pane did not fold until it landed
   // (~2 s at 4x CPU after a warm reload or a space switch, DITTO-2802). The
@@ -537,7 +550,12 @@ export default function Shell(props: ShellProps) {
   }
 
   const beginSidebarTouchOpenGesture = (event: TouchEvent): void => {
-    if (isDesktop() || sidebarMounted() || event.touches.length !== 1) {
+    if (
+      isDesktop() ||
+      sidebarMounted() ||
+      !sidebarShown() ||
+      event.touches.length !== 1
+    ) {
       sidebarTouchOpenGesture = null
       return
     }
@@ -652,6 +670,8 @@ export default function Shell(props: ShellProps) {
   createHotkey(
     () => registerableKeyboardShortcut("search-chats"),
     () => {
+      // Held during onboarding (openQuickSearch): no view to record either.
+      if (!chrome.shows("navigation")) return
       track("search", {
         action: "view",
         entry: "keyboard_shortcut",
@@ -679,6 +699,8 @@ export default function Shell(props: ShellProps) {
     () => {
       // One chat per agent under fold_threads (DITTO-2110).
       if (threadsFolded()) return
+      // A new chat leaves Ditto's onboarding chat: navigation, held with it.
+      if (!chrome.shows("navigation")) return
       track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       shellSurfaces.openNewChat()
     },
@@ -742,9 +764,15 @@ export default function Shell(props: ShellProps) {
           "product-shell studio-shell",
           {
             "is-desktop-rail-only": isDesktop() && !desktopContextPaneVisible(),
+            // Folded by the person (not held back by onboarding): the pane
+            // becomes an icon rail rather than taking no width.
+            "is-desktop-icon-rail":
+              isDesktop() && desktopSidebarCollapsed() && sidebarShown(),
             "is-desktop-sidebar-resizing": desktopSidebarResizing(),
             "is-mobile-sidebar-dragging": sidebarDragging(),
             "is-mobile-sidebar-open": sidebarOpen(),
+            "is-onboarding-no-sidebar": isDesktop() && !sidebarShown(),
+            "is-onboarding-revealing-sidebar": chrome.revealing("sidebar"),
           },
         ]}
         style={{
@@ -776,7 +804,8 @@ export default function Shell(props: ShellProps) {
             }
           >
             <DesktopSidebarBoundary
-              collapsed={desktopSidebarCollapsed()}
+              collapsed={desktopSidebarCollapsed() || !sidebarShown()}
+              rail={foldedToolsMounted() && sidebarShown()}
               onToggle={toggleDesktopSidebar}
             />
             <Show when={desktopSidebarCanResize()}>
@@ -806,11 +835,10 @@ export default function Shell(props: ShellProps) {
           </aside>
         </Show>
 
-        <Show when={isDesktop()}>
+        <Show when={isDesktop() && sidebarShown()}>
           {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar
-              and never moves. It folds the whole pane (there is no icon
-              rail, DITTO-1753). While folded, New chat and the launcher sit
-              beside it, so chatting and every tool stay one click away. */}
+              and never moves. It folds the pane to an icon rail, which
+              carries Search, New chat, the launcher and the agents. */}
           <div class="shell-sidebar-controls">
             <button
               type="button"
@@ -831,23 +859,6 @@ export default function Shell(props: ShellProps) {
             >
               <BrandIcon name="sidebar" />
             </button>
-            <Show when={foldedToolsMounted()}>
-              {/* One chat per agent under fold_threads (DITTO-2110). */}
-              <Show when={!threadsFolded()}>
-                <button
-                  type="button"
-                  class="studio-icon-button"
-                  aria-label={t(msg("New chat"))}
-                  title={t(msg("New chat"))}
-                  onClick={() => shellSurfaces.openNewChat()}
-                >
-                  <BrandIcon name="chat-plus" />
-                </button>
-              </Show>
-              {/* Library, Code and the other tools stay one click away while the
-                  pane is folded: there is no icon rail any more. */}
-              <Launcher placement="bottom-start" />
-            </Show>
           </div>
         </Show>
 
@@ -862,7 +873,7 @@ export default function Shell(props: ShellProps) {
         >
           <ShellHeader
             isDesktop={isDesktop()}
-            showSidebarTrigger={!isDesktop()}
+            showSidebarTrigger={!isDesktop() && sidebarShown()}
             onToggleDesktopSidebar={toggleDesktopSidebar}
             quickSearchOpen={quickSearchOpen()}
             quickSearchChatsOnly={quickSearchChatsOnly()}
@@ -915,11 +926,16 @@ function desktopShowsContextPane(): boolean {
 
 function DesktopSidebarBoundary(props: {
   collapsed: boolean
+  rail: boolean
   onToggle: () => void
 }) {
   return (
     <Loading fallback={<div class="studio-sidebar" aria-busy="true" />}>
-      <StudioSidebar collapsed={props.collapsed} onToggle={props.onToggle} />
+      <StudioSidebar
+        collapsed={props.collapsed}
+        rail={props.rail}
+        onToggle={props.onToggle}
+      />
     </Loading>
   )
 }
@@ -975,6 +991,7 @@ function ShellHeader(props: {
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
+  const chrome = useShellChrome()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const directory = useFilesDirectory()
   const shellNavigation = useShellNavigation()
@@ -1215,7 +1232,7 @@ function ShellHeader(props: {
       surface: t(settingsReturnLabel(settingsReturnSurface())),
     })
 
-  const showWorkspaceInHeader = () => true
+  const showWorkspaceInHeader = () => chrome.shows("workspace")
   createEffect(
     () => headerSearchOpen() || memoryDrawerOpen() || contextDrawerOpen(),
     (busy) => {
@@ -1289,13 +1306,21 @@ function ShellHeader(props: {
       }
       data-compact-agent-header={compactAgentHeader() ? "true" : undefined}
       data-header-drawer-layout={headerDrawerLayout()}
+      data-onboarding-revealing={chrome.revealingList() || undefined}
     >
       <StudioHeaderCard />
       <div class="studio-header-leading">
-        <Show when={!isContinueHome() && !compactAgentHeader()}>
+        <SetupEscapeButton />
+        <Show
+          when={
+            !isContinueHome() &&
+            !compactAgentHeader() &&
+            chrome.shows("navigation")
+          }
+        >
           <button
             type="button"
-            class="studio-icon-button"
+            class="studio-icon-button header-home-button"
             aria-label={t(msg("Open your home"))}
             title={t(msg("Your home"))}
             onClick={() =>
@@ -1456,7 +1481,7 @@ function ShellHeader(props: {
           </h1>
         </div>
       </div>
-      <Show when={!isContinueHome()}>
+      <Show when={!isContinueHome() && chrome.shows("navigation")}>
         <button
           type="button"
           class="studio-icon-button header-search-trigger"
@@ -1471,7 +1496,11 @@ function ShellHeader(props: {
       {/* Temporary chat is a header toggle (ChatGPT convention), so the
         composer's slot beside Send can hold Live mode. Pressed while the
         Temporary Chats surface is open; pressing it again returns to Chats. */}
-      <Show when={chatComposerSurface() && !isContinueHome()}>
+      <Show
+        when={
+          chatComposerSurface() && !isContinueHome() && chrome.shows("tools")
+        }
+      >
         <button
           type="button"
           class="studio-icon-button header-temporary-toggle"
@@ -1494,7 +1523,9 @@ function ShellHeader(props: {
         </button>
       </Show>
       {/* Surfaces without a composer start live mode from here. */}
-      <LiveModeHeaderButton class="studio-icon-button" />
+      <Show when={chrome.shows("tools")}>
+        <LiveModeHeaderButton class="studio-icon-button header-live-mode" />
+      </Show>
       <Show when={showWorkspaceInHeader()}>
         <HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}
@@ -1504,8 +1535,15 @@ function ShellHeader(props: {
           onDrawerOpenChange={openMemoryDrawer}
         />
       </Show>
-      <ActivityIslandBoundary />
-      <Show when={compactAgentHeader()}>
+      <Show when={chrome.shows("notifications")}>
+        <ActivityIslandBoundary />
+      </Show>
+      <Show
+        when={
+          compactAgentHeader() &&
+          (chrome.shows("chat-tools") || chrome.shows("notifications"))
+        }
+      >
         <MobileAgentMenu
           triggerRef={(element) => {
             agentMenuTrigger = element
@@ -1514,19 +1552,42 @@ function ShellHeader(props: {
             setMemoryDrawerOpen(false)
             toggleNotificationsPopover(false)
           }}
-          onHistory={props.onOpenChatHistory}
-          onSearch={openChatSearch}
-          onMemory={() => openMemoryDrawer(true)}
-          onNotifications={() => toggleNotificationsPopover(true)}
-          onDetails={() => toggleContextPane(directory.showList)}
-          onHome={() => switchFromContext(() => surfaces.openChatDirectory())}
-          onTemporaryChat={() => {
-            track("temporary_chat", { action: "view", entry: "header_menu" })
-            surfaces.openTemporaryChats({ focus: true })
-          }}
+          onHistory={
+            chrome.shows("navigation") ? props.onOpenChatHistory : undefined
+          }
+          onSearch={chrome.shows("chat-tools") ? openChatSearch : undefined}
+          onMemory={
+            chrome.shows("workspace") ? () => openMemoryDrawer(true) : undefined
+          }
+          onNotifications={
+            chrome.shows("notifications")
+              ? () => toggleNotificationsPopover(true)
+              : undefined
+          }
+          onDetails={
+            chrome.shows("chat-tools")
+              ? () => toggleContextPane(directory.showList)
+              : undefined
+          }
+          onHome={
+            chrome.shows("navigation")
+              ? () => switchFromContext(() => surfaces.openChatDirectory())
+              : undefined
+          }
+          onTemporaryChat={
+            chrome.shows("tools")
+              ? () => {
+                  track("temporary_chat", {
+                    action: "view",
+                    entry: "header_menu",
+                  })
+                  surfaces.openTemporaryChats({ focus: true })
+                }
+              : undefined
+          }
         />
       </Show>
-      <Show when={isThread()}>
+      <Show when={isThread() && chrome.shows("chat-tools")}>
         <button
           type="button"
           class="studio-icon-button studio-chat-search-toggle"

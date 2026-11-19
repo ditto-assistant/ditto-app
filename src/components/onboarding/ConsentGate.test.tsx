@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TestRouter } from "@/test/renderWithRouter"
 import ConsentGate, { LinkedAPIConsentGate } from "./ConsentGate"
@@ -254,11 +254,11 @@ describe("ConsentGate", () => {
     const step = await screen.findByTestId("consent-step")
     state.setTermsAccepted(null)
     state.setAIAccepted(null)
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    flush()
     expect(screen.getByTestId("consent-step")).toBe(step)
     state.setTermsAccepted(false)
     state.setAIAccepted(false)
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    flush()
     expect(screen.getByTestId("consent-step")).toBe(step)
   })
   it("gives way to the consent step when a fresh status says consent is missing", async () => {

@@ -26,6 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -122,6 +123,7 @@ export const FeedbackAttachmentList: Component<{
           const [downloading, setDownloading] = createSignal(false)
           const download = async () => {
             if (!att.url || downloading()) return
+            const scope = getNotificationScopeRevision()
             setDownloading(true)
             try {
               const filename =
@@ -130,6 +132,7 @@ export const FeedbackAttachmentList: Component<{
                 "attachment"
               await saveRemoteFile(att.url, filename)
             } catch (error) {
+              if (scope !== getNotificationScopeRevision()) return
               notifyError(error, t, {
                 operation: t(msg("Couldn't download attachment")),
                 where: "Feedback report attachment",

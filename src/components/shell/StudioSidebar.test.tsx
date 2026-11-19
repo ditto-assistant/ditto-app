@@ -581,8 +581,9 @@ describe("Studio sidebar: the agents pane", () => {
     render(() => <StudioSidebar />)
     const code = document.getElementById("desktop-context-pane")!
     expect(code).toHaveAccessibleName("Code")
+    // The Code panel loads on demand (DITTO-2802).
     expect(
-      within(code).getByRole("navigation", { name: "Code tasks" })
+      await within(code).findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
     cleanup()
 
@@ -621,6 +622,48 @@ describe("Studio sidebar: the agents pane", () => {
     flush()
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
     expect(mocks.openSettings).toHaveBeenCalledOnce()
+  })
+  it("turns the Settings gear into a back arrow in place while Settings is open", () => {
+    const [surface, setSurface] = createSignal("chat")
+    mocks.readSurface = surface
+    render(() => <StudioSidebar />)
+    const icon = () =>
+      document.querySelector(
+        ".studio-pane-account .studio-footer-settings-icon svg"
+      )
+    expect(icon()).toHaveAttribute("data-v2-utility-icon", "sliders")
+    expect(icon()).toHaveAttribute("data-v2-icon-source", "hugeicons")
+    setSurface("settings")
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Exit settings" })
+    ).toContainElement(icon() as HTMLElement)
+    expect(icon()).toHaveAttribute("data-v2-provided-icon", "back-return-arrow")
+    setSurface("chat")
+    flush()
+    expect(icon()).toHaveAttribute("data-v2-icon-source", "hugeicons")
+  })
+  it("names the rail's Settings sections and its back arrow with tooltips", async () => {
+    mocks.surface = "settings"
+    render(() => <StudioSidebar collapsed rail />)
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    const back = within(rail).getByRole("button", { name: "Exit settings" })
+    expect(back.querySelector("svg")).toHaveAttribute(
+      "data-v2-provided-icon",
+      "back-return-arrow"
+    )
+    expect(back).not.toHaveAttribute("title")
+    await fireEvent.pointerEnter(back, { pointerType: "mouse" })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Exit settings"
+    )
+    await fireEvent.pointerLeave(back, { pointerType: "mouse" })
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull())
+
+    const account = within(rail).getByRole("tab", { name: "Account" })
+    expect(account).not.toHaveAttribute("title")
+    await fireEvent.pointerEnter(account, { pointerType: "mouse" })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Account")
   })
   it("shows the gated Settings sections in the desktop panel and routes tabs", async () => {
     mocks.surface = "settings"

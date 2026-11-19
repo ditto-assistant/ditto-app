@@ -7,6 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FeedbackReportSchema } from "@/api/feedbackReports"
+import { setNotificationScope } from "@/components/notifications/notificationList"
 import { saveRemoteFile } from "@/lib/artifactFileDownload"
 import { notifyError } from "@/lib/errors"
 import { FeedbackAttachmentList } from "./FeedbackReportDialog"
@@ -46,10 +47,14 @@ const report = FeedbackReportSchema.parse({
 })
 
 describe("feedback report attachment actions", () => {
-  beforeEach(() => vi.resetAllMocks())
+  beforeEach(() => {
+    vi.resetAllMocks()
+    setNotificationScope("feedback-owner")
+  })
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    setNotificationScope("")
   })
 
   it("opens a stored attachment in a new tab on web", () => {
@@ -74,6 +79,24 @@ describe("feedback report attachment actions", () => {
       "https://example.org/reference"
     )
   })
+
+  it.each([false, true])(
+    "does not file a pending download error in a later account scope (switch back=%s)",
+    async (switchBack) => {
+      vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      const pending = Promise.withResolvers<void>()
+      vi.mocked(saveRemoteFile).mockReturnValueOnce(pending.promise)
+      render(() => <FeedbackAttachmentList report={report} editable={false} />)
+      const button = screen.getByRole("button", { name: "Download voice.png" })
+      fireEvent.click(button)
+      await waitFor(() => expect(button).toBeDisabled())
+      setNotificationScope("other-account")
+      if (switchBack) setNotificationScope("feedback-owner")
+      pending.reject(new Error("The old attachment failed"))
+      await waitFor(() => expect(button).toBeEnabled())
+      expect(notifyError).not.toHaveBeenCalled()
+    }
+  )
 
   it("reports a failed desktop download and allows a retry", async () => {
     const error = new Error("Attachment request failed")

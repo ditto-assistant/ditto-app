@@ -376,9 +376,11 @@
   position: relative;
 }
 
-:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon > svg {
+:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon > svg,
+:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon > img {
   width: 100%;
   height: 100%;
+  object-fit: contain;
 }
 
 /* Connected integration mention badge — routing context, not a navigation link. */
