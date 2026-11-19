@@ -778,25 +778,27 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
   // the shares list. Retained data from a failed background refetch is valid.
   // Drives both the radio buttons' disabled state and a defensive guard in
   // selectMode/persistPublic.
+  // Read through queryData: a raw `.data` read on a query that errored with
+  // nothing cached throws to the nearest <Errored>, and a company Space answers
+  // the friend-shares read with 403 by design.
   const visibilityWritesReady = () =>
     canEditVisibility({
       kg: props.kg(),
-      settingsReady:
-        !settingsQuery.isPending && settingsQuery.data !== undefined,
-      sharesReady: !sharesQuery.isPending && sharesQuery.data !== undefined,
+      settingsReady: queryData(settingsQuery) !== undefined,
+      sharesReady: queryData(sharesQuery) !== undefined,
     })
 
   const persistPublic = (next: boolean) => {
     // Never PATCH from a pending/cold-error read — it would wipe
     // title/description with blanks before authoritative data lands.
-    if (settingsQuery.isPending || settingsQuery.data === undefined) return
-    const s = settingsQuery.data
+    const s = queryData(settingsQuery)
+    if (s === undefined) return
     // Preserve the (now hidden) title/description rather than wiping them; the
     // toggle auto-saves, so there is no Save button.
     updateSettings.mutate({
       publicSubscriptionsEnabled: next,
-      title: s?.title ?? "",
-      description: s?.description ?? "",
+      title: s.title ?? "",
+      description: s.description ?? "",
     })
   }
 
