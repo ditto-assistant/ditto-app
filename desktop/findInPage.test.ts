@@ -15,6 +15,8 @@ function setup(trusted = true) {
       stopFindInPage: vi.fn(),
       send: vi.fn(),
       setWindowOpenHandler: vi.fn(),
+      getZoomLevel: vi.fn(() => 0.5),
+      setZoomLevel: vi.fn(),
     })
   const window = () => {
     const win = Object.assign(new EventEmitter(), {
@@ -36,7 +38,7 @@ function setup(trusted = true) {
   const parent = window(),
     toolbar = window()
   const createWindow = vi.fn(() => toolbar as unknown as BrowserWindow)
-  installDesktopFindInPage({
+  const find = installDesktopFindInPage({
     ipcMain: {
       handle: (name, callback) => {
         handlers.set(name, callback as never)
@@ -49,6 +51,7 @@ function setup(trusted = true) {
   const call = (channel: string, sender: WebContents, ...args: unknown[]) =>
     handlers.get(channel)!({ sender } as IpcMainInvokeEvent, ...args)
   return {
+    find,
     parent,
     toolbar,
     createWindow,
@@ -59,6 +62,27 @@ function setup(trusted = true) {
   }
 }
 describe("desktop page find", () => {
+  it("zooms the app page while its find toolbar owns focus", async () => {
+    const x = setup()
+    await x.app("desktop:open-find-in-page")
+    const toolbar = x.toolbar as unknown as BrowserWindow
+    x.find.zoomPage(toolbar, "in")
+    expect(x.parent.webContents.setZoomLevel).toHaveBeenLastCalledWith(1)
+    x.find.zoomPage(toolbar, "out")
+    expect(x.parent.webContents.setZoomLevel).toHaveBeenLastCalledWith(0)
+    x.find.zoomPage(toolbar, "reset")
+    expect(x.parent.webContents.setZoomLevel).toHaveBeenLastCalledWith(0)
+    expect(x.toolbar.webContents.setZoomLevel).not.toHaveBeenCalled()
+  })
+  it("keeps ordinary window zoom and ignores destroyed targets", () => {
+    const x = setup()
+    x.find.zoomPage(x.parent as unknown as BrowserWindow, "in")
+    expect(x.parent.webContents.setZoomLevel).toHaveBeenCalledWith(1)
+    x.parent.isDestroyed.mockReturnValue(true)
+    x.find.zoomPage(x.parent as unknown as BrowserWindow, "in")
+    x.find.zoomPage(null, "reset")
+    expect(x.parent.webContents.setZoomLevel).toHaveBeenCalledOnce()
+  })
   it("rejects untrusted renderers and arbitrary search senders", async () => {
     const x = setup(false)
     expect(await x.app("desktop:open-find-in-page")).toEqual({ ok: false })

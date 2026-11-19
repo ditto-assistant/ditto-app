@@ -661,6 +661,13 @@ function createAppMenu(onCheckUpdates?: () => void): void {
     isPackaged: app.isPackaged,
     onCommand: sendDesktopCommand,
     onCheckUpdates,
+    onZoom: (command, window) =>
+      desktopFind.zoomPage(
+        window instanceof BrowserWindow
+          ? window
+          : BrowserWindow.getFocusedWindow(),
+        command
+      ),
     onOpenDocs: () => {
       openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {
         logDesktopError("Failed to open docs", error)
@@ -717,7 +724,7 @@ function createMainWindow(): BrowserWindow {
   return mainWindow
 }
 
-installDesktopFindInPage({
+const desktopFind = installDesktopFindInPage({
   ipcMain,
   trustedSender,
   fromContents: BrowserWindow.fromWebContents,

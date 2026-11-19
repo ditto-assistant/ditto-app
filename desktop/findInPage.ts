@@ -5,6 +5,7 @@ import type {
   Result,
   WebContents,
 } from "electron"
+import type { DesktopZoomCommand } from "./menu"
 
 export const FIND_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'"><style>
 :root{color-scheme:light dark;font:13px system-ui}body{margin:0;padding:8px;display:flex;align-items:center;gap:4px;background:Canvas;color:CanvasText}input{min-width:0;flex:1;height:30px;padding:0 6px;font:inherit}button{width:30px;height:30px;font:inherit}#status{min-width:48px;text-align:center;font-size:12px}
@@ -172,4 +173,18 @@ export function installDesktopFindInPage(options: {
     if (state) close(state)
     return { ok: true }
   })
+  return {
+    zoomPage(window: BrowserWindow | null, command: DesktopZoomCommand) {
+      if (!window || window.isDestroyed()) return
+      // The find field lives in its own WebContents so its text isn't counted.
+      // Page zoom still belongs to the app, while edit commands keep the field.
+      const target = toolbars.get(window.webContents)?.parent ?? window
+      if (target.isDestroyed()) return
+      target.webContents.setZoomLevel(
+        command === "reset"
+          ? 0
+          : target.webContents.getZoomLevel() + (command === "in" ? 0.5 : -0.5)
+      )
+    },
+  }
 }

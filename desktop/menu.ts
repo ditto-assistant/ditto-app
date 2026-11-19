@@ -1,6 +1,7 @@
-import type { MenuItemConstructorOptions } from "electron"
+import type { BaseWindow, MenuItemConstructorOptions } from "electron"
 
 export type DesktopCommand = "new-chat" | "settings" | "find-in-page"
+export type DesktopZoomCommand = "reset" | "in" | "out"
 
 interface DesktopMenuOptions {
   appName: string
@@ -9,6 +10,7 @@ interface DesktopMenuOptions {
   onCommand: (command: DesktopCommand) => void
   onOpenDocs: () => void
   onCheckUpdates?: () => void
+  onZoom?: (command: DesktopZoomCommand, window: BaseWindow | undefined) => void
 }
 
 interface DesktopContextMenuOptions {
@@ -30,6 +32,7 @@ export function buildDesktopMenuTemplate({
   onCommand,
   onOpenDocs,
   onCheckUpdates,
+  onZoom,
 }: DesktopMenuOptions): MenuItemConstructorOptions[] {
   return [
     ...(isMac
@@ -112,9 +115,29 @@ export function buildDesktopMenuTemplate({
           click: () => onCommand("find-in-page"),
         },
         { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        ...(onZoom
+          ? ([
+              {
+                label: "Actual Size",
+                accelerator: "CmdOrCtrl+0",
+                click: (_item, window) => onZoom("reset", window),
+              },
+              {
+                label: "Zoom In",
+                accelerator: "CmdOrCtrl+Plus",
+                click: (_item, window) => onZoom("in", window),
+              },
+              {
+                label: "Zoom Out",
+                accelerator: "CmdOrCtrl+-",
+                click: (_item, window) => onZoom("out", window),
+              },
+            ] satisfies MenuItemConstructorOptions[])
+          : ([
+              { role: "resetZoom" },
+              { role: "zoomIn" },
+              { role: "zoomOut" },
+            ] satisfies MenuItemConstructorOptions[])),
         { type: "separator" },
         { role: "togglefullscreen" },
       ],

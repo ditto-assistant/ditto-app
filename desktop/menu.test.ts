@@ -6,7 +6,13 @@ import {
   type DesktopCommand,
 } from "./menu"
 
-function buildMenu(options: { isMac?: boolean; isPackaged?: boolean } = {}) {
+function buildMenu(
+  options: {
+    isMac?: boolean
+    isPackaged?: boolean
+    onZoom?: Parameters<typeof buildDesktopMenuTemplate>[0]["onZoom"]
+  } = {}
+) {
   const commands: DesktopCommand[] = []
   const onOpenDocs = vi.fn()
   const template = buildDesktopMenuTemplate({
@@ -14,6 +20,7 @@ function buildMenu(options: { isMac?: boolean; isPackaged?: boolean } = {}) {
     isMac: options.isMac ?? false,
     isPackaged: options.isPackaged ?? true,
     onCommand: (command) => commands.push(command),
+    onZoom: options.onZoom,
     onOpenDocs,
   })
 
@@ -52,6 +59,22 @@ function roles(items: MenuItemConstructorOptions[]): string[] {
 }
 
 describe("buildDesktopMenuTemplate", () => {
+  it("routes zoom commands with standard shortcuts to the selected window", () => {
+    const onZoom = vi.fn()
+    const { template } = buildMenu({ onZoom })
+    const window = {} as never
+    for (const [label, accelerator, operation] of [
+      ["Actual Size", "CmdOrCtrl+0", "reset"],
+      ["Zoom In", "CmdOrCtrl+Plus", "in"],
+      ["Zoom Out", "CmdOrCtrl+-", "out"],
+    ]) {
+      const item = child(template, "View", label)
+      expect(item.accelerator).toBe(accelerator)
+      expect(item.role).toBeUndefined()
+      item.click?.({} as never, window, {} as never)
+      expect(onZoom).toHaveBeenLastCalledWith(operation, window)
+    }
+  })
   it("offers Find in Page on both platforms", () => {
     for (const isMac of [false, true]) {
       const { commands, template } = buildMenu({ isMac })
