@@ -53653,6 +53653,18 @@
     "The address bar now updates as soon as you switch chats, even while the new chat is still loading. Copying or reloading the link opens the selected chat, and Back and Forward continue to work as expected.": {
       "hash": "cc97b861d3108f3a",
       "source": "The address bar now updates as soon as you switch chats, even while the new chat is still loading. Copying or reloading the link opens the selected chat, and Back and Forward continue to work as expected."
+    },
+    "Finish setup without getting stuck": {
+      "hash": "a2d2623a6b8642c2",
+      "source": "Finish setup without getting stuck"
+    },
+    "Keep a way out of setup in reach": {
+      "hash": "64824e4b15b8f147",
+      "source": "Keep a way out of setup in reach"
+    },
+    "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer.": {
+      "hash": "b60aa714bb4c131a",
+      "source": "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer."
     }
   }
 }
