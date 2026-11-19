@@ -49,7 +49,7 @@ import {
 import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 import { reportCrossToolEvent, useCrossTool } from "@/hooks/useCrossTool"
-import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
+import { useFeature, useFeaturesAnswer } from "@/hooks/useFeatures"
 import { useOnboardingJourney } from "@/hooks/useOnboarding"
 import {
   useOnboardingProfile,
@@ -187,13 +187,16 @@ export default function OnboardingScreen() {
 
   // Chat-first onboarding drops the role question: it never changed what
   // Ditto did next, and connecting apps does.
-  const flagsCurrent = useFeaturesCurrent()
+  const flagsAnswer = useFeaturesAnswer()
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
   // The step list depends on chat_onboarding, so the flow waits for a current
-  // answer (not one restored from last session's cache) and then decides once
-  // whether to ask for a role: a flag that changes mid-flow must neither pull
-  // a step out from under someone nor shift the step counter, and the recap
-  // lists exactly the questions this visit asked.
+  // answer (not one restored from last session's cache, nor a failed
+  // request's empty map while it is re-read) and then decides once whether
+  // to ask for a role: a flag that changes mid-flow must neither pull a step
+  // out from under someone nor shift the step counter, and the recap lists
+  // exactly the questions this visit asked. Unlike the gate, it goes ahead
+  // once every re-read has failed (`unreadable`, read as every flag off):
+  // this screen also carries the Terms, and at worst it asks for a role.
   // The decision belongs to one account: a different signed-in account
   // starts over and waits for its own answer.
   const [flagsSettled, setFlagsSettled] = createSignal(false)
@@ -203,7 +206,7 @@ export default function OnboardingScreen() {
   createEffect(
     () => ({
       uid: uid(),
-      current: flagsCurrent(),
+      answered: flagsAnswer() !== "waiting",
       chat: chatOnboarding(),
     }),
     (next) => {
@@ -214,7 +217,7 @@ export default function OnboardingScreen() {
         setAskRole(true)
         setCurrent(null)
       }
-      if (!next.current || flagsLatchedFor !== null) return
+      if (!next.answered || flagsLatchedFor !== null) return
       flagsLatchedFor = next.uid
       setAskRole(!next.chat)
       setFlagsSettled(true)
