@@ -212,7 +212,10 @@ describe("OnboardingGate when the flags request fails first", () => {
       expect(screen.getByTestId("welcome-modal")).toBeTruthy()
 
       online = true
-      await client.refetchQueries({ queryKey: ["features", uid()], exact: true })
+      await client.refetchQueries({
+        queryKey: ["features", uid()],
+        exact: true,
+      })
       await settle(0)
       await settle(0)
       expect(
