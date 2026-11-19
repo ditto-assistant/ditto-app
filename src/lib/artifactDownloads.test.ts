@@ -1,7 +1,54 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { markdownToPdfBlob } from "./artifactDownloads"
 
 describe("markdownToPdfBlob", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    "data:image/png;base64,aW1hZ2U=",
+    "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E",
+  ])("embeds inline images when data fetches are blocked (%s)", async (src) => {
+    const fetch = vi.fn().mockRejectedValue(new TypeError("Blocked by CSP"))
+    const revokeObjectURL = vi.fn()
+    const imageSources: string[] = []
+    vi.stubGlobal("fetch", fetch)
+    vi.stubGlobal("URL", {
+      createObjectURL: vi.fn(() => "blob:export-image"),
+      revokeObjectURL,
+    })
+    vi.stubGlobal(
+      "Image",
+      class {
+        naturalWidth = 120
+        naturalHeight = 60
+        onload?: () => void
+        set src(value: string) {
+          imageSources.push(value)
+          queueMicrotask(() => this.onload?.())
+        }
+      }
+    )
+    vi.stubGlobal("document", {
+      createElement: () => ({
+        getContext: () => ({ drawImage: vi.fn() }),
+        toBlob: (callback: (blob: Blob) => void) =>
+          callback(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])])),
+      }),
+    })
+
+    const pdf = await (
+      await markdownToPdfBlob(`![Inline diagram](${src})`)
+    ).text()
+
+    expect(pdf).toContain("/Subtype /Image")
+    expect(pdf).not.toContain("(Inline diagram)")
+    expect(fetch).not.toHaveBeenCalled()
+    expect(imageSources).toEqual([src])
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+  })
+
   it("writes a valid page tree with page kids as an array", async () => {
     const blob = await markdownToPdfBlob(
       "# Export Test\n\nThis content should render in a downloaded PDF.",
