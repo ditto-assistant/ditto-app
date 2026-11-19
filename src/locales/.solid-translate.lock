@@ -53617,6 +53617,18 @@
     "When you open chats in quick succession, Ditto now keeps the address bar in sync with the chat you opened most recently instead of unexpectedly returning to an earlier chat.": {
       "hash": "016b46ce6780d221",
       "source": "When you open chats in quick succession, Ditto now keeps the address bar in sync with the chat you opened most recently instead of unexpectedly returning to an earlier chat."
+    },
+    "Continue a conversation in Discord": {
+      "hash": "a846fea2d7e6b929",
+      "source": "Continue a conversation in Discord"
+    },
+    "From a local Discord chat in Ditto Desktop, choose Open in Discord to jump to the same conversation in the Discord app or web version.": {
+      "hash": "859e9c8725a1d113",
+      "source": "From a local Discord chat in Ditto Desktop, choose Open in Discord to jump to the same conversation in the Discord app or web version."
+    },
+    "Open conversations in Discord": {
+      "hash": "5ac7a59454b7485a",
+      "source": "Open conversations in Discord"
     }
   }
 }
