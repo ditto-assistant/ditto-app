@@ -41,6 +41,7 @@ import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { useShellNavigation } from "@/components/shell/ShellNavigationContext"
 import { identityInitials } from "@/components/shell/displayIdentity"
 import { useAuth } from "@/hooks/useAuth"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
 import {
   returnFromSettings,
   settingsReturnSurface,
@@ -383,6 +384,7 @@ function AccountLanding(props: {
   navigateToAccountLogin: (path: string) => void
 }) {
   const t = useT()
+  const openDesktopLink = useDesktopExternalLink()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const {
     user,
@@ -862,7 +864,13 @@ function AccountLanding(props: {
               <div class="profile-links" aria-label={t(msg("Profile links"))}>
                 <For each={profileLinks()}>
                   {(link) => (
-                    <a href={link.url} target="_blank" rel="noreferrer">
+                    <a
+                      href={link.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={openDesktopLink}
+                      onAuxClick={openDesktopLink}
+                    >
                       {link.title}
                     </a>
                   )}

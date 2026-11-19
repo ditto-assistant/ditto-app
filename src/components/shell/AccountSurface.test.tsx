@@ -20,6 +20,9 @@ async function press(element: HTMLElement) {
 
 const mocks = vi.hoisted(() => ({
   // Accounts outside the versioned plans report "legacy" billing.
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+  copyLink: vi.fn(async (_url: string) => true),
   billing: { status: "legacy" } as Record<string, unknown> | undefined,
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
@@ -377,6 +380,19 @@ vi.mock("@/components/files/FilesDirectory", () => ({
   }),
 }))
 
+vi.mock("@/lib/toast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/toast")>()
+  return {
+    ...actual,
+    toast: {
+      ...actual.toast,
+      error: mocks.toastError,
+      success: mocks.toastSuccess,
+    },
+  }
+})
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: mocks.copyLink }))
+
 function renderAccountLanding() {
   mocks.settingsTab = "general"
   return render(() => (
@@ -409,6 +425,55 @@ function renderAccountLanding() {
 }
 
 describe("AccountSurface", () => {
+  it.each([
+    ["ordinary", "click", {}],
+    ["modified", "click", { metaKey: true }],
+    ["middle", "auxclick", { button: 1 }],
+  ] as const)(
+    "hands %s profile link activation to the Electron shell",
+    (_label, type, options) => {
+      const url =
+        "https://github.com/ditto-assistant/ditto-app?from=account#details"
+      mocks.profileData.profileLinks = [{ title: "Website", url }]
+      const openExternal = vi.fn().mockResolvedValue({ ok: true })
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      renderAccountLanding()
+
+      const link = screen.getByRole("link", { name: "Website" })
+      expect(
+        fireEvent(
+          link,
+          new MouseEvent(type, { ...options, bubbles: true, cancelable: true })
+        )
+      ).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    }
+  )
+
+  it("offers the exact profile URL when Electron blocks a middle-click", async () => {
+    const url = "https://example.com/notes?from=account#details"
+    mocks.profileData.profileLinks = [{ title: "Demo notes", url }]
+    const openExternal = vi.fn().mockResolvedValue({ ok: false })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    renderAccountLanding()
+    const event = new MouseEvent("auxclick", {
+      button: 1,
+      bubbles: true,
+      cancelable: true,
+    })
+    expect(
+      fireEvent(screen.getByRole("link", { name: "Demo notes" }), event)
+    ).toBe(false)
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce())
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    const [title, options] = mocks.toastError.mock.calls[0]
+    expect(title).toBe("Couldn't open this link.")
+    expect(options.action.label).toBe("Copy link")
+    await options.action.onClick()
+    expect(mocks.copyLink).toHaveBeenCalledExactlyOnceWith(url)
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Link copied")
+  })
+
   it.each([true, false])(
     "edits profile inline without stealing focus and resets changes (desktop=%s)",
     async (desktop) => {
