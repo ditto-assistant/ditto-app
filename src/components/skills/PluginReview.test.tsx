@@ -141,9 +141,15 @@ describe("PluginReview", () => {
     expect(mocks.copy).not.toHaveBeenCalled()
   })
 
-  it.each(["Acme", "Homepage"])(
-    "recovers a blocked Desktop %s link inside the review",
-    async (name) => {
+  it.each(
+    ["Acme", "Homepage"].flatMap((name) =>
+      [{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }].map(
+        (modifiers) => ({ name, modifiers })
+      )
+    )
+  )(
+    "recovers a blocked Desktop $name link inside the review with $modifiers",
+    async ({ name, modifiers }) => {
       vi.stubGlobal("dittoDesktop", {
         platform: "electron",
         openExternal: mocks.openExternal,
@@ -163,7 +169,7 @@ describe("PluginReview", () => {
           onChanged={vi.fn()}
         />
       ))
-      await fireEvent.click(screen.getByRole("link", { name }))
+      await fireEvent.click(screen.getByRole("link", { name }), modifiers)
       const copy = await screen.findByRole("button", { name: "Copy link" })
       expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(
         name === "Acme" ? author : homepage
