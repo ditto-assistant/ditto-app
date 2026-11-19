@@ -178,6 +178,31 @@ export function canContinue(step: WizardStep, gate: WizardGate): boolean {
 }
 
 /**
+ * Why the last step can't run yet, or undefined when it can. The wizard says
+ * this rather than ignoring a submit: a disabled-looking button that does
+ * nothing on click (or Enter) left people with no reason (DITTO-2957).
+ */
+export type ReviewBlockReason =
+  | "other_account"
+  | "preview"
+  | "blocked"
+  | "plan"
+  | "confirm"
+  | "running"
+
+export function reviewBlockReason(
+  gate: WizardGate
+): ReviewBlockReason | undefined {
+  if (gate.running) return "running"
+  if (!gate.hasOtherAccount) return "other_account"
+  if (!gate.previewReady) return "preview"
+  if (gate.blocked) return "blocked"
+  if (!gate.planValid) return "plan"
+  if (!gate.confirmed) return "confirm"
+  return undefined
+}
+
+/**
  * Both accounts signed in on this device: the app approves for the target
  * right after the source asks, so the person does it once. Otherwise the
  * request waits for the target to approve from its own Settings.
@@ -247,12 +272,25 @@ export function visibleMergeRequests(
   return requests.filter((request) => {
     if (request.status === "pending") return Date.parse(request.expiresAt) > now
     if (request.status === "running") return true
-    if (request.status === "completed" || request.status === "failed") {
+    if (request.status === "failed") {
       const done = Date.parse(request.completedAt ?? "")
       return Number.isNaN(done) || now - done < week
     }
     return false
   })
+}
+
+/** Finished merges, newest first: the account's record of what came into it. */
+export function mergeHistory(
+  requests: readonly AccountMergeRequest[]
+): AccountMergeRequest[] {
+  return requests
+    .filter((request) => request.status === "completed")
+    .sort(
+      (a, b) =>
+        (Date.parse(b.completedAt ?? "") || 0) -
+        (Date.parse(a.completedAt ?? "") || 0)
+    )
 }
 
 /**

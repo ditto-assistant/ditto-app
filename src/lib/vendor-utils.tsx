@@ -5,6 +5,7 @@ import {
   SiBytedance,
   SiChutes,
   SiDeepseek,
+  SiDittoRouter,
   SiEngy,
   SiGemini,
   SiGM,
@@ -22,6 +23,7 @@ import {
   SiX,
   SiZhipu,
 } from "@/lib/brand-icons"
+import { isAutoModel } from "@/lib/autoModel"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
 import type { JSX } from "@solidjs/web"
@@ -124,19 +126,27 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
  * Get the best icon for a model.
  *
  * Resolution order:
+ * 0. Auto (`ditto/auto`, any level) is always the Ditto Router mark. Auto's
+ *    details carry its base model's provider, so the vendor must not decide it.
  * 1. Model-specific icon (gemini, grok, kimi) based on model name
  * 2. Vendor icon from `vendor` param (if provided)
  * 3. Vendor icon inferred from model name prefix (if vendor not provided)
  *
  * Handles both display names ("Gemini 3 Flash Preview") and
- * model IDs ("google/gemini-3-flash-preview").
+ * model IDs ("google/gemini-3-flash-preview"). Pass `modelId` when
+ * `modelName` is a display name, so Auto is recognised by its id.
  */
 export const getModelIcon = (
   modelName: string,
   vendor?: Vendor | string,
-  className?: string
+  className?: string,
+  modelId?: string
 ): JSX.Element | null => {
   const props = { class: cn("w-full h-full", className) }
+
+  if (isAutoModel(modelId) || isAutoModel(modelName)) {
+    return <SiDittoRouter {...props} />
+  }
 
   // Strip "provider/" prefix (e.g. "google/gemini-3-flash" → "gemini-3-flash")
   const raw = modelName.toLowerCase()

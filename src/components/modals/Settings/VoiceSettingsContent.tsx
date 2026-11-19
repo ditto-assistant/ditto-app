@@ -21,10 +21,6 @@ import { requestVoicePreview } from "@/api/voicePreview"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
-import {
-  RealtimeModelPreference,
-  useRealtimeModelPreference,
-} from "@/hooks/useRealtimeModelPreference"
 import { useVoices } from "@/hooks/useVoices"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -84,28 +80,6 @@ const VOICE_META: Record<string, { label: string; description: string }> = {
   },
 }
 
-const REALTIME_MODELS: Array<{
-  id: RealtimeModelPreference
-  name: string
-  model: string
-  description: string
-  recommended?: boolean
-}> = [
-  {
-    id: "fast",
-    name: msg("Fast"),
-    model: "Gemini 2.5 Flash Live",
-    description: msg("Quick, natural conversation with proactive audio"),
-  },
-  {
-    id: "smart",
-    name: msg("Smart"),
-    model: "Gemini 3.1 Flash Live",
-    description: msg("Better reasoning, precision, and visual understanding"),
-    recommended: true,
-  },
-]
-
 /** Extract the short name from a voice ID like "en-US-Chirp3-HD-Charon" */
 function shortName(voiceName: string): string {
   const parts = voiceName.split("-")
@@ -125,11 +99,6 @@ const VoiceSettingsContent: Component = () => {
   const query = useVoices()
   const [retainedVoices, setRetainedVoices] = createStore<Voice[]>([])
   const { voice: selectedVoice, setVoice } = useVoicePreference()
-  const {
-    model: selectedRealtimeModel,
-    setModel: setRealtimeModel,
-    isPending: isRealtimeModelPending,
-  } = useRealtimeModelPreference()
 
   const [previewingVoice, setPreviewingVoice] = createSignal<string | null>(
     null
@@ -259,47 +228,6 @@ const VoiceSettingsContent: Component = () => {
     }
   )
 
-  const moveRealtimeModel = (event: KeyboardEvent): void => {
-    const keys = [
-      "ArrowRight",
-      "ArrowDown",
-      "ArrowLeft",
-      "ArrowUp",
-      "Home",
-      "End",
-    ]
-    if (!keys.includes(event.key)) return
-    const options = REALTIME_MODELS.map((option) => option.id)
-    const selectedIndex = options.indexOf(selectedRealtimeModel())
-    const currentIndex = Math.max(
-      0,
-      options.indexOf(
-        (event.target as HTMLElement).getAttribute(
-          "data-realtime-model"
-        ) as RealtimeModelPreference
-      )
-    )
-    const baseIndex = selectedIndex < 0 ? currentIndex : selectedIndex
-    const nextIndex =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? options.length - 1
-          : event.key === "ArrowRight" || event.key === "ArrowDown"
-            ? (baseIndex + 1) % options.length
-            : (baseIndex - 1 + options.length) % options.length
-    event.preventDefault()
-    const next = options[nextIndex]
-    const group = event.currentTarget as HTMLElement
-    setRealtimeModel(next)
-    queueMicrotask(() => {
-      const button = group.querySelector<HTMLButtonElement>(
-        `[data-realtime-model="${next}"]`
-      )
-      button?.focus()
-    })
-  }
-
   return (
     <SettingsPage>
       <SettingsIntro
@@ -307,75 +235,7 @@ const VoiceSettingsContent: Component = () => {
         description={<T>Choose how Ditto sounds and responds in Live mode.</T>}
       />
 
-      <SettingsGroup
-        title={<T>Live mode model</T>}
-        description={<T>Your choice applies when you start the next call.</T>}
-        action={
-          <Show when={isRealtimeModelPending()}>
-            <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 class="h-3.5 w-3.5 animate-spin" />
-              <T>Saving</T>
-            </span>
-          </Show>
-        }
-      >
-        <div
-          class="grid gap-1.5"
-          role="radiogroup"
-          aria-label={t(msg("Live mode model"))}
-          onKeyDown={moveRealtimeModel}
-        >
-          <For each={REALTIME_MODELS}>
-            {(option) => {
-              const isSelected = () => selectedRealtimeModel() === option.id
-              return (
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected() ? "true" : "false"}
-                  aria-label={t(option.name)}
-                  tabindex={isSelected() ? 0 : -1}
-                  data-realtime-model={option.id}
-                  class={cn(
-                    "voice-choice flex min-h-11 w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors",
-                    "hover:border-primary/50 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected()
-                      ? "border-primary bg-primary/5"
-                      : "border-border bg-background"
-                  )}
-                  onClick={() => setRealtimeModel(option.id)}
-                >
-                  <span class="min-w-0 flex-1">
-                    <span class="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-                      {t(option.name)}
-                      <Show when={option.recommended}>
-                        <span class="voice-choice-recommended rounded-full px-2 py-0.5 text-[10px] font-medium">
-                          <T>Recommended</T>
-                        </span>
-                      </Show>
-                    </span>
-                    <span class="voice-choice-detail mt-0.5 block text-xs leading-4">
-                      {option.model} · {t(option.description)}
-                    </span>
-                  </span>
-                  <Show when={isSelected()}>
-                    <Check class="h-4 w-4 shrink-0" />
-                  </Show>
-                </button>
-              )
-            }}
-          </For>
-        </div>
-      </SettingsGroup>
-
-      <p class="text-xs text-muted-foreground">
-        <T>
-          Both models have the same audio rate. Smart uses more tokens for text
-          and reasoning.
-        </T>
-      </p>
-
-      <div class="border-t border-border/70 pt-4">
+      <div>
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h3 class="text-sm font-semibold">
             <T>Read aloud voice</T>

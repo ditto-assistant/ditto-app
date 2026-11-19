@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use the camera from the composer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent extra actions after taking a photo",
+          "description": "Choosing Camera from the composer menu no longer leaves the menu active while the camera opens. When you return from the camera or a file picker, an extra tap will no longer trigger another composer action."
+        }
+      ]
+    }
+  ]
+}

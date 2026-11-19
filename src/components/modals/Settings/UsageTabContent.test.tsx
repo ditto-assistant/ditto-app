@@ -21,6 +21,10 @@ vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <div>API keys content</div>,
 }))
 
+vi.mock("@/components/modals/Settings/PeerEarningsCard", () => ({
+  default: () => <div>Agent earnings content</div>,
+}))
+
 vi.mock("@/components/modals/Settings/BillingTabContent", () => ({
   default: (props: { showBalance?: boolean }) => (
     <div data-show-balance={String(props.showBalance)}>

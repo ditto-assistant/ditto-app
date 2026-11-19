@@ -1,5 +1,6 @@
 import { Tooltip as TooltipPrimitive } from "@kobalte/core/tooltip"
 import { omit } from "solid-js"
+import { useDialogOverlayMount } from "@/lib/overlayMount"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import type { ComponentProps, JSX } from "@solidjs/web"
@@ -45,8 +46,11 @@ function TooltipContent(
 ) {
   const local = props
   const rest = omit(props, "children", "class", "gapSize")
+  // Inside a dialog, join the dialog's layer (see overlayMount.ts); outside
+  // one, pass no mount, as before.
+  const mount = useDialogOverlayMount()
   return (
-    <TooltipPrimitive.Portal>
+    <TooltipPrimitive.Portal {...(mount ? { mount } : {})}>
       <TooltipPrimitive.Content
         gapSize={local.gapSize ?? 0}
         class={cn(

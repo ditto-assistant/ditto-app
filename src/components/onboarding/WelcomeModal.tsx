@@ -3,7 +3,6 @@ import { createSignal, flush, For, Match, Show, Switch } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import GateUpdateNotice from "@/components/onboarding/GateUpdateNotice"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import SignupEmailChoices, {
   initialSignupEmailChoices,
@@ -349,10 +348,6 @@ export default function WelcomeModal(props: {
             "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
           }}
         >
-          {/* The modal isolates the shell, whose bell is the only other place
-              to apply a waiting update. Without this, a bug in the modal kept
-              people on the broken build after its fix shipped (DITTO-2140). */}
-          <GateUpdateNotice class="w-full" />
           <Show when={props.needsTerms}>
             <div class="flex flex-col" data-testid="welcome-consent-row">
               <label
