@@ -37,6 +37,10 @@ import nativeColors from "../public/assets/brand-kit/themes-hex.json"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
 import { installDesktopUpdater } from "./update"
 import {
+  installDesktopQuitDrain,
+  installDesktopUnloadConfirmation,
+} from "./unload"
+import {
   buildDesktopContextMenuTemplate,
   buildDesktopMenuTemplate,
   type DesktopCommand,
@@ -315,20 +319,20 @@ registerDesktopIdentity({
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
 })
 
-let drained = false
 let quitting = false
-app.on("before-quit", (event) => {
-  if ((!localRuntime && !channelRuntime) || drained) return
-  event.preventDefault()
-  quitting = true
-  const runtime = localRuntime
-  const chats = channelRuntime
-  localRuntime = undefined
-  channelRuntime = undefined
-  void Promise.allSettled([runtime?.close(), chats?.close()]).finally(() => {
-    drained = true
-    app.quit()
-  })
+installDesktopQuitDrain(app, {
+  hasRuntime: () => !!localRuntime || !!channelRuntime,
+  onStart: () => {
+    quitting = true
+  },
+  drain: async () => {
+    const runtime = localRuntime
+    const chats = channelRuntime
+    localRuntime = undefined
+    channelRuntime = undefined
+    await Promise.allSettled([runtime?.close(), chats?.close()])
+  },
+  onError: (error) => logDesktopError("Failed to drain desktop runtime", error),
 })
 
 app.enableSandbox()
@@ -699,6 +703,7 @@ function createMainWindow(): BrowserWindow {
   mainWindow.on("page-title-updated", (event) => event.preventDefault())
 
   installWindowStatePersistence(mainWindow)
+  installDesktopUnloadConfirmation(mainWindow, dialog.showMessageBoxSync)
 
   mainWindow.once("ready-to-show", () => {
     mainWindow.show()

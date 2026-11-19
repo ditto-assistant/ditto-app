@@ -164,9 +164,10 @@ describe("Computer Use and Live main registration", () => {
       "set-available",
       true
     )
-    const [beforeQuit] = electron.appListeners.get("before-quit")!
+    expect(electron.appListeners.has("before-quit")).toBe(false)
+    const [willQuit] = electron.appListeners.get("will-quit")!
     const event = { preventDefault: vi.fn() }
-    beforeQuit(event)
+    willQuit(event)
     expect(event.preventDefault).toHaveBeenCalled()
     expect(host.close).toHaveBeenCalledTimes(1)
     // The drain is in progress: IPC is refused and nothing has quit yet.
@@ -174,14 +175,17 @@ describe("Computer Use and Live main registration", () => {
       await electron.handlers.get(COMPUTER_LIVE_CHANNEL)!({}, "status")
     ).toEqual({ ok: false, code: "unauthorized" })
     expect(electron.quit).not.toHaveBeenCalled()
+    const early = { preventDefault: vi.fn() }
+    willQuit(early)
+    expect(early.preventDefault).toHaveBeenCalledOnce()
     finishClose()
     for (let i = 0; i < 5; i++) await Promise.resolve()
     expect(electron.quit).not.toHaveBeenCalled()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    // Electron drops a quit requested while before-quit is still unwinding.
+    await new Promise((resolve) => setImmediate(resolve))
+    // Electron drops a quit requested while will-quit is still unwinding.
     expect(electron.quit).toHaveBeenCalledTimes(1)
     const second = { preventDefault: vi.fn() }
-    beforeQuit(second)
+    willQuit(second)
     expect(second.preventDefault).not.toHaveBeenCalled()
   })
 })

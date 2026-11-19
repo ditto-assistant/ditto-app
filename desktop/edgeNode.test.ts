@@ -229,9 +229,10 @@ describe("Ditto Edge main registration", () => {
     await settle()
     expect(host.start).toHaveBeenCalledTimes(1)
 
-    const [beforeQuit] = electron.appListeners.get("before-quit")!
+    expect(electron.appListeners.has("before-quit")).toBe(false)
+    const [willQuit] = electron.appListeners.get("will-quit")!
     const event = { preventDefault: vi.fn() }
-    beforeQuit(event)
+    willQuit(event)
     expect(event.preventDefault).toHaveBeenCalled()
     expect(host.close).toHaveBeenCalledTimes(1)
     expect(
@@ -240,7 +241,7 @@ describe("Ditto Edge main registration", () => {
     // Another module finishes its own drain first and asks to quit again:
     // that quit must wait for this drain too.
     const early = { preventDefault: vi.fn() }
-    beforeQuit(early)
+    willQuit(early)
     expect(early.preventDefault).toHaveBeenCalled()
     expect(host.close).toHaveBeenCalledTimes(1)
     finishClose()
@@ -248,7 +249,7 @@ describe("Ditto Edge main registration", () => {
     await settle()
     expect(electron.quit).toHaveBeenCalledTimes(1)
     const second = { preventDefault: vi.fn() }
-    beforeQuit(second)
+    willQuit(second)
     expect(second.preventDefault).not.toHaveBeenCalled()
   })
 

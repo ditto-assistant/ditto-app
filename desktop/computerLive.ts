@@ -9,6 +9,7 @@ import {
 } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { join, resolve } from "node:path"
+import { installDesktopQuitDrain } from "./unload"
 
 export const COMPUTER_LIVE_CHANNEL = "desktop:computer-live"
 export const COMPUTER_LIVE_EVENT_CHANNEL = "desktop:computer-live-event"
@@ -116,14 +117,16 @@ export function registerComputerLive(options: ComputerLiveOptions): void {
   powerMonitor.on("suspend", () => void host?.stop("suspend"))
   powerMonitor.on("lock-screen", () => void host?.stop("lock-screen"))
 
-  app.on("before-quit", (event) => {
-    if (!host) return
-    event.preventDefault()
-    const current = host
-    host = undefined
-    // A quit requested while this before-quit is still unwinding is dropped,
-    // so ask again on the next turn of the event loop.
-    closing ??= current.close().finally(() => setImmediate(() => app.quit()))
+  installDesktopQuitDrain(app, {
+    hasRuntime: () => !!host,
+    onStart: () => {},
+    drain: async () => {
+      const current = host!
+      host = undefined
+      closing = current.close()
+      await closing
+    },
+    onError: (error) => options.logError("Computer Use did not stop", error),
   })
   app.on("will-quit", () => globalShortcut.unregisterAll())
 }
