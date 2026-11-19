@@ -88,6 +88,9 @@ const recordSetupAgents = vi.hoisted(() => vi.fn())
 vi.mock("@/components/onboarding/useRecordSetupAgents", () => ({
   useRecordSetupAgents: () => recordSetupAgents,
 }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u-roster" }) }),
+}))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread }),
 }))
@@ -726,10 +729,12 @@ describe("AgentRosterCard and setup's agents answer (DITTO-2985)", () => {
     setServerState(state())
     render(() => <AgentRosterCard card={card} />)
     fireEvent.click(screen.getByRole("button", { name: "Add Lead Follow-up" }))
-    await waitFor(() => expect(recordSetupAgents).toHaveBeenCalledWith("added"))
+    await waitFor(() =>
+      expect(recordSetupAgents).toHaveBeenCalledWith("added", "u-roster")
+    )
     fireEvent.click(screen.getByRole("button", { name: "Not now" }))
     await waitFor(() =>
-      expect(recordSetupAgents).toHaveBeenCalledWith("dismissed")
+      expect(recordSetupAgents).toHaveBeenCalledWith("dismissed", "u-roster")
     )
   })
 

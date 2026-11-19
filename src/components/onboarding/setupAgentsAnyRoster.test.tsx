@@ -82,6 +82,7 @@ vi.mock("@/api/onboardingProfile", async (importOriginal) => ({
   }),
 }))
 
+const roster = vi.hoisted(() => ({ switchTo: "" }))
 const ROSTER_ID = "ros_" + "b".repeat(32)
 const rosterAgent = (id: string, name: string): AgentRosterAgent => ({
   id,
@@ -122,6 +123,12 @@ vi.mock("@/hooks/useAgentRoster", () => ({
   }),
   useAddRosterAgent: () => ({
     mutate: async () => {
+      // An in-app account switch while the add is in flight.
+      // The account switched to is mid-setup too.
+      if (roster.switchTo) {
+        auth.uid = roster.switchTo
+        setConversationalOnboarding({ uid: roster.switchTo, stage: "chat" })
+      }
       const next: AgentRosterState = {
         ...rosterState(),
         entries: [{ entryId: "aaaa1111", status: "added", agentId: "ag1" }],
@@ -225,6 +232,7 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
     localStorage.clear()
     writes.bodies.length = 0
     errors.notifyError.mockReset()
+    roster.switchTo = ""
     setRosterState({
       rosterId: ROSTER_ID,
       source: "chat",
@@ -271,6 +279,22 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
       onRetry: expect.any(Function),
     })
     expect(gateOnReload(effective())).toBe("stay")
+  })
+
+  it("an add that lands after a switch to another account in setup records nothing for it", async () => {
+    mountSetup()
+    roster.switchTo = `${auth.uid}-other`
+    fireEvent.click(screen.getByRole("button", { name: "Add Inbox Triage" }))
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByTestId("agent-roster-entry")[0]!
+          .getAttribute("data-entry-status")
+      ).toBe("added")
+    )
+    expect(writes.bodies).not.toContainEqual({
+      steps: { agents: "completed" },
+    })
   })
 
   it("Not now on the chat roster ends setup the same way", async () => {

@@ -20,14 +20,19 @@ import { reportSetupWrite } from "./reportSetupWrite"
  * retry, so other devices and reminders get the answer too.
  */
 export function useRecordSetupAgents(): (
-  answer: "added" | "dismissed"
+  answer: "added" | "dismissed",
+  /** The account that gave the answer, read before it was sent. */
+  uid: string | undefined
 ) => void {
   const t = useT()
   const { user } = useAuth()
   const phase = useConversationalOnboarding()
   const steps = useSetupSteps()
   const patch = usePatchOnboardingProfile()
-  return (answer) => {
+  return (answer, uid) => {
+    // An account switch while the roster call was in flight: the answer is
+    // not the account now signed in, so it records nothing for it.
+    if (!uid || untrack(user)?.uid !== uid) return
     if (untrack(phase) !== "agreed") return
     const next = agentsStepFor(untrack(steps).agents, answer)
     if (!next) return
@@ -40,7 +45,7 @@ export function useRecordSetupAgents(): (
         operation: t(msg("Couldn't save your answer")),
         where: "Agent team › Setup answer",
       },
-      { uid: untrack(user)?.uid, current: () => user()?.uid }
+      { uid, current: () => user()?.uid }
     )
   }
 }
