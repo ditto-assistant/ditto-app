@@ -300,7 +300,12 @@ export function LocalChatSurface(props: {
       const result = await window.dittoDesktop?.openExternal(urls.app)
       if (result?.ok) return
     } catch { /* The Discord app may not be installed. */ }
-    await window.dittoDesktop?.openExternal(urls.web)
+    try {
+      const result = await window.dittoDesktop?.openExternal(urls.web)
+      if (!result?.ok) toast.error("Could not open this conversation in Discord.")
+    } catch {
+      toast.error("Could not open this conversation in Discord.")
+    }
   }
   return (
     <section

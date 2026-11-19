@@ -705,6 +705,9 @@ ipcMain.handle("desktop:open-external", async (event, url: unknown) => {
   if (typeof url !== "string") {
     return { error: "URL must be a string", ok: false }
   }
+  if (url.startsWith("discord://") && !app.getApplicationNameForProtocol(url)) {
+    return { error: "Discord is not installed", ok: false }
+  }
 
   const ok = await openExternalAllowlisted(url)
   return ok

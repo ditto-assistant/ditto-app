@@ -385,6 +385,8 @@ export function isAllowedExternalURL(value: string): boolean {
   if (url.protocol === "discord:")
     return /^discord:\/\/-\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(value)
   if (url.protocol !== "https:") return false
+  if (url.hostname === "discord.com")
+    return /^\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(url.pathname) && !url.search && !url.hash
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)
