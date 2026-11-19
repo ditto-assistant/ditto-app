@@ -3,6 +3,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import NewAgentSheet from "@/components/shell/NewAgentSheet"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
@@ -148,6 +149,16 @@ function CreateSheet(props: {
   onChoose: (action: CreateAction["id"]) => void
 }) {
   const t = useT()
+  // Two entries wait for setup to finish (DITTO-2778): "Connection" opens
+  // Settings › Apps (apps connect in Ditto's chat there), and "New agent"
+  // opens its own sheet (setup's agents come from its team card, DITTO-2785).
+  const chrome = useShellChrome()
+  const actions = () =>
+    createActions.filter(
+      (action) =>
+        (action.id !== "connection" && action.id !== "agent") ||
+        chrome.shows("settings")
+    )
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let panelRef: HTMLDivElement | undefined
   // The desktop sheet is a popover anchored to the sidebar button. There is no
@@ -181,7 +192,7 @@ function CreateSheet(props: {
           </button>
         </header>
         <div class="create-actions">
-          <For each={createActions}>
+          <For each={actions()}>
             {(action) => (
               <button type="button" onClick={() => props.onChoose(action.id)}>
                 <span aria-hidden="true">

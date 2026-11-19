@@ -68,21 +68,11 @@ export function useMergeSpace() {
         graphAliasMatches(active, input.sourceAppID) ||
         (!!input.sourceKgID && graphAliasMatches(active, input.sourceKgID)) ||
         (!!input.sourceAlias && graphAliasMatches(active, input.sourceAlias))
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["accessibleKnowledgeGraphs"],
-        }),
-        queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
-        queryClient.invalidateQueries({ queryKey: ["companyGraphs"] }),
-        queryClient.invalidateQueries({ queryKey: ["adminApps"] }),
-        // Pickers of writable Spaces and the Space count against the plan.
-        queryClient.invalidateQueries({ queryKey: ["writableGraphs"] }),
-        queryClient.invalidateQueries({ queryKey: ["entitlements"] }),
-        queryClient.invalidateQueries({ queryKey: ["billingResources"] }),
-        // Memories moved between Spaces.
-        queryClient.invalidateQueries({ queryKey: ["memory-count"] }),
-        queryClient.removeQueries({ queryKey: [SPACE_MERGE_PREVIEW_KEY] }),
-      ])
+      // Memories, chats, files and topics moved between Spaces, so refresh
+      // every query rather than a list of keys that misses one (the Files
+      // list kept showing the merged Space's files under the old one).
+      queryClient.removeQueries({ queryKey: [SPACE_MERGE_PREVIEW_KEY] })
+      await queryClient.invalidateQueries()
       if (wasActive) {
         const target =
           result.target.main || !result.target.appId

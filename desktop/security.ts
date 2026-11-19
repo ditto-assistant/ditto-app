@@ -133,7 +133,8 @@ const DESKTOP_CONTENT_SECURITY_POLICY = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "connect-src 'self' https: wss: ws:",
+  // Attachment previews fetch bytes from object URLs created by the renderer.
+  "connect-src 'self' https: wss: ws: blob:",
   "media-src 'self' data: blob: https:",
   "worker-src 'self' blob:",
   "frame-src 'self' https:",
@@ -379,8 +380,14 @@ export function isAuthPopupNavigationURL(
 }
 
 export function isAllowedExternalURL(value: string): boolean {
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false
   const url = parseURL(value)
-  if (!url || url.protocol !== "https:") return false
+  if (!url) return false
+  if (url.protocol === "discord:")
+    return /^discord:\/\/-\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(url.href)
+  if (url.protocol !== "https:") return false
+  if (url.hostname === "discord.com")
+    return /^\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(url.pathname) && !url.search && !url.hash && !url.username && !url.password && !url.port
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)

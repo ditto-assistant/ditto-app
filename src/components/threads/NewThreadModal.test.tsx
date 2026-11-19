@@ -148,6 +148,12 @@ vi.mock("@/components/threads/AgentModelField", () => ({
   ),
 }))
 
+vi.mock("@/components/agents/AgentPublishSection", () => ({
+  AgentPublishSection: (props: { agentId: string }) => (
+    <div data-testid="agent-publish-section">{props.agentId}</div>
+  ),
+}))
+
 vi.mock("@/hooks/useAgentTools", () => ({
   useRequestCompanyMCPConnectionAccess: () => ({
     isPending: false,
@@ -545,6 +551,10 @@ describe("NewThreadModal", () => {
     const edited = render(() => <NewThreadModal />)
     expect(screen.getByTestId("agent-model-field")).toHaveTextContent(
       "research-main|app_1_owner"
+    )
+    // Publishing addresses the agent, not its main thread (DITTO-2182).
+    expect(screen.getByTestId("agent-publish-section")).toHaveTextContent(
+      "research-agent"
     )
     edited.unmount()
 

@@ -65,8 +65,8 @@ const ALLOWED_VALUES: Readonly<Record<string, string>> = {
   "src/components/auth/EmailLinkPanels.tsx::inbox.id": "webmail provider id",
   "src/components/modals/Settings/MCPKeysTabContent.tsx::`setup_${activeIntegration().id}`":
     "integration catalog id",
-  "src/components/apps/useOfficialMcpApps.ts::app.slug":
-    "official MCP catalog slug",
+  "src/components/apps/useOfficialMcpApps.ts::app.id":
+    "branded connector registry id (backend pkg/mcp/connectors)",
 }
 
 /**

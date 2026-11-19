@@ -10,7 +10,7 @@ import {
   billingPlan,
   resourcesFixture,
   subscriptionFixture,
-} from "./resourceBilling.test.fixtures"
+} from "@/components/modals/Settings/resourceBilling.test.fixtures"
 
 describe("resource billing display invariants", () => {
   it("converts sub-cent budgets exactly without increasing authorized spend", () => {

@@ -312,4 +312,40 @@ describe("ActivityIsland", () => {
       document.querySelectorAll("#header-notifications-drawer")
     ).toHaveLength(1)
   })
+
+  it("reopens with the list already there instead of loading it again", async () => {
+    upsertNotification({
+      id: "kept",
+      kind: "friend",
+      title: "Friend request",
+      body: "Ada sent a request",
+      timestamp: Date.now(),
+    })
+    flush()
+    render(() => <ActivityIsland />)
+    const bell = screen.getByRole("button", { name: "Notifications, 1 unread" })
+    await fireEvent.click(bell)
+    flush()
+    expect(await screen.findByText("Friend request")).toBeInTheDocument()
+
+    await fireEvent.keyDown(document, { key: "Escape" })
+    flush()
+    expect(notificationsPopoverOpen()).toBe(false)
+    const drawer = document.getElementById("header-notifications-drawer")
+    // Closed: hidden and inert, but the body stays mounted.
+    expect(drawer).toHaveAttribute("data-active", "false")
+    expect(drawer).toHaveAttribute("inert")
+    expect(drawer?.querySelector(".notifications-list")).not.toBeNull()
+    expect(screen.queryByText("Loading notifications…")).toBeNull()
+
+    await fireEvent.click(bell)
+    flush()
+    // Same flush as the click: no task, no placeholder.
+    expect(drawer).toHaveAttribute("data-active", "true")
+    expect(screen.queryByText("Loading notifications…")).toBeNull()
+    expect(screen.getByText("Friend request")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Mark all read" })
+    ).toBeInTheDocument()
+  })
 })

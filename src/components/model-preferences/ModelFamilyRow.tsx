@@ -275,7 +275,8 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             {getModelIcon(
               props.family.flavors[0].displayName,
               provider(),
-              "text-foreground"
+              "text-foreground",
+              props.family.flavors[0].name
             ) ?? <Bot class="h-5 w-5" />}
           </div>
 

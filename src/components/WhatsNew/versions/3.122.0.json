@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage connected apps in one place",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Manage branded connectors from Connectors",
+          "description": "Branded partner integrations now appear only in Connectors, instead of also appearing as server entries under Custom tools (MCP). Open a partner’s manager to sign in, turn the connection on or off, choose which tools Ditto can use, or disconnect it."
+        }
+      ]
+    }
+  ]
+}

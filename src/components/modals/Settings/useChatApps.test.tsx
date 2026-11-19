@@ -1,6 +1,8 @@
 import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { Capacitor } from "@capacitor/core"
+import { InAppBrowser } from "@capacitor/inappbrowser"
 import { Errored, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatApps } from "./useChatApps"
@@ -8,6 +10,10 @@ import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./resourceBilling.test.fixtures"
 import { toast } from "@/lib/toast"
 import { DittoBackendError } from "@/types/errors"
+import {
+  connectorOAuthRedirectUri,
+  takePendingConnectorOAuth,
+} from "@/lib/connectorOAuth"
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
@@ -81,9 +87,57 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => false,
 }))
 
-vi.mock("@/lib/connectorOAuth", () => ({
-  savePendingConnectorOAuth: vi.fn(),
+vi.mock("@capacitor/inappbrowser", () => ({
+  InAppBrowser: { openInExternalBrowser: vi.fn() },
 }))
+
+describe("native chat history authorization", () => {
+  it("saves the pending challenge before launch and leaves Connect available to retry", async () => {
+    const native = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true)
+    const browser = vi.mocked(InAppBrowser.openInExternalBrowser)
+    mocks.billing = resourcesFixture()
+    mocks.listConnectors.mockResolvedValue({ ok: [] })
+    mocks.listConnections.mockResolvedValue({ ok: [] })
+    const redirectUri = "https://assistant.heyditto.ai/slack/callback"
+    const url =
+      "https://slack.com/oauth/v2/authorize?" +
+      new URLSearchParams({ redirect_uri: redirectUri, state: "native-nonce" })
+    mocks.connectProvider.mockResolvedValue({
+      ok: { challenge: { kind: "oauth", prompt: url, state: "challenge" } },
+    })
+    browser.mockImplementation(async () => {
+      expect(takePendingConnectorOAuth("slack", "native-nonce")).toEqual({
+        state: "challenge",
+      })
+    })
+
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    try {
+      render(() => {
+        chatApps = useChatApps()
+        return <p>ready</p>
+      })
+      flush()
+      const connect = () =>
+        chatApps!.handleConnect("slack", {
+          redirectUri: connectorOAuthRedirectUri("slack"),
+        })
+      expect(await connect()).toEqual({ kind: "oauth-opened" })
+      expect(mocks.connectProvider).toHaveBeenLastCalledWith(
+        "slack",
+        { redirectUri },
+        undefined
+      )
+      expect(browser).toHaveBeenLastCalledWith({ url })
+      expect(await connect()).toEqual({ kind: "oauth-opened" })
+      expect(browser).toHaveBeenCalledTimes(2)
+    } finally {
+      native.mockRestore()
+      browser.mockReset()
+      localStorage.clear()
+    }
+  })
+})
 
 /**
  * Regression: the chat-app list fetchers throw into their createResources to
