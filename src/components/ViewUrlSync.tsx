@@ -68,23 +68,34 @@ const simulatorDrivesSurfaces = () =>
  * the way the router's own write would leave it. The router later replaces
  * the same entry with the same URL.
  */
-function writeAddressBar(url: string, replace: boolean, state?: unknown) {
+function writeAddressBar(
+  url: string,
+  replace: boolean,
+  state?: unknown
+): boolean {
+  const base =
+    state && typeof state === "object" ? { ...(state as object) } : {}
   try {
-    const base =
-      state && typeof state === "object" ? { ...(state as object) } : {}
     if (replace) {
       const depth = (window.history.state as { _depth?: number } | null)?._depth
       window.history.replaceState({ ...base, _depth: depth }, "", url)
-    } else {
-      window.history.pushState(base, "", url)
-      window.history.replaceState(
-        { ...base, _depth: window.history.length - 1 },
-        ""
-      )
+      return true
     }
+    window.history.pushState(base, "", url)
   } catch {
-    // History is unavailable (a sandboxed frame): the router's write lands it.
+    // History is unavailable (a sandboxed frame) or rate limited: the caller
+    // lets the router's own write land it, with the step's push or replace.
+    return false
   }
+  try {
+    window.history.replaceState(
+      { ...base, _depth: window.history.length - 1 },
+      ""
+    )
+  } catch {
+    // The entry is pushed; only its depth bookkeeping is missing.
+  }
+  return true
 }
 
 export default function ViewUrlSync() {
@@ -113,9 +124,14 @@ export default function ViewUrlSync() {
   // A location the browser itself moved to (Back/Forward) is the person's
   // navigation even when it matches one of our writes: those entries are
   // real history now that the address bar is written up front.
-  let traversed = false
+  // Only a move to another path counts: a hash-only Back/Forward never
+  // reaches the path effect, so a flag it set would linger and misread the
+  // next URL we write as the person's navigation.
+  let traversedTo: string | undefined
   const onPopState = () => {
-    traversed = true
+    const to = window.location.pathname + window.location.search
+    const at = reflectionsInFlight.at(-1) ?? location.pathname + location.search
+    traversedTo = to === at ? undefined : to
   }
   window.addEventListener("popstate", onPopState)
   onCleanup(() => window.removeEventListener("popstate", onPopState))
@@ -168,8 +184,8 @@ export default function ViewUrlSync() {
         // Reset the old graph exactly once before hydrating the new route.
         projectActiveGraphLocation(location.search)
         setAppliedPath(destination)
-        const fromTraversal = traversed
-        traversed = false
+        const fromTraversal = traversedTo === destination
+        traversedTo = undefined
         replaceNormalization = true
 
         if (consumeCanonicalGraphNavigation(destination) && hydrated()) return
@@ -346,12 +362,14 @@ export default function ViewUrlSync() {
             // agents showed one URL: DITTO-2997). Write it here, from the
             // selection, and let the router follow with a replace of the same
             // entry so it adds no second one.
-            writeAddressBar(desired + hash, step.replace, step.state)
+            // If the write failed, the router's write is the only one, so it
+            // keeps the step's own push or replace (Back must still work).
+            const replace =
+              writeAddressBar(desired + hash, step.replace, step.state) ||
+              step.replace
             navigate(
               desired + hash,
-              step.state
-                ? { replace: true, state: step.state }
-                : { replace: true }
+              step.state ? { replace, state: step.state } : { replace }
             )
           }
         } finally {

@@ -217,4 +217,45 @@ describe("ViewUrlSync writes the selected chat to the address bar at once", () =
     flush()
     await waitFor(() => expect(threadId()).toBe(TAYLOR))
   })
+
+  it("does not let a hash-only Back misread a later write as a traversal", () => {
+    const surfaces = mount()
+    surfaces.openThread(TAYLOR)
+    flush()
+    landNext()
+    // Back/Forward between entries that differ only by hash: the path
+    // effect never sees it.
+    window.dispatchEvent(new PopStateEvent("popstate"))
+    surfaces.openThread(DANA)
+    flush()
+    surfaces.openThread(ALEX)
+    flush()
+    // Dana's write lands after Alex was chosen: it is stale, not a link.
+    landNext()
+    expect(threadId()).toBe(ALEX)
+    expect(addressBar()).toBe(`/chat/${ALEX}`)
+  })
+
+  it("lets the router push when the immediate write fails", () => {
+    const surfaces = mount()
+    surfaces.openThread(TAYLOR)
+    flush()
+    landNext()
+    navigate.mockClear()
+    const push = vi
+      .spyOn(window.history, "pushState")
+      .mockImplementationOnce(() => {
+        throw new DOMException("too many calls", "SecurityError")
+      })
+    surfaces.openThread(DANA)
+    flush()
+    push.mockRestore()
+    expect(threadId()).toBe(DANA)
+    // Nothing was written, so the router must add the entry, not replace
+    // Taylor's: Back still returns to Taylor.
+    expect(navigate).toHaveBeenLastCalledWith(
+      `/chat/${DANA}?graph=team-space`,
+      { replace: false }
+    )
+  })
 })
