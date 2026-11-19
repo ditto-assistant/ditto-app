@@ -50,6 +50,8 @@ import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
+import { requestConnectorManager } from "@/components/apps/connectorManagerRequest"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -81,6 +83,7 @@ const ServerRow: Component<{
   isReconnectTarget?: boolean
 }> = (props) => {
   const t = useT()
+  const displayName = () => props.server.name
   const auth = useAuth()
   const queryClient = useQueryClient()
   const toolsQuery = useMCPServerTools(
@@ -166,11 +169,11 @@ const ServerRow: Component<{
           props.isExpanded
             ? msg("Collapse details for {{name}}")
             : msg("Expand details for {{name}}"),
-          { name: props.server.name }
+          { name: displayName() }
         )}
         title={
           <span class="flex min-w-0 flex-wrap items-center gap-2">
-            <span class="truncate">{props.server.name}</span>
+            <span class="truncate">{displayName()}</span>
             <Show when={!props.server.enabled}>
               <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                 <T>Disabled</T>
@@ -217,7 +220,7 @@ const ServerRow: Component<{
                 disabled={props.isConnecting}
                 aria-label={
                   props.isReconnectTarget
-                    ? t(msg("Reconnect {{name}}"), { name: props.server.name })
+                    ? t(msg("Reconnect {{name}}"), { name: displayName() })
                     : "Connect via OAuth"
                 }
                 data-mcp-reconnect=""
@@ -670,7 +673,8 @@ const MCPServersTabContent: Component = () => {
   const auth = useAuth()
   const queryClient = useQueryClient()
   const serversQuery = useMCPServersList()
-  const createServerMutation = useCreateMCPServer()
+  // Silent: a partner's server is announced as its app, not as a server.
+  const createServerMutation = useCreateMCPServer({ silent: true })
   const updateServerMutation = useUpdateMCPServer()
   const deleteServerMutation = useDeleteMCPServer()
   const startOAuthMutation = useStartMCPServerOAuth()
@@ -687,6 +691,18 @@ const MCPServersTabContent: Component = () => {
   }>({ items: [] })
   const [serversResolved, setServersResolved] = createSignal(false)
   const servers = () => serverRecords.items
+  // A branded connector is the partner's app, managed on Connectors with the
+  // person's other apps; this page lists only their own custom servers.
+  const customServers = () => servers().filter((server) => !server.connector)
+  const brandedNames = () => [
+    ...new Set(
+      servers().flatMap((server) =>
+        server.connector ? [server.connector.name] : []
+      )
+    ),
+  ]
+  const brandedConnectorOf = (serverId: string) =>
+    servers().find((server) => server.id === serverId)?.connector
 
   // A "reconnect this server" notice (push, inbox, or a coding session's
   // link) opens /connections/mcp?reconnect=<id> (DITTO-1639). Land on that
@@ -706,14 +722,19 @@ const MCPServersTabContent: Component = () => {
       requested: reconnectRequest(),
       resolved: serversResolved(),
       known: servers().some((server) => server.id === reconnectRequest()),
+      branded: brandedConnectorOf(reconnectRequest())?.id,
     }),
-    ({ requested, resolved, known }) => {
+    ({ requested, resolved, known, branded }) => {
       if (!requested || !resolved) return
       // The URL asked once; consume it so Back or a reload does not re-run it.
       setSearchParams(
         { reconnect: undefined },
         { replace: true, scroll: false }
       )
+      if (branded) {
+        requestConnectorManager({ connectorId: branded, serverId: requested })
+        return
+      }
       if (!known) return
       setExpandedServerId(requested)
       setReconnectTargetId(requested)
@@ -893,15 +914,27 @@ const MCPServersTabContent: Component = () => {
           item.id === pendingReconnect()?.serverId &&
           item.config.auth_type === "oauth"
       )?.id,
+      branded: brandedConnectorOf(pendingReconnect()?.serverId ?? "")?.id,
       error: serversQuery.error,
     }),
-    ({ request, resolved, oauthServerId, error }) => {
+    ({ request, resolved, oauthServerId, branded, error }) => {
       if (!request) return
       if (error) {
         clearMCPReconnect()
         return
       }
       if (!resolved) return
+      if (branded) {
+        // Its manager on Connectors signs in, in the window already open.
+        clearMCPReconnect(false)
+        requestConnectorManager({
+          connectorId: branded,
+          serverId: request.serverId,
+          popup: oauthServerId ? request.popup : undefined,
+        })
+        if (!oauthServerId) request.popup?.close()
+        return
+      }
       if (!oauthServerId) {
         clearMCPReconnect()
         return
@@ -929,6 +962,23 @@ const MCPServersTabContent: Component = () => {
       track("mcp_servers", { action: "create" })
       const created = await createServerMutation.mutate(request)
       setShowCreateForm(false)
+      // A partner's own server is that partner's app: it lives on Connectors,
+      // and its sign-in runs from there.
+      if (created.connector) {
+        toast.success(
+          t(msg("{{name}} is on Connectors with your other apps"), {
+            name: created.connector.name,
+          })
+        )
+        requestConnectorManager({
+          connectorId: created.connector.id,
+          serverId: created.id,
+          popup: isOAuth ? (popup ?? null) : undefined,
+        })
+        if (!isOAuth) popup?.close()
+        return
+      }
+      toast.success(t(msg("MCP server created")))
       if (isOAuth) {
         await connectOAuth(created.id, popup)
       }
@@ -1036,6 +1086,36 @@ const MCPServersTabContent: Component = () => {
           </Show>
 
           {/* Servers List */}
+          <Show when={brandedNames().length > 0}>
+            <div
+              class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
+              data-testid="branded-connectors-moved"
+            >
+              <p class="text-sm text-muted-foreground">
+                {brandedNames().length === 1
+                  ? t(msg("{{name}} is on Connectors with your other apps."), {
+                      name: brandedNames()[0],
+                    })
+                  : t(
+                      msg("{{names}} are on Connectors with your other apps."),
+                      {
+                        names: new Intl.ListFormat(undefined, {
+                          type: "conjunction",
+                        }).format(brandedNames()),
+                      }
+                    )}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                class="min-h-11"
+                onClick={() => requestSettings("apps")}
+              >
+                <T>Open Connectors</T>
+              </Button>
+            </div>
+          </Show>
+
           <SettingsGroup
             title={<T>Connected servers</T>}
             description={
@@ -1076,7 +1156,7 @@ const MCPServersTabContent: Component = () => {
               </Match>
               <Match when={true}>
                 <Show
-                  when={servers().length > 0}
+                  when={customServers().length > 0}
                   fallback={
                     <Show when={!showCreateForm() && !editingServer()}>
                       <SettingsEmpty
@@ -1089,7 +1169,7 @@ const MCPServersTabContent: Component = () => {
                     </Show>
                   }
                 >
-                  <For each={servers()}>
+                  <For each={customServers()}>
                     {(server) => (
                       <ServerRow
                         server={server}

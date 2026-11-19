@@ -142,24 +142,36 @@ function createRetainedQueryList<T, D>(
   return items
 }
 
-function GraphIdentity(props: { graph: KnowledgeGraphSubscription }) {
+/**
+ * One subscribed Space. An archived Space (graphArchived) is out of memory
+ * search because its owner archived it, not because they stopped sharing, so
+ * it says that rather than "No access".
+ */
+export function GraphIdentity(props: { graph: KnowledgeGraphSubscription }) {
+  const archived = () => props.graph.graphArchived === true
   return (
     <div class="min-w-0 flex-1">
       <div class="flex flex-wrap items-center gap-2">
         <p class="truncate text-sm font-medium">
           {knowledgeGraphDisplayName(props.graph)}
         </p>
-        <Show when={!props.graph.graphEnabled}>
-          <Badge variant="outline">
-            <T>No access</T>
-          </Badge>
-        </Show>
+        <MatchSwitch>
+          <Match when={archived()}>
+            <Badge variant="outline">
+              <T>Archived</T>
+            </Badge>
+          </Match>
+          <Match when={!props.graph.graphEnabled}>
+            <Badge variant="outline">
+              <T>No access</T>
+            </Badge>
+          </Match>
+        </MatchSwitch>
       </div>
       <p class="truncate text-xs text-muted-foreground">
         @{props.graph.graphUsername}
       </p>
-      <Show
-        when={!props.graph.graphEnabled}
+      <MatchSwitch
         fallback={
           <Show when={props.graph.graphDescription}>
             <p class="mt-1 line-clamp-2 text-xs text-muted-foreground">
@@ -168,14 +180,24 @@ function GraphIdentity(props: { graph: KnowledgeGraphSubscription }) {
           </Show>
         }
       >
-        {/* Not unpausable by you — the owner controls sharing. */}
-        <p class="mt-1 text-xs text-muted-foreground">
-          <T>
-            The owner stopped sharing this Space, so it's excluded from memory
-            search. Remove it, or it resumes if they share again.
-          </T>
-        </p>
-      </Show>
+        <Match when={archived()}>
+          <p class="mt-1 text-xs text-muted-foreground">
+            <T>
+              Its owner archived this Space, so it's left out of memory search.
+              It comes back if they restore it.
+            </T>
+          </p>
+        </Match>
+        <Match when={!props.graph.graphEnabled}>
+          {/* Not unpausable by you — the owner controls sharing. */}
+          <p class="mt-1 text-xs text-muted-foreground">
+            <T>
+              The owner stopped sharing this Space, so it's excluded from memory
+              search. Remove it, or it resumes if they share again.
+            </T>
+          </p>
+        </Match>
+      </MatchSwitch>
     </div>
   )
 }

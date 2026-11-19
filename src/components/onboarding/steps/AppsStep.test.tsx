@@ -125,14 +125,16 @@ describe("AppsStep single-app connections", () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
   it("keeps a sign-in that is still in progress visible after its popup is severed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     renderStep()
     fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
     await vi.waitFor(() => expect(mocks.connect).toHaveBeenCalled())
     // Well past the popup-closed poll.
-    await new Promise((resolve) => setTimeout(resolve, 900))
+    await vi.advanceTimersByTimeAsync(900)
     flush()
 
     expect(notionTile().dataset.state).toBe("connecting")
@@ -173,9 +175,11 @@ describe("AppsStep single-app connections", () => {
     )
 
     mocks.apps = [{ ...notion, connectionStatus: "connected" }]
+    const refetchesBefore = mocks.refetch.mock.calls.length
     setPendingSlugs(new Set<string>())
     flush()
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.refetch).toHaveBeenCalledTimes(refetchesBefore + 1)
+    await mocks.refetch.mock.results[refetchesBefore]?.value
     flush()
 
     expect(notionTile().dataset.state).not.toBe("failed")
@@ -202,9 +206,7 @@ describe("AppsStep free credits", () => {
       catalog: [],
     })
 
-    expect(
-      screen.getByText("Earn up to $4.00 more free credits")
-    ).toBeTruthy()
+    expect(screen.getByText("Earn up to $4.00 more free credits")).toBeTruthy()
     expect(screen.getByText("$1.00 of $5.00 credits")).toBeTruthy()
     expect(
       screen.getByText(

@@ -12,7 +12,10 @@ import type { LLMModel } from "@/api/services"
 import { groupIntoFamilies } from "@/lib/model-families"
 import { getBestAccessibleFlavor, ModelFamilyRow } from "./ModelFamilyRow"
 
-vi.mock("@/lib/vendor-utils", () => ({ getModelIcon: () => null }))
+const { getModelIcon } = vi.hoisted(() => ({
+  getModelIcon: vi.fn((..._args: unknown[]) => null),
+}))
+vi.mock("@/lib/vendor-utils", () => ({ getModelIcon }))
 
 const rowProps = {
   currentModelName: undefined,
@@ -74,6 +77,20 @@ function model(
 
 describe("ModelFamilyRow", () => {
   afterEach(cleanup)
+
+  it("passes the model id so Auto gets the Ditto Router mark, not its base vendor's", () => {
+    getModelIcon.mockClear()
+    const auto = { ...model("GPT-6 Luna", 1, 6), name: "ditto/auto" }
+    const family = groupIntoFamilies([auto])[0]
+    render(() => <ModelFamilyRow {...rowProps} family={family} />)
+    flush()
+    expect(getModelIcon).toHaveBeenCalledWith(
+      "GPT-6 Luna",
+      "openai",
+      "text-foreground",
+      "ditto/auto"
+    )
+  })
 
   it.each([false, true])(
     "uses the displayed variant for the main action with Fusion %s",

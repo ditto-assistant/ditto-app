@@ -4,10 +4,12 @@ import {
   createSignal,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
 import { ChevronLeft } from "lucide-solid"
+import { afterNextPaint } from "@/lib/deferredOpen"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -413,6 +415,57 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const mainThreadOf = (agent: ChatAgent): string =>
     agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
   const onChat = () => mainSurface() === "chat"
+  // DITTO-2802: an agent row shows its selection in the click's own frame;
+  // opening the agent's chat (composer, transcript, queries) runs right after
+  // that frame paints. Doing both in one flush kept the row unselected for
+  // the whole surface mount (~75 ms at native speed, ~4x that on a slow
+  // phone). The latest click wins; the navigation is still guarded, and if
+  // the guard keeps the reader where they are the row falls back to the real
+  // active state.
+  //
+  // Any navigation that lands before the paint wins over the pending open,
+  // wherever it came from (a recent chat, a remote session, the header, a
+  // shortcut, the address bar): the open runs only if the surface and the
+  // active chat are still what they were at the click.
+  const [pendingAgentId, setPendingAgentId] = createSignal<string | null>(null)
+  let pendingOpen: (() => void) | undefined
+  let cancelPendingOpen: (() => void) | undefined
+  const navigationState = (): string =>
+    `${mainSurface()}|${threads.activeThreadId() ?? ""}`
+  // Taken at the LATEST click: a navigation between two clicks belongs before
+  // the second one, so it must not cancel it.
+  let atClick = ""
+  const openAfterPaint = (agentId: string, open: () => void): void => {
+    setPendingAgentId(agentId)
+    pendingOpen = open
+    atClick = navigationState()
+    if (cancelPendingOpen) return
+    cancelPendingOpen = afterNextPaint(() => {
+      const run = pendingOpen
+      pendingOpen = undefined
+      cancelPendingOpen = undefined
+      try {
+        if (navigationState() === atClick) run?.()
+      } finally {
+        setPendingAgentId(null)
+      }
+    })
+  }
+  // Any other open from this pane supersedes an agent open still waiting for
+  // the paint; otherwise that callback would reopen the agent over it.
+  const dropPendingOpen = (): void => {
+    cancelPendingOpen?.()
+    cancelPendingOpen = undefined
+    pendingOpen = undefined
+    setPendingAgentId(null)
+  }
+  onCleanup(() => cancelPendingOpen?.())
+
+  /** The row's selection: a click not yet opened wins over the open chat. */
+  const isShownActive = (agent: ChatAgent): boolean => {
+    const pending = pendingAgentId()
+    return pending !== null ? pending === agent.id : isActive(agent)
+  }
   const isActive = (agent: ChatAgent): boolean => {
     // A Main draft (launch, or Ditto before Main exists) is Ditto's too.
     if (
@@ -433,15 +486,19 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
-  const openBot = (agent: ChatAgent): void => {
-    if (agent.kind === "main") surfaces.openMainAgent()
-    else {
-      threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
-      surfaces.openThread(mainThreadOf(agent))
-    }
-    props.onNavigate?.()
-  }
+  const openBot = (agent: ChatAgent): void =>
+    openAfterPaint(agent.id, () => {
+      if (agent.kind === "main") surfaces.openMainAgent()
+      else {
+        threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [
+          agent,
+        ])
+        surfaces.openThread(mainThreadOf(agent))
+      }
+      props.onNavigate?.()
+    })
   const openRecent = (agent: ChatAgent, session: Session): void => {
+    dropPendingOpen()
     threads.registerThreadMetadata(session, [agent])
     surfaces.openThread(session.id)
     props.onNavigate?.()
@@ -502,6 +559,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   }
 
   const newBot = (): void => {
+    // A modal changes neither the surface nor the chat, so the navigation
+    // guard cannot see it: drop the pending agent open explicitly.
+    dropPendingOpen()
     threads.setEditingSession(null)
     modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
     props.onNavigate?.()
@@ -671,6 +731,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
             <BotThreads
               drill={current()}
               onBack={() => setSidebarDrill(null)}
+              onBeforeOpen={dropPendingOpen}
               onNavigate={props.onNavigate}
               isStreaming={isThreadStreaming}
               isWorking={isWorking}
@@ -690,7 +751,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                   <button
                     type="button"
                     class="bot-primary__card"
-                    aria-current={isActive(main()) ? "page" : undefined}
+                    aria-current={isShownActive(main()) ? "page" : undefined}
                     data-unread={unreadOf(main()) > 0 ? "" : undefined}
                     data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
                     onClick={() => openBot(main())}
@@ -856,6 +917,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                             type="button"
                             class="bot-row__open"
                             onClick={() => {
+                              dropPendingOpen()
                               surfaces.openThread(threadId)
                               props.onNavigate?.()
                             }}
@@ -880,7 +942,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               type="button"
                               class="bot-row__open"
                               aria-current={
-                                isActive(agent()) ? "page" : undefined
+                                isShownActive(agent()) ? "page" : undefined
                               }
                               data-unread={
                                 unreadOf(agent()) > 0 ? "" : undefined
@@ -1033,6 +1095,8 @@ function LocalChatPane(props: {
 function BotThreads(props: {
   drill: SidebarDrill
   onBack: () => void
+  /** Drops an agent open of the parent pane still waiting for the paint. */
+  onBeforeOpen?: () => void
   onNavigate?: () => void
   isStreaming: (threadId: string) => boolean
   isWorking: (agent: ChatAgent) => boolean
@@ -1084,6 +1148,7 @@ function BotThreads(props: {
       )
   )
   const open = (session: Session): void => {
+    props.onBeforeOpen?.()
     const current = agent()
     threads.registerThreadMetadata(session, current ? [current] : undefined)
     surfaces.openThread(session.id)
@@ -1092,6 +1157,7 @@ function BotThreads(props: {
   const newChat = (): void => {
     const current = agent()
     if (!current) return
+    props.onBeforeOpen?.()
     surfaces.openNewChat({ agentId: current.id, agentName: current.name })
     props.onNavigate?.()
   }

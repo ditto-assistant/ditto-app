@@ -1,95 +1,16 @@
 import type { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import type { SettingsAppStatus } from "@/components/modals/Settings/SettingsAppShell"
+import type { BrandedConnector } from "@/lib/brandedConnectors"
 
 /**
- * Apps Ditto connects through the vendor's own hosted MCP server, using the
- * MCP OAuth flow the backend already runs for any user MCP server (discovery,
- * dynamic client registration, PKCE; pkg/mcp/oauthspec.go). The catalog entry
- * only saves the person from pasting a URL: connecting creates (or reuses) an
- * ordinary user MCP server pointed at `url` and starts its OAuth sign-in.
- *
- * Add a vendor only after checking that its server answers an unauthenticated
- * request with a `WWW-Authenticate` challenge naming protected-resource
- * metadata, and that its authorization server offers a registration endpoint
- * and S256 PKCE. Composio's copies of these toolkits are DCR-only and hidden
- * from the Composio catalog on purpose (DITTO-1885).
- *
- * Two more things the backend's OAuth client (mcp-go) needs, which a vendor
- * can get wrong while still looking standard:
- * - The protected-resource metadata's `resource` must be this `url` (a
- *   trailing slash aside). Otter.ai declares `https://mcp.otter.ai/` for a
- *   server at `/mcp`, so discovery refuses it (DITTO-1860).
- * - The `authorization_endpoint` must have no query string: mcp-go appends
- *   `?…` to it. Ramp's ends in `?auth_level=auto`, which turns the request
- *   into `…?auth_level=auto?client_id=…` (DITTO-1850).
+ * Apps Ditto connects through the vendor's own hosted MCP server: the branded
+ * connectors the backend registry declares (lib/brandedConnectors.ts, backend
+ * docs/branded-connectors.md). Connecting creates (or reuses) an ordinary user
+ * MCP server pointed at the connector's `url` and starts the MCP OAuth sign-in
+ * the backend runs for any user server. Adding a vendor is a backend registry
+ * entry; nothing here names one.
  */
-export type OfficialMcpApp = {
-  slug: string
-  name: string
-  categories: string[]
-  url: string
-}
-
-export const OFFICIAL_MCP_APPS: readonly OfficialMcpApp[] = [
-  {
-    // DITTO-1848. Checked 2026-11-03: mcp.granola.ai answers 401 with
-    // resource_metadata; mcp-auth.granola.ai advertises /oauth2/register,
-    // S256 and offline_access.
-    slug: "granola",
-    name: "Granola",
-    categories: ["Productivity"],
-    url: "https://mcp.granola.ai/mcp",
-  },
-  {
-    // DITTO-1831. Checked 2026-11-04: answers 401 with resource_metadata for
-    // resource https://netlify-mcp.netlify.app/mcp; the authorization server
-    // (same host) advertises /oauth-server/reg, S256 and offline_access.
-    slug: "netlify",
-    name: "Netlify",
-    categories: ["Developer tools"],
-    url: "https://netlify-mcp.netlify.app/mcp",
-  },
-  {
-    // DITTO-1833. Checked 2026-11-04: answers 401 with resource_metadata and
-    // scope "openid offline_access" for resource
-    // https://api.wisprflow.ai/connect/mcp; mcp-auth.wisprflow.com advertises
-    // /oauth2/register, S256 and client ID metadata documents.
-    slug: "wispr-flow",
-    name: "Wispr Flow",
-    categories: ["Productivity"],
-    url: "https://api.wisprflow.ai/connect/mcp",
-  },
-  {
-    // DITTO-2357. HighLevel's official MCP v2 (LeadConnector) is OAuth-first:
-    // the person signs in to HighLevel, picks the sub-account(s) in
-    // HighLevel's own chooser and approves scopes, so no Private Integration
-    // Token is needed. The generic /mcp/v2 path is used because HighLevel
-    // allowlists clients on its per-client paths (/mcp/openai/v2 refuses
-    // Ditto's registration as unrecognized_client). Its protected-resource
-    // metadata names `/mcp/` rather than this URL, which the backend handles
-    // for HighLevel specifically (pkg/mcp/highlevel, pkg/mcp/useroauth.go).
-    // Checked 2026-11-05: registration 201 and authorize 302 to HighLevel's
-    // sub-account picker. The Composio Private Integration Token toolkit
-    // (highlevel_mcp) stays reachable as an advanced fallback for people
-    // already connected through it.
-    slug: "highlevel",
-    name: "HighLevel",
-    categories: ["CRM", "Marketing"],
-    url: "https://services.leadconnectorhq.com/mcp/v2",
-  },
-  {
-    // DITTO-1974. Checked 2026-11-12: answers 401 with resource_metadata for
-    // resource https://leadpoet.com/mcp; the authorization server (same
-    // host) advertises /oauth/register, S256 and the refresh_token grant.
-    // Leadpoet's own consent page chooses read only or read and edit, and
-    // whether sending is allowed. The backend holds every Leadpoet tool not
-    // declared read-only for the person's approval (pkg/mcp/leadpoet).
-    slug: "leadpoet",
-    name: "Leadpoet",
-    categories: ["Sales", "CRM"],
-    url: "https://leadpoet.com/mcp",
-  },
-]
+export type OfficialMcpApp = BrandedConnector
 
 /**
  * Compares server URLs the way a person means them: case-insensitive host, no
@@ -116,6 +37,25 @@ function parseURL(text: string): URL | undefined {
 }
 
 /**
+ * Every server of the person's that is this app. A row the backend stamped
+ * with this connector counts even when its URL is another one the connector
+ * matches (Leadpoet's www host, say). Usually one; a second can exist when
+ * someone added the same partner by hand.
+ */
+export function officialMcpServers(
+  app: OfficialMcpApp,
+  servers: readonly MCPServer[]
+): MCPServer[] {
+  const target = normalizeMcpServerURL(app.url)
+  return servers.filter(
+    (server) =>
+      server.connector?.id === app.id ||
+      (server.config.url !== undefined &&
+        normalizeMcpServerURL(server.config.url) === target)
+  )
+}
+
+/**
  * The person's existing server for this app, if any. Reusing it matters: a
  * second server for the same vendor is a second session and a second set of
  * duplicate tools. An OAuth server wins over a hand-added header one.
@@ -124,12 +64,7 @@ export function findOfficialMcpServer(
   app: OfficialMcpApp,
   servers: readonly MCPServer[]
 ): MCPServer | undefined {
-  const target = normalizeMcpServerURL(app.url)
-  const matches = servers.filter(
-    (server) =>
-      server.config.url !== undefined &&
-      normalizeMcpServerURL(server.config.url) === target
-  )
+  const matches = officialMcpServers(app, servers)
   return (
     matches.find(
       (server) =>
@@ -149,7 +84,7 @@ export function officialMcpServerRequest(
     transport: "sse",
     config: { url: app.url, auth_type: "oauth" },
     enabled: true,
-    metadata: { official_app: app.slug },
+    metadata: { official_app: app.id },
   }
 }
 
