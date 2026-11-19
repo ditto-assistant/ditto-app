@@ -381,8 +381,13 @@ describe("ViewUrlSync", () => {
       agentName: "Research",
     })
     flush()
+    // A new entry, written to the address bar at once; the router follows
+    // by replacing that same entry (DITTO-2997).
+    expect(window.location.pathname + window.location.search).toBe(
+      "/?graph=team-space"
+    )
     expect(navigate).toHaveBeenLastCalledWith("/?graph=team-space", {
-      replace: false,
+      replace: true,
     })
     flush()
     expect(mainSurface()).toBe("new-chat")

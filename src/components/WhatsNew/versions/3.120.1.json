@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open notifications faster",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See your notifications without a loading screen",
+          "description": "The notifications drawer keeps its list ready between opens, so you can get back to your notifications faster, even while they refresh in the background."
+        }
+      ]
+    }
+  ]
+}

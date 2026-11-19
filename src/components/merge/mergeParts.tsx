@@ -449,6 +449,15 @@ export function blockerCopy(
           )
         ),
       }
+    case "memories_saving":
+      return {
+        title: t(msg("Ditto is still saving its latest memories")),
+        fix: t(
+          msg(
+            "Wait a minute for its newest memories to finish saving, then try again, so none of them are left behind."
+          )
+        ),
+      }
     case "own_storage":
       return {
         title: t(msg("Its files live in its own storage bucket")),

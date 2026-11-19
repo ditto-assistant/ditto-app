@@ -11,7 +11,8 @@
     "src/**/*.ts",
     "apps/auth/**/*.tsx",
     "apps/auth/**/*.ts",
-    ".tmp/i18n/release-notes.ts"
+    ".tmp/i18n/release-notes.ts",
+    ".tmp/i18n/branded-connectors.ts"
   ],
   "maxAttempts": 4
 }

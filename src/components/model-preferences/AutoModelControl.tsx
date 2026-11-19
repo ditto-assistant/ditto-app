@@ -1,4 +1,3 @@
-import { Sparkles } from "lucide-solid"
 import { type Component, createUniqueId, For, Show } from "solid-js"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -6,6 +5,7 @@ import {
   type AutoLevel,
   DEFAULT_AUTO_LEVEL,
 } from "@/lib/autoModel"
+import { SiDittoRouter } from "@/lib/brand-icons"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 
@@ -132,7 +132,7 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                 : "bg-muted text-muted-foreground"
             )}
           >
-            <Sparkles class="h-4 w-4" aria-hidden="true" />
+            <SiDittoRouter class="h-4 w-4" aria-hidden="true" />
           </span>
           <span class="min-w-0">
             <span id={labelId} class="block text-sm font-medium">

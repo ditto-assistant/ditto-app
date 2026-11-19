@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Pick up where you left off",
+      "features": [
+        {
+          "type": "new",
+          "title": "Get a note from Ditto after time away",
+          "description": "When this feature is available for your account, Ditto can leave you an opening message when you return after time away. Reply in chat to continue the conversation, or dismiss the message if you're all caught up."
+        }
+      ]
+    }
+  ]
+}
