@@ -25,3 +25,19 @@ export function inboxFirstSetupAnswered(
   if (steps.inbox === "skipped" && !resolved(steps, "messaging")) return false
   return !options.agentsOffered || resolved(steps, "agents")
 }
+
+/**
+ * The `agents` step an answer on a suggested team records during setup, or
+ * null when the record already says as much (DITTO-2985). An added agent
+ * completes it; Not now skips it, unless an agent was already added. Any
+ * roster counts, not only the setup chat's own: Ditto can draft a second
+ * team in an ordinary turn, and an answer there is the same answer.
+ */
+export function agentsStepFor(
+  current: OnboardingStepResolution | undefined,
+  answer: "added" | "dismissed"
+): OnboardingStepResolution | null {
+  if (current === "completed") return null
+  const next = answer === "added" ? "completed" : "skipped"
+  return current === next ? null : next
+}
