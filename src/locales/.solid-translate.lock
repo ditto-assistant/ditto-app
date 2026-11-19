@@ -53629,6 +53629,18 @@
     "Open conversations in Discord": {
       "hash": "5ac7a59454b7485a",
       "source": "Open conversations in Discord"
+    },
+    "Make onboarding more reliable": {
+      "hash": "ff148eb5b6a9c807",
+      "source": "Make onboarding more reliable"
+    },
+    "New accounts now wait for a valid feature-settings response before choosing an onboarding flow, instead of treating a temporary loading error as a final answer. If settings remain unavailable, you can still continue to the welcome and terms screen.": {
+      "hash": "77e76c521f89289e",
+      "source": "New accounts now wait for a valid feature-settings response before choosing an onboarding flow, instead of treating a temporary loading error as a final answer. If settings remain unavailable, you can still continue to the welcome and terms screen."
+    },
+    "Wait for feature settings before choosing your setup": {
+      "hash": "7012660512d5909e",
+      "source": "Wait for feature settings before choosing your setup"
     }
   }
 }
