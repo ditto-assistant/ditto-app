@@ -1,6 +1,80 @@
-import { render, screen } from "@solidjs/testing-library"
-import { expect, it } from "vitest"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { HomeAnswerMarkdown } from "./HomeAnswerMarkdown"
+
+const links = vi.hoisted(() => ({
+  open: vi.fn(),
+  error: vi.fn(),
+  success: vi.fn(),
+  copy: vi.fn(),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { error: links.error, success: links.success },
+}))
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: links.copy }))
+beforeEach(() => {
+  vi.clearAllMocks()
+  links.open.mockResolvedValue({ ok: false })
+  links.copy.mockResolvedValue(true)
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+it.each([{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }])(
+  "recovers a blocked desktop card link with %j",
+  async (modifiers) => {
+    const url = "https://example.com/?from=home#guide"
+    vi.stubGlobal("dittoDesktop", {
+      platform: "electron",
+      openExternal: links.open,
+    })
+    render(() => <HomeAnswerMarkdown text={`[**Guide**](${url})`} />)
+    expect(fireEvent.click(screen.getByText("Guide"), modifiers)).toBe(false)
+    expect(links.open).toHaveBeenCalledExactlyOnceWith(url)
+    await waitFor(() =>
+      expect(links.error).toHaveBeenCalledWith(
+        "Couldn't open this link.",
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "Copy link" }),
+        })
+      )
+    )
+    await links.error.mock.calls[0][1].action.onClick()
+    expect(links.copy).toHaveBeenCalledExactlyOnceWith(url)
+    expect(links.success).toHaveBeenCalledWith("Link copied")
+  }
+)
+
+it("keeps approved card links on the desktop browser handoff", async () => {
+  const url = "https://github.com/ditto-assistant/ditto-app?from=home#readme"
+  vi.stubGlobal("dittoDesktop", {
+    platform: "electron",
+    openExternal: links.open,
+  })
+  links.open.mockResolvedValue({ ok: true })
+  render(() => <HomeAnswerMarkdown text={`[Repository](${url})`} />)
+  expect(fireEvent.click(screen.getByRole("link"))).toBe(false)
+  expect(links.open).toHaveBeenCalledExactlyOnceWith(url)
+  await Promise.resolve()
+  expect(links.error).not.toHaveBeenCalled()
+})
+
+it.each([{}, { metaKey: true }])(
+  "keeps web card clicks native with %j",
+  (modifiers) => {
+    render(() => <HomeAnswerMarkdown text="[Guide](https://example.com/)" />)
+    expect(fireEvent.click(screen.getByRole("link"), modifiers)).toBe(true)
+    expect(links.open).not.toHaveBeenCalled()
+  }
+)
 
 it("renders headings, emphasis, lists, tables and fenced code as card content", () => {
   const { container } = render(() => (
