@@ -7,10 +7,13 @@ import {
   Switch,
 } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDetails"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
 import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
@@ -18,6 +21,8 @@ import {
   awaitingConsent,
   type ConversationalOnboardingPhase,
 } from "./conversationalOnboardingState"
+import { reportSetupWrite } from "./reportSetupWrite"
+import SetupConversation from "./SetupConversation"
 import {
   initialSignupEmailChoices,
   SIGNUP_EMAIL_CARD_NOTICE_VERSION,
@@ -38,8 +43,10 @@ import "./conversationalWelcome.css"
  * step without finishing setup. The card then folds into the person's own
  * "I agree" reply. Not now keeps the old confirm-then-sign-out.
  *
- * After consent there is always a quiet way out of setup, so nobody is held
- * in it.
+ * After consent, with `inbox_first_setup` on, the same chat carries setup
+ * (SetupConversation). With it off (and while flags load) it is exactly what
+ * shipped before: Ditto's invitation to ask anything. There is always a quiet
+ * way out of setup, so nobody is held in it.
  *
  * `reconsent` is an established account owing a newer Terms version: the
  * card alone, with no greeting, no email choices and nothing of setup.
@@ -48,6 +55,9 @@ export default function ConversationalWelcome(props: {
   phase: ConversationalOnboardingPhase
 }) {
   const t = useT()
+  const { user } = useAuth()
+  // The setup chat ships behind its flag; off, nothing after consent changes.
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
   const reconsent = () => props.phase === "reconsent"
   // A re-acceptance (an account that accepted an earlier version, here or
   // mid-setup) must never send signup email choices: the backend refuses
@@ -101,7 +111,22 @@ export default function ConversationalWelcome(props: {
 
   const skipSetup = () => {
     // Same: this browser treats setup as skipped even if the write fails.
-    void patch.mutate({ dismissed: true }).catch(() => undefined)
+    if (!setupChat()) {
+      void patch.mutate({ dismissed: true }).catch(() => undefined)
+      return
+    }
+    // In the setup chat a refused write also says so, with a retry.
+    const body = { dismissed: true }
+    reportSetupWrite(
+      patch.mutate(body),
+      body,
+      t,
+      {
+        operation: t(msg("Couldn't skip setup")),
+        where: "Setup chat › Skip setup",
+      },
+      { uid: user()?.uid, current: () => user()?.uid }
+    )
   }
 
   return (
@@ -296,28 +321,41 @@ export default function ConversationalWelcome(props: {
       </div>
 
       <Show when={props.phase === "agreed"}>
-        <div class="ditto-welcome__reply" data-testid="consent-agreed">
-          <p class="ditto-welcome__bubble is-user is-last">
-            <BrandIcon name="check" size={16} />
-            <T>I agree</T>
-          </p>
-        </div>
-        <div class="ditto-welcome__group">
-          <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
-          <div class="ditto-welcome__bubbles">
-            <p class="ditto-welcome__bubble is-last">
-              <T>Thanks! Ask me anything to get started.</T>
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          class="ditto-welcome__skip"
-          data-testid="onboarding-skip"
-          onClick={skipSetup}
+        <Show
+          when={setupChat()}
+          fallback={
+            <>
+              <div class="ditto-welcome__reply" data-testid="consent-agreed">
+                <p class="ditto-welcome__bubble is-user is-last">
+                  <BrandIcon name="check" size={16} />
+                  <T>I agree</T>
+                </p>
+              </div>
+              <div class="ditto-welcome__group">
+                <span
+                  class="ditto-welcome__avatar"
+                  role="img"
+                  aria-label="Ditto"
+                />
+                <div class="ditto-welcome__bubbles">
+                  <p class="ditto-welcome__bubble is-last">
+                    <T>Thanks! Ask me anything to get started.</T>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="ditto-welcome__skip"
+                data-testid="onboarding-skip"
+                onClick={skipSetup}
+              >
+                <T>Skip setup</T>
+              </button>
+            </>
+          }
         >
-          <T>Skip setup</T>
-        </button>
+          <SetupConversation onSkip={skipSetup} />
+        </Show>
       </Show>
     </div>
   )
