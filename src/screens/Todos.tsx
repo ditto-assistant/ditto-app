@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
 import {
   useAddTodoLink,
   useCreateTodo,
@@ -268,11 +269,14 @@ export default function Todos() {
 
 function LinkChip(props: { link: TodoLink; onRemove: () => void }) {
   const t = useT()
+  const openDesktopLink = useDesktopExternalLink()
   return (
     <span class="inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs">
       <Link2 class="h-3 w-3 shrink-0" aria-hidden="true" />
       <a
         href={safeLinkHref(props.link.url)}
+        onClick={openDesktopLink}
+        onAuxClick={openDesktopLink}
         target="_blank"
         rel="noopener noreferrer"
         class="truncate underline-offset-2 hover:underline"

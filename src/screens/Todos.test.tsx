@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Todo } from "@/api/todos"
@@ -31,6 +37,9 @@ const mocks = vi.hoisted(() => ({
   addLink: vi.fn(() => Promise.resolve({})),
   removeLink: vi.fn(() => Promise.resolve({})),
   viewSource: vi.fn(() => Promise.resolve()),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+  copyLink: vi.fn(async (_url: string) => true),
   query: {
     isPending: false,
     isSuccess: true,
@@ -39,6 +48,11 @@ const mocks = vi.hoisted(() => ({
     data: { items: [] as unknown[], extractionEnabled: true },
   },
 }))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { error: mocks.toastError, success: mocks.toastSuccess },
+}))
+vi.mock("@/lib/clipboard", () => ({ copyTextToClipboard: mocks.copyLink }))
 
 vi.mock("@solidjs/router", () => ({ useNavigate: () => mocks.navigate }))
 vi.mock("@/hooks/useMemoryViewer", () => ({
@@ -102,7 +116,13 @@ describe("Todos", () => {
       ],
     }
   })
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    mocks.toastError.mockReset()
+    mocks.toastSuccess.mockClear()
+    mocks.copyLink.mockClear()
+  })
 
   it("groups by status, hides dropped, and shows where an extracted to-do came from", () => {
     render(() => <Todos />)
@@ -245,6 +265,94 @@ describe("Todos", () => {
       id: "k1",
       url: "https://github.com/o/r/issues/3",
     })
+  })
+
+  it.each([
+    ["ordinary", "click", {}],
+    ["modified", "click", { metaKey: true }],
+    ["middle", "auxclick", { button: 1 }],
+  ] as const)(
+    "offers to copy a to-do link when Electron blocks its %s activation",
+    async (_label, type, options) => {
+      const url = "https://issues.example.com/todo?section=links#details"
+      const openExternal = vi.fn().mockResolvedValue({ ok: false })
+      const fallback = Promise.withResolvers<() => Promise<void>>()
+      mocks.toastError.mockImplementationOnce((_message, options) => {
+        fallback.resolve(options.action.onClick)
+      })
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      mocks.query.data = {
+        extractionEnabled: false,
+        items: [
+          todo({
+            links: [
+              {
+                id: "l1",
+                url,
+                ref: "TASK-1",
+                provider: "web",
+                kind: "link",
+                createdAt: "",
+              },
+            ],
+          }),
+        ],
+      }
+      render(() => <Todos />)
+      const link = screen.getByRole("link", { name: "TASK-1" })
+      const event = new MouseEvent(type, {
+        ...options,
+        bubbles: true,
+        cancelable: true,
+      })
+      expect(fireEvent(link, event)).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+      await waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce())
+      const copy = await fallback.promise
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Couldn't open this link.",
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "Copy link" }),
+        })
+      )
+      await copy()
+      expect(mocks.copyLink).toHaveBeenCalledExactlyOnceWith(url)
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Link copied")
+    }
+  )
+
+  it("hands an approved middle-click to Electron exactly once", () => {
+    const url = "https://github.com/ditto-assistant/ditto-app/issues/42"
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    mocks.query.data = {
+      extractionEnabled: false,
+      items: [
+        todo({
+          links: [
+            {
+              id: "l1",
+              url,
+              ref: "TASK-1",
+              provider: "github",
+              kind: "issue",
+              createdAt: "",
+            },
+          ],
+        }),
+      ],
+    }
+    render(() => <Todos />)
+    const event = new MouseEvent("auxclick", {
+      button: 1,
+      bubbles: true,
+      cancelable: true,
+    })
+    expect(fireEvent(screen.getByRole("link", { name: "TASK-1" }), event)).toBe(
+      false
+    )
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    expect(mocks.toastError).not.toHaveBeenCalled()
   })
 
   it("never makes a non-http link navigable", () => {
