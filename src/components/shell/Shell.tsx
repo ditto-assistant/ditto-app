@@ -46,6 +46,7 @@ import {
 import FileSuggestionsReviewDialog from "@/components/files/FileSuggestionsReviewDialog"
 import WorkspaceStrip from "@/components/shell/WorkspaceStrip"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
+import { SetupEscapeButton } from "@/components/onboarding/SetupEscapeButton"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -1309,6 +1310,7 @@ function ShellHeader(props: {
     >
       <StudioHeaderCard />
       <div class="studio-header-leading">
+        <SetupEscapeButton />
         <Show
           when={
             !isContinueHome() &&
