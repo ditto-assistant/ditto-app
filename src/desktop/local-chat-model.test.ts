@@ -4,7 +4,7 @@ import { discordConversationURLs } from "./local-chat-model"
 describe("Discord local conversation links", () => {
   it("opens a direct message in Discord with a web fallback", () => {
     expect(discordConversationURLs({ id: "12345678901234567", title: "DM", kind: "direct" })).toEqual({
-      app: "discord://channels/@me/12345678901234567",
+      app: "discord://-/channels/@me/12345678901234567",
       web: "https://discord.com/channels/@me/12345678901234567",
     })
   })

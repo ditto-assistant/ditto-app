@@ -33,7 +33,7 @@ export function discordConversationURLs(conversation: LocalConversation) {
   const path = conversation.kind === "thread" && conversation.parentId && /^\d{5,25}$/.test(conversation.parentId) && guild !== "@me"
     ? `channels/${guild}/${conversation.parentId}/threads/${conversation.id}`
     : `channels/${guild}/${conversation.id}`
-  return { app: `discord://${path}`, web: `https://discord.com/${path}` }
+  return { app: `discord://-/${path}`, web: `https://discord.com/${path}` }
 }
 export interface LocalStatus {
   connected: boolean
