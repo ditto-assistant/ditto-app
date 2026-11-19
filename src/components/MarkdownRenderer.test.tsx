@@ -827,28 +827,58 @@ describe("MarkdownRenderer desktop external links", () => {
     }
   )
 
-  it("hands off an approved link without showing an error", async () => {
-    const github = "https://github.com/ditto-assistant/ditto-app"
-    openExternal.mockResolvedValue({ ok: true })
-    render(() => (
-      <MarkdownRenderer>{`[Repository](${github})`}</MarkdownRenderer>
-    ))
+  it.each([{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }])(
+    "hands off an approved link once without showing an error: %j",
+    async (modifiers) => {
+      const github = "https://github.com/ditto-assistant/ditto-app"
+      openExternal.mockResolvedValue({ ok: true })
+      render(() => (
+        <MarkdownRenderer>{`[Repository](${github})`}</MarkdownRenderer>
+      ))
 
-    expect(
-      fireEvent.click(screen.getByRole("link", { name: "Repository" }))
-    ).toBe(false)
-    await Promise.resolve()
-    expect(openExternal).toHaveBeenCalledExactlyOnceWith(github)
-    expect(linkNotices.error).not.toHaveBeenCalled()
-  })
+      expect(
+        fireEvent.click(
+          screen.getByRole("link", { name: "Repository" }),
+          modifiers
+        )
+      ).toBe(false)
+      await Promise.resolve()
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(github)
+      expect(linkNotices.error).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }])(
+    "offers recovery for a denied desktop modified click: %j",
+    async (modifiers) => {
+      openExternal.mockResolvedValue({ ok: false })
+      render(() => <MarkdownRenderer>{`[Guide](${url})`}</MarkdownRenderer>)
+      expect(
+        fireEvent.click(screen.getByRole("link", { name: "Guide" }), modifiers)
+      ).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+      await waitFor(() =>
+        expect(linkNotices.error).toHaveBeenCalledWith(
+          "Couldn't open this link.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Copy link" }),
+          })
+        )
+      )
+    }
+  )
 
   it.each([
     ["/chat/123", {}, true],
     ["https://app.heyditto.ai/chat/123", {}, true],
-    [email, { shiftKey: true }, true],
+    [email, { shiftKey: true }, false],
     [email, {}, false],
     ["https://accounts.google.com/o/oauth2/v2/auth", {}, true],
-    [url, { metaKey: true }, true],
+    [url, { metaKey: true }, false],
+    [url, { ctrlKey: true }, false],
+    [url, { shiftKey: true }, false],
+    [url, { altKey: true }, true],
+    [url, { button: 1 }, true],
     [url, {}, false],
   ])(
     "keeps native clicks for %s with %j (desktop %s)",
