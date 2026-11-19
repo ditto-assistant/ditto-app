@@ -46,6 +46,7 @@ import {
   classifyWindowOpenURL,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  isAllowedDesktopMediaDownloadURL,
   isAllowedExternalURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
@@ -580,12 +581,38 @@ function installNavigationGuards(contents: WebContents): void {
       hasSelection: params.selectionText.trim().length > 0,
       isEditable: params.isEditable,
     })
-    if (params.mediaType === "image" && params.hasImageContents) {
-      if (template.length > 0) template.push({ type: "separator" })
+    const { mediaType, srcURL } = params
+    const copyImage = mediaType === "image" && params.hasImageContents
+    const saveKind = copyImage
+      ? "image"
+      : desktopAppWebContents.has(contents) &&
+          (mediaType === "audio" || mediaType === "video") &&
+          params.mediaFlags.canSave &&
+          !params.mediaFlags.inError
+        ? mediaType
+        : undefined
+    const saveMedia =
+      saveKind &&
+      isAllowedDesktopMediaDownloadURL(srcURL, desktopAppURL.origin, saveKind)
+    if ((copyImage || saveMedia) && template.length > 0)
+      template.push({ type: "separator" })
+    if (copyImage) {
       template.push({
         label: "Copy Image",
         click: () => {
           if (!contents.isDestroyed()) contents.copyImageAt(params.x, params.y)
+        },
+      })
+    }
+    if (saveMedia) {
+      template.push({
+        label: {
+          image: "Save Image As…",
+          audio: "Save Audio As…",
+          video: "Save Video As…",
+        }[saveKind],
+        click: () => {
+          if (!contents.isDestroyed()) contents.downloadURL(srcURL)
         },
       })
     }

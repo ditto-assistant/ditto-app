@@ -394,6 +394,25 @@ export function isAllowedExternalURL(value: string): boolean {
   )
 }
 
+export function isAllowedDesktopMediaDownloadURL(
+  value: string,
+  desktopAppOrigin: string,
+  kind: "image" | "audio" | "video"
+): boolean {
+  const dataKind = /^data:(image|audio|video)\/[a-z0-9.+-]+[;,]/i.exec(
+    value
+  )?.[1]
+  if (dataKind?.toLowerCase() === kind) return true
+
+  const url = parseURL(value)
+  if (!url || url.username || url.password) return false
+  return (
+    url.protocol === "https:" ||
+    ((url.protocol === "http:" || url.protocol === "blob:") &&
+      url.origin === desktopAppOrigin)
+  )
+}
+
 export function classifyNavigationURL(
   value: string,
   desktopAppOrigin: string,
