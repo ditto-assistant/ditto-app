@@ -168,11 +168,7 @@ describe("feedback source links", () => {
     )
     expect(screen.queryByText("Link copied")).toBeNull()
   })
-  it("leaves stored attachments to their separate download flow", () => {
-    vi.stubGlobal("dittoDesktop", {
-      platform: "electron",
-      openExternal: mocks.open,
-    })
+  it("keeps web stored attachment links native", () => {
     render(() => (
       <FeedbackAttachmentList
         report={{
