@@ -120,6 +120,16 @@ export function mergeRefusal(
         t(msg("Team Spaces can't be merged here")),
         t(msg("Only Spaces you own yourself can be merged."))
       )
+    // A team's retained-traffic key never moves, so waiting won't help.
+    case "space_merge_team_encrypted":
+      return refused(
+        t(msg("A team's encryption key protects one of these Spaces")),
+        t(
+          msg(
+            "That key belongs to the team and doesn't move, so these Spaces can't be merged."
+          )
+        )
+      )
     case "space_merge_failed":
     case "account_merge_failed":
       return failed(t)
@@ -179,18 +189,18 @@ export function mergeRefusal(
         t(msg("This account can't be merged yet")),
         t(msg("Resolve the items the merge lists, then try again."))
       )
+    // The vault belongs to the account being kept, which is often not the one
+    // signed in when this is refused, so no settings shortcut is offered: it
+    // would open this account's settings.
     case "account_merge_encrypted_target_vault":
-      return {
-        ...refused(
-          t(msg("The account you're keeping needs a vault")),
-          t(
-            msg(
-              "Encrypted Spaces stay encrypted, so that account needs a vault to keep their keys. Sign in to it, set one up in Settings › Privacy & security › Secrets, then try again."
-            )
+      return refused(
+        t(msg("The account you're keeping needs a vault")),
+        t(
+          msg(
+            "Encrypted Spaces stay encrypted, so that account needs a vault to keep their keys. Sign in to it, set one up in Settings › Privacy & security › Secrets, then try again."
           )
-        ),
-        action: "update_settings",
-      }
+        )
+      )
     case "account_merge_encrypted_target_shared":
       return fix(
         t(msg("A Space you chose is shared")),
