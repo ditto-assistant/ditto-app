@@ -71,15 +71,14 @@ export function useDesktopExternalLink(
       e.defaultPrevented ||
       e.button !== 0 ||
       e.altKey ||
-      e.ctrlKey ||
-      e.metaKey ||
-      e.shiftKey ||
       !(e.target instanceof Element)
     ) {
       return false
     }
 
     const link = e.target.closest<HTMLAnchorElement>('a[href][target="_blank"]')
+    // Desktop has no browser tabs/windows for modified clicks. Use the same
+    // checked handoff so a blocked URL still offers recovery. Web stays native.
     if (!link || !openURL(link)) return false
     e.preventDefault()
     return true

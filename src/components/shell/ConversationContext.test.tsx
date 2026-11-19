@@ -134,8 +134,10 @@ describe("compact conversation details", () => {
         expect(link).toHaveAttribute("rel", "noopener noreferrer")
         expect(
           fireEvent.click(screen.getByText("Source"), { metaKey: true })
-        ).toBe(true)
-        expect(openExternal).not.toHaveBeenCalled()
+        ).toBe(!desktop)
+        if (desktop) expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+        else expect(openExternal).not.toHaveBeenCalled()
+        openExternal.mockClear()
         expect(fireEvent.click(screen.getByText("Source"))).toBe(!desktop)
         if (desktop) expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
         else expect(openExternal).not.toHaveBeenCalled()
