@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Simpler Live settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Live mode uses one model",
+          "description": "Live mode now uses a single model, so Voice & audio settings no longer show a Fast or Smart model choice."
+        }
+      ]
+    }
+  ]
+}

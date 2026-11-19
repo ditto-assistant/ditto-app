@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer Settings navigation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find your way around Settings",
+          "description": "The Settings button changes to a back arrow when you enter Settings, making it clear how to return. On the collapsed sidebar, tooltips identify Settings sections and the Settings or Exit settings button."
+        }
+      ]
+    }
+  ]
+}

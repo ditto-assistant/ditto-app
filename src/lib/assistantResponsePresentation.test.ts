@@ -29,6 +29,23 @@ describe("assistant response presentation evidence", () => {
     })
   })
 
+  it("counts a system notification's card as drawn, beside its text (DITTO-2777)", () => {
+    const result = assistantResponsePresentation({
+      parts: [
+        { type: "text", content: "No problem. Do you chat on any of these?" },
+        {
+          type: "ditto_card",
+          content: '{"kind":"messaging_apps","data":{"apps":["slack"]}}',
+        },
+      ],
+    })
+    expect(result).toMatchObject({
+      kind: "output",
+      hasVisibleOutput: true,
+      hasUnsupportedPart: false,
+    })
+  })
+
   it("treats a reply hidden by a setting as saved, not missing", () => {
     const genUI: ContentV2 = {
       type: "tool_call",

@@ -235,6 +235,38 @@ describe("decideOnboardingGate", () => {
       ).toEqual({ kind: "conversational" })
     })
 
+    it("brings an account mid-setup back to the chat from the app's own pages", () => {
+      const agreed = { ...fresh, tosAccepted: true, neverAcceptedTerms: false }
+      // A reload or a link to Settings, Files or an old chat: setup carries
+      // on in the chat instead of leaving it (DITTO-2778).
+      for (const path of ["/settings/apps", "/files", "/chat/abc", "/code"])
+        expect(decideOnboardingGate({ ...agreed, path })).toEqual({
+          kind: "conversational",
+        })
+      // Consent still owed: the chat asks for it there too.
+      expect(
+        decideOnboardingGate({ ...fresh, path: "/settings/apps" })
+      ).toEqual({ kind: "conversational" })
+      // Finished, not in the flow, or the flag off: the page as before.
+      expect(
+        decideOnboardingGate({ ...agreed, finished: true, path: "/files" }).kind
+      ).toBe("stay")
+      expect(
+        decideOnboardingGate({
+          ...agreed,
+          inConversationalOnboarding: false,
+          path: "/files",
+        }).kind
+      ).toBe("stay")
+      expect(
+        decideOnboardingGate({
+          ...agreed,
+          conversational: false,
+          path: "/files",
+        }).kind
+      ).toBe("stay")
+    })
+
     it("respects deep links, cross-tool setups and finished setups", () => {
       expect(
         decideOnboardingGate({ ...fresh, path: "/companies/join/abc" })
