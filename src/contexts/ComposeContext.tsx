@@ -54,6 +54,14 @@ interface ComposerSnapshot {
   audios: File[]
 }
 type AttachmentDraft = Pick<ComposerSnapshot, "images" | "documents" | "audios">
+interface DocumentValidation {
+  token: number
+  account: string | null
+  scope: string
+  edit: MessageEditDraft | null
+  temporary: boolean
+  epoch: number
+}
 
 interface ComposeContextType {
   message: Accessor<string>
@@ -75,6 +83,8 @@ interface ComposeContextType {
   captureAttachmentConsumption: () => () => void
   /** Keep asynchronously validated files with the draft that selected them. */
   captureDocumentAttachmentTarget: () => (files: readonly File[]) => void
+  isValidatingDocuments: Accessor<boolean>
+  beginDocumentValidation: () => () => void
   editingMessage: Accessor<MessageEditDraft | null>
   beginMessageEdit: (
     pairID: string,
@@ -220,6 +230,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const attachmentDrafts = new Map<string, AttachmentDraft>()
   let previousAttachmentScope: { key: string; temporary: boolean } | null = null
   let attachmentScopeEpoch = 0
+  let nextValidationToken = 0
+  const [documentValidations, setDocumentValidations] = createSignal<
+    DocumentValidation[]
+  >([])
   const [appliedAttachmentScope, setAppliedAttachmentScope] = createSignal("")
   const readAttachments = (): AttachmentDraft => ({
     images: images(),
@@ -308,6 +322,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       previousAttachmentScope = attachments
       setAppliedAttachmentScope(attachments.key)
       if (accountChanged) {
+        setDocumentValidations([])
         setEditingMessage(null)
         composerBeforeEdit = null
         setLocalMessage("")
@@ -467,6 +482,41 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       if (active) applyAttachments(next)
       else rememberAttachments(scope.key, next)
     }
+  }
+
+  const beginDocumentValidation = () => {
+    flush()
+    const scope = attachmentScope()
+    const validation: DocumentValidation = {
+      token: ++nextValidationToken,
+      account: previousAccountScope,
+      scope: scope.key,
+      edit: editingMessage(),
+      temporary: scope.temporary,
+      epoch: attachmentScopeEpoch,
+    }
+    setDocumentValidations((current) => [...current, validation])
+    let finished = false
+    return () => {
+      if (finished) return
+      finished = true
+      setDocumentValidations((current) =>
+        current.filter((item) => item.token !== validation.token)
+      )
+    }
+  }
+  const isValidatingDocuments = () => {
+    appliedAttachmentScope()
+    const scope = attachmentScope().key
+    const account = `${accountScopedStateVersion()}:${user()?.uid ?? ""}`
+    const edit = editingMessage()
+    return documentValidations().some(
+      (item) =>
+        item.account === account &&
+        item.scope === scope &&
+        item.edit === edit &&
+        (!item.temporary || item.epoch === attachmentScopeEpoch)
+    )
   }
 
   // Custom setter that updates local state immediately and persists the draft.
@@ -656,6 +706,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setAudios,
         captureAttachmentConsumption,
         captureDocumentAttachmentTarget,
+        isValidatingDocuments,
+        beginDocumentValidation,
         editingMessage,
         beginMessageEdit,
         cancelMessageEdit,

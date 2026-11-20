@@ -405,6 +405,16 @@ const mockCaptureDocumentTarget = vi.fn(
   () => (files: readonly File[]) =>
     mockDocuments[1]((current) => [...current, ...files])
 )
+const mockDocumentValidations = createSignal(0)
+const mockBeginDocumentValidation = vi.fn(() => {
+  mockDocumentValidations[1]((count) => count + 1)
+  let finished = false
+  return () => {
+    if (finished) return
+    finished = true
+    mockDocumentValidations[1]((count) => count - 1)
+  }
+})
 const mockSocketEnqueue = vi.fn((..._args: unknown[]) => true)
 const mockSocketUpdate = vi.fn((..._args: unknown[]) => true)
 const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
@@ -657,6 +667,8 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setAudios: mockAudios[1],
     captureAttachmentConsumption: () => mockCaptureAttachmentConsumption(),
     captureDocumentAttachmentTarget: () => mockCaptureDocumentTarget(),
+    beginDocumentValidation: () => mockBeginDocumentValidation(),
+    isValidatingDocuments: () => mockDocumentValidations[0]() > 0,
     editingMessage: mockEditingMessage[0],
     beginMessageEdit: vi.fn(),
     cancelMessageEdit: mockCancelMessageEdit,
@@ -1764,6 +1776,8 @@ beforeEach(() => {
   mockConsumeAttachments.mockClear()
   mockCaptureAttachmentConsumption.mockClear()
   mockCaptureDocumentTarget.mockClear()
+  mockDocumentValidations[1](0)
+  mockBeginDocumentValidation.mockClear()
   wordAttachments.enabled = false
   mockPromptAutocomplete[1](false)
   mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
@@ -13016,6 +13030,116 @@ describe("SendMessage", () => {
   // File Upload Handlers
   // --------------------------------------------------------------------------
   describe("file upload handlers", () => {
+    it.each(["button", "keyboard", "programmatic"])(
+      "holds %s sending until a selected Word file is checked",
+      async (submit) => {
+        wordAttachments.enabled = true
+        mockMessage[1]("Read the selected document")
+        const validation = createDeferred<File[]>()
+        const validate = vi
+          .spyOn(attachmentRouting, "validateDocxDocuments")
+          .mockImplementationOnce(() => validation.promise)
+        const word = createTestFile(
+          "selected.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        try {
+          const { container } = renderSendMessage()
+          const input = container.querySelector(
+            "#pdf-upload"
+          ) as HTMLInputElement
+          Object.defineProperty(input, "files", {
+            value: createMockFileList([word]),
+            configurable: true,
+          })
+          fireEvent.input(input)
+          await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+          expect(
+            screen.getByTestId("document-validation-status")
+          ).toHaveTextContent("Checking files...")
+          const button = screen.getByRole("button", {
+            name: "Checking files...",
+          })
+          expect(button).toBeDisabled()
+          if (submit === "button") fireEvent.click(button)
+          else if (submit === "keyboard")
+            fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+              key: "Enter",
+            })
+          else
+            await expect(
+              mockRegisterSubmitCallback.mock.calls.at(-1)![0]()
+            ).resolves.toMatchObject({ status: "blocked" })
+          expect(mockPrompt).not.toHaveBeenCalled()
+          expect(mockMessage[0]()).toBe("Read the selected document")
+          validation.resolve([word])
+          await waitFor(() =>
+            expect(
+              screen.queryByTestId("document-validation-status")
+            ).not.toBeInTheDocument()
+          )
+          fireEvent.click(screen.getByRole("button", { name: "Send message" }))
+          await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+          expect(mockPrompt.mock.calls[0]![0].input).toContainEqual(
+            expect.objectContaining({
+              type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            })
+          )
+        } finally {
+          validate.mockRestore()
+        }
+      }
+    )
+
+    it("settles the checking state when validation rejects every file", async () => {
+      wordAttachments.enabled = true
+      mockMessage[1]("Keep this text")
+      const validation = createDeferred<File[]>()
+      const validate = vi
+        .spyOn(attachmentRouting, "validateDocxDocuments")
+        .mockImplementationOnce(() => validation.promise)
+      try {
+        const { container } = renderSendMessage()
+        const input = container.querySelector("#pdf-upload") as HTMLInputElement
+        Object.defineProperty(input, "files", {
+          value: createMockFileList([createTestFile("invalid.docx", "")]),
+          configurable: true,
+        })
+        fireEvent.input(input)
+        await waitFor(() => expect(validate).toHaveBeenCalledOnce())
+        expect(
+          screen.getByRole("button", { name: "Checking files..." })
+        ).toBeDisabled()
+        validation.resolve([])
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Send message" })
+          ).toBeEnabled()
+        )
+        expect(mockMessage[0]()).toBe("Keep this text")
+        expect(mockDocuments[0]()).toEqual([])
+      } finally {
+        validate.mockRestore()
+      }
+    })
+
+    it("keeps Stop available while selected files are being checked", async () => {
+      mockDocumentValidations[1](1)
+      mockMessage[1]("Next prompt")
+      mockIsWaitingForResponse[1](true)
+      mockIsThreadWaiting.mockReturnValue(true)
+      renderSendMessage()
+      expect(
+        screen.getByRole("button", { name: "Checking files..." })
+      ).toBeDisabled()
+      const stop = screen.getByRole("button", {
+        name: "Stop generation",
+      })
+      expect(stop).toBeEnabled()
+      fireEvent.click(stop)
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledOnce())
+    })
+
     it.each(["picker", "drop"])(
       "returns delayed Word validation from %s to its captured draft",
       async (source) => {
