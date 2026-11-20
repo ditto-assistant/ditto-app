@@ -152,6 +152,20 @@ describe("merge error copy", () => {
     const ue = toUserFacingError(backend(409, code))
     expect(ue.action).toBe("retry")
     expect(ue.retryable).toBe(true)
+    // Even when a backend sends another action or says it can't be retried:
+    // the copy promises a retry, so the button keeps it.
+    const stale = toUserFacingError(
+      new DittoBackendError({
+        status: 409,
+        code,
+        action: "update_settings",
+        retryable: false,
+        message: "internal",
+        ref: `ref-${code}`,
+      })
+    )
+    expect(stale.action).toBe("retry")
+    expect(stale.retryable).toBe(true)
   })
 
   it.each(["space_merge_saving", "account_merge_saving"])(

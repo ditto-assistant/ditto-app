@@ -51,15 +51,20 @@ const failed = (t: TranslateFn): Verdict => ({
 })
 
 /**
- * Merge refusals whose verdict is final: the copy deliberately offers no
- * action, so neither an action nor a retry flag the backend sends may add one.
- * The vault belongs to the account being kept (usually not the one signed in),
- * and a team's key never moves.
+ * Merge refusals whose verdict the backend's action and retry flag may not
+ * change, because the copy states what the person can do:
+ * - final ones offer no action: the vault belongs to the account being kept
+ *   (usually not the one signed in), a team's key never moves, and an older
+ *   kind of encryption never becomes mergeable;
+ * - "try again later" ones keep their retry, so the button matches the copy.
  */
-export const FINAL_MERGE_REFUSALS: ReadonlySet<string> = new Set([
+export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "account_merge_encrypted_target_vault",
   "space_merge_team_encrypted",
   "space_merge_encryption_unsupported",
+  "space_merge_encrypted",
+  "space_merge_encryption_unavailable",
+  "account_merge_encryption_unavailable",
 ])
 
 /**
