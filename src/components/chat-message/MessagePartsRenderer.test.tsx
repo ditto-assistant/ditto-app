@@ -12,6 +12,7 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
+import type { AudioMimeType } from "@/types/content"
 import { ThinkingAgentNameContext } from "./thinkingAgentContext"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -2410,6 +2411,46 @@ describe("MessagePartsRenderer attachments", () => {
       )
     }
   )
+
+  describe("supported audio attachments", () => {
+    const filenames: Record<AudioMimeType, string> = {
+      "audio/aac": "voice.aac",
+      "audio/flac": "recording.flac",
+      "audio/m4a": "iphone-recording.m4a",
+      "audio/mp3": "voice.mp3",
+      "audio/mp4": "voice.mp4",
+      "audio/mpeg": "voice.mpeg",
+      "audio/mpga": "voice.mpga",
+      "audio/ogg": "voice.ogg",
+      "audio/opus": "voice.opus",
+      "audio/pcm": "voice.pcm",
+      "audio/wav": "voice.wav",
+      "audio/webm": "voice.webm",
+      "audio/x-aac": "legacy.aac",
+      "audio/x-m4a": "legacy.m4a",
+      "audio/x-wav": "legacy.wav",
+    }
+
+    it.each(Object.entries(filenames))(
+      "keeps a stored %s attachment visible with its original filename and URL",
+      (type, filename) => {
+        const url = "https://storage.example/download?id=audio&signature=test"
+        const part = ContentV2Schema.parse({
+          type,
+          content: url,
+          originalFilename: filename,
+        })
+        const { container } = render(() => (
+          <MessagePartsRenderer parts={[part]} keyPrefix="supported-audio" />
+        ))
+        expect(screen.getByText(filename)).toBeInTheDocument()
+        const audio = container.querySelector("audio")
+        expect(audio).toHaveAttribute("src", url)
+        expect(audio).toHaveAttribute("preload", "metadata")
+        expect(within(audio!.parentElement!).getByRole("button")).toBeEnabled()
+      }
+    )
+  })
 
   it("renders Markdown attachments as documents", () => {
     const parts: ContentV2[] = [
