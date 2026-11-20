@@ -4,10 +4,24 @@ import UIKit
 class MainViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
     private var keyboardDismissTouchObserver: UITapGestureRecognizer?
     private var keyboardOpeningAnimator: KeyboardOpeningAnimator?
+    /// True from keyboardWillShow until keyboardDidShow (FB-29).
+    private var keyboardIsOpening = false
+
+    /// FB-29: the tap that focuses the composer can still be on screen, drifting
+    /// a point or two, while the keyboard animates in. WebKit makes the page
+    /// scrollable by the keyboard's height at the same moment, so an
+    /// interactive-dismiss scroll view can turn that drift into a dismiss pan:
+    /// the keyboard follows the finger and snaps closed, then the tap reopens
+    /// it. Interactive dismissal only means something for a keyboard that is
+    /// already up, so it starts once the opening animation has finished.
+    private var keyboardDismissMode: UIScrollView.KeyboardDismissMode {
+        keyboardIsOpening ? .none : .interactive
+    }
 
     private func configureKeyboardDismissal(in view: UIView) {
-        if let scrollView = view as? UIScrollView, scrollView.keyboardDismissMode != .interactive {
-            scrollView.keyboardDismissMode = .interactive
+        let mode = keyboardDismissMode
+        if let scrollView = view as? UIScrollView, scrollView.keyboardDismissMode != mode {
+            scrollView.keyboardDismissMode = mode
         }
         for subview in view.subviews {
             configureKeyboardDismissal(in: subview)
@@ -27,6 +41,18 @@ class MainViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
 
     @objc private func ignoreKeyboardDismissTap() {}
 
+    @objc private func keyboardWillShow() {
+        guard !keyboardIsOpening else { return }
+        keyboardIsOpening = true
+        if let webView { configureKeyboardDismissal(in: webView) }
+    }
+
+    @objc private func keyboardOpeningEnded() {
+        guard keyboardIsOpening else { return }
+        keyboardIsOpening = false
+        if let webView { configureKeyboardDismissal(in: webView) }
+    }
+
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard gestureRecognizer === keyboardDismissTouchObserver else { return true }
         // WebKit creates scroll views for overflow regions as they mount. Update
@@ -45,6 +71,12 @@ class MainViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
         super.capacitorDidLoad()
 
         if let webView { keyboardOpeningAnimator = KeyboardOpeningAnimator(webView: webView) }
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillShow),
+            name: UIResponder.keyboardWillShowNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardOpeningEnded),
+            name: UIResponder.keyboardDidShowNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardOpeningEnded),
+            name: UIResponder.keyboardWillHideNotification, object: nil)
 
         // Message history scrolls in WebKit's descendant scroll views, so the
         // keyboard must follow their drags as well as drags on the outer view.
