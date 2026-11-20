@@ -827,24 +827,13 @@ const SUBMIT_HANDOFF_GRACE_MS = 15_000
  * read as a turn the server is about to start rather than a wait. A preview
  * showed queued -> running within a few hundred ms. */
 const ABOUT_TO_START_GRACE_MS = 2_000
-// Which mode the composer's attachments belong to, and the saved chat's
-// attachments set aside while Temporary mode borrows the composer. Module
-// level so a composer remount (the mobile/desktop layout swap) neither loses
-// the set-aside attachments nor mistakes the remount for entering a mode.
-let composerAttachmentMode: {
-  temporary: boolean
-  chatID: string | null
-} | null = null
-let savedChatAttachments: TemporaryChatAttachments | null = null
 // The newest restore a composer has seen, applied or not. Module level so a
 // restore published while the composer was unmounted (a layout swap) still
 // lands on remount, and one already seen never lands twice.
 let seenAttachmentRestoreSeq = 0
 
-/** Test hook: forget the composer's attachment mode between tests. */
+/** Test hook: forget observed attachment restores between tests. */
 export function resetComposerAttachmentModeForTests(): void {
-  composerAttachmentMode = null
-  savedChatAttachments = null
   seenAttachmentRestoreSeq = temporaryChatAttachmentRestore().seq
 }
 
@@ -1772,6 +1761,7 @@ export default function SendMessage(props: SendMessageProps) {
     setDocuments,
     audios,
     setAudios,
+    captureAttachmentConsumption,
     editingMessage,
     cancelMessageEdit,
     finishMessageEdit,
@@ -1781,60 +1771,7 @@ export default function SendMessage(props: SendMessageProps) {
     isAnyThreadWaitingInAnyGraph,
     setDepartingPrompt,
   } = useComposeContext()
-  // Temporary Chat attachments belong to one temporary chat (DITTO-834,
-  // DITTO-2661). The attachment lists live in ComposeContext, shared by every
-  // surface, so a chip picked in a temporary chat used to stay after Send and
-  // follow the person into the next temporary chat, or into a saved chat's
-  // composer. Entering Temporary mode sets the saved chat's attachments
-  // aside and leaving gives them back; leaving a temporary chat (New, another
-  // chat) drops its unsent ones, which were never uploaded.
-  const takeComposerAttachments = (): TemporaryChatAttachments => {
-    const taken = {
-      images: [...images()],
-      documents: [...documents()],
-      audios: [...audios()],
-    }
-    setImages([])
-    setDocuments([])
-    setAudios([])
-    return taken
-  }
-  createEffect(
-    () => ({
-      temporary: temporaryComposerActive(),
-      chatID: activeTemporaryChatID(),
-    }),
-    (current) => {
-      const previous = composerAttachmentMode
-      composerAttachmentMode = current
-      const wasTemporary = previous?.temporary ?? false
-      if (current.temporary && !wasTemporary) {
-        savedChatAttachments = takeComposerAttachments()
-        return
-      }
-      if (!current.temporary && wasTemporary) {
-        takeComposerAttachments()
-        const saved = savedChatAttachments
-        savedChatAttachments = null
-        if (saved) {
-          setImages([...saved.images])
-          setDocuments([...saved.documents])
-          setAudios([...saved.audios])
-        }
-        return
-      }
-      // Any change of temporary chat drops unsent chips: New, another chat,
-      // or opening a chat from the empty state. A send from the empty state
-      // creates its chat after the composer already cleared.
-      if (
-        current.temporary &&
-        previous?.temporary &&
-        previous.chatID !== current.chatID
-      ) {
-        takeComposerAttachments()
-      }
-    }
-  )
+  // Attachment draft ownership (including Temporary mode) lives in ComposeProvider.
   // A temporary turn that could not upload hands its files back, in front of
   // anything attached since — only into the chat it came from.
   createEffect(temporaryChatAttachmentRestore, (restore) => {
@@ -5725,6 +5662,7 @@ export default function SendMessage(props: SendMessageProps) {
         reason: "The active workspace is still loading.",
       }
     }
+    const consumeQueuedAttachments = captureAttachmentConsumption()
     const queueRevision = observeComposerRevision()
     const queuedDraft: RollbackData = {
       messageText,
@@ -5830,6 +5768,9 @@ export default function SendMessage(props: SendMessageProps) {
       // above are awaited, so only clear while the composer still holds the
       // text that was queued.
       const currentRevision = observeComposerRevision()
+      // The provider survives layout remounts. Its captured account/scope guard
+      // can retire sent files even when this composer instance is gone.
+      consumeQueuedAttachments()
       if (sameQueueAccount()) {
         {
           if (
@@ -8422,6 +8363,9 @@ export default function SendMessage(props: SendMessageProps) {
           const restored = restoreInputAfterError() === "full"
           flush()
           const restoredRevision = restored ? observeComposerRevision() : null
+          const consumeRestoredAttachments = restored
+            ? captureAttachmentConsumption()
+            : null
           finishSubmissionWaiting()
           // Only say where the text is when it really went back in the box.
           const unconfirmed = restored
@@ -8449,6 +8393,7 @@ export default function SendMessage(props: SendMessageProps) {
                   ? await watch.named(HELD_STOP_NAME_WAIT_MS)
                   : (late?.turnID ?? null)
               watch.dispose()
+              if (late) consumeRestoredAttachments?.()
               if (!sameSubmissionAccount()) return
               if (!late) {
                 // Never confirmed: a Stop held for it says it found nothing

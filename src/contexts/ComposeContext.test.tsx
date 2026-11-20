@@ -21,6 +21,18 @@ const authMock = vi.hoisted(() => ({
   accountScopedStateVersion: (() => 0) as () => number,
 }))
 
+const attachmentSurface = vi.hoisted(() => ({
+  temporary: (() => false) as () => boolean,
+  chatID: (() => null) as () => string | null,
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => (attachmentSurface.temporary() ? "temporary" : "chat"),
+}))
+vi.mock("@/lib/temporaryChats", () => ({
+  activeTemporaryChatID: () => attachmentSurface.chatID(),
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: authMock.user,
@@ -86,6 +98,8 @@ beforeEach(() => {
   authMock.accountScopedStateVersion = () => 0
   activeGraphMock.kgID = () => ""
   activeGraphMock.ready = () => true
+  attachmentSurface.temporary = () => false
+  attachmentSurface.chatID = () => null
 })
 
 afterEach(() => {
@@ -631,6 +645,190 @@ describe("ComposeProvider graph-scoped drafts", () => {
 
 // ditto-app#2243: every Ditto (graph) has a "main" thread, so a waiting flag
 // keyed by the thread id alone lit up another Ditto's Streaming pill and Stop.
+describe("ComposeProvider attachment draft ownership", () => {
+  const file = (name: string) => new File([name], name)
+  const scopedComposer = () => {
+    const [scope, setScope] = createSignal("chat-a")
+    promptStorageMock.scopeKey = scope
+    return { compose: renderComposeProvider(), setScope }
+  }
+
+  it("keeps all attachment kinds in their own chat or graph and restores them on return", () => {
+    const { compose, setScope } = scopedComposer()
+    const image = file("a.png")
+    const document = file("a.pdf")
+    const audio = file("a.wav")
+    compose().setImages([image, "data:image/png;base64,owned"])
+    compose().setDocuments([document])
+    compose().setAudios([audio])
+    flush()
+    setScope("chat-b")
+    flush()
+    expect(compose().images()).toEqual([])
+    expect(compose().documents()).toEqual([])
+    expect(compose().audios()).toEqual([])
+    const b = file("b.md")
+    compose().setDocuments([b])
+    flush()
+    setScope("graph-b:chat-a")
+    flush()
+    expect(compose().documents()).toEqual([])
+    setScope("chat-a")
+    flush()
+    expect(compose().images()).toEqual([image, "data:image/png;base64,owned"])
+    expect(compose().documents()).toEqual([document])
+    expect(compose().audios()).toEqual([audio])
+    setScope("chat-b")
+    flush()
+    expect(compose().documents()).toEqual([b])
+  })
+
+  it("leaves an edit's original attachment draft in its own chat", () => {
+    const { compose, setScope } = scopedComposer()
+    const original = file("draft.pdf")
+    compose().setDocuments([original])
+    flush()
+    compose().beginMessageEdit("pair-a", "old message")
+    flush()
+    compose().setDocuments([file("edit.pdf")])
+    flush()
+    setScope("chat-b")
+    flush()
+    expect(compose().documents()).toEqual([])
+    expect(compose().editingMessage()).toBeNull()
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([original])
+  })
+
+  it("hides saved files while the destination graph is still resolving", () => {
+    const [ready, setReady] = createSignal(true)
+    activeGraphMock.ready = ready
+    const { compose } = scopedComposer()
+    const original = file("personal.pdf")
+    compose().setDocuments([original])
+    flush()
+    setReady(false)
+    flush()
+    expect(compose().documents()).toEqual([])
+    setReady(true)
+    flush()
+    expect(compose().documents()).toEqual([original])
+  })
+
+  it("drops temporary chips on New and restores the destination saved chat's own draft", () => {
+    const [temporary, setTemporary] = createSignal(false)
+    const [chatID, setChatID] = createSignal<string | null>("temp-a")
+    attachmentSurface.temporary = temporary
+    attachmentSurface.chatID = chatID
+    const { compose, setScope } = scopedComposer()
+    const saved = file("saved.pdf")
+    compose().setDocuments([saved])
+    flush()
+    setTemporary(true)
+    flush()
+    expect(compose().documents()).toEqual([])
+    compose().setDocuments([file("temp.md")])
+    flush()
+    setChatID(null)
+    flush()
+    expect(compose().documents()).toEqual([])
+    compose().setImages([file("empty-state.png")])
+    flush()
+    setChatID("temp-b")
+    flush()
+    expect(compose().images()).toEqual([])
+    setScope("chat-b")
+    setTemporary(false)
+    flush()
+    expect(compose().documents()).toEqual([])
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([saved])
+  })
+
+  it("forgets cached files on account lifecycle changes, including while temporary", () => {
+    const [version, setVersion] = createSignal(0)
+    authMock.accountScopedStateVersion = version
+    const [temporary, setTemporary] = createSignal(false)
+    attachmentSurface.temporary = temporary
+    const { compose, setScope } = scopedComposer()
+    compose().setDocuments([file("private.pdf")])
+    flush()
+    setScope("chat-b")
+    flush()
+    setTemporary(true)
+    flush()
+    setVersion(1)
+    flush()
+    setTemporary(false)
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("consumes a queued file after navigation without touching another chat", () => {
+    const { compose, setScope } = scopedComposer()
+    compose().setImages([file("queued.png")])
+    compose().setDocuments([file("queued.pdf")])
+    compose().setAudios([file("queued.wav")])
+    flush()
+    const consume = compose().captureAttachmentConsumption()
+    setScope("chat-b")
+    flush()
+    const b = file("b.pdf")
+    compose().setDocuments([b])
+    flush()
+    consume()
+    flush()
+    expect(compose().documents()).toEqual([b])
+    setScope("chat-a")
+    flush()
+    expect(compose().images()).toEqual([])
+    expect(compose().documents()).toEqual([])
+    expect(compose().audios()).toEqual([])
+  })
+
+  it("preserves a newer attachment revision when an older queue receipt arrives", () => {
+    const { compose, setScope } = scopedComposer()
+    const original = file("queued.pdf")
+    compose().setImages([file("queued.png")])
+    compose().setAudios([file("queued.wav")])
+    compose().setDocuments([original])
+    flush()
+    const consume = compose().captureAttachmentConsumption()
+    compose().setDocuments([])
+    flush()
+    compose().setDocuments([original])
+    flush()
+    setScope("chat-b")
+    flush()
+    consume()
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([original])
+    expect(compose().images()).toEqual([])
+    expect(compose().audios()).toEqual([])
+  })
+
+  it("never lets an old account's receipt consume the next account's file draft", () => {
+    const [version, setVersion] = createSignal(0)
+    authMock.accountScopedStateVersion = version
+    const { compose } = scopedComposer()
+    const document = file("re-attached.pdf")
+    compose().setDocuments([document])
+    flush()
+    const consume = compose().captureAttachmentConsumption()
+    setVersion(1)
+    flush()
+    compose().setDocuments([document])
+    flush()
+    consume()
+    flush()
+    expect(compose().documents()).toEqual([document])
+  })
+})
+
 describe("ComposeProvider graph-scoped thread waiting", () => {
   const COMPANY = "app_42_owner-uid"
 
