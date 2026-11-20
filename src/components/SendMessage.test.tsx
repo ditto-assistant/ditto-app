@@ -5274,6 +5274,41 @@ describe("SendMessage", () => {
       }
     })
 
+    it.each(["pane", "iframe"])(
+      "keeps a focused read-only preview %s through delayed autofocus",
+      (targetKind) => {
+        vi.useFakeTimers()
+        const pane = document.createElement("section")
+        pane.id = "v2-context-right-pane"
+        pane.tabIndex = -1
+        const target =
+          targetKind === "iframe" ? document.createElement("iframe") : pane
+        if (target !== pane) pane.appendChild(target)
+        document.body.appendChild(pane)
+        try {
+          renderSendMessage()
+          flush()
+          vi.advanceTimersByTime(1000)
+          const callback =
+            mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+          expect(callback).toBeTypeOf("function")
+          const textarea = screen.getByTestId(
+            "chat-composer-textarea"
+          ) as HTMLTextAreaElement
+          textarea.blur()
+          callback?.()
+          target.focus()
+          expect(document.activeElement).toBe(target)
+          flush()
+          vi.advanceTimersByTime(1000)
+          expect(document.activeElement).toBe(target)
+        } finally {
+          pane.remove()
+          vi.useRealTimers()
+        }
+      }
+    )
+
     it("does not steal focus from another editable element during delayed autofocus", () => {
       vi.useFakeTimers()
       const otherInput = document.createElement("input")
@@ -12095,35 +12130,44 @@ describe("SendMessage", () => {
   // Keyboard Shortcuts
   // --------------------------------------------------------------------------
   describe("keyboard shortcuts (desktop)", () => {
-    it("focuses the chat input with Alt+C from a non-editable control", () => {
-      renderSendMessage()
-      const otherButton = document.createElement("button")
-      document.body.appendChild(otherButton)
-
-      try {
-        otherButton.focus()
-        flush()
-        expect(document.activeElement).toBe(otherButton)
-
-        const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
-          matchesMockHotkey(call, { key: "C", alt: true })
-        ) as [string, () => void, { ignoreInputs: boolean }] | undefined
-
-        expect(shortcutCall).toBeDefined()
-        expect(shortcutCall?.[2]).toEqual({ ignoreInputs: true })
-        shortcutCall?.[1]()
-
-        expect(document.activeElement).toBe(
-          screen.getByTestId("chat-composer-textarea")
+    it.each(["button", "preview"])(
+      "focuses the chat input with Alt+C from a %s",
+      (kind) => {
+        renderSendMessage()
+        const otherButton = document.createElement(
+          kind === "preview" ? "section" : "button"
         )
-        expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
-          "aria-keyshortcuts",
-          "Alt+C"
-        )
-      } finally {
-        otherButton.remove()
+        if (kind === "preview") {
+          otherButton.id = "v2-context-right-pane"
+          otherButton.tabIndex = -1
+        }
+        document.body.appendChild(otherButton)
+
+        try {
+          otherButton.focus()
+          flush()
+          expect(document.activeElement).toBe(otherButton)
+
+          const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
+            matchesMockHotkey(call, { key: "C", alt: true })
+          ) as [string, () => void, { ignoreInputs: boolean }] | undefined
+
+          expect(shortcutCall).toBeDefined()
+          expect(shortcutCall?.[2]).toEqual({ ignoreInputs: true })
+          shortcutCall?.[1]()
+
+          expect(document.activeElement).toBe(
+            screen.getByTestId("chat-composer-textarea")
+          )
+          expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
+            "aria-keyshortcuts",
+            "Alt+C"
+          )
+        } finally {
+          otherButton.remove()
+        }
       }
-    })
+    )
 
     it("does not steal Alt+C focus from another editable field", () => {
       renderSendMessage()

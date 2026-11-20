@@ -9785,8 +9785,9 @@ export default function SendMessage(props: SendMessageProps) {
     // collapse the else-branch to `never` (and break `.closest` below).
     if (isEditableElement(element)) return true
     if (!(element instanceof HTMLElement)) return false
+    // The read-only file preview deliberately focuses its region or iframe.
     return !!element.closest(
-      "button, a[href], select, [role=button], [role=link], [role=menuitem], [role=tab], [role=switch], [role=checkbox], [contenteditable=true], [contenteditable=''], [tabindex]:not([tabindex='-1'])"
+      "#v2-context-right-pane, button, a[href], select, [role=button], [role=link], [role=menuitem], [role=tab], [role=switch], [role=checkbox], [contenteditable=true], [contenteditable=''], [tabindex]:not([tabindex='-1'])"
     )
   }
 
