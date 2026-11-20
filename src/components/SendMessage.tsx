@@ -1762,6 +1762,7 @@ export default function SendMessage(props: SendMessageProps) {
     audios,
     setAudios,
     captureAttachmentConsumption,
+    captureDocumentAttachmentTarget,
     editingMessage,
     cancelMessageEdit,
     finishMessageEdit,
@@ -8889,7 +8890,14 @@ export default function SendMessage(props: SendMessageProps) {
     source: "picker" | "drop"
   ) => {
     if (accountTransitionMasked() || !isCurrentPrincipal()) return
-    const owner = authUser()?.uid
+    const owner = activeComposerAccountScope()
+    const ownsAccount = () =>
+      !accountTransitionMasked() &&
+      isCurrentPrincipal() &&
+      owner === activeComposerAccountScope()
+    const appendDocuments = routing.documents.length
+      ? captureDocumentAttachmentTarget()
+      : null
     const suffix = source === "drop" ? "_drop" : ""
     if (routing.images.length > 0) {
       track("compose", { action: "attach", context: `image${suffix}` })
@@ -8903,18 +8911,13 @@ export default function SendMessage(props: SendMessageProps) {
 
     const documents = needsDocxValidation(routing.documents)
       ? await validateDocxDocuments(routing.documents, (message) =>
-          toast.error(message)
+          ownsAccount() ? toast.error(message) : undefined
         )
       : routing.documents
-    if (
-      accountTransitionMasked() ||
-      !isCurrentPrincipal() ||
-      owner !== authUser()?.uid
-    )
-      return
+    if (!ownsAccount()) return
     if (documents.length > 0) {
       track("compose", { action: "attach", context: `document${suffix}` })
-      setDocuments((prev) => [...prev, ...documents])
+      appendDocuments?.(documents)
     }
   }
 

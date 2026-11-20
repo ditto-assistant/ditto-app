@@ -827,6 +827,80 @@ describe("ComposeProvider attachment draft ownership", () => {
     flush()
     expect(compose().documents()).toEqual([document])
   })
+
+  it.each(["thread", "graph"])(
+    "keeps a document validated after a %s switch with its original draft",
+    (destination) => {
+      const { compose, setScope } = scopedComposer()
+      const append = compose().captureDocumentAttachmentTarget()
+      setScope(destination)
+      flush()
+      const current = file("current.pdf")
+      compose().setDocuments([current])
+      flush()
+      const validated = file("validated.docx")
+      append([validated])
+      flush()
+      expect(compose().documents()).toEqual([current])
+      setScope("chat-a")
+      flush()
+      expect(compose().documents()).toEqual([validated])
+    }
+  )
+
+  it("adds a pending ordinary document to the draft kept behind an edit", () => {
+    const { compose } = scopedComposer()
+    const append = compose().captureDocumentAttachmentTarget()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    const validated = file("validated.docx")
+    append([validated])
+    flush()
+    expect(compose().documents()).toEqual([])
+    compose().cancelMessageEdit()
+    flush()
+    expect(compose().documents()).toEqual([validated])
+  })
+
+  it("does not attach a document from a canceled edit to a later edit of the same message", () => {
+    const { compose } = scopedComposer()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    const append = compose().captureDocumentAttachmentTarget()
+    compose().cancelMessageEdit()
+    flush()
+    compose().beginMessageEdit("pair-a", "original message")
+    flush()
+    append([file("old-edit.docx")])
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("drops delayed temporary documents after departure even when the same chat reopens", () => {
+    const [temporary, setTemporary] = createSignal(true)
+    attachmentSurface.temporary = temporary
+    const { compose } = scopedComposer()
+    const append = compose().captureDocumentAttachmentTarget()
+    setTemporary(false)
+    flush()
+    setTemporary(true)
+    flush()
+    append([file("departed.docx")])
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
+
+  it("never restores a validated document across account lifecycle changes", () => {
+    const [version, setVersion] = createSignal(0)
+    authMock.accountScopedStateVersion = version
+    const { compose } = scopedComposer()
+    const append = compose().captureDocumentAttachmentTarget()
+    setVersion(1)
+    flush()
+    append([file("private.docx")])
+    flush()
+    expect(compose().documents()).toEqual([])
+  })
 })
 
 describe("ComposeProvider graph-scoped thread waiting", () => {
