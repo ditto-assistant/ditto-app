@@ -3350,6 +3350,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <ChevronRight size={16} class="text-muted-foreground shrink-0" />
           </button>
         )
+      case "audio/aac":
+      case "audio/flac":
+      case "audio/m4a":
+      case "audio/mpga":
+      case "audio/pcm":
+      case "audio/x-aac":
+      case "audio/x-m4a":
+      case "audio/x-wav":
       case "audio/wav":
       case "audio/mp3":
       case "audio/webm":
