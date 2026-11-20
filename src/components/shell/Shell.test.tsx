@@ -1679,6 +1679,67 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    "keeps the preview through clipboard fallback on desktop=%s copied=%s",
+    async (desktop, copied) => {
+      const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+        navigator,
+        "clipboard"
+      )
+      const execDescriptor = Object.getOwnPropertyDescriptor(
+        document,
+        "execCommand"
+      )
+      let copiedText = ""
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: undefined,
+      })
+      Object.defineProperty(document, "execCommand", {
+        configurable: true,
+        value: () => {
+          copiedText = (document.activeElement as HTMLTextAreaElement).value
+          return copied
+        },
+      })
+      try {
+        mocks.mainSurface = "chat"
+        setIsDesktop(desktop)
+        render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Show chat details" })
+        )
+        const pane = await screen.findByRole("region", { name: "Chat details" })
+        pane.focus()
+        const { copyTextToClipboard } = await import("@/lib/clipboard")
+        expect(await copyTextToClipboard("file contents fixture")).toBe(copied)
+        flush()
+        expect(copiedText).toBe("file contents fixture")
+        expect(rightSidebarOpen()).toBe(true)
+        expect(pane).toHaveFocus()
+        expect(
+          document.querySelector('textarea[readonly][contenteditable="true"]')
+        ).toBeNull()
+        const composer = screen.getByRole("textbox", { name: "Draft" })
+        composer.focus()
+        await waitFor(() => expect(rightSidebarOpen()).toBe(false))
+        expect(composer).toHaveFocus()
+      } finally {
+        if (clipboardDescriptor)
+          Object.defineProperty(navigator, "clipboard", clipboardDescriptor)
+        else Reflect.deleteProperty(navigator, "clipboard")
+        if (execDescriptor)
+          Object.defineProperty(document, "execCommand", execDescriptor)
+        else delete (document as Partial<Document>).execCommand
+      }
+    }
+  )
+
   it.each(["pointer", "focus"] as const)(
     "dismisses header details when %s moves to the conversation without stealing focus",
     async (method) => {

@@ -1124,7 +1124,7 @@ function ShellHeader(props: {
         return
       if (
         target.closest(
-          "[role='dialog'], [role='alertdialog'], [data-modal-root]"
+          "[data-clipboard-fallback], [role='dialog'], [role='alertdialog'], [data-modal-root]"
         )
       )
         return
