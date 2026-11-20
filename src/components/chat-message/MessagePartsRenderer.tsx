@@ -1625,6 +1625,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const [isPlaying, setIsPlaying] = createSignal(false)
     const [currentTime, setCurrentTime] = createSignal(0)
     const [duration, setDuration] = createSignal(0)
+    const [playbackFailed, setPlaybackFailed] = createSignal(false)
+    let disposed = false
     // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
     let audioRef!: HTMLAudioElement
 
@@ -1634,36 +1636,84 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
       const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
       const handleLoadedMetadata = () => setDuration(audio.duration)
+      const handlePlay = () => {
+        setIsPlaying(true)
+        setPlaybackFailed(false)
+      }
+      const handlePause = () => setIsPlaying(false)
       const handleEnded = () => setIsPlaying(false)
+      const handleError = () => {
+        setIsPlaying(false)
+        setPlaybackFailed(true)
+      }
+      const handleEmptied = () => {
+        setIsPlaying(false)
+        setPlaybackFailed(false)
+        setCurrentTime(0)
+        setDuration(0)
+      }
 
       audio.addEventListener("timeupdate", handleTimeUpdate)
       audio.addEventListener("loadedmetadata", handleLoadedMetadata)
       audio.addEventListener("ended", handleEnded)
+      audio.addEventListener("play", handlePlay)
+      audio.addEventListener("pause", handlePause)
+      audio.addEventListener("error", handleError)
+      audio.addEventListener("emptied", handleEmptied)
 
       return () => {
+        disposed = true
         audio.removeEventListener("timeupdate", handleTimeUpdate)
         audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
         audio.removeEventListener("ended", handleEnded)
+        audio.removeEventListener("play", handlePlay)
+        audio.removeEventListener("pause", handlePause)
+        audio.removeEventListener("error", handleError)
+        audio.removeEventListener("emptied", handleEmptied)
       }
     })
 
-    const handlePlayPause = () => {
+    const handlePlayPause = async () => {
       const audio = audioRef
       if (!audio) return
-
-      if (isPlaying()) {
+      const retrying = playbackFailed() || !!audio.error
+      if (!audio.paused && !retrying) {
         audio.pause()
-      } else {
-        audio.play()
+        return
       }
-      setIsPlaying(!isPlaying())
+
+      const source = audio.src
+      setPlaybackFailed(false)
+      try {
+        // A failed media element keeps its error until explicitly reloaded.
+        if (retrying) audio.load()
+        await audio.play()
+      } catch (error) {
+        if (disposed || audio.src !== source) return
+        // Pausing or changing the source can cancel a pending play request.
+        if (
+          error instanceof DOMException &&
+          error.name === "AbortError" &&
+          !audio.error
+        )
+          return
+        console.error("Audio playback failed:", error)
+        setIsPlaying(false)
+        setPlaybackFailed(true)
+      }
     }
 
     const handleSeek = (
       e: InputEvent & { currentTarget: HTMLInputElement }
     ) => {
       const audio = audioRef
-      if (!audio) return
+      if (
+        !audio ||
+        playbackFailed() ||
+        !Number.isFinite(duration()) ||
+        duration() <= 0
+      )
+        return
 
       const newTime = (parseFloat(e.currentTarget.value) / 100) * duration()
       audio.currentTime = newTime
@@ -1677,6 +1727,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           variant="outline"
           size="sm"
           onClick={handlePlayPause}
+          aria-label={t(
+            playbackFailed()
+              ? msg("Retry audio: {{name}}")
+              : isPlaying()
+                ? msg("Pause audio: {{name}}")
+                : msg("Play audio: {{name}}"),
+            { name: audioProps.filename }
+          )}
           class="shrink-0"
         >
           <Show when={isPlaying()} fallback={<Play size={16} />}>
@@ -1700,6 +1758,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               max="100"
               value={duration() ? (currentTime() / duration()) * 100 : 0}
               onInput={handleSeek}
+              disabled={
+                playbackFailed() ||
+                !Number.isFinite(duration()) ||
+                duration() <= 0
+              }
               class="flex-1 h-2 cursor-pointer accent-foreground"
               aria-label={t(msg("Audio progress"))}
             />
@@ -1707,6 +1770,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               {formatMediaTime(duration())}
             </span>
           </div>
+          <Show when={playbackFailed()}>
+            <p role="alert" class="mt-1 text-xs text-muted-foreground">
+              <T>Could not play this audio. Try again.</T>
+            </p>
+          </Show>
         </div>
       </div>
     )

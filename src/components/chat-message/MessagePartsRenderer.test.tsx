@@ -4907,3 +4907,138 @@ describe("suggested team", () => {
     )
   })
 })
+
+describe("audio attachment playback recovery", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const setupAudio = () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        keyPrefix="audio-recovery"
+        parts={[
+          {
+            type: "audio/wav",
+            content: "/sample.wav",
+            originalFilename: "sample.wav",
+          },
+        ]}
+      />
+    ))
+    const audio = container.querySelector("audio")!
+    let paused = true
+    Object.defineProperty(audio, "paused", {
+      configurable: true,
+      get: () => paused,
+    })
+    const play = vi.spyOn(audio, "play").mockImplementation(async () => {
+      paused = false
+    })
+    const pause = vi.spyOn(audio, "pause").mockImplementation(() => {
+      paused = true
+      fireEvent.pause(audio)
+    })
+    const load = vi
+      .spyOn(audio, "load")
+      .mockImplementation(() => fireEvent.emptied(audio))
+    const button = within(audio.parentElement!).getByRole("button")
+    return {
+      audio,
+      button,
+      play,
+      pause,
+      load,
+      setPaused: (value: boolean) => {
+        paused = value
+      },
+    }
+  }
+
+  it("follows media events rather than showing Pause just because play was requested", async () => {
+    const { audio, button, play, setPaused } = setupAudio()
+    fireEvent.click(button)
+    await Promise.resolve()
+    flush()
+    expect(play).toHaveBeenCalledOnce()
+    expect(button).toHaveAccessibleName("Play audio: sample.wav")
+    fireEvent.play(audio)
+    flush()
+    expect(button).toHaveAccessibleName("Pause audio: sample.wav")
+    setPaused(true)
+    fireEvent.pause(audio)
+    flush()
+    expect(button).toHaveAccessibleName("Play audio: sample.wav")
+    fireEvent.play(audio)
+    fireEvent.ended(audio)
+    flush()
+    expect(button).toHaveAccessibleName("Play audio: sample.wav")
+  })
+
+  it("reports rejected playback and reloads a failed resource when retried", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const { audio, button, play, load } = setupAudio()
+    let mediaError: MediaError | null = null
+    Object.defineProperty(audio, "error", {
+      configurable: true,
+      get: () => mediaError,
+    })
+    play.mockImplementationOnce(() => {
+      mediaError = { code: 4, message: "Source unavailable" } as MediaError
+      const failed = Promise.reject(
+        new DOMException("Source unavailable", "NotSupportedError")
+      )
+      // Keep the red control's unhandled rejection from escaping the test runner.
+      void failed.catch(() => {})
+      return failed
+    })
+    fireEvent.click(button)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not play this audio"
+    )
+    expect(button).toHaveAccessibleName("Retry audio: sample.wav")
+    expect(audio.paused).toBe(true)
+    load.mockImplementation(() => {
+      mediaError = null
+      fireEvent.emptied(audio)
+    })
+    fireEvent.click(button)
+    await Promise.resolve()
+    fireEvent.play(audio)
+    flush()
+    expect(load).toHaveBeenCalledOnce()
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(button).toHaveAccessibleName("Pause audio: sample.wav")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    fireEvent.error(audio)
+    flush()
+    expect(button).toHaveAccessibleName("Retry audio: sample.wav")
+    // Media errors can leave `paused` false: retry must still reload immediately.
+    fireEvent.click(button)
+    await Promise.resolve()
+    flush()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(play).toHaveBeenCalledTimes(3)
+  })
+
+  it("does not report a pending play cancelled by an intentional pause as a failure", async () => {
+    const { audio, button, play, pause, setPaused } = setupAudio()
+    let cancel!: (error: DOMException) => void
+    const pending = new Promise<void>((_resolve, reject) => {
+      cancel = reject
+    })
+    void pending.catch(() => {})
+    play.mockImplementationOnce(() => {
+      setPaused(false)
+      return pending
+    })
+    fireEvent.click(button)
+    fireEvent.play(audio)
+    flush()
+    fireEvent.click(button)
+    cancel(new DOMException("Playback cancelled", "AbortError"))
+    await Promise.resolve()
+    flush()
+    expect(pause).toHaveBeenCalledOnce()
+    expect(button).toHaveAccessibleName("Play audio: sample.wav")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+})
