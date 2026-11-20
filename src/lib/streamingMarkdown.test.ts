@@ -45,6 +45,18 @@ describe("closeStreamingMarkdown", () => {
     expect(closeStreamingMarkdown(ready)).toBe(ready)
   })
 
+  it("shows a table whose delimiter cells use fewer than three dashes", () => {
+    for (const ready of [
+      "| Area | Owner |\n| :-- | --: |\n| Billing | Maya",
+      "| Area | Owner |\n|-|:-:|\n| Billing | Maya",
+    ]) {
+      expect(closeStreamingMarkdown(ready)).toBe(ready)
+    }
+    expect(closeStreamingMarkdown("Plan\n\n| Area | Owner |\n| :-- | -")).toBe(
+      "Plan\n\n"
+    )
+  })
+
   it("drops a list marker whose item has not arrived", () => {
     expect(closeStreamingMarkdown("1. Freeze scope\n2.")).toBe(
       "1. Freeze scope"

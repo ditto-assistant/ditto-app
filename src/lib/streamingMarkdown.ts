@@ -69,7 +69,8 @@ function trimPartialLink(tail: string): string {
   return tail
 }
 
-const DELIMITER_CELL = /^\s*:?-{3,}:?\s*$/
+// GFM needs only one dash per delimiter cell: "| :-- | -: |" is a table.
+const DELIMITER_CELL = /^\s*:?-+:?\s*$/
 
 function tableCells(line: string): string[] {
   return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|")

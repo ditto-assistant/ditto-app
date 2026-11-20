@@ -1,6 +1,6 @@
 import { queryData } from "@/lib/queryData"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
-import { marked, Marked, type Tokens } from "marked"
+import { marked, Marked, type Token, type Tokens } from "marked"
 import { closeStreamingMarkdown } from "@/lib/streamingMarkdown"
 import {
   createEffect,
@@ -395,25 +395,33 @@ export const sanitizeStyledHtmlInMarkdown = (markdown: string) =>
     renderSafeStyledHtml(match)
   )
 
-/** Marked can hoist text out of inline styled spans when wrapping them in paragraphs. */
-export const repairStyledInlineSpansInParsedMarkdown = (html: string) => {
-  const container = inertDocument.createElement("div")
-  container.innerHTML = html
+const inlineOpeningTagPattern = /^<([a-z][a-z0-9]*)\b/i
+const inlineClosingTagPattern = /^<\/([a-z][a-z0-9]*)\s*>$/i
 
-  container
-    .querySelectorAll("span.markdown-html-inline, mark.markdown-html-inline")
-    .forEach((element) => {
-      const next = element.nextSibling
-      if (next?.nodeType !== Node.TEXT_NODE) return
-
-      const text = next.textContent ?? ""
-      if (!text) return
-
-      element.appendChild(document.createTextNode(text))
-      next.remove()
-    })
-
-  return container.innerHTML
+/**
+ * Inline raw HTML reaches the renderer one tag at a time: "a <b>bold</b> word"
+ * is the tokens `<b>`, `bold` and `</b>`. Rendering each tag as a whole
+ * element would close `<b>` before its text, so an opening tag renders as the
+ * sanitized element's opening tag alone and a closing tag as itself. The
+ * block's final DOMPurify pass balances whatever is left open, so a tag can
+ * never reach past the block it is in.
+ */
+const renderSafeInlineHtmlTag = (tag: string) => {
+  const closing = inlineClosingTagPattern.exec(tag.trim())
+  if (closing) {
+    const name = closing[1]!.toUpperCase()
+    return styledHtmlTags.has(name) && name !== "BR" && name !== "HR"
+      ? `</${name.toLowerCase()}>`
+      : ""
+  }
+  const rendered = renderSafeStyledHtml(tag)
+  const name = inlineOpeningTagPattern.exec(tag.trim())?.[1]?.toLowerCase()
+  const end = `</${name}>`
+  // A tag the sanitizer rebuilt as something else (a Ditto link button) or
+  // dropped is kept as rendered.
+  return name && rendered.startsWith(`<${name}`) && rendered.endsWith(end)
+    ? rendered.slice(0, -end.length)
+    : rendered
 }
 
 const allowedLinkTextTags = new Set(["EM", "STRONG", "U"])
@@ -661,8 +669,8 @@ marked.use({
       const escapedCode = escapeHtml(text)
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },
-    html({ text }: { text: string }) {
-      return renderSafeStyledHtml(text)
+    html({ text, block }: Tokens.HTML | Tokens.Tag) {
+      return block ? renderSafeStyledHtml(text) : renderSafeInlineHtmlTag(text)
     },
     link({
       href,
@@ -766,11 +774,15 @@ const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
   ADD_TAGS: ["semantics", "annotation"],
 }
 
+// A purifier of its own with the config set once: passing a config to every
+// sanitize call makes DOMPurify rebuild its allowlists each time, a large
+// share of the time spent on a streaming block. Its own instance also keeps
+// this config away from the app's other DOMPurify callers.
+const markdownPurifier = DOMPurify(window)
+markdownPurifier.setConfig(renderedMarkdownPurifyConfig)
+
 const sanitizeRenderedMarkdown = (parsed: string) =>
-  DOMPurify.sanitize(
-    repairStyledInlineSpansInParsedMarkdown(parsed),
-    renderedMarkdownPurifyConfig
-  )
+  markdownPurifier.sanitize(parsed)
 
 // Rendered HTML of one top-level block, by everything that decides it: the
 // block's source, whether math is on and typeset, and the document's link
@@ -784,8 +796,17 @@ const blockHtmlCache = new BlockHtmlCache()
  * same HTML a single marked.parse of the source produces: this marked
  * instance has no hooks or walkTokens, and its parser renders tokens
  * independently.
+ *
+ * While `streaming`, the last block is still being written: each pass sees a
+ * new version of it that no later pass asks for again, so it is rendered
+ * without entering the cache. Caching it kept every intermediate version of
+ * a long code block alive until the LRU evicted it.
  */
-export const renderMarkdownBlocks = (source: string, math = false) => {
+export const renderMarkdownBlocks = (
+  source: string,
+  math = false,
+  streaming = false
+) => {
   const run = () => {
     const preprocessed = decorateContextMentionsForMarkdown(
       sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
@@ -800,11 +821,22 @@ export const renderMarkdownBlocks = (source: string, math = false) => {
     const brands = /ditto-context:\/\/mcp_server\//.test(preprocessed)
       ? brandedConnectorsVersion()
       : 0
-    return tokens.map((token) =>
-      blockHtmlCache.get(
-        `${mode}\u0000${brands}\u0000${links}\u0000${token.raw}`,
-        () => sanitizeRenderedMarkdown(marked.parser([token]) as string)
-      )
+    const render = (token: Token) =>
+      sanitizeRenderedMarkdown(marked.parser([token]) as string)
+    let growing = -1
+    if (streaming)
+      for (let index = tokens.length - 1; index >= 0; index -= 1)
+        if (tokens[index]!.type !== "space") {
+          growing = index
+          break
+        }
+    return tokens.map((token, index) =>
+      index === growing
+        ? render(token)
+        : blockHtmlCache.get(
+            `${mode}\u0000${brands}\u0000${links}\u0000${token.raw}`,
+            () => render(token)
+          )
     )
   }
   return math ? withMath(run) : run()
@@ -934,7 +966,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const source = parseSource()
     if (!source) return [] as string[]
     const markdown = props.streaming ? closeStreamingMarkdown(source) : source
-    return renderMarkdownBlocks(markdown, !!props.math)
+    return renderMarkdownBlocks(markdown, !!props.math, !!props.streaming)
   })
   // The whole rendered document; it changes whenever a block does, which is
   // when the mention hydrators below must look at the DOM again.
