@@ -73,6 +73,8 @@ interface ComposeContextType {
   setAudios: Setter<File[]>
   /** Clear only these attachment revisions when their send is accepted. */
   captureAttachmentConsumption: () => () => void
+  /** Keep asynchronously validated files with the draft that selected them. */
+  captureDocumentAttachmentTarget: () => (files: readonly File[]) => void
   editingMessage: Accessor<MessageEditDraft | null>
   beginMessageEdit: (
     pairID: string,
@@ -217,6 +219,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // departure, while saved chat drafts survive navigation and layout remounts.
   const attachmentDrafts = new Map<string, AttachmentDraft>()
   let previousAttachmentScope: { key: string; temporary: boolean } | null = null
+  let attachmentScopeEpoch = 0
   const [appliedAttachmentScope, setAppliedAttachmentScope] = createSignal("")
   const readAttachments = (): AttachmentDraft => ({
     images: images(),
@@ -281,6 +284,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         (previousAttachmentScope &&
           previousAttachmentScope.key !== attachments.key)
       ) {
+        attachmentScopeEpoch += 1
         if (
           !accountChanged &&
           previousAttachmentScope &&
@@ -422,6 +426,43 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         documents:
           current.documents === captured.documents ? [] : current.documents,
         audios: current.audios === captured.audios ? [] : current.audios,
+      }
+      if (active) applyAttachments(next)
+      else rememberAttachments(scope.key, next)
+    }
+  }
+
+  const captureDocumentAttachmentTarget = () => {
+    flush()
+    const scope = attachmentScope()
+    const account = previousAccountScope
+    const epoch = attachmentScopeEpoch
+    const edit = editingMessage()
+    const ready = scope.temporary || activeGraph().ready
+    return (files: readonly File[]) => {
+      flush()
+      if (!ready || files.length === 0 || account !== previousAccountScope)
+        return
+      const active = previousAttachmentScope?.key === scope.key
+      // Temporary departures end the file intent, even if that chat reopens.
+      if (scope.temporary && (!active || epoch !== attachmentScopeEpoch)) return
+      if (edit && (!active || editingMessage() !== edit)) return
+      // Selecting a file before beginning an edit belongs to the ordinary
+      // draft behind it, not to the message now being edited.
+      if (active && !edit && composerBeforeEdit) {
+        composerBeforeEdit.documents = [
+          ...composerBeforeEdit.documents,
+          ...files,
+        ]
+        return
+      }
+      const current = active
+        ? readAttachments()
+        : attachmentDrafts.get(scope.key)
+      const next: AttachmentDraft = {
+        images: current?.images ?? [],
+        documents: [...(current?.documents ?? []), ...files],
+        audios: current?.audios ?? [],
       }
       if (active) applyAttachments(next)
       else rememberAttachments(scope.key, next)
@@ -614,6 +655,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         audios: () => (attachmentsReady() ? audios() : []),
         setAudios,
         captureAttachmentConsumption,
+        captureDocumentAttachmentTarget,
         editingMessage,
         beginMessageEdit,
         cancelMessageEdit,
