@@ -173,23 +173,43 @@ const perChunk = async (name: StreamFixtureName, chunkSize: number) => {
   await settle()
   const script: number[] = []
   const withLayout: number[] = []
+  // Proof the timed window holds the render: chunks whose DOM changed
+  // synchronously inside it, and chunks whose change only showed up later.
+  const mutations = new MutationObserver(() => undefined)
+  mutations.observe(message.container, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  })
+  let mutatedInWindow = 0
+  let mutatedLate = 0
   let current = ""
   for (const chunk of chunks) {
     current += chunk
+    mutatedLate += mutations.takeRecords().length > 0 ? 1 : 0
     const start = performance.now()
     message.setSource(current)
     flush()
     const rendered = performance.now()
     void message.container.offsetHeight
     const laidOut = performance.now()
+    mutatedInWindow += mutations.takeRecords().length > 0 ? 1 : 0
     script.push(rendered - start)
     withLayout.push(laidOut - start)
   }
+  mutations.disconnect()
   message.setStreaming(false)
   flush()
   await settle()
   const finalText = (message.container.textContent ?? "").length
-  return { chunks: chunks.length, script, withLayout, finalText }
+  return {
+    chunks: chunks.length,
+    script,
+    withLayout,
+    finalText,
+    mutatedInWindow,
+    mutatedLate,
+  }
 }
 
 /**

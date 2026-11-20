@@ -246,6 +246,8 @@ type ChunkRun = {
   script: number[]
   withLayout: number[]
   finalText: number
+  mutatedInWindow: number
+  mutatedLate: number
 }
 if (ONLY.has("chunks")) {
   const fixtures = ["shortReply", "longMixed", "longCode", "bigTable"]
@@ -282,6 +284,8 @@ if (ONLY.has("chunks")) {
             tailMedianWithLayout: median(tail),
             totalWithLayout: sum(r.withLayout),
             finalText: r.finalText,
+            mutatedInWindow: r.mutatedInWindow,
+            mutatedLate: r.mutatedLate,
           }
         })
         const pick = (key: keyof (typeof per)[number]) =>
@@ -298,6 +302,8 @@ if (ONLY.has("chunks")) {
             tailMedianWithLayoutMs: pick("tailMedianWithLayout"),
             totalWithLayoutMs: pick("totalWithLayout"),
             finalTextChars: pick("finalText"),
+            chunksRenderedInWindow: pick("mutatedInWindow"),
+            chunksRenderedLate: pick("mutatedLate"),
           },
         ]
       })
