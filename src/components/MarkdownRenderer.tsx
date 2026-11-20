@@ -31,7 +31,30 @@ import {
   resolveContextMentionDisplay,
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
-import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
+import {
+  markdownMath,
+  mathRendererReady,
+  renderTexHtml,
+  withMath,
+} from "@/lib/markdownMath"
+import {
+  createSanitizingFormatter,
+  isWordsCodeHeader,
+  loadWords,
+  markdownEngine,
+  prepareWordsSource,
+  readHookElement,
+  mathSourceKey,
+  type PreparedWordsSource,
+  rawHtmlPlaceholderIndex,
+  WORDS_BLOCKED_IMAGE,
+  WORDS_LINK_PREFIX,
+  wordsCodeBlockBody,
+  type WordsHtmlModule,
+  type WordsHtmlOptions,
+  wordsModule,
+  wordsUrlTransform,
+} from "@/lib/wordsMarkdown"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { isShareId } from "@/lib/memoryLinks"
@@ -484,10 +507,24 @@ const blurButtonBeforePanelOpen = (button: HTMLButtonElement) => {
   button.blur()
 }
 
+/** Link text HTML another renderer produced, reduced to the link-text allowlist. */
+const sanitizeRenderedLinkText = (html: string) => {
+  const template = document.createElement("template")
+  template.innerHTML = html
+  const rendered = Array.from(template.content.childNodes)
+    .map((node) => sanitizeLinkTextNode(node))
+    .join("")
+  const accessible = (template.content.textContent ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+  return { rendered, accessible }
+}
+
 export const renderDittoLinkButton = ({
   kind,
   id,
   text,
+  renderedLinkText,
   title,
   agentId,
   extraAttributes = "",
@@ -495,6 +532,8 @@ export const renderDittoLinkButton = ({
   kind: DittoLinkKind
   id: string
   text: string
+  /** Link text already rendered to HTML (Words); replaces parsing `text`. */
+  renderedLinkText?: { rendered: string; accessible: string }
   title?: string | null
   agentId?: string
   /** Extra HTML attribute string spliced into the <button> opening tag.
@@ -502,8 +541,10 @@ export const renderDittoLinkButton = ({
       contenteditable="false" and data-markdown-link for round-tripping. */
   extraAttributes?: string
 }) => {
-  const renderedText = renderLinkText(text)
-  const accessibleText = escapeHtmlAttribute(getAccessibleLinkText(text))
+  const renderedText = renderedLinkText?.rendered ?? renderLinkText(text)
+  const accessibleText = escapeHtmlAttribute(
+    renderedLinkText?.accessible ?? getAccessibleLinkText(text)
+  )
   const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
   const escapedId = escapeHtmlAttribute(id)
   const escapedAgent = agentId
@@ -620,20 +661,16 @@ export const isSafeLinkHref = (href: string) =>
 export const isSafeImageSrc = (src: string) =>
   isSafeUrl(src, allowedImageSchemes)
 
-// Configure marked with custom renderer using marked.use() (v5+ API)
-marked.use({
-  gfm: true,
-  breaks: true,
-  renderer: {
-    code({ text, lang }: { text: string; lang?: string }) {
-      const language = normalizeCodeLanguage(lang)
-      const languageClass = language || "text"
-      const languageLabel = language
-        ? `<div class="code-block-header"><span class="code-language-label">${escapeHtml(language)}</span></div>`
-        : ""
-      const escapedCode = escapeHtml(text)
+// The markup below is shared by the marked renderers and the Words hooks
+// (DITTO-3034 experiment), so both engines draw the same DOM.
 
-      return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtmlAttribute(language)}"` : ""}>
+const codeBlockHtml = (language: string, escapedCode: string) => {
+  const languageClass = language || "text"
+  const languageLabel = language
+    ? `<div class="code-block-header"><span class="code-language-label">${escapeHtml(language)}</span></div>`
+    : ""
+
+  return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtmlAttribute(language)}"` : ""}>
         ${languageLabel}
         <div class="copy-button-container">
           <button class="copy-button" title="Copy code" aria-label="Copy code to clipboard">
@@ -644,22 +681,126 @@ marked.use({
           <pre><code class="language-${languageClass}">${escapedCode}</code></pre>
         </div>
       </div>`
-    },
-    blockquote({ tokens }: Tokens.Blockquote) {
-      const body = this.parser.parse(tokens) as string
-      // Agent replies often put copy-worthy prose in quotes, so quotes get a
-      // copy button like code blocks. The rendered plain text (not the raw
-      // markdown) is what lands on the clipboard.
-      return `<div class="blockquote-wrapper">
+}
+
+// Agent replies often put copy-worthy prose in quotes, so quotes get a copy
+// button like code blocks. The rendered plain text (not the raw markdown) is
+// what lands on the clipboard.
+const blockquoteHtml = (body: string) => `<div class="blockquote-wrapper">
         <button class="quote-copy-button" title="Copy quote" aria-label="Copy quote to clipboard">
           <svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg>
         </button>
         <blockquote>${body}</blockquote>
       </div>`
+
+const inlineCodeHtml = (escapedCode: string) =>
+  `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
+
+/**
+ * A markdown link. `text` is the link's markdown source (marked); Words
+ * passes `rendered`, the link text it already turned into HTML.
+ */
+const renderMarkdownLink = ({
+  href,
+  title,
+  text,
+  rendered,
+}: {
+  href: string
+  title?: string | null
+  text: string
+  rendered?: string
+}) => {
+  const contextMention = href.match(
+    /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory|workflow)\/(.+)$/
+  )
+  if (contextMention) {
+    const kind = contextMention[1] as ContextMentionKind
+    const id = contextMention[2] ?? ""
+    const display = resolveContextMentionDisplay(kind, id)
+    const fileId = kind === "artifact" ? artifactMentionId(id) : null
+    if (fileId)
+      return renderDittoLinkButton({
+        kind: "artifact",
+        id: fileId,
+        text: "Attached file",
+        extraAttributes: `data-context-file-id="${fileId}"`,
+      })
+    const label = escapeHtml(display.label)
+    const accessibleLabel = escapeHtmlAttribute(display.accessibleLabel)
+    const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
+    // A memory reference: MarkdownMemoryMention relabels it with the
+    // linked turn's title once the share is read.
+    // A memory id that is not a share id cannot be a link; render it as
+    // a plain mention rather than letting the generic branch link it.
+    if (kind === "memory" && !isShareId(id))
+      return `<span class="context-mention integration-mention integration-mention-memory" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
+    if (kind === "memory" && display.href)
+      return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention memory-mention" data-memory-share-id="${id}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></a>`
+    if (display.href) {
+      return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
+    }
+    const classKind = kind === "mcp_server" ? "mcp" : kind
+    return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
+  }
+  const renderedLinkText =
+    rendered === undefined ? undefined : sanitizeRenderedLinkText(rendered)
+  const dittoLink = parseDittoLink(href)
+  if (dittoLink) {
+    return renderDittoLinkButton({
+      kind: dittoLink.kind,
+      id: dittoLink.id,
+      agentId: dittoLink.agentId,
+      text,
+      renderedLinkText,
+      title,
+    })
+  }
+  const renderedText = renderedLinkText?.rendered ?? renderLinkText(text)
+  // Disallowed schemes (javascript:, data:, ...) render as plain text.
+  if (!isSafeLinkHref(href ?? "")) {
+    return renderedText
+  }
+  // Regular links - open in new tab
+  const escapedHref = href ? escapeHtmlAttribute(href) : ""
+  const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+  return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer"${escapedTitle}>${renderedText}</a>`
+}
+
+const renderMarkdownImage = ({
+  href,
+  title,
+  text,
+}: {
+  href: string
+  title?: string | null
+  text: string
+}) => {
+  // Disallowed schemes render as the alt text instead of an <img>.
+  if (!isSafeImageSrc(href ?? "")) {
+    return text ? escapeHtml(text) : ""
+  }
+  const escapedHref = href ? escapeHtmlAttribute(href) : ""
+  const escapedAlt = text ? escapeHtmlAttribute(text) : ""
+  const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+  // The `loaded` class is added by a delegated listener, not an inline
+  // handler, so rendered markdown never needs inline script.
+  return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
+}
+
+// Configure marked with custom renderer using marked.use() (v5+ API)
+marked.use({
+  gfm: true,
+  breaks: true,
+  renderer: {
+    code({ text, lang }: { text: string; lang?: string }) {
+      return codeBlockHtml(normalizeCodeLanguage(lang), escapeHtml(text))
+    },
+    blockquote({ tokens }: Tokens.Blockquote) {
+      return blockquoteHtml(this.parser.parse(tokens) as string)
     },
     codespan({ text }: { text: string }) {
-      const escapedCode = escapeHtml(text)
-      return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
+      return inlineCodeHtml(escapeHtml(text))
     },
     html({ text }: { text: string }) {
       return renderSafeStyledHtml(text)
@@ -673,57 +814,7 @@ marked.use({
       title?: string | null
       text: string
     }) {
-      const contextMention = href.match(
-        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory|workflow)\/(.+)$/
-      )
-      if (contextMention) {
-        const kind = contextMention[1] as ContextMentionKind
-        const id = contextMention[2] ?? ""
-        const display = resolveContextMentionDisplay(kind, id)
-        const fileId = kind === "artifact" ? artifactMentionId(id) : null
-        if (fileId)
-          return renderDittoLinkButton({
-            kind: "artifact",
-            id: fileId,
-            text: "Attached file",
-            extraAttributes: `data-context-file-id="${fileId}"`,
-          })
-        const label = escapeHtml(display.label)
-        const accessibleLabel = escapeHtmlAttribute(display.accessibleLabel)
-        const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
-        // A memory reference: MarkdownMemoryMention relabels it with the
-        // linked turn's title once the share is read.
-        // A memory id that is not a share id cannot be a link; render it as
-        // a plain mention rather than letting the generic branch link it.
-        if (kind === "memory" && !isShareId(id))
-          return `<span class="context-mention integration-mention integration-mention-memory" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
-        if (kind === "memory" && display.href)
-          return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention memory-mention" data-memory-share-id="${id}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></a>`
-        if (display.href) {
-          return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
-        }
-        const classKind = kind === "mcp_server" ? "mcp" : kind
-        return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
-      }
-      const dittoLink = parseDittoLink(href)
-      if (dittoLink) {
-        return renderDittoLinkButton({
-          kind: dittoLink.kind,
-          id: dittoLink.id,
-          agentId: dittoLink.agentId,
-          text,
-          title,
-        })
-      }
-      // Disallowed schemes (javascript:, data:, ...) render as plain text.
-      if (!isSafeLinkHref(href ?? "")) {
-        return renderLinkText(text)
-      }
-      // Regular links - open in new tab
-      const escapedHref = href ? escapeHtmlAttribute(href) : ""
-      const renderedText = renderLinkText(text)
-      const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
-      return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer"${escapedTitle}>${renderedText}</a>`
+      return renderMarkdownLink({ href, title, text })
     },
     image({
       href,
@@ -734,16 +825,7 @@ marked.use({
       title?: string | null
       text: string
     }) {
-      // Disallowed schemes render as the alt text instead of an <img>.
-      if (!isSafeImageSrc(href ?? "")) {
-        return text ? escapeHtml(text) : ""
-      }
-      const escapedHref = href ? escapeHtmlAttribute(href) : ""
-      const escapedAlt = text ? escapeHtmlAttribute(text) : ""
-      const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
-      // The `loaded` class is added by a delegated listener, not an inline
-      // handler, so rendered markdown never needs inline script.
-      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
+      return renderMarkdownImage({ href, title, text })
     },
   },
 })
@@ -808,6 +890,199 @@ export const renderMarkdownBlocks = (source: string, math = false) => {
     )
   }
   return math ? withMath(run) : run()
+}
+
+// ---------------------------------------------------------------------------
+// Words (DITTO-3034 experiment, off by default; see src/lib/wordsMarkdown.ts)
+
+const sanitizeWordsHtml = (html: string) =>
+  DOMPurify.sanitize(html, renderedMarkdownPurifyConfig)
+
+// Hooks receive the HTML of one element Words generated and return ours.
+// Order matters: each hook sees what the earlier ones returned. Raw-HTML
+// placeholders (inline code) are swapped first so their links and quotes get
+// the same treatment; the anchor hook, which inserts Ditto buttons, runs last.
+const wordsHooks = (
+  prepared: () => PreparedWordsSource
+): NonNullable<WordsHtmlOptions["components"]> => ({
+  inlineCode: (html) => {
+    const element = readHookElement(html, "code")
+    if (!element) return html
+    const placeholder = rawHtmlPlaceholderIndex(element.inner)
+    if (placeholder !== undefined) return prepared().html[placeholder] ?? ""
+    return inlineCodeHtml(element.inner)
+  },
+  blockquote: (html) => {
+    const element = readHookElement(html, "blockquote")
+    return element ? blockquoteHtml(element.inner) : html
+  },
+  div: (html) => {
+    // Code blocks: Words' header and buttons give way to ours.
+    if (isWordsCodeHeader(html)) return ""
+    const element = readHookElement(html, "div")
+    if (element?.attributes.get("data-markdown") !== "code-block") return html
+    // Words labels a fence with no language "text", like an explicit one.
+    const language = normalizeCodeLanguage(
+      element.attributes.get("data-language")
+    )
+    return codeBlockHtml(
+      language === "text" ? "" : language,
+      wordsCodeBlockBody(element.inner)
+    )
+  },
+  svg: (html) => {
+    const element = readHookElement(html, "svg")
+    const kind = element?.attributes.get("data-markdown")
+    if (!element || (kind !== "math" && kind !== "math-display")) return html
+    const tex = element.attributes.get("aria-label") ?? ""
+    const display = kind === "math-display"
+    return renderTexHtml(
+      tex,
+      display,
+      html,
+      prepared().math.get(mathSourceKey(tex, display))
+    )
+  },
+  img: (html) => {
+    const element = readHookElement(html, "img")
+    const src = element?.attributes.get("src")
+    if (!element || !src) return ""
+    const alt = element.attributes.get("alt") ?? ""
+    // A source the URL check refused: the alt text, as marked renders it.
+    if (src === WORDS_BLOCKED_IMAGE) return escapeHtml(alt)
+    return renderMarkdownImage({
+      href: src,
+      title: element.attributes.get("title"),
+      text: alt,
+    })
+  },
+  a: (html) => {
+    const element = readHookElement(html, "a")
+    if (!element) return html
+    const href = element.attributes.get("href")
+    // No href: an unsafe scheme Words dropped, or a destination still
+    // arriving. Either way, the text alone.
+    if (href === undefined)
+      return sanitizeRenderedLinkText(element.inner).rendered
+    const title = element.attributes.get("title")
+    if (href.startsWith(WORDS_LINK_PREFIX)) {
+      let dittoHref = ""
+      try {
+        dittoHref = decodeURIComponent(href.slice(WORDS_LINK_PREFIX.length))
+      } catch {
+        return sanitizeRenderedLinkText(element.inner).rendered
+      }
+      return renderMarkdownLink({
+        href: dittoHref,
+        title,
+        text: "",
+        rendered: element.inner,
+      })
+    }
+    // Footnote references and back-links stay in-page.
+    if (href.startsWith("#")) return html
+    return renderMarkdownLink({
+      href,
+      title,
+      text: "",
+      rendered: element.inner,
+    })
+  },
+})
+
+let wordsInstances = 0
+
+type WordsDomRenderer = ReturnType<WordsHtmlModule["createDomRenderer"]>
+
+/**
+ * The markdown container when Words renders it. Words' DOM renderer owns the
+ * children: completed blocks keep their nodes, and only the changing tail is
+ * patched as the source grows.
+ */
+function WordsMarkdownBlocks(props: {
+  words: WordsHtmlModule
+  source: string
+  streaming: boolean
+  math: boolean
+  class: string
+  onClick: (event: MouseEvent) => void
+  ref: (element: HTMLDivElement) => void
+  onRender: (element: HTMLDivElement) => void
+}) {
+  const element = (
+    <div class={props.class} onClick={props.onClick} />
+  ) as HTMLDivElement
+  element.addEventListener("load", markLoadedMarkdownImage, true)
+  props.ref(element)
+
+  const idPrefix = `md${++wordsInstances}-`
+  let prepared: PreparedWordsSource = { source: "", html: [], math: new Map() }
+  let renderer: WordsDomRenderer | undefined
+  let typesetWith: boolean | undefined
+  let brandsSeen: number | undefined
+
+  const mount = (words: WordsHtmlModule, math: boolean) => {
+    renderer?.disconnect()
+    element.replaceChildren()
+    const options: WordsHtmlOptions = {
+      math,
+      controls: false,
+      lineNumbers: false,
+      idPrefix,
+      urlTransform: wordsUrlTransform(isSafeLinkHref, isSafeImageSrc),
+      components: wordsHooks(() => prepared),
+    }
+    renderer = words.createDomRenderer(
+      element,
+      options,
+      createSanitizingFormatter(words, options, sanitizeWordsHtml)
+    )
+    renderer.connect()
+  }
+  onCleanup(() => renderer?.disconnect())
+
+  createRenderEffect(
+    () => {
+      const source = props.source
+      const math = !!props.math
+      return {
+        words: props.words,
+        source,
+        math,
+        streaming: !!props.streaming,
+        onRender: props.onRender,
+        // Math typesets with KaTeX once it has loaded (Words' SVG until
+        // then); a branded connector mention draws as its app once the
+        // server list has loaded. Either change re-renders completed blocks.
+        katex: math && /\$|\\[([]/.test(source) && mathRendererReady(),
+        brands: /ditto-context:\/\/mcp_server\/|@mcp:/.test(source)
+          ? brandedConnectorsVersion()
+          : 0,
+      }
+    },
+    ({ words, source, math, streaming, onRender, katex, brands }) => {
+      if (
+        renderer === undefined ||
+        katex !== typesetWith ||
+        brands !== brandsSeen
+      )
+        mount(words, math)
+      typesetWith = katex
+      brandsSeen = brands
+      prepared = prepareWordsSource(source, {
+        streaming,
+        math,
+        decorate: (markdown) =>
+          decorateContextMentionsForMarkdown(
+            decodeEscapedSafeMarkdownHtml(markdown)
+          ),
+        renderHtml: renderSafeStyledHtml,
+      })
+      renderer!.update(prepared.source, streaming, streaming)
+      onRender(element)
+    }
+  )
+  return element
 }
 
 const markLoadedMarkdownImage = (event: Event) => {
@@ -896,7 +1171,11 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   // first change IMMEDIATELY (so static content — the common case — is identical
   // to before, no first-paint delay) and then at most once per window plus a
   // final trailing parse, bounding streaming work without a `streaming` prop.
-  const MARKDOWN_THROTTLE_MS = 60
+  // The DITTO-3034 benchmark page overrides the window to measure each
+  // engine per chunk; the app never sets it.
+  const MARKDOWN_THROTTLE_MS =
+    (globalThis as { __dittoMarkdownThrottleMs?: number })
+      .__dittoMarkdownThrottleMs ?? 60
   const currentSource = () =>
     typeof props.children === "string" ? props.children : ""
   const [parseSource, setParseSource] = createSignal(currentSource())
@@ -928,21 +1207,74 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     if (trailingTimer) clearTimeout(trailingTimer)
   })
 
+  // DITTO-3034 experiment: Words renders once it has loaded; until then, and
+  // wherever it cannot run, marked does.
+  const wordsEnabled = markdownEngine === "words"
+  if (wordsEnabled) void loadWords()
+  const activeWords = () => (wordsEnabled ? wordsModule() : undefined)
+
   // The rendered blocks. Math re-renders once KaTeX has loaded (until then
   // it shows its TeX source); renderMarkdownBlocks reads that signal.
   const blocks = createMemo(() => {
+    if (activeWords()) return [] as string[]
     const source = parseSource()
     if (!source) return [] as string[]
     const markdown = props.streaming ? closeStreamingMarkdown(source) : source
     return renderMarkdownBlocks(markdown, !!props.math)
   })
+
+  // Words writes the DOM itself, so its mentions are read from the DOM after
+  // each render; `rendered` changes whenever that DOM may have.
+  // Written from WordsMarkdownBlocks' render effect, which first runs while
+  // the component is being created (an owned scope).
+  const [wordsRender, setWordsRender] = createSignal(
+    {
+      rendered: 0,
+      memory: [] as string[],
+      files: [] as string[],
+    },
+    { ownedWrite: true }
+  )
+  const sameIds = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && a.every((id, index) => id === b[index])
+  const onWordsRender = (element: HTMLDivElement) => {
+    const read = (attribute: string, value: (node: HTMLElement) => string) => [
+      ...new Set(
+        Array.from(
+          element.querySelectorAll<HTMLElement>(`[${attribute}]`),
+          value
+        )
+      ),
+    ]
+    const memory = read(
+      "data-memory-share-id",
+      (node) => node.dataset.memoryShareId!
+    )
+    const files = read(
+      "data-context-file-id",
+      (node) => node.dataset.contextFileId!
+    )
+    setWordsRender((previous) => ({
+      rendered: previous.rendered + 1,
+      memory: sameIds(previous.memory, memory) ? previous.memory : memory,
+      files: sameIds(previous.files, files) ? previous.files : files,
+    }))
+  }
+
   // The whole rendered document; it changes whenever a block does, which is
   // when the mention hydrators below must look at the DOM again.
-  const htmlContent = createMemo(() => blocks().join(""))
+  const htmlContent = createMemo(() =>
+    activeWords() ? `words:${wordsRender().rendered}` : blocks().join("")
+  )
 
   let contentElement: HTMLDivElement | undefined
-  const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>
+  const mentionIds = (
+    attribute: string,
+    read: (node: HTMLElement) => string,
+    fromWords: () => string[]
+  ) =>
     createMemo(() => {
+      if (activeWords()) return fromWords()
       const found = new Set<string>()
       for (const html of blocks()) {
         if (!html.includes(`${attribute}=`)) continue
@@ -952,11 +1284,13 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     })
   const memoryMentionIds = mentionIds(
     "data-memory-share-id",
-    (node) => node.dataset.memoryShareId!
+    (node) => node.dataset.memoryShareId!,
+    () => wordsRender().memory
   )
   const fileMentionIds = mentionIds(
     "data-context-file-id",
-    (node) => node.dataset.contextFileId!
+    (node) => node.dataset.contextFileId!,
+    () => wordsRender().files
   )
 
   // Handle copy button clicks via event delegation
@@ -1079,14 +1413,34 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
   return (
     <Show when={hasContent()}>
-      <MarkdownBlocks
-        blocks={blocks()}
-        class={`markdown-content ${cssClass()}`}
-        onClick={handleClick}
-        ref={(element) => {
-          contentElement = element
-        }}
-      />
+      <Show
+        when={activeWords()}
+        fallback={
+          <MarkdownBlocks
+            blocks={blocks()}
+            class={`markdown-content ${cssClass()}`}
+            onClick={handleClick}
+            ref={(element) => {
+              contentElement = element
+            }}
+          />
+        }
+      >
+        {(words) => (
+          <WordsMarkdownBlocks
+            words={words()}
+            source={parseSource()}
+            streaming={!!props.streaming}
+            math={!!props.math}
+            class={`markdown-content ${cssClass()}`}
+            onClick={handleClick}
+            ref={(element) => {
+              contentElement = element
+            }}
+            onRender={onWordsRender}
+          />
+        )}
+      </Show>
       <For each={memoryMentionIds()}>
         {(shareId) => (
           <MarkdownMemoryMention

@@ -79,7 +79,7 @@ function tableCells(line: string): string[] {
  * A table renders only once its delimiter row is complete; until then its
  * header arrives as raw pipes. Hold the table back until it can render.
  */
-function holdPartialTable(tail: string): string {
+export function holdPartialTable(tail: string): string {
   const lines = tail.split("\n")
   let start = lines.length
   while (start > 0 && lines[start - 1].trimStart().startsWith("|")) start--

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ditto · Markdown bench (DITTO-3034)</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--background, #0b0d12);
+        color: var(--foreground, #e8eaf0);
+      }
+      #bench {
+        max-width: 720px;
+        margin: 0 auto;
+      }
+      section[data-fixture] {
+        padding: 12px 0;
+        border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+      }
+      .bench-label {
+        margin: 0 0 6px;
+        font:
+          600 11px/1.2 ui-monospace,
+          monospace;
+        opacity: 0.6;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="bench"></div>
+    <script type="module" src="/src/bench/markdownBench.tsx"></script>
+  </body>
+</html>

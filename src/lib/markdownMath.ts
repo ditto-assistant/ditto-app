@@ -113,6 +113,28 @@ const renderMath = ({ raw, tex, display }: MathToken) => {
   return `<span class="${classes}" data-tex="${source}">${html}</span>`
 }
 
+/**
+ * Typeset TeX that another parser found (the Words experiment, DITTO-3034):
+ * KaTeX once loaded, `fallbackHtml` (Words' own SVG) until then. `source` is
+ * the formula as written, delimiters included, when the caller knows it.
+ */
+export const renderTexHtml = (
+  tex: string,
+  display: boolean,
+  fallbackHtml: string,
+  source?: string
+) => {
+  const raw = source ?? (display ? `$$${tex}$$` : `$${tex}$`)
+  if (!katex) {
+    loadMathRenderer().catch((error: unknown) =>
+      console.error("Failed to load KaTeX", error)
+    )
+    const classes = display ? "math-tex math-display" : "math-tex"
+    return `<span class="${classes} math-pending" data-tex="${escapeAttribute(raw)}">${fallbackHtml}</span>`
+  }
+  return renderMath({ type: "math", raw, tex, display })
+}
+
 const blockMath = /^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])[ \t]*(?:\n+|$)/
 const inlineMath: Array<[RegExp, boolean]> = [
   [/^\\\(([\s\S]+?)\\\)/, false],

@@ -201,3 +201,13 @@ vi.mock("@/firebaseConfig", () => ({
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = function scrollIntoView() {}
 }
+
+// DITTO-3034 experiment: `VITE_MARKDOWN_ENGINE=words vitest run …` runs the
+// renderer suites against @pierre/words. Load it before any test renders so
+// MarkdownRenderer starts on Words rather than its marked fallback.
+if (import.meta.env.VITE_MARKDOWN_ENGINE === "words") {
+  const { loadWords, wordsStatus } = await import("@/lib/wordsMarkdown")
+  await loadWords()
+  if (wordsStatus() !== "ready")
+    throw new Error("VITE_MARKDOWN_ENGINE=words but Words did not load")
+}
