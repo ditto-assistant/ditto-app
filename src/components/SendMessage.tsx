@@ -1763,6 +1763,8 @@ export default function SendMessage(props: SendMessageProps) {
     setAudios,
     captureAttachmentConsumption,
     captureDocumentAttachmentTarget,
+    isValidatingDocuments,
+    beginDocumentValidation,
     editingMessage,
     cancelMessageEdit,
     finishMessageEdit,
@@ -1772,6 +1774,8 @@ export default function SendMessage(props: SendMessageProps) {
     isAnyThreadWaitingInAnyGraph,
     setDepartingPrompt,
   } = useComposeContext()
+  const validatingDocuments = () =>
+    !codeComposerActive() && isValidatingDocuments()
   // Attachment draft ownership (including Temporary mode) lives in ComposeProvider.
   // A temporary turn that could not upload hands its files back, in front of
   // anything attached since — only into the chat it came from.
@@ -3502,6 +3506,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const composerHasText = () => composerText().trim().length > 0
   const composerHasContent = () =>
+    validatingDocuments() ||
     composerHasText() ||
     (!temporaryComposerActive() &&
       !codeComposerActive() &&
@@ -6754,6 +6759,11 @@ export default function SendMessage(props: SendMessageProps) {
     )
       return { status: "blocked", reason: "The account is still switching." }
     if (codeComposerActive()) return submitCodeTask()
+    if (validatingDocuments())
+      return {
+        status: "blocked",
+        reason: t(msg("Files are still being checked.")),
+      }
     const codeReplyBlocked = codeThreadReplyBlockedReason()
     if (codeReplyBlocked) {
       toast.info(codeReplyBlocked)
@@ -8898,26 +8908,32 @@ export default function SendMessage(props: SendMessageProps) {
     const appendDocuments = routing.documents.length
       ? captureDocumentAttachmentTarget()
       : null
-    const suffix = source === "drop" ? "_drop" : ""
-    if (routing.images.length > 0) {
-      track("compose", { action: "attach", context: `image${suffix}` })
-      setImages((prev) => [...prev, ...routing.images])
-    }
-    if (routing.audios.length > 0) {
-      track("compose", { action: "attach", context: `audio${suffix}` })
-      setAudios((prev) => [...prev, ...routing.audios])
-    }
-    reportAttachmentRoutingRejections(routing)
+    const needsValidation = needsDocxValidation(routing.documents)
+    const finishValidation = needsValidation ? beginDocumentValidation() : null
+    try {
+      const suffix = source === "drop" ? "_drop" : ""
+      if (routing.images.length > 0) {
+        track("compose", { action: "attach", context: `image${suffix}` })
+        setImages((prev) => [...prev, ...routing.images])
+      }
+      if (routing.audios.length > 0) {
+        track("compose", { action: "attach", context: `audio${suffix}` })
+        setAudios((prev) => [...prev, ...routing.audios])
+      }
+      reportAttachmentRoutingRejections(routing)
 
-    const documents = needsDocxValidation(routing.documents)
-      ? await validateDocxDocuments(routing.documents, (message) =>
-          ownsAccount() ? toast.error(message) : undefined
-        )
-      : routing.documents
-    if (!ownsAccount()) return
-    if (documents.length > 0) {
-      track("compose", { action: "attach", context: `document${suffix}` })
-      appendDocuments?.(documents)
+      const documents = needsValidation
+        ? await validateDocxDocuments(routing.documents, (message) =>
+            ownsAccount() ? toast.error(message) : undefined
+          )
+        : routing.documents
+      if (!ownsAccount()) return
+      if (documents.length > 0) {
+        track("compose", { action: "attach", context: `document${suffix}` })
+        appendDocuments?.(documents)
+      }
+    } finally {
+      finishValidation?.()
     }
   }
 
@@ -12181,9 +12197,11 @@ export default function SendMessage(props: SendMessageProps) {
                             <LiveModeButton
                               placement="composer"
                               disabledReason={
-                                isUploading()
-                                  ? t(msg("Uploading files..."))
-                                  : undefined
+                                validatingDocuments()
+                                  ? t(msg("Checking files..."))
+                                  : isUploading()
+                                    ? t(msg("Uploading files..."))
+                                    : undefined
                               }
                             />
                           </Show>
@@ -12203,6 +12221,7 @@ export default function SendMessage(props: SendMessageProps) {
                                   (!showStopInSendSlot() &&
                                     (showSalesPitch() ||
                                       isUploading() ||
+                                      validatingDocuments() ||
                                       isAuthLoading() ||
                                       codeTaskStartPending() ||
                                       !!composerWriteBlockedReason() ||
@@ -12215,15 +12234,17 @@ export default function SendMessage(props: SendMessageProps) {
                                       ? "Signing in..."
                                       : codeTaskStartPending()
                                         ? "Starting task..."
-                                        : isUploading()
-                                          ? "Uploading files..."
-                                          : composerWriteBlockedReason()
-                                            ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                            : queuesNextSend()
-                                              ? "Queue message"
-                                              : editingMessage()
-                                                ? "Save message edit"
-                                                : "Send message"
+                                        : validatingDocuments()
+                                          ? t(msg("Checking files..."))
+                                          : isUploading()
+                                            ? "Uploading files..."
+                                            : composerWriteBlockedReason()
+                                              ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                              : queuesNextSend()
+                                                ? "Queue message"
+                                                : editingMessage()
+                                                  ? "Save message edit"
+                                                  : "Send message"
                                 }
                                 class={cn(
                                   "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
@@ -12246,7 +12267,10 @@ export default function SendMessage(props: SendMessageProps) {
                                   fallback={
                                     <>
                                       <Show
-                                        when={codeTaskStartPending()}
+                                        when={
+                                          codeTaskStartPending() ||
+                                          validatingDocuments()
+                                        }
                                         fallback={
                                           compactMobileComposer() ? (
                                             <svg
@@ -12362,7 +12386,8 @@ export default function SendMessage(props: SendMessageProps) {
           <Show
             when={
               !accountTransitionMasked() &&
-              (images().length > 0 ||
+              (validatingDocuments() ||
+                images().length > 0 ||
                 documents().length > 0 ||
                 audios().length > 0)
             }
@@ -12468,6 +12493,20 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </For>
 
+              <Show when={validatingDocuments()}>
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-testid="document-validation-status"
+                  class="self-end flex items-center gap-1.5 rounded-full border border-border bg-background/90 px-2.5 py-1 text-xs text-foreground/80 shadow-sm backdrop-blur-md"
+                >
+                  <Loader2
+                    class="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <T>Checking files...</T>
+                </div>
+              </Show>
               <AttachmentUploadSummaryLine
                 summary={attachmentUploadSummary()}
                 onRetryFailed={() => composerAttachmentUploads.retryAllFailed()}
