@@ -687,7 +687,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     constraints: [
       "Both accounts approve an account merge, each with its own sign-in; the merged account is then deleted and can't be restored.",
       "Connected apps, API and MCP keys, vault secrets, team memberships and the plan don't move with an account merge.",
-      "Encrypted Spaces and team Spaces can't be merged.",
+      "Team Spaces can't be merged. Encrypted Spaces merge and stay encrypted: a Space an encrypted Space merges into becomes encrypted too.",
     ],
   },
 ]

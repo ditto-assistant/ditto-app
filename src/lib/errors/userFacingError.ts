@@ -9,7 +9,7 @@ import {
   ResponseValidationError,
 } from "@/types/errors"
 import { bittensorRefusal } from "./bittensorRefusal"
-import { mergeRefusal } from "./mergeRefusal"
+import { mergeRefusal, PINNED_MERGE_VERDICTS } from "./mergeRefusal"
 import { pluginRefusal } from "./pluginRefusal"
 import { spaceTemplateRefusal } from "./spaceTemplateRefusal"
 
@@ -194,12 +194,15 @@ export function toUserFacingError(
   const code = getErrorCode(error)
   const verdict = classify(error, status, code, t)
   // Held funds are never a reason to buy credits, and always worth retrying,
-  // whatever action or retryable flag rode along.
-  const heldFunds = code === "wallet_funds_reserved"
-  const action = heldFunds
+  // whatever action or retryable flag rode along. Some merge refusals keep
+  // their verdict the same way (PINNED_MERGE_VERDICTS).
+  const pinned =
+    code === "wallet_funds_reserved" ||
+    (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
+  const action = pinned
     ? verdict.action
     : (backendAction(error) ?? verdict.action)
-  const retryable = heldFunds
+  const retryable = pinned
     ? verdict.retryable
     : (backendRetryable(error) ?? verdict.retryable)
   return {

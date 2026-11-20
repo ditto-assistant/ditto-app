@@ -246,10 +246,9 @@ const blockers = (uid: string): SimNotice[] =>
   uid === SIM_GMAIL_ACCOUNT.uid && simulatorMergeFlag("blocked")
     ? [
         {
-          code: "encrypted_spaces",
-          count: 1,
+          code: "retained_traffic_encrypted",
           detail:
-            "Ditto can't move encrypted Spaces. Turn off their encryption first.",
+            "This account encrypts its retained AI traffic and stored files with a key of its own, which can't move to another account yet. Contact support before merging it.",
         },
       ]
     : []
