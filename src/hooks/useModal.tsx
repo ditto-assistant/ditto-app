@@ -1,5 +1,6 @@
 import { AlertTriangle, RefreshCw } from "lucide-solid"
 import {
+  type Component,
   createContext,
   Errored,
   For,
@@ -24,7 +25,7 @@ import {
   updateApplyError,
   updateApplying,
 } from "@/lib/updateService"
-import type { JSX } from "@solidjs/web"
+import { dynamic, type JSX } from "@solidjs/web"
 
 // Numeric const-enum pattern for O(1) array access
 export const ModalId = {
@@ -78,10 +79,17 @@ const ModalContext = createContext<ModalContextType | null>(null)
 interface ModalProviderProps {
   children: JSX.Element
   registry: ModalRegistry
+  /** Shared app state needed by both the page and registered modals.
+   * Runs inside ModalContext, so the provider can call useModal itself. */
+  contentProvider?: Component<{ children: JSX.Element }>
 }
+
+const Passthrough: Component<{ children: JSX.Element }> = (props) =>
+  props.children
 
 export function ModalProvider(props: ModalProviderProps) {
   const t = useT()
+  const ContentProvider = dynamic(() => props.contentProvider ?? Passthrough)
   // Pre-sized array store for O(1) access by numeric ModalId
   const [modals, setModals] = createStore<(SingleModalState | undefined)[]>(
     Array(MODAL_COUNT).fill(undefined)
@@ -276,17 +284,19 @@ export function ModalProvider(props: ModalProviderProps) {
 
   return (
     <ModalContext value={contextValue}>
-      {props.children}
-      {/* Render modals with ErrorBoundary to catch chunk load failures*/}
-      <Errored fallback={modalErrorFallback}>
-        <For keyed={false} each={modals}>
-          {(modal) => (
-            <Show when={modal()}>
-              {(m) => <Loading>{m().component()}</Loading>}
-            </Show>
-          )}
-        </For>
-      </Errored>
+      <ContentProvider>
+        {props.children}
+        {/* Render modals with ErrorBoundary to catch chunk load failures*/}
+        <Errored fallback={modalErrorFallback}>
+          <For keyed={false} each={modals}>
+            {(modal) => (
+              <Show when={modal()}>
+                {(m) => <Loading>{m().component()}</Loading>}
+              </Show>
+            )}
+          </For>
+        </Errored>
+      </ContentProvider>
     </ModalContext>
   )
 }
