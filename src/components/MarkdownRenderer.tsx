@@ -788,6 +788,11 @@ const sanitizeRenderedMarkdown = (parsed: string) =>
 // block's source, whether math is on and typeset, and the document's link
 // reference definitions (the lexer resolves [text][ref] against them).
 const blockHtmlCache = new BlockHtmlCache()
+// The block a reply is still writing, kept apart so its many intermediate
+// versions do not crowd finished blocks out of blockHtmlCache. It still needs
+// a cache: a pass whose new text is held back (a half-written link or table
+// row) asks for the same version again.
+const streamingTailCache = new BlockHtmlCache(8)
 
 /**
  * Render markdown as its top-level blocks, each lexed once with the whole
@@ -797,10 +802,10 @@ const blockHtmlCache = new BlockHtmlCache()
  * instance has no hooks or walkTokens, and its parser renders tokens
  * independently.
  *
- * While `streaming`, the last block is still being written: each pass sees a
- * new version of it that no later pass asks for again, so it is rendered
- * without entering the cache. Caching it kept every intermediate version of
- * a long code block alive until the LRU evicted it.
+ * While `streaming`, the last block is still being written, and its versions
+ * go to streamingTailCache instead: kept in blockHtmlCache, every
+ * intermediate version of a long code block stayed alive until the LRU
+ * evicted it.
  */
 export const renderMarkdownBlocks = (
   source: string,
@@ -831,12 +836,10 @@ export const renderMarkdownBlocks = (
           break
         }
     return tokens.map((token, index) =>
-      index === growing
-        ? render(token)
-        : blockHtmlCache.get(
-            `${mode}\u0000${brands}\u0000${links}\u0000${token.raw}`,
-            () => render(token)
-          )
+      (index === growing ? streamingTailCache : blockHtmlCache).get(
+        `${mode}\u0000${brands}\u0000${links}\u0000${token.raw}`,
+        () => render(token)
+      )
     )
   }
   return math ? withMath(run) : run()

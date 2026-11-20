@@ -51,7 +51,8 @@ const sameShell = (live: ChildNode, next: ChildNode) => {
     if (value === null) return false
     const current = liveElement.getAttribute(name)!
     return name === "class"
-      ? liveOnlyClass(liveElement, current) === liveOnlyClass(liveElement, value)
+      ? liveOnlyClass(liveElement, current) ===
+          liveOnlyClass(liveElement, value)
       : current === value
   })
 }

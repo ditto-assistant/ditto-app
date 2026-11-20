@@ -85,9 +85,11 @@ describe("patchMarkdownBlocks in-place updates", () => {
 
   it("replaces only the elements whose kind or attributes changed", () => {
     const container = document.createElement("div")
-    let placed = render(container, [], [
-      '<p>see <a href="https://a.example">a</a> and <em>b</em></p>',
-    ])
+    let placed = render(
+      container,
+      [],
+      ['<p>see <a href="https://a.example">a</a> and <em>b</em></p>']
+    )
     const paragraph = container.querySelector("p")
     const emphasis = container.querySelector("em")
     const link = container.querySelector("a")
@@ -119,7 +121,7 @@ describe("patchMarkdownBlocks in-place updates", () => {
       "<h1>Plan</h1>",
       "<p>First <strong>bold</strong> line<br>second</p>",
       "<ul><li>one</li><li>two <code>x</code></li></ul>",
-      '<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>',
+      "<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>",
       "<pre><code>let a = 1\nlet b = 2\n</code></pre>",
       "<blockquote><p>quoted</p></blockquote>",
     ]

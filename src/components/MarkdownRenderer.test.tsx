@@ -392,7 +392,9 @@ describe("MarkdownRenderer link text formatting", () => {
   it("keeps inline styled HTML and the text after it where they were written", () => {
     const { container } = render(() => (
       <MarkdownRenderer>
-        {'Status: <span style="color: #c00">blocked</span> and <b>bold html</b>.'}
+        {
+          'Status: <span style="color: #c00">blocked</span> and <b>bold html</b>.'
+        }
       </MarkdownRenderer>
     ))
     const paragraph = container.querySelector(".markdown-content p")!
@@ -965,7 +967,7 @@ describe("MarkdownRenderer block rendering", () => {
     expect(container.querySelector("p")).toBe(paragraph)
   })
 
-  it("does not cache the block that is still streaming", () => {
+  it("keeps the block that is still streaming out of the main cache", () => {
     const get = vi.spyOn(BlockHtmlCache.prototype, "get")
     try {
       const source = "Intro paragraph.\n\n```ts\nconst a = 1\n```\n\nStill writ"
@@ -973,12 +975,29 @@ describe("MarkdownRenderer block rendering", () => {
       expect(streamed.join("")).toBe(renderMarkdownBlocks(source).join(""))
       get.mockClear()
       renderMarkdownBlocks(source, false, true)
-      // Intro, the blank lines between blocks and the code block; not the tail.
-      const keys = get.mock.calls.map(([key]) => key)
-      expect(keys.some((key) => key.endsWith("Still writ"))).toBe(false)
-      expect(keys.some((key) => key.includes("const a = 1"))).toBe(true)
+      const cacheFor = (part: string) =>
+        get.mock.contexts[
+          get.mock.calls.findIndex(([key]) => key.includes(part))
+        ]
+      expect(cacheFor("Still writ")).toBeDefined()
+      expect(cacheFor("const a = 1")).toBeDefined()
+      expect(cacheFor("Still writ")).not.toBe(cacheFor("const a = 1"))
+      expect(cacheFor("Intro")).toBe(cacheFor("const a = 1"))
     } finally {
       get.mockRestore()
+    }
+  })
+
+  it("does not render an unchanged streaming tail again", () => {
+    const parser = vi.spyOn(marked, "parser")
+    try {
+      const source = "Done.\n\n| a | b |\n| :-- | --- |\n| 1 | 2 |\n| 3"
+      renderMarkdownBlocks(source, false, true)
+      parser.mockClear()
+      renderMarkdownBlocks(source, false, true)
+      expect(parser).not.toHaveBeenCalled()
+    } finally {
+      parser.mockRestore()
     }
   })
 
@@ -1004,10 +1023,9 @@ describe("MarkdownRenderer block rendering", () => {
     const source =
       "# Title\n\nSome **bold** and a [ref][r].\n\n> quote\n\n```ts\nconst a = 1\n```\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n[r]: https://example.com\n"
     const whole = DOMPurify.sanitize(marked.parse(source) as string, {
-        ADD_ATTR: ["target", "encoding"],
-        ADD_TAGS: ["semantics", "annotation"],
-      }
-    )
+      ADD_ATTR: ["target", "encoding"],
+      ADD_TAGS: ["semantics", "annotation"],
+    })
     expect(renderMarkdownBlocks(source).join("")).toBe(whole)
   })
 })
