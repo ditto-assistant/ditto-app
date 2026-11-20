@@ -471,7 +471,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
       "type:application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       ...UNPLAYED_AUDIO.map((type) => `type:${type}`),
     ],
-    note: "A .docx and every audio type with no player: no renderer, nothing shown, no crash.",
+    note: "The supported Word attachment stays downloadable; legacy audio tags do not crash the feed.",
     items: [
       pair(
         "qa-unsupported-1",
@@ -491,7 +491,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
         "Received."
       ),
     ],
-    expect: { text: ["QA unsupported attachments"] },
+    expect: { text: ["QA unsupported attachments", "qa-letter.docx"] },
   },
   {
     id: "unknown-part-type",
