@@ -61,6 +61,12 @@ for (const engine of ["marked", "words"]) {
     await page.waitForTimeout(200)
   }
 
+  // Home has its own ask box (it arranges panels); the chat composer is
+  // behind "Open a full chat".
+  const open = page.getByRole("button", { name: "Open a full chat" }).first()
+  await open.waitFor({ state: "visible", timeout: 30_000 })
+  await open.click()
+
   const results: Record<string, unknown> = {}
   for (const script of scripts) {
     const composer = page.getByPlaceholder("Message Ditto")
@@ -70,36 +76,55 @@ for (const engine of ["marked", "words"]) {
     await page
       .locator('button[aria-label="Send message"]')
       .click({ force: true })
+    // The feed is column-reverse, so find the reply by its turn key (stable
+    // from the first draw through "final") rather than by DOM position.
+    const key = await page.waitForFunction(
+      () =>
+        document
+          .querySelector(
+            '[data-turn-phase="pending"],[data-turn-phase="streaming"]'
+          )
+          ?.getAttribute("data-turn-key") ?? false,
+      undefined,
+      { timeout: 30_000 }
+    )
+    const turnKey = (await key.jsonValue()) as string
+    const reply = page.locator(`[data-turn-key="${turnKey}"]`)
     // Mid-stream: the reply's markdown exists and is still growing.
     await page.waitForTimeout(1500)
-    const reply = page.locator("[data-turn-phase]").last()
     await reply
       .screenshot({ path: join(out, `${engine}-${script}-mid.png`) })
       .catch(() => undefined)
     await page.waitForFunction(
-      () => {
-        const rows = document.querySelectorAll("[data-turn-phase]")
-        return (
-          rows[rows.length - 1]?.getAttribute("data-turn-phase") === "finished"
-        )
-      },
-      undefined,
-      { timeout: 120_000 }
+      (turn) =>
+        document
+          .querySelector(`[data-turn-key="${turn}"]`)
+          ?.getAttribute("data-turn-phase") === "final",
+      turnKey,
+      { timeout: 180_000 }
     )
-    await page.waitForTimeout(500)
+    await page.waitForTimeout(800)
     await reply.screenshot({ path: join(out, `${engine}-${script}-final.png`) })
     results[script] = {
       streamedMs: Date.now() - started,
-      ...(await reply.evaluate((row) => ({
-        wordsRoots: row.querySelectorAll('[data-markdown="root"]').length,
-        markdownContainers: row.querySelectorAll(".markdown-content").length,
-        codeBlocks: row.querySelectorAll(".code-block-wrapper").length,
-        copyButtons: row.querySelectorAll(".copy-button").length,
-        tables: row.querySelectorAll(".markdown-content table").length,
-        katex: row.querySelectorAll(".katex").length,
-        textChars: (row.querySelector(".markdown-content")?.textContent ?? "")
-          .length,
-      }))),
+      ...(await reply.evaluate((row) => {
+        // The last markdown container in the turn is the assistant's reply;
+        // the first is the prompt.
+        const containers = row.querySelectorAll(".markdown-content")
+        const answer = containers[containers.length - 1]
+        return {
+          wordsRoots: row.querySelectorAll('[data-markdown="root"]').length,
+          markdownContainers: containers.length,
+          answerIsWords: answer?.getAttribute("data-markdown") === "root",
+          codeBlocks: row.querySelectorAll(".code-block-wrapper").length,
+          copyButtons: row.querySelectorAll(".copy-button").length,
+          tables: row.querySelectorAll(".markdown-content table").length,
+          listItems: answer?.querySelectorAll("li").length ?? 0,
+          headings: answer?.querySelectorAll("h1,h2,h3,h4").length ?? 0,
+          katex: row.querySelectorAll(".katex").length,
+          answerChars: (answer?.textContent ?? "").length,
+        }
+      })),
     }
   }
   report[engine] = { results, problems }

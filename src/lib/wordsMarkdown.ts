@@ -78,10 +78,15 @@ export const wordsRuntimeSupported = (): boolean => {
 
 export type WordsStatus = "idle" | "loading" | "ready" | "unavailable"
 
+// The first MarkdownRenderer starts the load during its setup, an owned
+// scope, and "loading" is written right there; the later writes land from
+// promise callbacks.
 const [wordsModuleSignal, setWordsModule] = createSignal<
   WordsHtmlModule | undefined
->(undefined)
-const [wordsStatusSignal, setWordsStatus] = createSignal<WordsStatus>("idle")
+>(undefined, { ownedWrite: true })
+const [wordsStatusSignal, setWordsStatus] = createSignal<WordsStatus>("idle", {
+  ownedWrite: true,
+})
 
 /** The loaded Words module, or undefined (not loaded yet, or unavailable). */
 export const wordsModule = wordsModuleSignal
@@ -317,12 +322,17 @@ export const wordsCodeBlockBody = (inner: string) =>
 // createHtmlRenderer shape. This one passes Words' HTML through `sanitize`
 // once per revision (completed blocks once, the changing tail each time).
 
+const BREAK_LINE_FEED = /(<br data-markdown="br">)\n/g
+
 export const createSanitizingFormatter = (
   words: WordsHtmlModule,
   options: WordsHtmlOptions,
   sanitize: (html: string) => string
 ): WordsFormatter => {
   const base = words.createHtmlRenderer(options)
+  // Words writes a line feed after each <br>. marked does not, and the quote
+  // copy button turns <br> into a newline, so the pair would copy as two.
+  const clean = (html: string) => sanitize(html.replace(BREAK_LINE_FEED, "$1"))
   let last: WordsUpdate | undefined
   let lastRevision = -1
   let stable = ""
@@ -333,9 +343,9 @@ export const createSanitizingFormatter = (
       const update = base.render(source, incomplete, active)
       if (last !== undefined && update.revision === lastRevision) return last
       const continuous = update.revision === lastRevision + 1 && !update.reset
-      const addition = update.addition ? sanitize(update.addition) : ""
-      stable = continuous ? stable + addition : sanitize(update.stable)
-      const pending = update.pending ? sanitize(update.pending) : ""
+      const addition = update.addition ? clean(update.addition) : ""
+      stable = continuous ? stable + addition : clean(update.stable)
+      const pending = update.pending ? clean(update.pending) : ""
       const completed = stable
       lastRevision = update.revision
       last = {
