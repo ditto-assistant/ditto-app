@@ -61,7 +61,10 @@ const server = Bun.serve({
     if (csp && path.endsWith(".html")) {
       let policy = getDesktopContentSecurityPolicy()
       if (csp === "desktop-wasm")
-        policy = policy.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+        policy = policy.replace(
+          "script-src 'self'",
+          "script-src 'self' 'wasm-unsafe-eval'"
+        )
       headers.set("Content-Security-Policy", policy)
     }
     return new Response(file, { headers })
@@ -179,9 +182,11 @@ if (ONLY.has("csp")) {
       mode === "none" ? "" : `&csp=${mode}`
     )
     const rendered = await page.evaluate(async () => {
-      const bench = (window as unknown as {
-        __bench: { renderParity(): Promise<Record<string, { html: string }>> }
-      }).__bench
+      const bench = (
+        window as unknown as {
+          __bench: { renderParity(): Promise<Record<string, { html: string }>> }
+        }
+      ).__bench
       const out = await bench.renderParity()
       return {
         codeBlocks: document.querySelectorAll(".code-block-wrapper").length,

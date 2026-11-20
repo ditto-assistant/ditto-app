@@ -53,7 +53,8 @@ for (const engine of ["marked", "words"]) {
     { timeout: 60_000 }
   )
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    if ((await page.locator('[data-slot="dialog-overlay"]').count()) === 0) break
+    if ((await page.locator('[data-slot="dialog-overlay"]').count()) === 0)
+      break
     const close = page.getByRole("button", { name: "Close" })
     if (await close.count()) await close.first().click({ force: true })
     else await page.keyboard.press("Escape")
@@ -66,15 +67,21 @@ for (const engine of ["marked", "words"]) {
     await composer.waitFor({ state: "visible", timeout: 30_000 })
     await composer.fill(`sim:${script} show me`)
     const started = Date.now()
-    await page.locator('button[aria-label="Send message"]').click({ force: true })
+    await page
+      .locator('button[aria-label="Send message"]')
+      .click({ force: true })
     // Mid-stream: the reply's markdown exists and is still growing.
     await page.waitForTimeout(1500)
     const reply = page.locator("[data-turn-phase]").last()
-    await reply.screenshot({ path: join(out, `${engine}-${script}-mid.png`) }).catch(() => undefined)
+    await reply
+      .screenshot({ path: join(out, `${engine}-${script}-mid.png`) })
+      .catch(() => undefined)
     await page.waitForFunction(
       () => {
         const rows = document.querySelectorAll("[data-turn-phase]")
-        return rows[rows.length - 1]?.getAttribute("data-turn-phase") === "finished"
+        return (
+          rows[rows.length - 1]?.getAttribute("data-turn-phase") === "finished"
+        )
       },
       undefined,
       { timeout: 120_000 }
@@ -90,7 +97,8 @@ for (const engine of ["marked", "words"]) {
         copyButtons: row.querySelectorAll(".copy-button").length,
         tables: row.querySelectorAll(".markdown-content table").length,
         katex: row.querySelectorAll(".katex").length,
-        textChars: (row.querySelector(".markdown-content")?.textContent ?? "").length,
+        textChars: (row.querySelector(".markdown-content")?.textContent ?? "")
+          .length,
       }))),
     }
   }

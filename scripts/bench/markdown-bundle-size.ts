@@ -37,7 +37,8 @@ while (queue.length > 0) {
 
 const markers: Record<string, RegExp> = {
   words: /AGFzbQEAAAAB|@pierre\/words|data-markdown-incomplete/,
-  marked: /marked\(\): input parameter|Please report this to https:\/\/github\.com\/markedjs/,
+  marked:
+    /marked\(\): input parameter|Please report this to https:\/\/github\.com\/markedjs/,
   dompurify: /DOMPurify|ALLOWED_TAGS/,
   katex: /KaTeX parse error|katex-display/,
 }
@@ -73,7 +74,9 @@ console.log(
       css: {
         files: css.length,
         gzipKB: Number(
-          (css.reduce((a, name) => a + gz(join(assets, name)), 0) / 1024).toFixed(1)
+          (
+            css.reduce((a, name) => a + gz(join(assets, name)), 0) / 1024
+          ).toFixed(1)
         ),
       },
       markdownChunks: chunks
