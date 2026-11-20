@@ -53813,6 +53813,18 @@
     "Try again once Ditto support has finished.": {
       "hash": "092db19754d0320d",
       "source": "Try again once Ditto support has finished."
+    },
+    "Auto recognizes Claude Haiku 5.5's capabilities": {
+      "hash": "cb78c1692e964047",
+      "source": "Auto recognizes Claude Haiku 5.5's capabilities"
+    },
+    "Ditto uses Claude Haiku 5.5's capability details when deciding which messages Auto can handle, helping it account for what the model supports when routing your request.": {
+      "hash": "d65b6da1b45ae177",
+      "source": "Ditto uses Claude Haiku 5.5's capability details when deciding which messages Auto can handle, helping it account for what the model supports when routing your request."
+    },
+    "Let Auto handle more messages": {
+      "hash": "5e654c3206518b9f",
+      "source": "Let Auto handle more messages"
     }
   }
 }
