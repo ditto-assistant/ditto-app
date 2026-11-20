@@ -420,6 +420,22 @@ describe("MarkdownRenderer link text formatting", () => {
     )
   })
 
+  it("keeps a styled div written mid-line around its own text", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {'Before <div style="color: #c00">styled</div> after'}
+      </MarkdownRenderer>
+    ))
+    const block = container.querySelector(
+      ".markdown-content .markdown-html-block"
+    )
+    expect(block).toHaveTextContent(/^styled$/)
+    expect(block).toHaveStyle({ color: "#c00" })
+    expect(container.querySelector(".markdown-content")).toHaveTextContent(
+      "Before styled after"
+    )
+  })
+
   it("keeps an unclosed inline tag inside its own block", () => {
     const { container } = render(() => (
       <MarkdownRenderer>
