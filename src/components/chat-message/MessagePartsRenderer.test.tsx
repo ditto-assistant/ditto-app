@@ -2422,6 +2422,7 @@ describe("MessagePartsRenderer attachments", () => {
       "audio/mpeg": "voice.mpeg",
       "audio/mpga": "voice.mpga",
       "audio/ogg": "voice.ogg",
+      "audio/opus": "voice.opus",
       "audio/pcm": "voice.pcm",
       "audio/wav": "voice.wav",
       "audio/webm": "voice.webm",

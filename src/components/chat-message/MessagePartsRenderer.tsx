@@ -3364,6 +3364,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "audio/mp4":
       case "audio/mpeg":
       case "audio/ogg":
+      case "audio/opus":
         const filename =
           part.originalFilename ||
           part.content.split("/").pop()?.split("?")[0] ||
