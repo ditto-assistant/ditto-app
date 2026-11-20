@@ -81,6 +81,8 @@ function legacyCopy(text: string): boolean {
     textarea.value = text
     // readonly prevents the iOS keyboard from flashing open on focus.
     textarea.setAttribute("readonly", "")
+    // This transient focus move must not dismiss the surface being copied.
+    textarea.setAttribute("data-clipboard-fallback", "")
     // Keep it visually hidden but still selectable on mobile.
     textarea.style.position = "fixed"
     textarea.style.top = "0"
