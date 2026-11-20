@@ -67,6 +67,7 @@ import { homeImageURL } from "@/lib/continueHome"
 import { msg, useT } from "@/i18n"
 import { awayDigestHoldsFocus, awayDigestPending } from "@/lib/awayDigest"
 import { AwayDigestTurn } from "./AwayDigestTurn"
+import { cn } from "@/lib/utils"
 
 export interface HomeVisualSource extends HomeSource {
   imageURL?: string
@@ -1008,9 +1009,6 @@ export function HomeChatWorkspace(props: {
       data-home-chat
       data-home-focused={docked()}
     >
-      <Show when={!docked()}>
-        <AwayDigestTurn />
-      </Show>
       <section
         ref={(element) => {
           composer = element
@@ -1018,13 +1016,21 @@ export function HomeChatWorkspace(props: {
         class={
           docked()
             ? "sticky bottom-0 z-20 order-last mt-auto w-full bg-linear-to-t from-background from-75% to-transparent pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-6 [body.kb-open_&]:pb-2"
-            : "mx-auto mb-2 mt-3 w-full max-w-[720px] sm:mt-6"
+            : // A new chat leads the page (DITTO-2922): wider than the cards'
+              // reading column, with room above and below it.
+              "mx-auto mb-[clamp(2rem,7vh,4.5rem)] mt-6 w-full max-w-[760px] sm:mt-8"
         }
         data-home-composer={docked() ? "docked" : "centered"}
         aria-label={t(msg("Chat with your Home"))}
       >
         <form
-          class={`${composerPill} mx-auto max-w-[720px]`}
+          class={cn(
+            composerPill,
+            "mx-auto",
+            docked()
+              ? "max-w-[720px]"
+              : "max-w-[760px] rounded-[32px] p-1.5 shadow-[0_22px_56px_-18px_oklch(18%_0.006_265/26%),0_2px_6px_oklch(18%_0.006_265/6%)]"
+          )}
           onSubmit={(event) => {
             event.preventDefault()
             void submit()
@@ -1050,11 +1056,11 @@ export function HomeChatWorkspace(props: {
             placeholder={
               docked()
                 ? t(msg("Ask a follow-up"))
-                : t(msg("Ask Ditto anything — answers appear as cards"))
+                : t(msg("Ask Ditto anything. Answers appear as cards."))
             }
             rows={1}
             maxlength={4000}
-            class={`block min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-4 py-3 text-base leading-6 outline-none [field-sizing:content] placeholder:text-[var(--app-muted,var(--muted-foreground))] max-h-[200px] ${docked() ? "min-h-12" : "min-h-[72px]"}`}
+            class={`block min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-4 py-3 text-base leading-6 outline-none [field-sizing:content] placeholder:text-[var(--app-muted,var(--muted-foreground))] max-h-[200px] ${docked() ? "min-h-12" : "min-h-[88px] sm:min-h-[104px] sm:px-5 sm:pt-4 sm:text-[17px]"}`}
             onKeyDown={(event) => {
               // Escape leaves the thread and clears it, so it never throws
               // away a follow-up that is still being typed.
@@ -1121,8 +1127,18 @@ export function HomeChatWorkspace(props: {
             )}
           </p>
         </Show>
-        <div class={docked() ? "hidden" : "mt-3 flex items-center gap-2"}>
-          <div class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)] sm:flex-wrap">
+        <div
+          class={
+            docked()
+              ? "hidden"
+              : // Phones scroll the prompts in one row; wider screens wrap
+                // the prompts and Customize as one centered group, so no
+                // width clips either edge (DITTO-2922).
+                "mt-4 flex items-center gap-2 sm:flex-wrap sm:justify-center sm:gap-1.5"
+          }
+          data-home-prompts
+        >
+          <div class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto max-sm:[mask-image:linear-gradient(to_right,#000_82%,transparent)] sm:contents">
             <For each={examples}>
               {(example) => (
                 <button
@@ -1181,6 +1197,11 @@ export function HomeChatWorkspace(props: {
           </details>
         </div>
       </section>
+      {/* Ditto's own first word (DITTO-2887) opens the dashboard below the
+          new chat rather than pushing the composer down. */}
+      <Show when={!docked()}>
+        <AwayDigestTurn />
+      </Show>
       <Show when={docked()}>
         <section
           class="mx-auto w-full max-w-[960px]"
