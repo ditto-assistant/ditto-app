@@ -398,23 +398,6 @@ html .product-shell.studio-shell [data-chat-inline-card] {
 html .product-shell.studio-shell .home-surface {
   background: var(--app-canvas);
 }
-html .product-shell.studio-shell .thread-zero {
-  min-height: 55dvh;
-  align-content: center;
-}
-html .product-shell.studio-shell .thread-zero-compact {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 22px;
-}
-html .product-shell.studio-shell .thread-zero h2 {
-  font-size: 1.875rem;
-  line-height: 1.25;
-  font-weight: 600;
-  letter-spacing: -0.035em;
-}
 html .product-shell.studio-shell [data-testid="v2-context-right-pane"] {
   background: var(--app-canvas);
 }
@@ -438,19 +421,6 @@ html .product-shell.studio-shell [data-testid="v2-context-right-pane"] {
     .chat-answer-bubble {
     padding: 10px 14px;
   }
-  html .product-shell.studio-shell .thread-zero {
-    min-height: 48dvh;
-  }
-}
-html .product-shell.studio-shell .thread-zero-copy {
-  max-width: min(100%, 600px);
-  padding: 0 20px;
-}
-html .product-shell.studio-shell .thread-zero:has(.thread-zero-compact) {
-  width: 100%;
-  margin: 0;
-  padding: 36px 18px;
-  place-content: center;
 }
 
 /* Self-authored prompts do not need a repeated profile badge. Shared graph
@@ -549,200 +519,8 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
   }
 }
 
-.studio-shell .studio-home-mark {
-  display: block;
-  width: 40px;
-  height: 44px;
-  background: currentColor;
-  mask: url("/assets/brand-kit/svg/ditto-symbol-ink.svg") center / contain
-    no-repeat;
-  -webkit-mask: url("/assets/brand-kit/svg/ditto-symbol-ink.svg") center /
-    contain no-repeat;
-}
-
 .studio-shell .is-assistant .message-glyph-avatar {
   display: none;
-}
-
-.chat-starters {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 24px;
-  transition:
-    opacity var(--app-motion-state, 140ms) ease-out,
-    visibility var(--app-motion-state, 140ms);
-}
-.chat-starters[data-drafting] {
-  opacity: 0;
-  visibility: hidden;
-}
-
-.chat-starters button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 10px 14px;
-  border: 1px solid var(--app-line);
-  border-radius: var(--app-radius-control);
-  background: var(--app-surface);
-  color: var(--app-ink);
-  font-size: var(--app-font-control);
-  line-height: var(--app-font-line-control);
-  transition:
-    background-color 120ms,
-    color 120ms;
-}
-.chat-starters button:hover {
-  background: var(--app-raised);
-  color: var(--app-ink);
-}
-/* The suggested-workflow starter: its prompt and a small × that closes it,
-   drawn as one chip. */
-.chat-starters .chat-starter-dismissible {
-  display: flex;
-  align-items: stretch;
-  border: 1px solid var(--app-line);
-  border-radius: 9px;
-}
-.chat-starters .chat-starter-dismissible button {
-  border: 0;
-}
-.chat-starters .chat-starter-dismissible button:first-child {
-  flex: 1 1 auto;
-  min-width: 0;
-  border-radius: 8px 0 0 8px;
-}
-.chat-starters .chat-starter-dismissible .chat-starter-dismiss {
-  flex: 0 0 auto;
-  justify-content: center;
-  min-width: 40px;
-  padding: 0;
-  border-radius: 0 8px 8px 0;
-}
-/* A starter with a detail line stacks the task over what it gives back. */
-.chat-starters .chat-starter-text {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  text-align: left;
-}
-.chat-starters .chat-starter-detail {
-  font-size: var(--app-font-meta);
-  line-height: 1.35;
-  color: var(--app-muted);
-}
-/* The app-free first task is the one action this screen is for, so it takes
-   the palette's action pair; everything optional stays quieter below it. */
-.chat-starters button[data-primary-starter] {
-  padding: 11px 18px;
-  border-color: var(--app-action);
-  background: var(--app-action);
-  color: var(--app-action-ink);
-}
-.chat-starters button[data-primary-starter] .chat-starter-label {
-  font-weight: 600;
-}
-.chat-starters button[data-primary-starter] .chat-starter-detail {
-  color: color-mix(in oklch, var(--app-action-ink) 78%, var(--app-action));
-}
-.chat-starters button[data-primary-starter]:hover {
-  background: color-mix(in oklch, var(--app-action) 88%, var(--app-action-ink));
-  color: var(--app-action-ink);
-}
-
-/* Optional setup after the first task: the folded app tiles, then two quiet
-   links to Settings. Drawn as text actions so they never compete with it. */
-.thread-zero-optional {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  width: 100%;
-  margin-top: 20px;
-}
-.thread-zero-optional .thread-zero-connect {
-  margin-top: 0;
-}
-.thread-zero-optional .thread-zero-connect > summary {
-  width: fit-content;
-  margin-inline: auto;
-  padding: 8px 10px;
-  border-radius: var(--app-radius-control);
-  color: var(--app-muted);
-  font-size: var(--app-font-control);
-  line-height: var(--app-font-line-control);
-  cursor: pointer;
-}
-.thread-zero-optional .thread-zero-connect > summary:hover,
-.thread-zero-optional .thread-zero-connect[open] > summary {
-  color: var(--app-ink);
-}
-.thread-zero-optional-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-  transition:
-    opacity var(--app-motion-state, 140ms) ease-out,
-    visibility var(--app-motion-state, 140ms);
-}
-.thread-zero-optional-links[data-drafting] {
-  opacity: 0;
-  visibility: hidden;
-}
-.thread-zero-optional-links button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--app-radius-control);
-  background: transparent;
-  color: var(--app-muted);
-  font-size: var(--app-font-control);
-  line-height: var(--app-font-line-control);
-  transition:
-    background-color 120ms,
-    color 120ms;
-}
-.thread-zero-optional-links button:hover {
-  background: var(--app-raised);
-  color: var(--app-ink);
-}
-@media (max-width: 767px) {
-  .chat-starters {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    width: 100%;
-    max-width: 360px;
-    margin-inline: auto;
-  }
-  html .product-shell.studio-shell .thread-zero h2 {
-    font-size: 1.5rem;
-  }
-  .chat-starters button {
-    justify-content: flex-start;
-    width: 100%;
-    text-align: left;
-    line-height: 1.3;
-  }
-  .chat-starters .chat-starter-dismissible .chat-starter-dismiss {
-    width: auto;
-    justify-content: center;
-  }
-}
-@media (max-width: 1279px) {
-  .chat-starters button,
-  .thread-zero-optional-links button,
-  .thread-zero-optional .thread-zero-connect > summary {
-    min-height: 44px;
-  }
-  .chat-starters .chat-starter-dismissible .chat-starter-dismiss {
-    min-width: 44px;
-  }
 }
 
 .studio-shell .response-actions .response-save-document {
@@ -874,7 +652,7 @@ html
 }
 /* Conversational onboarding (DITTO-2776): Ditto's welcome sits low in the
    empty chat, next to the composer, like the start of any conversation. Its
-   own class, not .thread-zero, so the centred empty-state rules stay out. */
+   own class, so no centred empty-state rule reaches it. */
 .thread-zero-welcome {
   display: flex;
   flex: 1 0 auto;
@@ -885,23 +663,9 @@ html
   /* The composer overlaps the feed's foot; clear it like the message list. */
   padding-bottom: var(--chat-feed-bottom-reserve, 72px);
 }
-.thread-zero-welcome-starters {
-  width: 100%;
-  max-width: var(--app-chat-rail, 48rem);
-  margin: 0 auto;
-  /* In line with the bubbles: inset, then the avatar and its gap. */
-  padding: 0 16px 8px 52px;
-}
-.thread-zero-welcome-starters .chat-starters {
-  justify-content: flex-start;
-  margin-top: 0;
-}
 @media (max-width: 767px) {
   .thread-zero-welcome {
     min-height: 48dvh;
-  }
-  .thread-zero-welcome-starters {
-    padding: 0 14px 8px 50px;
   }
 }
 

@@ -316,7 +316,7 @@ export const WorkflowEditor: Component<{
   // that found nothing).
   revisePrompt?: string
   // Where the person started this draft (the chip, a Details row, the chat
-  // menu, a suggested workflow, the starter prompt). Sent with the create so
+  // menu, a suggested workflow). Sent with the create so
   // the funnel can be read end to end; absent for a workflow built by hand.
   entry?: WorkflowEntry
   // The draft is already kept as this draft workflow (it finished drafting

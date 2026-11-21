@@ -249,7 +249,7 @@ import {
 } from "./skeletons/SurfaceSkeletons"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
-import HomeSurface, { ThreadEmptyState } from "@/components/shell/HomeSurface"
+import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ConnectorChatSkeleton } from "@/components/shell/ConnectorChatSkeleton"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
@@ -2083,7 +2083,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             activeThreadId()
                           }
                         >
-                          <ThreadEmptyState />
+                          <EmptyThread />
                         </Match>
 
                         <Match
@@ -2094,7 +2094,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             chatDisplayMessages().length === 0
                           }
                         >
-                          <ThreadEmptyState />
+                          <EmptyThread />
                         </Match>
 
                         <Match

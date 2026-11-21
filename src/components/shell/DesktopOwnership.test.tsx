@@ -33,14 +33,10 @@ import Shell from "./Shell"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import MemoriesSurface from "@/components/MemoriesSurface"
 
-// Suggested workflows (the nav count, the weekly starter) have their own
-// tests; this suite does not set up the account's suggestions.
+// Suggested workflows (the nav count) have their own tests; this suite does
+// not set up the account's suggestions.
 vi.mock("@/hooks/useWorkflowRecommendations", () => ({
   useUnseenWorkflowRecommendationCount: () => () => 0,
-  useWorkflowStarter: () => ({
-    recommendation: () => undefined,
-    open: () => {},
-  }),
 }))
 
 vi.mock("@/components/appearance-provider", () => ({
@@ -161,10 +157,6 @@ vi.mock("@/lib/useDittoQuery", () => ({
     isRefetchError: false,
     data: undefined,
   }),
-}))
-
-vi.mock("@/hooks/useWelcomeSuggestions", () => ({
-  useWelcomeSuggestions: () => ({ data: undefined, isPending: true }),
 }))
 
 vi.mock("@/hooks/useOnboardingProfile", () => ({

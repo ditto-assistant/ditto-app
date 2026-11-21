@@ -548,7 +548,7 @@ export function ContinueHomeContent() {
           <Show when={!homeChatPreviewEnabled}>
             <button
               type="button"
-              onClick={() => surfaces.openNewChat()}
+              onClick={() => surfaces.openMainAgent()}
               class={`mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 ${focus}`}
             >
               <MessageCircle size={17} aria-hidden="true" />
@@ -562,7 +562,7 @@ export function ContinueHomeContent() {
           <Show when={homeChatPreviewEnabled}>
             <button
               type="button"
-              onClick={() => surfaces.openNewChat()}
+              onClick={() => surfaces.openMainAgent()}
               class={`${quietButton} min-w-11 justify-center border border-border`}
               aria-label={t(msg("Open a full chat"))}
             >
@@ -690,7 +690,7 @@ export function ContinueHomeContent() {
                     </p>
                     <button
                       type="button"
-                      onClick={() => surfaces.openNewChat()}
+                      onClick={() => surfaces.openMainAgent()}
                       style={{ color: "oklch(97% 0.008 85)" }}
                       class={`relative mt-6 inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-[oklch(34%_0.075_165)] px-5 text-sm font-medium text-[oklch(97%_0.008_85)] ${focus}`}
                     >

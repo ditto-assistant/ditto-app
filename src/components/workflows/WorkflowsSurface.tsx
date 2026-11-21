@@ -156,13 +156,8 @@ const WorkflowsSurface: Component = () => {
       if (uid && ids) markRecommendationsSeen(uid, ids)
     }
   )
-  // A suggestion the chat home's starter prompt asked to bring into view.
+  // A suggestion a link asked to bring into view.
   const [focusRecommendation, setFocusRecommendation] = createSignal<
-    string | null
-  >(null)
-  // The suggestion that starter prompt led to: a draft made from it started
-  // there, which the draft and created events record.
-  const [starterRecommendation, setStarterRecommendation] = createSignal<
     string | null
   >(null)
 
@@ -364,7 +359,6 @@ const WorkflowsSurface: Component = () => {
         { replace: true }
       )
       setFocusRecommendation(target.recommendationId)
-      if (target.fromStarter) setStarterRecommendation(target.recommendationId)
       return
     }
     if (target.draft) {
@@ -1209,7 +1203,6 @@ const WorkflowsSurface: Component = () => {
                             )
                           }
                           focusId={focusRecommendation}
-                          starterId={starterRecommendation}
                           onFocused={() => setFocusRecommendation(null)}
                         />
 

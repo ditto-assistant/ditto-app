@@ -276,17 +276,9 @@ for (const [name, viewport] of [
     .locator(inboxCard)
     .getByRole("button", { name: /^Connect / })
     .count()
-  const earlyStarters = await page
-    .locator(".thread-zero-welcome-starters")
-    .isVisible()
-    .catch(() => false)
-  console.log(
-    `audit ${name} inbox step: tiles=${tiles} starters=${earlyStarters}`
-  )
+  console.log(`audit ${name} inbox step: tiles=${tiles}`)
   if (tiles !== 1)
     failures.push(`${name}: the inbox step offered ${tiles} apps, not Gmail`)
-  if (earlyStarters)
-    failures.push(`${name}: starters showed during inbox-first setup`)
   await page.screenshot({ path: `${OUT}/${name}-inbox-step.png` })
   await walk(page, `${name} chat`, "onboarding", desktop)
 
