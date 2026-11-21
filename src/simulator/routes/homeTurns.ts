@@ -30,7 +30,7 @@ export const homeTurnRoutes = [
       typeof card.data !== "object"
     )
       return failure(400, "Invalid Home turn")
-    if (typeof graphId === "string" && graphId.trim())
+    if (graphId !== undefined && graphId !== null && String(graphId).trim())
       return failure(409, "Home turns are kept in personal Main only")
     const prior = recorded.get(turnId)
     if (prior) return reply({ id: prior, threadId: "main", created: false })

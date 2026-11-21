@@ -179,6 +179,7 @@ import {
 } from "./FeedLazy"
 import { messagingAppsCardApps } from "@/lib/systemNotificationEvent"
 import { homeTurnCardRecord } from "@/lib/homeTurnCard"
+import { homeAnswerText } from "@/lib/homeAnswerText"
 
 // Drawn only during inbox-first setup (DITTO-2777), so it stays out of the
 // chat bundle.
@@ -981,19 +982,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     props.parts.filter((p) => p.type === "image")
   )
   // A turn asked on Home carries its cards (DITTO-3053). They are the
-  // answer; its text part is the same answer as plain text, kept for the
-  // agent and search, and is not drawn a second time.
-  const homeTurnCard = createMemo(() => {
+  // answer; the text part that spells the same answer out (kept for the
+  // agent and search) is not drawn a second time. Any other text stays.
+  const homeAnswer = createMemo(() => {
     for (const part of props.parts)
       if (part.type === "ditto_card") {
         const record = homeTurnCardRecord(part.content)
-        if (record) return record
+        if (record) return homeAnswerText(record.plan).trim()
       }
     return null
   })
   const nonImageParts = createMemo(() =>
     props.parts.filter(
-      (p) => p.type !== "image" && !(p.type === "text" && homeTurnCard())
+      (p) =>
+        p.type !== "image" &&
+        !(
+          p.type === "text" &&
+          homeAnswer() !== null &&
+          p.content?.trim() === homeAnswer()
+        )
     )
   )
 

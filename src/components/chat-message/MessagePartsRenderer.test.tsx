@@ -1268,6 +1268,44 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(document.body.textContent).not.toContain("home_panels")
   })
 
+  it("keeps other text beside a Home turn's cards", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          { type: "text", content: "A note added later." },
+          { type: "text", content: "Done.\n\nBrief\nAll clear." },
+          {
+            type: "ditto_card",
+            content: JSON.stringify({
+              kind: "home_panels",
+              data: {
+                plan: {
+                  message: "Done.",
+                  filter: null,
+                  panels: [
+                    {
+                      id: "b",
+                      title: "Brief",
+                      layout: "brief",
+                      sourceIds: [],
+                      body: "All clear.",
+                    },
+                  ],
+                },
+                requests: [],
+                dataRecipes: [],
+              },
+            }),
+          },
+        ]}
+        keyPrefix="home-turn-extra"
+      />
+    ))
+    await screen.findByRole("region", { name: "Answered on Home" })
+    expect(screen.getByText("A note added later.")).toBeInTheDocument()
+    expect(screen.getAllByText("All clear.")).toHaveLength(1)
+  })
+
   it("falls back to a Home turn's text when its cards are malformed", () => {
     render(() => (
       <MessagePartsRenderer

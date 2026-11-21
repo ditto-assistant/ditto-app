@@ -76,11 +76,7 @@ beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
   mocks.backend = "https://api.test"
-  mocks.recordHomeTurn.mockResolvedValue({
-    id: "pair-1",
-    threadId: "main",
-    created: true,
-  })
+  mocks.recordHomeTurn.mockResolvedValue(true)
   client = new QueryClient()
 })
 afterEach(() => {
