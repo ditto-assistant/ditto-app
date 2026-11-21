@@ -178,9 +178,11 @@ import {
   keptIndices,
 } from "./FeedLazy"
 import { messagingAppsCardApps } from "@/lib/systemNotificationEvent"
+import { homeTurnCardRecord } from "@/lib/homeTurnCard"
 
 // Drawn only during inbox-first setup (DITTO-2777), so it stays out of the
 // chat bundle.
+const HomeTurnCards = lazy(() => import("./HomeTurnCards"))
 const MessagingAppsCard = lazy(
   () => import("@/components/onboarding/MessagingAppsCard")
 )
@@ -978,8 +980,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const imageParts = createMemo(() =>
     props.parts.filter((p) => p.type === "image")
   )
+  // A turn asked on Home carries its cards (DITTO-3053). They are the
+  // answer; its text part is the same answer as plain text, kept for the
+  // agent and search, and is not drawn a second time.
+  const homeTurnCard = createMemo(() => {
+    for (const part of props.parts)
+      if (part.type === "ditto_card") {
+        const record = homeTurnCardRecord(part.content)
+        if (record) return record
+      }
+    return null
+  })
   const nonImageParts = createMemo(() =>
-    props.parts.filter((p) => p.type !== "image")
+    props.parts.filter(
+      (p) => p.type !== "image" && !(p.type === "text" && homeTurnCard())
+    )
   )
 
   // A deferred feed part keeps its place: it is a placeholder for something
@@ -1746,6 +1761,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       // of inbox-first setup (DITTO-2777) is drawn; any other kind is
       // skipped, and the text part before it carries the message.
       case "ditto_card": {
+        const home = homeTurnCardRecord(part.content)
+        if (home)
+          return (
+            <Loading fallback={null}>
+              <HomeTurnCards record={home} />
+            </Loading>
+          )
         const apps = messagingAppsCardApps(part.content)
         if (!apps) return null
         return (

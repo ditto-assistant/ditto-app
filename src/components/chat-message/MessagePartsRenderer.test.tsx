@@ -30,6 +30,11 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({ ready: true, canWrite: true, kgID: "" }),
 }))
+// Cards that navigate (a Home turn's "See it on Home") only need the
+// commands to exist here; navigation has its own tests.
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => new Proxy({}, { get: () => vi.fn() }),
+}))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutate: vi.fn() }),
@@ -1206,6 +1211,80 @@ describe("MessagePartsRenderer activity grouping", () => {
       "telegram,whatsapp,slack,discord,groupme"
     )
     expect(document.body.textContent).not.toContain("messaging_apps")
+  })
+
+  it("draws a Home turn as its cards, not as its text (DITTO-3053)", async () => {
+    const record = {
+      plan: {
+        message: "Two things need you today.",
+        filter: null,
+        panels: [
+          {
+            id: "brief",
+            title: "Today's brief",
+            layout: "brief",
+            sourceIds: [],
+            body: "Reply to Sam about the launch.",
+          },
+          {
+            id: "calendar",
+            title: "Your week",
+            layout: "calendar",
+            sourceIds: ["calendar:week"],
+          },
+        ],
+      },
+      requests: [],
+      dataRecipes: [],
+    }
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "text",
+            content:
+              "Two things need you today.\n\nToday's brief\nReply to Sam about the launch.\n\nYour week",
+          },
+          {
+            type: "ditto_card",
+            content: JSON.stringify({ kind: "home_panels", data: record }),
+          },
+        ]}
+        keyPrefix="home-turn"
+      />
+    ))
+    const cards = await screen.findByRole("region", {
+      name: "Answered on Home",
+    })
+    expect(cards).toHaveTextContent("Two things need you today.")
+    expect(cards).toHaveTextContent("Reply to Sam about the launch.")
+    // A live-data card keeps its recipe, not its rows: it opens Home.
+    expect(
+      screen.getByRole("button", { name: "See it on Home" })
+    ).toBeInTheDocument()
+    expect(document.querySelectorAll("[data-home-turn-card]").length).toBe(2)
+    // The text part is the same answer for the agent; it is not drawn twice.
+    expect(screen.getAllByText("Two things need you today.")).toHaveLength(1)
+    expect(document.body.textContent).not.toContain("home_panels")
+  })
+
+  it("falls back to a Home turn's text when its cards are malformed", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          { type: "text", content: "Here is what I found." },
+          {
+            type: "ditto_card",
+            content: '{"kind":"home_panels","data":{"plan":"nope"}}',
+          },
+        ]}
+        keyPrefix="home-turn-bad"
+      />
+    ))
+    expect(screen.getByText("Here is what I found.")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("region", { name: "Answered on Home" })
+    ).toBeNull()
   })
 
   it("renders math in reasoning", () => {

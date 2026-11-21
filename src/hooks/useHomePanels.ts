@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { User } from "firebase/auth"
 import {
   type Accessor,
@@ -11,9 +11,11 @@ import {
 import { requestHomeData } from "@/api/homeData"
 import { searchHomeMemories } from "@/api/homeMemorySearch"
 import { type HomeQueryProgress, requestHomePanels } from "@/api/homePanels"
+import { recordHomeTurn } from "@/api/homeTurns"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { msg, useT } from "@/i18n"
 import { toUserFacingError } from "@/lib/errors"
+import { homeAnswerText } from "@/lib/homeAnswerText"
 import {
   type HomeMessage,
   type HomePanelsResult,
@@ -25,6 +27,7 @@ import {
   clearHomeSession,
   HOME_TURN_LIMIT,
   homeSessionKey,
+  homeTurnRecord,
   type HomeSessionRecipes,
   pruneHomeSessions,
   readHomeSession,
@@ -198,6 +201,46 @@ export function useHomePanels(options: {
     ),
     pending,
   })
+
+  const queryClient = useQueryClient()
+  /**
+   * Home's conversation is Main's (DITTO-3053): each answered turn is also
+   * written to Main's chat, with its cards, so it is in the full chat and on
+   * every device instead of only in this browser. Best effort and never in
+   * the answer's way: when the write fails (or Home is in a Space, which is
+   * not supported yet) the turn still lives on this device as before.
+   */
+  const rememberInMain = (input: {
+    user: User
+    backendURL: string
+    turnId: string
+    question: string
+    plan: HomePanelsResult
+    graphId: string
+  }) => {
+    if (input.graphId) return
+    const record = homeTurnRecord(input.plan)
+    if (!record) return
+    void recordHomeTurn({
+      user: input.user,
+      backendURL: input.backendURL,
+      turnId: input.turnId,
+      question: input.question,
+      answer: homeAnswerText(input.plan),
+      record,
+      graphId: input.graphId,
+    })
+      .then((recorded) => {
+        if (!recorded) return
+        // Main's feed for this account shows the new turn on its next look.
+        void queryClient.invalidateQueries({
+          queryKey: ["conversations", input.user.uid, "", "main"],
+        })
+      })
+      .catch((cause: unknown) => {
+        console.warn("[home] turn not recorded in Main", cause)
+      })
+  }
 
   const persist = (state: HomeState | null, pending: string | null = null) => {
     const scope = sessionScope()
@@ -534,7 +577,17 @@ export function useHomePanels(options: {
           ],
         }
       })
-      if (answered) persist(answered)
+      if (answered) {
+        persist(answered)
+        rememberInMain({
+          user,
+          backendURL,
+          turnId,
+          question: instruction,
+          plan,
+          graphId: options.graphId?.() ?? "",
+        })
+      }
       return plan
     } catch (cause) {
       if (!isCurrent()) return null

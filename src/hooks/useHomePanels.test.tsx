@@ -12,6 +12,10 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   homeData: vi.fn(),
   backend: "https://api.test",
+  recordHomeTurn: vi.fn(),
+}))
+vi.mock("@/api/homeTurns", () => ({
+  recordHomeTurn: (...args: unknown[]) => mocks.recordHomeTurn(...args),
 }))
 vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => mocks.backend }))
 vi.mock(import("@/api/homeData"), async (importOriginal) => ({
@@ -72,6 +76,11 @@ beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
   mocks.backend = "https://api.test"
+  mocks.recordHomeTurn.mockResolvedValue({
+    id: "pair-1",
+    threadId: "main",
+    created: true,
+  })
   client = new QueryClient()
 })
 afterEach(() => {
@@ -784,5 +793,61 @@ describe("Home thread turns (DITTO-2801)", () => {
       expect.objectContaining({ question: "Show launch", status: "done" }),
     ])
     expect(h.hook().result()?.message).toBe(plan().message)
+  })
+})
+
+describe("Home turns in Main (DITTO-3053)", () => {
+  it("records each answered turn in personal Main with its cards", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const h = mount()
+    h.setGraph("")
+    flush()
+    const invalidate = vi.spyOn(client, "invalidateQueries")
+    await h.hook().submit("Show the launch")
+    await waitFor(() => expect(mocks.recordHomeTurn).toHaveBeenCalledOnce())
+    const call = mocks.recordHomeTurn.mock.calls[0][0]
+    expect(call).toMatchObject({
+      user: h.user(),
+      backendURL: "https://api.test",
+      question: "Show the launch",
+      graphId: "",
+      // What the agent reads of the turn: message, then each card.
+      answer: "Here is the launch context.\n\nLaunch\nWaiting for approval.",
+    })
+    // The turn's id is the one the thread shows, so a retry is idempotent.
+    expect(call.turnId).toBe(h.hook().turns().at(-1)?.id)
+    // The cards as Home stores a turn: the plan and recipes, no fetched rows.
+    expect(call.record).toEqual({
+      plan: plan(),
+      requests: [],
+      dataRecipes: [],
+    })
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["conversations", "user-a", "", "main"],
+      })
+    )
+  })
+
+  it("keeps a Space's turns on this device only", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    const h = mount()
+    await h.hook().submit("Show the launch")
+    await waitFor(() => expect(h.hook().result()).toEqual(result()))
+    expect(mocks.recordHomeTurn).not.toHaveBeenCalled()
+  })
+
+  it("still answers, and keeps the turn locally, when recording fails", async () => {
+    mocks.request.mockResolvedValue(JSON.stringify(plan()))
+    mocks.recordHomeTurn.mockRejectedValue(new Error("offline"))
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const h = mount()
+    h.setGraph("")
+    flush()
+    await h.hook().submit("Show the launch")
+    await waitFor(() => expect(warn).toHaveBeenCalled())
+    expect(h.hook().result()).toEqual(result())
+    expect(h.hook().turns()).toHaveLength(1)
+    warn.mockRestore()
   })
 })

@@ -48,6 +48,7 @@ import HomeConnectedApps from "./HomeConnectedApps"
 import { HomeQueryStatus } from "./HomeQueryStatus"
 import { HomeContinueInChat } from "./HomeContinueInChat"
 import { HomeAnswerText } from "./HomeAnswerText"
+import { homeAnswerText } from "@/lib/homeAnswerText"
 import { HomeAnswerMarkdown } from "./HomeAnswerMarkdown"
 import { HomeDataGrid, HomeDataPanel } from "./HomeDataPanel"
 import { homeDataVisualForPanel, homeEventSourceId } from "./homeDataAdapter"
@@ -976,19 +977,7 @@ export function HomeChatWorkspace(props: {
       .filter((turn) => turn.status === "done" && turn.result)
       .map((turn) => ({
         question: turn.question,
-        answer: [
-          // The view hides a message that repeats a card body; so does this.
-          turn.result!.panels.some(
-            (panel) => panel.body === turn.result!.message
-          )
-            ? ""
-            : turn.result!.message,
-          ...turn.result!.panels.map((panel) =>
-            [panel.title, panel.body].filter(Boolean).join("\n")
-          ),
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        answer: homeAnswerText(turn.result!),
       }))
   )
   /** The latest failure belongs to its turn; other errors stand alone. */
