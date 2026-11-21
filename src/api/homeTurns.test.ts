@@ -29,6 +29,7 @@ describe("recordHomeTurn (DITTO-3053)", () => {
     expect(await recordHomeTurn(input())).toBe(true)
     const [, url, init] = mocks.fetch.mock.calls[0]
     expect(url).toBe("https://api.test/api/v5/home/turns")
+    expect(init.keepalive).toBe(true)
     expect(JSON.parse(init.body)).toEqual({
       turnId: "turn-1",
       question: "What needs me?",

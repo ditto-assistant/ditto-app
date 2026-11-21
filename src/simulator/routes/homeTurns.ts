@@ -27,7 +27,8 @@ export const homeTurnRoutes = [
       !answer.trim() ||
       card?.kind !== "home_panels" ||
       !card.data ||
-      typeof card.data !== "object"
+      typeof card.data !== "object" ||
+      Array.isArray(card.data)
     )
       return failure(400, "Invalid Home turn")
     if (graphId !== undefined && graphId !== null && String(graphId).trim())

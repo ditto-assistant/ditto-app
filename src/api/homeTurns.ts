@@ -26,6 +26,8 @@ export async function recordHomeTurn(input: {
     `${input.backendURL}/api/v5/home/turns`,
     {
       method: "POST",
+      // A tab closed right after the answer must not cancel its record.
+      keepalive: true,
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",

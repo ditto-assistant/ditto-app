@@ -231,7 +231,10 @@ export function useHomePanels(options: {
       graphId: input.graphId,
     })
       .then((recorded) => {
-        if (!recorded) return
+        if (!recorded) {
+          console.warn("[home] Main did not take the Home turn; kept here")
+          return
+        }
         // Main's feed for this account shows the new turn on its next look.
         void queryClient.invalidateQueries({
           queryKey: ["conversations", input.user.uid, "", "main"],
@@ -481,6 +484,8 @@ export function useHomePanels(options: {
     }
     const principal = user.uid
     const backendURL = getAPIBaseURL()
+    // One graph per question: the request and its record in Main use the same.
+    const graphId = options.graphId?.() ?? ""
     const version = ++requestVersion
     const controller = new AbortController()
     activeController = controller
@@ -541,7 +546,7 @@ export function useHomePanels(options: {
           if (isCurrent())
             setState((value) => (value ? { ...value, progress } : null))
         },
-        graphId: options.graphId?.() ?? "",
+        graphId,
         timezone:
           options.timezone?.() ??
           Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -585,7 +590,7 @@ export function useHomePanels(options: {
           turnId,
           question: instruction,
           plan,
-          graphId: options.graphId?.() ?? "",
+          graphId,
         })
       }
       return plan
