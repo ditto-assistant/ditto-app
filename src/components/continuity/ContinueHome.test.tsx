@@ -12,6 +12,7 @@ import { ContinueHomeContent } from "./ContinueHome"
 const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   openNewChat: vi.fn(),
+  openMainAgent: vi.fn(),
   openMemories: vi.fn(),
   openAgentTasks: vi.fn(),
   openFiles: vi.fn(),
@@ -275,7 +276,9 @@ describe("personal home", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open a full chat" })
     )
-    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    // Main's own conversation, with its history: never an empty new chat.
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
   })
 
   it("steps the links module aside while an answer filters Home", async () => {
@@ -398,12 +401,13 @@ describe("personal home", () => {
     )
     expect(mocks.viewArtifact).toHaveBeenCalledWith("photo-a", "main")
   })
-  it("starts a fresh chat without replacing the resume action", async () => {
+  it("opens Main's chat without replacing the resume action", async () => {
     render(() => <ContinueHomeContent />)
     await fireEvent.click(
       screen.getByRole("button", { name: "Chat with Ditto" })
     )
-    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
     expect(mocks.openThread).not.toHaveBeenCalled()
     expect(
       screen.getByRole("button", { name: "Continue conversation" })

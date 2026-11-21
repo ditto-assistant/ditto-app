@@ -1334,110 +1334,6 @@ body.platform-native.native-keyboard-animating
   color: var(--app-muted);
 }
 
-.thread-zero-bot {
-  max-width: 420px;
-  margin: -4px auto 8px;
-  color: var(--app-muted);
-  font-size: 14px;
-  line-height: 20px;
-  text-align: center;
-}
-
-/* Chat-first onboarding's connect tiles, under Ditto's greeting. */
-.thread-zero-connect {
-  width: min(100%, 560px);
-  margin: 4px auto 0;
-  text-align: left;
-}
-
-/* On a phone the shared card's tiles would stack one per row and push the
-   greeting several screens tall: keep two compact columns instead. */
-@media (max-width: 520px) {
-  .thread-zero-connect [data-testid="chat-app-connections"] {
-    padding: 12px;
-  }
-
-  .thread-zero-connect [data-testid="chat-app-connections"] > .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .thread-zero-connect [data-testid="chat-app-connections"] > .grid > * {
-    min-height: 0;
-    gap: 4px;
-    padding: 10px 6px;
-  }
-}
-
-.thread-zero {
-  display: grid;
-  min-height: 160px;
-  flex: 1;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  padding: 24px 18px;
-  text-align: center;
-}
-
-/* HomeSurface's Main draft puts the greeting straight in the scrolling
-   .home-surface. As a shrinking flex item it was squeezed to the surface's
-   height and .thread-zero-compact clipped the rest, so the surface had
-   nothing to scroll and the last connect tiles, "More apps" and the starter
-   chips sat out of reach above the composer (DITTO-2571). Keep its content
-   height; the surface scrolls it. */
-.home-surface > .thread-zero {
-  flex: 1 0 auto;
-}
-
-.thread-zero h2 {
-  margin: 0;
-  font-size: 20px;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
-  font-weight: 700;
-}
-
-.thread-zero p {
-  max-width: 290px;
-  margin: 0;
-  color: var(--app-muted);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-.thread-zero .brand-glyph {
-  width: 68px;
-  height: 68px;
-}
-
-.thread-zero-compact {
-  position: relative;
-  display: grid;
-  min-height: 100%;
-  width: 100%;
-  place-items: center;
-  overflow: hidden;
-}
-
-.thread-zero:has(.thread-zero-compact) {
-  width: calc(100% + 32px);
-  margin-right: -16px;
-  margin-bottom: -32px;
-  margin-left: -16px;
-  padding: 0;
-  place-content: stretch;
-}
-
-.thread-zero-copy {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  max-width: 340px;
-  place-items: center;
-  gap: 8px;
-  padding: 24px 18px;
-}
-
 .friend-selection-scroll {
   display: grid;
   min-height: 100%;
@@ -1519,21 +1415,6 @@ body.platform-native.native-keyboard-animating
 @media (max-height: 640px) and (orientation: landscape) {
   .home-surface > .workspace-context {
     display: none !important;
-  }
-
-  .thread-zero-copy {
-    gap: 2px;
-    padding: 0 12px;
-  }
-
-  .thread-zero .thread-zero-copy > .brand-glyph {
-    width: 48px;
-    height: 48px;
-  }
-
-  .thread-zero .thread-zero-copy p {
-    font-size: 11px;
-    line-height: 1.3;
   }
 }
 
@@ -13872,19 +13753,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     padding: 14px 32px 36px;
   }
 
-  .home-surface:has(.thread-zero-compact) {
-    width: 100%;
-    right: 0;
-    left: 0;
-    transform: none;
-    padding: 0;
-  }
-
-  .home-surface:has(.thread-zero-compact) > .thread-zero {
-    width: 100%;
-    margin: 0;
-  }
-
   .home-surface > .workspace-context {
     grid-template-columns: minmax(0, 1fr);
     align-items: center;
@@ -14861,17 +14729,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   .whats-next {
     min-height: 130px;
     flex: 0 0 auto;
-  }
-}
-
-@media (max-height: 640px) and (orientation: landscape) {
-  .home-surface:has(.thread-zero-compact) {
-    padding: 0;
-  }
-
-  .home-surface:has(.thread-zero-compact) > .thread-zero {
-    width: 100%;
-    margin: 0;
   }
 }
 

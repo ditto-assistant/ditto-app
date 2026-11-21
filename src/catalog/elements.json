@@ -8278,20 +8278,6 @@
     "route": "/"
   },
   {
-    "id": "element-v2-v2-home-surface-v2-thread-empty-state",
-    "label": "Thread Empty State",
-    "group": "V2",
-    "source": "src/components/shell/HomeSurface.tsx",
-    "kind": "composite",
-    "exportName": "ThreadEmptyState",
-    "states": ["Loading", "Ready", "Error"],
-    "selector": ".thread-zero",
-    "line": 93,
-    "endLine": 175,
-    "screenId": "home",
-    "route": "/"
-  },
-  {
     "id": "element-v2-v2-library-v2-library",
     "label": "Library",
     "group": "V2",
