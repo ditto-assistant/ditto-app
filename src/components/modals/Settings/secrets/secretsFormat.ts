@@ -24,7 +24,7 @@ export function tierDescription(tier: string): string {
   switch (tier) {
     case "sealed":
       return msg(
-        "Only usable while you're here to unlock it. Ditto cannot read this, and scheduled runs cannot use it."
+        "Only usable while you're here to unlock it. Ditto's servers can't open it while you're away, and scheduled runs can't use it."
       )
     case "standard":
       return msg(
