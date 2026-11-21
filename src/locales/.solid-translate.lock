@@ -53813,6 +53813,30 @@
     "Try again once Ditto support has finished.": {
       "hash": "092db19754d0320d",
       "source": "Try again once Ditto support has finished."
+    },
+    "Auto recognizes Claude Haiku 5.5's capabilities": {
+      "source": "Auto recognizes Claude Haiku 5.5's capabilities",
+      "hash": "cb78c1692e964047"
+    },
+    "Ditto uses Claude Haiku 5.5's capability details when deciding which messages Auto can handle, helping it account for what the model supports when routing your request.": {
+      "source": "Ditto uses Claude Haiku 5.5's capability details when deciding which messages Auto can handle, helping it account for what the model supports when routing your request.",
+      "hash": "d65b6da1b45ae177"
+    },
+    "Let Auto handle more messages": {
+      "source": "Let Auto handle more messages",
+      "hash": "5e654c3206518b9f"
+    },
+    "Read replies as they arrive": {
+      "hash": "b5626b7fb873f1b4",
+      "source": "Read replies as they arrive"
+    },
+    "See clearer Markdown while a reply streams": {
+      "hash": "4f20a351f2a66ac7",
+      "source": "See clearer Markdown while a reply streams"
+    },
+    "Tables now appear while Ditto writes them, and styled text and formatting stay intact in streaming replies.": {
+      "hash": "92b5b131e9eb391b",
+      "source": "Tables now appear while Ditto writes them, and styled text and formatting stay intact in streaming replies."
     }
   }
 }
