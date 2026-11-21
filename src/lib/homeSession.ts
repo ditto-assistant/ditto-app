@@ -184,6 +184,25 @@ function savedResult(
   }
 }
 
+/**
+ * One answered Home turn as Main's chat keeps it (DITTO-3053): the authored
+ * answer and the recipes for its evidence, exactly as this device stores a
+ * turn, never the fetched private rows. Null when it does not validate.
+ */
+export type HomeTurnRecord = SavedResult
+export function homeTurnRecord(
+  result: HomePanelsResult
+): HomeTurnRecord | null {
+  const parsed = savedResultSchema.safeParse(savedResult(result, null))
+  return parsed.success ? parsed.data : null
+}
+
+/** A Home turn record read back from Main's chat, or null when malformed. */
+export function parseHomeTurnRecord(value: unknown): HomeTurnRecord | null {
+  const parsed = savedResultSchema.safeParse(value)
+  return parsed.success ? parsed.data : null
+}
+
 /** The storable part of a live Home state; null when nothing is worth keeping. */
 export function serializeHomeSession(input: {
   backend: string
