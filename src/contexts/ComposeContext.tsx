@@ -12,6 +12,8 @@ import { createStore } from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { activeTemporaryChatID } from "@/lib/temporaryChats"
 import {
   consumeAppendComposerPrefill,
   consumeComposerPrefill,
@@ -51,6 +53,7 @@ interface ComposerSnapshot {
   documents: File[]
   audios: File[]
 }
+type AttachmentDraft = Pick<ComposerSnapshot, "images" | "documents" | "audios">
 
 interface ComposeContextType {
   message: Accessor<string>
@@ -68,6 +71,8 @@ interface ComposeContextType {
   setDocuments: Setter<File[]>
   audios: Accessor<File[]>
   setAudios: Setter<File[]>
+  /** Clear only these attachment revisions when their send is accepted. */
+  captureAttachmentConsumption: () => () => void
   editingMessage: Accessor<MessageEditDraft | null>
   beginMessageEdit: (
     pairID: string,
@@ -207,6 +212,38 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [editingMessage, setEditingMessage] =
     createSignal<MessageEditDraft | null>(null)
   let composerBeforeEdit: ComposerSnapshot | null = null
+  // Files stay in memory, scoped like text. Never persist their bytes/URLs or
+  // carry them across account lifecycles. Temporary drafts are discarded on
+  // departure, while saved chat drafts survive navigation and layout remounts.
+  const attachmentDrafts = new Map<string, AttachmentDraft>()
+  let previousAttachmentScope: { key: string; temporary: boolean } | null = null
+  const [appliedAttachmentScope, setAppliedAttachmentScope] = createSignal("")
+  const readAttachments = (): AttachmentDraft => ({
+    images: images(),
+    documents: documents(),
+    audios: audios(),
+  })
+  const applyAttachments = (draft?: AttachmentDraft) => {
+    setImages(draft?.images ?? [])
+    setDocuments(draft?.documents ?? [])
+    setAudios(draft?.audios ?? [])
+  }
+  const rememberAttachments = (key: string, draft: AttachmentDraft) => {
+    if (draft.images.length || draft.documents.length || draft.audios.length)
+      attachmentDrafts.set(key, draft)
+    else attachmentDrafts.delete(key)
+  }
+  const attachmentScope = () => {
+    const temporary = mainSurface() === "temporary"
+    return {
+      temporary,
+      key: temporary
+        ? `temporary\u0000${activeTemporaryChatID() ?? ""}`
+        : activeGraph().ready
+          ? `saved\u0000${promptStorage.scopeKey()}`
+          : `unresolved\u0000${activeGraph().alias}`,
+    }
+  }
 
   // Scope transitions AND draft hydration live in ONE effect, deliberately.
   //
@@ -231,12 +268,41 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       accountScope: `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
       // Track late server drafts without subscribing to the composer's own text.
       resolved: promptStorage.hydration(),
+      attachments: attachmentScope(),
     }),
-    ({ draftScope, accountScope, resolved }) => {
+    ({ draftScope, accountScope, resolved, attachments }) => {
       const accountChanged =
         previousAccountScope !== null && previousAccountScope !== accountScope
       const scopeChanged =
         previousDraftScope !== null && previousDraftScope !== draftScope
+      if (accountChanged) attachmentDrafts.clear()
+      if (
+        accountChanged ||
+        (previousAttachmentScope &&
+          previousAttachmentScope.key !== attachments.key)
+      ) {
+        if (
+          !accountChanged &&
+          previousAttachmentScope &&
+          !previousAttachmentScope.temporary
+        )
+          rememberAttachments(
+            previousAttachmentScope.key,
+            composerBeforeEdit ?? readAttachments()
+          )
+        applyAttachments(
+          attachments.temporary
+            ? undefined
+            : attachmentDrafts.get(attachments.key)
+        )
+        if (composerBeforeEdit && !scopeChanged && !accountChanged) {
+          setLocalMessage(composerBeforeEdit.message)
+          setEditingMessage(null)
+          composerBeforeEdit = null
+        }
+      }
+      previousAttachmentScope = attachments
+      setAppliedAttachmentScope(attachments.key)
       if (accountChanged) {
         setEditingMessage(null)
         composerBeforeEdit = null
@@ -261,14 +327,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       }
       if (scopeChanged) {
         // An edit belongs to the thread where it started. Do not carry the edit
-        // text or its cancel snapshot into another thread. Restore any attachment
-        // draft kept in the snapshot on an ordinary graph/thread switch. Across
-        // account changes, no transient content may survive into the next user.
-        if (composerBeforeEdit && !accountChanged) {
-          setImages(composerBeforeEdit.images)
-          setDocuments(composerBeforeEdit.documents)
-          setAudios(composerBeforeEdit.audios)
-        }
+        // text or its cancel snapshot into another thread. Its original files
+        // were retained under the departing attachment scope above.
         setEditingMessage(null)
         composerBeforeEdit = null
         setLocalMessage("")
@@ -341,6 +401,32 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       })
     }
   )
+
+  const captureAttachmentConsumption = () => {
+    flush()
+    const scope = attachmentScope()
+    const account = previousAccountScope
+    const captured = readAttachments()
+    return () => {
+      flush()
+      if (account !== previousAccountScope || scope.temporary) return
+      const active = previousAttachmentScope?.key === scope.key
+      const current = active
+        ? readAttachments()
+        : attachmentDrafts.get(scope.key)
+      if (!current) return
+      // Array identity preserves a later remove/re-attach of the same File.
+      // Each lane is independent: newer documents don't retain sent images.
+      const next: AttachmentDraft = {
+        images: current.images === captured.images ? [] : current.images,
+        documents:
+          current.documents === captured.documents ? [] : current.documents,
+        audios: current.audios === captured.audios ? [] : current.audios,
+      }
+      if (active) applyAttachments(next)
+      else rememberAttachments(scope.key, next)
+    }
+  }
 
   // Custom setter that updates local state immediately and persists the draft.
   // Debouncing + per-agent keying live in usePromptStorage.savePrompt, which
@@ -507,6 +593,12 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const focusMainInput = () => {
     returnFocusCallback?.()
   }
+  // A destination can change before the scope effect applies its draft. Do
+  // not render or start uploading the departing files under that destination.
+  const attachmentsReady = () =>
+    appliedAttachmentScope() === attachmentScope().key &&
+    appliedAccountScope() ===
+      `${accountScopedStateVersion()}:${user()?.uid ?? ""}`
 
   return (
     <ComposeContext
@@ -515,12 +607,13 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         appliedAccountScope,
         setMessage,
         appendToMessage,
-        images,
+        images: () => (attachmentsReady() ? images() : []),
         setImages,
-        documents,
+        documents: () => (attachmentsReady() ? documents() : []),
         setDocuments,
-        audios,
+        audios: () => (attachmentsReady() ? audios() : []),
         setAudios,
+        captureAttachmentConsumption,
         editingMessage,
         beginMessageEdit,
         cancelMessageEdit,

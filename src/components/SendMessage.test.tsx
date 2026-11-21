@@ -395,6 +395,8 @@ const socketEventListeners = new Set<SocketEventListener>()
 // enqueue echoes a `message` frame with the caller's clientMessageID so the
 // composer's ack listener resolves (queueFollowupMessage awaits it before the
 // success toast). Tests can override the return via mockSocketEnqueue.
+const mockConsumeAttachments = vi.fn()
+const mockCaptureAttachmentConsumption = vi.fn(() => mockConsumeAttachments)
 const mockSocketEnqueue = vi.fn((..._args: unknown[]) => true)
 const mockSocketUpdate = vi.fn((..._args: unknown[]) => true)
 const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
@@ -645,6 +647,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setDocuments: mockDocuments[1],
     audios: mockAudios[0],
     setAudios: mockAudios[1],
+    captureAttachmentConsumption: () => mockCaptureAttachmentConsumption(),
     editingMessage: mockEditingMessage[0],
     beginMessageEdit: vi.fn(),
     cancelMessageEdit: mockCancelMessageEdit,
@@ -1749,6 +1752,8 @@ beforeEach(() => {
   clearTransitionInputs()
   // Uploads live in a module-level queue so they survive composer remounts.
   composerAttachmentUploads.clear()
+  mockConsumeAttachments.mockClear()
+  mockCaptureAttachmentConsumption.mockClear()
   mockPromptAutocomplete[1](false)
   mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
   resetNotificationsForTest()
@@ -8304,6 +8309,37 @@ describe("SendMessage", () => {
   // Auto-queue follow-ups (FE-3)
   // --------------------------------------------------------------------------
   describe("auto-queue follow-ups", () => {
+    it("consumes the captured attachment draft when enqueue accepts after navigation", async () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("Queue this file")
+      mockDocuments[1]([createTestFile("queued.pdf", "application/pdf")])
+      const nextFile = createTestFile("next.pdf", "application/pdf")
+      mockSocketEnqueue.mockImplementationOnce(() => {
+        mockActiveThreadId[1]("next-chat")
+        mockMessage[1]("Next chat draft")
+        mockDocuments[1]([nextFile])
+        return true
+      })
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Queue message"))
+      await waitFor(() => expect(mockConsumeAttachments).toHaveBeenCalledOnce())
+      expect(mockMessage[0]()).toBe("Next chat draft")
+      expect(mockDocuments[0]()).toEqual([nextFile])
+    })
+
+    it("retires queued attachments even if the composer remounts before acceptance", async () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("Queue this file")
+      mockDocuments[1]([createTestFile("queued.pdf", "application/pdf")])
+      const view = renderSendMessage()
+      mockSocketEnqueue.mockImplementationOnce(() => {
+        view.unmount()
+        return true
+      })
+      await mockRegisterSubmitCallback.mock.calls.at(-1)![0]()
+      expect(mockConsumeAttachments).toHaveBeenCalledOnce()
+    })
+
     it.each(["account", "principal", "lifecycle", "thread", "graph"])(
       "does not upload queued attachments after %s changes during consent",
       async (change) => {
@@ -14548,36 +14584,6 @@ describe("Temporary Chats composer text lifecycle", () => {
     expect(mockDocuments[0]()).toEqual([docx])
   })
 
-  // DITTO-834/DITTO-2661: clicking New carried the old chip into the empty
-  // next temporary chat.
-  it("does not carry a chip into the next temporary chat", () => {
-    setActiveTemporaryChatID("chat-a")
-    openTemporarySurface()
-    renderSendMessage()
-    flush()
-    mockImages[1]([png()])
-
-    setActiveTemporaryChatID(null)
-    flush()
-
-    expect(mockImages[0]()).toEqual([])
-  })
-
-  // Opening an existing temporary chat from the empty state is a change of
-  // chat too: chips picked there must not ride into that chat's next send.
-  it("does not carry an empty-state chip into a temporary chat opened next", () => {
-    setActiveTemporaryChatID(null)
-    openTemporarySurface()
-    renderSendMessage()
-    flush()
-    mockImages[1]([png()])
-
-    setActiveTemporaryChatID("chat-a")
-    flush()
-
-    expect(mockImages[0]()).toEqual([])
-  })
-
   // The composer remounts on a layout swap; a failed upload's files handed
   // back meanwhile must still land in the same chat.
   it("puts files back after a failed upload that finished while remounting", () => {
@@ -14597,25 +14603,6 @@ describe("Temporary Chats composer text lifecycle", () => {
     flush()
 
     expect(mockImages[0]()).toEqual([image])
-  })
-
-  it("keeps a saved chat's attachments apart from Temporary mode", () => {
-    const surfaces = useSurfaceCoordinator()
-    surfaces.openNewChat()
-    renderSendMessage()
-    flush()
-    const saved = new File(["%PDF"], "saved.pdf", { type: "application/pdf" })
-    mockDocuments[1]([saved])
-
-    surfaces.openTemporaryChats()
-    flush()
-    expect(mockDocuments[0]()).toEqual([])
-    mockDocuments[1]([md()])
-
-    surfaces.openNewChat()
-    flush()
-    // The temporary file never reaches the saved chat; the saved one is back.
-    expect(mockDocuments[0]()).toEqual([saved])
   })
 
   it("puts files back after a failed upload, only into the same chat", () => {

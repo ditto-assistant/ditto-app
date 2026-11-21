@@ -245,18 +245,25 @@ describe("Ditto composer draft durability", () => {
     const { compose } = mountComposer()
 
     compose().setMessage("root composer text")
+    const rootFile = new File(["root"], "root.md", { type: "text/markdown" })
+    compose().setDocuments([rootFile])
     flush()
 
     setThread("thread-42")
     await waitFor(() => expect(compose().message()).toBe(""))
+    expect(compose().documents()).toEqual([])
 
     compose().setMessage("thread reply text")
+    const replyFile = new File(["reply"], "reply.md", { type: "text/markdown" })
+    compose().setDocuments([replyFile])
     flush()
 
     setThread(null)
     await waitFor(() => expect(compose().message()).toBe("root composer text"))
+    expect(compose().documents()).toEqual([rootFile])
     setThread("thread-42")
     await waitFor(() => expect(compose().message()).toBe("thread reply text"))
+    expect(compose().documents()).toEqual([replyFile])
   })
 
   it("restores a thread reply draft after a reload, under its own thread", async () => {
