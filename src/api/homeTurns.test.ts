@@ -39,6 +39,13 @@ describe("recordHomeTurn (DITTO-3053)", () => {
     })
   })
 
+  it("sends a record too large for keepalive as an ordinary request", async () => {
+    mocks.fetch.mockResolvedValue(new Response("{}", { status: 200 }))
+    const big = { ...input(), answer: "é".repeat(40_000) }
+    expect(await recordHomeTurn(big)).toBe(true)
+    expect(mocks.fetch.mock.calls[0][2].keepalive).toBe(false)
+  })
+
   it("counts any success as recorded, whatever the body says", async () => {
     mocks.fetch.mockResolvedValue(new Response("not json", { status: 200 }))
     expect(await recordHomeTurn(input())).toBe(true)
