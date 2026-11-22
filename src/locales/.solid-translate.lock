@@ -53813,6 +53813,90 @@
     "Try again once Ditto support has finished.": {
       "hash": "092db19754d0320d",
       "source": "Try again once Ditto support has finished."
+    },
+    "Answered on Home": {
+      "source": "Answered on Home",
+      "hash": "706533e1bb6c8930"
+    },
+    "Answered turns from personal Home can now appear in your Main conversation with their cards, so you can revisit them alongside your chat history. Open a card built from live data to return to Home and view it there.": {
+      "source": "Answered turns from personal Home can now appear in your Main conversation with their cards, so you can revisit them alongside your chat history. Open a card built from live data to return to Home and view it there.",
+      "hash": "c4b2cfd395988463"
+    },
+    "Auto recognizes Claude Haiku 5.5's capabilities": {
+      "source": "Auto recognizes Claude Haiku 5.5's capabilities",
+      "hash": "cb78c1692e964047"
+    },
+    "Ditto uses Claude Haiku 5.5's capability details when deciding which messages Auto can handle, helping it account for what the model supports when routing your request.": {
+      "source": "Ditto uses Claude Haiku 5.5's capability details when deciding which messages Auto can handle, helping it account for what the model supports when routing your request.",
+      "hash": "d65b6da1b45ae177"
+    },
+    "Find Home answers in Main": {
+      "source": "Find Home answers in Main",
+      "hash": "66ab887a68ebeb7a"
+    },
+    "Jump straight into your conversation": {
+      "source": "Jump straight into your conversation",
+      "hash": "8d68e48e003cd61e"
+    },
+    "Keep Home answers with your conversation": {
+      "source": "Keep Home answers with your conversation",
+      "hash": "24055e96b177b4fa"
+    },
+    "Know when Ditto can decrypt a sealed secret": {
+      "source": "Know when Ditto can decrypt a sealed secret",
+      "hash": "8ec11dcbe4ca7d1c"
+    },
+    "Let Auto handle more messages": {
+      "source": "Let Auto handle more messages",
+      "hash": "5e654c3206518b9f"
+    },
+    "New chats now open directly to the conversation feed and composer. Home's chat actions take you to your Main conversation, including its history, instead of starting a blank draft.": {
+      "source": "New chats now open directly to the conversation feed and composer. Home's chat actions take you to your Main conversation, including its history, instead of starting a blank draft.",
+      "hash": "7f8764e71665452f"
+    },
+    "Only usable while you're here to unlock it. Ditto's servers can't open it while you're away, and scheduled runs can't use it.": {
+      "source": "Only usable while you're here to unlock it. Ditto's servers can't open it while you're away, and scheduled runs can't use it.",
+      "hash": "daf121096051ff11"
+    },
+    "Open chats without the welcome screen": {
+      "source": "Open chats without the welcome screen",
+      "hash": "aa1c7d6052f3d54d"
+    },
+    "Read replies as they arrive": {
+      "source": "Read replies as they arrive",
+      "hash": "b5626b7fb873f1b4"
+    },
+    "See clearer Markdown while a reply streams": {
+      "source": "See clearer Markdown while a reply streams",
+      "hash": "4f20a351f2a66ac7"
+    },
+    "See how sealed secrets work": {
+      "source": "See how sealed secrets work",
+      "hash": "c88dd5cd6ab12e8f"
+    },
+    "See it on Home": {
+      "source": "See it on Home",
+      "hash": "f27e0af79e276a7b"
+    },
+    "Settings now explains that sealing keeps a secret protected while you're away, but unlocking sends your passphrase to Ditto's servers so they can decrypt it. The contents aren't encrypted in a way that keeps them inaccessible to Ditto.": {
+      "source": "Settings now explains that sealing keeps a secret protected while you're away, but unlocking sends your passphrase to Ditto's servers so they can decrypt it. The contents aren't encrypted in a way that keeps them inaccessible to Ditto.",
+      "hash": "47efa28bd32a9d8a"
+    },
+    "Tables now appear while Ditto writes them, and styled text and formatting stay intact in streaming replies.": {
+      "source": "Tables now appear while Ditto writes them, and styled text and formatting stay intact in streaming replies.",
+      "hash": "92b5b131e9eb391b"
+    },
+    "See your selected space sooner": {
+      "hash": "3bfe6390c457d1e6",
+      "source": "See your selected space sooner"
+    },
+    "Switch spaces without waiting": {
+      "hash": "9757fc21b96377ff",
+      "source": "Switch spaces without waiting"
+    },
+    "The header and sidebar now update promptly when you switch spaces, even while background data refreshes. You can continue in the selected space without waiting for those refreshes to finish.": {
+      "hash": "fe15accdfb6de6af",
+      "source": "The header and sidebar now update promptly when you switch spaces, even while background data refreshes. You can continue in the selected space without waiting for those refreshes to finish."
     }
   }
 }
