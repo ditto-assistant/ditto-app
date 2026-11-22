@@ -61,6 +61,10 @@
  *              responded, or the header did not name the target space within
  *              CI_SWITCH_BUDGET_MS (default 500) of the switch; the regression
  *              check for a switch held by a refetch (DITTO-3065).
+ *   CI_SWITCH_DELAY_MS=<ms>  wait this long after the starting space settles
+ *              before the measured switch (default 0). Past 10 s the access
+ *              list is older than ACCESS_REMOUNT_FRESH_MS, so the switch
+ *              refetches it, as it does after a while in a space.
  *   CI_SIM_LATENCY=<ms>  Scenario Sim latency for every profile, replacing
  *              the profile's own (0 native, 1,500 throttled). With native CPU
  *              it makes a refetch-held switch deterministic.
@@ -157,6 +161,9 @@ const SIM_LATENCY =
     : Number(process.env.CI_SIM_LATENCY)
 if (SIM_LATENCY !== undefined && !(SIM_LATENCY >= 0))
   throw new Error("CI_SIM_LATENCY must be a number of ms >= 0")
+const SWITCH_DELAY = Number(process.env.CI_SWITCH_DELAY_MS ?? "0")
+if (!(SWITCH_DELAY >= 0))
+  throw new Error("CI_SWITCH_DELAY_MS must be a number of ms >= 0")
 const SWITCH_MODE = process.env.CI_SWITCH_MODE ?? "api"
 if (!["api", "user"].includes(SWITCH_MODE))
   throw new Error("CI_SWITCH_MODE must be api or user")
@@ -1093,6 +1100,7 @@ async function measureContext(
         await switchSpace(page, alias, "ignore", cap)
         await settle(`setup space ${alias}`)
       }
+      if (SWITCH_DELAY > 0) await sleep(SWITCH_DELAY)
       await page.waitForFunction(() => window.__ci!.snapshot().hittable, null, {
         timeout: cap,
       })
