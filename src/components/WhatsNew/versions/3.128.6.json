@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Let Auto handle more messages",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Auto recognizes Claude Haiku 5.5's capabilities",
+          "description": "Ditto uses Claude Haiku 5.5's capability details when deciding which messages Auto can handle, helping it account for what the model supports when routing your request."
+        }
+      ]
+    }
+  ]
+}
