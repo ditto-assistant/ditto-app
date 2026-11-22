@@ -1,4 +1,4 @@
-import { retainedQueryData } from "@/lib/queryData"
+import { latestQueryData } from "@/lib/queryData"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
 import {
@@ -71,7 +71,7 @@ export function useChatSections(): ChatSectionsController {
   }))
 
   const sections = createMemo(() => {
-    const list = retainedQueryData(query) ?? EMPTY
+    const list = latestQueryData(query) ?? EMPTY
     return [...list.sections].sort(
       (left, right) => left.position - right.position
     )
@@ -117,7 +117,7 @@ export function useChatSections(): ChatSectionsController {
     sections,
     available,
     agentsAvailable: () =>
-      available() && (retainedQueryData(query)?.supportsAgentSections ?? false),
+      available() && (latestQueryData(query)?.supportsAgentSections ?? false),
     sectionOf: (threadId) => owner().get(threadId),
     createForAgent: async (name, agentId) => {
       const normalized = normalizeChatSectionName(name)

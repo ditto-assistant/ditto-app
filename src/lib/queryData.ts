@@ -42,12 +42,16 @@ export function deepData<T>(value: T | undefined): T | undefined {
  * (DITTO-3065). `latest` serves the committed value of a fetch in flight and
  * re-runs the reader when the new value lands.
  *
+ * Not `retainedQueryData` (`components/workflows`), which keeps an account's
+ * last answer across resets through an effect. This one only reads past a
+ * fetch in flight.
+ *
  * Use it for chrome and side panels. Keep `queryData` where a reader must not
  * render before the refetched answer does. Measure the switch after adopting
  * it: the header switcher still held with it, and reads the QueryClient cache
  * instead (useCachedAccessibleKnowledgeGraphs).
  */
-export function retainedQueryData<T>(query: {
+export function latestQueryData<T>(query: {
   readonly data: T
   readonly isSuccess: boolean
   readonly isRefetchError: boolean
