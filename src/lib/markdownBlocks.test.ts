@@ -1,4 +1,4 @@
-import { marked } from "marked"
+import { Marked, marked, type TokenizerExtension } from "marked"
 import { describe, expect, it } from "vitest"
 import {
   BlockHtmlCache,
@@ -189,6 +189,29 @@ describe("lexBlocks", () => {
         expect(blocks).toEqual(marked.lexer(source, options))
         expect(blocks.links).toEqual(marked.lexer(source, options).links)
       }
+  })
+
+  it("lexes inline work an inline extension queues while it runs", () => {
+    // [[text]] wraps inline markdown, lexed through the inline queue.
+    const wrap: TokenizerExtension = {
+      name: "wrap",
+      level: "inline",
+      start: (src) => src.indexOf("[["),
+      tokenizer(src) {
+        const match = /^\[\[([^\]]+)\]\]/.exec(src)
+        if (!match) return undefined
+        return {
+          type: "wrap",
+          raw: match[0],
+          tokens: this.lexer.inline(match[1]!),
+        }
+      },
+    }
+    const options = new Marked({ extensions: [wrap] }).defaults
+    const source = "A [[**bold** wrap]] here.\n\n- [[*item*]]"
+    const { blocks, lexInline } = lexBlocks(source, options)
+    blocks.forEach((_, index) => lexInline(index))
+    expect(blocks).toEqual(new Marked({ extensions: [wrap] }).lexer(source))
   })
 
   it("leaves a block's inline tokens unlexed until it is asked for", () => {

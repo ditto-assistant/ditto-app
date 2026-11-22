@@ -1028,7 +1028,9 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   // first change IMMEDIATELY (so static content — the common case — is identical
   // to before, no first-paint delay) and then at most once per window plus a
   // final trailing parse, bounding streaming work without a `streaming` prop.
-  const MARKDOWN_THROTTLE_MS = 60
+  const MARKDOWN_THROTTLE_MS =
+    (globalThis as { __dittoMarkdownThrottleMs?: number })
+      .__dittoMarkdownThrottleMs ?? 60
   const currentSource = () =>
     typeof props.children === "string" ? props.children : ""
   const [parseSource, setParseSource] = createSignal(currentSource())

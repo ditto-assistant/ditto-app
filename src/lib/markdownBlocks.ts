@@ -82,7 +82,14 @@ export function lexBlocks(source: string, options: MarkedOptions) {
       )
     lexer.state.inLink = from.inLink
     lexer.state.inRawBlock = from.inRawBlock
-    for (const { src, tokens } of now) lexer.inlineTokens(src, tokens)
+    // An inline extension can queue more inline work while it runs; marked's
+    // lex() drains that too, so lex it with the block that queued it.
+    const work = [...now]
+    for (let at = 0; at < work.length; at += 1) {
+      lexer.inlineTokens(work[at]!.src, work[at]!.tokens)
+      work.push(...lexer.inlineQueue)
+      lexer.inlineQueue = []
+    }
     return { inLink: lexer.state.inLink, inRawBlock: lexer.state.inRawBlock }
   }
   return { blocks, lexInline }
