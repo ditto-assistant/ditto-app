@@ -17,6 +17,7 @@ import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
 import { btcliAvailable } from "./btcli"
+import { registerLocalWallet } from "./localWallet"
 import {
   type BrowserSignInHandle,
   isBrowserSignInProvider,
@@ -300,6 +301,14 @@ registerEdgeNode({
   nativeRequire,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+// Desktop instant start (DITTO-3077). Registered before any window loads, so
+// its fresh-install answer reads userData as this launch found it.
+registerLocalWallet({
+  trustedSender,
+  isQuitting: () => quitting,
   logError: logDesktopError,
 })
 

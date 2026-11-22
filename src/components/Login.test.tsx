@@ -14,6 +14,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
+import { resetInstantStartAutoForTests } from "@/lib/desktopInstantStart"
 import { toast } from "@/lib/toast"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -85,6 +86,24 @@ const mocks = vi.hoisted(() => ({
   getAdditionalUserInfo: vi.fn(),
   reauthenticateWithCredential: vi.fn(),
   authStateReady: vi.fn(),
+  bittensorStatus: vi.fn(),
+  createBittensorChallenge: vi.fn(),
+  verifyBittensorChallenge: vi.fn(),
+}))
+
+// Desktop instant start reads the shared status probe and the challenge API;
+// the wallet button keeps its real probe.
+vi.mock("@/hooks/useBittensorSignIn", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useBittensorSignIn")>()),
+  bittensorStatus: () => mocks.bittensorStatus(),
+}))
+
+vi.mock("@/api/bittensorAuth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/bittensorAuth")>()),
+  createBittensorChallenge: (...args: unknown[]) =>
+    mocks.createBittensorChallenge(...args),
+  verifyBittensorChallenge: (...args: unknown[]) =>
+    mocks.verifyBittensorChallenge(...args),
 }))
 
 vi.mock("firebase/app", async (importOriginal) => ({
@@ -357,6 +376,12 @@ describe("Login", () => {
     mocks.getAdditionalUserInfo.mockReset().mockReturnValue({ isNewUser: true })
     mocks.reauthenticateWithCredential.mockReset().mockResolvedValue({})
     mocks.authStateReady.mockReset().mockResolvedValue(undefined)
+    mocks.bittensorStatus
+      .mockReset()
+      .mockResolvedValue({ enabled: false, instantStart: false })
+    mocks.createBittensorChallenge.mockReset()
+    mocks.verifyBittensorChallenge.mockReset()
+    resetInstantStartAutoForTests()
   })
 
   afterEach(() => {
@@ -2064,6 +2089,132 @@ describe("Login", () => {
         "custom-ms"
       )
       expect(mocks.signInWithPopup).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("Desktop instant start", () => {
+    const ADDRESS = "5FA9nQDVg267DEd8m1ZypXLBnvN7SFxYwV7ndqSYGiN9TTpu"
+    const MESSAGE = `Sign in to Ditto (heyditto.ai) as ${ADDRESS} | purpose: sign-in | chain: bittensor:2f0555cc76fc2840 | nonce: AAAAAAAAAAAAAAAAAAAAAA | expires: 2026-11-22T20:05:00Z | no transaction, no fee`
+
+    function desktopWallet(freshInstall: boolean) {
+      const wallet = {
+        status: vi.fn(async () => ({
+          available: true,
+          hasWallet: false,
+          freshInstall,
+        })),
+        address: vi.fn(async () => ({ ok: true, value: ADDRESS })),
+        signChallenge: vi.fn(async () => ({
+          ok: true,
+          value: `0x${"7c".repeat(64)}`,
+        })),
+      }
+      window.dittoDesktop = {
+        platform: "electron",
+        bittensor: {
+          btcliAvailable: vi.fn(async () => false),
+          localWallet: wallet,
+        },
+      } as unknown as typeof window.dittoDesktop
+      return wallet
+    }
+
+    beforeEach(() => {
+      mocks.bittensorStatus.mockResolvedValue({
+        enabled: true,
+        instantStart: true,
+      })
+      mocks.createBittensorChallenge.mockResolvedValue({
+        challengeId: "c-1",
+        message: MESSAGE,
+        expiresAt: "2026-11-22T20:05:00Z",
+      })
+      mocks.verifyBittensorChallenge.mockResolvedValue({
+        userID: "wallet-user",
+        customToken: "wallet-token",
+        newAccount: true,
+      })
+      mocks.signInWithCustomToken.mockReset().mockImplementation(() => {
+        mocks.authUser = {
+          uid: "wallet-user",
+          email: "",
+          emailVerified: false,
+          providerData: [],
+        }
+        return Promise.resolve({ user: mocks.authUser })
+      })
+    })
+
+    const startNow = () =>
+      screen.queryByRole("button", { name: "Start now, no sign-up" })
+
+    it("leads the sign-in card on desktop and signs in with the wallet's session", async () => {
+      desktopWallet(false)
+      render(() => <Login />)
+
+      const button = await waitFor(() => {
+        const found = startNow()
+        expect(found).toBeInTheDocument()
+        return found!
+      })
+      // Above the existing-account form, which stays.
+      const email = screen.getByLabelText("Email")
+      expect(
+        button.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
+
+      fireEvent.click(button)
+      flush()
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.signInWithCustomToken).toHaveBeenCalledWith(
+        expect.anything(),
+        "wallet-token"
+      )
+      // A wallet-only account has no email for createUser.
+      expect(mocks.createUser).not.toHaveBeenCalled()
+    })
+
+    it("starts by itself on a fresh desktop install", async () => {
+      const wallet = desktopWallet(true)
+      render(() => <Login />)
+      await waitFor(() =>
+        expect(mocks.signInWithCustomToken).toHaveBeenCalledWith(
+          expect.anything(),
+          "wallet-token"
+        )
+      )
+      expect(wallet.address).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    })
+
+    it("changes nothing on the web, even when the backend offers it", async () => {
+      render(() => <Login />)
+      // Without the desktop bridge nothing is scheduled at all.
+      await Promise.resolve()
+      expect(startNow()).not.toBeInTheDocument()
+      expect(mocks.bittensorStatus).not.toHaveBeenCalled()
+      expect(screen.getByLabelText("Email")).toBeInTheDocument()
+    })
+
+    it("changes nothing on desktop while the flag is off", async () => {
+      mocks.bittensorStatus.mockResolvedValue({
+        enabled: true,
+        instantStart: false,
+      })
+      const wallet = desktopWallet(true)
+      render(() => <Login />)
+      await waitFor(() => expect(wallet.status).toHaveBeenCalled())
+      // Both probes are resolved mocks; the card decides a few microtasks on.
+      await Promise.all([
+        ...mocks.bittensorStatus.mock.results.map((result) => result.value),
+        ...wallet.status.mock.results.map((result) => result.value),
+      ])
+      for (let tick = 0; tick < 10; tick += 1) await Promise.resolve()
+      expect(startNow()).not.toBeInTheDocument()
+      expect(wallet.address).not.toHaveBeenCalled()
+      expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
     })
   })
 })

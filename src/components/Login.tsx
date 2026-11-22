@@ -50,6 +50,7 @@ import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { BittensorSignInButton } from "@/components/auth/BittensorSignInButton"
+import { DesktopInstantStart } from "@/components/auth/DesktopInstantStart"
 import {
   EMAIL_LINK_RATE_LIMIT_COOLDOWN_S,
   EMAIL_LINK_RESEND_COOLDOWN_S,
@@ -292,8 +293,11 @@ const LoginForm = (props: LoginFormProps) => {
     createSignal(!emailLinkEnabled)
   const emailLinkScreen = () =>
     emailLinkHref() !== null || emailLinkSentTo() !== ""
+  // Desktop instant start between pressing it and its session arriving.
+  const [instantStartRunning, setInstantStartRunning] = createSignal(false)
   const isAuthBusy = () =>
     isSubmitting() ||
+    instantStartRunning() ||
     socialProviderLoading() !== null ||
     isResolvingGoogleRedirect() ||
     isCompletingEmailLink()
@@ -1558,11 +1562,14 @@ const LoginForm = (props: LoginFormProps) => {
    * every provider; createUser is skipped there because there is no email.
    * Failures surface inside the wallet dialog.
    */
-  const handleBittensorSession = async (session: WalletSignInResult) => {
+  const handleBittensorSession = async (
+    session: WalletSignInResult,
+    method = "bittensor"
+  ) => {
     setSocialProviderLoading("bittensor")
     try {
       const { user } = await signInWithCustomToken(auth, session.customToken)
-      await handlePostSocialSignIn(user, "bittensor", undefined, {
+      await handlePostSocialSignIn(user, method, undefined, {
         newAccount: session.newAccount,
       })
     } finally {
@@ -2105,6 +2112,17 @@ const LoginForm = (props: LoginFormProps) => {
               onSessionEnded={(account) => {
                 if (account.email) setEmail(account.email)
               }}
+            />
+            {/* Desktop instant start (DITTO-3077) leads; the usual card
+                follows for anyone with an account. Nothing renders outside
+                the desktop app or while the backend flag is off. */}
+            <DesktopInstantStart
+              disabled={isAuthBusy()}
+              creatingAccount={isCreatingAccount()}
+              onRunningChange={setInstantStartRunning}
+              onSession={(session) =>
+                handleBittensorSession(session, "bittensor_instant_start")
+              }
             />
           </Show>
           <Switch>

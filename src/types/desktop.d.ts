@@ -51,10 +51,47 @@ export interface DittoDesktopAuthAPI {
   cancelGoogleSignIn?(): Promise<{ ok: boolean }>
 }
 
+/** Why the desktop's own key could not answer. */
+export type DittoDesktopLocalWalletCode =
+  /** This computer cannot seal a key (no keychain), so none is created. */
+  | "unavailable"
+  /** The message is not a Ditto sign-in challenge for this key. */
+  | "refused"
+  /** Signing was asked for before the key existed. */
+  | "missing"
+  | "failed"
+
+export type DittoDesktopLocalWalletResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: DittoDesktopLocalWalletCode }
+
+/**
+ * Desktop instant start (DITTO-3077): an ed25519 Bittensor key the desktop
+ * app creates on this computer and keeps sealed in the OS keychain. The
+ * private key never crosses this bridge.
+ */
+export interface DittoDesktopLocalWalletAPI {
+  /** Reads nothing secret and creates nothing. */
+  status(): Promise<{
+    /** The keychain can seal a key here. */
+    available: boolean
+    /** A key was already created on this computer. */
+    hasWallet: boolean
+    /** This launch is the app's first on this computer. */
+    freshInstall: boolean
+  }>
+  /** The key's SS58 (prefix 42) address; creates the key on first use. */
+  address(): Promise<DittoDesktopLocalWalletResult<string>>
+  /** 0x-hex Ed25519 signature over a Ditto sign-in challenge's UTF-8 bytes. */
+  signChallenge(message: string): Promise<DittoDesktopLocalWalletResult<string>>
+}
+
 /** Sign in with Bittensor (DITTO-2803). Shells before it do not publish this. */
 export interface DittoDesktopBittensorAPI {
   /** Whether a `btcli` executable is on PATH or in a usual install location. */
   btcliAvailable(): Promise<boolean>
+  /** Shells before DITTO-3077 do not publish this. */
+  localWallet?: DittoDesktopLocalWalletAPI
 }
 
 export interface DittoDesktopAPI {

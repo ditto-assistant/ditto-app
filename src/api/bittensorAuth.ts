@@ -13,7 +13,16 @@ export type BittensorPurpose = "sign-in" | "link"
 
 const CryptoTypeSchema = z.enum(["sr25519", "ed25519"])
 
-export const BittensorStatusSchema = z.object({ enabled: z.boolean() })
+export const BittensorStatusSchema = z.object({
+  enabled: z.boolean(),
+  /**
+   * Desktop instant start (DITTO-3077, global `desktop_instant_start`): the
+   * desktop app may sign a new person in with a key it creates on the
+   * device. Absent from backends before it.
+   */
+  instantStart: z.boolean().optional(),
+})
+export type BittensorStatus = { enabled: boolean; instantStart: boolean }
 
 export const BittensorChallengeSchema = z.object({
   challengeId: z.string().min(1),
@@ -65,10 +74,19 @@ export const BittensorIdentitiesSchema = z.object({
   identities: z.array(BittensorIdentitySchema),
 })
 
+/**
+ * What the backend's wallet endpoints offer. A 404 (both flags off), a
+ * failure or an unreadable answer is everything off.
+ */
+export async function fetchBittensorStatus(): Promise<BittensorStatus> {
+  const result = await fetchDittoAPI(`${BASE}/status`, BittensorStatusSchema)
+  const enabled = result.ok?.enabled === true
+  return { enabled, instantStart: enabled && result.ok?.instantStart === true }
+}
+
 /** True only when the backend answers that wallet sign-in is on. */
 export async function fetchBittensorSignInEnabled(): Promise<boolean> {
-  const result = await fetchDittoAPI(`${BASE}/status`, BittensorStatusSchema)
-  return result.ok?.enabled === true
+  return (await fetchBittensorStatus()).enabled
 }
 
 export function createBittensorChallenge(request: {

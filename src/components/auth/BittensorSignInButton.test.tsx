@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   native: false,
   platform: "web",
-  enabled: vi.fn(async () => true),
+  enabled: vi.fn(async () => ({ enabled: true, instantStart: false })),
 }))
 
 vi.mock("@capacitor/core", () => ({
@@ -16,7 +16,7 @@ vi.mock("@capacitor/core", () => ({
 }))
 
 vi.mock("@/api/bittensorAuth", () => ({
-  fetchBittensorSignInEnabled: mocks.enabled,
+  fetchBittensorStatus: mocks.enabled,
 }))
 
 const { BittensorSignInButton } = await import("./BittensorSignInButton")
@@ -32,7 +32,7 @@ describe("BittensorSignInButton", () => {
     mocks.native = false
     mocks.platform = "web"
     mocks.enabled.mockReset()
-    mocks.enabled.mockResolvedValue(true)
+    mocks.enabled.mockResolvedValue({ enabled: true, instantStart: false })
     resetBittensorSignInStatus()
   })
   afterEach(() => cleanup())
@@ -46,7 +46,7 @@ describe("BittensorSignInButton", () => {
   })
 
   it("stays hidden while the backend flag is off", async () => {
-    mocks.enabled.mockResolvedValue(false)
+    mocks.enabled.mockResolvedValue({ enabled: false, instantStart: false })
     renderButton()
     await waitFor(() => expect(mocks.enabled).toHaveBeenCalled())
     expect(screen.queryByTestId("bittensor-sign-in")).toBeNull()
