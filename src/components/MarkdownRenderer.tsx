@@ -797,13 +797,18 @@ const blockHtmlCache = new BlockHtmlCache()
 // a cache: a pass whose new text is held back (a half-written link or table
 // row) asks for the same version again.
 const streamingTailCache = new BlockHtmlCache(8)
-// The table a reply is writing, as last rendered. A streaming table renders
+// The tables replies are writing, as last rendered. A streaming table renders
 // once per row (closeStreamingMarkdown holds back the row still arriving), and
 // rendering and sanitizing only that row, then splicing it in, keeps each
-// row's cost from growing with the table.
-let streamingTable:
-  | { context: string; raw: string; rows: number; html: string }
-  | undefined
+// row's cost from growing with the table. A few are kept so replies streaming
+// at the same time each find their own; a table finds the one it extends.
+interface StreamingTable {
+  context: string
+  raw: string
+  rows: number
+  html: string
+}
+const streamingTables: StreamingTable[] = []
 
 /**
  * Render markdown as its top-level blocks, each lexed once with the whole
@@ -854,16 +859,17 @@ export const renderMarkdownBlocks = (
     const context = `${mode}\u0000${brands}\u0000${links}`
     // The growing table with the rows it gained since it was last rendered.
     const renderTable = (table: Tokens.Table, index: number) => {
-      const previous = streamingTable
+      const at = streamingTables.findIndex(
+        (previous) =>
+          previous.context === context &&
+          previous.rows > 0 &&
+          table.rows.length > previous.rows &&
+          // Every row it had is a finished line, unchanged.
+          table.raw.startsWith(`${previous.raw}\n`)
+      )
+      const previous = at === -1 ? undefined : streamingTables[at]
       let html: string | undefined
-      if (
-        previous &&
-        previous.context === context &&
-        previous.rows > 0 &&
-        table.rows.length > previous.rows &&
-        // Every row it had is a finished line, unchanged.
-        table.raw.startsWith(`${previous.raw}\n`)
-      ) {
+      if (previous) {
         const rows = table.rows.slice(previous.rows)
         lexInline(index, new Set(rows.flat().map((cell) => cell.tokens)))
         html = spliceTableRows(
@@ -875,12 +881,14 @@ export const renderMarkdownBlocks = (
         lexInline(index)
         html = render(table)
       }
-      streamingTable = {
+      if (previous) streamingTables.splice(at, 1)
+      streamingTables.unshift({
         context,
         raw: table.raw,
         rows: table.rows.length,
         html,
-      }
+      })
+      streamingTables.length = Math.min(streamingTables.length, 4)
       return html
     }
     return tokens.map((token, index) => {

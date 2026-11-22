@@ -1107,6 +1107,35 @@ describe("MarkdownRenderer block rendering", () => {
     }
   })
 
+  it("adds rows to two tables streaming at the same time", () => {
+    const parser = vi.spyOn(marked, "parser")
+    try {
+      const table = (name: string, count: number) =>
+        `| ${name} |\n| - |\n` +
+        Array.from({ length: count }, (_, row) => `| ${name}${row} |`).join(
+          "\n"
+        )
+      for (let count = 1; count <= 4; count += 1)
+        for (const name of ["left", "right"]) {
+          const blocks = renderMarkdownBlocks(
+            closeStreamingMarkdown(`${table(name, count)}\n| ne`),
+            false,
+            true
+          )
+          expect(blocks.at(-1)).toContain(`<td>${name}${count - 1}</td>`)
+        }
+      const rowOnly = parser.mock.calls.filter(
+        ([tokens]) =>
+          tokens[0]?.type === "table" &&
+          (tokens[0] as { header: unknown[] }).header.length === 0
+      )
+      // Each table renders whole once, then one row at a time.
+      expect(rowOnly).toHaveLength(6)
+    } finally {
+      parser.mockRestore()
+    }
+  })
+
   it("renders the whole table again when its earlier rows changed", () => {
     const head = "| a | b |\n| - | - |\n"
     const first = renderMarkdownBlocks(
