@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   forPage: vi.fn(),
   report: vi.fn(),
   keyring: { configured: true } as { configured: boolean } | undefined,
+  keyringError: false,
   grants: [] as unknown[],
   requestSettings: vi.fn(),
 }))
@@ -21,6 +22,7 @@ vi.mock("@/hooks/useSecrets", () => ({
   useInvalidateSecrets: () => () => {},
   useSecretsKeyring: () => ({
     isSuccess: mocks.keyring !== undefined,
+    isError: mocks.keyringError,
     data: mocks.keyring,
   }),
   useSecretGrants: () => ({ isSuccess: true, data: { grants: mocks.grants } }),
@@ -64,6 +66,7 @@ describe("BrowserLoginCard", () => {
       ok: { logins: [{ name: "EXAMPLE_LOGIN", scope: "work" }] },
     })
     mocks.grants = []
+    mocks.keyringError = false
     mocks.report.mockReset()
     mocks.requestSettings.mockReset()
     mocks.keyring = { configured: true }
@@ -194,6 +197,7 @@ describe("BrowserLoginCard", () => {
         id: "g1",
         sessionKind: "chat_thread",
         sessionId: "thread-1",
+        scope: "work",
         grantedAt: "2026-11-22T00:00:00Z",
         expiresAt: "2999-01-01T00:00:00Z",
         names: ["EXAMPLE_LOGIN"],
@@ -203,6 +207,38 @@ describe("BrowserLoginCard", () => {
     renderCard(unlockResult)
     expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
     expect(screen.getByText(/unlocked for this chat/i)).toBeTruthy()
+  })
+
+  it("does not treat a grant for another scope as this login's unlock", () => {
+    mocks.grants = [
+      {
+        id: "g2",
+        sessionKind: "chat_thread",
+        sessionId: "thread-1",
+        scope: "personal",
+        grantedAt: "2026-11-22T00:00:00Z",
+        expiresAt: "2999-01-01T00:00:00Z",
+        names: ["EXAMPLE_LOGIN"],
+        sealed: false,
+      },
+    ]
+    renderCard(unlockResult)
+    expect(screen.getByLabelText("Vault passphrase")).toBeTruthy()
+  })
+
+  it("offers vault settings when the keyring cannot be read", () => {
+    mocks.keyring = undefined
+    mocks.keyringError = true
+    renderCard({
+      ...session,
+      kind: "browser_login",
+      status: "no_saved_login",
+      host: "example.com",
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: /open vault settings/i })
+    )
+    expect(mocks.requestSettings).toHaveBeenCalledWith("secrets")
   })
 
   it("offers no vault setup while the keyring is still loading", () => {

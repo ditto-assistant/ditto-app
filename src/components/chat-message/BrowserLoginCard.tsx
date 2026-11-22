@@ -121,6 +121,7 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
       (grant) =>
         grant.sessionKind === sessionKind() &&
         grant.sessionId === props.result.sessionId &&
+        (grant.scope ?? "") === (props.result.scope ?? "") &&
         (grant.names.length === 0 ||
           grant.names.includes(props.result.login ?? "")) &&
         Date.parse(grant.expiresAt) > Date.now()
@@ -151,7 +152,9 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
           new Error("browser_login named a login not saved for this page"),
         t,
         {
-          operation: t(msg("That saved login isn't for this site")),
+          operation: offered.err
+            ? t(msg("Couldn't check saved logins for this site"))
+            : t(msg("That saved login isn't for this site")),
           where: "browser login card",
         }
       )
@@ -271,14 +274,19 @@ const NoSavedLoginPanel: Component<{ host: string }> = (props) => {
             <Show
               when={vaultReady()}
               fallback={
-                <Show when={keyring.isSuccess}>
+                <Show when={keyring.isSuccess || keyring.isError}>
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => requestSettings("secrets")}
                   >
                     <KeyRound size={14} aria-hidden="true" />{" "}
-                    <T>Set up your vault to save logins</T>
+                    <Show
+                      when={keyring.isError}
+                      fallback={<T>Set up your vault to save logins</T>}
+                    >
+                      <T>Open vault settings</T>
+                    </Show>
                   </Button>
                 </Show>
               }
