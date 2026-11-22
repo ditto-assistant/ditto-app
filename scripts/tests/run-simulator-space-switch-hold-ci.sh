@@ -65,8 +65,10 @@ fi
 
 # A space switch must show the target space at once while that space's data
 # is still in flight (DITTO-3065). Every mocked answer takes 1.5 s at native
-# CPU; before the fix a Home or sidebar refetch held the whole switch, header
-# included, until it answered (~1.6 s), so the header gate (500 ms) failed.
+# CPU, and each switch waits 11 s after settling so the access list is past
+# its 10 s remount freshness and refetches too. Before the fix a Home, sidebar
+# or header-switcher refetch held the whole switch, header included, until it
+# answered (~1.6 s), so the header gate (500 ms) failed.
 if ! SIMULATOR_URL="$SIMULATOR_URL" bun run test:simulator-space-switch-hold; then
   dump_log
   exit 1
