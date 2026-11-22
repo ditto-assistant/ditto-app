@@ -1,13 +1,10 @@
-import { useQueryClient } from "@tanstack/solid-query"
-import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { useAuth } from "@/hooks/useAuth"
 import { queryData } from "@/lib/queryData"
-import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
   findKnowledgeGraphByStorageKgID,
   useAccessibleKnowledgeGraphs,
+  useCachedAccessibleKnowledgeGraphs,
   useResolvedAccessibleKnowledgeGraphAlias,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import {
@@ -98,27 +95,15 @@ export function activeGraphTargetMatches(
 
 export function useActiveGraphState(): Accessor<ActiveGraphState> {
   const accessible = useAccessibleKnowledgeGraphs()
-  const queryClient = useQueryClient()
-  const { user } = useAuth()
   // The access list comes from the query CACHE, never from `accessible.data`
   // (DITTO-2802). solid-query v6 serves `.data` from a projection that waits
   // on any refetch in flight, and `untrack` does not opt out of that wait in
   // Solid 2. So every access poll (every 15 s while a company graph is
   // visible) and every invalidation left this state pending, and with it
   // every graph-scoped key in the app. A space switch inside that window
-  // never landed. The cache keeps the last answer through a refetch, and the
-  // revision re-reads it when a new one lands. `accessible` still owns the
-  // observer (fetching, polling, refetch on mount) and the status reads.
-  const accessKey = () => ["accessibleKnowledgeGraphs", user()?.uid]
-  const accessRevision = useQueryCacheRevision(accessKey)
-  const accessibleList = (): AccessibleKnowledgeGraph[] => {
-    accessRevision()
-    return (
-      queryClient.getQueryData<{ knowledgeGraphs: AccessibleKnowledgeGraph[] }>(
-        accessKey()
-      )?.knowledgeGraphs ?? []
-    )
-  }
+  // never landed. `accessible` still owns the observer (fetching, polling,
+  // refetch on mount) and the status reads.
+  const accessibleList = useCachedAccessibleKnowledgeGraphs()
   const alias = activeGraphAlias
   const shouldResolveRedirect = () => {
     const requested = alias()
