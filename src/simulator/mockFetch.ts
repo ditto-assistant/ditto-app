@@ -18,8 +18,10 @@ import {
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
   associateSimulatorResponse,
+  awaitSimulatorLatency,
   beginSimulatorRequest,
   finishSimulatorRequest,
+  markSimulatorLatencyPaid,
   simulatorResponseBodyBytes,
   simulatorWireOptions,
 } from "./simulatorLatency"
@@ -288,7 +290,10 @@ type SimulatorAuthUser = {
  */
 export async function fetchWithDittoHeaders(
   urlOrFn: string | ((userId: string) => string),
-  options: RequestInit & { headers?: Record<string, string> } = {}
+  options: RequestInit & {
+    headers?: Record<string, string>
+    simulatorLatencyPaid?: boolean
+  } = {}
 ): Promise<Response> {
   return fetchWithDittoHeadersForUser(
     await waitForAuthReady(),
@@ -305,7 +310,14 @@ export async function fetchWithDittoHeaders(
 export async function fetchWithDittoHeadersForUser(
   user: SimulatorAuthUser | null,
   urlOrFn: string | ((userId: string) => string),
-  options: RequestInit & { headers?: Record<string, string> } = {}
+  {
+    simulatorLatencyPaid = false,
+    ...options
+  }: RequestInit & {
+    headers?: Record<string, string>
+    /** Set by fetchDittoAPI when it already waited this request's latency. */
+    simulatorLatencyPaid?: boolean
+  } = {}
 ): Promise<Response> {
   const raw =
     typeof urlOrFn === "function"
@@ -316,6 +328,10 @@ export async function fetchWithDittoHeadersForUser(
     parsed.pathname + parsed.search,
     options.method ?? "GET"
   )
+  // Under the benchmark transport the answer is built after the request's
+  // latency, as a server's is (DITTO-3065), and that latency is waited once.
+  if (simulatorLatencyPaid) markSimulatorLatencyPaid(record)
+  else await awaitSimulatorLatency(record, options.signal)
   const response =
     (await applySimulatorUploadFault(
       parsed.pathname,

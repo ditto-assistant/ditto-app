@@ -145,6 +145,23 @@ export function beginSimulatorRequest(
 // Requests whose latency was already waited before their answer was built.
 const latencyPaid = new WeakSet<SimulatorRequestRecord>()
 
+/** Whether this request already waited out its latency. */
+export function simulatorLatencyWasPaid(
+  record: SimulatorRequestRecord | undefined
+): boolean {
+  return !!record && latencyPaid.has(record)
+}
+
+/**
+ * Credit a request with latency another layer already waited: a request
+ * fetchDittoAPI forwards to fetchWithDittoHeaders gets a new record there.
+ */
+export function markSimulatorLatencyPaid(
+  record: SimulatorRequestRecord | undefined
+): void {
+  if (record) latencyPaid.add(record)
+}
+
 /**
  * Under the benchmark transport (simWire=1), wait out a request's latency
  * before its mocked answer is built, then let finishSimulatorRequest add only
