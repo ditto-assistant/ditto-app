@@ -14,6 +14,13 @@
 
 import { Lexer, type MarkedOptions, type Token } from "marked"
 
+/** The inline state marked carries from one inline run to the next. */
+export interface InlineLexState {
+  inLink: boolean
+  inRawBlock: boolean
+}
+const cleanInlineState: InlineLexState = { inLink: false, inRawBlock: false }
+
 /**
  * marked's lexer, except that a top-level block's inline tokens are lexed
  * only when `lexInline(index)` asks for them. The block structure still comes
@@ -52,10 +59,18 @@ export function lexBlocks(source: string, options: MarkedOptions) {
     }
   }
   lexer.inlineQueue = []
-  /** Lex block `index`'s inline tokens, or only the token lists in `only`. */
-  const lexInline = (index: number, only?: ReadonlySet<Token[]>) => {
+  /**
+   * Lex block `index`'s inline tokens, or only the token lists in `only`,
+   * starting from `from` (a clean state by default). Returns the state the
+   * last of them left, which the block's next token lists start from.
+   */
+  const lexInline = (
+    index: number,
+    only?: ReadonlySet<Token[]>,
+    from: InlineLexState = cleanInlineState
+  ): InlineLexState => {
     const entries = pending.get(index)
-    if (!entries) return
+    if (!entries) return { ...from }
     const now = only
       ? entries.filter(({ tokens }) => only.has(tokens))
       : entries
@@ -65,9 +80,10 @@ export function lexBlocks(source: string, options: MarkedOptions) {
         index,
         entries.filter((entry) => !now.includes(entry))
       )
-    lexer.state.inLink = false
-    lexer.state.inRawBlock = false
+    lexer.state.inLink = from.inLink
+    lexer.state.inRawBlock = from.inRawBlock
     for (const { src, tokens } of now) lexer.inlineTokens(src, tokens)
+    return { inLink: lexer.state.inLink, inRawBlock: lexer.state.inRawBlock }
   }
   return { blocks, lexInline }
 }
@@ -93,7 +109,32 @@ export function spliceTableRows(previous: string, added: string) {
   const rows = added.slice(EMPTY_TABLE_HEAD.length, -TABLE_BODY_END.length)
   // A row that left its table (foster-parented content) or a nested table.
   if (rows.includes("<table") || rows.includes("</tbody>")) return undefined
-  return previous.slice(0, -TABLE_BODY_END.length) + rows + TABLE_BODY_END
+  const html = previous.slice(0, -TABLE_BODY_END.length) + rows + TABLE_BODY_END
+  addedTableRows.set(html, { base: previous, rows })
+  if (addedTableRows.size > 8) {
+    const oldest = addedTableRows.keys().next().value
+    if (oldest !== undefined) addedTableRows.delete(oldest)
+  }
+  return html
+}
+
+// Tables spliceTableRows made: an earlier rendering (`base`) plus body rows.
+// Where `base` is on screen, patchMarkdownBlocks parses and appends only
+// those rows instead of parsing the whole table and comparing every row.
+const addedTableRows = new Map<string, { base: string; rows: string }>()
+
+/** Append `rows` to the table among `nodes`; false if there is none. */
+const appendTableRows = (nodes: readonly ChildNode[], rows: string) => {
+  const tables = nodes.filter((node) => node.nodeName === "TABLE")
+  const body = (tables[0] as HTMLTableElement | undefined)?.tBodies[0]
+  if (tables.length !== 1 || !body) return false
+  const template = document.createElement("template")
+  template.innerHTML = `<table><tbody>${rows}</tbody></table>`
+  const parsed = (template.content.firstChild as HTMLTableElement | null)
+    ?.tBodies[0]
+  if (!parsed) return false
+  body.append(...Array.from(parsed.childNodes))
+  return true
 }
 
 /** One rendered block and the container nodes it owns, in document order. */
@@ -195,6 +236,17 @@ export function patchMarkdownBlocks(
     const previous = placed[index]
     if (previous && previous.html === html) {
       result.push(previous)
+      after = previous.nodes.at(-1) ?? after
+      continue
+    }
+    const rows = previous && addedTableRows.get(html)
+    if (
+      previous &&
+      rows &&
+      rows.base === previous.html &&
+      appendTableRows(previous.nodes, rows.rows)
+    ) {
+      result.push({ html, nodes: previous.nodes })
       after = previous.nodes.at(-1) ?? after
       continue
     }

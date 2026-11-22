@@ -1107,6 +1107,31 @@ describe("MarkdownRenderer block rendering", () => {
     }
   })
 
+  it("carries an unclosed raw tag from earlier cells into added rows", () => {
+    const head = "| a | b |\n| - | - |\n"
+    // Inside a raw <a>, marked does not autolink www. addresses.
+    const rows = [
+      '| <a href="https://example.com">open | x |',
+      "| www.example.com | **b** |",
+      "| </a> | c |",
+      "| www.example.org | d |",
+    ]
+    for (let count = 1; count <= rows.length; count += 1) {
+      const done = head + rows.slice(0, count).join("\n")
+      const blocks = renderMarkdownBlocks(
+        closeStreamingMarkdown(`${done}\n| ne`),
+        false,
+        true
+      )
+      expect(blocks.at(-1)).toBe(
+        DOMPurify.sanitize(marked.parse(done) as string, {
+          ADD_ATTR: ["target", "encoding"],
+          ADD_TAGS: ["semantics", "annotation"],
+        })
+      )
+    }
+  })
+
   it("adds rows to two tables streaming at the same time", () => {
     const parser = vi.spyOn(marked, "parser")
     try {

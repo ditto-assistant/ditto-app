@@ -13,6 +13,7 @@ import {
 } from "solid-js"
 import {
   BlockHtmlCache,
+  type InlineLexState,
   lexBlocks,
   patchMarkdownBlocks,
   type PlacedBlock,
@@ -807,6 +808,8 @@ interface StreamingTable {
   raw: string
   rows: number
   html: string
+  /** marked's inline state after its last cell; the next row starts there. */
+  state: InlineLexState
 }
 const streamingTables: StreamingTable[] = []
 
@@ -869,16 +872,27 @@ export const renderMarkdownBlocks = (
       )
       const previous = at === -1 ? undefined : streamingTables[at]
       let html: string | undefined
+      // marked's inline state after the table's last cell.
+      let state: InlineLexState | undefined
       if (previous) {
         const rows = table.rows.slice(previous.rows)
-        lexInline(index, new Set(rows.flat().map((cell) => cell.tokens)))
+        // The new cells start where the table's earlier cells left marked's
+        // inline state (an unclosed raw <code> in one cell reaches the next).
+        state = lexInline(
+          index,
+          new Set(rows.flat().map((cell) => cell.tokens)),
+          previous.state
+        )
         html = spliceTableRows(
           previous.html,
           render({ ...table, header: [], rows } as Tokens.Table)
         )
       }
-      if (html === undefined) {
-        lexInline(index)
+      if (html === undefined || state === undefined) {
+        // Whatever is not lexed yet: every cell, or the header and the rows
+        // before the new ones (which then come first, as in a full lex).
+        const rest = lexInline(index)
+        state ??= rest
         html = render(table)
       }
       if (previous) streamingTables.splice(at, 1)
@@ -887,6 +901,7 @@ export const renderMarkdownBlocks = (
         raw: table.raw,
         rows: table.rows.length,
         html,
+        state,
       })
       streamingTables.length = Math.min(streamingTables.length, 4)
       return html

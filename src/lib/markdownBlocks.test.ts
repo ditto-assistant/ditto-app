@@ -230,6 +230,28 @@ describe("spliceTableRows", () => {
     )
   })
 
+  it("appends only the new rows to the table on screen", () => {
+    const container = document.createElement("div")
+    const before = table(row("1"))
+    let placed = render(container, [], ["<p>intro</p>", before])
+    const firstRow = container.querySelector("tbody tr")!
+    // Marks the row on screen: rebuilding or morphing it would drop this.
+    firstRow.setAttribute("data-live", "")
+    const after = spliceTableRows(before, added(row("2") + row("3")))!
+    placed = render(container, placed, ["<p>intro</p>", after])
+    expect(container.querySelector("tbody tr")).toBe(firstRow)
+    expect(firstRow.hasAttribute("data-live")).toBe(true)
+    firstRow.removeAttribute("data-live")
+    expect(container.innerHTML).toBe(`<p>intro</p>${after}`)
+    // Not what is on screen: the table is patched as any other block.
+    render(container, placed, [
+      "<p>intro</p>",
+      spliceTableRows(table(row("9")), added(row("2")))!,
+    ])
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(2)
+    expect(container.querySelector("tbody td")).toHaveTextContent("9")
+  })
+
   it("refuses anything not shaped as a table and its new rows", () => {
     expect(spliceTableRows(table(row("1")), `<p>x</p>${added(row("2"))}`)).toBe(
       undefined
