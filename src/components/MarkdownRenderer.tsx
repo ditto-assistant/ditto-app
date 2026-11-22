@@ -1073,9 +1073,12 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     createMemo(() => {
       const found = new Set<string>()
       const all = blocks()
+      // The last block with content: a trailing blank line renders empty.
+      let last = all.length - 1
+      while (last > 0 && !all[last]) last -= 1
       all.forEach((html, index) => {
         const ids =
-          index === all.length - 1
+          index === last
             ? scanMentionIds(html, attribute, read)
             : blockMentionIds(html, attribute, read)
         for (const id of ids) found.add(id)

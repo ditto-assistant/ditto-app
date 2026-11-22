@@ -89,6 +89,8 @@ export function lexBlocks(source: string, options: MarkedOptions) {
 }
 
 const TABLE_BODY_END = "</tbody></table>\n"
+const TABLE_LEVEL_TAG =
+  /<\/?(?:table|thead|tbody|tfoot|caption|colgroup|col)\b/i
 // What marked and DOMPurify make of a table with no header cells, up to the
 // first body row.
 const EMPTY_TABLE_HEAD = "<table>\n<thead>\n<tr>\n</tr>\n</thead>\n<tbody>"
@@ -107,8 +109,9 @@ export function spliceTableRows(previous: string, added: string) {
   )
     return undefined
   const rows = added.slice(EMPTY_TABLE_HEAD.length, -TABLE_BODY_END.length)
-  // A row that left its table (foster-parented content) or a nested table.
-  if (rows.includes("<table") || rows.includes("</tbody>")) return undefined
+  // Only rows: a table-level tag here means a cell's content was lifted out
+  // of its row (or a table nested), and appending rows would lose it.
+  if (TABLE_LEVEL_TAG.test(rows)) return undefined
   const html = previous.slice(0, -TABLE_BODY_END.length) + rows + TABLE_BODY_END
   addedTableRows.set(html, { base: previous, rows })
   if (addedTableRows.size > 8) {
@@ -130,10 +133,16 @@ const appendTableRows = (nodes: readonly ChildNode[], rows: string) => {
   if (tables.length !== 1 || !body) return false
   const template = document.createElement("template")
   template.innerHTML = `<table><tbody>${rows}</tbody></table>`
-  const parsed = (template.content.firstChild as HTMLTableElement | null)
-    ?.tBodies[0]
-  if (!parsed) return false
-  body.append(...Array.from(parsed.childNodes))
+  // The rows must parse as rows of one table body and nothing else.
+  const parsed = template.content.firstChild
+  if (
+    template.content.childNodes.length !== 1 ||
+    !(parsed instanceof HTMLTableElement) ||
+    parsed.children.length !== 1 ||
+    parsed.tBodies.length !== 1
+  )
+    return false
+  body.append(...Array.from(parsed.tBodies[0]!.childNodes))
   return true
 }
 

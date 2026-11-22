@@ -265,5 +265,9 @@ describe("spliceTableRows", () => {
     expect(
       spliceTableRows(table(row("1")), added(row(added(row("nested")))))
     ).toBe(undefined)
+    for (const tag of ["<thead>", "<tfoot>", "<caption>", "</tbody>", "<col>"])
+      expect(
+        spliceTableRows(table(row("1")), added(row("2") + tag + row("3")))
+      ).toBe(undefined)
   })
 })
