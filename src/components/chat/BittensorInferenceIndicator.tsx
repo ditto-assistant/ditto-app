@@ -35,7 +35,7 @@ export function BittensorInferenceIndicator(props: {
   const explanation = () =>
     t(
       msg(
-        "Bittensor inference providers serve your replies: Chutes, GM and Engy."
+        "Bittensor inference providers serve your replies: Chutes, GM, Engy and Instant."
       )
     )
 
@@ -63,6 +63,8 @@ export function BittensorInferenceIndicator(props: {
             }),
             listen<PointerEvent>("pointerup", (event) => {
               event.stopPropagation()
+              // Browsers still deliver pointer events to a disabled button.
+              if (props.disabled) return
               if (props.isTap ? props.isTap(event) : true) setOpen(!open())
             }),
             listen<PointerEvent>("pointercancel", (event) => {

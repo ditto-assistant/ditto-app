@@ -103,7 +103,8 @@ export const FLAG_SPACE_TEMPLATES = "space_templates"
 // it on, and a node that is on always shows its switch, flag or not.
 export const FLAG_DITTO_EDGE = "ditto_edge"
 // Bittensor inference (DITTO-3078): every chat turn is served by a Bittensor
-// network inference provider (GM, Chutes, Engy), with no OpenRouter fallback.
+// network inference provider (GM, Chutes, Engy, Instant), with no OpenRouter
+// fallback.
 // Per user; ships off with Omniaura overrides. The app only says so (a small
 // indicator by the composer's model chip); the backend does the routing. A
 // reply's "On Bittensor" provenance line does not depend on it.

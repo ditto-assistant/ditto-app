@@ -5491,7 +5491,7 @@ describe("SendMessage", () => {
           expect(model.nextElementSibling).toBe(note)
           expect(note).toHaveAttribute(
             "title",
-            "Bittensor inference providers serve your replies: Chutes, GM and Engy."
+            "Bittensor inference providers serve your replies: Chutes, GM, Engy and Instant."
           )
         } finally {
           bittensorInference.enabled = false
@@ -5499,6 +5499,64 @@ describe("SendMessage", () => {
         }
       }
     )
+
+    it("disables the Bittensor note with the model chip while files upload", async () => {
+      // A phone: the context chips stay on the deck, so only the upload
+      // state can disable them.
+      const originalMatchMedia = window.matchMedia
+      window.matchMedia = vi.fn((query: string) => ({
+        ...originalMatchMedia(query),
+        matches: false,
+      }))
+      bittensorInference.enabled = true
+      let finishUpload!: (url: string) => void
+      mockUploadImage.mockImplementation(
+        () =>
+          new Promise<string>((resolve) => {
+            finishUpload = resolve
+          })
+      )
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      try {
+        const { container } = renderSendMessage()
+        const deck = document.querySelector(
+          ".composer-context-deck"
+        ) as HTMLElement
+        const model = () =>
+          within(deck).getByRole("button", {
+            name: "Claude Sonnet 4, reasoning Auto",
+          })
+        const note = () =>
+          within(deck).getByRole("button", { name: "Bittensor inference" })
+        expect(model()).toBeEnabled()
+        expect(note()).toBeEnabled()
+
+        const imageInput = container.querySelector(
+          'input[aria-label="Upload image"]'
+        ) as HTMLInputElement
+        Object.defineProperty(imageInput, "files", {
+          value: createMockFileList([
+            createTestFile("photo.jpg", "image/jpeg"),
+          ]),
+          writable: true,
+        })
+        fireEvent.input(imageInput)
+        await vi.waitFor(() => expect(mockUploadImage).toHaveBeenCalledOnce())
+
+        // Send waits on the image: the model chip is disabled, and so is
+        // the note beside it.
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(model()).toBeDisabled())
+        expect(note()).toBeDisabled()
+
+        finishUpload("https://example.com/uploaded-image.png")
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalled())
+        await vi.waitFor(() => expect(note()).toBeEnabled())
+      } finally {
+        bittensorInference.enabled = false
+        window.matchMedia = originalMatchMedia
+      }
+    })
 
     it("keeps the context chips in the phone composer's action row at rest", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })

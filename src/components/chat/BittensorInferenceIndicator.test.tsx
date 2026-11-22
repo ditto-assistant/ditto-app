@@ -13,7 +13,7 @@ const { BittensorInferenceIndicator } =
   await import("./BittensorInferenceIndicator")
 
 const EXPLANATION =
-  "Bittensor inference providers serve your replies: Chutes, GM and Engy."
+  "Bittensor inference providers serve your replies: Chutes, GM, Engy and Instant."
 const chip = () => screen.queryByRole("button", { name: "Bittensor inference" })
 
 describe("BittensorInferenceIndicator", () => {
@@ -75,6 +75,18 @@ describe("BittensorInferenceIndicator", () => {
       await screen.findByTestId("composer-bittensor-explanation")
     ).toHaveTextContent(EXPLANATION)
     expect(isTap).toHaveBeenCalledTimes(2)
+  })
+
+  it("stays shut while disabled, as during an upload", () => {
+    flags.on.add("bittensor_inference")
+    render(() => <BittensorInferenceIndicator disabled />)
+    flush()
+    expect(chip()).toBeDisabled()
+    fireEvent.pointerDown(chip()!, { button: 0, pointerId: 4 })
+    fireEvent.pointerUp(chip()!, { pointerId: 4, clientX: 2 })
+    flush()
+    expect(chip()).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("composer-bittensor-explanation")).toBeNull()
   })
 
   it("keeps its pointer events from the composer shelf", () => {

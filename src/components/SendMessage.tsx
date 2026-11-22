@@ -11535,7 +11535,7 @@ export default function SendMessage(props: SendMessageProps) {
                             while the account's flag is on. */}
                         <BittensorInferenceIndicator
                           tabindex={isContextPanelVisible() ? 0 : -1}
-                          disabled={!isContextPanelVisible()}
+                          disabled={!isContextPanelVisible() || isUploading()}
                           onPress={preserveComposerContextFocus}
                           isTap={completeComposerContextTap}
                           onCancelTap={cancelComposerContextTap}
