@@ -105,6 +105,7 @@ import {
   parseBrowserToolResult,
 } from "@/lib/browserToolResult"
 import { BrowserSessionCard } from "./BrowserSessionCard"
+import { BrowserLoginCard, parseBrowserLoginResult } from "./BrowserLoginCard"
 import {
   BrowserActionApprovalCard,
   parseBrowserActionProposal,
@@ -2406,6 +2407,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 result={toolSearchResult}
                 query={parseToolSearchQuery(toolArgs)}
               />
+            )
+          }
+        }
+
+        if (originToolName === "browser_login") {
+          const login = parseBrowserLoginResult(parsedOutput)
+          if (login) {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "browser_login_unlock",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <BrowserLoginCard result={login} raw={parsedOutput} />
+              </CardOutcomeProvider>
             )
           }
         }
