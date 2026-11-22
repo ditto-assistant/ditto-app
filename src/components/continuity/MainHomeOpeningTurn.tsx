@@ -87,7 +87,10 @@ export default function MainHomeOpeningTurn(props: {
     if (sending()) return
     setSending(text)
     try {
-      await requestLivePrompt({ text }, { claimTimeoutMs: 10_000 })
+      await requestLivePrompt(
+        { text, source: "suggestion" },
+        { claimTimeoutMs: 10_000 }
+      )
     } finally {
       setSending(null)
     }
@@ -238,7 +241,7 @@ export default function MainHomeOpeningTurn(props: {
                 <button
                   type="button"
                   class={cn(
-                    "inline-flex min-h-11 max-w-full items-center rounded-full border border-[var(--app-line,var(--border))] px-4 text-left text-sm text-[var(--app-ink,var(--foreground))] transition-colors hover:bg-foreground/5 disabled:opacity-60",
+                    "inline-flex min-h-11 max-w-full items-center rounded-3xl border border-[var(--app-line,var(--border))] px-4 py-2 text-left text-sm text-[var(--app-ink,var(--foreground))] transition-colors hover:bg-foreground/5 disabled:opacity-60",
                     focus
                   )}
                   disabled={sending() !== null}
@@ -246,7 +249,7 @@ export default function MainHomeOpeningTurn(props: {
                   onClick={() => void send(reply)}
                   data-home-opening-reply
                 >
-                  <span class="truncate">{reply}</span>
+                  <span class="line-clamp-2 [overflow-wrap:anywhere]">{reply}</span>
                 </button>
               )}
             </For>

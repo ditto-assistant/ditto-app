@@ -1526,13 +1526,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // Landing on Home (cold start, the Home button, a /home link) opens Main's
   // real chat instead of the dashboard, and the dashboard becomes Ditto's
   // opening turn at the latest end of that feed. Off, none of this runs.
-  const onboardingPhase = useConversationalOnboarding()
-  const termsSendState = useTermsSendState()
   const [homeOpening, setHomeOpening] = createSignal<{
     feed: string
     afterKey: string | null
   } | null>(null)
   if (homeMainConceptEnabled) {
+    const onboardingPhase = useConversationalOnboarding()
+    const termsSendState = useTermsSendState()
     createEffect(
       () =>
         showHome() &&
