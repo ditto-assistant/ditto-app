@@ -56,8 +56,8 @@ import {
   discardSimulatorRequest,
   encodeSimulatorBody,
   finishSimulatorRequest,
+  awaitSimulatorLatency,
   parseSimulatorResponseText,
-  simulatorWireOptions,
 } from "./simulatorLatency"
 import { handlePattern } from "@/api/handle"
 import type { InstructionView } from "@/api/instructionExtensions"
@@ -8002,14 +8002,9 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     }
     const requestPath = requestPathFor(url)
     const record = beginSimulatorRequest(requestPath, options.method ?? "GET")
-    // Under the benchmark transport (simWire=1) a request leaves the caller's
-    // task as a real one does: its answer is built in a later task, as a
-    // server builds it off this thread. Built inline, a large space's sidebar
-    // page charged its generation (about half of a throttled space switch's
-    // click task) to whatever sent the request (DITTO-3065). Only the perf
-    // probes set simWire, so ordinary simulator use and tests are unchanged.
-    if (simulatorWireOptions(record).enabled)
-      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    // Under the benchmark transport the answer is built after the request's
+    // latency, as a server's is (DITTO-3065); a no-op without simWire.
+    await awaitSimulatorLatency(record, options.signal)
     // Legacy dispatcher first: injected overrides and not-yet-ported routes win.
     // Anything it does not handle is offered to the scenario simulator, which
     // owns the resources that have been ported (see src/simulator/scenarioSim.ts).

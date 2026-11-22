@@ -142,13 +142,44 @@ export function beginSimulatorRequest(
   return record
 }
 
-/** Hold a mocked answer for the configured latency, then mark it ended. */
-export async function finishSimulatorRequest(
+// Requests whose latency was already waited before their answer was built.
+const latencyPaid = new WeakSet<SimulatorRequestRecord>()
+
+/**
+ * Under the benchmark transport (simWire=1), wait out a request's latency
+ * before its mocked answer is built, then let finishSimulatorRequest add only
+ * the transfer time.
+ *
+ * A server builds its answer after the request arrives, off this thread, and
+ * the client sees it a round trip later. Built at send time, a large space's
+ * mocked sidebar pages ran in the caller's task, or in the tasks right after
+ * it, ahead of the next paint. A throttled space switch then waited on
+ * simulator-only work, about half of its click task (DITTO-3065). Without
+ * simWire this does nothing, so ordinary simulator use and tests are
+ * unchanged.
+ */
+export async function awaitSimulatorLatency(
   record: SimulatorRequestRecord | undefined,
   signal?: AbortSignal | null
 ): Promise<void> {
-  // The opt-in benchmark transport follows fetch cancellation. Keeping a
-  // giant virtual response alive after scope changes would create a false leak.
+  if (!record || !simulatorWireOptions(record).enabled) return
+  latencyPaid.add(record)
+  await waitSimulatorDelay(
+    record,
+    simulatorLatencyMs() + simulatorSlowPathMs(record.path),
+    signal,
+    // Even with no latency the answer is built in a later task, as a real
+    // response arrives in one.
+    true
+  )
+}
+
+async function waitSimulatorDelay(
+  record: SimulatorRequestRecord | undefined,
+  delay: number,
+  signal: AbortSignal | null | undefined,
+  alwaysYield = false
+): Promise<void> {
   const options = simulatorWireOptions(record)
   const abortSignal = options.enabled ? signal : undefined
   const markAbort = () => {
@@ -159,23 +190,40 @@ export async function finishSimulatorRequest(
     return abortSignal?.reason ?? new DOMException("Aborted", "AbortError")
   }
   if (abortSignal?.aborted) throw markAbort()
-  const bps = options.bytesPerSecond
-  const latency =
-    simulatorLatencyMs() +
-    (record ? simulatorSlowPathMs(record.path) : 0) +
-    (bps > 0 && record?.bodyBytes ? (record.bodyBytes / bps) * 1000 : 0)
-  if (latency > 0)
+  if (delay > 0 || alwaysYield)
     await new Promise<void>((resolve, reject) => {
       const onAbort = () => {
         clearTimeout(timer)
         reject(markAbort())
       }
-      const timer = setTimeout(() => {
-        abortSignal?.removeEventListener("abort", onAbort)
-        resolve()
-      }, latency)
+      const timer = setTimeout(
+        () => {
+          abortSignal?.removeEventListener("abort", onAbort)
+          resolve()
+        },
+        Math.max(0, delay)
+      )
       abortSignal?.addEventListener("abort", onAbort, { once: true })
     })
+}
+
+/** Hold a mocked answer for the configured latency, then mark it ended. */
+export async function finishSimulatorRequest(
+  record: SimulatorRequestRecord | undefined,
+  signal?: AbortSignal | null
+): Promise<void> {
+  // The opt-in benchmark transport follows fetch cancellation. Keeping a
+  // giant virtual response alive after scope changes would create a false leak.
+  const bps = simulatorWireOptions(record).bytesPerSecond
+  // Latency waited before the answer was built is not waited again.
+  const paid = !!record && latencyPaid.has(record)
+  const latency =
+    (paid
+      ? 0
+      : simulatorLatencyMs() +
+        (record ? simulatorSlowPathMs(record.path) : 0)) +
+    (bps > 0 && record?.bodyBytes ? (record.bodyBytes / bps) * 1000 : 0)
+  await waitSimulatorDelay(record, latency, signal)
   if (record) record.end = performance.now()
 }
 
