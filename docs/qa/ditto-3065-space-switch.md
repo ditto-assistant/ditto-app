@@ -142,7 +142,7 @@ Budget status at baseline:
 
 ## Root causes
 
-1. **Refetches hold the whole switch.** solid-query v6 serves `.data` from a
+1. **Refetches hold the whole switch (fixed in ditto-app#4389).** solid-query v6 serves `.data` from a
    projection that, once it has a value, waits on every later fetch. A tracked read of it, through
    `queryData` too, holds the Solid transaction that made the read until that
    fetch lands. The switch made three such reads:
@@ -171,3 +171,54 @@ Budget status at baseline:
    build, of which about a third is the simulator's mock. The product part is
    Home's remount, the sidebar's rows (each with its own dropdown menu) and
    new query observers.
+
+## Before and after: refetch holds (ditto-app#4389)
+
+Main `e94ac97c9` against #4389's product code `74bfb0cc9`, 2026-11-22, the
+same conditions as the baseline. Base and candidate were served side by side
+on the same VM and alternated per context (order flipped every run), with 3
+runs per cell and controls agent, composer and sidebar. That is 270 contexts,
+all valid, each with a recorded switch. Medians in ms from the click.
+
+| Switch | Profile | Header names target | Target rows | First agent click lands | Longest task | TBT |
+|---|---|---|---|---|---|---|
+| to company 20k | native | 94 → 84 | 94 → 84 | 122 → 111 | 88 → 79 | 41 → 29 |
+| to company 20k | 4x | 1,844 → 338 | 1,956 → 2,029 | 2,031 → 2,114 | 216 → 299 | 353 → 326 |
+| to company 20k | 6x | 1,876 → 401 | 2,032 → 2,084 | 2,158 → 2,190 | 285 → 365 | 287 → 387 |
+| to company 50k | native | 235 → 223 | 235 → 223 | 220 → 194 | 206 → 201 | 188 → 167 |
+| to company 50k | 4x | 2,164 → 379 | 2,396 → 2,234 | 2,284 → 2,372 | 433 → 351 | 713 → 463 |
+| to company 50k | 6x | 1,895 → 372 | 2,052 → 2,098 | 2,163 → 2,208 | 290 → 388 | 308 → 339 |
+| to Personal | native | 155 → 143 | 155 → 143 | 202 → 271 | 142 → 130 | 92 → 80 |
+| to Personal | 4x | 2,044 → 582 | 2,031 → 2,046 | 2,263 → 2,638 | 403 → 544 | 470 → 837 |
+| to Personal | 6x | 2,275 → 604 | 2,251 → 2,076 | 2,590 → 2,204 | 560 → 556 | 659 → 978 |
+| back to company 20k (cached) | native | 55 → 51 | 55 → 51 | 85 → 58 | 55 → 55 | 5 → 5 |
+| back to company 20k (cached) | 4x | 1,760 → 234 | 1,750 → 234 | 1,789 → 325 | 152 → 224 | 164 → 176 |
+| back to company 20k (cached) | 6x | 2,089 → 534 | 2,080 → 534 | 2,206 → 724 | 389 → 484 | 570 → 530 |
+| back to company 50k (cached) | native | 100 → 87 | 100 → 87 | 158 → 108 | 92 → 95 | 42 → 50 |
+| back to company 50k (cached) | 4x | 1,751 → 227 | 1,746 → 227 | 1,784 → 310 | 173 → 208 | 189 → 158 |
+| back to company 50k (cached) | 6x | 2,078 → 528 | 2,065 → 528 | 2,179 → 715 | 379 → 529 | 553 → 555 |
+
+Reading:
+
+- Throttled, the switch now shows on the click. The header names the target
+  4-5x sooner, and a cached target's rows and its first agent click land 5-7x
+  sooner (4x: 1,750 to 227-234 ms).
+- A target that is not cached still waits for its data. Its rows arrive with
+  the 1.5 s mocked answers, as before.
+- Native is unchanged within noise.
+- Removed work: none. The same work now runs on the click instead of after
+  the hold. The longest task after a cached return is therefore larger
+  (4x 152-173 to 208-224 ms), and the first sidebar or composer click there
+  waits for it (6x sidebar 694-715 to 983-985 ms). The switch to Personal at
+  4x shows a higher TBT median (470 to 837 ms), with overlapping ranges
+  (253-1,370 and 233-1,099).
+
+Budget status with #4389: held clicks 0 (pass); cached rows at 4x pass, at
+most 273 ms. Everything else still fails at 4x/6x:
+
+- the header (227-1,009 ms against 250);
+- cached rows at 6x (405-595 ms against 350);
+- uncached rows (1,782-2,471 ms against 2,000);
+- the first agent click on an uncached target, which waits for its rows.
+
+What remains is the switch's own work on the click (root cause 2).

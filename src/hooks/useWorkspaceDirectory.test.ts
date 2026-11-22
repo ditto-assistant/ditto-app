@@ -43,6 +43,10 @@ vi.mock("@/hooks/activeGraphParam", () => ({
 
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => mocks.accessible,
+  // The directory lists what the query cache holds (DITTO-3065); here that is
+  // the response the test set up.
+  useCachedAccessibleKnowledgeGraphs: () => () =>
+    mocks.accessible.response?.knowledgeGraphs ?? [],
 }))
 
 vi.mock("@/hooks/useCompanies", () => ({

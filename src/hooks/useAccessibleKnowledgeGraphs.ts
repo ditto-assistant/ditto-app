@@ -21,6 +21,7 @@ import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
 
 export const ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS = 15 * 1000
 
@@ -80,6 +81,36 @@ export function useAccessibleKnowledgeGraphs() {
     useContext(AccessibleKnowledgeGraphsContext) ??
     createAccessibleKnowledgeGraphsQuery()
   )
+}
+
+/**
+ * The access list as the query cache holds it, never as `.data` serves it.
+ *
+ * solid-query v6 serves `.data` from a projection that waits on any refetch in
+ * flight, and the access list refetches all the time: every 15 s while a
+ * company graph is visible, and on every mount once it is older than
+ * ACCESS_REMOUNT_FRESH_MS, which is what a space switch does. A reader of
+ * `.data` (or `queryData`) inside a switch held the whole switch until that
+ * refetch answered (DITTO-2802 for the active graph, DITTO-3065 for the
+ * header switcher). The cache keeps the last answer through a refetch and the
+ * revision re-reads it when a new one lands. The backend enforces access.
+ */
+export function useCachedAccessibleKnowledgeGraphs(): Accessor<
+  AccessibleKnowledgeGraph[]
+> {
+  const queryClient = useQueryClient()
+  const { user } = useAuth()
+  // useDittoQuery appends the uid to "accessibleKnowledgeGraphs".
+  const key = () => ["accessibleKnowledgeGraphs", user()?.uid]
+  const revision = useQueryCacheRevision(key)
+  return () => {
+    revision()
+    return (
+      queryClient.getQueryData<{
+        knowledgeGraphs: AccessibleKnowledgeGraph[]
+      }>(key())?.knowledgeGraphs ?? []
+    )
+  }
 }
 
 interface ResolvedAliasAnswer {
