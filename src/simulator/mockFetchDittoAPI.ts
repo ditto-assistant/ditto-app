@@ -56,7 +56,9 @@ import {
   discardSimulatorRequest,
   encodeSimulatorBody,
   finishSimulatorRequest,
+  awaitSimulatorLatency,
   parseSimulatorResponseText,
+  simulatorLatencyWaitedMs,
 } from "./simulatorLatency"
 import { handlePattern } from "@/api/handle"
 import type { InstructionView } from "@/api/instructionExtensions"
@@ -8125,6 +8127,9 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     }
     const requestPath = requestPathFor(url)
     const record = beginSimulatorRequest(requestPath, options.method ?? "GET")
+    // Under the benchmark transport the answer is built after the request's
+    // latency, as a server's is (DITTO-3065); a no-op without simWire.
+    await awaitSimulatorLatency(record, options.signal)
     // Legacy dispatcher first: injected overrides and not-yet-ported routes win.
     // Anything it does not handle is offered to the scenario simulator, which
     // owns the resources that have been ported (see src/simulator/scenarioSim.ts).
@@ -8192,13 +8197,16 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { ok: parseResult.data }
     }
 
-    // fetchWithDittoHeaders records (and delays) the request it passes on.
+    // fetchWithDittoHeaders records (and delays) the request it passes on;
+    // latency already waited above is not waited again there.
+    const latencyWaitedMs = simulatorLatencyWaitedMs(record)
     discardSimulatorRequest(record)
     // Same FormData handling as the real client: pass a multipart body
     // through untouched so the browser sets its own boundary.
     const isForm =
       typeof FormData !== "undefined" && options.body instanceof FormData
     const response = await fetchWithDittoHeaders(url, {
+      simulatorLatencyWaitedMs: latencyWaitedMs,
       method: options.method ?? "GET",
       headers: isForm
         ? { ...options.headers }
