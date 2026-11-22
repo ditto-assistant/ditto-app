@@ -67,8 +67,9 @@ vi.mock("@/lib/haptics", () => ({
 }))
 
 import DOMPurify from "dompurify"
-import { marked } from "marked"
+import { Lexer, marked } from "marked"
 import { BlockHtmlCache } from "@/lib/markdownBlocks"
+import { closeStreamingMarkdown } from "@/lib/streamingMarkdown"
 import MarkdownRenderer, {
   copyButtonPayload,
   getAccessibleLinkText,
@@ -907,6 +908,22 @@ describe("memory references in history", () => {
     expect(container.textContent).not.toContain(`@memory:${id}`)
   })
 
+  it("relabels a reference in an earlier block while later blocks stream", async () => {
+    const [source, setSource] = createSignal(`See @memory:${id} first.\n\nThen`)
+    const { container } = render(() => (
+      <MarkdownRenderer streaming>{source()}</MarkdownRenderer>
+    ))
+    const chip = () => container.querySelector(`[data-memory-share-id="${id}"]`)
+    await waitFor(() => expect(chip()).toHaveTextContent("Garden plan"))
+    setSource(`See @memory:${id} first.\n\nThen more text.\n\nAnd more`)
+    await waitFor(() =>
+      expect(container.querySelector(".markdown-content")).toHaveTextContent(
+        "And more"
+      )
+    )
+    expect(chip()).toHaveTextContent("Garden plan")
+  })
+
   it("marks a reference the viewer cannot open as unavailable", async () => {
     memoryShareState.value = {
       isSuccess: false,
@@ -1015,6 +1032,152 @@ describe("MarkdownRenderer block rendering", () => {
     } finally {
       parser.mockRestore()
     }
+  })
+
+  it("does not lex the inline markdown of blocks it has rendered", () => {
+    const inline = vi.spyOn(Lexer.prototype, "inlineTokens")
+    try {
+      const done =
+        "Intro with **bold**.\n\n- an *item*\n\n| a |\n| - |\n| `b` |"
+      renderMarkdownBlocks(done, false, true)
+      inline.mockClear()
+      renderMarkdownBlocks(`${done}\n\nNew *tail*`, false, true)
+      const lexed = inline.mock.calls.map(([src]) => src)
+      expect(lexed).toContain("New *tail*")
+      expect(lexed.filter((src) => /Intro|item|`b`/.test(src))).toEqual([])
+    } finally {
+      inline.mockRestore()
+    }
+  })
+
+  it("renders a block after an unclosed raw tag as it renders alone", () => {
+    const after = "a < b and **c**"
+    const blocks = renderMarkdownBlocks(`Opens <code>here\n\n${after}`)
+    expect(blocks.at(-1)).toBe(renderMarkdownBlocks(after)[0])
+  })
+
+  it("adds a streaming table's rows one at a time, as the whole table renders", () => {
+    const head = "Results:\n\n| Name | Score | Note |\n| :-- | --: | :-: |\n"
+    const rows = [
+      "| **Ada** | 12 | `fast` |",
+      "| [Bo](https://example.com) | 7 | a \\| pipe |",
+      "| Cy | 9 | |",
+      "| Di | *3* | ~~old~~ new |",
+      "| Ed | 5 | <b>bold</b> and text |",
+      "| Fa | 1 | last |",
+    ]
+    const sanitizeWhole = (source: string) =>
+      DOMPurify.sanitize(marked.parse(source) as string, {
+        ADD_ATTR: ["target", "encoding"],
+        ADD_TAGS: ["semantics", "annotation"],
+      })
+    const parser = vi.spyOn(marked, "parser")
+    try {
+      for (let count = 1; count <= rows.length; count += 1) {
+        const done = head + rows.slice(0, count).join("\n")
+        // The next row is half-written; closeStreamingMarkdown holds it back.
+        const streamed = closeStreamingMarkdown(`${done}\n| Gr`)
+        const blocks = renderMarkdownBlocks(streamed, false, true)
+        const table = done.slice(done.indexOf("| Name"))
+        expect(blocks.at(-1)).toBe(
+          sanitizeWhole(`Results:\n\n${table}`).replace(
+            /^<p>Results:<\/p>\n/,
+            ""
+          )
+        )
+      }
+      // After the first row, each row was rendered on its own.
+      const rowOnly = parser.mock.calls.filter(
+        ([tokens]) =>
+          tokens[0]?.type === "table" &&
+          (tokens[0] as { header: unknown[] }).header.length === 0
+      )
+      expect(rowOnly).toHaveLength(rows.length - 1)
+      // Finished, the table is the one streamed, not rendered again.
+      parser.mockClear()
+      const whole = head + rows.join("\n")
+      expect(renderMarkdownBlocks(whole).at(-1)).toBe(
+        sanitizeWhole(whole).replace(/^<p>Results:<\/p>\n/, "")
+      )
+      expect(
+        parser.mock.calls.filter(([tokens]) => tokens[0]?.type === "table")
+      ).toEqual([])
+    } finally {
+      parser.mockRestore()
+    }
+  })
+
+  it("carries an unclosed raw tag from earlier cells into added rows", () => {
+    const head = "| a | b |\n| - | - |\n"
+    // Inside a raw <a>, marked does not autolink www. addresses.
+    const rows = [
+      '| <a href="https://example.com">open | x |',
+      "| www.example.com | **b** |",
+      "| </a> | c |",
+      "| www.example.org | d |",
+    ]
+    for (let count = 1; count <= rows.length; count += 1) {
+      const done = head + rows.slice(0, count).join("\n")
+      const blocks = renderMarkdownBlocks(
+        closeStreamingMarkdown(`${done}\n| ne`),
+        false,
+        true
+      )
+      expect(blocks.at(-1)).toBe(
+        DOMPurify.sanitize(marked.parse(done) as string, {
+          ADD_ATTR: ["target", "encoding"],
+          ADD_TAGS: ["semantics", "annotation"],
+        })
+      )
+    }
+  })
+
+  it("adds rows to two tables streaming at the same time", () => {
+    const parser = vi.spyOn(marked, "parser")
+    try {
+      const table = (name: string, count: number) =>
+        `| ${name} |\n| - |\n` +
+        Array.from({ length: count }, (_, row) => `| ${name}${row} |`).join(
+          "\n"
+        )
+      for (let count = 1; count <= 4; count += 1)
+        for (const name of ["left", "right"]) {
+          const blocks = renderMarkdownBlocks(
+            closeStreamingMarkdown(`${table(name, count)}\n| ne`),
+            false,
+            true
+          )
+          expect(blocks.at(-1)).toContain(`<td>${name}${count - 1}</td>`)
+        }
+      const rowOnly = parser.mock.calls.filter(
+        ([tokens]) =>
+          tokens[0]?.type === "table" &&
+          (tokens[0] as { header: unknown[] }).header.length === 0
+      )
+      // Each table renders whole once, then one row at a time.
+      expect(rowOnly).toHaveLength(6)
+    } finally {
+      parser.mockRestore()
+    }
+  })
+
+  it("renders the whole table again when its earlier rows changed", () => {
+    const head = "| a | b |\n| - | - |\n"
+    const first = renderMarkdownBlocks(
+      closeStreamingMarkdown(`${head}| 1 | 2 |\n| 3 | 4 |\n| 5`),
+      false,
+      true
+    )
+    expect(first.at(-1)).toContain("<td>3</td>")
+    // A table that is not the previous one with rows appended.
+    const other = renderMarkdownBlocks(
+      closeStreamingMarkdown(`${head}| 1 | 9 |\n| 3 | 4 |\n| 5 | 6 |\n| 7`),
+      false,
+      true
+    )
+    expect(other.at(-1)).toContain("<td>9</td>")
+    expect(other.at(-1)).not.toContain("<td>2</td>")
+    expect(other.at(-1)).toContain("<td>6</td>")
   })
 
   it("streams a code block into the same elements", async () => {
