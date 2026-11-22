@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js"
+import { createSignal, createUniqueId, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import {
@@ -30,6 +30,7 @@ export default function SaveBrowserLoginDialog(props: {
 }) {
   const t = useT()
   const putLogin = usePutBrowserLogin()
+  const idPrefix = createUniqueId()
   const [name, setName] = createSignal(props.initialName ?? "")
   const [username, setUsername] = createSignal("")
   const [password, setPassword] = createSignal("")
@@ -88,11 +89,11 @@ export default function SaveBrowserLoginDialog(props: {
         </DialogHeader>
         <form onSubmit={submit} class="space-y-4">
           <div class="space-y-1.5">
-            <label for="login-name" class="text-sm font-medium">
+            <label for={`${idPrefix}-login-name`} class="text-sm font-medium">
               <T>Name</T>
             </label>
             <Input
-              id="login-name"
+              id={`${idPrefix}-login-name`}
               placeholder="GITHUB_LOGIN"
               value={name()}
               onInput={(e) => setName(e.currentTarget.value)}
@@ -100,11 +101,14 @@ export default function SaveBrowserLoginDialog(props: {
             />
           </div>
           <div class="space-y-1.5">
-            <label for="login-domains" class="text-sm font-medium">
+            <label
+              for={`${idPrefix}-login-domains`}
+              class="text-sm font-medium"
+            >
               <T>Sites Ditto may use it on</T>
             </label>
             <Input
-              id="login-domains"
+              id={`${idPrefix}-login-domains`}
               placeholder="github.com, *.github.com"
               value={domains()}
               onInput={(e) => setDomains(e.currentTarget.value)}
@@ -119,11 +123,14 @@ export default function SaveBrowserLoginDialog(props: {
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1.5">
-              <label for="login-username" class="text-sm font-medium">
+              <label
+                for={`${idPrefix}-login-username`}
+                class="text-sm font-medium"
+              >
                 <T>Username</T>
               </label>
               <Input
-                id="login-username"
+                id={`${idPrefix}-login-username`}
                 autocomplete="off"
                 value={username()}
                 onInput={(e) => setUsername(e.currentTarget.value)}
@@ -131,11 +138,14 @@ export default function SaveBrowserLoginDialog(props: {
               />
             </div>
             <div class="space-y-1.5">
-              <label for="login-password" class="text-sm font-medium">
+              <label
+                for={`${idPrefix}-login-password`}
+                class="text-sm font-medium"
+              >
                 <T>Password</T>
               </label>
               <Input
-                id="login-password"
+                id={`${idPrefix}-login-password`}
                 type="password"
                 autocomplete="off"
                 value={password()}
@@ -145,11 +155,11 @@ export default function SaveBrowserLoginDialog(props: {
             </div>
           </div>
           <div class="space-y-1.5">
-            <label for="login-totp" class="text-sm font-medium">
+            <label for={`${idPrefix}-login-totp`} class="text-sm font-medium">
               <T>Two-factor secret</T>
             </label>
             <Input
-              id="login-totp"
+              id={`${idPrefix}-login-totp`}
               class="font-mono"
               placeholder={t(
                 msg("Optional. The base32 setup key, not a code.")
@@ -165,11 +175,14 @@ export default function SaveBrowserLoginDialog(props: {
             </p>
           </div>
           <div class="space-y-1.5">
-            <label for="login-passphrase" class="text-sm font-medium">
+            <label
+              for={`${idPrefix}-login-passphrase`}
+              class="text-sm font-medium"
+            >
               <T>Vault passphrase</T>
             </label>
             <Input
-              id="login-passphrase"
+              id={`${idPrefix}-login-passphrase`}
               type="password"
               autocomplete="current-password"
               value={passphrase()}

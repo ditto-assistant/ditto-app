@@ -6,15 +6,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   unlock: vi.fn(),
+  forPage: vi.fn(),
   report: vi.fn(),
-  keyring: { configured: true },
+  keyring: { configured: true } as { configured: boolean } | undefined,
+  grants: [] as unknown[],
   requestSettings: vi.fn(),
 }))
 
-vi.mock("@/api/secrets", () => ({ unlockSecrets: mocks.unlock }))
+vi.mock("@/api/secrets", () => ({
+  unlockSecrets: mocks.unlock,
+  listBrowserLoginsForPage: mocks.forPage,
+}))
 vi.mock("@/hooks/useSecrets", () => ({
   useInvalidateSecrets: () => () => {},
-  useSecretsKeyring: () => ({ isSuccess: true, data: mocks.keyring }),
+  useSecretsKeyring: () => ({
+    isSuccess: mocks.keyring !== undefined,
+    data: mocks.keyring,
+  }),
+  useSecretGrants: () => ({ isSuccess: true, data: { grants: mocks.grants } }),
   usePutBrowserLogin: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("@/lib/queryData", () => ({
@@ -50,6 +59,11 @@ const session = {
 describe("BrowserLoginCard", () => {
   beforeEach(() => {
     mocks.unlock.mockReset()
+    mocks.forPage.mockReset()
+    mocks.forPage.mockResolvedValue({
+      ok: { logins: [{ name: "EXAMPLE_LOGIN", scope: "work" }] },
+    })
+    mocks.grants = []
     mocks.report.mockReset()
     mocks.requestSettings.mockReset()
     mocks.keyring = { configured: true }
@@ -96,6 +110,7 @@ describe("BrowserLoginCard", () => {
       status: "unlock_required",
       host: "example.com",
       login: "EXAMPLE_LOGIN",
+      scope: "work",
       sessionId: "thread-1",
     })
     fireEvent.input(screen.getByLabelText("Vault passphrase"), {
@@ -130,6 +145,77 @@ describe("BrowserLoginCard", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: /set up your vault/i }))
     expect(mocks.requestSettings).toHaveBeenCalledWith("secrets")
+  })
+
+  const unlockResult = {
+    ...session,
+    kind: "browser_login_unlock",
+    status: "unlock_required",
+    host: "example.com",
+    login: "EXAMPLE_LOGIN",
+    scope: "work",
+    sessionKind: "chat_thread",
+    sessionId: "thread-1",
+  }
+
+  it("never unlocks a login the vault does not offer for this page", async () => {
+    mocks.forPage.mockResolvedValue({
+      ok: { logins: [{ name: "OTHER_LOGIN", scope: "work" }] },
+    })
+    renderCard(unlockResult)
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "pass phrase" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /unlock/i }))
+    await waitFor(() =>
+      expect(mocks.forPage).toHaveBeenCalledWith("https://example.com/login")
+    )
+    // On a mismatch the card clears the passphrase and returns to idle.
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("Vault passphrase") as HTMLInputElement).value
+      ).toBe("")
+    )
+    expect(mocks.unlock).not.toHaveBeenCalled()
+    expect(mocks.report).not.toHaveBeenCalled()
+  })
+
+  it("shows a retry message instead of a dead form when fields are missing", () => {
+    const { sessionId: _omit, ...withoutSession } = unlockResult
+    renderCard(withoutSession)
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    expect(screen.getByText(/ask ditto to try again/i)).toBeTruthy()
+  })
+
+  it("reads an existing grant so a remounted card is already unlocked", () => {
+    mocks.grants = [
+      {
+        id: "g1",
+        sessionKind: "chat_thread",
+        sessionId: "thread-1",
+        grantedAt: "2026-11-22T00:00:00Z",
+        expiresAt: "2999-01-01T00:00:00Z",
+        names: ["EXAMPLE_LOGIN"],
+        sealed: false,
+      },
+    ]
+    renderCard(unlockResult)
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    expect(screen.getByText(/unlocked for this chat/i)).toBeTruthy()
+  })
+
+  it("offers no vault setup while the keyring is still loading", () => {
+    mocks.keyring = undefined
+    renderCard({
+      ...session,
+      kind: "browser_login",
+      status: "no_saved_login",
+      host: "example.com",
+    })
+    expect(
+      screen.queryByRole("button", { name: /set up your vault/i })
+    ).toBeNull()
   })
 
   it("ignores results that are not browser_login envelopes", () => {

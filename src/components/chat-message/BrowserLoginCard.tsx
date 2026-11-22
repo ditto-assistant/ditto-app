@@ -1,7 +1,7 @@
 import { Check, KeyRound, Loader2, LockOpen } from "lucide-solid"
-import { Component, createSignal, Show } from "solid-js"
+import { Component, createSignal, createUniqueId, Show } from "solid-js"
 import { z } from "zod"
-import { unlockSecrets } from "@/api/secrets"
+import { listBrowserLoginsForPage, unlockSecrets } from "@/api/secrets"
 import { BrowserSessionSchema } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -9,7 +9,11 @@ import SaveBrowserLoginDialog, {
   loginNameForHost,
 } from "@/components/modals/Settings/secrets/SaveBrowserLoginDialog"
 import { requestSettings } from "@/hooks/useHomeScreen"
-import { useInvalidateSecrets, useSecretsKeyring } from "@/hooks/useSecrets"
+import {
+  useInvalidateSecrets,
+  useSecretGrants,
+  useSecretsKeyring,
+} from "@/hooks/useSecrets"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
@@ -34,6 +38,7 @@ export const BrowserLoginResultSchema = z.object({
   sessionId: z.string().optional(),
   filledFields: z.array(z.string()).optional(),
   message: z.string().optional(),
+  page: z.object({ url: z.string() }).optional(),
   logins: z
     .array(z.object({ name: z.string(), usernameHint: z.string().optional() }))
     .optional(),
@@ -58,7 +63,22 @@ export const BrowserLoginCard: Component<{
   return (
     <div class="my-2 space-y-2" data-testid="browser-login-card">
       <Show when={props.result.status === "unlock_required"}>
-        <UnlockLoginPanel result={props.result} />
+        <Show
+          when={
+            props.result.sessionId &&
+            props.result.login &&
+            props.result.page?.url
+          }
+          fallback={
+            <p class="text-sm text-muted-foreground">
+              <T>
+                Saved login details are unavailable. Ask Ditto to try again.
+              </T>
+            </p>
+          }
+        >
+          <UnlockLoginPanel result={props.result} />
+        </Show>
       </Show>
       <Show
         when={
@@ -86,21 +106,63 @@ export const BrowserLoginCard: Component<{
 
 const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
   const t = useT()
+  const inputId = createUniqueId()
   const invalidate = useInvalidateSecrets()
+  const grants = useSecretGrants()
   const reportOutcome = useCardOutcome()
   const [passphrase, setPassphrase] = createSignal("")
   const [state, setState] = createSignal<"idle" | "running" | "done">("idle")
 
+  const sessionKind = () => props.result.sessionKind ?? "chat_thread"
+  // A card remounted after a successful unlock reads the grant, not a local
+  // latch, so the user is not asked for the passphrase a second time.
+  const alreadyUnlocked = () =>
+    (queryData(grants)?.grants ?? []).some(
+      (grant) =>
+        grant.sessionKind === sessionKind() &&
+        grant.sessionId === props.result.sessionId &&
+        (grant.names.length === 0 ||
+          grant.names.includes(props.result.login ?? "")) &&
+        Date.parse(grant.expiresAt) > Date.now()
+    )
+  const unlocked = () => state() === "done" || alreadyUnlocked()
+
   const unlock = async (event: Event) => {
     event.preventDefault()
-    if (!passphrase() || !props.result.sessionId || !props.result.login) return
+    const login = props.result.login
+    const sessionId = props.result.sessionId
+    const pageUrl = props.result.page?.url
+    if (!passphrase() || !login || !sessionId || !pageUrl) return
     setState("running")
+    // Defense in depth: the card only unlocks a login the vault itself says
+    // may be used on the page the browser is showing. The backend already
+    // chose it that way; a result that names any other login fails closed.
+    const offered = await listBrowserLoginsForPage(pageUrl)
+    const match = offered.ok?.logins.find(
+      (candidate) =>
+        candidate.name === login &&
+        (candidate.scope ?? "") === (props.result.scope ?? "")
+    )
+    if (!match) {
+      setState("idle")
+      setPassphrase("")
+      notifyError(
+        offered.err ??
+          new Error("browser_login named a login not saved for this page"),
+        t,
+        {
+          operation: t(msg("That saved login isn't for this site")),
+          where: "browser login card",
+        }
+      )
+      return
+    }
     const result = await unlockSecrets({
-      sessionKind: props.result.sessionKind ?? "chat_thread",
-      sessionId: props.result.sessionId,
+      sessionKind: sessionKind(),
+      sessionId,
       passphrase: passphrase(),
       scope: props.result.scope || undefined,
-      names: [props.result.login],
+      names: [login],
     })
     setPassphrase("")
     if (result.err) {
@@ -114,7 +176,7 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
     setState("done")
     invalidate()
     track("secrets", { action: "unlock_browser_login" })
-    reportOutcome("approved", `Unlocked ${props.result.login}`)
+    reportOutcome("approved", `Unlocked ${login}`)
   }
 
   return (
@@ -126,7 +188,8 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
         <KeyRound size={18} class="mt-0.5 shrink-0" aria-hidden="true" />
         <div class="min-w-0 flex-1">
           <p class="text-sm font-medium">
-            <T>Use your saved login for</T>{" "}
+            <T>Use your saved login</T>{" "}
+            <span class="font-mono">{props.result.login}</span> <T>on</T>{" "}
             <span class="font-mono">{props.result.host}</span>?
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
@@ -136,11 +199,11 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
             </T>
           </p>
           <Show
-            when={state() !== "done"}
+            when={!unlocked()}
             fallback={
               <p class="mt-3 flex items-center gap-1 text-sm text-muted-foreground">
                 <Check size={14} aria-hidden="true" />
-                <T>Unlocked. Ditto is signing in.</T>
+                <T>Unlocked for this chat.</T>
               </p>
             }
           >
@@ -148,11 +211,11 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
               class="mt-3 flex flex-wrap items-center gap-2"
               onSubmit={unlock}
             >
-              <label for="browser-login-passphrase" class="sr-only">
+              <label for={inputId} class="sr-only">
                 <T>Vault passphrase</T>
               </label>
               <Input
-                id="browser-login-passphrase"
+                id={inputId}
                 type="password"
                 autocomplete="current-password"
                 class="h-9 min-w-0 flex-1"
@@ -208,14 +271,16 @@ const NoSavedLoginPanel: Component<{ host: string }> = (props) => {
             <Show
               when={vaultReady()}
               fallback={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => requestSettings("secrets")}
-                >
-                  <KeyRound size={14} aria-hidden="true" />{" "}
-                  <T>Set up your vault to save logins</T>
-                </Button>
+                <Show when={keyring.isSuccess}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => requestSettings("secrets")}
+                  >
+                    <KeyRound size={14} aria-hidden="true" />{" "}
+                    <T>Set up your vault to save logins</T>
+                  </Button>
+                </Show>
               }
             >
               <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
