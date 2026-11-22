@@ -151,10 +151,13 @@ export function afterNextPaint(
  * only a change between two keys waits. The last of several quick changes
  * wins, and nothing for an earlier key ever mounts.
  */
-export function createPaintedKey<T>(
+export function createPaintedKey<T extends string | number>(
   key: Accessor<T | undefined>
 ): Accessor<T | undefined> {
-  const [painted, setPainted] = createSignal<T | undefined>(untrack(key))
+  // A key is never a function, so this is a plain signal, not a compute.
+  const [painted, setPainted] = createSignal<T | undefined>(
+    untrack(key) as Exclude<T | undefined, Function>
+  )
   createEffect(key, (next) => {
     const shown = untrack(painted)
     if (next === shown) return
