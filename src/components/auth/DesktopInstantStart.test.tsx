@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoBackendError } from "@/types/errors"
 
@@ -39,6 +39,7 @@ const { resetBittensorSignInStatus } =
   await import("@/hooks/useBittensorSignIn")
 const { resetInstantStartAutoForTests } =
   await import("@/lib/desktopInstantStart")
+const { desktopLocalWalletStatus } = await import("@/lib/bittensorSignIn")
 
 type WalletStatus = {
   available: boolean
@@ -199,10 +200,10 @@ describe("DesktopInstantStart", () => {
     flush()
 
     await waitFor(() =>
-      expect(onSession).toHaveBeenCalledWith({
-        customToken: "custom-token",
-        newAccount: true,
-      })
+      expect(onSession).toHaveBeenCalledWith(
+        { customToken: "custom-token", newAccount: true },
+        expect.any(AbortSignal)
+      )
     )
     // A plain sign-in challenge for the ed25519 key: no PKCE, no browser.
     expect(mocks.createBittensorChallenge).toHaveBeenCalledWith({
@@ -387,5 +388,123 @@ describe("DesktopInstantStart", () => {
     expect(
       await screen.findByText("or create an account another way")
     ).toBeInTheDocument()
+  })
+
+  it("tells the parent it stopped when the card goes away mid-run", async () => {
+    const challenge = deferred<{
+      challengeId: string
+      message: string
+      expiresAt: string
+    }>()
+    mocks.createBittensorChallenge.mockReturnValue(challenge.promise)
+    const wallet = desktopWallet({ freshInstall: true })
+    const onRunningChange = vi.fn()
+    const onSession = vi.fn(async () => {})
+    const [shown, setShown] = createSignal(true)
+    render(() => (
+      <Show when={shown()}>
+        <DesktopInstantStart
+          onRunningChange={onRunningChange}
+          onSession={onSession}
+        />
+      </Show>
+    ))
+    await waitFor(() => expect(onRunningChange).toHaveBeenLastCalledWith(true))
+
+    // Password reset or the email-link screen replaces the card.
+    setShown(false)
+    flush()
+    expect(onRunningChange).toHaveBeenLastCalledWith(false)
+
+    challenge.resolve({
+      challengeId: "c-1",
+      message: MESSAGE,
+      expiresAt: "2026-11-22T20:05:00Z",
+    })
+    for (let tick = 0; tick < 10; tick += 1) await Promise.resolve()
+    expect(onRunningChange).toHaveBeenLastCalledWith(false)
+    expect(wallet.signChallenge).not.toHaveBeenCalled()
+    expect(onSession).not.toHaveBeenCalled()
+  })
+
+  it("hands its cancel to the session step", async () => {
+    desktopWallet()
+    const session = deferred<void>()
+    let received: AbortSignal | undefined
+    const onSession = vi.fn((_session: unknown, signal: AbortSignal) => {
+      received = signal
+      return session.promise
+    })
+    render(() => <DesktopInstantStart onSession={onSession} />)
+    await waitFor(() => expect(startButton()).toBeInTheDocument())
+    fireEvent.click(startButton()!)
+    flush()
+    await waitFor(() => expect(onSession).toHaveBeenCalledTimes(1))
+    expect(received?.aborted).toBe(false)
+
+    // Firebase is still signing in when the person changes their mind.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Sign in to an existing account instead",
+      })
+    )
+    flush()
+    expect(received?.aborted).toBe(true)
+    session.resolve()
+    await waitFor(() => expect(startButton()).not.toBeDisabled())
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("does not start by itself while another sign-in is under way", async () => {
+    const wallet = desktopWallet({ freshInstall: true })
+    const onSession = vi.fn(async () => {})
+    const [busy, setBusy] = createSignal(true)
+    render(() => (
+      <DesktopInstantStart disabled={busy()} onSession={onSession} />
+    ))
+    await waitFor(() => expect(startButton()).toBeInTheDocument())
+    expect(startButton()).toBeDisabled()
+    expect(wallet.address).not.toHaveBeenCalled()
+
+    // That sign-in failed and the form is free again: still the person's call.
+    setBusy(false)
+    flush()
+    for (let tick = 0; tick < 10; tick += 1) await Promise.resolve()
+    expect(startButton()).not.toBeDisabled()
+    expect(wallet.address).not.toHaveBeenCalled()
+    expect(onSession).not.toHaveBeenCalled()
+  })
+})
+
+describe("desktopLocalWalletStatus", () => {
+  afterEach(() => {
+    delete window.dittoDesktop
+  })
+
+  it("reads the shell's answer", async () => {
+    desktopWallet({ freshInstall: true })
+    await expect(desktopLocalWalletStatus()).resolves.toEqual({
+      available: true,
+      hasWallet: false,
+      freshInstall: true,
+    })
+  })
+
+  it.each([
+    ["nothing", undefined],
+    ["null", null],
+    ["an empty object", {}],
+    ["a non-boolean availability", { available: "yes" }],
+    ["a string", "ok"],
+  ])("is null when an old shell answers %s", async (_name, answer) => {
+    const wallet = desktopWallet()
+    wallet.status.mockResolvedValue(answer as never)
+    await expect(desktopLocalWalletStatus()).resolves.toBeNull()
+  })
+
+  it("is null when the shell throws", async () => {
+    const wallet = desktopWallet()
+    wallet.status.mockRejectedValue(new Error("no handler"))
+    await expect(desktopLocalWalletStatus()).resolves.toBeNull()
   })
 })

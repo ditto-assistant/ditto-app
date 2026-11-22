@@ -624,11 +624,13 @@ const LoginForm = (props: LoginFormProps) => {
   // are the ones typed at sign-up, for providers that carry no display name.
   // `newAccount` is the server's own answer for sign-ins whose users row it
   // already created (a Bittensor wallet), where getUser cannot tell.
+  // `signal` (Desktop instant start's cancel) aborted before the sign-in is
+  // used signs it out instead.
   const handlePostSocialSignIn = async (
     user: User,
     method: string,
     names?: { firstName?: string; lastName?: string },
-    options?: { newAccount?: boolean }
+    options?: { newAccount?: boolean; signal?: AbortSignal }
   ) => {
     // Link any pending credential from a previous account-exists error. An
     // email link never consumes one: that sign-in did not start the link.
@@ -678,6 +680,10 @@ const LoginForm = (props: LoginFormProps) => {
       }
     }
 
+    if (options?.signal?.aborted) {
+      await signOut()
+      return
+    }
     const linkInProgress = await prepareProviderLink(user)
     track(isNewUser ? "signup_completed" : "login", { method, ...campaign })
     // No Terms pop-up here: the welcome modal in the app asks for them.
@@ -1561,16 +1567,27 @@ const LoginForm = (props: LoginFormProps) => {
    * created, with no email. It continues down the same post-sign-in path as
    * every provider; createUser is skipped there because there is no email.
    * Failures surface inside the wallet dialog.
+   *
+   * Desktop instant start passes its cancel as `signal`: aborted before the
+   * sign-in, nothing signs in; aborted while Firebase signs in or the account
+   * is looked up, the session is signed out again before anything uses it.
    */
   const handleBittensorSession = async (
     session: WalletSignInResult,
-    method = "bittensor"
+    method = "bittensor",
+    signal?: AbortSignal
   ) => {
+    if (signal?.aborted) return
     setSocialProviderLoading("bittensor")
     try {
       const { user } = await signInWithCustomToken(auth, session.customToken)
+      if (signal?.aborted) {
+        await signOut()
+        return
+      }
       await handlePostSocialSignIn(user, method, undefined, {
         newAccount: session.newAccount,
+        signal,
       })
     } finally {
       setSocialProviderLoading(null)
@@ -2120,8 +2137,12 @@ const LoginForm = (props: LoginFormProps) => {
               disabled={isAuthBusy()}
               creatingAccount={isCreatingAccount()}
               onRunningChange={setInstantStartRunning}
-              onSession={(session) =>
-                handleBittensorSession(session, "bittensor_instant_start")
+              onSession={(session, signal) =>
+                handleBittensorSession(
+                  session,
+                  "bittensor_instant_start",
+                  signal
+                )
               }
             />
           </Show>

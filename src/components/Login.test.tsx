@@ -2216,5 +2216,106 @@ describe("Login", () => {
       expect(wallet.address).not.toHaveBeenCalled()
       expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
     })
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>((r) => {
+        resolve = r
+      })
+      return { promise, resolve }
+    }
+
+    const cancelButton = () =>
+      screen.getByRole("button", {
+        name: "Sign in to an existing account instead",
+      })
+
+    it("frees the form when password reset replaces a run in flight", async () => {
+      const challenge = deferred<{
+        challengeId: string
+        message: string
+        expiresAt: string
+      }>()
+      mocks.createBittensorChallenge.mockReturnValue(challenge.promise)
+      const wallet = desktopWallet(true)
+      render(() => <Login />)
+      await waitFor(() => expect(cancelButton()).toBeInTheDocument())
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Forgot your password?" })
+      )
+      flush()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Send reset link" })
+        ).not.toBeDisabled()
+      )
+      expect(screen.getByLabelText("Email")).not.toBeDisabled()
+
+      challenge.resolve({
+        challengeId: "c-1",
+        message: MESSAGE,
+        expiresAt: "2026-11-22T20:05:00Z",
+      })
+      for (let tick = 0; tick < 10; tick += 1) await Promise.resolve()
+      expect(wallet.signChallenge).not.toHaveBeenCalled()
+      expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
+    })
+
+    it("signs the session out when cancelled while Firebase signs in", async () => {
+      const signedIn = deferred<{ user: NonNullable<typeof mocks.authUser> }>()
+      mocks.signInWithCustomToken.mockReset().mockReturnValue(signedIn.promise)
+      desktopWallet(false)
+      render(() => <Login />)
+      const button = await waitFor(() => {
+        const found = startNow()
+        expect(found).toBeInTheDocument()
+        return found!
+      })
+      fireEvent.click(button)
+      flush()
+      await waitFor(() =>
+        expect(mocks.signInWithCustomToken).toHaveBeenCalled()
+      )
+
+      fireEvent.click(cancelButton())
+      flush()
+      mocks.authUser = {
+        uid: "wallet-user",
+        email: "",
+        emailVerified: false,
+        providerData: [],
+      }
+      signedIn.resolve({ user: mocks.authUser })
+
+      await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce())
+      await waitFor(() => expect(startNow()).not.toBeDisabled())
+      expect(mocks.getUser).not.toHaveBeenCalled()
+      expect(mocks.navigate).not.toHaveBeenCalledWith("/")
+      expect(screen.queryByRole("alert")).toBeNull()
+    })
+
+    it("signs the session out when cancelled while the account is looked up", async () => {
+      const lookup = deferred<{ ok: object }>()
+      mocks.getUser.mockReturnValue(lookup.promise)
+      desktopWallet(false)
+      render(() => <Login />)
+      const button = await waitFor(() => {
+        const found = startNow()
+        expect(found).toBeInTheDocument()
+        return found!
+      })
+      fireEvent.click(button)
+      flush()
+      await waitFor(() => expect(mocks.getUser).toHaveBeenCalled())
+
+      fireEvent.click(cancelButton())
+      flush()
+      lookup.resolve({ ok: {} })
+
+      await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce())
+      await waitFor(() => expect(startNow()).not.toBeDisabled())
+      expect(mocks.navigate).not.toHaveBeenCalledWith("/")
+    })
   })
 })

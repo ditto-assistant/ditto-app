@@ -113,16 +113,26 @@ export type DesktopWalletStatus = {
   freshInstall: boolean
 }
 
-/** Null where there is no desktop key, or the shell did not answer. */
+/**
+ * Null where there is no desktop key, or the shell did not answer: it threw,
+ * or answered something that is not a status (an older or broken shell).
+ */
 export async function desktopLocalWalletStatus(): Promise<DesktopWalletStatus | null> {
   const wallet = desktopLocalWallet()
   if (!wallet) return null
   try {
-    const status = await wallet.status()
+    const status: unknown = await wallet.status()
+    if (
+      !status ||
+      typeof status !== "object" ||
+      typeof (status as { available?: unknown }).available !== "boolean"
+    )
+      return null
+    const answer = status as Partial<DesktopWalletStatus>
     return {
-      available: status?.available === true,
-      hasWallet: status?.hasWallet === true,
-      freshInstall: status?.freshInstall === true,
+      available: answer.available === true,
+      hasWallet: answer.hasWallet === true,
+      freshInstall: answer.freshInstall === true,
     }
   } catch {
     return null

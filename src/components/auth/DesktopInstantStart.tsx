@@ -33,7 +33,11 @@ export function DesktopInstantStart(props: {
   /** The create-account card, for the divider's wording. */
   creatingAccount?: boolean
   onRunningChange?: (running: boolean) => void
-  onSession: (session: WalletSignInResult) => Promise<void>
+  /**
+   * Signs in with the session. `signal` aborts when the person cancels or
+   * this card goes away; no one may be left signed in after it.
+   */
+  onSession: (session: WalletSignInResult, signal: AbortSignal) => Promise<void>
 }) {
   const t = useT()
   const [offered, setOffered] = createSignal(false)
@@ -46,7 +50,11 @@ export function DesktopInstantStart(props: {
   }
   onCleanup(() => {
     life.mounted = false
-    life.controller?.abort()
+    if (!life.controller) return
+    life.controller.abort()
+    // The run's own `finally` skips an unmounted card, so tell the parent
+    // here, or its form stays disabled behind a run that no longer exists.
+    props.onRunningChange?.(false)
   })
 
   const setRun = (value: boolean) => {
@@ -62,7 +70,7 @@ export function DesktopInstantStart(props: {
     setError(null)
     try {
       const session = await signInWithDesktopWallet({ signal: current.signal })
-      await props.onSession(session)
+      await props.onSession(session, current.signal)
     } catch (caught) {
       if (caught instanceof DesktopWalletCancelledError) return
       const ue = toUserFacingError(caught, t, {
@@ -77,7 +85,8 @@ export function DesktopInstantStart(props: {
   }
 
   // "Sign in to an existing account instead" while it runs: nothing after
-  // the request in flight is sent, and no session is used.
+  // the request in flight is sent, and no session is used; a sign-in already
+  // under way is signed out again (onSession's signal).
   const cancel = () => life.controller?.abort()
 
   if (desktopLocalWallet()) {
@@ -87,6 +96,10 @@ export function DesktopInstantStart(props: {
         setOffered(true)
         if (shouldAutoStartInstantStart(wallet)) {
           markInstantStartAutoAttempted()
+          // A sign-in the person began while the probes were out wins, as
+          // it does over the button; they chose another way, so this
+          // launch does not start by itself later either.
+          if (props.disabled) return
           void start()
         }
       }
