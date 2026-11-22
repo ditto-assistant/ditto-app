@@ -1,4 +1,4 @@
-import { Marked, marked, type TokenizerExtension } from "marked"
+import { Marked, marked, type Token, type TokenizerExtension } from "marked"
 import { describe, expect, it } from "vitest"
 import {
   BlockHtmlCache,
@@ -212,6 +212,45 @@ describe("lexBlocks", () => {
     const { blocks, lexInline } = lexBlocks(source, options)
     blocks.forEach((_, index) => lexInline(index))
     expect(blocks).toEqual(new Marked({ extensions: [wrap] }).lexer(source))
+  })
+
+  it("lexes inline work queued around the wrapped inline call", () => {
+    // [[text]] queues nested inline work; ::: blocks put their text on the
+    // queue directly, so that entry has no recorded owner.
+    const wrap: TokenizerExtension = {
+      name: "wrap",
+      level: "inline",
+      start: (src) => src.indexOf("[["),
+      tokenizer(src) {
+        const match = /^\[\[([^\]]+)\]\]/.exec(src)
+        if (!match) return undefined
+        return {
+          type: "wrap",
+          raw: match[0],
+          tokens: this.lexer.inline(match[1]!),
+        }
+      },
+    }
+    const note: TokenizerExtension = {
+      name: "note",
+      level: "block",
+      tokenizer(src) {
+        const match = /^:::(.+)(?:\n|$)/.exec(src)
+        if (!match) return undefined
+        const tokens: Token[] = []
+        this.lexer.inlineQueue.push({ src: match[1]!, tokens })
+        return { type: "note", raw: match[0], tokens }
+      },
+    }
+    const source = "Before.\n\n:::A [[*nested* note]] here\n\nAfter **bold**."
+    const lexed = lexBlocks(
+      source,
+      new Marked({ extensions: [wrap, note] }).defaults
+    )
+    lexed.blocks.forEach((_, index) => lexed.lexInline(index))
+    expect(lexed.blocks).toEqual(
+      new Marked({ extensions: [wrap, note] }).lexer(source)
+    )
   })
 
   it("leaves a block's inline tokens unlexed until it is asked for", () => {

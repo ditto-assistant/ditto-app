@@ -47,18 +47,29 @@ export function lexBlocks(source: string, options: MarkedOptions) {
     return queue(src, tokens)
   }
   lexer.blockTokens(source.replace(/\r\n|\r/g, "\n"), blocks)
-  const pending = new Map<number, { src: string; tokens: Token[] }[]>()
-  for (const entry of lexer.inlineQueue) {
+  type Entry = { src: string; tokens: Token[] }
+  // An inline extension can queue more inline work while it runs; marked's
+  // lex() drains that too, so it is lexed along with what queued it.
+  const lexAll = (work: Entry[]) => {
+    for (let at = 0; at < work.length; at += 1) {
+      lexer.inlineTokens(work[at]!.src, work[at]!.tokens)
+      work.push(...lexer.inlineQueue)
+      lexer.inlineQueue = []
+    }
+  }
+  const pending = new Map<number, Entry[]>()
+  const queued = lexer.inlineQueue
+  lexer.inlineQueue = []
+  for (const entry of queued) {
     const owner = owners.get(entry.tokens)
     // Not queued through `inline`: lex it now rather than lose its text.
-    if (owner === undefined) lexer.inlineTokens(entry.src, entry.tokens)
+    if (owner === undefined) lexAll([entry])
     else {
       const entries = pending.get(owner)
       if (entries) entries.push(entry)
       else pending.set(owner, [entry])
     }
   }
-  lexer.inlineQueue = []
   /**
    * Lex block `index`'s inline tokens, or only the token lists in `only`,
    * starting from `from` (a clean state by default). Returns the state the
@@ -82,14 +93,7 @@ export function lexBlocks(source: string, options: MarkedOptions) {
       )
     lexer.state.inLink = from.inLink
     lexer.state.inRawBlock = from.inRawBlock
-    // An inline extension can queue more inline work while it runs; marked's
-    // lex() drains that too, so lex it with the block that queued it.
-    const work = [...now]
-    for (let at = 0; at < work.length; at += 1) {
-      lexer.inlineTokens(work[at]!.src, work[at]!.tokens)
-      work.push(...lexer.inlineQueue)
-      lexer.inlineQueue = []
-    }
+    lexAll([...now])
     return { inLink: lexer.state.inLink, inRawBlock: lexer.state.inRawBlock }
   }
   return { blocks, lexInline }
