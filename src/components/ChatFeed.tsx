@@ -1,4 +1,5 @@
 import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
+import { homeMainConceptEnabled } from "@/lib/homeMainConcept"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -25,6 +26,10 @@ import { Portal } from "@solidjs/web"
 // stay out of the boot bundle (Files alone pulls in the TipTap document
 // editor). Each renders inside its own <Loading> in the surface <Switch>.
 const FilesSurface = lazy(() => import("@/components/files/FilesSurface"))
+// Review-only concept (DITTO-3082), loaded only behind ?homeConcept=main.
+const MainHomeOpeningTurn = lazy(
+  () => import("@/components/continuity/MainHomeOpeningTurn")
+)
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
 const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
 const StudioEntrySurface = lazy(
@@ -250,6 +255,11 @@ import {
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
+import {
+  homeSurfaceView,
+  useConversationalOnboarding,
+  useTermsSendState,
+} from "@/components/onboarding/conversationalOnboardingState"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ConnectorChatSkeleton } from "@/components/shell/ConnectorChatSkeleton"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
@@ -1512,6 +1522,59 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
+  // DITTO-3082 concept (?homeConcept=main): Home IS Main's conversation.
+  // Landing on Home (cold start, the Home button, a /home link) opens Main's
+  // real chat instead of the dashboard, and the dashboard becomes Ditto's
+  // opening turn at the latest end of that feed. Off, none of this runs.
+  const onboardingPhase = useConversationalOnboarding()
+  const termsSendState = useTermsSendState()
+  const [homeOpening, setHomeOpening] = createSignal<{
+    feed: string
+    afterKey: string | null
+  } | null>(null)
+  if (homeMainConceptEnabled) {
+    createEffect(
+      () =>
+        showHome() &&
+        !activeThreadId() &&
+        homeSurfaceView({
+          pendingThread: !!pendingAgentThread(),
+          phase: onboardingPhase(),
+          terms: termsSendState(),
+        }) === "dashboard",
+      (landOnMain) => {
+        if (!landOnMain) return
+        // Each arrival at Home is a fresh opening turn at the latest end.
+        setHomeOpening(null)
+        surfaceCoordinator.openMainAgent()
+      }
+    )
+    // Anchor the turn after the latest row once Main's feed has settled, so
+    // a refetch that adds newer rows cannot land them below it, and turns
+    // sent afterwards do.
+    createEffect(
+      () => {
+        if (activeThreadId() || mainSurface() !== "chat") return null
+        if (isLoading() || conversationHistory.isFetching()) return null
+        const key = feedKey()
+        if (homeOpening()?.feed === key) return null
+        const latest = displayMessages().at(-1)
+        return { feed: key, afterKey: latest ? turnRowKey(latest.id) : null }
+      },
+      (next) => {
+        if (next) setHomeOpening(next)
+      }
+    )
+  }
+  const homeOpeningAfterKey = (): string | null | undefined => {
+    const opening = homeOpening()
+    return homeMainConceptEnabled &&
+      !activeThreadId() &&
+      opening?.feed === feedKey()
+      ? opening.afterKey
+      : undefined
+  }
+
   // DITTO-2802: "If it is not visible, don't load it." Older history is paged
   // only into a transcript the reader can see. Memories, Files, Settings and
   // the other surfaces unmount the scroller; the notification cards keep it
@@ -2114,6 +2177,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           >
                             <MessagesList
                               reserveLatestTurn={reserveLatestTurn()}
+                              homeOpeningAfterKey={homeOpeningAfterKey()}
                               messages={chatDisplayMessages()}
                               failedPrompts={visibleFailedPrompts()}
                               streamingAssistant={streamingAssistant()}
@@ -2423,6 +2487,11 @@ interface MessagesListProps {
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
   /** The latest turn was sent from here: it reserves the viewport (CSS). */
   reserveLatestTurn: boolean
+  /**
+   * Home is Main (DITTO-3082): draw Ditto's opening turn after this row key
+   * (null: at the end). Undefined draws none.
+   */
+  homeOpeningAfterKey?: string | null
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -2476,6 +2545,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       </Show>
       <ServerMessages
         messages={props.messages}
+        homeOpeningAfterKey={props.homeOpeningAfterKey}
         foldedThreads={props.foldedThreads}
         onOpenFoldedThread={props.onOpenFoldedThread}
         compactions={props.compactions ?? []}
@@ -2566,6 +2636,7 @@ const SummarizingIndicator: Component = () => {
 
 interface ServerMessagesProps {
   messages: Memory[]
+  homeOpeningAfterKey?: string | null
   foldedThreads?: readonly FoldedThreadMarker[]
   onOpenFoldedThread?: (threadId: string) => void
   failedPrompts: ChatSocketEvent[]
@@ -3177,8 +3248,15 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         hasEarlierMessages: props.hasEarlierMessages,
         dayDividers: true,
         foldedThreads: props.foldedThreads,
+        homeOpening:
+          props.homeOpeningAfterKey === undefined
+            ? undefined
+            : { afterKey: props.homeOpeningAfterKey },
       }
     )
+  )
+  const feedPairIds = createMemo(
+    () => new Set(props.messages.map((message) => message.id))
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
   const inferencePresentation = createMemo(() =>
@@ -3284,6 +3362,13 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         }
         const entryBody = () => (
           <>
+            <Show when={entry()?.kind === "home-opening"}>
+              <Loading fallback={null}>
+                <MainHomeOpeningTurn
+                  digestInFeed={(pairId) => feedPairIds().has(pairId)}
+                />
+              </Loading>
+            </Show>
             <Show when={foldedThread()}>
               {(thread) => (
                 <FoldedThreadPill

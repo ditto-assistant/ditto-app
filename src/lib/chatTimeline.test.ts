@@ -655,3 +655,42 @@ describe("buildChatTimeline folded threads", () => {
     ])
   })
 })
+
+describe("buildChatTimeline home opening (DITTO-3082)", () => {
+  const rows = [
+    memory("a", "2026-11-22T10:00:00Z"),
+    memory("b", "2026-11-22T10:05:00Z"),
+  ]
+  const keys = (entries: { key: string }[]) => entries.map((e) => e.key)
+
+  it("sits after the row Home was opened on, so later turns land below it", () => {
+    const later = [...rows, memory("c", "2026-11-22T10:10:00Z")]
+    expect(
+      keys(
+        buildChatTimeline(later, [], [], {
+          homeOpening: { afterKey: "memory:b" },
+        })
+      )
+    ).toEqual(["memory:a", "memory:b", "home-opening", "memory:c"])
+  })
+
+  it("closes the timeline of an empty chat or when its anchor is gone", () => {
+    expect(
+      keys(buildChatTimeline([], [], [], { homeOpening: { afterKey: null } }))
+    ).toEqual(["home-opening"])
+    expect(
+      keys(
+        buildChatTimeline(rows, [], [], {
+          homeOpening: { afterKey: "memory:gone" },
+        })
+      )
+    ).toEqual(["memory:a", "memory:b", "home-opening"])
+  })
+
+  it("is absent unless asked for", () => {
+    expect(keys(buildChatTimeline(rows, [], []))).toEqual([
+      "memory:a",
+      "memory:b",
+    ])
+  })
+})
