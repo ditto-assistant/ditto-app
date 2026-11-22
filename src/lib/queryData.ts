@@ -1,4 +1,4 @@
-import { deep } from "solid-js"
+import { deep, latest } from "solid-js"
 
 /**
  * Reads a query's data without suspending or throwing.
@@ -26,4 +26,31 @@ export function queryData<T>(query: {
  */
 export function deepData<T>(value: T | undefined): T | undefined {
   return value === undefined ? undefined : deep(value)
+}
+
+/**
+ * `queryData` for readers that may show the last answer for one more round
+ * trip: while a query that already answered fetches again, this returns that
+ * answer instead of waiting for the new one.
+ *
+ * Once solid-query v6's `.data` has a value, it chains every later fetch (a
+ * mount-time refetch of stale data, a poll, an invalidation) and stays
+ * pending until that fetch lands. A tracked read of it, through `queryData`
+ * too, holds the whole transaction that made the read. A space switch
+ * remounts Home and re-keys the sidebar, so one such read kept the app on the
+ * old space, header and clicks included, until a refetch answered
+ * (DITTO-3065). `latest` serves the committed value of a fetch in flight and
+ * re-runs the reader when the new value lands.
+ *
+ * Use it for chrome and side panels. Keep `queryData` where a reader must not
+ * render before the refetched answer does.
+ */
+export function retainedQueryData<T>(query: {
+  readonly data: T
+  readonly isSuccess: boolean
+  readonly isRefetchError: boolean
+}): T | undefined {
+  return query.isSuccess || query.isRefetchError
+    ? latest(() => query.data)
+    : undefined
 }
