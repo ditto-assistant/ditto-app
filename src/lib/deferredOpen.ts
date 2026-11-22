@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createSignal } from "solid-js"
+import { type Accessor, createEffect, createSignal, untrack } from "solid-js"
 
 /**
  * `open()`, one task late on the way up and immediate on the way down.
@@ -134,4 +134,40 @@ export function afterNextPaint(
   })
   lastResort = setTimeout(run, lastResortMs)
   return stop
+}
+
+/**
+ * `key()`, but a change from one key to another reaches readers only after
+ * the browser has painted: until then this answers `undefined`.
+ *
+ * For content keyed by scope, such as Home by space. A space switch must
+ * paint the new space (its name, a skeleton) on the click. Mounting the
+ * space's whole surface in that same flush made the click's own task carry
+ * it, and nothing could paint until it finished (DITTO-3065). Gate the keyed
+ * content on this: the click unmounts the old content in its flush, the
+ * owner shows its skeleton, and the new content mounts after the paint.
+ *
+ * The first key, and a key that comes back from `undefined`, pass at once:
+ * only a change between two keys waits. The last of several quick changes
+ * wins, and nothing for an earlier key ever mounts.
+ */
+export function createPaintedKey<T>(
+  key: Accessor<T | undefined>
+): Accessor<T | undefined> {
+  const [painted, setPainted] = createSignal<T | undefined>(untrack(key))
+  createEffect(key, (next) => {
+    const shown = untrack(painted)
+    if (next === shown) return
+    if (next === undefined || shown === undefined) {
+      setPainted(() => next)
+      return
+    }
+    return afterNextPaint(() => setPainted(() => next))
+  })
+  return () => {
+    const next = key()
+    const shown = painted()
+    if (next === undefined) return undefined
+    return shown === undefined || next === shown ? next : undefined
+  }
 }

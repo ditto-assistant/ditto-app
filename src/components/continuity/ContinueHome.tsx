@@ -34,6 +34,7 @@ import {
   uniqueHomeLinks,
 } from "@/lib/homeLinks"
 import { queryData } from "@/lib/queryData"
+import { createPaintedKey } from "@/lib/deferredOpen"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
@@ -96,14 +97,26 @@ const stamp = (value: string) => {
     : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
-/** A scope change disposes all local selections before showing another space. */
+/**
+ * A scope change disposes all local selections before showing another space.
+ *
+ * A switch between spaces paints first: the click unmounts the old space's
+ * Home and shows the skeleton, and the new Home mounts after that paint.
+ * Mounting it in the click's own flush kept the switch (its header, its
+ * skeletons) off screen until the whole new Home was built (DITTO-3065).
+ */
 export default function ContinueHome() {
   const auth = useAuth()
   const graph = useActiveGraphState()
-  const scope = () =>
+  const scopeKey = () =>
     auth.user()?.uid && graph().ready
-      ? [JSON.stringify([auth.user()!.uid, graph().kgID])]
-      : []
+      ? JSON.stringify([auth.user()!.uid, graph().kgID])
+      : undefined
+  const shownKey = createPaintedKey(scopeKey)
+  const scope = () => {
+    const key = shownKey()
+    return key === undefined ? [] : [key]
+  }
   return (
     <Show
       when={graph().ready}
@@ -113,9 +126,11 @@ export default function ContinueHome() {
         </Show>
       }
     >
-      <For each={scope()} keyed={(key) => key}>
-        {() => <ContinueHomeContent />}
-      </For>
+      <Show when={shownKey() !== undefined} fallback={<HomeSkeleton />}>
+        <For each={scope()} keyed={(key) => key}>
+          {() => <ContinueHomeContent />}
+        </For>
+      </Show>
     </Show>
   )
 }
