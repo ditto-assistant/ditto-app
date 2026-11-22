@@ -43,7 +43,9 @@ export function deepData<T>(value: T | undefined): T | undefined {
  * re-runs the reader when the new value lands.
  *
  * Use it for chrome and side panels. Keep `queryData` where a reader must not
- * render before the refetched answer does.
+ * render before the refetched answer does. Measure the switch after adopting
+ * it: the header switcher still held with it, and reads the QueryClient cache
+ * instead (useCachedAccessibleKnowledgeGraphs).
  */
 export function retainedQueryData<T>(query: {
   readonly data: T
