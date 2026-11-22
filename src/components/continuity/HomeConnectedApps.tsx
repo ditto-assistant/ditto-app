@@ -12,7 +12,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useNativeApps } from "@/hooks/useNativeApps"
 import { msg, useT } from "@/i18n"
-import { retainedQueryData } from "@/lib/queryData"
+import { latestQueryData } from "@/lib/queryData"
 
 interface Service {
   id: string
@@ -57,10 +57,10 @@ export default function HomeConnectedApps(props: {
   const google = useGoogleStatus()
   const catalog = useComposioApps(() => ({ status: "connected", limit: 100 }))
   const nativeData = () =>
-    native.isPlaceholderData ? undefined : retainedQueryData(native)
+    native.isPlaceholderData ? undefined : latestQueryData(native)
   const catalogData = () =>
-    catalog.isPlaceholderData ? undefined : retainedQueryData(catalog)
-  const googleData = () => retainedQueryData(google)
+    catalog.isPlaceholderData ? undefined : latestQueryData(catalog)
+  const googleData = () => latestQueryData(google)
   const services = createMemo(() => {
     const found = new Map<string, Service>()
     const add = (service: Service) => found.set(serviceKey(service.id), service)

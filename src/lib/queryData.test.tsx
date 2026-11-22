@@ -6,7 +6,7 @@ import {
 import { render, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush, Loading } from "solid-js"
 import { describe, expect, it } from "vitest"
-import { queryData, retainedQueryData } from "./queryData"
+import { queryData, latestQueryData } from "./queryData"
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -119,9 +119,9 @@ function renderSwitch(read: typeof queryData) {
   return { text, switchSpace, release }
 }
 
-describe("retainedQueryData", () => {
+describe("latestQueryData", () => {
   it("lets a write land while the query refetches, keeping the last answer", async () => {
-    const { text, switchSpace, release } = renderSwitch(retainedQueryData)
+    const { text, switchSpace, release } = renderSwitch(latestQueryData)
     await waitFor(() => expect(text("data")).toBe("answer 1"))
     switchSpace()
     expect(text("space")).toBe("company")
@@ -162,7 +162,7 @@ describe("retainedQueryData", () => {
                 return "ready"
               },
             }))
-            return <output>{retainedQueryData(query) ?? "empty"}</output>
+            return <output>{latestQueryData(query) ?? "empty"}</output>
           })()}
         </Loading>
       </QueryClientProvider>
