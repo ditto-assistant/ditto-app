@@ -6226,10 +6226,134 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
+    const results = isEmptyAccountScenario()
+      ? []
+      : [
+          {
+            assessmentId: "big-five",
+            sessionId: "sim-personality-big-five",
+            updatedAt: simulatorTimestamp,
+            data: {
+              assessment_id: "big-five",
+              session_id: "sim-personality-big-five",
+              name: "Big Five",
+              description: "Core personality traits",
+              completed_at: simulatorTimestamp,
+              completed: true,
+              started_at: 1777500000,
+              questions_answered: 44,
+              answers: [],
+              results: {
+                dimension_scores: {
+                  openness: {
+                    name: "Openness",
+                    score: 4.4,
+                    level: "High",
+                    percentile: 88,
+                  },
+                  conscientiousness: {
+                    name: "Conscientiousness",
+                    score: 4.1,
+                    level: "High",
+                    percentile: 82,
+                  },
+                  extraversion: {
+                    name: "Extraversion",
+                    score: 3.4,
+                    level: "Moderate",
+                    percentile: 64,
+                  },
+                  agreeableness: {
+                    name: "Agreeableness",
+                    score: 3.9,
+                    level: "High",
+                    percentile: 76,
+                  },
+                  neuroticism: {
+                    name: "Neuroticism",
+                    score: 2.2,
+                    level: "Low",
+                    percentile: 28,
+                  },
+                },
+                summary:
+                  "Curious and organized, with a steady approach to product planning and teamwork.",
+                descriptions: [
+                  "Explores new ideas quickly while keeping clear structure and checklists.",
+                ],
+              },
+            },
+          },
+          {
+            assessmentId: "disc",
+            sessionId: "sim-personality-disc",
+            updatedAt: simulatorTimestamp,
+            data: {
+              assessment_id: "disc",
+              session_id: "sim-personality-disc",
+              name: "DISC",
+              description: "Communication style",
+              completed_at: simulatorTimestamp,
+              completed: true,
+              started_at: 1777500000,
+              questions_answered: 28,
+              answers: [],
+              results: {
+                profile_summary: "CD · Analytical Driver",
+                profile_description:
+                  "Direct and structured in decisions, balancing speed with careful checks.",
+                dimension_scores: {
+                  D: { name: "Dominance", score: 4.1, percentage: 78 },
+                  I: { name: "Influence", score: 3.3, percentage: 58 },
+                  S: { name: "Steadiness", score: 3.1, percentage: 52 },
+                  C: { name: "Conscientiousness", score: 4.3, percentage: 84 },
+                },
+                primary_style: {
+                  id: "C",
+                  name: "Conscientiousness",
+                  description:
+                    "Focuses on accuracy, evidence, and clear plans.",
+                },
+                secondary_style: {
+                  id: "D",
+                  name: "Dominance",
+                  description: "Moves quickly toward clear outcomes.",
+                },
+              },
+            },
+          },
+          {
+            assessmentId: "mbti",
+            sessionId: "sim-personality-mbti",
+            updatedAt: simulatorTimestamp,
+            data: {
+              assessment_id: "mbti",
+              session_id: "sim-personality-mbti",
+              name: "MBTI",
+              description: "Personality type",
+              completed_at: simulatorTimestamp,
+              completed: true,
+              started_at: 1777500000,
+              questions_answered: 32,
+              answers: [],
+              results: {
+                personality_type: "ENTJ",
+                type_description:
+                  "Strategic organizer who turns open-ended goals into clear next steps.",
+                dimension_details: {
+                  EI: { preference: "E", strength: 62 },
+                  SN: { preference: "N", strength: 78 },
+                  TF: { preference: "T", strength: 74 },
+                  JP: { preference: "J", strength: 81 },
+                },
+              },
+            },
+          },
+        ]
     return {
       handled: true,
       status: 200,
-      body: { results: [] },
+      body: { results },
     }
   }
 
@@ -6242,7 +6366,7 @@ const handleSimulatorRequest = (
           userId: SIMULATOR_USER_ID,
           status: "completed",
           lastAssessmentTime: simulatorTimestamp,
-          messageCount: 0,
+          messageCount: isEmptyAccountScenario() ? 0 : 48,
           completedAt: simulatorTimestamp,
         },
       },
