@@ -77,37 +77,39 @@ describe("simWire latency on the mock paths", () => {
     expect((await response.json()).results).toHaveLength(15)
   })
 
-  it("honors a forwarded latency credit only for the same path", async () => {
+  it("waits only what a forwarded request's own latency exceeds the time already waited", async () => {
     window.history.replaceState(
       {},
       "",
-      "/?simWire=1&simLatency=0&simSlow=/users/other-user/:1000"
+      "/?simWire=1&simLatency=500&simSlow=/users/slow-user/:1000"
     )
     vi.resetModules()
     const { fetchWithDittoHeadersForUser } = await import("./mockFetch")
     vi.useFakeTimers()
-    const user = {
-      uid: "other-user",
+    const userWith = (uid: string) => ({
+      uid,
       email: null,
       getIdToken: async () => "synthetic-token",
-    }
+    })
+    // A function URL resolves for the captured user, so the forwarded path can
+    // differ from the one fetchDittoAPI waited (resolved for the simulator user).
     const url = (uid: string) => `/api/v4/users/${uid}/kg/subjects/top`
-    // The caller waited the simulator user's path; this URL resolves for
-    // another user, a different request with its own simSlow delay.
-    const other = fetchWithDittoHeadersForUser(user, url, {
-      simulatorLatencyPaidFor: "/api/v4/users/sim-user-001/kg/subjects/top",
+    // The caller waited 500 ms; this user's path adds a 1 s simSlow rule, so
+    // it waits the 1 s it is owed on top, not the 1.5 s total.
+    const slower = fetchWithDittoHeadersForUser(userWith("slow-user"), url, {
+      simulatorLatencyWaitedMs: 500,
     })
-    const otherDone = await settle(other)
+    const slowerDone = await settle(slower)
     await vi.advanceTimersByTimeAsync(999)
-    expect(otherDone()).toBe(false)
+    expect(slowerDone()).toBe(false)
     await vi.advanceTimersByTimeAsync(10)
-    expect(otherDone()).toBe(true)
-    // Credited for this very path: its latency was waited, nothing waits again.
-    const same = fetchWithDittoHeadersForUser(user, url, {
-      simulatorLatencyPaidFor: "/api/v4/users/other-user/kg/subjects/top",
+    expect(slowerDone()).toBe(true)
+    // Another user's path with no extra delay: the round trip was waited.
+    const plain = fetchWithDittoHeadersForUser(userWith("plain-user"), url, {
+      simulatorLatencyWaitedMs: 500,
     })
-    const sameDone = await settle(same)
+    const plainDone = await settle(plain)
     await vi.advanceTimersByTimeAsync(5)
-    expect(sameDone()).toBe(true)
+    expect(plainDone()).toBe(true)
   })
 })

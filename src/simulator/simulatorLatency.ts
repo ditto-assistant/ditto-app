@@ -142,8 +142,9 @@ export function beginSimulatorRequest(
   return record
 }
 
-// Requests whose latency was already waited before their answer was built.
-const latencyPaid = new WeakSet<SimulatorRequestRecord>()
+// Requests whose latency was already waited before their answer was built,
+// with how long that wait was.
+const latencyWaited = new WeakMap<SimulatorRequestRecord, number>()
 
 /** The path a request is recorded under, as mockFetch records it. */
 export function simulatorRequestPath(raw: string): string {
@@ -155,17 +156,14 @@ export function simulatorRequestPath(raw: string): string {
 export function simulatorLatencyWasPaid(
   record: SimulatorRequestRecord | undefined
 ): boolean {
-  return !!record && latencyPaid.has(record)
+  return !!record && latencyWaited.has(record)
 }
 
-/**
- * Credit a request with latency another layer already waited: a request
- * fetchDittoAPI forwards to fetchWithDittoHeaders gets a new record there.
- */
-export function markSimulatorLatencyPaid(
+/** How long this request waited before its answer was built (0 if never). */
+export function simulatorLatencyWaitedMs(
   record: SimulatorRequestRecord | undefined
-): void {
-  if (record) latencyPaid.add(record)
+): number {
+  return (record && latencyWaited.get(record)) ?? 0
 }
 
 /**
@@ -180,20 +178,27 @@ export function markSimulatorLatencyPaid(
  * simulator-only work, about half of its click task (DITTO-3065). Without
  * simWire this does nothing, so ordinary simulator use and tests are
  * unchanged.
+ *
+ * `alreadyWaitedMs` is latency another layer waited for this round trip: a
+ * request fetchDittoAPI forwards to fetchWithDittoHeaders gets a new record,
+ * possibly under a different path (a function URL resolved for a captured
+ * user), and waits only what its own latency exceeds that by.
  */
 export async function awaitSimulatorLatency(
   record: SimulatorRequestRecord | undefined,
-  signal?: AbortSignal | null
+  signal?: AbortSignal | null,
+  alreadyWaitedMs = 0
 ): Promise<void> {
   if (!record || !simulatorWireOptions(record).enabled) return
-  latencyPaid.add(record)
+  const latency = simulatorLatencyMs() + simulatorSlowPathMs(record.path)
+  latencyWaited.set(record, Math.max(latency, alreadyWaitedMs))
   await waitSimulatorDelay(
     record,
-    simulatorLatencyMs() + simulatorSlowPathMs(record.path),
+    latency - alreadyWaitedMs,
     signal,
-    // Even with no latency the answer is built in a later task, as a real
-    // response arrives in one.
-    true
+    // With nothing waited yet, the answer is still built in a later task, as
+    // a real response arrives in one.
+    alreadyWaitedMs <= 0
   )
 }
 
@@ -239,7 +244,7 @@ export async function finishSimulatorRequest(
   // giant virtual response alive after scope changes would create a false leak.
   const bps = simulatorWireOptions(record).bytesPerSecond
   // Latency waited before the answer was built is not waited again.
-  const paid = !!record && latencyPaid.has(record)
+  const paid = simulatorLatencyWasPaid(record)
   const latency =
     (paid
       ? 0

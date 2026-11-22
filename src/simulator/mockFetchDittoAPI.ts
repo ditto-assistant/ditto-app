@@ -58,8 +58,7 @@ import {
   finishSimulatorRequest,
   awaitSimulatorLatency,
   parseSimulatorResponseText,
-  simulatorLatencyWasPaid,
-  simulatorRequestPath,
+  simulatorLatencyWaitedMs,
 } from "./simulatorLatency"
 import { handlePattern } from "@/api/handle"
 import type { InstructionView } from "@/api/instructionExtensions"
@@ -8076,16 +8075,14 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
 
     // fetchWithDittoHeaders records (and delays) the request it passes on;
     // latency already waited above is not waited again there.
-    const latencyPaidFor = simulatorLatencyWasPaid(record)
-      ? simulatorRequestPath(requestPath)
-      : undefined
+    const latencyWaitedMs = simulatorLatencyWaitedMs(record)
     discardSimulatorRequest(record)
     // Same FormData handling as the real client: pass a multipart body
     // through untouched so the browser sets its own boundary.
     const isForm =
       typeof FormData !== "undefined" && options.body instanceof FormData
     const response = await fetchWithDittoHeaders(url, {
-      simulatorLatencyPaidFor: latencyPaidFor,
+      simulatorLatencyWaitedMs: latencyWaitedMs,
       method: options.method ?? "GET",
       headers: isForm
         ? { ...options.headers }
