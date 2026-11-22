@@ -1,8 +1,11 @@
+import { marked } from "marked"
 import { describe, expect, it } from "vitest"
 import {
   BlockHtmlCache,
+  lexBlocks,
   patchMarkdownBlocks,
   type PlacedBlock,
+  spliceTableRows,
 } from "./markdownBlocks"
 
 const render = (
@@ -157,5 +160,88 @@ describe("BlockHtmlCache", () => {
     expect(renders).toBe(3)
     html("b")
     expect(renders).toBe(4)
+  })
+})
+
+describe("lexBlocks", () => {
+  // Every block construct whose lexing touches the inline queue in its own
+  // way: paragraph continuation, a definition merged into a paragraph, task
+  // lists (their source is rewritten in the queue), nested lists, table cells.
+  const corpus = [
+    "# Title\n\nA *para*\ncontinued **here** and `code`.\n\nAnother https://example.com",
+    "Setext\n===\n\n---\n\n> quote with _em_\n> > nested [link](https://a.b)",
+    "- one\n- two\n  - nested **b**\n\n- loose\n\n1. first\n2. second",
+    "- [ ] task *a*\n- [x] done ~~b~~\n\n  more text",
+    "| a | b |\n| :-- | --: |\n| *1* | `2` |\n| [3](https://c.d) | 4 |",
+    "```ts\nconst a = 1\n```\n\n    indented\n    code\n\n<div>\nblock html\n</div>\n\ninline <b>html</b> here",
+    'Uses [ref][r] and [r].\n[r]: https://example.com\n\n[s]: https://s.t "Title"\n\nAnd [s].',
+    "line one\r\nline two\r\n\r\nthird",
+  ]
+
+  it("lexes the same tokens as marked.lexer once every block is lexed", () => {
+    for (const options of [
+      marked.defaults,
+      { ...marked.defaults, breaks: true },
+    ])
+      for (const source of corpus) {
+        const { blocks, lexInline } = lexBlocks(source, options)
+        blocks.forEach((_, index) => lexInline(index))
+        expect(blocks).toEqual(marked.lexer(source, options))
+        expect(blocks.links).toEqual(marked.lexer(source, options).links)
+      }
+  })
+
+  it("leaves a block's inline tokens unlexed until it is asked for", () => {
+    const source = "First **one**.\n\n| a |\n| - |\n| *b* |\n\n- item _c_"
+    const { blocks, lexInline } = lexBlocks(source, marked.defaults)
+    const full = marked.lexer(source)
+    const types = blocks.map((block) => block.type)
+    expect(types).toEqual(full.map((block) => block.type))
+    const table = types.indexOf("table")
+    lexInline(table)
+    expect(blocks[table]).toEqual(full[table])
+    expect(blocks[0]).not.toEqual(full[0])
+    expect(blocks.at(-1)).not.toEqual(full.at(-1))
+    // Asking twice lexes once.
+    lexInline(table)
+    expect(blocks[table]).toEqual(full[table])
+  })
+
+  it("starts each block from a clean inline state", () => {
+    // marked lexes "a < b" after an unclosed <code> as raw, unescaped text.
+    const source = "Opens <code>here\n\na < b and www.example.com"
+    const { blocks, lexInline } = lexBlocks(source, marked.defaults)
+    lexInline(0)
+    lexInline(2)
+    expect(blocks[2]).toEqual(marked.lexer("a < b and www.example.com")[0])
+  })
+})
+
+describe("spliceTableRows", () => {
+  const table = (rows: string) =>
+    `<table>\n<thead>\n<tr>\n<th>a</th>\n</tr>\n</thead>\n<tbody>${rows}</tbody></table>\n`
+  const added = (rows: string) =>
+    `<table>\n<thead>\n<tr>\n</tr>\n</thead>\n<tbody>${rows}</tbody></table>\n`
+  const row = (text: string) => `<tr>\n<td>${text}</td>\n</tr>\n`
+
+  it("puts the new rows at the end of the table body", () => {
+    expect(spliceTableRows(table(row("1")), added(row("2") + row("3")))).toBe(
+      table(row("1") + row("2") + row("3"))
+    )
+  })
+
+  it("refuses anything not shaped as a table and its new rows", () => {
+    expect(spliceTableRows(table(row("1")), `<p>x</p>${added(row("2"))}`)).toBe(
+      undefined
+    )
+    expect(spliceTableRows(table(row("1")), `${added(row("2"))}<p>x</p>`)).toBe(
+      undefined
+    )
+    expect(spliceTableRows(`${table(row("1"))}<p>x</p>`, added(row("2")))).toBe(
+      undefined
+    )
+    expect(
+      spliceTableRows(table(row("1")), added(row(added(row("nested")))))
+    ).toBe(undefined)
   })
 })

@@ -12,6 +12,90 @@
 // its elements and only its text grows, instead of the whole block being
 // rebuilt (and laid out again) on every pass.
 
+import { Lexer, type MarkedOptions, type Token } from "marked"
+
+/**
+ * marked's lexer, except that a top-level block's inline tokens are lexed
+ * only when `lexInline(index)` asks for them. The block structure still comes
+ * from the whole source, but a block whose HTML is already cached never needs
+ * its inline tokens, and lexing those for every block was the largest cost of
+ * a streaming pass over a long reply.
+ *
+ * With every block's inline tokens lexed, the tokens equal marked.lexer's,
+ * with one difference: each block starts from a clean inline state. marked
+ * carries an unclosed raw <a>, <pre>, <code>, <kbd> or <script> tag's state
+ * into every later block, which a cache keyed by one block's source cannot
+ * follow. `options` must have no hooks or walkTokens: marked.lexer applies
+ * those and this does not.
+ */
+export function lexBlocks(source: string, options: MarkedOptions) {
+  const lexer = new Lexer({ ...options })
+  const blocks = lexer.tokens
+  // Inline work is queued while blocks are lexed. An entry belongs to the
+  // top-level block being lexed when it is queued, which is not pushed yet.
+  const owners = new Map<Token[], number>()
+  const queue = lexer.inline.bind(lexer)
+  lexer.inline = (src: string, tokens: Token[] = []) => {
+    owners.set(tokens, blocks.length)
+    return queue(src, tokens)
+  }
+  lexer.blockTokens(source.replace(/\r\n|\r/g, "\n"), blocks)
+  const pending = new Map<number, { src: string; tokens: Token[] }[]>()
+  for (const entry of lexer.inlineQueue) {
+    const owner = owners.get(entry.tokens)
+    // Not queued through `inline`: lex it now rather than lose its text.
+    if (owner === undefined) lexer.inlineTokens(entry.src, entry.tokens)
+    else {
+      const entries = pending.get(owner)
+      if (entries) entries.push(entry)
+      else pending.set(owner, [entry])
+    }
+  }
+  lexer.inlineQueue = []
+  /** Lex block `index`'s inline tokens, or only the token lists in `only`. */
+  const lexInline = (index: number, only?: ReadonlySet<Token[]>) => {
+    const entries = pending.get(index)
+    if (!entries) return
+    const now = only
+      ? entries.filter(({ tokens }) => only.has(tokens))
+      : entries
+    if (now.length === entries.length) pending.delete(index)
+    else
+      pending.set(
+        index,
+        entries.filter((entry) => !now.includes(entry))
+      )
+    lexer.state.inLink = false
+    lexer.state.inRawBlock = false
+    for (const { src, tokens } of now) lexer.inlineTokens(src, tokens)
+  }
+  return { blocks, lexInline }
+}
+
+const TABLE_BODY_END = "</tbody></table>\n"
+// What marked and DOMPurify make of a table with no header cells, up to the
+// first body row.
+const EMPTY_TABLE_HEAD = "<table>\n<thead>\n<tr>\n</tr>\n</thead>\n<tbody>"
+
+/**
+ * A rendered table with more body rows: `previous` (a whole rendered table)
+ * with `added` (a table of only the new rows, no header cells) spliced in
+ * before its end. Undefined when either is not shaped as expected, so the
+ * caller renders the whole table instead.
+ */
+export function spliceTableRows(previous: string, added: string) {
+  if (
+    !previous.endsWith(TABLE_BODY_END) ||
+    !added.startsWith(EMPTY_TABLE_HEAD) ||
+    !added.endsWith(TABLE_BODY_END)
+  )
+    return undefined
+  const rows = added.slice(EMPTY_TABLE_HEAD.length, -TABLE_BODY_END.length)
+  // A row that left its table (foster-parented content) or a nested table.
+  if (rows.includes("<table") || rows.includes("</tbody>")) return undefined
+  return previous.slice(0, -TABLE_BODY_END.length) + rows + TABLE_BODY_END
+}
+
 /** One rendered block and the container nodes it owns, in document order. */
 export interface PlacedBlock {
   html: string
@@ -162,6 +246,11 @@ export class BlockHtmlCache {
       if (oldest !== undefined) this.entries.delete(oldest)
     }
     return html
+  }
+
+  /** The cached HTML for `key`, if any, without rendering or reordering. */
+  peek(key: string): string | undefined {
+    return this.entries.get(key)
   }
 
   clear() {
