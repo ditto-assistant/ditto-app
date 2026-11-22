@@ -76,4 +76,38 @@ describe("simWire latency on the mock paths", () => {
     expect(response.status).toBe(200)
     expect((await response.json()).results).toHaveLength(15)
   })
+
+  it("honors a forwarded latency credit only for the same path", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/?simWire=1&simLatency=0&simSlow=/users/other-user/:1000"
+    )
+    vi.resetModules()
+    const { fetchWithDittoHeadersForUser } = await import("./mockFetch")
+    vi.useFakeTimers()
+    const user = {
+      uid: "other-user",
+      email: null,
+      getIdToken: async () => "synthetic-token",
+    }
+    const url = (uid: string) => `/api/v4/users/${uid}/kg/subjects/top`
+    // The caller waited the simulator user's path; this URL resolves for
+    // another user, a different request with its own simSlow delay.
+    const other = fetchWithDittoHeadersForUser(user, url, {
+      simulatorLatencyPaidFor: "/api/v4/users/sim-user-001/kg/subjects/top",
+    })
+    const otherDone = await settle(other)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(otherDone()).toBe(false)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(otherDone()).toBe(true)
+    // Credited for this very path: its latency was waited, nothing waits again.
+    const same = fetchWithDittoHeadersForUser(user, url, {
+      simulatorLatencyPaidFor: "/api/v4/users/other-user/kg/subjects/top",
+    })
+    const sameDone = await settle(same)
+    await vi.advanceTimersByTimeAsync(5)
+    expect(sameDone()).toBe(true)
+  })
 })

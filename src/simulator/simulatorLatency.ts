@@ -145,6 +145,12 @@ export function beginSimulatorRequest(
 // Requests whose latency was already waited before their answer was built.
 const latencyPaid = new WeakSet<SimulatorRequestRecord>()
 
+/** The path a request is recorded under, as mockFetch records it. */
+export function simulatorRequestPath(raw: string): string {
+  const parsed = new URL(raw, "https://simulator.local")
+  return parsed.pathname + parsed.search
+}
+
 /** Whether this request already waited out its latency. */
 export function simulatorLatencyWasPaid(
   record: SimulatorRequestRecord | undefined

@@ -22,6 +22,7 @@ import {
   beginSimulatorRequest,
   finishSimulatorRequest,
   markSimulatorLatencyPaid,
+  simulatorRequestPath,
   simulatorResponseBodyBytes,
   simulatorWireOptions,
 } from "./simulatorLatency"
@@ -292,7 +293,7 @@ export async function fetchWithDittoHeaders(
   urlOrFn: string | ((userId: string) => string),
   options: RequestInit & {
     headers?: Record<string, string>
-    simulatorLatencyPaid?: boolean
+    simulatorLatencyPaidFor?: string
   } = {}
 ): Promise<Response> {
   return fetchWithDittoHeadersForUser(
@@ -311,12 +312,12 @@ export async function fetchWithDittoHeadersForUser(
   user: SimulatorAuthUser | null,
   urlOrFn: string | ((userId: string) => string),
   {
-    simulatorLatencyPaid = false,
+    simulatorLatencyPaidFor,
     ...options
   }: RequestInit & {
     headers?: Record<string, string>
-    /** Set by fetchDittoAPI when it already waited this request's latency. */
-    simulatorLatencyPaid?: boolean
+    /** The path whose latency fetchDittoAPI already waited, when it forwards. */
+    simulatorLatencyPaidFor?: string
   } = {}
 ): Promise<Response> {
   const raw =
@@ -324,13 +325,14 @@ export async function fetchWithDittoHeadersForUser(
       ? urlOrFn(user?.uid ?? SIMULATOR_USER_ID)
       : urlOrFn
   const parsed = new URL(raw, "https://simulator.local")
-  const record = beginSimulatorRequest(
-    parsed.pathname + parsed.search,
-    options.method ?? "GET"
-  )
+  const path = simulatorRequestPath(raw)
+  const record = beginSimulatorRequest(path, options.method ?? "GET")
   // Under the benchmark transport the answer is built after the request's
   // latency, as a server's is (DITTO-3065), and that latency is waited once.
-  if (simulatorLatencyPaid) markSimulatorLatencyPaid(record)
+  // The credit holds only for the same path: a URL resolved for another user
+  // is another request, with its own latency (a simSlow rule, say).
+  if (simulatorLatencyPaidFor !== undefined && simulatorLatencyPaidFor === path)
+    markSimulatorLatencyPaid(record)
   else await awaitSimulatorLatency(record, options.signal)
   const response =
     (await applySimulatorUploadFault(
