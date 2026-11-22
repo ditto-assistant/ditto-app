@@ -3,7 +3,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { render } from "@solidjs/testing-library"
+import { render, waitFor } from "@solidjs/testing-library"
 import { createSignal, flush, Loading } from "solid-js"
 import { describe, expect, it } from "vitest"
 import { queryData, retainedQueryData } from "./queryData"
@@ -73,7 +73,8 @@ describe("queryData", () => {
 /**
  * A space switch writes the active space and, in the same flush, makes a
  * component re-read a query that is fetching again (a remount refetching
- * stale data, a poll, an invalidation). The label stands for the switch.
+ * stale data, a poll, an invalidation). The label stands for the switch. The
+ * refetch stays open until the test releases it, so nothing depends on time.
  */
 function renderSwitch(read: typeof queryData) {
   const queryClient = new QueryClient({
@@ -81,6 +82,10 @@ function renderSwitch(read: typeof queryData) {
   })
   const [space, setSpace] = createSignal("personal")
   let calls = 0
+  let release = () => {}
+  const refetched = new Promise<void>((resolve) => {
+    release = resolve
+  })
   render(() => (
     <QueryClientProvider client={queryClient}>
       <Loading fallback="suspended">
@@ -90,7 +95,7 @@ function renderSwitch(read: typeof queryData) {
             queryFn: async () => {
               calls += 1
               const answer = `answer ${calls}`
-              await sleep(calls === 1 ? 1 : 200)
+              if (calls > 1) await refetched
               return answer
             },
           }))
@@ -111,39 +116,40 @@ function renderSwitch(read: typeof queryData) {
     setSpace("company")
     flush()
   }
-  return { text, switchSpace }
+  return { text, switchSpace, release }
 }
 
 describe("retainedQueryData", () => {
   it("lets a write land while the query refetches, keeping the last answer", async () => {
-    const { text, switchSpace } = renderSwitch(retainedQueryData)
-    await sleep(30)
-    expect(text("data")).toBe("answer 1")
+    const { text, switchSpace, release } = renderSwitch(retainedQueryData)
+    await waitFor(() => expect(text("data")).toBe("answer 1"))
     switchSpace()
-    await sleep(20)
     expect(text("space")).toBe("company")
     expect(text("data")).toBe("answer 1")
-    await sleep(300)
-    expect(text("data")).toBe("answer 2")
+    release()
+    await waitFor(() => expect(text("data")).toBe("answer 2"))
+    expect(text("space")).toBe("company")
   })
 
   // The oracle for the test above: with queryData the same read holds the
   // write until the refetch answers, which is the DITTO-3065 switch hold.
   it("is needed: queryData holds the write until the refetch lands", async () => {
-    const { text, switchSpace } = renderSwitch(queryData)
-    await sleep(30)
-    expect(text("data")).toBe("answer 1")
+    const { text, switchSpace, release } = renderSwitch(queryData)
+    await waitFor(() => expect(text("data")).toBe("answer 1"))
     switchSpace()
-    await sleep(20)
     expect(text("space")).toBe("personal")
-    await sleep(300)
-    expect(text("space")).toBe("company")
+    release()
+    await waitFor(() => expect(text("space")).toBe("company"))
     expect(text("data")).toBe("answer 2")
   })
 
   it("returns undefined before the first answer instead of suspending", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
+    })
+    let answer = () => {}
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve
     })
     render(() => (
       <QueryClientProvider client={queryClient}>
@@ -152,7 +158,7 @@ describe("retainedQueryData", () => {
             const query = useQuery(() => ({
               queryKey: ["cold"],
               queryFn: async () => {
-                await sleep(10)
+                await answered
                 return "ready"
               },
             }))
@@ -162,7 +168,9 @@ describe("retainedQueryData", () => {
       </QueryClientProvider>
     ))
     expect(document.querySelector("output")?.textContent).toBe("empty")
-    await sleep(30)
-    expect(document.querySelector("output")?.textContent).toBe("ready")
+    answer()
+    await waitFor(() =>
+      expect(document.querySelector("output")?.textContent).toBe("ready")
+    )
   })
 })
