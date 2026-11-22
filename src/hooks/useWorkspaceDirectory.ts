@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { retainedQueryData } from "@/lib/queryData"
 import { createMemo } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
@@ -44,7 +44,12 @@ export function useWorkspaceDirectory() {
     // The accessible-graphs response is authoritative for access and already
     // carries company graphs and labels. Do not delay it on the independent
     // companies directory or fold it with guessed rows.
-    return [...(queryData(accessible)?.knowledgeGraphs ?? [])]
+    //
+    // Retained through a refetch: a switch mounts readers that refetch a list
+    // older than ACCESS_REMOUNT_FRESH_MS, and waiting on that kept the header
+    // naming the space being left until the list answered (DITTO-3065). The
+    // backend enforces access; useActiveGraphState reads the same cached list.
+    return [...(retainedQueryData(accessible)?.knowledgeGraphs ?? [])]
   })
 
   const activeWorkspace = createMemo(() => {
