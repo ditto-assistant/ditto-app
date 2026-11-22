@@ -6299,7 +6299,7 @@ const handleSimulatorRequest = (
               questions_answered: 28,
               answers: [],
               results: {
-                profile_summary: "DC · Analytical Driver",
+                profile_summary: "CD · Analytical Driver",
                 profile_description:
                   "Direct and structured in decisions, balancing speed with careful checks.",
                 dimension_scores: {
