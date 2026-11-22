@@ -335,7 +335,7 @@ declare global {
  * is self-contained. The control id arrives through window.name-free storage:
  * sessionStorage, which survives the warm reload in the same tab.
  */
-function installChromeProbe(control: string) {
+export function installChromeProbe(control: string) {
   try {
     sessionStorage.setItem("ci-control", control)
   } catch {
@@ -657,6 +657,14 @@ function installChromeProbe(control: string) {
       if (!event.isTrusted) return
       if (data.clickMode === "ignore") return
       if (data.clickMode === "switch") {
+        // Only a click that lands on a drawer item is the switch. A click
+        // anywhere else (the drawer still moving under stale coordinates)
+        // leaves the mode armed, and switchSpace reports the context as
+        // unmeasured instead of timing a switch that never happened.
+        const item = (event.target as Element | null)?.closest?.(
+          "#header-memory-drawer[data-active='true'] [role='menuitemradio']"
+        )
+        if (!item) return
         data.switchClickAt = event.timeStamp
         data.clickMode = "off"
         return
