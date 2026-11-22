@@ -210,6 +210,7 @@ import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
+import { BittensorInferenceIndicator } from "@/components/chat/BittensorInferenceIndicator"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -11530,6 +11531,15 @@ export default function SendMessage(props: SendMessageProps) {
                             aria-hidden="true"
                           />
                         </button>
+                        {/* Bittensor inference (DITTO-3078): renders only
+                            while the account's flag is on. */}
+                        <BittensorInferenceIndicator
+                          tabindex={isContextPanelVisible() ? 0 : -1}
+                          disabled={!isContextPanelVisible()}
+                          onPress={preserveComposerContextFocus}
+                          isTap={completeComposerContextTap}
+                          onCancelTap={cancelComposerContextTap}
+                        />
                       </Show>
                       {summaryEntry(true, "context")}
                     </div>

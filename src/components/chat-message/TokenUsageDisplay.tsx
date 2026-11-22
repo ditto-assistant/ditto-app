@@ -5,6 +5,7 @@ import type { TokenUsage } from "@/api/LLM"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
 import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
+import { bittensorProviderLabel } from "@/lib/bittensorProviders"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
 
@@ -278,9 +279,25 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   </Show>
                 }
               >
-                {(provider) => (
-                  <span class="text-muted-foreground/60"> · {provider()}</span>
-                )}
+                {(provider) => {
+                  // Factual provenance, so shown whatever the flags: a
+                  // reply a Bittensor provider served says so.
+                  const bittensor = () => bittensorProviderLabel(provider())
+                  return (
+                    <span
+                      class="text-muted-foreground/60"
+                      data-testid="token-usage-provider"
+                      data-network={bittensor() ? "bittensor" : undefined}
+                    >
+                      {" · "}
+                      {bittensor()
+                        ? t(msg("On Bittensor · {{provider}}"), {
+                            provider: bittensor() ?? "",
+                          })
+                        : provider()}
+                    </span>
+                  )
+                }}
               </Show>
             </DetailRow>
             <Show when={routing()}>

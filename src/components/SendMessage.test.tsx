@@ -100,12 +100,14 @@ const homePlacement = vi.hoisted(() => ({
   enabled: false,
   resolve: vi.fn(),
 }))
+const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
     key === "code_task_followups"
       ? localCards.codeFollowups
       : (key === "gen_ui" && localCards.enabled) ||
-        (key === "chat_placement" && homePlacement.enabled),
+        (key === "chat_placement" && homePlacement.enabled) ||
+        (key === "bittensor_inference" && bittensorInference.enabled),
 }))
 vi.mock("@/lib/homePlacement", () => ({
   resolveHomePlacement: homePlacement.resolve,
@@ -5458,6 +5460,45 @@ describe("SendMessage", () => {
         window.matchMedia = originalMatchMedia
       }
     })
+
+    it.each([false, true])(
+      "shows the Bittensor note beside the model chip only with bittensor_inference on (%s)",
+      (on) => {
+        const originalMatchMedia = window.matchMedia
+        window.matchMedia = vi.fn((query: string) => ({
+          ...originalMatchMedia(query),
+          matches: query === "(min-width: 1024px)",
+        }))
+        bittensorInference.enabled = on
+        try {
+          renderSendMessage()
+          fireEvent.focus(screen.getByTestId("chat-composer-textarea"))
+          flush()
+          const deck = document.querySelector(
+            ".composer-context-deck"
+          ) as HTMLElement
+          const model = within(deck).getByRole("button", {
+            name: "Claude Sonnet 4, reasoning Auto",
+          })
+          const note = within(deck).queryByRole("button", {
+            name: "Bittensor inference",
+          })
+          if (!on) {
+            expect(note).not.toBeInTheDocument()
+            return
+          }
+          expect(note).toBeEnabled()
+          expect(model.nextElementSibling).toBe(note)
+          expect(note).toHaveAttribute(
+            "title",
+            "Bittensor inference providers serve your replies: Chutes, GM and Engy."
+          )
+        } finally {
+          bittensorInference.enabled = false
+          window.matchMedia = originalMatchMedia
+        }
+      }
+    )
 
     it("keeps the context chips in the phone composer's action row at rest", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
