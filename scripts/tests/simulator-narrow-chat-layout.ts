@@ -400,6 +400,10 @@ export async function runNarrowChatLayout(
   // Branch on the shell only once it has mounted: right after
   // domcontentloaded neither shell exists and the legacy path would run.
   await page.locator("#main-content").waitFor({ timeout: 60_000 })
+  // Home now opens by default and retains a hidden chat composer. Exercise
+  // the chat drawer after opening Main, as the queue and navigation probes do.
+  await page.waitForFunction(() => !!window.__dittoSimulator)
+  await page.evaluate(() => window.__dittoSimulator!.openMainThread())
   if (await page.locator(".studio-shell").count()) {
     const composer = page.getByTestId("chat-composer-textarea")
     await composer.waitFor({ state: "visible" })

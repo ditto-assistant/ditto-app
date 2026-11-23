@@ -5711,6 +5711,16 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Metadata-URL clients are MCP connectors, not registered Ditto apps.
+  // Their optional profile lookup must stay offline too.
+  if (method === "GET" && path.startsWith("/api/v5/consent-profile/")) {
+    return {
+      handled: true,
+      status: 404,
+      body: { message: "App profile not found", status: 404 },
+    }
+  }
+
   if (path === "/api/v2/mcp/servers") {
     if (method === "POST") {
       const created = createSimulatorMcpServer(options.body)
