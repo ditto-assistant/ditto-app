@@ -10,6 +10,7 @@ export const INTERACTIVE_TOOL_RESULT_KINDS: ReadonlySet<string> = new Set([
   "artifact_delete_proposal",
   "automation_proposal",
   "browser_action_proposal",
+  "browser_login_unlock",
   "composio_action_proposal",
   "feedback_followup_proposal",
   "feedback_proposal",
