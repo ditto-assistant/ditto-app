@@ -2,10 +2,7 @@ import { queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
-import {
-  queuedTrajectoryControl,
-  readTrajectoryControl,
-} from "@/lib/trajectoryControl"
+import { readTrajectoryControl } from "@/lib/trajectoryControl"
 import { compactionEntryKey } from "@/api/threadCompaction"
 import {
   CompactionDrawerEntry,
@@ -42,20 +39,15 @@ import {
   Camera,
   ChevronDown,
   Coins,
-  CornerDownRight,
   FileText,
-  GripVertical,
   KeyRound,
   Layers,
   Loader2,
   Mic,
-  MoreHorizontal,
-  Navigation,
   Paperclip,
   Pencil,
   Sparkles,
   Square,
-  Trash2,
   X,
 } from "@/components/shell/AppIcons"
 import {
@@ -112,8 +104,6 @@ import {
 } from "@/api/sessions"
 import {
   CHAT_COMMAND_CAPABILITY,
-  CHAT_QUEUE_REORDER_CAPABILITY,
-  CHAT_QUEUE_STEER_CAPABILITY,
   type ChatSocketClient,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
@@ -159,8 +149,6 @@ import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import AgentMessageLabel from "@/components/chat-message/AgentMessageLabel"
-import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
@@ -275,7 +263,6 @@ import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   activeThreadChatTopicForGraph,
-  applyQueueMessageEvent,
   chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
@@ -291,18 +278,9 @@ import {
   markTurnStopRequested,
 } from "@/lib/stopRequestedTurns"
 import {
-  beginChatQueueEdit,
   cancelChatQueueMessage,
   type ChatQueueSocketAck,
-  claimChatQueueMessage,
-  editChatQueueMessage,
   enqueueChatQueueMessage,
-  pauseChatQueue,
-  releaseChatQueueEdit,
-  renewChatQueueEdit,
-  reorderChatQueueMessage,
-  steerChatQueueMessage,
-  steerInlineChatQueueMessage,
 } from "@/lib/chatQueueTransport"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
@@ -376,10 +354,7 @@ import {
   temporaryChatStreaming,
 } from "@/components/shell/temporaryChatComposer"
 import { activeTemporaryChatID } from "@/lib/temporaryChats"
-import {
-  type A2UIClientAction,
-  A2UIClientActionSchema,
-} from "@/components/chat-message/genUIProtocol"
+import { type A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
   keyboardShortcut,
@@ -510,29 +485,6 @@ const clearComposerFocusLease = () => {
 
 const hasComposerFocusLease = () =>
   (window.__dittoComposerFocusLeaseUntil ?? 0) > Date.now()
-
-const QUEUE_AUTO_RUN_DELAY_MS = 1000
-const QUEUE_REORDER_COOLDOWN_MS = 3000
-const QUEUE_REORDER_HEARTBEAT_MS = 1000
-const QUEUE_DRAG_HOLD_DELAY_MS = 180
-const QUEUE_DRAG_MOVE_THRESHOLD_PX = 4
-const QUEUE_DRAG_SETTLE_MS = 200
-
-interface QueueDragRowLayout {
-  height: number
-  top: number
-}
-
-interface QueueDragLayout {
-  gap: number
-  rows: Record<string, QueueDragRowLayout>
-  sourceOrder: string[]
-}
-
-interface QueuePauseRequest {
-  messageID: string
-  promise: Promise<boolean>
-}
 
 export const queuedPromptMetadata = (
   input: PromptV2Content[],
@@ -728,11 +680,6 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
     : `${failures.length} files failed to upload: ${preview}`
 }
 
-function isInvalidAgentChatRequestError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error)
-  return message.toLowerCase().includes("invalid agent chat request")
-}
-
 /** Max time to wait for the server to ack an enqueue before treating it failed. */
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
 
@@ -830,10 +777,6 @@ const STOP_TERMINAL_GRACE_MS = 10_000
  * composer stops claiming a turn it cannot see. */
 const SUBMIT_HANDOFF_GRACE_MS = 15_000
 
-/** How long a lone queued row, with nothing running or waiting beside it, is
- * read as a turn the server is about to start rather than a wait. A preview
- * showed queued -> running within a few hundred ms. */
-const ABOUT_TO_START_GRACE_MS = 2_000
 // Which mode the composer's attachments belong to, and the saved chat's
 // attachments set aside while Temporary mode borrows the composer. Module
 // level so a composer remount (the mobile/desktop layout swap) neither loses
@@ -2013,19 +1956,6 @@ export default function SendMessage(props: SendMessageProps) {
     const uid = authUser()?.uid
     const graph = activeGraph()
     return !!uid && graph.ready && graph.canWrite
-  }
-  const queueUnavailableReason = () => {
-    const uid = authUser()?.uid
-    const graph = activeGraph()
-    if (!uid || !graph.ready || graph.canWrite) {
-      return null
-    }
-    return t(msg("Queue controls require edit access to this workspace"))
-  }
-  const requireQueueWriteTarget = () => {
-    if (canUseThreadQueue()) return true
-    toast.error(t(msg("Queue controls require edit access to this workspace.")))
-    return false
   }
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
@@ -3266,9 +3196,6 @@ export default function SendMessage(props: SendMessageProps) {
   const usesBackendQueueScheduler = () =>
     import.meta.env.VITE_DISABLE_CHAT_COMMANDS !== "true" &&
     chatSocket.supports(CHAT_COMMAND_CAPABILITY)
-  const supportsInlineSteer = () =>
-    usesBackendQueueScheduler() &&
-    chatSocket.supports(CHAT_QUEUE_STEER_CAPABILITY)
 
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
@@ -3821,447 +3748,9 @@ export default function SendMessage(props: SendMessageProps) {
     if (aIDs.length === 0) return false
     return aIDs.some((id) => queueRowMatchesID(b, id))
   }
-  const queueRowHasTrackedID = (
-    row: ChatSocketEvent,
-    trackedIDs: readonly string[]
-  ) => {
-    const rowIDs = queueRowIDs(row)
-    return rowIDs.some((id) => trackedIDs.includes(id))
-  }
-  const queueRowSequence = (row: ChatSocketEvent) => {
-    const sequence = row.sequence || row.seq
-    return Number.isFinite(sequence) && sequence > 0
-      ? sequence
-      : Number.POSITIVE_INFINITY
-  }
-  const queueRowTimestamp = (value: string) => {
-    const timestamp = Date.parse(value)
-    return Number.isFinite(timestamp) ? timestamp : Number.POSITIVE_INFINITY
-  }
-  const compareQueueOrderValue = (a: number, b: number) =>
-    a === b ? 0 : a < b ? -1 : 1
-  const compareQueueRows = (a: ChatSocketEvent, b: ChatSocketEvent) => {
-    const sequenceDelta = compareQueueOrderValue(
-      queueRowSequence(a),
-      queueRowSequence(b)
-    )
-    if (sequenceDelta !== 0) return sequenceDelta
-
-    const createdDelta = compareQueueOrderValue(
-      queueRowTimestamp(a.createdAt),
-      queueRowTimestamp(b.createdAt)
-    )
-    if (createdDelta !== 0) return createdDelta
-
-    return compareQueueOrderValue(
-      queueRowTimestamp(a.updatedAt),
-      queueRowTimestamp(b.updatedAt)
-    )
-  }
-  type QueueMessageRef = { agentID: string; id: string }
-  const [locallyRunningQueueMessageRefs, setLocallyRunningQueueMessageRefs] =
-    createSignal<QueueMessageRef[]>([])
-  const [
-    locallyCompletedQueueMessageRefs,
-    setLocallyCompletedQueueMessageRefs,
-  ] = createSignal<QueueMessageRef[]>([])
-  const [
-    autoRunAttemptedQueueMessageRefs,
-    setAutoRunAttemptedQueueMessageRefs,
-  ] = createSignal<QueueMessageRef[]>([])
-  const [queueAutoRunArmed, setQueueAutoRunArmed] = createSignal(false)
-  let queueAutoRunTimer: ReturnType<typeof setTimeout> | null = null
-  const queueRefIDsForAgent = (
-    refs: readonly QueueMessageRef[],
-    agentID: string
-  ) => refs.filter((ref) => ref.agentID === agentID).map((ref) => ref.id)
-  const addQueueRefs = (
-    setRefs: typeof setLocallyRunningQueueMessageRefs,
-    agentID: string,
-    nextIDs: readonly string[]
-  ) => {
-    if (nextIDs.length === 0) return
-    setRefs((refs) => {
-      const merged = [...refs]
-      let changed = false
-      for (const id of nextIDs) {
-        if (merged.some((ref) => ref.agentID === agentID && ref.id === id)) {
-          continue
-        }
-        merged.push({ agentID, id })
-        changed = true
-      }
-      return changed ? merged : refs
-    })
-  }
-  const removeQueueRefs = (
-    setRefs: typeof setLocallyRunningQueueMessageRefs,
-    agentID: string,
-    removeIDs: readonly string[]
-  ) => {
-    if (removeIDs.length === 0) return
-    setRefs((refs) =>
-      refs.some((ref) => ref.agentID === agentID && removeIDs.includes(ref.id))
-        ? refs.filter(
-            (ref) => ref.agentID !== agentID || !removeIDs.includes(ref.id)
-          )
-        : refs
-    )
-  }
-  const queueRowAgentID = (row: ChatSocketEvent, fallback = activeAgentId()) =>
-    row.agentID || fallback
-  const markQueueRowLocallyRunning = (
-    row: ChatSocketEvent,
-    agentID = queueRowAgentID(row)
-  ) => {
-    addQueueRefs(setLocallyRunningQueueMessageRefs, agentID, queueRowIDs(row))
-  }
-  const unmarkQueueRowLocallyRunning = (
-    row: ChatSocketEvent,
-    agentID = queueRowAgentID(row)
-  ) => {
-    removeQueueRefs(
-      setLocallyRunningQueueMessageRefs,
-      agentID,
-      queueRowIDs(row)
-    )
-  }
-  const markQueueRowLocallyCompleted = (
-    row: ChatSocketEvent,
-    agentID = queueRowAgentID(row)
-  ) => {
-    addQueueRefs(setLocallyCompletedQueueMessageRefs, agentID, queueRowIDs(row))
-  }
-  const markQueueRowAutoRunAttempted = (
-    row: ChatSocketEvent,
-    agentID = queueRowAgentID(row)
-  ) => {
-    addQueueRefs(setAutoRunAttemptedQueueMessageRefs, agentID, queueRowIDs(row))
-  }
-  // A send this composer expects to start at once, because nothing in its chat
-  // was running or queued. The server still inserts the turn as `queued`,
-  // publishes that row and returns it in the turn.submit result before its
-  // scheduler claims the turn, so for a moment the cache holds one queued row
-  // that is about to run, and the queue panel flashed in the composer for it
-  // on most sends. Keyed by the clientMessageID the
-  // row echoes, and dropped once the turn ends, when the server answers that
-  // it queued the turn after all, or after SUBMIT_HANDOFF_GRACE_MS, so a turn
-  // that really waits is never hidden.
-  // Keyed by clientMessageID. Each mark owns its timer, so an expired timer
-  // can never clear a newer mark for the same id. `ids` gains the turn id once
-  // the server names it, which is what the turn's stream frames carry.
-  type StartingMark = {
-    agentID: string
-    ids: string[]
-    seen: boolean
-    timer: ReturnType<typeof setTimeout>
-  }
-  const startingMarks = new Map<string, StartingMark>()
-  const [startingQueueMessageRefs, setStartingQueueMessageRefs] = createSignal<
-    QueueMessageRef[]
-  >([])
-  const publishStartingMarks = () =>
-    setStartingQueueMessageRefs(
-      [...startingMarks.values()].flatMap((mark) =>
-        mark.ids.map((id) => ({ agentID: mark.agentID, id }))
-      )
-    )
-  const forgetQueueMessageStart = (clientMessageID: string) => {
-    const mark = startingMarks.get(clientMessageID)
-    if (!mark) return
-    clearTimeout(mark.timer)
-    startingMarks.delete(clientMessageID)
-    publishStartingMarks()
-  }
-  const expectQueueMessageToStart = (
-    agentID: string,
-    clientMessageID: string
-  ) => {
-    forgetQueueMessageStart(clientMessageID)
-    const mark: StartingMark = {
-      agentID,
-      ids: [clientMessageID],
-      seen: false,
-      timer: setTimeout(() => {
-        if (startingMarks.get(clientMessageID) === mark)
-          forgetQueueMessageStart(clientMessageID)
-      }, SUBMIT_HANDOFF_GRACE_MS),
-    }
-    startingMarks.set(clientMessageID, mark)
-    publishStartingMarks()
-  }
-  // Turns whose end arrived recently. A short turn can end before its
-  // turn.submit answer names it, and that answer must not mark a finished turn.
-  const endedQueueTurnIDs = new Set<string>()
-  const ENDED_QUEUE_TURN_IDS_KEPT = 64
-  // The server answered `starting`: mark the send if dispatch did not (a turn
-  // ahead of it ended in the meantime), then key the mark by the turn id the
-  // stream frames carry.
-  const linkQueueMessageStart = (
-    agentID: string,
-    clientMessageID: string,
-    turnID: string
-  ) => {
-    if (!turnID) return
-    if (endedQueueTurnIDs.has(turnID)) {
-      forgetQueueMessageStart(clientMessageID)
-      return
-    }
-    if (!startingMarks.has(clientMessageID))
-      expectQueueMessageToStart(agentID, clientMessageID)
-    const mark = startingMarks.get(clientMessageID)
-    if (!mark || mark.ids.includes(turnID)) return
-    mark.ids.push(turnID)
-    publishStartingMarks()
-  }
-  // A turn that ended, in any thread (the composer may be showing another).
-  const forgetEndedQueueMessageStart = (event: ChatSocketEvent) => {
-    if (
-      event.type !== "stream.done" &&
-      event.type !== "stream.error" &&
-      !isTerminalQueueMessage(event)
-    )
-      return
-    const ids = [
-      event.turnID,
-      event.messageID,
-      event.id,
-      event.clientMessageID,
-    ].filter((id): id is string => typeof id === "string" && id.length > 0)
-    // Only turn ids are remembered (a late answer looks up its turn id), so
-    // other ids never crowd one out. As in the listener below, a frame
-    // without turnID names its turn by messageID; a queue row shares its id.
-    const endedTurnID =
-      event.turnID ||
-      event.messageID ||
-      (event.type === "message" ? event.id : "")
-    if (endedTurnID) {
-      endedQueueTurnIDs.delete(endedTurnID)
-      endedQueueTurnIDs.add(endedTurnID)
-    }
-    while (endedQueueTurnIDs.size > ENDED_QUEUE_TURN_IDS_KEPT) {
-      const oldest = endedQueueTurnIDs.values().next().value
-      if (oldest === undefined) break
-      endedQueueTurnIDs.delete(oldest)
-    }
-    for (const [clientMessageID, mark] of startingMarks) {
-      if (mark.ids.some((id) => ids.includes(id)))
-        forgetQueueMessageStart(clientMessageID)
-    }
-  }
-  onCleanup(() => {
-    for (const mark of startingMarks.values()) clearTimeout(mark.timer)
-    startingMarks.clear()
-  })
-  const isQueueRowAutoRunAttempted = (row: ChatSocketEvent) =>
-    queueRowHasTrackedID(
-      row,
-      queueRefIDsForAgent(
-        autoRunAttemptedQueueMessageRefs(),
-        queueRowAgentID(row)
-      )
-    )
-  const clearQueueAutoRunTimer = () => {
-    if (queueAutoRunTimer === null) return
-    clearTimeout(queueAutoRunTimer)
-    queueAutoRunTimer = null
-  }
-  const activeLocallyRunningQueueMessageIDs = createMemo(() =>
-    queueRefIDsForAgent(locallyRunningQueueMessageRefs(), activeAgentId())
+  const activeQueuedRows = createMemo(() =>
+    (activeQueueState()?.items ?? []).filter((item) => item.status === "queued")
   )
-  const activeLocallyCompletedQueueMessageIDs = createMemo(() =>
-    queueRefIDsForAgent(locallyCompletedQueueMessageRefs(), activeAgentId())
-  )
-  const activeStartingQueueMessageIDs = createMemo(() =>
-    queueRefIDsForAgent(startingQueueMessageRefs(), activeAgentId())
-  )
-  // Every device open on a chat sees a new turn arrive `queued` and turn
-  // `running` a moment later: the server starts a turn at once when nothing
-  // else is running or waiting in its chat, and says so in a later frame.
-  // Only the device that sent it can mark it starting, so on every other
-  // device a lone queued row is read as about to start for
-  // ABOUT_TO_START_GRACE_MS. One still queued after that is a real wait, and
-  // rows already waiting when a chat's queue loads show at once.
-  const queuedRowFirstSeen = new Map<string, number>()
-  let queuedRowSeenAgentID: string | null = null
-  const [queuedRowGraceVersion, setQueuedRowGraceVersion] = createSignal(0)
-  let queuedRowGraceTimer: ReturnType<typeof setTimeout> | null = null
-  // Query data is reconciled in place, so a new row does not change the
-  // state's identity: track the queued row ids themselves.
-  createEffect(
-    () => {
-      const state = activeQueueState()
-      return [
-        state === undefined,
-        activeAgentId(),
-        (state?.items ?? [])
-          .filter((row) => row.status === "queued")
-          .map(queueRowID)
-          .filter((key) => key.length > 0),
-      ] as const
-    },
-    ([missing, agentID, queuedKeys]) => {
-      if (missing) {
-        queuedRowSeenAgentID = null
-        return
-      }
-      const loaded = queuedRowSeenAgentID === agentID
-      queuedRowSeenAgentID = agentID
-      // 0 = known before this chat's queue loaded: never about to start.
-      const now = loaded ? Date.now() : 0
-      const present = new Set(queuedKeys)
-      for (const key of present)
-        if (!queuedRowFirstSeen.has(key)) queuedRowFirstSeen.set(key, now)
-      for (const key of queuedRowFirstSeen.keys())
-        if (!present.has(key)) queuedRowFirstSeen.delete(key)
-      if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
-      queuedRowGraceTimer = null
-      // Wake when the earliest row still in its grace runs out of it, so a
-      // later queue change never pushes back a reveal that is already due.
-      const nowMs = Date.now()
-      let nextReveal = Infinity
-      for (const seen of queuedRowFirstSeen.values()) {
-        const reveal = seen + ABOUT_TO_START_GRACE_MS
-        if (reveal > nowMs && reveal < nextReveal) nextReveal = reveal
-      }
-      if (nextReveal === Infinity) return
-      queuedRowGraceTimer = setTimeout(() => {
-        queuedRowGraceTimer = null
-        setQueuedRowGraceVersion((version) => version + 1)
-      }, nextReveal - nowMs)
-    }
-  )
-  onCleanup(() => {
-    if (queuedRowGraceTimer !== null) clearTimeout(queuedRowGraceTimer)
-  })
-  const isLoneRowAboutToStart = (
-    items: readonly ChatSocketEvent[],
-    row: ChatSocketEvent
-  ) => {
-    if (isThreadWaiting(activeAgentId())) return false
-    const othersActive = items.some(
-      (item) =>
-        item !== row && (item.status === "queued" || item.status === "running")
-    )
-    if (othersActive) return false
-    // A row not recorded yet is new only once this chat's queue has loaded;
-    // before that it was already waiting when the queue arrived.
-    // A row with no id cannot be timed, so it is never held back.
-    const key = queueRowID(row)
-    if (!key) return false
-    const seen =
-      queuedRowFirstSeen.get(key) ??
-      (queuedRowSeenAgentID === activeAgentId() ? Date.now() : 0)
-    return Date.now() - seen < ABOUT_TO_START_GRACE_MS
-  }
-  const activeQueuedMessages = createMemo(() => {
-    queuedRowGraceVersion()
-    const locallyRunningIDs = activeLocallyRunningQueueMessageIDs()
-    const locallyCompletedIDs = activeLocallyCompletedQueueMessageIDs()
-    const startingIDs = activeStartingQueueMessageIDs()
-    const items = activeQueueState()?.items ?? []
-    return items
-      .filter(
-        (item) =>
-          item.status === "queued" &&
-          !queueRowHasTrackedID(item, locallyRunningIDs) &&
-          !queueRowHasTrackedID(item, locallyCompletedIDs) &&
-          !queueRowHasTrackedID(item, startingIDs) &&
-          !isLoneRowAboutToStart(items, item)
-      )
-      .slice()
-      .sort(compareQueueRows)
-  })
-  const activeQueuedCount = createMemo(() => activeQueuedMessages().length)
-  const [queueDragOrder, setQueueDragOrder] = createSignal<string[]>([])
-  const [queueDragSourceOrder, setQueueDragSourceOrder] = createSignal<
-    string[]
-  >([])
-  const [queueDragLayout, setQueueDragLayout] =
-    createSignal<QueueDragLayout | null>(null)
-  const [queueDragMessageID, setQueueDragMessageID] = createSignal("")
-  const [queueDragPendingMessageID, setQueueDragPendingMessageID] =
-    createSignal("")
-  const [queueDragPointerID, setQueueDragPointerID] = createSignal<
-    number | null
-  >(null)
-  const [queueDragStartPoint, setQueueDragStartPoint] = createSignal<{
-    x: number
-    y: number
-  } | null>(null)
-  const [queueDragLatestY, setQueueDragLatestY] = createSignal(0)
-  const [queueDragOffsetY, setQueueDragOffsetY] = createSignal(0)
-  const [queueDragSettling, setQueueDragSettling] = createSignal(false)
-  const [queueDragPauseConfirmed, setQueueDragPauseConfirmed] =
-    createSignal(false)
-  const [queuePauseRequest, setQueuePauseRequest] =
-    createSignal<QueuePauseRequest | null>(null)
-  const queuePauseRequestPending = () => queuePauseRequest() !== null
-  const [queueReorderPendingMessageID, setQueueReorderPendingMessageID] =
-    createSignal("")
-  const [queueResumeAt, setQueueResumeAt] = createSignal(0)
-  const [queueReorderAnnouncement, setQueueReorderAnnouncement] =
-    createSignal("")
-  const queueReorderSupported = () =>
-    chatSocket.supports(CHAT_QUEUE_REORDER_CAPABILITY)
-  const queueReorderInteractionActive = () =>
-    queuePauseRequestPending() ||
-    !!queueDragPendingMessageID() ||
-    !!queueDragMessageID() ||
-    !!queueReorderPendingMessageID()
-  const queueIngestionPaused = () =>
-    queueReorderInteractionActive() || queueResumeAt() > 0
-  const displayedQueuedMessages = createMemo(() => {
-    const rows = activeQueuedMessages()
-    // Pointer sorting keeps the DOM in its source order and moves rows with
-    // transforms. Physically reordering the <For> source while a pointer is
-    // captured makes the held row jump out from under the user's hand.
-    const orderedIDs =
-      queueDragSourceOrder().length > 0
-        ? queueDragSourceOrder()
-        : queueDragOrder()
-    if (orderedIDs.length === 0) return rows
-    const rowsByID = new Map(rows.map((row) => [queueRowID(row), row]))
-    const orderedRows = orderedIDs.flatMap((id) => {
-      const row = rowsByID.get(id)
-      if (!row) return []
-      rowsByID.delete(id)
-      return [row]
-    })
-    return [
-      ...orderedRows,
-      ...rows.filter((row) => rowsByID.has(queueRowID(row))),
-    ]
-  })
-  const queueDragRowOffsets = createMemo<Record<string, number>>(() => {
-    const layout = queueDragLayout()
-    if (!layout) return {}
-    const orderedIDs = queueDragOrder()
-    if (orderedIDs.length !== layout.sourceOrder.length) return {}
-
-    const firstRow = layout.rows[layout.sourceOrder[0] ?? ""]
-    if (!firstRow) return {}
-    let nextTop = firstRow.top
-    const offsets: Record<string, number> = {}
-    for (const id of orderedIDs) {
-      const row = layout.rows[id]
-      if (!row) continue
-      offsets[id] = nextTop - row.top
-      nextTop += row.height + layout.gap
-    }
-    return offsets
-  })
-  const queueDragRowTransform = (messageID: string) => {
-    if (!queueDragLayout()) return undefined
-    if (queueDragMessageID() === messageID) {
-      const translateY = queueDragSettling()
-        ? (queueDragRowOffsets()[messageID] ?? 0)
-        : queueDragOffsetY()
-      return `translate3d(0, ${translateY}px, 0) scale(1.025)`
-    }
-    const translateY = queueDragRowOffsets()[messageID] ?? 0
-    return `translate3d(0, ${translateY}px, 0)`
-  }
   const activeRunningMessages = createMemo(() =>
     (activeQueueState()?.items ?? []).filter(
       (item) => item.status === "running"
@@ -4270,43 +3759,8 @@ export default function SendMessage(props: SendMessageProps) {
   const activeQueueItemCount = createMemo(
     () => activeQueueState()?.items.length ?? 0
   )
-  const hasQueuedSubmitTarget = createMemo(
-    () =>
-      activeQueuedCount() > 0 ||
-      activeRunningMessages().length > 0 ||
-      activeLocallyRunningQueueMessageIDs().length > 0
-  )
-  const isPromptBusyForQueueing = createMemo(() => {
-    if (usesBackendQueueScheduler()) {
-      return (
-        isActiveAgentStreamingForQueueing() ||
-        activeRunningMessages().length > 0
-      )
-    }
-    return (
-      isAnyPromptBusyForQueueing() ||
-      (isWaitingForResponse() && hasQueuedSubmitTarget())
-    )
-  })
-  const shouldQueueSubmit = createMemo(
-    () =>
-      !codeComposerActive() &&
-      canUseThreadQueue() &&
-      (isPromptBusyForQueueing() || hasQueuedSubmitTarget())
-  )
-  // Whether a send now joins the chat's queue. Submitting counts as busy for
-  // a queue-capable chat: the server will queue a second message behind it.
-  const queuesNextSend = createMemo(
-    () =>
-      shouldQueueSubmit() ||
-      (composerTurnState() === "submitting" &&
-        !codeComposerActive() &&
-        canUseThreadQueue())
-  )
   const composerSendControl = createMemo(() =>
-    sendControlFor(composerDraftState(), composerTurnState(), {
-      queues: queuesNextSend(),
-    })
+    sendControlFor(composerDraftState(), composerTurnState())
   )
   const showStopInSendSlot = () => composerSendControl().action === "stop"
   const showSeparateStop = () =>
@@ -4419,115 +3873,14 @@ export default function SendMessage(props: SendMessageProps) {
           : activeBotName()
             ? t(msg("Message {{name}}"), { name: activeBotName() })
             : "Message Ditto"
-  // Keep the local "running" override until the authoritative row disappears.
-  // That protects native run-now from stale REST/socket snapshots that replay
-  // the row as queued even after prompt.status has already moved the composer
-  // into a streaming state.
-  createEffect(
-    () =>
-      [
-        activeQueueState(),
-        activeAgentId(),
-        locallyRunningQueueMessageRefs(),
-        locallyCompletedQueueMessageRefs(),
-      ] as const,
-    // Use the values the compute read: re-reading the queue query here, in
-    // the callback, threw PENDING_ASYNC_UNTRACKED_READ while it was pending
-    // (a remote stream starting on a thread whose queue had not loaded) and
-    // the feed's error boundary replaced the conversation.
-    ([state, agentID, runningRefs, completedRefs]) => {
-      const stateAgentID = state?.agentID ?? agentID
-      const localIDs = queueRefIDsForAgent(runningRefs, stateAgentID)
-      const completedIDs = queueRefIDsForAgent(completedRefs, stateAgentID)
-      if (!state || (localIDs.length === 0 && completedIDs.length === 0)) return
-      const existingIDs = new Set(state.items.flatMap(queueRowIDs))
-      const removeIDs = localIDs.filter((id) => !existingIDs.has(id))
-      if (removeIDs.length > 0) {
-        removeQueueRefs(
-          setLocallyRunningQueueMessageRefs,
-          stateAgentID,
-          removeIDs
-        )
-      }
-      const removeCompletedIDs = completedIDs.filter(
-        (id) => !existingIDs.has(id)
-      )
-      if (removeCompletedIDs.length > 0) {
-        removeQueueRefs(
-          setLocallyCompletedQueueMessageRefs,
-          stateAgentID,
-          removeCompletedIDs
-        )
-      }
-    }
-  )
-  // Keep the mark while the turn runs: a duplicate of the inserted row (the
-  // thread-topic copy, or a command answer that lands after `running`) can
-  // still write `queued` over it. Drop it once the turn ends or leaves the
-  // queue, so a later re-queue of the same row (a retry) is a real wait and
-  // shows. A thread out of view is covered by the stream frames instead.
-  createEffect(
-    () =>
-      [
-        activeQueueState(),
-        activeAgentId(),
-        startingQueueMessageRefs(),
-      ] as const,
-    ([state, agentID]) => {
-      if (!state) return
-      const stateAgentID = state.agentID || agentID
-      for (const [clientMessageID, mark] of startingMarks) {
-        if (mark.agentID !== stateAgentID) continue
-        const row = state.items.find((item) =>
-          mark.ids.some((id) => queueRowMatchesID(item, id))
-        )
-        if (!row) {
-          if (mark.seen) forgetQueueMessageStart(clientMessageID)
-          continue
-        }
-        mark.seen = true
-        if (row.status !== "queued" && row.status !== "running")
-          forgetQueueMessageStart(clientMessageID)
-      }
-    }
-  )
-  onCleanup(clearQueueAutoRunTimer)
   // Feed the enable-gate latch: once a queue row is known, keep fetching it.
   createEffect(
-    () =>
-      activeQueueItemCount() > 0 ||
-      activeLocallyRunningQueueMessageIDs().length > 0,
+    () => activeQueueItemCount() > 0,
     (known) => {
       setHasKnownQueue(known)
     }
   )
-  const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
-  const [editingQueueMessageText, setEditingQueueMessageText] = createSignal("")
-  interface QueueEditLease {
-    agentID: string
-    graphID: string
-    leaseID: string
-    messageID: string
-    revision: number
-    topic: string
-  }
-  const [queueEditLease, setQueueEditLease] =
-    createSignal<QueueEditLease | null>(null)
   const [activeCommandTurnID, setActiveCommandTurnID] = createSignal("")
-  let queueEditRenewTimer: ReturnType<typeof setInterval> | null = null
-
-  const clearQueueEditRenewTimer = () => {
-    if (queueEditRenewTimer === null) return
-    clearInterval(queueEditRenewTimer)
-    queueEditRenewTimer = null
-  }
-
-  const clearQueueEditState = () => {
-    clearQueueEditRenewTimer()
-    setQueueEditLease(null)
-    setEditingQueueMessageID("")
-    setEditingQueueMessageText("")
-  }
 
   const activeThreadTopic = () =>
     activeThreadChatTopicForGraph(
@@ -4545,398 +3898,6 @@ export default function SendMessage(props: SendMessageProps) {
       )
     }
   }
-  const applyQueueCommandMessages = (result: {
-    event: ChatSocketEvent | null
-    command: { messages: ChatSocketEvent[] } | null
-  }) => {
-    const messages = result.command?.messages ?? []
-    if (messages.length > 0) {
-      for (const message of messages) applyQueueCommandEvent(message)
-      return
-    }
-    applyQueueCommandEvent(result.event)
-  }
-
-  let queueDragHoldTimer: ReturnType<typeof setTimeout> | null = null
-  let queueDragHeartbeatTimer: ReturnType<typeof setInterval> | null = null
-  let queueResumeTimer: ReturnType<typeof setTimeout> | null = null
-  let queueAnnouncementTimer: ReturnType<typeof setTimeout> | null = null
-
-  const clearQueueDragHoldTimer = () => {
-    if (queueDragHoldTimer === null) return
-    clearTimeout(queueDragHoldTimer)
-    queueDragHoldTimer = null
-  }
-  const clearQueueDragHeartbeat = () => {
-    if (queueDragHeartbeatTimer === null) return
-    clearInterval(queueDragHeartbeatTimer)
-    queueDragHeartbeatTimer = null
-  }
-  const markQueuePausedLocally = () => {
-    const resumeAt = Date.now() + QUEUE_REORDER_COOLDOWN_MS
-    setQueueResumeAt(resumeAt)
-    if (queueResumeTimer !== null) clearTimeout(queueResumeTimer)
-    queueResumeTimer = setTimeout(() => {
-      queueResumeTimer = null
-      if (queueResumeAt() <= resumeAt) setQueueResumeAt(0)
-    }, QUEUE_REORDER_COOLDOWN_MS)
-  }
-  const announceQueueReorder = (message: string) => {
-    setQueueReorderAnnouncement(message)
-    if (queueAnnouncementTimer !== null) {
-      clearTimeout(queueAnnouncementTimer)
-    }
-    queueAnnouncementTimer = setTimeout(() => {
-      queueAnnouncementTimer = null
-      setQueueReorderAnnouncement("")
-    }, 2000)
-  }
-  const resetQueueDragInteraction = (clearOrder = true) => {
-    clearQueueDragHoldTimer()
-    clearQueueDragHeartbeat()
-    setQueueDragPointerID(null)
-    setQueueDragStartPoint(null)
-    setQueueDragLatestY(0)
-    setQueueDragOffsetY(0)
-    setQueueDragSettling(false)
-    setQueueDragPauseConfirmed(false)
-    setQueueDragLayout(null)
-    setQueueDragSourceOrder([])
-    setQueueDragPendingMessageID("")
-    setQueueDragMessageID("")
-    if (clearOrder) setQueueDragOrder([])
-  }
-  const requestQueueReorderPause = (
-    messageID: string,
-    reportError: boolean
-  ): Promise<boolean> => {
-    const existingRequest = queuePauseRequest()
-    if (existingRequest) {
-      return existingRequest.messageID === messageID
-        ? existingRequest.promise
-        : Promise.resolve(false)
-    }
-    const client = chatSocket.client()
-    const topic = activeThreadTopic()
-    const agentID = activeAgentId()
-    const graphID = activeKgID()
-    if (!client || !topic || !messageID) return Promise.resolve(false)
-
-    markQueuePausedLocally()
-    const pausePromise = Promise.resolve()
-      .then(() =>
-        pauseChatQueue({
-          client,
-          topic,
-          agentID,
-          graphID,
-          messageID,
-          allowRestFallback: isNativeApp,
-        })
-      )
-      .then(() => true)
-      .catch((error: unknown) => {
-        if (reportError) {
-          toast.error(
-            error instanceof Error && error.message
-              ? error.message
-              : t(msg("Couldn't pause the queue for reordering."))
-          )
-        }
-        return false
-      })
-      .finally(() => {
-        if (queuePauseRequest()?.promise === pausePromise) {
-          setQueuePauseRequest(null)
-        }
-      })
-    setQueuePauseRequest({ messageID, promise: pausePromise })
-    return pausePromise
-  }
-  const previewQueueDragAt = (messageID: string, clientY: number) => {
-    const layout = queueDragLayout()
-    const start = queueDragStartPoint()
-    if (!layout || !start || !layout.rows[messageID]) return
-
-    const pointerOffsetY = clientY - start.y
-    setQueueDragOffsetY(pointerOffsetY)
-    const currentIDs = queueDragOrder()
-    const remainingIDs = currentIDs.filter((id) => id !== messageID)
-    const draggedRow = layout.rows[messageID]
-    const draggedCenter =
-      draggedRow.top + draggedRow.height / 2 + pointerOffsetY
-    const currentOffsets = queueDragRowOffsets()
-    let targetIndex = remainingIDs.length
-    for (let index = 0; index < remainingIDs.length; index += 1) {
-      const id = remainingIDs[index]
-      const row = layout.rows[id]
-      if (!row) continue
-      const rowCenter = row.top + (currentOffsets[id] ?? 0) + row.height / 2
-      if (draggedCenter < rowCenter) {
-        targetIndex = index
-        break
-      }
-    }
-    const nextIDs = [...remainingIDs]
-    nextIDs.splice(targetIndex, 0, messageID)
-    if (nextIDs.every((id, index) => currentIDs[index] === id)) return
-    setQueueDragOrder(nextIDs)
-  }
-  const startQueueDragHeartbeat = () => {
-    clearQueueDragHeartbeat()
-    queueDragHeartbeatTimer = setInterval(() => {
-      const messageID = queueDragMessageID()
-      if (!messageID) return
-      void requestQueueReorderPause(messageID, false).then((paused) => {
-        if (paused || queueDragMessageID() !== messageID) return
-        resetQueueDragInteraction()
-        toast.error(
-          t(msg("Queue reordering stopped because chat disconnected."))
-        )
-      })
-    }, QUEUE_REORDER_HEARTBEAT_MS)
-  }
-  const activateQueuePointerDrag = (messageID: string) => {
-    if (
-      queueDragPendingMessageID() !== messageID ||
-      queueDragPointerID() === null ||
-      queueDragMessageID()
-    ) {
-      return
-    }
-    clearQueueDragHoldTimer()
-    const sourceOrder = activeQueuedMessages().map(queueRowID)
-    const rowElements = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-queue-row-id]")
-    )
-    const rows: Record<string, QueueDragRowLayout> = {}
-    for (const id of sourceOrder) {
-      const element = rowElements.find(
-        (candidate) => candidate.dataset.queueRowId === id
-      )
-      if (!element) continue
-      const bounds = element.getBoundingClientRect()
-      rows[id] = {
-        height: Math.max(bounds.height, element.offsetHeight, 1),
-        top: bounds.top,
-      }
-    }
-    if (!rows[messageID] || Object.keys(rows).length !== sourceOrder.length) {
-      resetQueueDragInteraction()
-      return
-    }
-
-    let gap = 0
-    if (sourceOrder.length > 1) {
-      const first = rows[sourceOrder[0]]
-      const second = rows[sourceOrder[1]]
-      gap = Math.max(0, second.top - first.top - first.height)
-    }
-    setQueueDragLayout({ gap, rows, sourceOrder })
-    setQueueDragSourceOrder(sourceOrder)
-    setQueueDragOrder(sourceOrder)
-    setQueueDragMessageID(messageID)
-    setQueueDragPendingMessageID("")
-    setQueueDragSettling(false)
-    // The first preview consumes the new drag geometry in this pointer event.
-    flush()
-    triggerHaptic(HapticPattern.Light)
-    startQueueDragHeartbeat()
-    previewQueueDragAt(messageID, queueDragLatestY())
-    void requestQueueReorderPause(messageID, true).then((paused) => {
-      if (queueDragMessageID() !== messageID) return
-      if (paused) {
-        setQueueDragPauseConfirmed(true)
-        return
-      }
-      resetQueueDragInteraction()
-    })
-  }
-  const commitQueueReorder = async (
-    messageID: string,
-    orderedIDs: string[],
-    pauseFirst: boolean
-  ) => {
-    const queuePosition = orderedIDs.indexOf(messageID)
-    if (queuePosition < 0 || queueReorderPendingMessageID()) return
-    const client = chatSocket.client()
-    const topic = activeThreadTopic()
-    const agentID = activeAgentId()
-    const graphID = activeKgID()
-    if (!client || !topic) {
-      resetQueueDragInteraction()
-      return
-    }
-
-    setQueueDragOrder(orderedIDs)
-    setQueueReorderPendingMessageID(messageID)
-    markQueuePausedLocally()
-    const settlePromise =
-      queueDragSourceOrder().length > 0
-        ? new Promise<void>((resolve) =>
-            setTimeout(resolve, QUEUE_DRAG_SETTLE_MS)
-          )
-        : Promise.resolve()
-    try {
-      if (
-        pauseFirst ||
-        !queueDragPauseConfirmed() ||
-        queuePauseRequestPending()
-      ) {
-        const paused = await requestQueueReorderPause(messageID, true)
-        if (!paused) return
-      }
-      const result = await reorderChatQueueMessage({
-        client,
-        topic,
-        agentID,
-        graphID,
-        messageID,
-        queuePosition,
-        allowRestFallback: isNativeApp,
-      })
-      await settlePromise
-      applyQueueCommandMessages(result)
-      announceQueueReorder(
-        t(msg("Moved queued message to position {{position}}."), {
-          position: queuePosition + 1,
-        })
-      )
-    } catch (error) {
-      await settlePromise
-      void chatQueueQuery.refetch?.()
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("Couldn't reorder the queued message."))
-      )
-    } finally {
-      setQueueReorderPendingMessageID("")
-      resetQueueDragInteraction()
-    }
-  }
-  const handleQueueDragPointerDown = (
-    row: ChatSocketEvent,
-    event: PointerEvent & { currentTarget: HTMLButtonElement }
-  ) => {
-    const messageID = queueRowID(row)
-    if (
-      event.button !== 0 ||
-      !messageID ||
-      !queueReorderSupported() ||
-      activeQueuedCount() < 2 ||
-      editingQueueMessageID() ||
-      queueReorderPendingMessageID()
-    ) {
-      return
-    }
-    event.preventDefault()
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    clearQueueDragHoldTimer()
-    setQueueDragPointerID(event.pointerId)
-    setQueueDragStartPoint({ x: event.clientX, y: event.clientY })
-    setQueueDragLatestY(event.clientY)
-    setQueueDragPendingMessageID(messageID)
-    queueDragHoldTimer = setTimeout(() => {
-      queueDragHoldTimer = null
-      activateQueuePointerDrag(messageID)
-    }, QUEUE_DRAG_HOLD_DELAY_MS)
-  }
-  const handleQueueDragPointerMove = (
-    row: ChatSocketEvent,
-    event: PointerEvent
-  ) => {
-    if (queueDragPointerID() !== event.pointerId) return
-    event.preventDefault()
-    const messageID = queueRowID(row)
-    setQueueDragLatestY(event.clientY)
-    if (queueDragMessageID() === messageID) {
-      previewQueueDragAt(messageID, event.clientY)
-      return
-    }
-    const start = queueDragStartPoint()
-    if (
-      start &&
-      Math.hypot(event.clientX - start.x, event.clientY - start.y) >=
-        QUEUE_DRAG_MOVE_THRESHOLD_PX
-    ) {
-      activateQueuePointerDrag(messageID)
-    }
-  }
-  const finishQueuePointerDrag = (
-    row: ChatSocketEvent,
-    event: PointerEvent & { currentTarget: HTMLButtonElement }
-  ) => {
-    if (queueDragPointerID() !== event.pointerId) return
-    event.preventDefault()
-    const messageID = queueRowID(row)
-    const wasDragging = queueDragMessageID() === messageID
-    const orderedIDs = queueDragOrder()
-    clearQueueDragHoldTimer()
-    clearQueueDragHeartbeat()
-    // Retire this pointer before releasing capture. Browsers synchronously fire
-    // lostpointercapture from releasePointerCapture(); leaving the pointer active
-    // until afterward lets the cancellation handler erase orderedIDs before the
-    // drop can commit, which looks like the row snapping back into place.
-    setQueueDragPointerID(null)
-    setQueueDragStartPoint(null)
-    setQueueDragPendingMessageID("")
-    flush()
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-    if (!wasDragging) {
-      resetQueueDragInteraction()
-      return
-    }
-    setQueueDragSettling(true)
-    void commitQueueReorder(messageID, orderedIDs, false)
-  }
-  const cancelQueuePointerDrag = (event: PointerEvent) => {
-    if (queueDragPointerID() !== event.pointerId) return
-    resetQueueDragInteraction()
-  }
-  const moveQueuedMessageWithKeyboard = (
-    row: ChatSocketEvent,
-    direction: -1 | 1
-  ) => {
-    if (!queueReorderSupported() || queueReorderInteractionActive()) return
-    const messageID = queueRowID(row)
-    const orderedIDs = activeQueuedMessages().map(queueRowID)
-    const currentIndex = orderedIDs.indexOf(messageID)
-    const nextIndex = currentIndex + direction
-    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= orderedIDs.length) {
-      return
-    }
-    orderedIDs.splice(currentIndex, 1)
-    orderedIDs.splice(nextIndex, 0, messageID)
-    void commitQueueReorder(messageID, orderedIDs, true)
-  }
-
-  createEffect(activeAgentId, (_value, previous) => {
-    if (previous === undefined) return
-    resetQueueDragInteraction()
-    setQueueReorderPendingMessageID("")
-    setQueueResumeAt(0)
-    if (queueResumeTimer !== null) {
-      clearTimeout(queueResumeTimer)
-      queueResumeTimer = null
-    }
-  })
-  onCleanup(() => {
-    resetQueueDragInteraction()
-    if (queueResumeTimer !== null) clearTimeout(queueResumeTimer)
-    if (queueAnnouncementTimer !== null) clearTimeout(queueAnnouncementTimer)
-  })
-  const completeQueueRowLocally = (row: ChatSocketEvent, agentID: string) => {
-    unmarkQueueRowLocallyRunning(row, agentID)
-    markQueueRowLocallyCompleted(row, agentID)
-    queryClient.setQueryData<ChatQueueState>(
-      chatQueueKey(row.graphID, agentID),
-      (old) =>
-        applyQueueMessageEvent(old, agentID, { ...row, status: "completed" })
-    )
-  }
 
   // Drive isWaitingForResponse from pushed prompt.status frames. Scoping is
   // pure logic in chatSocketBridge: only SAME-SESSION SELF-AUTHORED streams
@@ -4949,7 +3910,6 @@ export default function SendMessage(props: SendMessageProps) {
       const dispose = client.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these signal reads
         // are point-in-time snapshots, not subscriptions.
-        forgetEndedQueueMessageStart(event)
 
         // Per-thread ("agent") waiting: reflect ANY author's stream on the frame's
         // own session so background threads light up their "Streaming" pill even
@@ -5015,7 +3975,7 @@ export default function SendMessage(props: SendMessageProps) {
           (rowEnded || activeRunningMessages().length === 0) &&
           // The terminal frame can precede the queue observer's update. Ignore
           // its exact row in that stale snapshot, but keep other follow-ups busy.
-          activeQueuedMessages().every(
+          activeQueuedRows().every(
             (row) => rowEnded && queueRowsMatch(row, event)
           )
         ) {
@@ -5266,7 +4226,7 @@ export default function SendMessage(props: SendMessageProps) {
       const uid = authUser()?.uid
       const queueTurn = () =>
         activeRunningMessages().length > 0 ||
-        activeQueuedMessages().length > 0 ||
+        activeQueuedRows().length > 0 ||
         activeCommandTurnID() !== ""
       let jobId: string | undefined
       try {
@@ -5727,918 +4687,10 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  // Auto-queue a follow-up while the active agent is streaming. Mirrors the
-  // normal send's consent + upload preflight, then hands the message to the
-  // queue transport instead of the /prompt path. The transport is socket-first
-  // on web and REST-backed for native foreground reconnect/resume gaps. Content
-  // rides as text; the full input array (incl. attachments) travels in metadata
-  // so the queued turn replays exactly like a direct send.
-  const queueFollowupMessage = async (
-    messageText: string,
-    a2uiAction?: A2UIClientAction,
-    pinnedThreadID?: string
-  ): Promise<ComposeSubmitReceipt> => {
-    const serializedMessageText = transportMessage(messageText)
-    const contextMentions = contextMentionsForMessage(messageText)
-    const queuedUser = authUser()
-    const userID = queuedUser?.uid
-    if (!userID) {
-      toast.error(t(msg("Please log in to send a message")))
-      return { status: "blocked", reason: "Please log in to send a message." }
-    }
-    if (
-      messageText === "" &&
-      images().length === 0 &&
-      documents().length === 0 &&
-      audios().length === 0
-    )
-      return { status: "blocked", reason: "There is no message to queue." }
-    // main's workspace-target validation, reported through V2's receipt.
-    const target = writableActiveGraphTarget(activeGraph())
-    if (!target) {
-      toast.error(
-        t(
-          msg(
-            "This workspace isn't writable yet. Switch workspaces or wait for it to finish loading."
-          )
-        )
-      )
-      return {
-        status: "blocked",
-        reason: "This workspace isn't writable yet.",
-      }
-    }
-    const targetThreadID = pinnedThreadID ?? activeThreadId()
-    const targetAgentID = targetThreadID ?? MAIN_SESSION_ID
-    const targetTopic = activeThreadChatTopicForGraph(
-      activeGraph(),
-      userID,
-      targetThreadID
-    )
-    const surfaceContext: ConversationSurfaceContext | undefined = undefined
-    if (!targetTopic) {
-      toast.info(t(msg("Loading your workspace — try again in a moment.")))
-      return {
-        status: "blocked",
-        reason: "The active workspace is still loading.",
-      }
-    }
-    const queueRevision = observeComposerRevision()
-    const queuedDraft: RollbackData = {
-      messageText,
-      images: [...images()],
-      documents: [...documents()],
-      audios: [...audios()],
-    }
-    const queuedMentions = [...composerMentions()]
-    const queueAccountVersion = accountScopedStateVersion()
-    const sameQueueAccount = () =>
-      !composerDisposed &&
-      isCurrentPrincipal() &&
-      authUser()?.uid === userID &&
-      accountScopedStateVersion() === queueAccountVersion
-    const queueContextChanged = () =>
-      !sameQueueAccount() ||
-      !composerRevisions.sameScope(queueRevision, observeComposerRevision()) ||
-      !activeGraphTargetMatches(target, activeGraph()) ||
-      (!pinnedThreadID &&
-        (activeAgentId() !== targetAgentID ||
-          activeThreadId() !== targetThreadID ||
-          activeThreadTopic() !== targetTopic))
-    try {
-      const consentGranted = await ensureAIDataConsent("chat_send")
-      if (!consentGranted) {
-        toast.info(
-          t(msg("AI processing permission is required before sending."))
-        )
-        return {
-          status: "blocked",
-          reason: "AI processing permission is required before sending.",
-        }
-      }
-      // Consent may resolve after a user, graph or chat switch. Do not start
-      // uploading the original account's files in the replacement scope.
-      if (queueContextChanged()) throw new WorkspaceChangedDuringSubmitError()
-      const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
-        await uploadFiles({
-          user: queuedUser!,
-          images: queuedDraft.images,
-          documents: queuedDraft.documents,
-          audios: queuedDraft.audios,
-          sessionId: targetThreadID ?? MAIN_SESSION_ID,
-        })
-      const hasAttachments =
-        uploadedImageURIs.length > 0 ||
-        uploadedDocURIs.length > 0 ||
-        uploadedAudioURIs.length > 0
-      const defaultText = "Please see the attached files in this message"
-      const input: PromptV2Content[] = []
-      if (messageText.trim().length > 0) {
-        input.push({ type: "text", content: serializedMessageText })
-      } else if (hasAttachments) {
-        input.push({ type: "text", content: defaultText })
-      }
-      input.push(
-        ...uploadedImageURIs.map((u) => ({
-          type: "image" as const,
-          content: u,
-        })),
-        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType,
-          content: url,
-          originalFilename,
-        })),
-        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType as AudioMimeType,
-          content: url,
-          originalFilename,
-        }))
-      )
-      const content =
-        input.find((item) => item.type === "text")?.content ??
-        serializedMessageText
-      if (queueContextChanged()) {
-        throw new WorkspaceChangedDuringSubmitError()
-      }
-      const clientMessageID = newClientMessageID()
-      const result = await enqueueChatQueueMessage({
-        client: chatSocket.client(),
-        topic: targetTopic,
-        agentID: targetAgentID,
-        graphID: target.kgID,
-        allowRestFallback: isNativeApp,
-        waitForSocketAck: waitForEnqueueAck,
-        input: {
-          clientMessageID,
-          content,
-          metadata: queuedPromptMetadata(
-            input,
-            target.kgID,
-            !memoryRecallEnabled(),
-            a2uiAction,
-            surfaceContext,
-            memorySourceProviders(),
-            contextMentions,
-            undefined,
-            userID
-          ),
-        },
-      })
-      // Same rule as the main send path: consent, uploads and the enqueue
-      // above are awaited, so only clear while the composer still holds the
-      // text that was queued.
-      const currentRevision = observeComposerRevision()
-      if (sameQueueAccount()) {
-        {
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "messageText"
-            )
-          )
-            setMessage("")
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "mentions"
-            )
-          )
-            setComposerMentions([])
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "images"
-            )
-          )
-            setImages([])
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "documents"
-            )
-          )
-            setDocuments([])
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "audios"
-            )
-          )
-            setAudios([])
-        }
-      }
-      if (!sameQueueAccount())
-        return { status: "queued", turnID: result.command?.turnID }
-      applyQueueCommandEvent(result.event)
-      if (!a2uiAction && !codeChromeActive() && !codeThreadComposerActive())
-        promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
-      toast.success(t(msg("Queued for this agent")))
-      return {
-        status: "queued",
-        turnID:
-          result.command?.turnID ??
-          result.event?.messageID ??
-          result.event?.id ??
-          clientMessageID,
-      }
-    } catch (error) {
-      if (!sameQueueAccount())
-        return {
-          status: "failed",
-          reason: "The account changed before queueing finished.",
-        }
-      if (!composerRevisions.owns(queueRevision, observeComposerRevision()))
-        retainFailedSubmission(queueRevision, queuedDraft, queuedMentions)
-      console.error("Failed to queue follow-up message:", error)
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("Failed to queue message"))
-      )
-      return {
-        status: "failed",
-        reason:
-          error instanceof Error && error.message
-            ? error.message
-            : "Failed to queue message.",
-      }
-    }
-  }
-
-  // Preserve any non-text attachments in a queued message's metadata.input while
-  // swapping in the edited text (the inline editor is text-only).
-  const queueEditMetadata = (
-    row: ChatSocketEvent | undefined,
-    content: string
-  ): Record<string, unknown> => {
-    const base =
-      row?.metadata && typeof row.metadata === "object"
-        ? { ...(row.metadata as Record<string, unknown>) }
-        : {}
-    const input = Array.isArray(base.input) ? base.input : []
-    let replaced = false
-    const nextInput = input.map((item) => {
-      if (
-        replaced ||
-        !item ||
-        typeof item !== "object" ||
-        (item as { type?: unknown }).type !== "text"
-      ) {
-        return item
-      }
-      replaced = true
-      return { ...(item as Record<string, unknown>), content }
-    })
-    base.input = replaced ? nextInput : [{ type: "text", content }, ...input]
-    return base
-  }
-
-  const queuedPromptInput = (row: ChatSocketEvent): PromptV2Content[] => {
-    const metadata = queueEditMetadata(row, row.content)
-    const input = Array.isArray(metadata.input) ? metadata.input : []
-    const promptInput = input.filter((item): item is PromptV2Content => {
-      if (!item || typeof item !== "object") return false
-      const part = item as { type?: unknown; content?: unknown }
-      return typeof part.type === "string" && typeof part.content === "string"
-    })
-    return promptInput.length > 0
-      ? promptInput
-      : [{ type: "text", content: row.content }]
-  }
-
-  const queuedPromptRequestOptions = (
-    row: ChatSocketEvent,
-    targetKgID: string
-  ) => {
-    const metadata = queueEditMetadata(row, row.content)
-    const parsedAction = A2UIClientActionSchema.safeParse(metadata.a2uiAction)
-    const rawSurface = metadata.surfaceContext
-    const memorySourceProviders = Array.isArray(metadata.memorySourceProviders)
-      ? metadata.memorySourceProviders.filter(
-          (provider): provider is string => typeof provider === "string"
-        )
-      : []
-    const rawMentions = Array.isArray(metadata.contextMentions)
-      ? metadata.contextMentions
-      : []
-    const contextMentions = activeContextMentions(
-      row.content,
-      rawMentions.filter(
-        (mention): mention is PromptContextMention =>
-          !!mention &&
-          typeof mention === "object" &&
-          ((mention as { type?: unknown }).type === "app" ||
-            (mention as { type?: unknown }).type === "mcp_server" ||
-            (mention as { type?: unknown }).type === "github_repo" ||
-            (mention as { type?: unknown }).type === "artifact" ||
-            (mention as { type?: unknown }).type === "memory" ||
-            (mention as { type?: unknown }).type === "workflow") &&
-          typeof (mention as { id?: unknown }).id === "string" &&
-          typeof (mention as { token?: unknown }).token === "string"
-      )
-    )
-    const surfaceContext: ConversationSurfaceContext | undefined =
-      rawSurface &&
-      typeof rawSurface === "object" &&
-      (rawSurface as { kind?: unknown }).kind === "temporary_chat" &&
-      (rawSurface as { version?: unknown }).version === 1
-        ? TEMPORARY_CHAT_SURFACE_CONTEXT
-        : undefined
-    return {
-      skipMemories: metadata.skipMemories === true ? true : undefined,
-      orchestration: queuedTrajectoryControl(
-        metadata.orchestration,
-        metadata.kgID,
-        targetKgID
-      ),
-      memorySourceProviders,
-      contextMentions,
-      a2uiAction: parsedAction.success ? parsedAction.data : undefined,
-      surfaceContext,
-    }
-  }
-
-  const releaseQueueEditLease = async (lease: QueueEditLease) => {
-    try {
-      const result = await releaseChatQueueEdit({
-        client: chatSocket.client(),
-        topic: lease.topic,
-        agentID: lease.agentID,
-        graphID: lease.graphID,
-        messageID: lease.messageID,
-        leaseID: lease.leaseID,
-        allowRestFallback: true,
-      })
-      applyQueueCommandEvent(result.event)
-    } catch (error) {
-      // The server expires abandoned leases after 30 seconds. A failed release
-      // should not trap the local editor or prevent navigation.
-      console.warn("Failed to release queued message edit lease:", error)
-    }
-  }
-
-  const cancelQueueEdit = () => {
-    const lease = queueEditLease()
-    clearQueueEditState()
-    if (lease) void releaseQueueEditLease(lease)
-  }
-
-  const startQueueEditRenewal = (lease: QueueEditLease) => {
-    clearQueueEditRenewTimer()
-    queueEditRenewTimer = setInterval(() => {
-      const current = queueEditLease()
-      if (!current || current.leaseID !== lease.leaseID) {
-        clearQueueEditRenewTimer()
-        return
-      }
-      void renewChatQueueEdit({
-        client: chatSocket.client(),
-        topic: current.topic,
-        agentID: current.agentID,
-        graphID: current.graphID,
-        messageID: current.messageID,
-        leaseID: current.leaseID,
-        allowRestFallback: true,
-      })
-        .then((result) => applyQueueCommandEvent(result.event))
-        .catch((error) => {
-          if (queueEditLease()?.leaseID !== current.leaseID) return
-          clearQueueEditState()
-          toast.error(
-            error instanceof Error && error.message
-              ? error.message
-              : t(msg("This queued message can no longer be edited"))
-          )
-        })
-    }, 10_000)
-  }
-
-  const startEditQueuedMessage = async (row: ChatSocketEvent) => {
-    const messageID = queueRowID(row)
-    if (!messageID) return
-    if (!usesBackendQueueScheduler()) {
-      setEditingQueueMessageID(messageID)
-      setEditingQueueMessageText(row.content)
-      return
-    }
-    const topic = activeThreadTopic()
-    if (!topic) return
-    const leaseID = newClientMessageID()
-    const lease: QueueEditLease = {
-      agentID: activeAgentId(),
-      graphID: activeKgID(),
-      leaseID,
-      messageID,
-      revision: row.revision ?? 0,
-      topic,
-    }
-    try {
-      const result = await beginChatQueueEdit({
-        client: chatSocket.client(),
-        topic,
-        agentID: lease.agentID,
-        graphID: lease.graphID,
-        messageID,
-        leaseID,
-        allowRestFallback: true,
-      })
-      if (!result.command) {
-        throw new Error("The server did not confirm the edit lease.")
-      }
-      lease.revision = result.command.revision
-      applyQueueCommandEvent(result.event)
-      setQueueEditLease(lease)
-      setEditingQueueMessageID(messageID)
-      setEditingQueueMessageText(row.content)
-      startQueueEditRenewal(lease)
-    } catch (error) {
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("This queued message can no longer be edited"))
-      )
-    }
-  }
-
-  onCleanup(() => {
-    const lease = queueEditLease()
-    clearQueueEditState()
-    if (lease) void releaseQueueEditLease(lease)
-  })
-
-  createEffect(
-    () => [queueEditLease(), activeAgentId()],
-    () => {
-      const lease = queueEditLease()
-      if (lease && lease.agentID !== activeAgentId()) cancelQueueEdit()
-    }
-  )
-
-  const saveQueuedMessageEdit = async (row: ChatSocketEvent) => {
-    if (!requireQueueWriteTarget()) return
-    const content = editingQueueMessageText().trim()
-    if (!content) {
-      toast.error(t(msg("Queued message can't be empty")))
-      return
-    }
-    const topic = activeThreadTopic()
-    if (!topic) return
-    const messageID = queueRowID(row)
-    if (!messageID) return
-    const lease = queueEditLease()
-    try {
-      const result = await editChatQueueMessage({
-        client: chatSocket.client(),
-        topic,
-        agentID: activeAgentId(),
-        graphID: activeKgID(),
-        messageID,
-        leaseID: lease?.leaseID,
-        expectedRevision: lease?.revision,
-        allowRestFallback: isNativeApp,
-        input: {
-          content,
-          metadata: queueEditMetadata(row, content),
-        },
-      })
-      applyQueueCommandEvent(result.event)
-      clearQueueEditState()
-      void chatQueueQuery.refetch?.()
-    } catch (error) {
-      console.error("Failed to update queued message:", error)
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("Failed to update queued message"))
-      )
-    }
-  }
-
-  const cancelQueuedMessage = async (row: ChatSocketEvent) => {
-    if (!requireQueueWriteTarget()) return
-    const topic = activeThreadTopic()
-    if (!topic) return
-    const messageID = queueRowID(row)
-    if (!messageID) return
-    try {
-      const result = await cancelChatQueueMessage({
-        client: chatSocket.client(),
-        topic,
-        agentID: activeAgentId(),
-        graphID: activeKgID(),
-        messageID,
-        allowRestFallback: isNativeApp,
-      })
-      applyQueueCommandEvent(result.event)
-      if (queueRowMatchesID(row, editingQueueMessageID())) clearQueueEditState()
-      void chatQueueQuery.refetch?.()
-    } catch (error) {
-      console.error("Failed to cancel queued message:", error)
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("Failed to cancel queued message"))
-      )
-    }
-  }
-
-  // Interrupt the running turn and run THIS queued message now (the `steer`
-  // verb). Only valid on a queued row; the running turn is preempted server-side.
-  const promoteQueuedMessage = async (row: ChatSocketEvent) => {
-    if (!requireQueueWriteTarget()) return
-    const topic = activeThreadTopic()
-    const messageID = queueRowID(row)
-    if (!topic || !messageID) return
-    if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
-    try {
-      const result = await steerChatQueueMessage({
-        client: chatSocket.client(),
-        topic,
-        agentID: activeAgentId(),
-        graphID: activeKgID(),
-        messageID,
-        allowRestFallback: true,
-      })
-      applyQueueCommandEvent(result.event)
-    } catch (error) {
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("Failed to run queued message"))
-      )
-    }
-  }
-
-  // Steer = run THIS queued message right after the running turn's next tool
-  // call. The server ends that turn cleanly at the boundary (everything it
-  // produced is kept) and the steered row runs next; if the turn ends first,
-  // the row is simply next in line.
-  const steerQueuedMessageInline = async (row: ChatSocketEvent) => {
-    if (!requireQueueWriteTarget()) return
-    const topic = activeThreadTopic()
-    const messageID = queueRowID(row)
-    if (!topic || !messageID) return
-    if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
-    try {
-      const result = await steerInlineChatQueueMessage({
-        client: chatSocket.client(),
-        topic,
-        agentID: activeAgentId(),
-        graphID: activeKgID(),
-        messageID,
-        allowRestFallback: true,
-      })
-      applyQueueCommandEvent(result.event)
-    } catch (error) {
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("Failed to steer message"))
-      )
-    }
-  }
-
-  // In a shared thread the backend answers turn_not_owned when a member
-  // touches a turn a teammate sent (DITTO-944): its text belongs to the sender
-  // alone, and moving or cancelling it to the sender or a graph admin. Rows
-  // with no authorUID predate attribution and are the viewer's own.
-  const isOwnQueueRow = (row: ChatSocketEvent) =>
-    !row.authorUID || row.authorUID === authUser()?.uid
-  const canManageQueueRow = (row: ChatSocketEvent) =>
-    isOwnQueueRow(row) || activeGraph().canAdminister === true
-
-  // Inline steer only helps while a turn is running here; otherwise the
-  // message just runs next and "Run now" already covers it.
-  const canSteerQueuedRow = (row: ChatSocketEvent) =>
-    canManageQueueRow(row) &&
-    row.status === "queued" &&
-    supportsInlineSteer() &&
-    isActiveAgentStreamingForQueueing()
-
-  const isQueueRowSteering = (row: ChatSocketEvent) =>
-    row.status === "queued" && row.metadata?.steer === true
-
-  const steerQueuedMessage = async (row: ChatSocketEvent) => {
-    if (!requireQueueWriteTarget()) return
-    const topic = activeThreadTopic()
-    if (!topic) return
-    const agentID = activeAgentId()
-    const messageID = queueRowID(row)
-    if (!messageID) return
-    const content = row.content
-    const shouldRestoreWaitingOnFailure = !isWaitingForResponse()
-    if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(true)
-    markQueueRowLocallyRunning(row, agentID)
-    startRemoteStream(agentID, content, activeKgID(), { turnID: messageID })
-    if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
-    try {
-      const result = await steerChatQueueMessage({
-        client: chatSocket.client(),
-        topic,
-        agentID,
-        graphID: activeKgID(),
-        messageID,
-        allowRestFallback: isNativeApp,
-      })
-      applyQueueCommandEvent(result.event)
-    } catch (error) {
-      if (isInvalidAgentChatRequestError(error)) {
-        console.warn(
-          "Native run-now command returned after stream start:",
-          error
-        )
-        return
-      }
-      unmarkQueueRowLocallyRunning(row, agentID)
-      clearRemoteStream(agentID)
-      if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(false)
-      console.error("Failed to run queued message:", error)
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("Failed to run queued message"))
-      )
-    }
-  }
-
-  const nextAutoRunnableQueuedMessage = () =>
-    activeQueuedMessages().find((item) => !isQueueRowAutoRunAttempted(item))
-
-  const isTopQueuedMessage = (row: ChatSocketEvent) => {
-    const topRow = activeQueuedMessages()[0]
-    return !!topRow && queueRowsMatch(topRow, row)
-  }
-
-  const mergeClaimedQueueRow = (
-    queuedRow: ChatSocketEvent,
-    claimedRow: ChatSocketEvent
-  ): ChatSocketEvent => ({
-    ...queuedRow,
-    ...claimedRow,
-    id: claimedRow.id || queuedRow.id,
-    messageID: claimedRow.messageID || queuedRow.messageID,
-    clientMessageID: claimedRow.clientMessageID || queuedRow.clientMessageID,
-    content: claimedRow.content || queuedRow.content,
-    metadata: claimedRow.metadata ?? queuedRow.metadata,
-  })
-
-  const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
-    const queuedByUID = authUser()?.uid
-    if (!requireQueueWriteTarget()) return
-    const target = writableActiveGraphTarget(activeGraph())
-    if (!target) return
-    const topic = activeThreadTopic()
-    if (!topic || submitInFlight || isPromptBusyForQueueing()) return
-    const agentID = activeAgentId()
-    const messageID = queueRowID(row)
-    if (!messageID) return
-
-    submitInFlight = true
-    submitCancelled = false
-    markQueueRowLocallyRunning(row, agentID)
-    let claimedPromptRow = row
-    try {
-      const result = await claimChatQueueMessage({
-        client: chatSocket.client(),
-        topic,
-        agentID,
-        graphID: target.kgID,
-        // Force the authoritative REST path here. Claiming the top row marks
-        // exactly one queued message as running server-side, preventing the
-        // backend worker from draining later queued rows while this device
-        // replays the claimed row through the normal prompt path.
-        allowRestFallback: true,
-      })
-      applyQueueCommandEvent(result.event)
-      if (result.event) {
-        claimedPromptRow = mergeClaimedQueueRow(row, result.event)
-        markQueueRowLocallyRunning(claimedPromptRow, agentID)
-        markQueueRowAutoRunAttempted(claimedPromptRow, agentID)
-      }
-
-      if (submitCancelled) return
-      if (!activeGraphTargetMatches(target, activeGraph())) {
-        throw new WorkspaceChangedDuringSubmitError()
-      }
-
-      const input = queuedPromptInput(claimedPromptRow)
-      const queuedOptions = queuedPromptRequestOptions(
-        claimedPromptRow,
-        target.kgID
-      )
-      const messageText =
-        input.find((part) => part.type === "text")?.content ??
-        claimedPromptRow.content
-      const targetThreadId = agentID === MAIN_SESSION_ID ? null : agentID
-      const clientMessageID =
-        claimedPromptRow.clientMessageID ||
-        row.clientMessageID ||
-        newClientMessageID()
-
-      setIsWaitingForResponse(true)
-      startLocalPromptStream(agentID, target.kgID)
-      if (!isMobile) {
-        scheduleTextareaFocusBurst()
-      }
-      setRollbackData({
-        messageText,
-        images: [],
-        documents: [],
-        audios: [],
-      })
-      addOptimisticMessage(input, targetThreadId, clientMessageID)
-
-      await prompt({
-        input,
-        sessionId: targetThreadId,
-        kgID: target.kgID,
-        clientMessageID,
-        skipMemories: queuedOptions.skipMemories,
-        orchestration: queuedOptions.orchestration,
-        memorySourceProviders: queuedOptions.memorySourceProviders,
-        contextMentions: queuedOptions.contextMentions,
-        a2uiAction: queuedOptions.a2uiAction,
-        surfaceContext: queuedOptions.surfaceContext,
-        textCallback: (chunk) => {
-          updateOptimisticResponse(chunk)
-        },
-        pendingTextCallback: (chunk) => {
-          addPendingModerationResponse(chunk)
-        },
-        approvedTextCallback: (chunk) => {
-          approvePendingModerationResponse(chunk)
-        },
-        revealTextCallback: (text) => {
-          revealPendingModerationResponse(text)
-        },
-        inputModerationCallback: (payload) => {
-          flagOptimisticInputForAndroidModeration(payload)
-        },
-        onModelRouting: (routing) => {
-          // The stream can outlive an account switch; the notice is for the
-          // account that sent the message.
-          if (authUser()?.uid !== queuedByUID) return
-          setAutoDecision(routing)
-          announceStrongestModel(routing, t)
-        },
-        onChatEmote: (emote) => {
-          if (authUser()?.uid !== queuedByUID) return
-          applyChatEmoteEvent(targetThreadId, target.kgID, emote)
-        },
-        onPairID: (id) => {
-          finalizeOptimisticMessage(id)
-        },
-        onImagePartial: (toolCallId, index, b64) => {
-          setImagePartial(toolCallId, index, b64)
-        },
-        onImageCompleted: (toolCallId, url, title) => {
-          setImageCompleted(toolCallId, url, title)
-        },
-        onToolCalls: addToolCalls,
-        onToolCallProgress: (toolCallData) => {
-          if (toolCallData.type === "image_preview") {
-            const tcId = String(toolCallData.id || "")
-            const index = Number(toolCallData.index ?? 0)
-            const b64 = String(toolCallData.b64 || "")
-            if (!Number.isNaN(index) && b64) {
-              setImagePartial(tcId, index, b64)
-            }
-          } else {
-            addToolCallProgress(toolCallData)
-          }
-        },
-        onToolCallCompleted: (id, name) => {
-          addToolCallCompleted(id, name)
-        },
-        onToolResult: (toolResult) => {
-          addToolResult(toolResult)
-        },
-        onArtifactPresented: handleArtifactPresented,
-        onReasoningContent: (content) => {
-          addReasoningContent(content)
-        },
-        onReasoningComplete: () => {
-          setReasoningComplete()
-        },
-        onSeedMemories: (seedMemories) => {
-          addSeedMemories(seedMemories)
-        },
-      })
-
-      completeQueueRowLocally(claimedPromptRow, agentID)
-      if (claimedPromptRow !== row) {
-        completeQueueRowLocally(row, agentID)
-      }
-      setRollbackData(null)
-      dispatchMemoryUpdated({ action: "created" })
-      if (!user.isLoading) {
-        user.refetch()
-      }
-    } catch (error) {
-      unmarkQueueRowLocallyRunning(row, agentID)
-      if (claimedPromptRow !== row) {
-        unmarkQueueRowLocallyRunning(claimedPromptRow, agentID)
-      }
-      rollbackOptimisticMessage()
-      setRollbackData(null)
-      console.error("Failed to send queued message as prompt:", error)
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("Failed to send queued message"))
-      )
-    } finally {
-      clearLocalPromptStream()
-      setIsWaitingForResponse(false)
-      submitInFlight = false
-      submitCancelled = false
-      if (!isMobile) {
-        scheduleTextareaFocusBurst()
-      }
-    }
-  }
-
-  const runQueuedMessageFromPanel = (row: ChatSocketEvent) => {
-    if (usesBackendQueueScheduler()) {
-      void promoteQueuedMessage(row)
-      return
-    }
-    if (!isPromptBusyForQueueing() && isTopQueuedMessage(row)) {
-      void runQueuedMessageAsPrompt(row)
-      return
-    }
-    void steerQueuedMessage(row)
-  }
-
-  const scheduleQueueAutoRun = () => {
-    if (queueAutoRunTimer !== null) return
-    queueAutoRunTimer = setTimeout(() => {
-      queueAutoRunTimer = null
-      if (
-        isPromptBusyForQueueing() ||
-        editingQueueMessageID() ||
-        queueIngestionPaused()
-      )
-        return
-
-      const row = nextAutoRunnableQueuedMessage()
-      if (!row) return
-      if (!queueRowID(row)) return
-
-      markQueueRowAutoRunAttempted(row)
-      setQueueAutoRunArmed(false)
-      void runQueuedMessageAsPrompt(row)
-    }, QUEUE_AUTO_RUN_DELAY_MS)
-  }
-
-  createEffect(
-    () => [
-      usesBackendQueueScheduler(),
-      isPromptBusyForQueueing(),
-      activeQueuedCount(),
-      queueAutoRunArmed(),
-      editingQueueMessageID(),
-      queueIngestionPaused(),
-      nextAutoRunnableQueuedMessage(),
-    ],
-    () => {
-      if (usesBackendQueueScheduler()) {
-        clearQueueAutoRunTimer()
-        if (queueAutoRunArmed()) setQueueAutoRunArmed(false)
-        return
-      }
-      if (isPromptBusyForQueueing()) {
-        clearQueueAutoRunTimer()
-        if (activeQueuedCount() > 0) setQueueAutoRunArmed(true)
-        return
-      }
-      if (activeQueuedCount() === 0) {
-        clearQueueAutoRunTimer()
-        if (queueAutoRunArmed()) setQueueAutoRunArmed(false)
-        return
-      }
-      if (!queueAutoRunArmed()) return
-      if (editingQueueMessageID() || queueIngestionPaused()) {
-        clearQueueAutoRunTimer()
-        return
-      }
-      const row = nextAutoRunnableQueuedMessage()
-      if (!row) return
-      const messageID = queueRowID(row)
-      if (!messageID) return
-      scheduleQueueAutoRun()
-    }
-  )
-
   const refreshQueue = () => {
-    if (!requireQueueWriteTarget()) return
+    if (!canUseThreadQueue()) return
     const client = chatSocket.client()
-    // Re-subscribe nudges the server to re-emit a fresh queue snapshot; the
+    // Re-subscribe nudges the server to re-emit a fresh snapshot; the
     // refetch pulls the authoritative REST state in parallel.
     const topic = activeThreadTopic()
     if (!topic) return
@@ -6948,28 +5000,25 @@ export default function SendMessage(props: SendMessageProps) {
     const pinnedTargetThreadID = options.targetThreadID
     const messageEdit = editingMessage()
     let messageEditDeleted = false
-    // While the active agent is streaming OR has queued backlog, Send becomes
-    // Queue: enqueue the follow-up instead of letting a new /prompt jump ahead
-    // of the existing stack.
-    if (!usesBackendQueueScheduler() && shouldQueueSubmit()) {
-      if (messageEdit) {
-        toast.info(
-          t(
-            msg(
-              "Wait for the current response to finish before saving the edit."
-            )
-          )
+    // On the legacy /prompt path without chat commands, block editing a sent
+    // message while the active agent is still responding; non-edit follow-ups
+    // proceed directly through /prompt instead of stranding in a clientless queue.
+    if (
+      !usesBackendQueueScheduler() &&
+      messageEdit &&
+      !codeComposerActive() &&
+      (isActiveAgentStreamingForQueueing() ||
+        activeRunningMessages().length > 0)
+    ) {
+      toast.info(
+        t(
+          msg("Wait for the current response to finish before saving the edit.")
         )
-        return {
-          status: "blocked",
-          reason: "Wait for the current response before saving this edit.",
-        }
-      }
-      return queueFollowupMessage(
-        submittedMessageText,
-        submittedGenUIAction,
-        pinnedTargetThreadID ?? undefined
       )
+      return {
+        status: "blocked",
+        reason: "Wait for the current response before saving this edit.",
+      }
     }
     if (submitInFlight) {
       return { status: "blocked", reason: "A message is already being sent." }
@@ -7951,21 +6000,6 @@ export default function SendMessage(props: SendMessageProps) {
             input.find((part) => part.type === "text")?.content ??
             serializedMessageText
           ownedSubmission.dispatched = true
-          // Decided now, after any card or upload wait, from what this send
-          // has not touched: its own row already reads as streaming. A turn
-          // the server answers `queued` after all is shown on that answer.
-          const targetQueue = queryClient.getQueryData<ChatQueueState>(
-            chatQueueKey(target.kgID, targetAgentID)
-          )
-          const targetBusy =
-            isThreadWaiting(targetAgentID) ||
-            (targetQueue?.items ?? []).some(
-              (row) =>
-                (row.status === "queued" || row.status === "running") &&
-                !queueRowMatchesID(row, interactiveClientMessageID)
-            )
-          if (!targetBusy)
-            expectQueueMessageToStart(targetAgentID, interactiveClientMessageID)
           turnAcceptance = watchTurnAcceptance(
             chatSocket.client(),
             interactiveClientMessageID
@@ -8022,19 +6056,11 @@ export default function SendMessage(props: SendMessageProps) {
           // conversational onboarding (ConversationalOnboardingController).
           notePromptSent()
           adoptAcceptedTurn(result.command.turnID)
-          // The server queued it behind another turn after all: show it.
-          if (result.command.disposition === "starting")
-            linkQueueMessageStart(
-              targetAgentID,
-              interactiveClientMessageID,
-              result.command.turnID
-            )
-          else forgetQueueMessageStart(interactiveClientMessageID)
           applyQueueCommandEvent(result.event)
           if (result.command.disposition !== "starting") {
-            // Queued: the turn is the server's but has not started. Stay at
-            // Submitting until a frame for it arrives, rather than reading
-            // idle between this ack and the turn's stream.start.
+            // Steering behind an active turn: stay at Submitting until a frame
+            // for this turn arrives, rather than reading idle between this ack
+            // and the turn's stream.start.
             handOffSubmittingTurn(submittingToken, result.command.turnID)
           }
           if (result.command.disposition === "starting") {
@@ -8052,8 +6078,6 @@ export default function SendMessage(props: SendMessageProps) {
               // This composer sent the turn: the feed slides it into view.
               true
             )
-          } else {
-            toast.success(t(msg("Queued for this agent")))
           }
           setRollbackData(null)
           dispatchMemoryUpdated({ action: "created" })
@@ -9757,7 +7781,7 @@ export default function SendMessage(props: SendMessageProps) {
       (!pendingAgentThread() &&
         (isVisibleAgentStreaming() ||
           isThreadWaiting(activeAgentId()) ||
-          activeQueuedCount() > 0)),
+          activeQueuedRows().length > 0)),
     focused: isTextareaFocused,
     text: composerText,
     selection: promptSelection,
@@ -10454,7 +8478,10 @@ export default function SendMessage(props: SendMessageProps) {
                 activeThreadId() ?? MAIN_SESSION_ID,
                 resolvedActiveKgID()!
               )}
-              hasMessages={(conversationMessages()?.length ?? 0) > 0}
+              hasMessages={
+                typeof conversationMessages === "function" &&
+                (conversationMessages()?.length ?? 0) > 0
+              }
             />
           </Show>
           <Show when={stopRequestHere()}>
@@ -10687,436 +8714,6 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
-              {/* Queued follow-ups for the active agent (auto-queue UX).
-                  Model/queue-dependent chrome — wrapped in its OWN inner
-                  <Suspense> so a cold/idle-pending queue-query read can only
-                  suspend HERE (contained), never bubbling to the composer's
-                  ChatFeed boundary where it would tear down and remount the
-                  textarea sibling below (dropping focus + keystrokes mid-type). */}
-              <Loading fallback={null}>
-                <Show
-                  when={
-                    !accountTransitionMasked() &&
-                    !codeComposerActive() &&
-                    canUseThreadQueue() &&
-                    activeQueuedCount() > 0
-                  }
-                >
-                  <div
-                    data-testid="chat-queue-panel"
-                    class="col-span-full mb-2 w-full rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
-                  >
-                    <div class="mb-2 flex items-center justify-between gap-2">
-                      <div class="flex min-w-0 items-center gap-2">
-                        <span class="text-xs font-medium text-muted-foreground">
-                          <T>
-                            <Var>{activeQueuedCount()}</Var> queued
-                          </T>
-                        </span>
-                        <Show when={queueIngestionPaused()}>
-                          <span
-                            class="truncate text-[11px] font-medium text-primary"
-                            role="status"
-                            aria-live="polite"
-                          >
-                            {queueReorderInteractionActive() ? (
-                              <T>Paused while arranging</T>
-                            ) : (
-                              <T>Resuming shortly</T>
-                            )}
-                          </span>
-                        </Show>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        class="h-7 px-2 text-xs"
-                        onClick={refreshQueue}
-                        aria-label={t(msg("Refresh queue"))}
-                      >
-                        <T>Refresh</T>
-                      </Button>
-                    </div>
-                    <p id="queue-reorder-instructions" class="sr-only">
-                      <T>
-                        Hold and drag to change this message's position. With
-                        the handle focused, use the up and down arrow keys to
-                        move it.
-                      </T>
-                    </p>
-                    <span class="sr-only" role="status" aria-live="polite">
-                      {queueReorderAnnouncement()}
-                    </span>
-                    <div class="-mx-1 -my-1 flex max-h-36 flex-col gap-1 overflow-y-auto px-1 py-1">
-                      <For each={displayedQueuedMessages()}>
-                        {(row, index) => (
-                          <div
-                            data-queue-row-id={queueRowID(row)}
-                            data-dragging={
-                              queueDragMessageID() === queueRowID(row)
-                                ? "true"
-                                : undefined
-                            }
-                            style={{
-                              transform: queueDragRowTransform(queueRowID(row)),
-                            }}
-                            class={cn(
-                              "group flex origin-center items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-1 transition-[transform,border-radius,border-color,background-color,box-shadow,opacity] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
-                              queueDragMessageID() === queueRowID(row) &&
-                                "relative z-20 cursor-grabbing rounded-xl border-primary/50 bg-card shadow-lg ring-1 ring-primary/20 will-change-transform",
-                              queueDragMessageID() === queueRowID(row) &&
-                                !queueDragSettling() &&
-                                "duration-0",
-                              queueDragMessageID() &&
-                                queueDragMessageID() !== queueRowID(row) &&
-                                "opacity-70"
-                            )}
-                          >
-                            <Show
-                              when={
-                                queueRowMatchesID(
-                                  row,
-                                  editingQueueMessageID()
-                                ) && row.status === "queued"
-                              }
-                              fallback={
-                                <>
-                                  <Show
-                                    when={
-                                      queueReorderSupported() &&
-                                      activeQueuedCount() > 1 &&
-                                      canManageQueueRow(row)
-                                    }
-                                  >
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      class="-my-1 -ml-1 h-11 w-11 shrink-0 cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
-                                      disabled={
-                                        !!editingQueueMessageID() ||
-                                        (!!queueReorderInteractionActive() &&
-                                          queueDragMessageID() !==
-                                            queueRowID(row) &&
-                                          queueDragPendingMessageID() !==
-                                            queueRowID(row))
-                                      }
-                                      aria-label={t(
-                                        msg("Reorder queued message {{n}}"),
-                                        { n: index() + 1 }
-                                      )}
-                                      aria-describedby="queue-reorder-instructions"
-                                      aria-grabbed={
-                                        queueDragMessageID() === queueRowID(row)
-                                          ? "true"
-                                          : "false"
-                                      }
-                                      title={t(msg("Hold and drag to reorder"))}
-                                      onPointerDown={(event) =>
-                                        handleQueueDragPointerDown(row, event)
-                                      }
-                                      onPointerMove={(event) =>
-                                        handleQueueDragPointerMove(row, event)
-                                      }
-                                      onPointerUp={(event) =>
-                                        finishQueuePointerDrag(row, event)
-                                      }
-                                      onPointerCancel={cancelQueuePointerDrag}
-                                      onLostPointerCapture={(event) =>
-                                        cancelQueuePointerDrag(
-                                          event as PointerEvent
-                                        )
-                                      }
-                                      onKeyDown={(event) => {
-                                        if (event.key === "ArrowUp") {
-                                          event.preventDefault()
-                                          moveQueuedMessageWithKeyboard(row, -1)
-                                        } else if (event.key === "ArrowDown") {
-                                          event.preventDefault()
-                                          moveQueuedMessageWithKeyboard(row, 1)
-                                        }
-                                      }}
-                                    >
-                                      <GripVertical
-                                        class="h-4 w-4"
-                                        aria-hidden="true"
-                                      />
-                                    </Button>
-                                  </Show>
-                                  <div class="min-w-0 flex-1">
-                                    <Show when={row.messageOrigin === "mcp"}>
-                                      <AgentMessageLabel
-                                        compact
-                                        messageContext={row.messageContext}
-                                      />
-                                    </Show>
-                                    <ContextMentionText
-                                      text={row.content}
-                                      class="line-clamp-2 text-sm"
-                                    />
-                                    <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
-                                      <Show when={row.status === "running"}>
-                                        <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
-                                      </Show>
-                                      <Show
-                                        when={isQueueRowSteering(row)}
-                                        fallback={row.status}
-                                      >
-                                        <T>
-                                          steering · after the next tool call
-                                        </T>
-                                      </Show>
-                                    </div>
-                                  </div>
-                                  {/* A running row is executing — no actions.
-                                    Queued rows expose steer/edit/trash. They must
-                                    be discoverable on TOUCH (no hover), so they are
-                                    always at least partly visible; desktop dims them
-                                    to opacity-60 at rest and reveals full on hover /
-                                    keyboard focus, while pointer/hover-less devices
-                                    (mobile) keep them fully visible. */}
-                                  {/* Phones collapse every action into one
-                                    three-dots menu (Steer first) so the
-                                    message text keeps its width. */}
-                                  <Show
-                                    when={
-                                      row.status === "queued" &&
-                                      isPhoneComposer() &&
-                                      canManageQueueRow(row)
-                                    }
-                                  >
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger
-                                        as={Button}
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        class="h-9 w-9 shrink-0"
-                                        disabled={queueReorderInteractionActive()}
-                                        aria-label={t(
-                                          msg("Queued message actions")
-                                        )}
-                                      >
-                                        <MoreHorizontal class="h-4 w-4" />
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end">
-                                        <Show when={canSteerQueuedRow(row)}>
-                                          <DropdownMenuItem
-                                            class="gap-2"
-                                            disabled={isQueueRowSteering(row)}
-                                            onClick={() =>
-                                              void steerQueuedMessageInline(row)
-                                            }
-                                          >
-                                            <Navigation class="h-4 w-4" />
-                                            <div class="flex flex-col items-start text-left">
-                                              <T>Steer</T>
-                                              <span class="text-xs text-muted-foreground">
-                                                <T>
-                                                  Send after the next tool call
-                                                </T>
-                                              </span>
-                                            </div>
-                                          </DropdownMenuItem>
-                                        </Show>
-                                        <DropdownMenuItem
-                                          class="gap-2"
-                                          onClick={() =>
-                                            runQueuedMessageFromPanel(row)
-                                          }
-                                        >
-                                          <CornerDownRight class="h-4 w-4" />
-                                          <Show
-                                            when={usesBackendQueueScheduler()}
-                                            fallback={<T>Run now</T>}
-                                          >
-                                            <T>Move to next</T>
-                                          </Show>
-                                        </DropdownMenuItem>
-                                        <Show when={isOwnQueueRow(row)}>
-                                          <DropdownMenuItem
-                                            class="gap-2"
-                                            onClick={() =>
-                                              startEditQueuedMessage(row)
-                                            }
-                                          >
-                                            <Pencil class="h-4 w-4" />
-                                            <T>Edit</T>
-                                          </DropdownMenuItem>
-                                        </Show>
-                                        <DropdownMenuItem
-                                          class="gap-2 text-destructive focus:text-destructive"
-                                          onClick={() =>
-                                            void cancelQueuedMessage(row)
-                                          }
-                                        >
-                                          <Trash2 class="h-4 w-4" />
-                                          <T>Cancel</T>
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  </Show>
-                                  <Show
-                                    when={
-                                      row.status === "queued" &&
-                                      !isPhoneComposer() &&
-                                      canManageQueueRow(row)
-                                    }
-                                  >
-                                    <div class="flex items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-                                      <Show when={canSteerQueuedRow(row)}>
-                                        <Tooltip>
-                                          <TooltipTrigger
-                                            as={Button}
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            class="h-7 gap-1 px-2 text-xs"
-                                            disabled={
-                                              isQueueRowSteering(row) ||
-                                              queueReorderInteractionActive()
-                                            }
-                                            onClick={() =>
-                                              void steerQueuedMessageInline(row)
-                                            }
-                                            aria-label={t(
-                                              msg(
-                                                "Steer: send this message after the agent's next tool call"
-                                              )
-                                            )}
-                                          >
-                                            <Navigation class="h-3.5 w-3.5" />
-                                            <T>Steer</T>
-                                          </TooltipTrigger>
-                                          <TooltipContent>
-                                            <T>
-                                              Send this message right after the
-                                              agent's next tool call instead of
-                                              waiting for it to finish
-                                            </T>
-                                          </TooltipContent>
-                                        </Tooltip>
-                                      </Show>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        class="h-7 w-7"
-                                        disabled={
-                                          row.status !== "queued" ||
-                                          queueReorderInteractionActive()
-                                        }
-                                        onClick={() =>
-                                          runQueuedMessageFromPanel(row)
-                                        }
-                                        aria-label={t(
-                                          msg("Run this message now")
-                                        )}
-                                        title={
-                                          usesBackendQueueScheduler()
-                                            ? t(msg("Move to next"))
-                                            : t(
-                                                msg(
-                                                  "Run now (interrupt current turn)"
-                                                )
-                                              )
-                                        }
-                                      >
-                                        <CornerDownRight class="h-3.5 w-3.5" />
-                                      </Button>
-                                      <Show when={isOwnQueueRow(row)}>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon"
-                                          class="h-7 w-7"
-                                          disabled={
-                                            row.status !== "queued" ||
-                                            queueReorderInteractionActive()
-                                          }
-                                          onClick={() =>
-                                            startEditQueuedMessage(row)
-                                          }
-                                          aria-label={t(
-                                            msg("Edit queued message")
-                                          )}
-                                        >
-                                          <Pencil class="h-3.5 w-3.5" />
-                                        </Button>
-                                      </Show>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        class="h-7 w-7 text-destructive hover:text-destructive"
-                                        disabled={
-                                          row.status !== "queued" ||
-                                          queueReorderInteractionActive()
-                                        }
-                                        onClick={() =>
-                                          void cancelQueuedMessage(row)
-                                        }
-                                        aria-label={t(
-                                          msg("Cancel queued message")
-                                        )}
-                                      >
-                                        <Trash2 class="h-3.5 w-3.5" />
-                                      </Button>
-                                    </div>
-                                  </Show>
-                                </>
-                              }
-                            >
-                              <div class="min-w-0 flex-1">
-                                <Show when={row.messageOrigin === "mcp"}>
-                                  <AgentMessageLabel
-                                    compact
-                                    messageContext={row.messageContext}
-                                  />
-                                </Show>
-                                <input
-                                  class="w-full min-w-0 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
-                                  value={editingQueueMessageText()}
-                                  aria-label={t(
-                                    msg("Edit queued message text")
-                                  )}
-                                  // eslint-disable-next-line jsx-a11y/no-autofocus
-                                  autofocus
-                                  onInput={(event) =>
-                                    setEditingQueueMessageText(
-                                      event.currentTarget.value
-                                    )
-                                  }
-                                  onKeyDown={(event) => {
-                                    if (event.key === "Enter") {
-                                      event.preventDefault()
-                                      void saveQueuedMessageEdit(row)
-                                    } else if (event.key === "Escape") {
-                                      event.preventDefault()
-                                      cancelQueueEdit()
-                                    }
-                                  }}
-                                />
-                              </div>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                class="h-7 px-2"
-                                onClick={() => void saveQueuedMessageEdit(row)}
-                              >
-                                <T>Save</T>
-                              </Button>
-                            </Show>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </div>
-                </Show>
-              </Loading>
-
               <Show when={!accountTransitionMasked() && editingMessage()}>
                 <div
                   id="message-edit-status"
@@ -11156,9 +8753,7 @@ export default function SendMessage(props: SendMessageProps) {
                   (read-only workspace, queue unavailable) instead. */}
               <Show
                 when={
-                  composerWriteBlockedReason() ||
-                  queueUnavailableReason() ||
-                  codeThreadReplyBlockedReason()
+                  composerWriteBlockedReason() || codeThreadReplyBlockedReason()
                 }
               >
                 <div
@@ -11168,13 +8763,6 @@ export default function SendMessage(props: SendMessageProps) {
                   id="composer-workspace-status"
                 >
                   <Show when={composerWriteBlockedReason()}>
-                    {(reason) => (
-                      <span class="min-w-0 max-w-full truncate text-muted-foreground">
-                        {reason()}
-                      </span>
-                    )}
-                  </Show>
-                  <Show when={queueUnavailableReason()}>
                     {(reason) => (
                       <span class="min-w-0 max-w-full truncate text-muted-foreground">
                         {reason()}
@@ -11363,19 +8951,9 @@ export default function SendMessage(props: SendMessageProps) {
                   placeholder={
                     !accountTransitionMasked() && promptSuggestions.suggestion()
                       ? ""
-                      : shouldQueueSubmit()
-                        ? composerHasText()
-                          ? t(msg("Queue a follow-up..."))
-                          : activeQueuedCount() > 0
-                            ? t(msg("{{count}} queued"), {
-                                count: activeQueuedCount(),
-                              })
-                            : isVisibleAgentStreaming()
-                              ? typingPlaceholder()
-                              : defaultComposerPlaceholder()
-                        : isVisibleAgentStreaming() && !composerHasText()
-                          ? typingPlaceholder()
-                          : defaultComposerPlaceholder()
+                      : isVisibleAgentStreaming() && !composerHasText()
+                        ? typingPlaceholder()
+                        : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}
                   class={cn(
@@ -12370,19 +9948,15 @@ export default function SendMessage(props: SendMessageProps) {
                                           ? "Uploading files..."
                                           : composerWriteBlockedReason()
                                             ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                            : queuesNextSend()
-                                              ? "Queue message"
-                                              : editingMessage()
-                                                ? "Save message edit"
-                                                : "Send message"
+                                            : editingMessage()
+                                              ? "Save message edit"
+                                              : "Send message"
                                 }
                                 class={cn(
                                   "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
                                   showStopInSendSlot()
                                     ? "bg-destructive text-destructive-foreground"
-                                    : "bg-card ring-1 ring-border",
-                                  composerVisualMode() === "queue" &&
-                                    "flex-col gap-0"
+                                    : "bg-card ring-1 ring-border"
                                 )}
                                 onPointerDown={(event) => {
                                   if (showStopInSendSlot()) {
@@ -12395,44 +9969,32 @@ export default function SendMessage(props: SendMessageProps) {
                                 <Show
                                   when={showStopInSendSlot()}
                                   fallback={
-                                    <>
-                                      <Show
-                                        when={codeTaskStartPending()}
-                                        fallback={
-                                          compactMobileComposer() ? (
-                                            <svg
-                                              class="brand-icon"
-                                              viewBox="0 0 24 24"
-                                              fill="none"
-                                              stroke="currentColor"
-                                              stroke-width="1.7"
-                                              stroke-linecap="round"
-                                              stroke-linejoin="round"
-                                              aria-hidden="true"
-                                            >
-                                              <path d="M12 19V5M6 11l6-6 6 6" />
-                                            </svg>
-                                          ) : (
-                                            <BrandIcon name="send" />
-                                          )
-                                        }
-                                      >
-                                        <Loader2
-                                          class="h-5 w-5 animate-spin"
-                                          aria-hidden="true"
-                                        />
-                                      </Show>
-                                      <Show
-                                        when={composerVisualMode() === "queue"}
-                                      >
-                                        <span
-                                          class="composer-queue-label text-[10px] font-medium leading-none"
-                                          aria-hidden="true"
-                                        >
-                                          <T>Queue</T>
-                                        </span>
-                                      </Show>
-                                    </>
+                                    <Show
+                                      when={codeTaskStartPending()}
+                                      fallback={
+                                        compactMobileComposer() ? (
+                                          <svg
+                                            class="brand-icon"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="1.7"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            aria-hidden="true"
+                                          >
+                                            <path d="M12 19V5M6 11l6-6 6 6" />
+                                          </svg>
+                                        ) : (
+                                          <BrandIcon name="send" />
+                                        )
+                                      }
+                                    >
+                                      <Loader2
+                                        class="h-5 w-5 animate-spin"
+                                        aria-hidden="true"
+                                      />
+                                    </Show>
                                   }
                                 >
                                   <Square class="h-5 w-5" />
@@ -12454,9 +10016,6 @@ export default function SendMessage(props: SendMessageProps) {
                                   </Match>
                                   <Match when={isUploading()}>
                                     <T>Uploading files...</T>
-                                  </Match>
-                                  <Match when={queuesNextSend()}>
-                                    <T>Queue message</T>
                                   </Match>
                                   <Match when={editingMessage()}>
                                     <T>Save message edit</T>
