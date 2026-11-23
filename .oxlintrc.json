@@ -50,7 +50,6 @@
       {
         "allow": {
           "desktop/browserSignIn.test.ts": 1,
-          "desktop/computerLive.test.ts": 1,
           "desktop/runtime/tests/omnisynth-relay.node-test.cjs": 1,
           "desktop/runtime/tests/omnisynth.node-test.cjs": 1,
           "src/components/DocxArtifactViewer.test.tsx": 1,

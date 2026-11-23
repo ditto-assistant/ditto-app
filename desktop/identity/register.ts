@@ -13,6 +13,7 @@ import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { installDesktopQuitDrain } from "../unload"
 import { readDeviceNetworkStatus } from "../transport/status"
 import {
   disableTailscaleServe,
@@ -220,7 +221,12 @@ export function registerDesktopIdentity(options: {
     }
   )
 
-  app.on("before-quit", () => {
-    void identity?.close()
+  installDesktopQuitDrain(app, {
+    hasRuntime: () => !!identity,
+    onStart: () => {},
+    drain: async () => {
+      await identity?.close()
+    },
+    onError: (error) => options.log("Desktop identity did not stop", error),
   })
 }

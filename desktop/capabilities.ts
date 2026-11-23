@@ -3,6 +3,7 @@ import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { installDesktopQuitDrain } from "./unload"
 
 // Local capabilities from ditto-desktop (memory index, Ditto Code/Pi, browser
 // panel, terminal, engine maintenance and sign-in, OmniSynth). Kept in its own
@@ -68,7 +69,6 @@ function appWindow(isAppContents: Registration["isAppContents"]) {
 export function registerDesktopCapabilities(options: Registration): void {
   let runtime: CapabilityRuntime | undefined
   let quitting = false
-  let drained = false
   const emit = (event: unknown) => {
     for (const window of BrowserWindow.getAllWindows())
       if (options.isAppContents(window.webContents))
@@ -188,15 +188,17 @@ export function registerDesktopCapabilities(options: Registration): void {
     }
   )
 
-  app.on("before-quit", (event) => {
-    if (!runtime || drained) return
-    event.preventDefault()
-    quitting = true
-    const closing = runtime
-    runtime = undefined
-    void closing.close().finally(() => {
-      drained = true
-      app.quit()
-    })
+  installDesktopQuitDrain(app, {
+    hasRuntime: () => !!runtime,
+    onStart: () => {
+      quitting = true
+    },
+    drain: async () => {
+      const current = runtime!
+      runtime = undefined
+      await current.close()
+    },
+    onError: (error) =>
+      options.logError("Local capabilities did not stop", error),
   })
 }

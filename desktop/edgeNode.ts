@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { existsSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { installDesktopQuitDrain } from "./unload"
 
 export const EDGE_NODE_CHANNEL = "desktop:edge-node"
 export const EDGE_NODE_EVENT_CHANNEL = "desktop:edge-node-event"
@@ -130,24 +131,15 @@ export function registerEdgeNode(options: EdgeNodeOptions): void {
     })
     .catch((error) => options.logError("Ditto Edge could not start", error))
 
-  let drained = false
-  app.on("before-quit", (event) => {
-    if (!host) {
-      // Another module's drain can ask to quit while this one still runs.
-      if (closing && !drained) event.preventDefault()
-      return
-    }
-    event.preventDefault()
-    const current = host
-    host = undefined
-    // A quit requested while this before-quit is still unwinding is dropped,
-    // so ask again on the next turn of the event loop.
-    closing ??= current
-      .close()
-      .catch((error) => options.logError("Ditto Edge did not stop", error))
-      .finally(() => {
-        drained = true
-        setImmediate(() => app.quit())
-      })
+  installDesktopQuitDrain(app, {
+    hasRuntime: () => !!host,
+    onStart: () => {},
+    drain: async () => {
+      const current = host!
+      host = undefined
+      closing = current.close()
+      await closing
+    },
+    onError: (error) => options.logError("Ditto Edge did not stop", error),
   })
 }
