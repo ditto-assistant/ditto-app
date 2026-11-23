@@ -1529,7 +1529,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // opening turn at the latest end of that feed.
   const [homeOpening, setHomeOpening] = createSignal<{
     feed: string
-    afterKey: string | undefined
+    afterKey: string
   } | null>(null)
   let landingOnMain: () => boolean = () => false
   if (homeMainConceptEnabled) {
@@ -1547,13 +1547,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (!shouldLand) return
       // Each arrival at Home is a fresh opening turn at the latest end.
       setHomeOpening(null)
+      setReserveLatestTurn(false)
       surfaceCoordinator.openMainAgent()
     })
     // Anchor the turn after the latest row once Main's feed has settled, so
     // a refetch that adds newer rows cannot land them below it, and turns
-    // sent afterwards do. When Main is empty, record no anchor (undefined) so
-    // EmptyThread owns the empty state and the opening turn does not pop up
-    // under the user's first sent message.
+    // sent afterwards do. When Main is empty, leave the anchor unset so
+    // non-local history arriving later can still anchor, while a locally sent
+    // first message (reserveLatestTurn / streamingAssistant) never summons
+    // the opening turn underneath it.
     createEffect(
       () => {
         if (activeThreadId() || mainSurface() !== "chat") return null
@@ -1566,9 +1568,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         const key = feedKey()
         if (homeOpening()?.feed === key) return null
         const latest = displayMessages().at(-1)
+        if (!latest) return null
+        if (reserveLatestTurn() || !!streamingAssistant()) return null
         return {
           feed: key,
-          afterKey: latest ? turnRowKey(latest.id) : undefined,
+          afterKey: turnRowKey(latest.id),
         }
       },
       (next) => {

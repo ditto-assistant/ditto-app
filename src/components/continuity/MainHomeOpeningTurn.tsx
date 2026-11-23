@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { ArrowUpRight, Image, MessageCircle, Sparkles } from "lucide-solid"
 import type { RecentArtifact } from "@/api/agentArtifacts"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -10,7 +10,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useT } from "@/i18n"
 import { awayDigestMessage } from "@/lib/awayDigest"
 import { homeActivity, homeImageURL } from "@/lib/continueHome"
-import { requestLivePrompt } from "@/lib/livePromptEvents"
+import { submitWhenComposerReady } from "@/lib/livePromptEvents"
 import { cn } from "@/lib/utils"
 
 const focus =
@@ -87,13 +87,15 @@ export default function MainHomeOpeningTurn(props: {
     return [...new Set(out)].slice(0, 4)
   })
 
+  const mountAbort = new AbortController()
+  onCleanup(() => mountAbort.abort())
   const send = async (text: string) => {
     if (sending()) return
     setSending(text)
     try {
-      await requestLivePrompt(
+      await submitWhenComposerReady(
         { text, source: "suggestion" },
-        { claimTimeoutMs: 10_000 }
+        { signal: mountAbort.signal }
       )
     } finally {
       setSending(null)

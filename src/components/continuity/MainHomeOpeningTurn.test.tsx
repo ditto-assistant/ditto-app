@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   viewArtifact: vi.fn(),
   requestAgentTask: vi.fn(),
-  requestLivePrompt: vi.fn().mockResolvedValue({ outcome: "sent" }),
+  submitWhenComposerReady: vi.fn().mockResolvedValue({ status: "sent" }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -63,7 +63,8 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({
 }))
 
 vi.mock("@/lib/livePromptEvents", () => ({
-  requestLivePrompt: (...args: unknown[]) => mocks.requestLivePrompt(...args),
+  submitWhenComposerReady: (...args: unknown[]) =>
+    mocks.submitWhenComposerReady(...args),
 }))
 
 beforeEach(() => {
@@ -113,11 +114,19 @@ describe("MainHomeOpeningTurn", () => {
     ).toBeVisible()
   })
 
-  it("renders cards and sends tapped suggested replies as suggestions", async () => {
+  it("renders cards, opens chats and photos, and sends tapped suggested replies", async () => {
     mocks.jobs = [
       { id: "job-1", status: "awaiting_approval", title: "Approve PR deploy" },
     ]
     mocks.threads = [{ id: "thread-1", title: "Q4 launch plan" }]
+    mocks.images = [
+      {
+        id: "img-1",
+        agentId: "main",
+        title: "Architecture sketch",
+        previewURL: "https://example.com/sketch.png",
+      },
+    ]
     const { container } = render(() => (
       <MainHomeOpeningTurn digestInFeed={() => false} />
     ))
@@ -129,12 +138,23 @@ describe("MainHomeOpeningTurn", () => {
     expect(
       container.querySelector('[data-home-opening-card="threads"]')
     ).not.toBeNull()
+    expect(
+      container.querySelector('[data-home-opening-card="photos"]')
+    ).not.toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Q4 launch plan" }))
+    expect(mocks.openThread).toHaveBeenCalledWith("thread-1")
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open Architecture sketch" })
+    )
+    expect(mocks.viewArtifact).toHaveBeenCalledWith("img-1", "main")
 
     fireEvent.click(screen.getByRole("button", { name: "What needs my OK?" }))
     await waitFor(() =>
-      expect(mocks.requestLivePrompt).toHaveBeenCalledWith(
+      expect(mocks.submitWhenComposerReady).toHaveBeenCalledWith(
         { text: "What needs my OK?", source: "suggestion" },
-        { claimTimeoutMs: 10_000 }
+        { signal: expect.any(AbortSignal) }
       )
     )
   })
