@@ -664,16 +664,71 @@ function PixelPropFront(props: { prop: PixelProp; palette: PaletteSpec }) {
 }
 
 /**
- * Bold, 3-stroke Pixel face engineered for 24–40px sidebar icons:
- * no eyebrows, no inner pupil dots, and no blush clutter — just Pixel's
- * signature hollow-ring eyes and crisp white smile at legible stroke weight.
+ * Cute, clean Pixel face tuned for 24–40px sidebar icons — matching the exact
+ * facial proportions of the large Pixel companion (generous forehead, closer
+ * delicate hollow eyes, soft arched eyebrows, subtle cheek blushes, and a
+ * compact warm smile) without sub-pixel pupil dots or visual clutter.
  */
-function PixelFaceCompact(props: { face: FaceKind }) {
-  const eyeShiftY = () => (props.face === "thinking" ? -3.2 : 0)
-  const eyeShiftX = () => (props.face === "thinking" ? 2.8 : 0)
+function PixelFaceCompact(props: { face: FaceKind; rimColor: string }) {
+  const eyeShiftY = () => (props.face === "thinking" ? -2.4 : 0)
+  const eyeShiftX = () => (props.face === "thinking" ? 2.2 : 0)
 
   return (
     <g class="pixel-avatar__face">
+      {/* Soft arched eyebrows — turns hollow eyes from blank/staring into warm & expressive */}
+      <Switch
+        fallback={
+          <g
+            fill="none"
+            stroke={props.rimColor}
+            stroke-width="2.6"
+            stroke-linecap="round"
+            opacity="0.85"
+          >
+            <path d="M 32 39 Q 37.5 36.2 43 38.5" />
+            <path d="M 57 38.5 Q 62.5 36.2 68 39" />
+          </g>
+        }
+      >
+        <Match when={props.face === "thinking"}>
+          <g
+            fill="none"
+            stroke={props.rimColor}
+            stroke-width="2.6"
+            stroke-linecap="round"
+            opacity="0.88"
+          >
+            <path d="M 32 38 Q 37.5 35.5 43 37.5" />
+            <path d="M 57 36 Q 62.5 33 68 36" />
+          </g>
+        </Match>
+        <Match when={props.face === "joy" || props.face === "surprised"}>
+          <g
+            fill="none"
+            stroke={props.rimColor}
+            stroke-width="2.6"
+            stroke-linecap="round"
+            opacity="0.9"
+          >
+            <path d="M 31 36.5 Q 37.5 33 43 36" />
+            <path d="M 57 36 Q 62.5 33 69 36.5" />
+          </g>
+        </Match>
+        <Match when={props.face === "sleepy"}>
+          <g
+            fill="none"
+            stroke={props.rimColor}
+            stroke-width="2.5"
+            stroke-linecap="round"
+            opacity="0.72"
+          >
+            <path d="M 32 42 Q 37.5 40.5 43 42" />
+            <path d="M 57 42 Q 62.5 40.5 68 42" />
+          </g>
+        </Match>
+      </Switch>
+
+      {/* Eyes positioned slightly below center for Pixel's cute forehead ratio */}
       <g
         class="pixel-avatar__eyes"
         transform={`translate(${eyeShiftX()} ${eyeShiftY()})`}
@@ -682,127 +737,133 @@ function PixelFaceCompact(props: { face: FaceKind }) {
           fallback={
             <>
               <ellipse
-                cx="35"
-                cy="47"
-                rx="6.6"
-                ry="8.2"
+                cx="37.5"
+                cy="53"
+                rx="5.2"
+                ry="6.1"
                 fill="none"
                 stroke="#FFFFFF"
-                stroke-width="5.2"
+                stroke-width="3.2"
               />
               <ellipse
-                cx="65"
-                cy="47"
-                rx="6.6"
-                ry="8.2"
+                cx="62.5"
+                cy="53"
+                rx="5.2"
+                ry="6.1"
                 fill="none"
                 stroke="#FFFFFF"
-                stroke-width="5.2"
+                stroke-width="3.2"
               />
             </>
           }
         >
           <Match when={props.face === "joy"}>
             <path
-              d="M 27 50 Q 35 38 43 50"
+              d="M 32 54 Q 37.5 46.5 43 54"
               fill="none"
               stroke="#FFFFFF"
-              stroke-width="5.4"
+              stroke-width="3.5"
               stroke-linecap="round"
             />
             <path
-              d="M 57 50 Q 65 38 73 50"
+              d="M 57 54 Q 62.5 46.5 68 54"
               fill="none"
               stroke="#FFFFFF"
-              stroke-width="5.4"
+              stroke-width="3.5"
               stroke-linecap="round"
             />
           </Match>
           <Match when={props.face === "surprised"}>
             <ellipse
-              cx="35"
-              cy="46"
-              rx="7.6"
-              ry="9.4"
+              cx="37.5"
+              cy="52"
+              rx="6"
+              ry="7"
               fill="none"
               stroke="#FFFFFF"
-              stroke-width="5.2"
+              stroke-width="3.2"
             />
             <ellipse
-              cx="65"
-              cy="46"
-              rx="7.6"
-              ry="9.4"
+              cx="62.5"
+              cy="52"
+              rx="6"
+              ry="7"
               fill="none"
               stroke="#FFFFFF"
-              stroke-width="5.2"
+              stroke-width="3.2"
             />
           </Match>
           <Match when={props.face === "sleepy"}>
             <path
-              d="M 28 49 Q 35 54 42 49"
+              d="M 32 54 Q 37.5 57.5 43 54"
               fill="none"
               stroke="#FFFFFF"
-              stroke-width="5.2"
+              stroke-width="3.2"
               stroke-linecap="round"
             />
             <path
-              d="M 58 49 Q 65 54 72 49"
+              d="M 57 54 Q 62.5 57.5 68 54"
               fill="none"
               stroke="#FFFFFF"
-              stroke-width="5.2"
+              stroke-width="3.2"
               stroke-linecap="round"
             />
           </Match>
         </Switch>
       </g>
 
+      {/* Subtle soft cheek blushes matching PixelCompanion */}
+      <ellipse cx="26.5" cy="63.5" rx="4.4" ry="2.5" fill="#FFFFFF" opacity="0.22" />
+      <ellipse cx="73.5" cy="63.5" rx="4.4" ry="2.5" fill="#FFFFFF" opacity="0.22" />
+
+      {/* Compact, sweet white smile (never overly wide) */}
       <Switch
         fallback={
           <path
-            d="M 38 66 Q 50 76 62 66"
+            d="M 43 68 Q 50 74 57 68"
             fill="none"
             stroke="#FFFFFF"
-            stroke-width="5"
+            stroke-width="3.2"
             stroke-linecap="round"
           />
         }
       >
         <Match when={props.face === "joy"}>
           <path
-            d="M 36 64 Q 50 79 64 64"
+            d="M 41 66.5 Q 50 76 59 66.5"
             fill="none"
             stroke="#FFFFFF"
-            stroke-width="5.2"
+            stroke-width="3.4"
             stroke-linecap="round"
           />
         </Match>
         <Match when={props.face === "thinking"}>
-          <circle
-            cx="52"
-            cy="68"
-            r="4.8"
+          <ellipse
+            cx="51.5"
+            cy="69.5"
+            rx="3.6"
+            ry="3"
             fill="none"
             stroke="#FFFFFF"
-            stroke-width="4.6"
+            stroke-width="3"
           />
         </Match>
         <Match when={props.face === "surprised"}>
           <circle
             cx="50"
-            cy="69"
-            r="5.6"
+            cy="70"
+            r="4.2"
             fill="none"
             stroke="#FFFFFF"
-            stroke-width="4.8"
+            stroke-width="3.1"
           />
         </Match>
         <Match when={props.face === "sleepy"}>
           <path
-            d="M 42 68 Q 50 70 58 68"
+            d="M 44 69 Q 50 71 56 69"
             fill="none"
             stroke="#FFFFFF"
-            stroke-width="4.6"
+            stroke-width="3"
             stroke-linecap="round"
           />
         </Match>
@@ -1160,17 +1221,40 @@ export default function PixelAvatar(props: PixelAvatarProps) {
               </radialGradient>
             }
           >
-            <linearGradient
-              id={`${uid}-fill`}
-              x1="20%"
-              y1="8%"
-              x2="82%"
-              y2="94%"
-            >
-              <stop offset="0%" stop-color={palette().compactTop} />
-              <stop offset="100%" stop-color={palette().compactBottom} />
-            </linearGradient>
+            {/* Soft holographic glass radial matching PixelCompanion without outer blur or grid noise */}
+            <radialGradient id={`${uid}-fill`} cx="50%" cy="46%" r="64%">
+              <stop
+                offset="0%"
+                stop-color={palette().accent}
+                stop-opacity="0.62"
+              />
+              <stop
+                offset="52%"
+                stop-color={palette().mid}
+                stop-opacity="0.72"
+              />
+              <stop
+                offset="88%"
+                stop-color={palette().core}
+                stop-opacity="0.88"
+              />
+              <stop
+                offset="100%"
+                stop-color={palette().accent}
+                stop-opacity="0.58"
+              />
+            </radialGradient>
           </Show>
+          <radialGradient id={`${uid}-rim-glow`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color={palette().accent} stop-opacity="0" />
+            <stop offset="72%" stop-color={palette().accent} stop-opacity="0" />
+            <stop
+              offset="92%"
+              stop-color={palette().accent}
+              stop-opacity="0.28"
+            />
+            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.45" />
+          </radialGradient>
           <clipPath id={`${uid}-clip`}>
             <path d={shapePath()} />
           </clipPath>
@@ -1247,8 +1331,11 @@ export default function PixelAvatar(props: PixelAvatarProps) {
                 <PixelPropBehind prop={look().prop} palette={palette()} />
               </Show>
 
-              {/* Head body */}
+              {/* Head body + subtle holographic inner rim */}
               <path d={shapePath()} fill={`url(#${uid}-fill)`} />
+              <Show when={compact()}>
+                <path d={shapePath()} fill={`url(#${uid}-rim-glow)`} />
+              </Show>
 
               {/* Subtle grid + gloss only at larger sizes (> 44px) */}
               <Show when={!compact()}>
@@ -1276,7 +1363,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
                 d={shapePath()}
                 fill="none"
                 stroke={palette().rim}
-                stroke-width={compact() ? "4.2" : "3.6"}
+                stroke-width={compact() ? "3" : "3.6"}
                 stroke-linejoin="round"
               />
 
@@ -1284,7 +1371,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
                 when={compact()}
                 fallback={<PixelFaceDetailed face={face()} />}
               >
-                <PixelFaceCompact face={face()} />
+                <PixelFaceCompact face={face()} rimColor={palette().rim} />
               </Show>
 
               <Show when={!compact()}>
