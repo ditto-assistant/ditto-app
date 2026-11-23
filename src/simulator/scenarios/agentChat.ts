@@ -404,6 +404,18 @@ function agentChatStreams(timing: Timing) {
             // The backend uses one id for the queue row and its turn.
             const messageID = ctx.rng.id("msg")
             const turnID = messageID
+            // A Ditto Code task's follow-up starts a continuation job, whose
+            // turn streams from Ditto Router rather than the chat queue
+            // worker; while a run is going it steers it.
+            const routerThread = isRouterCodeThread(threadID)
+            const routerStarts =
+              routerThread && !routerRunsByThread.has(threadID)
+            const starting = routerThread ? routerStarts : !threadBusy
+            const baseMetadata =
+              (payload.metadata as Record<string, unknown> | undefined) ?? null
+            const metadata = starting
+              ? baseMetadata
+              : { ...(baseMetadata ?? {}), steer: true }
             const message = {
               type: "message",
               id: messageID,
@@ -415,21 +427,13 @@ function agentChatStreams(timing: Timing) {
               role: "user",
               status: "queued",
               content: String(payload.content ?? ""),
-              metadata:
-                (payload.metadata as Record<string, unknown> | undefined) ??
-                null,
+              metadata,
               createdAt: ctx.clock.iso(),
             }
             // The backend publishes the inserted row to the user topic and the
             // thread topic before it answers the command.
             ctx.streams.publish(userTopic(SIMULATOR_USER_ID), message)
             const published = ctx.streams.publish(topic, message)
-            // A Ditto Code task's follow-up starts a continuation job, whose
-            // turn streams from Ditto Router rather than the chat queue
-            // worker; while a run is going it waits in the queue.
-            const routerThread = isRouterCodeThread(threadID)
-            const routerStarts =
-              routerThread && !routerRunsByThread.has(threadID)
             const ack = {
               type: "command.ack",
               commandID,
@@ -438,9 +442,7 @@ function agentChatStreams(timing: Timing) {
               data: {
                 turnID,
                 messageID,
-                disposition: (routerThread ? routerStarts : !threadBusy)
-                  ? "starting"
-                  : "queued",
+                disposition: starting ? "starting" : "steering",
                 revision: 1,
                 queuePosition: 0,
                 message: { ...message, topic, eventID: published.eventID },

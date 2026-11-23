@@ -675,7 +675,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             compact={props.compact}
             selected={chatSurfaceIsSelected() && activeThreadId() === null}
             streaming={mainIndicator.streaming()}
-            queuedCount={mainIndicator.queuedCount()}
             onSwitch={() => handleSwitch(null)}
             onEdit={handleEditMainAgent}
             canEdit={sessions().some(
@@ -1365,22 +1364,13 @@ function useAgentStreamIndicator(
 ) {
   const { isSessionStreaming } = useConversationHistory()
   const { isThreadWaiting } = useComposeContext()
-  const activeGraph = useActiveGraphState()
-  const queryClient = useQueryClient()
 
-  const streaming = createMemo(
-    () => isSessionStreaming(agentId()) || isThreadWaiting(agentId())
-  )
-
-  const queuedCount = createMemo(() => {
+  const streaming = createMemo(() => {
     void queueRevision()
-    const state = queryClient.getQueryData<ChatQueueState>(
-      chatQueueKey(activeGraph().kgID, agentId())
-    )
-    return state?.queuedCount ?? 0
+    return isSessionStreaming(agentId()) || isThreadWaiting(agentId())
   })
 
-  return { streaming, queuedCount }
+  return { streaming }
 }
 
 /**
@@ -1414,7 +1404,6 @@ function AgentThreadRow(props: {
       compact={props.compact}
       readOnly={props.readOnly}
       streaming={indicator.streaming()}
-      queuedCount={indicator.queuedCount()}
       subtitlePrefix={props.extras?.subtitlePrefix}
       onNewThread={props.extras?.onNewThread}
       newThreadLabel={props.extras?.newThreadLabel}
@@ -1536,7 +1525,6 @@ function MainAgentItem(props: {
   compact?: boolean
   selected: boolean
   streaming?: boolean
-  queuedCount?: number
   onSwitch: () => void
   onEdit: () => void
   canEdit: boolean
@@ -1544,8 +1532,7 @@ function MainAgentItem(props: {
   newThreadLabel?: string
 }) {
   const t = useT()
-  const streamSubtitle = () =>
-    agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
+  const streamSubtitle = () => agentStreamSubtitle(!!props.streaming)
   const renderItem = () => (
     <div
       class={cn(
@@ -1567,11 +1554,7 @@ function MainAgentItem(props: {
       aria-current={props.selected ? "true" : undefined}
       aria-label={t(msg("Main Agent"))}
     >
-      <AgentIconBadge
-        streaming={props.streaming}
-        queuedCount={props.queuedCount}
-        compact={props.compact}
-      >
+      <AgentIconBadge streaming={props.streaming} compact={props.compact}>
         <Home
           class={cn(
             props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
@@ -1591,11 +1574,6 @@ function MainAgentItem(props: {
             >
               <T>Main Agent</T>
             </span>
-            <Show when={(props.queuedCount ?? 0) > 0}>
-              <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
-                {props.queuedCount}
-              </span>
-            </Show>
           </div>
           <div
             class={cn(

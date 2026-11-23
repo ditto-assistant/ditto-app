@@ -5113,98 +5113,6 @@ async function main() {
         },
       },
       {
-        id: "v2-mobile-queued-panel-spans-composer",
-        prepare: async () => {
-          if (viewport.id !== "mobile") return
-
-          await page.addInitScript(() => {
-            localStorage.setItem(
-              "ditto-simulator-endpoint-overrides",
-              JSON.stringify([
-                {
-                  matcher: "/api/v5/agents/sim-history-long/chat/messages",
-                  override: {
-                    status: 200,
-                    method: "GET",
-                    body: {
-                      items: [
-                        {
-                          type: "message",
-                          id: "sim-queued-message",
-                          messageID: "sim-queued-message",
-                          clientMessageID: "sim-queued-message",
-                          agentID: "sim-history-long",
-                          role: "user",
-                          status: "queued",
-                          content: "Queued mobile follow-up",
-                          createdAt: "2026-08-31T10:00:00.000Z",
-                          updatedAt: "2026-08-31T10:00:00.000Z",
-                        },
-                      ],
-                    },
-                  },
-                },
-              ])
-            )
-          })
-        },
-        run: async () => {
-          if (viewport.id !== "mobile") {
-            return { skipped: "390x844 mobile queue geometry" }
-          }
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only queue geometry" }
-          }
-
-          const panel = page.getByTestId("chat-queue-panel")
-          await panel.waitFor({ state: "visible", timeout: 15_000 })
-          const metrics = await panel.evaluate((element) => {
-            const composer = element.closest(".composer-form-body")
-            if (!composer) throw new Error("queue panel composer is missing")
-
-            const panelRect = element.getBoundingClientRect()
-            const composerRect = composer.getBoundingClientRect()
-            return {
-              viewportWidth: window.innerWidth,
-              panelLeft: panelRect.left,
-              panelRight: panelRect.right,
-              panelWidth: panelRect.width,
-              composerLeft: composerRect.left,
-              composerRight: composerRect.right,
-              composerWidth: composerRect.width,
-            }
-          })
-          const tolerance = 1
-          const widthDelta = Math.abs(
-            metrics.panelWidth - metrics.composerWidth
-          )
-          const leftDelta = Math.abs(metrics.panelLeft - metrics.composerLeft)
-          const rightDelta = Math.abs(
-            metrics.panelRight - metrics.composerRight
-          )
-
-          if (
-            widthDelta > tolerance ||
-            leftDelta > tolerance ||
-            rightDelta > tolerance
-          ) {
-            throw new Error(
-              `queued panel does not span the composer: ${JSON.stringify(metrics)}`
-            )
-          }
-          if (
-            metrics.panelLeft < -tolerance ||
-            metrics.panelRight > metrics.viewportWidth + tolerance
-          ) {
-            throw new Error(
-              `queued panel overflows the viewport: ${JSON.stringify(metrics)}`
-            )
-          }
-
-          return metrics
-        },
-      },
-      {
         // Search used to live in the composer beside Send; #2472 repurposed it
         // into Temporary Chats, so the composer no longer owns a search
         // control and there is no "search" surface to land on. What still
@@ -9958,32 +9866,30 @@ async function main() {
               chunkMs: 90,
             }
           })
-          await sendMessage(page, `stop-and-queue ${viewport.id}`)
+          await sendMessage(page, `stop-and-send ${viewport.id}`)
           const stop = page.getByRole("button", {
             name: "Stop generation",
             exact: true,
           })
-          const queue = page.getByRole("button", {
-            name: "Queue message",
+          const send = page.getByRole("button", {
+            name: "Send message",
             exact: true,
           })
           const composer = page.getByTestId("chat-composer-textarea")
           await stop.waitFor({ state: "visible", timeout: 15_000 })
-          if ((await stop.count()) !== 1 || (await queue.count()) !== 0) {
+          if ((await stop.count()) !== 1 || (await send.count()) !== 0) {
             throw new Error("empty streaming composer must expose one Stop")
           }
 
           const draft = `Keep this follow-up draft on ${viewport.id}`
           await composer.fill(draft)
-          await queue.waitFor({ state: "visible", timeout: 10_000 })
+          await send.waitFor({ state: "visible", timeout: 10_000 })
           await stop.waitFor({ state: "visible", timeout: 10_000 })
-          if ((await stop.count()) !== 1 || (await queue.count()) !== 1) {
-            throw new Error(
-              "draft must expose separate Stop and Queue controls"
-            )
+          if ((await stop.count()) !== 1 || (await send.count()) !== 1) {
+            throw new Error("draft must expose separate Stop and Send controls")
           }
-          if (!(await queue.innerText()).includes("Queue")) {
-            throw new Error("busy send control must visibly identify Queue")
+          if ((await send.innerText()).includes("Queue")) {
+            throw new Error("busy send control must not show a Queue label")
           }
           if (await stop.isDisabled()) {
             throw new Error("Stop became disabled while composing a follow-up")
@@ -9994,10 +9900,10 @@ async function main() {
             const stopButton = form?.querySelector(
               'button[aria-label="Stop generation"]'
             )
-            const queueButton = form?.querySelector(
-              'button[aria-label="Queue message"]'
+            const sendButton = form?.querySelector(
+              'button[aria-label="Send message"]'
             )
-            if (!form || !stopButton || !queueButton) {
+            if (!form || !stopButton || !sendButton) {
               throw new Error("composer controls are missing")
             }
             const rect = (node: Element) => {
@@ -10014,7 +9920,7 @@ async function main() {
             return {
               input: rect(element),
               stop: rect(stopButton),
-              queue: rect(queueButton),
+              queue: rect(sendButton),
               form: rect(form),
               viewportWidth: window.innerWidth,
               viewportHeight: window.innerHeight,
