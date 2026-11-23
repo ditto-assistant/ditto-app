@@ -449,13 +449,14 @@ function ActivityPage(props: {
   // than the summary on screen. Reload the feed so the two agree again; the
   // new revision re-keys this read (no loop: an unchanged feed re-keys nothing).
   const changed = useFeedChanged()
-  createEffect(page.value, (loaded) => {
-    if (
-      loaded?.revision &&
-      loaded.revision !== untrack(() => props.address.revision)
-    )
-      changed(untrack(() => props.address))
-  })
+  // JSX prop getters may allocate a memo: read them in the owned compute.
+  createEffect(
+    () => ({ loaded: page.value(), address: untrack(() => props.address) }),
+    ({ loaded, address }) => {
+      if (loaded?.revision && loaded.revision !== address.revision)
+        changed(address)
+    }
+  )
   const [next, setNext] = createSignal<string | undefined>()
   // A cursor belongs to its revision and filter: a new key starts over.
   createEffect(
