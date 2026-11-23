@@ -11,17 +11,17 @@ function memory() {
 }
 
 describe("resolveHomeMainConcept", () => {
-  it("is off unless asked for", () => {
-    expect(resolveHomeMainConcept("", memory())).toBe(false)
-    expect(resolveHomeMainConcept("?homeConcept=1", memory())).toBe(false)
+  it("is on by default", () => {
+    expect(resolveHomeMainConcept("", memory())).toBe(true)
+    expect(resolveHomeMainConcept("?homeConcept=main", memory())).toBe(true)
   })
 
-  it("remembers the concept for the tab and turns it off again", () => {
+  it("remembers an opt-out for the tab and turns back on with main", () => {
     const storage = memory()
-    expect(resolveHomeMainConcept("?homeConcept=main", storage)).toBe(true)
-    expect(resolveHomeMainConcept("", storage)).toBe(true)
     expect(resolveHomeMainConcept("?homeConcept=0", storage)).toBe(false)
     expect(resolveHomeMainConcept("", storage)).toBe(false)
+    expect(resolveHomeMainConcept("?homeConcept=main", storage)).toBe(true)
+    expect(resolveHomeMainConcept("", storage)).toBe(true)
   })
 
   it("is switched off by choosing another concept", () => {
@@ -34,6 +34,8 @@ describe("resolveHomeMainConcept", () => {
   })
 
   it("works without storage", () => {
+    expect(resolveHomeMainConcept("")).toBe(true)
     expect(resolveHomeMainConcept("?homeConcept=main")).toBe(true)
+    expect(resolveHomeMainConcept("?homeConcept=0")).toBe(false)
   })
 })

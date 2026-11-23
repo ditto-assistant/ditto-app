@@ -26,7 +26,7 @@ import { Portal } from "@solidjs/web"
 // stay out of the boot bundle (Files alone pulls in the TipTap document
 // editor). Each renders inside its own <Loading> in the surface <Switch>.
 const FilesSurface = lazy(() => import("@/components/files/FilesSurface"))
-// Review-only concept (DITTO-3082), loaded only behind ?homeConcept=main.
+// DITTO-3082: Ditto's opening turn in Main's feed when Home is Main.
 const MainHomeOpeningTurn = lazy(
   () => import("@/components/continuity/MainHomeOpeningTurn")
 )
@@ -529,6 +529,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
   const showComposer = () =>
     !(
+      !homeMainConceptEnabled &&
       homeChatPreviewEnabled &&
       showHome() &&
       !activeThreadId() &&
@@ -1522,44 +1523,53 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
-  // DITTO-3082 concept (?homeConcept=main): Home IS Main's conversation.
+  // DITTO-3082: Home IS Main's conversation (opt out with ?homeConcept=0).
   // Landing on Home (cold start, the Home button, a /home link) opens Main's
   // real chat instead of the dashboard, and the dashboard becomes Ditto's
-  // opening turn at the latest end of that feed. Off, none of this runs.
+  // opening turn at the latest end of that feed.
   const [homeOpening, setHomeOpening] = createSignal<{
     feed: string
-    afterKey: string | null
+    afterKey: string | undefined
   } | null>(null)
+  let landingOnMain: () => boolean = () => false
   if (homeMainConceptEnabled) {
     const onboardingPhase = useConversationalOnboarding()
     const termsSendState = useTermsSendState()
-    createEffect(
-      () =>
-        showHome() &&
-        !activeThreadId() &&
-        homeSurfaceView({
-          pendingThread: !!pendingAgentThread(),
-          phase: onboardingPhase(),
-          terms: termsSendState(),
-        }) === "dashboard",
-      (landOnMain) => {
-        if (!landOnMain) return
-        // Each arrival at Home is a fresh opening turn at the latest end.
-        setHomeOpening(null)
-        surfaceCoordinator.openMainAgent()
-      }
-    )
+    landingOnMain = () =>
+      showHome() &&
+      !activeThreadId() &&
+      homeSurfaceView({
+        pendingThread: !!pendingAgentThread(),
+        phase: onboardingPhase(),
+        terms: termsSendState(),
+      }) === "dashboard"
+    createEffect(landingOnMain, (shouldLand) => {
+      if (!shouldLand) return
+      // Each arrival at Home is a fresh opening turn at the latest end.
+      setHomeOpening(null)
+      surfaceCoordinator.openMainAgent()
+    })
     // Anchor the turn after the latest row once Main's feed has settled, so
     // a refetch that adds newer rows cannot land them below it, and turns
-    // sent afterwards do.
+    // sent afterwards do. When Main is empty, record no anchor (undefined) so
+    // EmptyThread owns the empty state and the opening turn does not pop up
+    // under the user's first sent message.
     createEffect(
       () => {
         if (activeThreadId() || mainSurface() !== "chat") return null
-        if (isLoading() || conversationHistory.isFetching()) return null
+        if (
+          isLoading() ||
+          conversationHistory.isFetching() ||
+          conversationHistory.isError()
+        )
+          return null
         const key = feedKey()
         if (homeOpening()?.feed === key) return null
         const latest = displayMessages().at(-1)
-        return { feed: key, afterKey: latest ? turnRowKey(latest.id) : null }
+        return {
+          feed: key,
+          afterKey: latest ? turnRowKey(latest.id) : undefined,
+        }
       },
       (next) => {
         if (next) setHomeOpening(next)
@@ -2109,7 +2119,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               */}
                     <Loading fallback={<ConversationSkeleton />}>
                       <Switch>
-                        <Match when={showLoadingSkeleton()}>
+                        <Match when={showLoadingSkeleton() || landingOnMain()}>
                           <ConversationSkeleton />
                         </Match>
 

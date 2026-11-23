@@ -19,12 +19,12 @@ const card =
   "flex min-w-0 flex-col gap-2 rounded-2xl border border-border bg-card p-4 text-left"
 
 /**
- * Ditto's opening turn when Home is Main (DITTO-3082, behind
- * `?homeConcept=main`). Home opens straight into Main's conversation; this is
- * the dashboard said as Ditto's turn at the latest end of the feed: the
- * "while you were away" message, compact cards for what is waiting, photos
- * and recent chats, and a few replies to start from. It is an ordinary row in
- * the timeline, so it scrolls away as the chat continues.
+ * Ditto's opening turn when Home is Main (DITTO-3082). Home opens straight
+ * into Main's conversation; this is the dashboard said as Ditto's turn at the
+ * latest end of the feed: the "while you were away" message, compact cards for
+ * what is waiting, photos and recent chats, and a few replies to start from.
+ * It is an ordinary row in the timeline, so it scrolls away as the chat
+ * continues.
  *
  * Every read here is optional (queryData-backed accessors), so the turn never
  * suspends the message list it sits in; sections without data are left out.
@@ -55,6 +55,10 @@ export default function MainHomeOpeningTurn(props: {
   )
   const photos = () => home.images().slice(0, 3)
   const threads = () => home.threads().slice(0, 3)
+  const hasCards = () =>
+    Boolean(
+      waiting()[0] || finished()[0] || threads().length || photos().length
+    )
   const greeting = () => {
     const name = home.name()
     return name
@@ -135,100 +139,102 @@ export default function MainHomeOpeningTurn(props: {
             )}
           </Show>
 
-          <div class="grid gap-3 sm:grid-cols-2" data-home-opening-cards>
-            <Show when={waiting()[0] ?? finished()[0]}>
-              {(job) => (
-                <button
-                  type="button"
-                  class={cn(card, focus, "hover:bg-muted/40")}
-                  onClick={() => openJob(job().id)}
-                  data-home-opening-card="waiting"
+          <Show when={hasCards()}>
+            <div class="grid gap-3 sm:grid-cols-2" data-home-opening-cards>
+              <Show when={waiting()[0] ?? finished()[0]}>
+                {(job) => (
+                  <button
+                    type="button"
+                    class={cn(card, focus, "hover:bg-muted/40")}
+                    onClick={() => openJob(job().id)}
+                    data-home-opening-card="waiting"
+                  >
+                    <span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <Sparkles size={14} aria-hidden="true" />
+                      {waiting().length
+                        ? t(msg("Needs you · {{count}}"), {
+                            count: waiting().length,
+                          })
+                        : t(msg("Finished"))}
+                    </span>
+                    <span class="line-clamp-2 text-sm font-semibold leading-snug">
+                      {job().title || job().prompt}
+                    </span>
+                  </button>
+                )}
+              </Show>
+
+              <Show when={threads().length}>
+                <article class={card} data-home-opening-card="threads">
+                  <span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <MessageCircle size={14} aria-hidden="true" />
+                    {t(msg("Recent chats"))}
+                  </span>
+                  <ul class="flex flex-col">
+                    <For each={threads()} keyed={(thread) => thread.id}>
+                      {(thread) => (
+                        <li>
+                          <button
+                            type="button"
+                            class={cn(
+                              "flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-1 text-left text-sm hover:bg-muted/50",
+                              focus
+                            )}
+                            onClick={() => surfaces.openThread(thread().id)}
+                          >
+                            <span class="truncate">
+                              {thread().title || t(msg("Untitled chat"))}
+                            </span>
+                            <ArrowUpRight
+                              size={14}
+                              class="shrink-0 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </article>
+              </Show>
+
+              <Show when={photos().length}>
+                <article
+                  class={cn(card, "sm:col-span-2")}
+                  data-home-opening-card="photos"
                 >
                   <span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                    <Sparkles size={14} aria-hidden="true" />
-                    {waiting().length
-                      ? t(msg("Needs you · {{count}}"), {
-                          count: waiting().length,
-                        })
-                      : t(msg("Finished"))}
+                    <Image size={14} aria-hidden="true" />
+                    {t(msg("Recent photos"))}
                   </span>
-                  <span class="line-clamp-2 text-sm font-semibold leading-snug">
-                    {job().title || job().prompt}
-                  </span>
-                </button>
-              )}
-            </Show>
-
-            <Show when={threads().length}>
-              <article class={card} data-home-opening-card="threads">
-                <span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <MessageCircle size={14} aria-hidden="true" />
-                  {t(msg("Recent chats"))}
-                </span>
-                <ul class="flex flex-col">
-                  <For each={threads()} keyed={(thread) => thread.id}>
-                    {(thread) => (
-                      <li>
+                  <div class="grid grid-cols-3 gap-2">
+                    <For each={photos()} keyed={(file) => file.id}>
+                      {(file) => (
                         <button
                           type="button"
                           class={cn(
-                            "flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-1 text-left text-sm hover:bg-muted/50",
+                            "relative aspect-[4/3] overflow-hidden rounded-xl bg-muted",
                             focus
                           )}
-                          onClick={() => surfaces.openThread(thread().id)}
+                          onClick={() =>
+                            viewer.viewArtifact(file().id, file().agentId)
+                          }
+                          aria-label={t(msg("Open {{name}}"), {
+                            name:
+                              file().title ||
+                              file().originalFilename ||
+                              t(msg("image")),
+                          })}
                         >
-                          <span class="truncate">
-                            {thread().title || t(msg("Untitled chat"))}
-                          </span>
-                          <ArrowUpRight
-                            size={14}
-                            class="shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
+                          <Thumb file={file()} />
                         </button>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </article>
-            </Show>
-
-            <Show when={photos().length}>
-              <article
-                class={cn(card, "sm:col-span-2")}
-                data-home-opening-card="photos"
-              >
-                <span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <Image size={14} aria-hidden="true" />
-                  {t(msg("Recent photos"))}
-                </span>
-                <div class="grid grid-cols-3 gap-2">
-                  <For each={photos()} keyed={(file) => file.id}>
-                    {(file) => (
-                      <button
-                        type="button"
-                        class={cn(
-                          "relative aspect-[4/3] overflow-hidden rounded-xl bg-muted",
-                          focus
-                        )}
-                        onClick={() =>
-                          viewer.viewArtifact(file().id, file().agentId)
-                        }
-                        aria-label={t(msg("Open {{name}}"), {
-                          name:
-                            file().title ||
-                            file().originalFilename ||
-                            t(msg("image")),
-                        })}
-                      >
-                        <Thumb file={file()} />
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </article>
-            </Show>
-          </div>
+                      )}
+                    </For>
+                  </div>
+                </article>
+              </Show>
+            </div>
+          </Show>
 
           <div
             class="flex flex-wrap gap-2"
@@ -249,7 +255,9 @@ export default function MainHomeOpeningTurn(props: {
                   onClick={() => void send(reply)}
                   data-home-opening-reply
                 >
-                  <span class="line-clamp-2 [overflow-wrap:anywhere]">{reply}</span>
+                  <span class="line-clamp-2 [overflow-wrap:anywhere]">
+                    {reply}
+                  </span>
                 </button>
               )}
             </For>

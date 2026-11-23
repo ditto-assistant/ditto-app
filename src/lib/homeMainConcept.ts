@@ -2,10 +2,11 @@ const key = "ditto:home-concept"
 type ConceptStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">
 
 /**
- * "Home is Main" concept (DITTO-3082), opt-in for review only:
- * `?homeConcept=main` turns it on for this tab, `?homeConcept=0` turns it off
- * again. It shares its storage key with the other Home concepts, so picking
- * one concept switches the others off. Nothing else ever enables it.
+ * Home is Main's conversation (DITTO-3082), on by default.
+ * `?homeConcept=0` (or another explicit concept such as
+ * `?homeConcept=constellation`) opts this tab back out to the legacy dashboard;
+ * `?homeConcept=main` re-enables it. It shares its storage key with the other
+ * Home concepts so choosing one switches the others off.
  */
 export function resolveHomeMainConcept(
   search: string,
@@ -13,22 +14,19 @@ export function resolveHomeMainConcept(
 ): boolean {
   const choice = new URLSearchParams(search).get("homeConcept")
   try {
-    if (choice === "0") {
-      storage?.removeItem(key)
-      return false
-    }
     if (choice) {
       storage?.setItem(key, choice)
       return choice === "main"
     }
-    return storage?.getItem(key) === "main"
+    const saved = storage?.getItem(key)
+    return saved === null || saved === undefined ? true : saved === "main"
   } catch {
-    return choice === "main"
+    return choice ? choice === "main" : true
   }
 }
 
 function initialConcept(): boolean {
-  if (typeof window === "undefined") return false
+  if (typeof window === "undefined") return true
   try {
     return resolveHomeMainConcept(window.location.search, window.sessionStorage)
   } catch {
