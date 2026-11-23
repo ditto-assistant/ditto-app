@@ -1562,7 +1562,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         if (
           isLoading() ||
           conversationHistory.isFetching() ||
-          conversationHistory.isError()
+          conversationHistory.isError() ||
+          !conversationHistory.hasCachedFeed()
         )
           return null
         const key = feedKey()

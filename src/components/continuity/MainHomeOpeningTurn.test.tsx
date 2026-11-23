@@ -29,7 +29,8 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   viewArtifact: vi.fn(),
   requestAgentTask: vi.fn(),
-  submitWhenComposerReady: vi.fn().mockResolvedValue({ status: "sent" }),
+  submitWhenComposerReady: vi.fn().mockResolvedValue({ status: "started" }),
+  toastError: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -65,6 +66,10 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({
 vi.mock("@/lib/livePromptEvents", () => ({
   submitWhenComposerReady: (...args: unknown[]) =>
     mocks.submitWhenComposerReady(...args),
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { error: (...args: unknown[]) => mocks.toastError(...args) },
 }))
 
 beforeEach(() => {
@@ -157,5 +162,35 @@ describe("MainHomeOpeningTurn", () => {
         { signal: expect.any(AbortSignal) }
       )
     )
+    expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
+  it("shows an error toast on unavailable/failed receipts, not on unmount cancellation", async () => {
+    mocks.submitWhenComposerReady.mockResolvedValueOnce({
+      status: "unavailable",
+      reason: "The composer is not ready.",
+    })
+    const first = render(() => (
+      <MainHomeOpeningTurn digestInFeed={() => false} />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Catch me up" }))
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "The composer is not ready."
+      )
+    )
+    first.unmount()
+
+    mocks.toastError.mockClear()
+    mocks.submitWhenComposerReady.mockResolvedValueOnce({
+      status: "cancelled",
+      reason: "Live Mode ended.",
+    })
+    render(() => <MainHomeOpeningTurn digestInFeed={() => false} />)
+    fireEvent.click(screen.getByRole("button", { name: "Catch me up" }))
+    await waitFor(() =>
+      expect(mocks.submitWhenComposerReady).toHaveBeenCalledTimes(2)
+    )
+    expect(mocks.toastError).not.toHaveBeenCalled()
   })
 })

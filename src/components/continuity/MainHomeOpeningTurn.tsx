@@ -11,6 +11,7 @@ import { msg, useT } from "@/i18n"
 import { awayDigestMessage } from "@/lib/awayDigest"
 import { homeActivity, homeImageURL } from "@/lib/continueHome"
 import { submitWhenComposerReady } from "@/lib/livePromptEvents"
+import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
 const focus =
@@ -93,10 +94,18 @@ export default function MainHomeOpeningTurn(props: {
     if (sending()) return
     setSending(text)
     try {
-      await submitWhenComposerReady(
+      const receipt = await submitWhenComposerReady(
         { text, source: "suggestion" },
         { signal: mountAbort.signal }
       )
+      if (
+        !mountAbort.signal.aborted &&
+        (receipt.status === "unavailable" || receipt.status === "failed")
+      ) {
+        toast.error(
+          receipt.reason || t(msg("Couldn't send that right now. Try again."))
+        )
+      }
     } finally {
       setSending(null)
     }
