@@ -218,25 +218,13 @@ const ChatSocketTicketSchema = z.object({
 })
 
 export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
-export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
 export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
-export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
 export const CONNECTOR_MESSAGE_EVENTS_CAPABILITY = "connector_message_events_v1"
-/** `turn.steer`: end the running turn at its next tool call, then run this queued message next. */
-export const CHAT_QUEUE_STEER_CAPABILITY = "queue_steer_inline_v1"
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
   "turn.retry",
   "turn.cancel",
-  "turn.promote",
-  "turn.steer",
-  "turn.reorder",
-  "queue.pause",
-  "turn.edit.begin",
-  "turn.edit.renew",
-  "turn.edit.commit",
-  "turn.edit.release",
 ] as const
 
 export type ChatCommandName = (typeof CHAT_COMMAND_NAMES)[number]
@@ -550,8 +538,7 @@ function musicCommand(
   command: ChatCommandRequest,
   userID?: string
 ): ChatCommandRequest {
-  if (command.name !== "turn.submit" && command.name !== "turn.edit.commit")
-    return command
+  if (command.name !== "turn.submit") return command
   const value = command.payload.metadata
   const metadata =
     value && typeof value === "object" && !Array.isArray(value)
@@ -562,13 +549,7 @@ function musicCommand(
     ...command,
     payload: {
       ...command.payload,
-      metadata:
-        command.name === "turn.edit.commit"
-          ? {
-              ...current,
-              desktopToolsLease: desktopMusicLease(getAPIBaseURL(), userID),
-            }
-          : current,
+      metadata: current,
     },
   }
 }
@@ -639,24 +620,11 @@ export interface ChatSocketClient {
   /** Execute one correlated, idempotent v2 command over WS or REST fallback. */
   executeCommand(command: ChatCommandInput): Promise<ChatSocketEvent>
   enqueue(topic: string, input: EnqueueChatMessageInput): boolean
-  claim(topic: string): boolean
-  update(
-    topic: string,
-    messageID: string,
-    input: { content: string; metadata?: Record<string, unknown> }
-  ): boolean
   sendStatus(
     topic: string,
     messageID: string,
     status: ChatMessageTerminalStatus
   ): boolean
-  /**
-   * Interrupt the in-flight turn and run an ALREADY-QUEUED message now. Unlike
-   * sendStatus/update (which mutate a queued row in place) this preempts the
-   * running turn, so it needs its own verb. Returns whether the frame was
-   * sent/buffered (mirrors enqueue).
-   */
-  steer(topic: string, messageID: string): boolean
 }
 
 const PERSIST_DEBOUNCE_MS = 250
@@ -1087,10 +1055,7 @@ export function createChatSocketClient(
     } else if (result?.message) {
       handleServerEvent(result.message)
     }
-    if (
-      result?.turnID &&
-      (command.name === "turn.submit" || command.name === "turn.promote")
-    ) {
+    if (result?.turnID && command.name === "turn.submit") {
       void startTurnEventFallback(result.turnID)
     }
     return event
@@ -1673,25 +1638,6 @@ export function createChatSocketClient(
         ),
       })
     },
-    claim(topic) {
-      return sendFrame({ type: "claim", topic })
-    },
-    update(topic, messageID, input) {
-      return sendFrame({
-        type: "update",
-        topic,
-        messageID,
-        content: input.content,
-        metadata: {
-          ...withDesktopMusicMetadata(
-            input.metadata,
-            getAPIBaseURL(),
-            options.userID
-          ),
-          desktopToolsLease: desktopMusicLease(getAPIBaseURL(), options.userID),
-        },
-      })
-    },
     sendStatus(topic, messageID, statusValue) {
       return sendFrame({
         type: "status",
@@ -1699,9 +1645,6 @@ export function createChatSocketClient(
         messageID,
         status: statusValue,
       })
-    },
-    steer(topic, messageID) {
-      return sendFrame({ type: "steer", topic, messageID })
     },
   }
 }
@@ -1819,21 +1762,7 @@ function createSimulatorChatSocketClient(
       })
       return true
     },
-    claim: () => true,
-    update: () => true,
     sendStatus: () => true,
-    steer(topic, messageID) {
-      // Echo the steered row as running so simulator panels reflect the promote.
-      emit({
-        type: "message",
-        topic,
-        id: messageID,
-        messageID,
-        status: "running",
-        role: "user",
-      })
-      return true
-    },
   }
 }
 
@@ -1882,42 +1811,6 @@ export async function listChatMessagesREST(
   return result.ok
 }
 
-export function editQueuedChatMessageREST(
-  agentID: string,
-  messageID: string,
-  input: { content: string; metadata?: Record<string, unknown> },
-  kgID: string
-) {
-  return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/${encodeURIComponent(messageID)}?kg=${encodeURIComponent(kgID)}`,
-    ChatSocketEventSchema,
-    {
-      method: "PATCH",
-      body: {
-        ...input,
-        metadata: {
-          ...withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
-          desktopToolsLease: desktopMusicLease(getAPIBaseURL()),
-        },
-      },
-    }
-  )
-}
-
-export function claimChatMessageREST(agentID: string, kgID: string) {
-  return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/claim?kg=${encodeURIComponent(kgID)}`,
-    ChatSocketEventSchema,
-    { method: "POST", body: {} }
-  )
-}
-
 export function updateChatMessageStatusREST(
   agentID: string,
   messageID: string,
@@ -1940,25 +1833,6 @@ export function cancelChatMessageREST(
   kgID: string
 ) {
   return updateChatMessageStatusREST(agentID, messageID, "canceled", kgID)
-}
-
-/**
- * REST fallback for the socket `steer` verb: interrupt the running turn and run
- * an already-queued message now. Used when the socket isn't open.
- */
-export function steerChatMessageREST(
-  agentID: string,
-  messageID: string,
-  kgID: string
-) {
-  return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/steer?kg=${encodeURIComponent(kgID)}`,
-    ChatSocketEventSchema,
-    { method: "POST", body: { messageID } }
-  )
 }
 
 export async function listChatQueueSummariesREST(): Promise<ChatQueueSummaryList> {
