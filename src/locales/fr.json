@@ -13456,8 +13456,10 @@
   "Couldn't load memories.": "Impossible de charger les souvenirs.",
   "Ditto is replying": "Ditto répond",
   "What's on your mind?": "Qu'avez-vous en tête ?",
-  "Ask anything, pick up a thread, or save a memory.": "Posez n'importe quelle question, reprenez un fil ou enregistrez un souvenir.",
-  "Plan my week": "Planifier ma semaine",
   "Remember something for me": "Retiens quelque chose pour moi",
-  "Catch me up": "Mets-moi à jour"
+  "Start a conversation": "Démarrer une conversation",
+  "Tell it once. It remembers, so you never explain yourself twice.": "Dites-le une fois. Il s'en souvient pour que vous n'ayez jamais à le répéter.",
+  "Suggested prompts": "Suggestions",
+  "Plan a small surprise": "Préparer une petite surprise",
+  "Draft a card": "Rédiger une carte"
 }

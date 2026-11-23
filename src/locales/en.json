@@ -13456,8 +13456,10 @@
   "Couldn't load memories.": "Couldn't load memories.",
   "Ditto is replying": "Ditto is replying",
   "What's on your mind?": "What's on your mind?",
-  "Ask anything, pick up a thread, or save a memory.": "Ask anything, pick up a thread, or save a memory.",
-  "Plan my week": "Plan my week",
   "Remember something for me": "Remember something for me",
-  "Catch me up": "Catch me up"
+  "Start a conversation": "Start a conversation",
+  "Tell it once. It remembers, so you never explain yourself twice.": "Tell it once. It remembers, so you never explain yourself twice.",
+  "Suggested prompts": "Suggested prompts",
+  "Plan a small surprise": "Plan a small surprise",
+  "Draft a card": "Draft a card"
 }

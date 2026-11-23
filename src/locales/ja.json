@@ -13456,8 +13456,10 @@
   "Couldn't load memories.": "メモリを読み込めませんでした。",
   "Ditto is replying": "Dittoが返信中",
   "What's on your mind?": "今日は何をしましょうか？",
-  "Ask anything, pick up a thread, or save a memory.": "何でも質問したり、スレッドを再開したり、メモリを保存できます。",
-  "Plan my week": "今週の予定を立てる",
   "Remember something for me": "覚えておいてほしいことがある",
-  "Catch me up": "最近の動きをまとめて"
+  "Start a conversation": "会話を始める",
+  "Tell it once. It remembers, so you never explain yourself twice.": "一度伝えれば覚えているので、何度も説明し直す必要はありません。",
+  "Suggested prompts": "おすすめのプロンプト",
+  "Plan a small surprise": "ちょっとしたサプライズを計画する",
+  "Draft a card": "カードの下書きを作る"
 }
