@@ -113,7 +113,7 @@ describe("DesktopInstantStart", () => {
     mocks.native = false
     mocks.status
       .mockReset()
-      .mockResolvedValue({ enabled: true, instantStart: true })
+      .mockResolvedValue({ enabled: false, instantStart: true })
     mocks.createBittensorChallenge.mockReset().mockResolvedValue({
       challengeId: "c-1",
       message: MESSAGE,

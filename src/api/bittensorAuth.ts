@@ -3,8 +3,8 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
  * Sign in with Bittensor (DITTO-2803, backend pkg/api/v5/auth_bittensor.go).
- * Every endpoint answers 404 while the global `sign_in_with_bittensor` flag is
- * off, so signed-out screens ask `status` before offering the button.
+ * Signed-out screens ask `status` which of the two wallet sign-in options
+ * is enabled. The endpoint answers 404 when both flags are off.
  */
 const BASE = "/api/v5/auth/bittensor"
 
@@ -80,8 +80,10 @@ export const BittensorIdentitiesSchema = z.object({
  */
 export async function fetchBittensorStatus(): Promise<BittensorStatus> {
   const result = await fetchDittoAPI(`${BASE}/status`, BittensorStatusSchema)
-  const enabled = result.ok?.enabled === true
-  return { enabled, instantStart: enabled && result.ok?.instantStart === true }
+  return {
+    enabled: result.ok?.enabled === true,
+    instantStart: result.ok?.instantStart === true,
+  }
 }
 
 /** True only when the backend answers that wallet sign-in is on. */

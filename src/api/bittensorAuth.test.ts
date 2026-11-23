@@ -48,13 +48,14 @@ describe("Bittensor status", () => {
     await expect(fetchBittensorSignInEnabled()).resolves.toBe(false)
   })
 
-  it("never reads instant start without the endpoints on", async () => {
+  it("reads instant start independently of wallet sign-in", async () => {
     mocks.fetchDittoAPI.mockResolvedValue({
       ok: { enabled: false, instantStart: true },
     })
     await expect(fetchBittensorStatus()).resolves.toEqual({
       enabled: false,
-      instantStart: false,
+      instantStart: true,
     })
+    await expect(fetchBittensorSignInEnabled()).resolves.toBe(false)
   })
 })
