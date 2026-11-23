@@ -53813,6 +53813,38 @@
     "Try again once Ditto support has finished.": {
       "hash": "092db19754d0320d",
       "source": "Try again once Ditto support has finished."
+    },
+    "Remembered": {
+      "hash": "a913983316ada7af",
+      "source": "Remembered"
+    },
+    "Couldn't load memories.": {
+      "hash": "68003a9ea7eef45c",
+      "source": "Couldn't load memories."
+    },
+    "Ditto is replying": {
+      "hash": "29e78417febda95b",
+      "source": "Ditto is replying"
+    },
+    "What's on your mind?": {
+      "hash": "a3e9a84f1ff987f6",
+      "source": "What's on your mind?"
+    },
+    "Ask anything, pick up a thread, or save a memory.": {
+      "hash": "f118461891e26929",
+      "source": "Ask anything, pick up a thread, or save a memory."
+    },
+    "Plan my week": {
+      "hash": "b19b7fbf674846d3",
+      "source": "Plan my week"
+    },
+    "Remember something for me": {
+      "hash": "aa60a31489acf1b5",
+      "source": "Remember something for me"
+    },
+    "Catch me up": {
+      "hash": "2f15d1b39446c681",
+      "source": "Catch me up"
     }
   }
 }

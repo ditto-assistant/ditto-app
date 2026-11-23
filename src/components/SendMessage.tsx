@@ -25,6 +25,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
 import {
   activeGraphTargetMatches,
+  useActiveGraphKgID,
   useActiveGraphState,
   writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
@@ -859,6 +860,7 @@ export default function SendMessage(props: SendMessageProps) {
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
+  const resolvedActiveKgID = useActiveGraphKgID()
   const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
   const composerWriteBlockedReason = () => {
@@ -10380,15 +10382,20 @@ export default function SendMessage(props: SendMessageProps) {
           }}
         >
           <Show
-            when={!accountTransitionMasked() && !codeChromeActive()}
+            when={
+              !accountTransitionMasked() &&
+              !codeChromeActive() &&
+              resolvedActiveKgID() !== undefined
+            }
           >
             <PixelCompanion
-              graphId={activeKgID()}
+              graphId={resolvedActiveKgID()!}
               sessionId={activeThreadId() ?? MAIN_SESSION_ID}
               composerFocused={isTextareaFocused()}
               draftText={composerText()}
               isStreaming={isSessionStreaming(
-                activeThreadId() ?? MAIN_SESSION_ID
+                activeThreadId() ?? MAIN_SESSION_ID,
+                resolvedActiveKgID()!
               )}
               hasMessages={(conversationMessages()?.length ?? 0) > 0}
             />

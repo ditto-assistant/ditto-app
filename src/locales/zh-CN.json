@@ -13451,5 +13451,13 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Remembered": "已回想",
+  "Couldn't load memories.": "无法加载记忆。",
+  "Ditto is replying": "Ditto 正在回复",
+  "What's on your mind?": "在想什么呢？",
+  "Ask anything, pick up a thread, or save a memory.": "随便问点什么、继续之前的对话，或保存一条记忆。",
+  "Plan my week": "规划我的一周",
+  "Remember something for me": "帮我记住一件事",
+  "Catch me up": "帮我同步近况"
 }

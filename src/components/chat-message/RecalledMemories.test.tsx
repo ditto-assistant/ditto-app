@@ -90,7 +90,7 @@ describe("RecalledMemories", () => {
     expect(screen.queryByTestId("recalled-memories-trigger")).toBeNull()
   })
 
-  it("expands remaining memories inline when +N is clicked", () => {
+  it("expands and collapses remaining memories inline while keeping trigger focusable", () => {
     const { container } = render(() => (
       <RecalledMemories parts={[seed(5)]} starting={false} />
     ))
@@ -103,11 +103,19 @@ describe("RecalledMemories", () => {
     const list = screen.getByTestId("recalled-memories-list")
     expect(container.contains(list)).toBe(true)
     expect(screen.getAllByTestId("recalled-memory-pill")).toHaveLength(5)
-    expect(screen.queryByTestId("recalled-memories-trigger")).toBeNull()
+    expect(screen.getByTestId("recalled-memories-trigger")).toBe(trigger)
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(trigger).toHaveTextContent("Show fewer")
 
     fireEvent.click(screen.getByText("Memory number 5"))
     flush()
     expect(viewMemory).toHaveBeenCalledWith("memory-5")
+
+    fireEvent.click(trigger)
+    flush()
+    expect(screen.getAllByTestId("recalled-memory-pill")).toHaveLength(3)
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveTextContent("+2")
   })
 
   // DITTO-2860: the memory viewer is a separate window in #modal-root, below

@@ -34,17 +34,19 @@
 }
 
 /* Tuck Pixel quietly away while a tall composer drawer (model/picker/summary)
-   expands upward over the composer. */
+   or summary-preview chip expands upward over the composer. */
 .composer-form-body:is(
     [data-v2-composer-layout="model"],
     [data-v2-composer-layout="picker"],
-    [data-v2-composer-layout="summary"]
+    [data-v2-composer-layout="summary"],
+    [data-v2-composer-layout="summary-preview"]
   )
   > .pixel-companion-clip,
 .composer-form-body:is(
     [data-v2-composer-layout="model"],
     [data-v2-composer-layout="picker"],
-    [data-v2-composer-layout="summary"]
+    [data-v2-composer-layout="summary"],
+    [data-v2-composer-layout="summary-preview"]
   )
   > .pixel-companion-ledge {
   opacity: 0 !important;

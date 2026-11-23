@@ -166,22 +166,24 @@ export default function RecalledMemories(props: {
                     </button>
                   )}
                 </For>
-                <Show when={hiddenCount() > 0}>
+                <Show when={hiddenCount() > 0 || expanded()}>
                   <button
                     type="button"
                     class="chat-memory-card-pill chat-memory-card-more"
                     data-testid="recalled-memories-trigger"
                     aria-expanded={expanded() ? "true" : "false"}
                     aria-controls={listId}
-                    onClick={() => setExpanded(true)}
+                    onClick={() => setExpanded(!expanded())}
                   >
-                    {memories().length === 0
-                      ? recalled().count === 1
-                        ? t(msg("1 memory"))
-                        : t(msg("{{count}} memories"), {
-                            count: recalled().count,
-                          })
-                      : t(msg("+{{count}}"), { count: hiddenCount() })}
+                    {expanded()
+                      ? t(msg("Show fewer"))
+                      : memories().length === 0
+                        ? recalled().count === 1
+                          ? t(msg("1 memory"))
+                          : t(msg("{{count}} memories"), {
+                              count: recalled().count,
+                            })
+                        : t(msg("+{{count}}"), { count: hiddenCount() })}
                   </button>
                 </Show>
                 <Show when={expanded() && recalled().loading && !remote.error()}>

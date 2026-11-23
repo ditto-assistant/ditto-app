@@ -13451,5 +13451,13 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Remembered": "Recordado",
+  "Couldn't load memories.": "No se pudieron cargar los recuerdos.",
+  "Ditto is replying": "Ditto está respondiendo",
+  "What's on your mind?": "¿Qué tienes en mente?",
+  "Ask anything, pick up a thread, or save a memory.": "Pregunta lo que quieras, retoma un hilo o guarda un recuerdo.",
+  "Plan my week": "Planificar mi semana",
+  "Remember something for me": "Recuerda algo por mí",
+  "Catch me up": "Ponme al día"
 }

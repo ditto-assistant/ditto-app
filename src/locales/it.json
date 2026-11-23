@@ -13451,5 +13451,13 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Remembered": "Ricordato",
+  "Couldn't load memories.": "Impossibile caricare i ricordi.",
+  "Ditto is replying": "Ditto sta rispondendo",
+  "What's on your mind?": "A cosa stai pensando?",
+  "Ask anything, pick up a thread, or save a memory.": "Chiedi qualsiasi cosa, riprendi una conversazione o salva un ricordo.",
+  "Plan my week": "Pianifica la mia settimana",
+  "Remember something for me": "Ricorda qualcosa per me",
+  "Catch me up": "Aggiornami"
 }
