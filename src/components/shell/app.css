@@ -13303,6 +13303,21 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   font-weight: 500;
 }
 
+/* Bittensor inference (DITTO-3078): a quiet note beside the model chip, not
+   a control that competes with it. Muted like the model name. */
+.composer-bittensor-chip {
+  gap: 4px;
+  padding: 0 8px;
+  color: var(--app-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.composer-bittensor-mark {
+  font-size: 13px;
+  line-height: 1;
+}
+
 @media (max-width: 1023px) {
   .composer-recall-chip {
     width: var(--app-target-min);
@@ -13310,6 +13325,15 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   }
 
   .composer-recall-label {
+    display: none;
+  }
+
+  .composer-bittensor-chip {
+    width: var(--app-target-min);
+    padding: 0;
+  }
+
+  .composer-bittensor-label {
     display: none;
   }
 }

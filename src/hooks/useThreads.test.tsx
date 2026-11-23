@@ -2797,8 +2797,10 @@ describe("ThreadProvider", () => {
     flush()
     flush()
     expect(seenUrls).toHaveLength(0)
+    expect(search.settledQuery()).toBe("")
     await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS)
     vi.useRealTimers()
+    expect(search.settledQuery()).toBe("Aaliyah")
 
     await waitFor(() => expect(search.hasNextPage()).toBe(true))
     await search.fetchNextPage()
@@ -2868,8 +2870,10 @@ describe("ThreadProvider", () => {
     ))
     flush()
     expect(urls).toHaveLength(0)
+    expect(search.isEnabled()).toBe(false)
     setOpen(true)
     flush()
+    expect(search.isEnabled()).toBe(true)
     await screen.findByText("FounderOps")
     const params = new URL(urls[0], "https://example.test").searchParams
     flush()

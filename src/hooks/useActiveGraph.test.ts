@@ -41,7 +41,13 @@ vi.mock("@/hooks/activeGraphParam", () => ({
     candidate.replace(/^@/, "") === requested.replace(/^@/, ""),
 }))
 
-vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", async (importOriginal) => ({
+  // The real cache reader: each render seeds the cache below.
+  useCachedAccessibleKnowledgeGraphs: (
+    await importOriginal<
+      typeof import("@/hooks/useAccessibleKnowledgeGraphs")
+    >()
+  ).useCachedAccessibleKnowledgeGraphs,
   useAccessibleKnowledgeGraphs: () => mocks.queryOverride ?? mocks.query,
   findKnowledgeGraphByAlias: (list: Record<string, unknown>[], alias: string) =>
     list.find(

@@ -631,3 +631,62 @@ it("keeps the billing summary shrinkable for narrow chat rails", () => {
   expect(summary).not.toHaveClass("min-w-max")
   expect(summary).not.toHaveClass("shrink-0")
 })
+
+describe("Bittensor provenance (DITTO-3078)", () => {
+  const servedBy = (finalProvider: string | undefined) => ({
+    ...baseUsage,
+    model: "chutes/zai-org/GLM-5.2-TEE",
+    execution: {
+      requestedModel: "chutes/zai-org/GLM-5.2-TEE",
+      finalModel: "chutes/zai-org/GLM-5.2-TEE",
+      finalProvider,
+      totalAttempts: 1,
+      attempts: [],
+    },
+  })
+
+  it.each([
+    ["chutes", "On Bittensor · Chutes (SN64)"],
+    ["gm", "On Bittensor · GM (SN28)"],
+    ["engy", "On Bittensor · Engy"],
+    ["chutes-byok", "On Bittensor · Chutes (SN64)"],
+  ])("names %s as a Bittensor provider", (provider, label) => {
+    render(() => <TokenUsageDisplay detailsOnly usage={servedBy(provider)} />)
+    flush()
+    const line = screen.getByTestId("token-usage-provider")
+    expect(line).toHaveTextContent(label)
+    expect(line).toHaveAttribute("data-network", "bittensor")
+    // Low weight: the same muted provider line, not a badge of its own.
+    expect(line).toHaveClass("text-muted-foreground/60")
+    expect(line).not.toHaveTextContent(new RegExp(`· ${provider}$`))
+  })
+
+  it("leaves every other provider as its raw id", () => {
+    render(() => (
+      <TokenUsageDisplay detailsOnly usage={servedBy("openrouter")} />
+    ))
+    flush()
+    const line = screen.getByTestId("token-usage-provider")
+    expect(line).toHaveTextContent("· openrouter")
+    expect(line).not.toHaveTextContent("Bittensor")
+    expect(line).not.toHaveAttribute("data-network")
+  })
+
+  it("claims nothing when the provider is unknown", () => {
+    render(() => <TokenUsageDisplay detailsOnly usage={servedBy(undefined)} />)
+    flush()
+    expect(screen.queryByTestId("token-usage-provider")).toBeNull()
+    expect(screen.queryByText(/Bittensor/)).toBeNull()
+    expect(screen.getByText(/provider unavailable/)).toBeInTheDocument()
+  })
+
+  it("shows behind the cost when expanded, too", () => {
+    render(() => <TokenUsageDisplay usage={servedBy("gm")} />)
+    expect(screen.queryByText(/On Bittensor/)).toBeNull()
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.getByTestId("token-usage-provider")).toHaveTextContent(
+      "On Bittensor · GM (SN28)"
+    )
+  })
+})

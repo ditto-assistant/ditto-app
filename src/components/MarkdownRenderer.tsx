@@ -13,8 +13,11 @@ import {
 } from "solid-js"
 import {
   BlockHtmlCache,
+  type InlineLexState,
+  lexBlocks,
   patchMarkdownBlocks,
   type PlacedBlock,
+  spliceTableRows,
 } from "@/lib/markdownBlocks"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
@@ -533,12 +536,13 @@ export const renderDittoLinkButton = ({
 function MarkdownFileMention(props: {
   id: string
   container: () => HTMLDivElement | undefined
-  html: string
+  /** The rendered blocks: when they change, the labels are written again. */
+  blocks: readonly string[]
 }) {
   const { title } = useArtifactMention(() => props.id)
   createEffect(
     () => ({
-      html: props.html,
+      blocks: props.blocks,
       label: title(),
       id: props.id,
       container: props.container(),
@@ -562,13 +566,14 @@ function MarkdownFileMention(props: {
 function MarkdownMemoryMention(props: {
   shareId: string
   container: () => HTMLDivElement | undefined
-  html: string
+  /** The rendered blocks: when they change, the labels are written again. */
+  blocks: readonly string[]
 }) {
   const t = useT()
   const share = useMemoryShare(() => props.shareId)
   createEffect(
     () => ({
-      html: props.html,
+      blocks: props.blocks,
       data: queryData(share),
       isError: share.isError,
       shareId: props.shareId,
@@ -793,14 +798,30 @@ const blockHtmlCache = new BlockHtmlCache()
 // a cache: a pass whose new text is held back (a half-written link or table
 // row) asks for the same version again.
 const streamingTailCache = new BlockHtmlCache(8)
+// The tables replies are writing, as last rendered. A streaming table renders
+// once per row (closeStreamingMarkdown holds back the row still arriving), and
+// rendering and sanitizing only that row, then splicing it in, keeps each
+// row's cost from growing with the table. A few are kept so replies streaming
+// at the same time each find their own; a table finds the one it extends.
+interface StreamingTable {
+  context: string
+  raw: string
+  rows: number
+  html: string
+  /** marked's inline state after its last cell; the next row starts there. */
+  state: InlineLexState
+}
+const streamingTables: StreamingTable[] = []
 
 /**
  * Render markdown as its top-level blocks, each lexed once with the whole
  * source and then parsed and sanitized on its own (cached by its source), so
- * a growing reply re-renders only its last block. Joined, the blocks are the
- * same HTML a single marked.parse of the source produces: this marked
- * instance has no hooks or walkTokens, and its parser renders tokens
- * independently.
+ * a growing reply re-renders only its last block. A cached block is not even
+ * inline-lexed (lexBlocks). Joined, the blocks are the same HTML a single
+ * marked.parse of the source produces: this marked instance has no hooks or
+ * walkTokens, and its parser renders tokens independently. (One exception,
+ * from lexBlocks: an unclosed raw <a>, <pre>, <code>, <kbd> or <script> tag
+ * no longer changes how later blocks lex.)
  *
  * While `streaming`, the last block is still being written, and its versions
  * go to streamingTailCache instead: kept in blockHtmlCache, every
@@ -816,7 +837,10 @@ export const renderMarkdownBlocks = (
     const preprocessed = decorateContextMentionsForMarkdown(
       sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
     )
-    const tokens = marked.lexer(preprocessed)
+    const { blocks: tokens, lexInline } = lexBlocks(
+      preprocessed,
+      marked.defaults
+    )
     const links = Object.keys(tokens.links ?? {}).length
       ? JSON.stringify(tokens.links)
       : ""
@@ -835,12 +859,71 @@ export const renderMarkdownBlocks = (
           growing = index
           break
         }
-    return tokens.map((token, index) =>
-      (index === growing ? streamingTailCache : blockHtmlCache).get(
-        `${mode}\u0000${brands}\u0000${links}\u0000${token.raw}`,
-        () => render(token)
+    const context = `${mode}\u0000${brands}\u0000${links}`
+    // The growing table with the rows it gained since it was last rendered.
+    const renderTable = (table: Tokens.Table, index: number) => {
+      const at = streamingTables.findIndex(
+        (previous) =>
+          previous.context === context &&
+          previous.rows > 0 &&
+          table.rows.length > previous.rows &&
+          // Every row it had is a finished line, unchanged.
+          table.raw.startsWith(`${previous.raw}\n`)
       )
-    )
+      const previous = at === -1 ? undefined : streamingTables[at]
+      let html: string | undefined
+      // marked's inline state after the table's last cell.
+      let state: InlineLexState | undefined
+      if (previous) {
+        const rows = table.rows.slice(previous.rows)
+        // The new cells start where the table's earlier cells left marked's
+        // inline state (an unclosed raw <code> in one cell reaches the next).
+        state = lexInline(
+          index,
+          new Set(rows.flat().map((cell) => cell.tokens)),
+          previous.state
+        )
+        html = spliceTableRows(
+          previous.html,
+          render({ ...table, header: [], rows } as Tokens.Table)
+        )
+      }
+      if (html === undefined || state === undefined) {
+        // Whatever is not lexed yet: every cell, or the header and the rows
+        // before the new ones (which then come first, as in a full lex).
+        const rest = lexInline(index)
+        state ??= rest
+        html = render(table)
+      }
+      if (previous) streamingTables.splice(at, 1)
+      streamingTables.unshift({
+        context,
+        raw: table.raw,
+        rows: table.rows.length,
+        html,
+        state,
+      })
+      streamingTables.length = Math.min(streamingTables.length, 4)
+      return html
+    }
+    return tokens.map((token, index) => {
+      const key = `${context}\u0000${token.raw}`
+      const renderBlock = () => {
+        lexInline(index)
+        return render(token)
+      }
+      if (index === growing)
+        return streamingTailCache.get(key, () =>
+          token.type === "table"
+            ? renderTable(token as Tokens.Table, index)
+            : renderBlock()
+        )
+      // A block that just stopped growing was last rendered as the tail.
+      return blockHtmlCache.get(
+        key,
+        () => streamingTailCache.peek(key) ?? renderBlock()
+      )
+    })
   }
   return math ? withMath(run) : run()
 }
@@ -851,26 +934,40 @@ const markLoadedMarkdownImage = (event: Event) => {
     target.classList.add("loaded")
 }
 
-// Mention ids of one rendered block. Blocks repeat across streaming passes, so
-// the parse is cached with the block.
-const blockMentionCache = new Map<string, string[]>()
+// Mention ids of one rendered block, by attribute. Every pass asks again for
+// every block, and a block's HTML is the same string from pass to pass, so
+// the answer (most often "none") is cached with the block: scanning the whole
+// reply's HTML on each pass cost more than rendering its last block. The last
+// block is scanned uncached: while a reply streams it is a new string on every
+// pass, and caching each version would keep them all alive.
+const blockMentionCaches = new Map<string, Map<string, readonly string[]>>()
+const noMentions: readonly string[] = []
+const scanMentionIds = (
+  html: string,
+  attribute: string,
+  read: (node: HTMLElement) => string
+): readonly string[] => {
+  if (!html.includes(`${attribute}=`)) return noMentions
+  const template = document.createElement("template")
+  template.innerHTML = html
+  return Array.from(
+    template.content.querySelectorAll<HTMLElement>(`[${attribute}]`)
+  ).map(read)
+}
 const blockMentionIds = (
   html: string,
   attribute: string,
   read: (node: HTMLElement) => string
-): string[] => {
-  const key = `${attribute}\u0000${html}`
-  const hit = blockMentionCache.get(key)
+): readonly string[] => {
+  let cache = blockMentionCaches.get(attribute)
+  if (!cache) blockMentionCaches.set(attribute, (cache = new Map()))
+  const hit = cache.get(html)
   if (hit) return hit
-  const template = document.createElement("template")
-  template.innerHTML = html
-  const ids = Array.from(
-    template.content.querySelectorAll<HTMLElement>(`[${attribute}]`)
-  ).map(read)
-  blockMentionCache.set(key, ids)
-  if (blockMentionCache.size > 500) {
-    const oldest = blockMentionCache.keys().next().value
-    if (oldest !== undefined) blockMentionCache.delete(oldest)
+  const ids = scanMentionIds(html, attribute, read)
+  cache.set(html, ids)
+  if (cache.size > 2000) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
   }
   return ids
 }
@@ -971,18 +1068,21 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const markdown = props.streaming ? closeStreamingMarkdown(source) : source
     return renderMarkdownBlocks(markdown, !!props.math, !!props.streaming)
   })
-  // The whole rendered document; it changes whenever a block does, which is
-  // when the mention hydrators below must look at the DOM again.
-  const htmlContent = createMemo(() => blocks().join(""))
-
   let contentElement: HTMLDivElement | undefined
   const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>
     createMemo(() => {
       const found = new Set<string>()
-      for (const html of blocks()) {
-        if (!html.includes(`${attribute}=`)) continue
-        for (const id of blockMentionIds(html, attribute, read)) found.add(id)
-      }
+      const all = blocks()
+      // The last block with content: a trailing blank line renders empty.
+      let last = all.length - 1
+      while (last > 0 && !all[last]) last -= 1
+      all.forEach((html, index) => {
+        const ids =
+          index === last
+            ? scanMentionIds(html, attribute, read)
+            : blockMentionIds(html, attribute, read)
+        for (const id of ids) found.add(id)
+      })
       return [...found]
     })
   const memoryMentionIds = mentionIds(
@@ -1127,7 +1227,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
           <MarkdownMemoryMention
             shareId={shareId}
             container={() => contentElement}
-            html={htmlContent()}
+            blocks={blocks()}
           />
         )}
       </For>
@@ -1138,7 +1238,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
               <MarkdownFileMention
                 id={id}
                 container={() => contentElement}
-                html={htmlContent()}
+                blocks={blocks()}
               />
             )}
           </For>

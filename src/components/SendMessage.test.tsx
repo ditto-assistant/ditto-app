@@ -100,12 +100,14 @@ const homePlacement = vi.hoisted(() => ({
   enabled: false,
   resolve: vi.fn(),
 }))
+const bittensorInference = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
     key === "code_task_followups"
       ? localCards.codeFollowups
       : (key === "gen_ui" && localCards.enabled) ||
-        (key === "chat_placement" && homePlacement.enabled),
+        (key === "chat_placement" && homePlacement.enabled) ||
+        (key === "bittensor_inference" && bittensorInference.enabled),
 }))
 vi.mock("@/lib/homePlacement", () => ({
   resolveHomePlacement: homePlacement.resolve,
@@ -5455,6 +5457,103 @@ describe("SendMessage", () => {
           })
         ).toBeEnabled()
       } finally {
+        window.matchMedia = originalMatchMedia
+      }
+    })
+
+    it.each([false, true])(
+      "shows the Bittensor note beside the model chip only with bittensor_inference on (%s)",
+      (on) => {
+        const originalMatchMedia = window.matchMedia
+        window.matchMedia = vi.fn((query: string) => ({
+          ...originalMatchMedia(query),
+          matches: query === "(min-width: 1024px)",
+        }))
+        bittensorInference.enabled = on
+        try {
+          renderSendMessage()
+          fireEvent.focus(screen.getByTestId("chat-composer-textarea"))
+          flush()
+          const deck = document.querySelector(
+            ".composer-context-deck"
+          ) as HTMLElement
+          const model = within(deck).getByRole("button", {
+            name: "Claude Sonnet 4, reasoning Auto",
+          })
+          const note = within(deck).queryByRole("button", {
+            name: "Bittensor inference",
+          })
+          if (!on) {
+            expect(note).not.toBeInTheDocument()
+            return
+          }
+          expect(note).toBeEnabled()
+          expect(model.nextElementSibling).toBe(note)
+          expect(note).toHaveAttribute(
+            "title",
+            "Bittensor inference providers serve your replies: Chutes, GM, Engy and Instant."
+          )
+        } finally {
+          bittensorInference.enabled = false
+          window.matchMedia = originalMatchMedia
+        }
+      }
+    )
+
+    it("disables the Bittensor note with the model chip while files upload", async () => {
+      // A phone: the context chips stay on the deck, so only the upload
+      // state can disable them.
+      const originalMatchMedia = window.matchMedia
+      window.matchMedia = vi.fn((query: string) => ({
+        ...originalMatchMedia(query),
+        matches: false,
+      }))
+      bittensorInference.enabled = true
+      let finishUpload!: (url: string) => void
+      mockUploadImage.mockImplementation(
+        () =>
+          new Promise<string>((resolve) => {
+            finishUpload = resolve
+          })
+      )
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      try {
+        const { container } = renderSendMessage()
+        const deck = document.querySelector(
+          ".composer-context-deck"
+        ) as HTMLElement
+        const model = () =>
+          within(deck).getByRole("button", {
+            name: "Claude Sonnet 4, reasoning Auto",
+          })
+        const note = () =>
+          within(deck).getByRole("button", { name: "Bittensor inference" })
+        expect(model()).toBeEnabled()
+        expect(note()).toBeEnabled()
+
+        const imageInput = container.querySelector(
+          'input[aria-label="Upload image"]'
+        ) as HTMLInputElement
+        Object.defineProperty(imageInput, "files", {
+          value: createMockFileList([
+            createTestFile("photo.jpg", "image/jpeg"),
+          ]),
+          writable: true,
+        })
+        fireEvent.input(imageInput)
+        await vi.waitFor(() => expect(mockUploadImage).toHaveBeenCalledOnce())
+
+        // Send waits on the image: the model chip is disabled, and so is
+        // the note beside it.
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(model()).toBeDisabled())
+        expect(note()).toBeDisabled()
+
+        finishUpload("https://example.com/uploaded-image.png")
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalled())
+        await vi.waitFor(() => expect(note()).toBeEnabled())
+      } finally {
+        bittensorInference.enabled = false
         window.matchMedia = originalMatchMedia
       }
     })
