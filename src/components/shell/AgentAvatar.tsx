@@ -27,8 +27,13 @@ export default function AgentAvatar(props: {
   size: number
   /** A reply is in flight: the face shows its working motion. */
   working?: boolean
-  /** Currently open agent: illuminates a soft halo in the agent's Pixel colour. */
+  /** Currently open agent. */
   active?: boolean
+  /**
+   * Sidebar/rail slot only: this agent has burrowed down out of its slot
+   * because its live Pixel companion is currently on stage in the chat.
+   */
+  departed?: boolean
   /** Optional live emotive mood (e.g. from the active Jev emote stream). */
   mood?: ChatEmoteMood
 }) {
@@ -92,6 +97,7 @@ export default function AgentAvatar(props: {
             paperLook={storedPaperLook(props.agent.metadata.avatar)}
             working={props.working}
             active={props.active}
+            departed={props.departed}
             mood={props.mood}
           />
         }

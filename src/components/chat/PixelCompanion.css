@@ -66,6 +66,16 @@
   transition: transform 0.42s cubic-bezier(0.5, 0, 0.9, 0.5);
 }
 
+/* Phase 1 duck-down when switching out of the previous agent. */
+.pixel-companion-rig.is-burrowing {
+  transition: transform 140ms cubic-bezier(0.55, 0.05, 0.85, 0.25);
+}
+
+/* Phase 2 ("zoot!") spring pop-up from beneath the composer rim. */
+.pixel-companion-rig.is-zooting {
+  transition: transform 400ms cubic-bezier(0.22, 1.42, 0.48, 1);
+}
+
 .pixel-companion-fx {
   transform-origin: 48.4% 40.2%;
 }
@@ -76,6 +86,7 @@
 
 .pixel-companion-ledge {
   --px-w: 112px;
+  --px-ledge-color: #5ce1e6;
   position: absolute;
   right: calc(22px + var(--px-w) * 0.12);
   bottom: 100%;
@@ -85,12 +96,13 @@
   border-radius: 50%;
   background: radial-gradient(
     closest-side,
-    rgba(92, 225, 230, 0.55),
-    rgba(92, 225, 230, 0)
+    color-mix(in srgb, var(--px-ledge-color) 55%, transparent),
+    color-mix(in srgb, var(--px-ledge-color) 0%, transparent)
   );
   opacity: 0;
   transition:
-    opacity 0.5s ease,
+    opacity 0.42s ease,
+    transform 0.35s ease,
     bottom 0.25s ease;
   pointer-events: none;
   z-index: 3;
@@ -98,6 +110,11 @@
 
 .pixel-companion-ledge.is-on {
   opacity: 1;
+}
+
+.pixel-companion-ledge.is-zoot-flash {
+  opacity: 1;
+  transform: scaleX(1.18);
 }
 
 @media (max-width: 767px) {

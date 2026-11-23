@@ -1,4 +1,13 @@
-import { createMemo, createSignal, createUniqueId, Match, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
 import "./PixelAvatar.css"
@@ -10,6 +19,14 @@ import "./PixelAvatar.css"
  * immediately distinguishable Pixel look from stored metadata, semantic role
  * cues in their name/description, and a deterministic hash of their id.
  * Mouth is white by default (19 Nov decision).
+ *
+ * Size-adaptive rendering:
+ * - Compact sizes (`size <= 44`, used in sidebars, rails, headers, launchers)
+ *   render a clean, high-contrast silhouette with minimal FX: tight viewBox,
+ *   luminous satin fill, crisp rim, bold 3-stroke Pixel face, and no micro-grid,
+ *   glow blur, or sub-pixel props that turn muddy at small icon sizes.
+ * - Larger sizes (`size > 44`) graduate to the fuller holographic treatment
+ *   with subtle inner grid, eyebrows, and readable role props.
  */
 
 export const PIXEL_COLORS = [
@@ -63,6 +80,9 @@ interface PaletteSpec {
   rim: string
   mid: string
   core: string
+  /** Brighter satin top/bottom stops tuned for crisp small sidebar icons. */
+  compactTop: string
+  compactBottom: string
   grid: string
   glow: string
   accent: string
@@ -70,66 +90,82 @@ interface PaletteSpec {
 
 export const PIXEL_PALETTES: Record<PixelColor, PaletteSpec> = {
   tide: {
-    rim: "#7BF2F5",
+    rim: "#8CF7FA",
     mid: "#24AEB9",
-    core: "#0A2C38",
-    grid: "rgba(123, 242, 245, 0.24)",
-    glow: "rgba(92, 225, 230, 0.55)",
+    core: "#0B2236",
+    compactTop: "#44D7DF",
+    compactBottom: "#145D6D",
+    grid: "rgba(123, 242, 245, 0.22)",
+    glow: "rgba(92, 225, 230, 0.52)",
     accent: "#5CE1E6",
   },
   signal: {
-    rim: "#73F2AC",
+    rim: "#86F7B8",
     mid: "#1FA661",
     core: "#0A2E1D",
-    grid: "rgba(115, 242, 172, 0.24)",
-    glow: "rgba(90, 232, 154, 0.50)",
+    compactTop: "#41D484",
+    compactBottom: "#135D38",
+    grid: "rgba(115, 242, 172, 0.22)",
+    glow: "rgba(90, 232, 154, 0.48)",
     accent: "#5AE89A",
   },
   amber: {
-    rim: "#FAD270",
+    rim: "#FDE08D",
     mid: "#C4841B",
     core: "#352408",
-    grid: "rgba(250, 210, 112, 0.24)",
-    glow: "rgba(245, 196, 81, 0.50)",
+    compactTop: "#EEBA43",
+    compactBottom: "#7E5110",
+    grid: "rgba(250, 210, 112, 0.22)",
+    glow: "rgba(245, 196, 81, 0.48)",
     accent: "#F5C451",
   },
   coral: {
-    rim: "#F89F87",
+    rim: "#FCB4A2",
     mid: "#C4553B",
     core: "#381813",
-    grid: "rgba(248, 159, 135, 0.24)",
-    glow: "rgba(242, 136, 110, 0.50)",
+    compactTop: "#EB7B62",
+    compactBottom: "#7E3022",
+    grid: "rgba(248, 159, 135, 0.22)",
+    glow: "rgba(242, 136, 110, 0.48)",
     accent: "#F2886E",
   },
   violet: {
-    rim: "#C4ABFF",
+    rim: "#D0BFFF",
     mid: "#7855D4",
     core: "#21163E",
-    grid: "rgba(196, 171, 255, 0.25)",
-    glow: "rgba(167, 139, 250, 0.50)",
+    compactTop: "#9B7DF2",
+    compactBottom: "#462E92",
+    grid: "rgba(196, 171, 255, 0.24)",
+    glow: "rgba(167, 139, 250, 0.48)",
     accent: "#A78BFA",
   },
   sky: {
-    rim: "#8EC9FF",
+    rim: "#A3D4FF",
     mid: "#347CDD",
     core: "#0E2240",
-    grid: "rgba(142, 201, 255, 0.24)",
-    glow: "rgba(107, 180, 255, 0.50)",
+    compactTop: "#5AA8F5",
+    compactBottom: "#1B4C94",
+    grid: "rgba(142, 201, 255, 0.22)",
+    glow: "rgba(107, 180, 255, 0.48)",
     accent: "#6BB4FF",
   },
   rose: {
-    rim: "#FAA8CC",
+    rim: "#FDB9D8",
     mid: "#C54982",
     core: "#381427",
-    grid: "rgba(250, 168, 204, 0.24)",
-    glow: "rgba(244, 137, 184, 0.50)",
+    compactTop: "#EC78AE",
+    compactBottom: "#7F2852",
+    grid: "rgba(250, 168, 204, 0.22)",
+    glow: "rgba(244, 137, 184, 0.48)",
     accent: "#F489B8",
   },
   silver: {
-    rim: "#DFE8F4",
+    rim: "#E5EEF8",
     mid: "#7A8BA1",
     core: "#1C232F",
-    grid: "rgba(223, 232, 244, 0.24)",
+    compactTop: "#A4B4C7",
+    compactBottom: "#445164",
+    grid: "rgba(223, 232, 244, 0.22)",
     glow: "rgba(200, 212, 226, 0.44)",
     accent: "#C8D4E2",
   },
@@ -145,6 +181,8 @@ const SHAPE_PATHS: Record<PixelShape, string> = {
   ears: "M 24 23 L 16 5 L 38 15 C 44 13 56 13 62 15 L 84 5 L 76 23 C 86 32 90 43 90 55 C 90 79 74 92 50 92 C 26 92 10 79 10 55 C 10 43 14 32 24 23 Z",
   bean: "M 57 9 C 80 9 91 26 89 52 C 87 79 72 93 46 92 C 22 91 9 77 11 56 C 13 38 22 31 27 22 C 32 13 41 9 57 9 Z",
 }
+
+const COMPACT_SIZE_THRESHOLD = 44
 
 // Legacy PaperLook tint index -> PixelColor mapping so existing stored looks
 // stay recognisable when transitioning from PaperAvatar to PixelAvatar.
@@ -172,25 +210,29 @@ const ROLE_HINTS: readonly {
   shape?: PixelShape
 }[] = [
   {
-    pattern: /\b(code|coder|dev|developer|engineer|engineering|debug|repo|git|cli|terminal|swe)\b/i,
+    pattern:
+      /\b(code|coder|dev|developer|engineer|engineering|debug|repo|git|cli|terminal|swe)\b/i,
     prop: "hoodie",
     color: "signal",
     shape: "tall",
   },
   {
-    pattern: /\b(write|writer|writing|editor|blog|draft|copy|docs?|notes?|journal|author)\b/i,
+    pattern:
+      /\b(write|writer|writing|editor|blog|draft|copy|docs?|notes?|journal|author)\b/i,
     prop: "readers",
     color: "amber",
     shape: "squircle",
   },
   {
-    pattern: /\b(inbox|mail|email|support|triage|comms?|helpdesk|concierge|dispatch)\b/i,
+    pattern:
+      /\b(inbox|mail|email|support|triage|comms?|helpdesk|concierge|dispatch)\b/i,
     prop: "headset",
     color: "violet",
     shape: "wide",
   },
   {
-    pattern: /\b(legal|law|lawyer|counsel|contract|tax|finance|accounting|cfo|compliance)\b/i,
+    pattern:
+      /\b(legal|law|lawyer|counsel|contract|tax|finance|accounting|cfo|compliance)\b/i,
     prop: "tie",
     color: "silver",
     shape: "round",
@@ -202,13 +244,15 @@ const ROLE_HINTS: readonly {
     shape: "ears",
   },
   {
-    pattern: /\b(study|learn|research|tutor|school|science|scholar|academic|teacher|read)\b/i,
+    pattern:
+      /\b(study|learn|research|tutor|school|science|scholar|academic|teacher|read)\b/i,
     prop: "scholar",
     color: "sky",
     shape: "drop",
   },
   {
-    pattern: /\b(design|designer|art|brand|ui|ux|figma|creative|studio|visual|illustrator)\b/i,
+    pattern:
+      /\b(design|designer|art|brand|ui|ux|figma|creative|studio|visual|illustrator)\b/i,
     prop: "beret",
     color: "rose",
     shape: "bean",
@@ -220,13 +264,15 @@ const ROLE_HINTS: readonly {
     shape: "round",
   },
   {
-    pattern: /\b(build|builder|ops|devops|infra|infrastructure|architect|site|deploy)\b/i,
+    pattern:
+      /\b(build|builder|ops|devops|infra|infrastructure|architect|site|deploy)\b/i,
     prop: "hardhat",
     color: "amber",
     shape: "squircle",
   },
   {
-    pattern: /\b(exec|executive|formal|brief|chief|assistant|schedule|calendar)\b/i,
+    pattern:
+      /\b(exec|executive|formal|brief|chief|assistant|schedule|calendar)\b/i,
     prop: "bowtie",
     color: "sky",
     shape: "round",
@@ -435,7 +481,6 @@ function PixelPropFront(props: { prop: PixelProp; palette: PaletteSpec }) {
             stroke-width="2.6"
             stroke-linecap="round"
           />
-          {/* Tiny tilted writer's pencil tucked top-right */}
           <g transform="translate(81 12) rotate(34)">
             <rect x="-3" y="-12" width="6" height="19" rx="1.5" fill="#F5C451" />
             <polygon points="-3,7 3,7 0,13" fill="#FFF3C4" />
@@ -618,14 +663,161 @@ function PixelPropFront(props: { prop: PixelProp; palette: PaletteSpec }) {
   )
 }
 
-function PixelFace(props: { face: FaceKind; working?: boolean }) {
-  // Subtle upward glance while working/thinking
+/**
+ * Bold, 3-stroke Pixel face engineered for 24–40px sidebar icons:
+ * no eyebrows, no inner pupil dots, and no blush clutter — just Pixel's
+ * signature hollow-ring eyes and crisp white smile at legible stroke weight.
+ */
+function PixelFaceCompact(props: { face: FaceKind }) {
+  const eyeShiftY = () => (props.face === "thinking" ? -3.2 : 0)
+  const eyeShiftX = () => (props.face === "thinking" ? 2.8 : 0)
+
+  return (
+    <g class="pixel-avatar__face">
+      <g
+        class="pixel-avatar__eyes"
+        transform={`translate(${eyeShiftX()} ${eyeShiftY()})`}
+      >
+        <Switch
+          fallback={
+            <>
+              <ellipse
+                cx="35"
+                cy="47"
+                rx="6.6"
+                ry="8.2"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="5.2"
+              />
+              <ellipse
+                cx="65"
+                cy="47"
+                rx="6.6"
+                ry="8.2"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="5.2"
+              />
+            </>
+          }
+        >
+          <Match when={props.face === "joy"}>
+            <path
+              d="M 27 50 Q 35 38 43 50"
+              fill="none"
+              stroke="#FFFFFF"
+              stroke-width="5.4"
+              stroke-linecap="round"
+            />
+            <path
+              d="M 57 50 Q 65 38 73 50"
+              fill="none"
+              stroke="#FFFFFF"
+              stroke-width="5.4"
+              stroke-linecap="round"
+            />
+          </Match>
+          <Match when={props.face === "surprised"}>
+            <ellipse
+              cx="35"
+              cy="46"
+              rx="7.6"
+              ry="9.4"
+              fill="none"
+              stroke="#FFFFFF"
+              stroke-width="5.2"
+            />
+            <ellipse
+              cx="65"
+              cy="46"
+              rx="7.6"
+              ry="9.4"
+              fill="none"
+              stroke="#FFFFFF"
+              stroke-width="5.2"
+            />
+          </Match>
+          <Match when={props.face === "sleepy"}>
+            <path
+              d="M 28 49 Q 35 54 42 49"
+              fill="none"
+              stroke="#FFFFFF"
+              stroke-width="5.2"
+              stroke-linecap="round"
+            />
+            <path
+              d="M 58 49 Q 65 54 72 49"
+              fill="none"
+              stroke="#FFFFFF"
+              stroke-width="5.2"
+              stroke-linecap="round"
+            />
+          </Match>
+        </Switch>
+      </g>
+
+      <Switch
+        fallback={
+          <path
+            d="M 38 66 Q 50 76 62 66"
+            fill="none"
+            stroke="#FFFFFF"
+            stroke-width="5"
+            stroke-linecap="round"
+          />
+        }
+      >
+        <Match when={props.face === "joy"}>
+          <path
+            d="M 36 64 Q 50 79 64 64"
+            fill="none"
+            stroke="#FFFFFF"
+            stroke-width="5.2"
+            stroke-linecap="round"
+          />
+        </Match>
+        <Match when={props.face === "thinking"}>
+          <circle
+            cx="52"
+            cy="68"
+            r="4.8"
+            fill="none"
+            stroke="#FFFFFF"
+            stroke-width="4.6"
+          />
+        </Match>
+        <Match when={props.face === "surprised"}>
+          <circle
+            cx="50"
+            cy="69"
+            r="5.6"
+            fill="none"
+            stroke="#FFFFFF"
+            stroke-width="4.8"
+          />
+        </Match>
+        <Match when={props.face === "sleepy"}>
+          <path
+            d="M 42 68 Q 50 70 58 68"
+            fill="none"
+            stroke="#FFFFFF"
+            stroke-width="4.6"
+            stroke-linecap="round"
+          />
+        </Match>
+      </Switch>
+    </g>
+  )
+}
+
+/** Detailed face reserved for larger cards/rosters (> 44px). */
+function PixelFaceDetailed(props: { face: FaceKind }) {
   const eyeShiftY = () => (props.face === "thinking" ? -3 : 0)
   const eyeShiftX = () => (props.face === "thinking" ? 2.5 : 0)
 
   return (
     <g class="pixel-avatar__face">
-      {/* Eyebrows */}
       <Switch
         fallback={
           <g
@@ -678,7 +870,6 @@ function PixelFace(props: { face: FaceKind; working?: boolean }) {
         </Match>
       </Switch>
 
-      {/* Eyes (animated with staggered organic blink in CSS) */}
       <g
         class="pixel-avatar__eyes"
         transform={`translate(${eyeShiftX()} ${eyeShiftY()})`}
@@ -762,11 +953,9 @@ function PixelFace(props: { face: FaceKind; working?: boolean }) {
         </Switch>
       </g>
 
-      {/* Soft cheek blushes (follows white mouth per 19 Nov handoff) */}
       <ellipse cx="25" cy="61" rx="4.2" ry="2.4" fill="#FFFFFF" opacity="0.22" />
       <ellipse cx="75" cy="61" rx="4.2" ry="2.4" fill="#FFFFFF" opacity="0.22" />
 
-      {/* Mouth — crisp white by default (Peyton & Alex 19 Nov pick) */}
       <Switch
         fallback={
           <path
@@ -829,24 +1018,59 @@ export interface PixelAvatarProps {
   name?: string
   description?: string
   paperLook?: Partial<PaperLook>
-  /** A reply is in flight: Pixel switches to working motion & glowing bits. */
+  /** A reply is in flight: Pixel switches to working motion. */
   working?: boolean
-  /** Selected/current agent: soft luminous aura in the agent's Pixel colour. */
+  /** Selected/current agent. */
   active?: boolean
+  /**
+   * This agent has burrowed down out of its sidebar slot to appear live in the
+   * chat composer (Phase 1 "zup!" -> Phase 2 "zoot!").
+   */
+  departed?: boolean
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
   mood?: ChatEmoteMood
 }
 
 /**
- * Compact holographic Pixel avatar for sidebar lists, rails, chat headers, and
- * agent rosters. All motion runs on inner SVG groups (`[data-sway]`, eyes,
- * sparkles) so vector edges remain crisp at any DPI, and pauses automatically
- * when scrolled off screen.
+ * Size-adaptive Pixel avatar for sidebar lists, rails, chat headers, and
+ * agent rosters. Compact sizes (`<= 44px`) stay minimal and razor-sharp without
+ * sub-pixel noise; larger sizes show fuller holographic detail and props.
  */
 export default function PixelAvatar(props: PixelAvatarProps) {
   const uid = `pxa-${createUniqueId()}`
   const [root, setRoot] = createSignal<HTMLSpanElement>()
   const visible = createOnScreen(root)
+
+  // Track burrow transitions so an already-departed mount renders settled
+  // while live clicks play the crisp "zup!" dive-down or "zoot!" surface-up.
+  const [burrowAnim, setBurrowAnim] = createSignal<
+    "idle" | "diving" | "rising"
+  >("idle")
+  let hadInitialDeparted = false
+  let prevDeparted = false
+  let burrowTimer: ReturnType<typeof setTimeout> | undefined
+
+  createEffect(
+    () => !!props.departed,
+    (departed) => {
+      if (!hadInitialDeparted) {
+        hadInitialDeparted = true
+        prevDeparted = departed
+        return
+      }
+      if (departed === prevDeparted) return
+      prevDeparted = departed
+      if (burrowTimer !== undefined) clearTimeout(burrowTimer)
+      setBurrowAnim(departed ? "diving" : "rising")
+      burrowTimer = setTimeout(
+        () => setBurrowAnim("idle"),
+        departed ? 240 : 380
+      )
+    }
+  )
+  onCleanup(() => {
+    if (burrowTimer !== undefined) clearTimeout(burrowTimer)
+  })
 
   const look = createMemo(() =>
     pixelLookFor({
@@ -858,11 +1082,13 @@ export default function PixelAvatar(props: PixelAvatarProps) {
     })
   )
 
+  const compact = () => props.size <= COMPACT_SIZE_THRESHOLD
   const palette = () => PIXEL_PALETTES[look().color]
   const shapePath = () => SHAPE_PATHS[look().shape]
   const face = () => faceKindFor(props.mood, props.working)
   // Staggered blink offset per agent so a list of Pixels never blinks in unison.
   const blinkDelay = () => `-${((fnv1a(props.id || "main") % 58) / 10).toFixed(1)}s`
+  const viewBox = () => (compact() ? "-4 -4 108 108" : "-14 -20 128 136")
 
   return (
     <span
@@ -870,14 +1096,20 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       class={[
         "pixel-avatar",
         {
+          "pixel-avatar--compact": compact(),
           "pixel-avatar--working": !!props.working,
           "pixel-avatar--active": !!props.active,
+          "pixel-avatar--departed": !!props.departed,
+          "pixel-avatar--diving": burrowAnim() === "diving",
+          "pixel-avatar--rising": burrowAnim() === "rising",
         },
       ]}
       data-pixel-color={look().color}
       data-pixel-shape={look().shape}
       data-pixel-prop={look().prop}
       data-pixel-face={face()}
+      data-pixel-tier={compact() ? "compact" : "detailed"}
+      data-departed={props.departed ? "true" : undefined}
       data-working={props.working ? "" : undefined}
       data-motion={visible() ? "running" : "paused"}
       style={{
@@ -892,111 +1124,210 @@ export default function PixelAvatar(props: PixelAvatarProps) {
     >
       <svg
         class="pixel-avatar__svg"
-        viewBox="-14 -20 128 136"
+        viewBox={viewBox()}
         width={props.size}
         height={props.size}
         overflow="visible"
         aria-hidden="true"
       >
         <defs>
-          <radialGradient
-            id={`${uid}-fill`}
-            cx="36%"
-            cy="30%"
-            r="72%"
-            fx="34%"
-            fy="28%"
+          <Show
+            when={compact()}
+            fallback={
+              <radialGradient
+                id={`${uid}-fill`}
+                cx="36%"
+                cy="30%"
+                r="72%"
+                fx="34%"
+                fy="28%"
+              >
+                <stop
+                  offset="0%"
+                  stop-color={palette().mid}
+                  stop-opacity="0.92"
+                />
+                <stop
+                  offset="68%"
+                  stop-color={palette().core}
+                  stop-opacity="0.96"
+                />
+                <stop
+                  offset="100%"
+                  stop-color={palette().mid}
+                  stop-opacity="0.72"
+                />
+              </radialGradient>
+            }
           >
-            <stop offset="0%" stop-color={palette().mid} stop-opacity="0.92" />
-            <stop offset="68%" stop-color={palette().core} stop-opacity="0.96" />
-            <stop offset="100%" stop-color={palette().mid} stop-opacity="0.72" />
-          </radialGradient>
+            <linearGradient
+              id={`${uid}-fill`}
+              x1="20%"
+              y1="8%"
+              x2="82%"
+              y2="94%"
+            >
+              <stop offset="0%" stop-color={palette().compactTop} />
+              <stop offset="100%" stop-color={palette().compactBottom} />
+            </linearGradient>
+          </Show>
           <clipPath id={`${uid}-clip`}>
             <path d={shapePath()} />
           </clipPath>
+          {/* Horizon clip for the "zup!" burrow-down / "zoot!" surface-up animation */}
+          <clipPath id={`${uid}-burrow-clip`}>
+            <rect x="-24" y="-28" width="148" height="106" />
+          </clipPath>
         </defs>
 
-        {/* Soft luminous halo ring while active or working */}
-        <Show when={props.working || props.active}>
+        {/* Quiet recessed burrow pad shown while Pixel is live on stage in the chat */}
+        <g class="pixel-avatar__burrow" aria-hidden="true">
+          <ellipse
+            class="pixel-avatar__burrow-well"
+            cx="50"
+            cy="75"
+            rx="27"
+            ry="7.5"
+            fill={palette().core}
+            fill-opacity="0.55"
+          />
+          <ellipse
+            class="pixel-avatar__burrow-rim"
+            cx="50"
+            cy="75"
+            rx="27"
+            ry="7.5"
+            fill="none"
+            stroke={palette().accent}
+            stroke-width="2.6"
+          />
+          <ellipse
+            class="pixel-avatar__burrow-ripple"
+            cx="50"
+            cy="75"
+            rx="32"
+            ry="9.5"
+            fill="none"
+            stroke={palette().rim}
+            stroke-width="2"
+          />
+        </g>
+
+        {/* Soft halo ring only for larger cards or while compact agent is working */}
+        <Show
+          when={
+            !props.departed &&
+            (props.working || (!compact() && props.active))
+          }
+        >
           <circle
             class="pixel-avatar__halo"
             cx="50"
-            cy="52"
-            r="48"
+            cy="50"
+            r={compact() ? "47" : "48"}
             fill="none"
             stroke={palette().rim}
-            stroke-width={props.working ? "2.4" : "1.8"}
-            opacity={props.working ? "0.55" : "0.28"}
+            stroke-width={props.working ? "2.6" : "1.8"}
+            opacity={props.working ? "0.52" : "0.26"}
           />
         </Show>
 
-        {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
-        <g data-sway="">
-          <PixelPropBehind prop={look().prop} palette={palette()} />
+        {/* Clip at the burrow horizon only while departed/animating so idle/hover stays unclipped */}
+        <g
+          clip-path={
+            props.departed || burrowAnim() !== "idle"
+              ? `url(#${uid}-burrow-clip)`
+              : undefined
+          }
+        >
+          <g class="pixel-avatar__burrow-body">
+            {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
+            <g data-sway="">
+              <Show when={!compact()}>
+                <PixelPropBehind prop={look().prop} palette={palette()} />
+              </Show>
 
-          {/* Holographic head body + inner pixel grid + gloss */}
-          <path d={shapePath()} fill={`url(#${uid}-fill)`} />
-          <g clip-path={`url(#${uid}-clip)`} opacity="0.95">
-            <path
-              d="M 24 0 V 100 M 41 0 V 100 M 59 0 V 100 M 76 0 V 100 M 0 26 H 100 M 0 43 H 100 M 0 60 H 100 M 0 77 H 100"
-              stroke={palette().grid}
-              stroke-width="1.35"
-              fill="none"
-            />
-            <ellipse
-              cx="36"
-              cy="25"
-              rx="22"
-              ry="10"
-              transform="rotate(-18 36 25)"
-              fill="#FFFFFF"
-              opacity="0.14"
-            />
+              {/* Head body */}
+              <path d={shapePath()} fill={`url(#${uid}-fill)`} />
+
+              {/* Subtle grid + gloss only at larger sizes (> 44px) */}
+              <Show when={!compact()}>
+                <g clip-path={`url(#${uid}-clip)`} opacity="0.9">
+                  <path
+                    d="M 24 0 V 100 M 41 0 V 100 M 59 0 V 100 M 76 0 V 100 M 0 26 H 100 M 0 43 H 100 M 0 60 H 100 M 0 77 H 100"
+                    stroke={palette().grid}
+                    stroke-width="1.35"
+                    fill="none"
+                  />
+                  <ellipse
+                    cx="36"
+                    cy="25"
+                    rx="22"
+                    ry="10"
+                    transform="rotate(-18 36 25)"
+                    fill="#FFFFFF"
+                    opacity="0.14"
+                  />
+                </g>
+              </Show>
+
+              {/* Crisp silhouette rim */}
+              <path
+                d={shapePath()}
+                fill="none"
+                stroke={palette().rim}
+                stroke-width={compact() ? "4.2" : "3.6"}
+                stroke-linejoin="round"
+              />
+
+              <Show
+                when={compact()}
+                fallback={<PixelFaceDetailed face={face()} />}
+              >
+                <PixelFaceCompact face={face()} />
+              </Show>
+
+              <Show when={!compact()}>
+                <PixelPropFront prop={look().prop} palette={palette()} />
+              </Show>
+            </g>
           </g>
-          <path
-            d={shapePath()}
-            fill="none"
-            stroke={palette().rim}
-            stroke-width="3.6"
-            stroke-linejoin="round"
-          />
-
-          <PixelFace face={face()} working={props.working} />
-          <PixelPropFront prop={look().prop} palette={palette()} />
         </g>
 
-        {/* Ambient pixel sparkles — twinkle softly while working */}
-        <g class="pixel-avatar__bits">
-          <rect
-            class="pixel-avatar__bit pixel-avatar__bit--a"
-            x="92"
-            y="8"
-            width="5"
-            height="5"
-            rx="1"
-            fill={palette().rim}
-          />
-          <rect
-            class="pixel-avatar__bit pixel-avatar__bit--b"
-            x="2"
-            y="14"
-            width="4"
-            height="4"
-            rx="1"
-            fill={palette().rim}
-          />
-          <Show when={props.working}>
+        {/* Ambient pixel sparkles only on larger avatars (> 44px) */}
+        <Show when={!compact() && !props.departed}>
+          <g class="pixel-avatar__bits">
             <rect
-              class="pixel-avatar__bit pixel-avatar__bit--c"
-              x="95"
-              y="22"
-              width="3.5"
-              height="3.5"
-              rx="0.8"
-              fill="#FFFFFF"
+              class="pixel-avatar__bit pixel-avatar__bit--a"
+              x="92"
+              y="8"
+              width="5"
+              height="5"
+              rx="1"
+              fill={palette().rim}
             />
-          </Show>
-        </g>
+            <rect
+              class="pixel-avatar__bit pixel-avatar__bit--b"
+              x="2"
+              y="14"
+              width="4"
+              height="4"
+              rx="1"
+              fill={palette().rim}
+            />
+            <Show when={props.working}>
+              <rect
+                class="pixel-avatar__bit pixel-avatar__bit--c"
+                x="95"
+                y="22"
+                width="3.5"
+                height="3.5"
+                rx="0.8"
+                fill="#FFFFFF"
+              />
+            </Show>
+          </g>
+        </Show>
       </svg>
     </span>
   )

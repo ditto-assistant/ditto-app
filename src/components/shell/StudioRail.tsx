@@ -25,6 +25,11 @@ import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
+import {
+  announceSidebarBurrow,
+  pixelStageKeyFor,
+  stagedPixelAgentId,
+} from "@/lib/pixelStage"
 import { shouldShowChatHistory } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
@@ -152,11 +157,20 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
+    announceSidebarBurrow(pixelStageKeyFor(agent))
     if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
       surfaces.openThread(mainThreadOf(agent))
     }
+  }
+  const isDeparted = (agent: ChatAgent): boolean => {
+    if (
+      typeof agent.metadata.logoKey === "string" &&
+      agent.metadata.logoKey.length > 0
+    )
+      return false
+    return isActive(agent) && stagedPixelAgentId() === pixelStageKeyFor(agent)
   }
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main" ? t(msg("Ditto")) : agent.name
@@ -301,6 +315,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               size={32}
               working={working().has(main().id)}
               active={isActive(main())}
+              departed={isDeparted(main())}
             />
           </RailItem>
         )}
@@ -346,6 +361,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               size={32}
               working={working().has(agent().id)}
               active={isActive(agent())}
+              departed={isDeparted(agent())}
             />
           </RailItem>
         )}

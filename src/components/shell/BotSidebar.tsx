@@ -32,6 +32,11 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { activeChatEmote } from "@/lib/chatEmote"
+import {
+  announceSidebarBurrow,
+  pixelStageKeyFor,
+  stagedPixelAgentId,
+} from "@/lib/pixelStage"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
@@ -484,10 +489,24 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main" ? t(msg("Ditto")) : agent.name
 
+  const isDeparted = (agent: ChatAgent): boolean => {
+    if (
+      typeof agent.metadata.logoKey === "string" &&
+      agent.metadata.logoKey.length > 0
+    )
+      return false
+    if (!isShownActive(agent)) return false
+    return (
+      pendingAgentId() === agent.id ||
+      stagedPixelAgentId() === pixelStageKeyFor(agent)
+    )
+  }
+
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
-  const openBot = (agent: ChatAgent): void =>
+  const openBot = (agent: ChatAgent): void => {
+    announceSidebarBurrow(pixelStageKeyFor(agent))
     openAfterPaint(agent.id, () => {
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
@@ -498,6 +517,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       }
       props.onNavigate?.()
     })
+  }
   const openRecent = (agent: ChatAgent, session: Session): void => {
     dropPendingOpen()
     threads.registerThreadMetadata(session, [agent])
@@ -762,6 +782,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                       size={40}
                       working={isWorking(main())}
                       active={isShownActive(main())}
+                      departed={isDeparted(main())}
                       mood={
                         activeChatEmote(
                           main().kgId || null,
@@ -965,6 +986,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                 size={36}
                                 working={isWorking(agent())}
                                 active={isShownActive(agent())}
+                                departed={isDeparted(agent())}
                               />
                               <span class="bot-row__copy">
                                 <span class="bot-row__name">

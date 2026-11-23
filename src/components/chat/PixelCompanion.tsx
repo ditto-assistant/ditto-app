@@ -13,12 +13,23 @@ import {
   type ChatEmoteMotion,
   defaultMotionForMood,
 } from "@/lib/chatEmote"
+import {
+  claimPixelStage,
+  latestSidebarBurrow,
+  releasePixelStage,
+} from "@/lib/pixelStage"
 import { computePixelRenderVals } from "./pixelEngine"
 import "./PixelCompanion.css"
 
 export interface PixelCompanionProps {
   graphId?: string | null
   sessionId?: string | null
+  /** Stable sidebar/stage identity (`"main"` for Main Ditto or custom agent id). */
+  agentKey?: string
+  /** Optional holographic accent tint matching the active agent's Pixel colour. */
+  tint?: string
+  /** Optional deep core fill colour matching the active agent's Pixel palette. */
+  coreColor?: string
   /** True while the composer textarea has focus. */
   composerFocused: boolean
   /** Current text in the composer (drives typing gaze & curious mood). */
@@ -52,9 +63,87 @@ export function PixelCompanion(props: PixelCompanionProps) {
   const [pitch, setPitch] = createSignal(0)
   const [serverHoldExpired, setServerHoldExpired] = createSignal(false)
 
+  // Two-phase "zup → zoot" stage choreography:
+  // When an agent is selected from the sidebar, Phase 1 ("zup!") ducks the
+  // sidebar avatar into its burrow (~170ms), then Phase 2 ("zoot!") springs
+  // Pixel up above the composer rim in the newly selected agent's hue.
+  const stageKey = () => props.agentKey ?? "main"
+  const [stagePhase, setStagePhase] = createSignal<
+    "ready" | "burrowed" | "zooting"
+  >("ready")
+  const [displayTint, setDisplayTint] = createSignal("#5CE1E6")
+  const [displayCore, setDisplayCore] = createSignal("#0B2236")
+
   const reducedMotion = () =>
     typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+
+  let zootDelayTimer: ReturnType<typeof setTimeout> | undefined
+  let zootSettleTimer: ReturnType<typeof setTimeout> | undefined
+  let prevStageKey: string | undefined
+  let claimedKey: string | null = null
+
+  const clearZootTimers = () => {
+    if (zootDelayTimer !== undefined) clearTimeout(zootDelayTimer)
+    if (zootSettleTimer !== undefined) clearTimeout(zootSettleTimer)
+    zootDelayTimer = undefined
+    zootSettleTimer = undefined
+  }
+
+  createEffect(
+    () => [stageKey(), props.tint ?? "#5CE1E6", props.coreColor ?? "#0B2236"] as const,
+    ([key, nextTint, nextCore]) => {
+      claimedKey = key
+      claimPixelStage(key)
+
+      const now =
+        typeof performance !== "undefined" ? performance.now() : Date.now()
+      const burrow = latestSidebarBurrow()
+      const recentSidebarBurrow =
+        burrow !== null && burrow.agentId === key && now - burrow.at < 320
+      const switchedAgent = prevStageKey !== undefined && prevStageKey !== key
+      prevStageKey = key
+
+      if (reducedMotion() || (!switchedAgent && !recentSidebarBurrow)) {
+        clearZootTimers()
+        setDisplayTint(nextTint)
+        setDisplayCore(nextCore)
+        setStagePhase("ready")
+        return
+      }
+
+      clearZootTimers()
+      // If mounting fresh after a sidebar click, jump straight to the new hue
+      // below the rim; if switching from another visible agent, let the old
+      // agent duck down first before swapping colours and popping up.
+      if (!switchedAgent) {
+        setDisplayTint(nextTint)
+        setDisplayCore(nextCore)
+      }
+      setStagePhase("burrowed")
+
+      const remaining = recentSidebarBurrow
+        ? Math.max(80, Math.round(170 - (now - burrow.at)))
+        : 160
+
+      zootDelayTimer = setTimeout(() => {
+        setDisplayTint(nextTint)
+        setDisplayCore(nextCore)
+        setStagePhase("zooting")
+        zootSettleTimer = setTimeout(() => {
+          setStagePhase("ready")
+        }, 440)
+      }, remaining)
+    }
+  )
+
+  onCleanup(() => {
+    clearZootTimers()
+    if (claimedKey !== null) {
+      releasePixelStage(claimedKey)
+      claimedKey = null
+    }
+  })
 
   // Track responsive size from CSS --px-w / viewport width
   createEffect(
@@ -116,11 +205,18 @@ export function PixelCompanion(props: PixelCompanionProps) {
     return RISE.eyes
   })
 
-  const isLedgeLit = createMemo(() => riseAmount() >= RISE.out - 8)
+  const isLedgeLit = createMemo(
+    () =>
+      stagePhase() === "zooting" ||
+      (stagePhase() !== "burrowed" && riseAmount() >= RISE.out - 8)
+  )
 
   const rigTranslateY = createMemo(() => {
     const w = size()
     const clipH = w * 1.4
+    if (stagePhase() === "burrowed") {
+      return `${(clipH + 14).toFixed(2)}px`
+    }
     const k = w / 124
     return `${(clipH - riseAmount() * k).toFixed(2)}px`
   })
@@ -256,6 +352,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
       pitch: pitch(),
       size: size(),
       uid,
+      tint: displayTint(),
       animPhaseSeconds:
         typeof performance !== "undefined" ? performance.now() / 1000 : 0,
     })
@@ -264,7 +361,8 @@ export function PixelCompanion(props: PixelCompanionProps) {
   return (
     <>
       <div
-        class={`pixel-companion-ledge ${isLedgeLit() ? "is-on" : ""}`}
+        class={`pixel-companion-ledge ${isLedgeLit() ? "is-on" : ""} ${stagePhase() === "zooting" ? "is-zoot-flash" : ""}`}
+        style={{ "--px-ledge-color": displayTint() }}
         aria-hidden="true"
       />
       <div
@@ -272,10 +370,12 @@ export function PixelCompanion(props: PixelCompanionProps) {
         class="pixel-companion-clip"
         data-testid="pixel-companion"
         data-pixel-mood={effectiveMood()}
+        data-pixel-stage={stagePhase()}
+        data-pixel-agent={stageKey()}
         aria-hidden="true"
       >
         <div
-          class="pixel-companion-rig"
+          class={`pixel-companion-rig ${stagePhase() === "burrowed" ? "is-burrowing" : ""} ${stagePhase() === "zooting" ? "is-zooting" : ""}`}
           style={{ transform: `translateY(${rigTranslateY()})` }}
         >
           <div ref={fxRef} class="pixel-companion-fx">
@@ -320,8 +420,16 @@ export function PixelCompanion(props: PixelCompanionProps) {
                       stop-color={vals().tint}
                       stop-opacity="0.5"
                     />
-                    <stop offset="0.78" stop-color="#14465A" stop-opacity="0.73" />
-                    <stop offset="1" stop-color="#0B2236" stop-opacity="0.77" />
+                    <stop
+                      offset="0.78"
+                      stop-color={displayCore()}
+                      stop-opacity="0.73"
+                    />
+                    <stop
+                      offset="1"
+                      stop-color={displayCore()}
+                      stop-opacity="0.82"
+                    />
                   </radialGradient>
                   <radialGradient id={vals().rimId} cx="50%" cy="50%" r="50%">
                     <stop offset="0" stop-color={vals().tint} stop-opacity="0" />

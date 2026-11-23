@@ -213,7 +213,10 @@ import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { BittensorInferenceIndicator } from "@/components/chat/BittensorInferenceIndicator"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import { PIXEL_PALETTES, pixelLookFor } from "@/components/shell/PixelAvatar"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
+import { pixelStageKeyFor } from "@/lib/pixelStage"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -4332,6 +4335,51 @@ export default function SendMessage(props: SendMessageProps) {
       !showUsageLimitCard() &&
       ["chat", "new-chat", "temporary"].includes(mainSurface())
   )
+  const activePixelAgent = createMemo(() => {
+    const pending = pendingAgentThread()
+    const list = sidebarAgents?.() ?? []
+    const pendingIsMain =
+      pending?.agentId === "main" ||
+      list.some(
+        (agent) => agent.id === pending?.agentId && agent.kind === "main"
+      )
+    if (pending && !pending.main && !pendingIsMain && !activeThreadId()) {
+      return list.find((agent) => agent.id === pending.agentId)
+    }
+    return activeBotFor(activeThreadId(), threadSessions(), list)
+  })
+  const activePixelStage = createMemo(() => {
+    const bot = activePixelAgent()
+    if (
+      !bot ||
+      bot.kind === "main" ||
+      (typeof bot.metadata.logoKey === "string" &&
+        bot.metadata.logoKey.length > 0)
+    ) {
+      return {
+        agentKey: "main",
+        tint: PIXEL_PALETTES.tide.accent,
+        coreColor: PIXEL_PALETTES.tide.core,
+      }
+    }
+    const look = pixelLookFor({
+      id: bot.id,
+      kind: bot.kind,
+      name: bot.name,
+      description:
+        typeof bot.metadata.description === "string"
+          ? bot.metadata.description
+          : "",
+      paperLook: storedPaperLook(bot.metadata.avatar),
+    })
+    const palette = PIXEL_PALETTES[look.color]
+    return {
+      agentKey: pixelStageKeyFor(bot),
+      tint: palette.accent,
+      coreColor: palette.core,
+    }
+  })
+
   // The bot this composer talks to, by name, when it is not Main Ditto:
   // "Message Ditto" in another bot's chat misdirects the reader.
   const activeBotName = createMemo((): string => {
@@ -10391,6 +10439,9 @@ export default function SendMessage(props: SendMessageProps) {
             <PixelCompanion
               graphId={resolvedActiveKgID()!}
               sessionId={activeThreadId() ?? MAIN_SESSION_ID}
+              agentKey={activePixelStage().agentKey}
+              tint={activePixelStage().tint}
+              coreColor={activePixelStage().coreColor}
               composerFocused={isTextareaFocused()}
               draftText={composerText()}
               isStreaming={isSessionStreaming(

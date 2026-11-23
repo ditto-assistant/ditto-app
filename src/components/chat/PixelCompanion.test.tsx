@@ -1,14 +1,24 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { render, screen } from "@solidjs/testing-library"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
+import {
+  announceSidebarBurrow,
+  resetPixelStage,
+  stagedPixelAgentId,
+} from "@/lib/pixelStage"
 import { PixelCompanion } from "./PixelCompanion"
 import { computePixelRenderVals } from "./pixelEngine"
 
 describe("PixelCompanion", () => {
   beforeEach(() => {
     resetChatEmotes()
+    resetPixelStage()
     flush()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it("peeks bashfully on an empty unfocused chat and warms up on focus", () => {
@@ -95,5 +105,61 @@ describe("PixelCompanion", () => {
       animPhaseSeconds: 0.5,
     })
     expect(cool.fxFace.length).toBeGreaterThan(0)
+  })
+
+  it("claims the Pixel stage and runs the burrowed -> zooting -> ready handoff on agent switch", () => {
+    vi.useFakeTimers()
+    const [agentKey, setAgentKey] = createSignal("main")
+    const [tint, setTint] = createSignal("#5CE1E6")
+
+    const { unmount } = render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId={agentKey()}
+        agentKey={agentKey()}
+        tint={tint()}
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={true}
+      />
+    ))
+    expect(stagedPixelAgentId()).toBe("main")
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "ready"
+    )
+
+    // Phase 1 ("zup!"): user clicks another agent in the sidebar.
+    announceSidebarBurrow("agent-ops")
+    setAgentKey("agent-ops")
+    setTint("#F5C451")
+    flush()
+
+    expect(stagedPixelAgentId()).toBe("agent-ops")
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "burrowed"
+    )
+
+    // Phase 2 ("zoot!"): after the sidebar dive finishes, Pixel springs up.
+    vi.advanceTimersByTime(180)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "zooting"
+    )
+
+    // Settles back to ready after the spring overshoot completes.
+    vi.advanceTimersByTime(460)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "ready"
+    )
+
+    unmount()
+    flush()
+    expect(stagedPixelAgentId()).toBeNull()
   })
 })

@@ -51,20 +51,17 @@
 }
 
 .bot-primary__card:hover {
-  border-color: color-mix(in srgb, #5ce1e6 28%, var(--app-line));
-  background: color-mix(in srgb, #5ce1e6 7%, color-mix(in srgb, var(--app-ink) 4%, transparent));
+  border-color: color-mix(in srgb, var(--app-ink) 18%, var(--app-line));
+  background: var(--app-control-hover);
 }
 
 .bot-primary__card[aria-current="page"] {
-  border-color: color-mix(in srgb, #5ce1e6 34%, transparent);
-  background: linear-gradient(
-    115deg,
-    color-mix(in srgb, #5ce1e6 14%, transparent) 0%,
-    color-mix(in srgb, var(--app-ink) 9%, transparent) 100%
+  border-color: color-mix(in srgb, #5ce1e6 26%, var(--app-line));
+  background: color-mix(
+    in srgb,
+    #5ce1e6 6%,
+    color-mix(in srgb, var(--app-ink) 8%, transparent)
   );
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, #7bf2f5 18%, transparent),
-    0 4px 16px -6px color-mix(in srgb, #5ce1e6 28%, transparent);
 }
 
 .bot-primary__copy {

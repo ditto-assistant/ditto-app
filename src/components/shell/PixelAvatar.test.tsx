@@ -119,4 +119,32 @@ describe("PixelAvatar", () => {
       container.querySelector(".pixel-avatar")?.getAttribute("data-pixel-face")
     ).toBe("joy")
   })
+
+  it("uses minimal compact rendering at sidebar sizes and detailed props at larger sizes", () => {
+    const { container: small } = render(() => (
+      <PixelAvatar id="a2" name="Writer" size={36} />
+    ))
+    const smallRoot = small.querySelector(".pixel-avatar")!
+    expect(smallRoot.getAttribute("data-pixel-tier")).toBe("compact")
+    expect(smallRoot.querySelector(".pixel-avatar__prop")).toBeNull()
+    expect(smallRoot.querySelector(".pixel-avatar__bits")).toBeNull()
+
+    const { container: large } = render(() => (
+      <PixelAvatar id="a2" name="Writer" size={64} />
+    ))
+    const largeRoot = large.querySelector(".pixel-avatar")!
+    expect(largeRoot.getAttribute("data-pixel-tier")).toBe("detailed")
+    expect(largeRoot.querySelector(".pixel-avatar__prop")).not.toBeNull()
+    expect(largeRoot.querySelector(".pixel-avatar__bits")).not.toBeNull()
+  })
+
+  it("burrows down when departed and rises back when returning to the sidebar", () => {
+    const { container } = render(() => (
+      <PixelAvatar id="main" kind="main" size={40} departed />
+    ))
+    const root = container.querySelector(".pixel-avatar")!
+    expect(root.getAttribute("data-departed")).toBe("true")
+    expect(root.classList.contains("pixel-avatar--departed")).toBe(true)
+    expect(root.querySelector(".pixel-avatar__burrow")).not.toBeNull()
+  })
 })
