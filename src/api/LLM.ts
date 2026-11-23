@@ -479,6 +479,8 @@ export async function prompt(opts: {
    * Auto turn (older backends: only when Auto chose the strongest model).
    */
   onModelRouting?: (routing: unknown) => void
+  /** Realtime Pixel emote classified by Jev (`chat.emote`). */
+  onChatEmote?: (emote: unknown) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
@@ -751,6 +753,12 @@ export async function prompt(opts: {
             case "model.routing": {
               // Backend sends: EventContent{Data: ModelRouting} -> {"data": {...}}
               opts.onModelRouting?.(eventData?.data)
+              break
+            }
+
+            case "chat.emote": {
+              // Backend sends: EventContent{Data: ChatEmote} -> {"data": {...}}
+              opts.onChatEmote?.(eventData?.data)
               break
             }
 

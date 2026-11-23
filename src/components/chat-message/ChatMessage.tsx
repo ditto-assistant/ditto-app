@@ -75,6 +75,7 @@ import SenderTag, {
 } from "./SenderTag"
 import VoiceAgentMessageLabel from "./VoiceAgentMessageLabel"
 import { isVoiceAgentMessage } from "@/lib/voiceAgentMessage"
+import { useThinkingAgentName } from "./thinkingAgentContext"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -245,6 +246,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     props.messageOrigin !== "mcp" &&
     isVoiceAgentMessage({ metadata: props.memoryMetadata })
   const t = useT()
+  const assistantDisplayName = useThinkingAgentName()
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const compose = useComposeContext()
 
@@ -1109,16 +1111,32 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     genUIEnabled={props.genUIEnabled}
                                     isMessageStreaming={isStreaming()}
                                     compactAssistant
+                                    hideToolDetails={isAssistantBubble()}
                                     answerBubble={isAssistantBubble()}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
                                     feed={feedFor("output")}
-                                    // The start line while the reply starts
-                                    // (from before its first part), then
-                                    // what Ditto recalled, which stays.
+                                    // Consumer main chat keeps the feed free of
+                                    // developer routing/tool noise: clean sender
+                                    // label + Memory Orb card, and clean typing
+                                    // dots while working. Developer/code frames
+                                    // keep ReplyStartLine and Details.
                                     header={
                                       <>
-                                        <Show when={isStreaming()}>
+                                        <Show when={isAssistantBubble()}>
+                                          <div
+                                            class="chat-assistant-who not-prose"
+                                            data-testid="chat-assistant-who"
+                                          >
+                                            {assistantDisplayName()}
+                                          </div>
+                                        </Show>
+                                        <Show
+                                          when={
+                                            isStreaming() &&
+                                            !isAssistantBubble()
+                                          }
+                                        >
                                           <ReplyStartLine
                                             decision={props.autoDecision}
                                             started={agentStarted()}

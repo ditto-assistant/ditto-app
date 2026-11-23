@@ -597,8 +597,8 @@ describe("BotSidebar", () => {
       ...document.querySelectorAll(".agent-avatar[data-working]"),
     ]
     expect(working).toHaveLength(6)
-    const animated = document.querySelectorAll(".paper-avatar--working")
-    expect(animated).toHaveLength(5)
+    const animated = document.querySelectorAll(".pixel-avatar--working")
+    expect(animated).toHaveLength(6)
     // The live mark names who is thinking (DITTO-1996), not "Replying".
     expect(screen.getByLabelText("Ditto is thinking…")).toBeInTheDocument()
     expect(screen.getByLabelText("Agent a1 is thinking…")).toBeInTheDocument()
@@ -609,7 +609,7 @@ describe("BotSidebar", () => {
         el.textContent?.includes(`Agent ${id}`)
       )!
       expect(row.querySelector(".agent-avatar[data-working]")).toBeNull()
-      expect(row.querySelector("svg.paper-avatar")).not.toBeNull()
+      expect(row.querySelector(".pixel-avatar")).not.toBeNull()
     }
   })
 

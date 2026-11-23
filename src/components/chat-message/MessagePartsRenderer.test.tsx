@@ -5025,6 +5025,88 @@ describe("suggested team", () => {
   })
 })
 
+describe("MessagePartsRenderer hideToolDetails (consumer main chat)", () => {
+  afterEach(cleanup)
+
+  it("suppresses expandable tool details and reasoning while preserving final prose", () => {
+    const parts: ContentV2[] = [
+      { type: "reasoning", content: "Internal developer chain of thought" },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "tc-1",
+          name: "google_search",
+          args: '{"query":"tokyo ramen"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "tc-1",
+          output: '{"results":[{"title":"Fuunji"}]}',
+        },
+      },
+      { type: "text", content: "Try Fuunji in Shinjuku for tsukemen." },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="consumer-main"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(
+      screen.getByText("Try Fuunji in Shinjuku for tsukemen.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Details/i)).toBeNull()
+    expect(screen.queryByText(/google_search/i)).toBeNull()
+    expect(screen.queryByText(/Internal developer chain of thought/i)).toBeNull()
+    expect(screen.queryByTestId("chat-typing-dots")).toBeNull()
+  })
+
+  it("shows clean typing dots while streaming before any parts arrive", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[]}
+        keyPrefix="consumer-empty-streaming"
+        compactAssistant
+        hideToolDetails
+        isMessageStreaming
+      />
+    ))
+    expect(screen.getByTestId("chat-typing-dots")).toBeInTheDocument()
+  })
+
+  it("shows clean typing dots while streaming tool calls before primary output arrives", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "tc-2",
+          name: "google_search",
+          args: '{"query":"weather"}',
+        },
+      },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="consumer-streaming"
+        compactAssistant
+        hideToolDetails
+        isMessageStreaming
+      />
+    ))
+    expect(screen.getByTestId("chat-typing-dots")).toBeInTheDocument()
+    expect(screen.queryByText(/Working/i)).toBeNull()
+    expect(screen.queryByText(/Details/i)).toBeNull()
+  })
+})
+
 // DITTO-3080: chat runs in Code Mode by default, where a card's result has a
 // synthetic call id and names its tool only on the backend-stamped transport.
 describe.each([true, false])(

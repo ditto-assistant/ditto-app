@@ -13451,5 +13451,15 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Remembered": "已回想",
+  "Couldn't load memories.": "无法加载记忆。",
+  "Ditto is replying": "Ditto 正在回复",
+  "What's on your mind?": "在想什么呢？",
+  "Remember something for me": "帮我记住一件事",
+  "Start a conversation": "开始对话",
+  "Tell it once. It remembers, so you never explain yourself twice.": "说一次就记住，再也不用重复解释。",
+  "Suggested prompts": "推荐提示",
+  "Plan a small surprise": "策划一个小惊喜",
+  "Draft a card": "起草一张卡片"
 }

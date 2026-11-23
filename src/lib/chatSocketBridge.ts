@@ -690,6 +690,7 @@ export function promptStatusThreadWaiting(event: ChatSocketEvent): {
 const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
+  "chat.emote",
   "chat.usage",
   "chat.compaction",
   "seed.memories",
@@ -779,6 +780,7 @@ export type StreamEventPlan =
         | "artifact-present"
         | "prompt-moderation"
         | "model-routing"
+        | "chat-emote"
         | "compaction"
       data: unknown
     } & StreamIdentityPlan)
@@ -1111,7 +1113,9 @@ export function planStreamEvent(
                       ? "prompt-moderation"
                       : event.type === "model.routing"
                         ? "model-routing"
-                        : null
+                        : event.type === "chat.emote"
+                          ? "chat-emote"
+                          : null
   if (dataPhase) {
     return {
       kind: "stream",

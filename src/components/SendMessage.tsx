@@ -22,6 +22,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
 import {
   activeGraphTargetMatches,
+  useActiveGraphKgID,
   useActiveGraphState,
   writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
@@ -199,6 +200,11 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { BittensorInferenceIndicator } from "@/components/chat/BittensorInferenceIndicator"
+import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import { PIXEL_PALETTES, pixelLookFor } from "@/components/shell/PixelAvatar"
+import { applyChatEmoteEvent } from "@/lib/chatEmote"
+import { pixelStageKeyFor } from "@/lib/pixelStage"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -800,6 +806,7 @@ export default function SendMessage(props: SendMessageProps) {
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
+  const resolvedActiveKgID = useActiveGraphKgID()
   const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
   const composerWriteBlockedReason = () => {
@@ -1626,6 +1633,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { isMobile, isTablet, isIOS, isAndroid, isMac, isPWA, safeAreaBottom } =
     getPlatformInfo()
   const {
+    messages: conversationMessages,
     setRollbackData,
     addOptimisticMessage,
     addCommandMessage,
@@ -3781,6 +3789,55 @@ export default function SendMessage(props: SendMessageProps) {
       !showUsageLimitCard() &&
       ["chat", "new-chat", "temporary"].includes(mainSurface())
   )
+  const activePixelAgent = createMemo(() => {
+    const pending = pendingAgentThread()
+    const list = sidebarAgents?.() ?? []
+    const pendingIsMain =
+      pending?.agentId === "main" ||
+      list.some(
+        (agent) => agent.id === pending?.agentId && agent.kind === "main"
+      )
+    if (pending && !pending.main && !pendingIsMain && !activeThreadId()) {
+      return list.find((agent) => agent.id === pending.agentId)
+    }
+    return activeBotFor(activeThreadId(), threadSessions(), list)
+  })
+  const activePixelStage = createMemo(() => {
+    const bot = activePixelAgent()
+    if (
+      !bot ||
+      bot.kind === "main" ||
+      (typeof bot.metadata.logoKey === "string" &&
+        bot.metadata.logoKey.length > 0)
+    ) {
+      return {
+        agentKey: "main",
+        shape: "round" as const,
+        tint: PIXEL_PALETTES.tide.accent,
+        rimColor: "#B9F6F8",
+        coreColor: PIXEL_PALETTES.tide.core,
+      }
+    }
+    const look = pixelLookFor({
+      id: bot.id,
+      kind: bot.kind,
+      name: bot.name,
+      description:
+        typeof bot.metadata.description === "string"
+          ? bot.metadata.description
+          : "",
+      paperLook: storedPaperLook(bot.metadata.avatar),
+    })
+    const palette = PIXEL_PALETTES[look.color]
+    return {
+      agentKey: pixelStageKeyFor(bot),
+      shape: look.shape,
+      tint: palette.accent,
+      rimColor: palette.rim,
+      coreColor: palette.core,
+    }
+  })
+
   // The bot this composer talks to, by name, when it is not Main Ditto:
   // "Message Ditto" in another bot's chat misdirects the reader.
   const activeBotName = createMemo((): string => {
@@ -6098,6 +6155,10 @@ export default function SendMessage(props: SendMessageProps) {
             setAutoDecision(routing)
             announceStrongestModel(routing, t)
           },
+          onChatEmote: (emote) => {
+            if (!sameSubmissionAccount()) return
+            applyChatEmoteEvent(targetThreadId, target.kgID, emote)
+          },
           onPairID: (id) => {
             if (!sameSubmissionAccount()) return
             placementPairIds.add(id)
@@ -8396,6 +8457,33 @@ export default function SendMessage(props: SendMessageProps) {
               : undefined,
           }}
         >
+          <Show
+            when={
+              !accountTransitionMasked() &&
+              !codeChromeActive() &&
+              resolvedActiveKgID() !== undefined
+            }
+          >
+            <PixelCompanion
+              graphId={resolvedActiveKgID()!}
+              sessionId={activeThreadId() ?? MAIN_SESSION_ID}
+              agentKey={activePixelStage().agentKey}
+              shape={activePixelStage().shape}
+              tint={activePixelStage().tint}
+              rimColor={activePixelStage().rimColor}
+              coreColor={activePixelStage().coreColor}
+              composerFocused={isTextareaFocused()}
+              draftText={composerText()}
+              isStreaming={isSessionStreaming(
+                activeThreadId() ?? MAIN_SESSION_ID,
+                resolvedActiveKgID()!
+              )}
+              hasMessages={
+                typeof conversationMessages === "function" &&
+                (conversationMessages()?.length ?? 0) > 0
+              }
+            />
+          </Show>
           <Show when={stopRequestHere()}>
             <p
               class="col-span-full px-2 py-1 text-sm text-muted-foreground"
