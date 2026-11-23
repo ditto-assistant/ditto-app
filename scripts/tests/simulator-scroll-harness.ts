@@ -9982,7 +9982,7 @@ async function main() {
           return {
             ...metrics,
             retainedDraft: true,
-            visibleQueueLabel: true,
+            visibleSendControlHasNoQueueLabel: true,
             leakedApiRequests,
           }
         },
