@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "See when replies use Bittensor",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Identify Bittensor providers in replies",
+          "description": "Replies handled by Bittensor providers now show the provider name and subnet in their details, so you can see which service generated the response."
+        },
+        {
+          "type": "new",
+          "title": "View the Bittensor model indicator",
+          "description": "When Ditto enables the Bittensor inference feature for your account, an indicator appears beside the model selector and explains which providers can serve your replies."
+        }
+      ]
+    }
+  ]
+}

@@ -53853,6 +53853,330 @@
     "Draft a card": {
       "hash": "08ed7ddc0ecaf777",
       "source": "Draft a card"
+    },
+    "A companion that reacts as you chat": {
+      "source": "A companion that reacts as you chat",
+      "hash": "fcd223a1e1f9d6d1"
+    },
+    "Answered on Home": {
+      "source": "Answered on Home",
+      "hash": "706533e1bb6c8930"
+    },
+    "Answered turns from personal Home can now appear in your Main conversation with their cards, so you can revisit them alongside your chat history. Open a card built from live data to return to Home and view it there.": {
+      "source": "Answered turns from personal Home can now appear in your Main conversation with their cards, so you can revisit them alongside your chat history. Open a card built from live data to return to Home and view it there.",
+      "hash": "c4b2cfd395988463"
+    },
+    "Auto recognizes Claude Haiku 5.5's capabilities": {
+      "source": "Auto recognizes Claude Haiku 5.5's capabilities",
+      "hash": "cb78c1692e964047"
+    },
+    "Bittensor inference": {
+      "source": "Bittensor inference",
+      "hash": "c57d620204aa8480"
+    },
+    "Bittensor inference providers serve your replies: Chutes, GM, Engy and Instant.": {
+      "source": "Bittensor inference providers serve your replies: Chutes, GM, Engy and Instant.",
+      "hash": "ecd736fc7632e4eb"
+    },
+    "Chat no longer has a separate queue panel. When Ditto is replying, follow-up messages now steer the current conversation instead of waiting in a queue for a later turn.": {
+      "source": "Chat no longer has a separate queue panel. When Ditto is replying, follow-up messages now steer the current conversation instead of waiting in a queue for a later turn.",
+      "hash": "ddee01aa33a760e0"
+    },
+    "Couldn't check saved logins for this site": {
+      "source": "Couldn't check saved logins for this site",
+      "hash": "b4178b48b3ddb0a4"
+    },
+    "Couldn't unlock that login": {
+      "source": "Couldn't unlock that login",
+      "hash": "2d66dd5ff3ea5d7a"
+    },
+    "Ditto uses Claude Haiku 5.5's capability details when deciding which messages Auto can handle, helping it account for what the model supports when routing your request.": {
+      "source": "Ditto uses Claude Haiku 5.5's capability details when deciding which messages Auto can handle, helping it account for what the model supports when routing your request.",
+      "hash": "d65b6da1b45ae177"
+    },
+    "Enter your vault passphrase to let Ditto type it into the page for this chat. The password never reaches the model or the transcript.": {
+      "source": "Enter your vault passphrase to let Ditto type it into the page for this chat. The password never reaches the model or the transcript.",
+      "hash": "26ea437bb0b68a51"
+    },
+    "Find Home answers in Main": {
+      "source": "Find Home answers in Main",
+      "hash": "66ab887a68ebeb7a"
+    },
+    "Follow streaming replies more smoothly": {
+      "source": "Follow streaming replies more smoothly",
+      "hash": "ececf88396638909"
+    },
+    "Give each agent a distinct look": {
+      "source": "Give each agent a distinct look",
+      "hash": "5fb276306d1b0ace"
+    },
+    "Identify Bittensor providers in replies": {
+      "source": "Identify Bittensor providers in replies",
+      "hash": "2249bc9cfda4e8ab"
+    },
+    "Jump straight into your conversation": {
+      "source": "Jump straight into your conversation",
+      "hash": "8d68e48e003cd61e"
+    },
+    "Keep Home answers with your conversation": {
+      "source": "Keep Home answers with your conversation",
+      "hash": "24055e96b177b4fa"
+    },
+    "Keep Quick Search results steady": {
+      "source": "Keep Quick Search results steady",
+      "hash": "56fca1af52034b41"
+    },
+    "Keep your selection as more results load": {
+      "source": "Keep your selection as more results load",
+      "hash": "b492bbaf0a860488"
+    },
+    "Know when Ditto can decrypt a sealed secret": {
+      "source": "Know when Ditto can decrypt a sealed secret",
+      "hash": "8ec11dcbe4ca7d1c"
+    },
+    "Let Auto handle more messages": {
+      "source": "Let Auto handle more messages",
+      "hash": "5e654c3206518b9f"
+    },
+    "Login saved. Ask Ditto to sign in again.": {
+      "source": "Login saved. Ask Ditto to sign in again.",
+      "hash": "105dd9dd84fa58e3"
+    },
+    "Long replies now update only the Markdown and table content that has changed as Ditto writes, helping the conversation stay responsive while preserving formatting.": {
+      "source": "Long replies now update only the Markdown and table content that has changed as Ditto writes, helping the conversation stay responsive while preserving formatting.",
+      "hash": "da98b87bdd0a5499"
+    },
+    "Main Ditto and your custom agents now have recognizable Pixel avatars in the sidebar. Each agent's color, shape, and optional accessories carry through to its chat companion.": {
+      "source": "Main Ditto and your custom agents now have recognizable Pixel avatars in the sidebar. Each agent's color, shape, and optional accessories carry through to its chat companion.",
+      "hash": "c262213e41081993"
+    },
+    "Meet Pixel in your chats": {
+      "source": "Meet Pixel in your chats",
+      "hash": "cfa3c8f18239399d"
+    },
+    "New chats now open directly to the conversation feed and composer. Home's chat actions take you to your Main conversation, including its history, instead of starting a blank draft.": {
+      "source": "New chats now open directly to the conversation feed and composer. Home's chat actions take you to your Main conversation, including its history, instead of starting a blank draft.",
+      "hash": "7f8764e71665452f"
+    },
+    "on": {
+      "source": "on",
+      "hash": "b8d31e852725afb1"
+    },
+    "On Bittensor · {{provider}}": {
+      "source": "On Bittensor · {{provider}}",
+      "hash": "912b7d4a19d16aaa"
+    },
+    "Only usable while you're here to unlock it. Ditto's servers can't open it while you're away, and scheduled runs can't use it.": {
+      "source": "Only usable while you're here to unlock it. Ditto's servers can't open it while you're away, and scheduled runs can't use it.",
+      "hash": "daf121096051ff11"
+    },
+    "Open chats without the welcome screen": {
+      "source": "Open chats without the welcome screen",
+      "hash": "aa1c7d6052f3d54d"
+    },
+    "Open remembered details from a reply": {
+      "source": "Open remembered details from a reply",
+      "hash": "50771387a3d11138"
+    },
+    "Open vault settings": {
+      "source": "Open vault settings",
+      "hash": "dd7e5eb0c0e1c81c"
+    },
+    "Pixel now appears beside the composer, looking toward your typing and reacting to the conversation as Ditto replies. The companion follows your active agent when you switch chats.": {
+      "source": "Pixel now appears beside the composer, looking toward your typing and reacting to the conversation as Ditto replies. The companion follows your active agent when you switch chats.",
+      "hash": "ce192ba42176ebf8"
+    },
+    "Read replies as they arrive": {
+      "source": "Read replies as they arrive",
+      "hash": "b5626b7fb873f1b4"
+    },
+    "Replies handled by Bittensor providers now show the provider name and subnet in their details, so you can see which service generated the response.": {
+      "source": "Replies handled by Bittensor providers now show the provider name and subnet in their details, so you can see which service generated the response.",
+      "hash": "ac342f86a016f01f"
+    },
+    "Replies that use memories now show a cleaner memory card with clickable details. Expand the card to see more memories and open one to review it.": {
+      "source": "Replies that use memories now show a cleaner memory card with clickable details. Expand the card to see more memories and open one to review it.",
+      "hash": "0978714975d3dc64"
+    },
+    "Revisit what Ditto remembered": {
+      "source": "Revisit what Ditto remembered",
+      "hash": "866c8a50445fdd42"
+    },
+    "Save a login for": {
+      "source": "Save a login for",
+      "hash": "fa9251361bdf3f08"
+    },
+    "Saved login details are unavailable. Ask Ditto to try again.": {
+      "source": "Saved login details are unavailable. Ask Ditto to try again.",
+      "hash": "435be5e03cadd5dc"
+    },
+    "Saved logins can't be used in this chat. Ask Ditto in a regular chat.": {
+      "source": "Saved logins can't be used in this chat. Ask Ditto in a regular chat.",
+      "hash": "fe616949b6eb4755"
+    },
+    "See clearer Markdown while a reply streams": {
+      "source": "See clearer Markdown while a reply streams",
+      "hash": "4f20a351f2a66ac7"
+    },
+    "See how sealed secrets work": {
+      "source": "See how sealed secrets work",
+      "hash": "c88dd5cd6ab12e8f"
+    },
+    "See it on Home": {
+      "source": "See it on Home",
+      "hash": "f27e0af79e276a7b"
+    },
+    "See long replies update with less flicker": {
+      "source": "See long replies update with less flicker",
+      "hash": "7269a9ab1c386f24"
+    },
+    "See when replies use Bittensor": {
+      "source": "See when replies use Bittensor",
+      "hash": "abee7ac043babc41"
+    },
+    "See your selected space sooner": {
+      "source": "See your selected space sooner",
+      "hash": "3bfe6390c457d1e6"
+    },
+    "Send follow-ups directly in chat": {
+      "source": "Send follow-ups directly in chat",
+      "hash": "25b61861b8723a9a"
+    },
+    "Set up your vault to save logins": {
+      "source": "Set up your vault to save logins",
+      "hash": "da8e2fd5609b1475"
+    },
+    "Settings matches stay in place while agent and workflow results load, and stronger matches appear first. Your highlighted result stays selected, so pressing Enter opens the item you chose.": {
+      "source": "Settings matches stay in place while agent and workflow results load, and stronger matches appear first. Your highlighted result stays selected, so pressing Enter opens the item you chose.",
+      "hash": "345a39c30bbe0d58"
+    },
+    "Settings now explains that sealing keeps a secret protected while you're away, but unlocking sends your passphrase to Ditto's servers so they can decrypt it. The contents aren't encrypted in a way that keeps them inaccessible to Ditto.": {
+      "source": "Settings now explains that sealing keeps a secret protected while you're away, but unlocking sends your passphrase to Ditto's servers so they can decrypt it. The contents aren't encrypted in a way that keeps them inaccessible to Ditto.",
+      "hash": "47efa28bd32a9d8a"
+    },
+    "Sign in yourself in the live view below. Ditto's browser stays signed in, so next time it opens this site already logged in.": {
+      "source": "Sign in yourself in the live view below. Ditto's browser stays signed in, so next time it opens this site already logged in.",
+      "hash": "6589fba60bd79e75"
+    },
+    "Signed in with your saved login": {
+      "source": "Signed in with your saved login",
+      "hash": "6db16aaba2b3bba2"
+    },
+    "Steer a reply while Ditto is busy": {
+      "source": "Steer a reply while Ditto is busy",
+      "hash": "14754b421417374b"
+    },
+    "Switch spaces without waiting": {
+      "source": "Switch spaces without waiting",
+      "hash": "9757fc21b96377ff"
+    },
+    "Tables now appear while Ditto writes them, and styled text and formatting stay intact in streaming replies.": {
+      "source": "Tables now appear while Ditto writes them, and styled text and formatting stay intact in streaming replies.",
+      "hash": "92b5b131e9eb391b"
+    },
+    "That saved login isn't for this site": {
+      "source": "That saved login isn't for this site",
+      "hash": "035cd2c16d8e2c8e"
+    },
+    "The header and sidebar now update promptly when you switch spaces, even while background data refreshes. You can continue in the selected space without waiting for those refreshes to finish.": {
+      "source": "The header and sidebar now update promptly when you switch spaces, even while background data refreshes. You can continue in the selected space without waiting for those refreshes to finish.",
+      "hash": "fe15accdfb6de6af"
+    },
+    "Unlock": {
+      "source": "Unlock",
+      "hash": "4ac709aa58bcfe5d"
+    },
+    "Unlock a saved login": {
+      "source": "Unlock a saved login",
+      "hash": "f1f172ddd7bb5c11"
+    },
+    "Unlock saved logins from chat": {
+      "source": "Unlock saved logins from chat",
+      "hash": "b1c692df687acb15"
+    },
+    "Unlocked for this chat.": {
+      "source": "Unlocked for this chat.",
+      "hash": "2aef895bba282b46"
+    },
+    "Use saved logins while browsing": {
+      "source": "Use saved logins while browsing",
+      "hash": "cffb4267d24896d3"
+    },
+    "Use your saved login": {
+      "source": "Use your saved login",
+      "hash": "14004efc30e7b209"
+    },
+    "View the Bittensor model indicator": {
+      "source": "View the Bittensor model indicator",
+      "hash": "689282d2e55c6a7c"
+    },
+    "When a browser task needs a saved login, enter its passphrase in the chat to unlock that login for the current conversation. If no login is available, you can save one for the site or set up your vault, then continue with the page.": {
+      "source": "When a browser task needs a saved login, enter its passphrase in the chat to unlock that login for the current conversation. If no login is available, you can save one for the site or set up your vault, then continue with the page.",
+      "hash": "bd588bd307982a12"
+    },
+    "When Ditto enables the Bittensor inference feature for your account, an indicator appears beside the model selector and explains which providers can serve your replies.": {
+      "source": "When Ditto enables the Bittensor inference feature for your account, an indicator appears beside the model selector and explains which providers can serve your replies.",
+      "hash": "8b899a256af70a0d"
+    },
+    "Catch me up": {
+      "hash": "2f15d1b39446c681",
+      "source": "Catch me up"
+    },
+    "Couldn't send that right now. Try again.": {
+      "hash": "8a3591ddabb1be14",
+      "source": "Couldn't send that right now. Try again."
+    },
+    "Help me reply to whoever's waiting": {
+      "hash": "a36d806ec8d2ced3",
+      "source": "Help me reply to whoever's waiting"
+    },
+    "Here's where things stand.": {
+      "hash": "8a358fb69b10ae05",
+      "source": "Here's where things stand."
+    },
+    "Hi {{name}}, here's where things stand.": {
+      "hash": "2610bca511c4b20e",
+      "source": "Hi {{name}}, here's where things stand."
+    },
+    "Home now opens your Main conversation with an overview of what happened while you were away, what's waiting, and your recent chats and photos. Choose a suggested reply to send it directly to Main.": {
+      "hash": "19ed0858c0d2db1b",
+      "source": "Home now opens your Main conversation with an overview of what happened while you were away, what's waiting, and your recent chats and photos. Choose a suggested reply to send it directly to Main."
+    },
+    "Pick up where we left off on \"{{title}}\"": {
+      "hash": "3893dc8ebfb0abc7",
+      "source": "Pick up where we left off on \"{{title}}\""
+    },
+    "Recent chats": {
+      "hash": "2ccfecbca1011bad",
+      "source": "Recent chats"
+    },
+    "Recent photos": {
+      "hash": "44ebe7d6cd1559c0",
+      "source": "Recent photos"
+    },
+    "See your Home overview in the conversation": {
+      "hash": "856f93efc9d2b82a",
+      "source": "See your Home overview in the conversation"
+    },
+    "Start from Home in your Main chat": {
+      "hash": "0a1921595ab3ee97",
+      "source": "Start from Home in your Main chat"
+    },
+    "Suggested replies": {
+      "hash": "ad9bf4351095386d",
+      "source": "Suggested replies"
+    },
+    "Walk me through what you finished": {
+      "hash": "be625206b471d7e5",
+      "source": "Walk me through what you finished"
+    },
+    "What needs my OK?": {
+      "hash": "c3956b904cf8a2ae",
+      "source": "What needs my OK?"
+    },
+    "What should I focus on today?": {
+      "hash": "a5096eaa68cf8324",
+      "source": "What should I focus on today?"
     }
   }
 }
