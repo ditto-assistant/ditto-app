@@ -998,6 +998,8 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
                 normalizedError.includes("anthropic")
               ? "Claude"
               : normalizedError.includes("google ai") ||
+                  normalizedError.includes("google-ai") ||
+                  normalizedError.includes("generativelanguage") ||
                   normalizedError.includes("gemini")
                 ? "Google AI"
                 : normalizedError.includes("engy")

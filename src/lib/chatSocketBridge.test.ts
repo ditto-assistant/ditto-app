@@ -2617,6 +2617,23 @@ describe("provider authentication recovery", () => {
     expect(text).toContain("Settings → Models")
   })
 
+  it("recognizes google-ai and generativelanguage aliases on authentication failures", () => {
+    for (const raw of [
+      "google-ai rejected credentials",
+      "generativelanguage API key invalid",
+    ]) {
+      const text = streamErrorDisplayMessage(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          code: "provider_authentication_failed",
+          error: raw,
+        })
+      )
+      expect(text).toContain("Google AI rejected the API key")
+      expect(text).toContain("Settings → Models")
+    }
+  })
+
   it("falls back to generic provider label for untagged provider_authentication_failed", () => {
     const text = streamErrorDisplayMessage(
       ChatSocketEventSchema.parse({
