@@ -1420,6 +1420,8 @@ export function useThreadSearch(
   onCleanup(() => clearTimeout(debounceTimer))
 
   const searchQuery = debouncedSearchQuery
+  const canSearch = () =>
+    !!user()?.uid && activeKgID() !== undefined && (options.enabled?.() ?? true)
 
   const search = useInfiniteQuery<ChatSidebarList, Error>(() => ({
     queryKey: searchSessionsKey(
@@ -1470,11 +1472,7 @@ export function useThreadSearch(
         agentCursor: agentsDone ? undefined : lastPage.agentNextCursor,
       } satisfies SidebarSearchPageParam
     },
-    enabled:
-      !!user()?.uid &&
-      activeKgID() !== undefined &&
-      (options.enabled?.() ?? true) &&
-      (options.includeEmpty || searchQuery().length > 0),
+    enabled: canSearch() && (options.includeEmpty || searchQuery().length > 0),
     staleTime: 60 * 1000,
     gcTime: 10 * 60 * 1000,
     retry: false,
@@ -1552,6 +1550,7 @@ export function useThreadSearch(
     sessions,
     agents,
     settledQuery: searchQuery,
+    isEnabled: canSearch,
     isPending: () => search.isPending,
     isFetching: () => search.isFetching,
     hasNextPage: () => !!search.hasNextPage,

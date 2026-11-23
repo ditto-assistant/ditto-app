@@ -347,6 +347,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       presentedOpen() &&
       hasSection("agents") &&
       !!normalizedThreadTerm() &&
+      (serverThreadSearch.isEnabled?.() ?? true) &&
       (!serverThreadsCurrent() || serverThreadSearch.isPending())
   )
 

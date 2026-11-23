@@ -178,6 +178,7 @@ const mockThreadSearchState = {
     connections?: unknown[]
   }>,
   settledQuery: undefined as undefined | string,
+  isEnabled: true,
   isPending: false,
   hasNextPage: false,
   isFetching: false,
@@ -342,6 +343,10 @@ vi.mock("@/hooks/useThreads", () => ({
         threadSearchSignals.version()
         return mockThreadSearchState.settledQuery
       },
+      isEnabled: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.isEnabled
+      },
       isPending: () => {
         threadSearchSignals.version()
         return mockThreadSearchState.isPending
@@ -477,6 +482,7 @@ describe("QuickSearch keyboard navigation", () => {
     mockThreadSearchState.sessions = []
     mockThreadSearchState.agents = []
     mockThreadSearchState.settledQuery = undefined
+    mockThreadSearchState.isEnabled = true
     mockThreadSearchState.isPending = false
     mockExtraSettingsItems.length = 0
     threadSearchSignals.setActiveThreadId(null)
@@ -1942,6 +1948,22 @@ describe("QuickSearch keyboard navigation", () => {
     mockThreadSearchState.isPending = false
     threadSearchSignals.bump()
     flush()
+    expect(screen.getByTestId("quick-search-empty")).toBeVisible()
+  })
+
+  it("does not keep thread loading stuck when server thread search is disabled", async () => {
+    mockThreadSearchState.settledQuery = ""
+    mockThreadSearchState.isEnabled = false
+    mockThreadSearchState.isPending = true
+
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "unresolved-scope" } })
+    flush()
+
     expect(screen.getByTestId("quick-search-empty")).toBeVisible()
   })
 })
