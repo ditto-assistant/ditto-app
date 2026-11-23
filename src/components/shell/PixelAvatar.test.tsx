@@ -1,5 +1,5 @@
 import { render } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import PixelAvatar, {
   PIXEL_COLORS,
@@ -139,12 +139,48 @@ describe("PixelAvatar", () => {
   })
 
   it("burrows down when departed and rises back when returning to the sidebar", () => {
+    vi.useFakeTimers()
+    const [departed, setDeparted] = createSignal(false)
+    const [working, setWorking] = createSignal(false)
+    const [active, setActive] = createSignal(false)
+
     const { container } = render(() => (
-      <PixelAvatar id="main" kind="main" size={40} departed />
+      <PixelAvatar
+        id="main"
+        kind="main"
+        size={40}
+        departed={departed()}
+        working={working()}
+        active={active()}
+      />
     ))
     const root = container.querySelector(".pixel-avatar")!
+    expect(root.classList.contains("pixel-avatar--working")).toBe(false)
+    expect(root.classList.contains("pixel-avatar--active")).toBe(false)
+
+    // Reactive Solid 2.0 array class bindings update live on prop changes.
+    setWorking(true)
+    setActive(true)
+    flush()
+    expect(root.classList.contains("pixel-avatar--working")).toBe(true)
+    expect(root.classList.contains("pixel-avatar--active")).toBe(true)
+
+    // Diving class stays active past the 350ms burrow ripple (70ms delay + 280ms duration).
+    setDeparted(true)
+    flush()
     expect(root.getAttribute("data-departed")).toBe("true")
     expect(root.classList.contains("pixel-avatar--departed")).toBe(true)
+    expect(root.classList.contains("pixel-avatar--diving")).toBe(true)
     expect(root.querySelector(".pixel-avatar__burrow")).not.toBeNull()
+
+    vi.advanceTimersByTime(300)
+    flush()
+    expect(root.classList.contains("pixel-avatar--diving")).toBe(true)
+
+    vi.advanceTimersByTime(70)
+    flush()
+    expect(root.classList.contains("pixel-avatar--diving")).toBe(false)
+
+    vi.useRealTimers()
   })
 })

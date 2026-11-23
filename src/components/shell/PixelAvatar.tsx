@@ -728,88 +728,89 @@ function PixelFaceCompact(props: { face: FaceKind; rimColor: string }) {
         </Match>
       </Switch>
 
-      {/* Eyes positioned slightly below center for Pixel's cute forehead ratio */}
-      <g
-        class="pixel-avatar__eyes"
-        transform={`translate(${eyeShiftX()} ${eyeShiftY()})`}
-      >
-        <Switch
-          fallback={
-            <>
+      {/* Eyes positioned slightly below center for Pixel's cute forehead ratio.
+          Outer group applies SVG user-unit gaze offset so the CSS blink
+          animation on `.pixel-avatar__eyes` does not override it. */}
+      <g transform={`translate(${eyeShiftX()} ${eyeShiftY()})`}>
+        <g class="pixel-avatar__eyes">
+          <Switch
+            fallback={
+              <>
+                <ellipse
+                  cx="37.5"
+                  cy="53"
+                  rx="5.2"
+                  ry="6.1"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  stroke-width="3.2"
+                />
+                <ellipse
+                  cx="62.5"
+                  cy="53"
+                  rx="5.2"
+                  ry="6.1"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  stroke-width="3.2"
+                />
+              </>
+            }
+          >
+            <Match when={props.face === "joy"}>
+              <path
+                d="M 32 54 Q 37.5 46.5 43 54"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="3.5"
+                stroke-linecap="round"
+              />
+              <path
+                d="M 57 54 Q 62.5 46.5 68 54"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="3.5"
+                stroke-linecap="round"
+              />
+            </Match>
+            <Match when={props.face === "surprised"}>
               <ellipse
                 cx="37.5"
-                cy="53"
-                rx="5.2"
-                ry="6.1"
+                cy="52"
+                rx="6"
+                ry="7"
                 fill="none"
                 stroke="#FFFFFF"
                 stroke-width="3.2"
               />
               <ellipse
                 cx="62.5"
-                cy="53"
-                rx="5.2"
-                ry="6.1"
+                cy="52"
+                rx="6"
+                ry="7"
                 fill="none"
                 stroke="#FFFFFF"
                 stroke-width="3.2"
               />
-            </>
-          }
-        >
-          <Match when={props.face === "joy"}>
-            <path
-              d="M 32 54 Q 37.5 46.5 43 54"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.5"
-              stroke-linecap="round"
-            />
-            <path
-              d="M 57 54 Q 62.5 46.5 68 54"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.5"
-              stroke-linecap="round"
-            />
-          </Match>
-          <Match when={props.face === "surprised"}>
-            <ellipse
-              cx="37.5"
-              cy="52"
-              rx="6"
-              ry="7"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.2"
-            />
-            <ellipse
-              cx="62.5"
-              cy="52"
-              rx="6"
-              ry="7"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.2"
-            />
-          </Match>
-          <Match when={props.face === "sleepy"}>
-            <path
-              d="M 32 54 Q 37.5 57.5 43 54"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.2"
-              stroke-linecap="round"
-            />
-            <path
-              d="M 57 54 Q 62.5 57.5 68 54"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.2"
-              stroke-linecap="round"
-            />
-          </Match>
-        </Switch>
+            </Match>
+            <Match when={props.face === "sleepy"}>
+              <path
+                d="M 32 54 Q 37.5 57.5 43 54"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="3.2"
+                stroke-linecap="round"
+              />
+              <path
+                d="M 57 54 Q 62.5 57.5 68 54"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="3.2"
+                stroke-linecap="round"
+              />
+            </Match>
+          </Switch>
+        </g>
       </g>
 
       {/* Subtle soft cheek blushes matching PixelCompanion */}
@@ -931,87 +932,86 @@ function PixelFaceDetailed(props: { face: FaceKind }) {
         </Match>
       </Switch>
 
-      <g
-        class="pixel-avatar__eyes"
-        transform={`translate(${eyeShiftX()} ${eyeShiftY()})`}
-      >
-        <Switch
-          fallback={
-            <>
+      <g transform={`translate(${eyeShiftX()} ${eyeShiftY()})`}>
+        <g class="pixel-avatar__eyes">
+          <Switch
+            fallback={
+              <>
+                <circle
+                  cx="36"
+                  cy="51"
+                  r="7.2"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  stroke-width="3.2"
+                />
+                <circle cx="37.8" cy="49.5" r="2.2" fill="#FFFFFF" />
+                <circle
+                  cx="64"
+                  cy="51"
+                  r="7.2"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  stroke-width="3.2"
+                />
+                <circle cx="65.8" cy="49.5" r="2.2" fill="#FFFFFF" />
+              </>
+            }
+          >
+            <Match when={props.face === "joy"}>
+              <path
+                d="M 28 53 Q 36 43 44 53"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="3.8"
+                stroke-linecap="round"
+              />
+              <path
+                d="M 56 53 Q 64 43 72 53"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="3.8"
+                stroke-linecap="round"
+              />
+            </Match>
+            <Match when={props.face === "surprised"}>
               <circle
                 cx="36"
-                cy="51"
-                r="7.2"
+                cy="50"
+                r="8.4"
                 fill="none"
                 stroke="#FFFFFF"
-                stroke-width="3.2"
+                stroke-width="3.4"
               />
-              <circle cx="37.8" cy="49.5" r="2.2" fill="#FFFFFF" />
+              <circle cx="36" cy="50" r="2.6" fill="#FFFFFF" />
               <circle
                 cx="64"
-                cy="51"
-                r="7.2"
+                cy="50"
+                r="8.4"
                 fill="none"
                 stroke="#FFFFFF"
-                stroke-width="3.2"
+                stroke-width="3.4"
               />
-              <circle cx="65.8" cy="49.5" r="2.2" fill="#FFFFFF" />
-            </>
-          }
-        >
-          <Match when={props.face === "joy"}>
-            <path
-              d="M 28 53 Q 36 43 44 53"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.8"
-              stroke-linecap="round"
-            />
-            <path
-              d="M 56 53 Q 64 43 72 53"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.8"
-              stroke-linecap="round"
-            />
-          </Match>
-          <Match when={props.face === "surprised"}>
-            <circle
-              cx="36"
-              cy="50"
-              r="8.4"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.4"
-            />
-            <circle cx="36" cy="50" r="2.6" fill="#FFFFFF" />
-            <circle
-              cx="64"
-              cy="50"
-              r="8.4"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.4"
-            />
-            <circle cx="64" cy="50" r="2.6" fill="#FFFFFF" />
-          </Match>
-          <Match when={props.face === "sleepy"}>
-            <path
-              d="M 29 52 Q 36 56 43 52"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.4"
-              stroke-linecap="round"
-            />
-            <path
-              d="M 57 52 Q 64 56 71 52"
-              fill="none"
-              stroke="#FFFFFF"
-              stroke-width="3.4"
-              stroke-linecap="round"
-            />
-          </Match>
-        </Switch>
+              <circle cx="64" cy="50" r="2.6" fill="#FFFFFF" />
+            </Match>
+            <Match when={props.face === "sleepy"}>
+              <path
+                d="M 29 52 Q 36 56 43 52"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="3.4"
+                stroke-linecap="round"
+              />
+              <path
+                d="M 57 52 Q 64 56 71 52"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="3.4"
+                stroke-linecap="round"
+              />
+            </Match>
+          </Switch>
+        </g>
       </g>
 
       <ellipse cx="25" cy="61" rx="4.2" ry="2.4" fill="#FFFFFF" opacity="0.22" />
@@ -1123,9 +1123,10 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       prevDeparted = departed
       if (burrowTimer !== undefined) clearTimeout(burrowTimer)
       setBurrowAnim(departed ? "diving" : "rising")
+      // Keep diving class active past the burrow ripple (70ms delay + 280ms duration).
       burrowTimer = setTimeout(
         () => setBurrowAnim("idle"),
-        departed ? 240 : 380
+        departed ? 360 : 380
       )
     }
   )

@@ -4358,7 +4358,9 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       return {
         agentKey: "main",
+        shape: "round" as const,
         tint: PIXEL_PALETTES.tide.accent,
+        rimColor: "#B9F6F8",
         coreColor: PIXEL_PALETTES.tide.core,
       }
     }
@@ -4375,7 +4377,9 @@ export default function SendMessage(props: SendMessageProps) {
     const palette = PIXEL_PALETTES[look.color]
     return {
       agentKey: pixelStageKeyFor(bot),
+      shape: look.shape,
       tint: palette.accent,
+      rimColor: palette.rim,
       coreColor: palette.core,
     }
   })
@@ -10440,7 +10444,9 @@ export default function SendMessage(props: SendMessageProps) {
               graphId={resolvedActiveKgID()!}
               sessionId={activeThreadId() ?? MAIN_SESSION_ID}
               agentKey={activePixelStage().agentKey}
+              shape={activePixelStage().shape}
               tint={activePixelStage().tint}
+              rimColor={activePixelStage().rimColor}
               coreColor={activePixelStage().coreColor}
               composerFocused={isTextareaFocused()}
               draftText={composerText()}

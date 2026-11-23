@@ -121,7 +121,7 @@ export function useBrowserLogins() {
 
 // --- Invalidation -----------------------------------------------------------
 
-function useInvalidateSecrets() {
+export function useInvalidateSecrets() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return () => {

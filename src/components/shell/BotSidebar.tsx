@@ -506,8 +506,8 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
-    announceSidebarBurrow(pixelStageKeyFor(agent))
     openAfterPaint(agent.id, () => {
+      announceSidebarBurrow(pixelStageKeyFor(agent))
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
         threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [

@@ -451,7 +451,7 @@
   overflow: visible;
 }
 .paper-avatar--working [data-sway],
-.agent-avatar[data-working]:not([data-paper]) [data-sway] {
+.agent-avatar[data-working]:not([data-paper]):not([data-pixel]) [data-sway] {
   transform-box: view-box;
   transform-origin: 50% 85%;
   animation: paper-work-body 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
@@ -460,7 +460,7 @@
   /* The drop is 0.05em of the avatar, as a share of the face's own box. */
   --paper-sway-drop: 6.4%;
 }
-.agent-avatar[data-working]:not([data-paper]) [data-sway] {
+.agent-avatar[data-working]:not([data-paper]):not([data-pixel]) [data-sway] {
   --paper-sway-drop: 3.4%;
 }
 .paper-avatar__tap {
@@ -473,7 +473,9 @@
   animation-play-state: paused;
 }
 /* As specific as the rule above, and later, so the pause wins. */
-.agent-avatar[data-working][data-motion="paused"]:not([data-paper])
+.agent-avatar[data-working][data-motion="paused"]:not([data-paper]):not(
+    [data-pixel]
+  )
   [data-sway] {
   animation-play-state: paused;
 }
@@ -506,7 +508,7 @@
      is less specific than the rule that starts the animation. */
   .paper-avatar--working *,
   .paper-avatar--working [data-sway],
-  .agent-avatar[data-working]:not([data-paper]) [data-sway] {
+  .agent-avatar[data-working]:not([data-paper]):not([data-pixel]) [data-sway] {
     animation: none;
   }
   .paper-avatar--working [data-sway] {

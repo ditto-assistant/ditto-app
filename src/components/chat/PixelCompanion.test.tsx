@@ -110,6 +110,7 @@ describe("PixelCompanion", () => {
   it("claims the Pixel stage and runs the burrowed -> zooting -> ready handoff on agent switch", () => {
     vi.useFakeTimers()
     const [agentKey, setAgentKey] = createSignal("main")
+    const [shape, setShape] = createSignal<"round" | "ears">("round")
     const [tint, setTint] = createSignal("#5CE1E6")
 
     const { unmount } = render(() => (
@@ -117,6 +118,7 @@ describe("PixelCompanion", () => {
         graphId=""
         sessionId={agentKey()}
         agentKey={agentKey()}
+        shape={shape()}
         tint={tint()}
         composerFocused={false}
         draftText=""
@@ -129,10 +131,15 @@ describe("PixelCompanion", () => {
       "data-pixel-stage",
       "ready"
     )
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-shape",
+      "round"
+    )
 
     // Phase 1 ("zup!"): user clicks another agent in the sidebar.
     announceSidebarBurrow("agent-ops")
     setAgentKey("agent-ops")
+    setShape("ears")
     setTint("#F5C451")
     flush()
 
@@ -142,12 +149,17 @@ describe("PixelCompanion", () => {
       "burrowed"
     )
 
-    // Phase 2 ("zoot!"): after the sidebar dive finishes, Pixel springs up.
+    // Phase 2 ("zoot!"): after the sidebar dive finishes, Pixel springs up
+    // with the newly selected agent's matching head shape.
     vi.advanceTimersByTime(180)
     flush()
     expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
       "data-pixel-stage",
       "zooting"
+    )
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-shape",
+      "ears"
     )
 
     // Settles back to ready after the spring overshoot completes.

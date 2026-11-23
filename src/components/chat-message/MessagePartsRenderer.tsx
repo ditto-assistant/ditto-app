@@ -106,6 +106,11 @@ import {
 } from "@/lib/browserToolResult"
 import { BrowserSessionCard } from "./BrowserSessionCard"
 import {
+  BrowserLoginCard,
+  isBrowserLoginOutput,
+  parseBrowserLoginResult,
+} from "./BrowserLoginCard"
+import {
   BrowserActionApprovalCard,
   parseBrowserActionProposal,
 } from "./BrowserActionApprovalCard"
@@ -797,6 +802,7 @@ const isOtherGenerativeToolResult = (part: ContentV2) => {
   return (
     isGenerativeCardOutput(part.toolCallResponse?.output) ||
     !!findBrowserSessionInToolResult(part.toolCallResponse?.output) ||
+    isBrowserLoginOutput(part.toolCallResponse?.output) ||
     isAskUserQuestionResult(part.toolCallResponse?.output)
   )
 }
@@ -1566,6 +1572,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     if (getInteractiveToolResultRecord(part.toolCallResponse?.output))
       return false
     const { parsedOutput, isStringFallback } = parseToolResultOutput(part)
+    // The saved-login card waits on the person, with or without a live view.
+    if (
+      originToolName === "browser_login" &&
+      parseBrowserLoginResult(parsedOutput)
+    )
+      return false
     if (getToolResultError(parsedOutput, t, originToolName)) return true
     if (originToolName === "artifacts" && !isStringFallback) return false
     if (originToolName === "run_code" && !isStringFallback) return false
@@ -2413,6 +2425,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 result={toolSearchResult}
                 query={parseToolSearchQuery(toolArgs)}
               />
+            )
+          }
+        }
+
+        // In Code Mode the result has a synthetic call id, so the tool name is
+        // only on its backend-stamped transport (DITTO-3080).
+        if (
+          (originToolName ?? part.toolCallResponse?.originToolName) ===
+          "browser_login"
+        ) {
+          const login = parseBrowserLoginResult(parsedOutput)
+          if (login) {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "browser_login_unlock",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <BrowserLoginCard result={login} raw={parsedOutput} />
+              </CardOutcomeProvider>
             )
           }
         }
