@@ -15193,6 +15193,18 @@ describe("sending from Home without a draft", () => {
     await receipt
   })
 
+  it("sends a tapped suggested reply as the person's own message (DITTO-3082)", async () => {
+    setMainSurface("chat")
+    renderSendMessage()
+    const receipt = requestLivePrompt({
+      text: "Catch me up",
+      source: "suggestion",
+    })
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockPrompt.mock.calls[0]![0].voiceAgent).toBeFalsy()
+    await receipt
+  })
+
   it("holds an aside before consent and sends it once consent is given (DITTO-2776)", async () => {
     setMainSurface("new-chat")
     setConversationalOnboarding({ uid: "consent-test", stage: "consent" })

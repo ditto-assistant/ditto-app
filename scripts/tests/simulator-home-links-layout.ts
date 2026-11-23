@@ -39,7 +39,7 @@ const base = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173/").replace(
   /\/?$/,
   "/"
 )
-const target = `${base}?scenario=long-links`
+const target = `${base}?scenario=long-links&homeConcept=0`
 const shots = process.env.HOME_LINKS_SCREENSHOTS
 const reportPath =
   process.env.HOME_LINKS_REPORT ?? ".tmp/home-links-layout.json"

@@ -6983,12 +6983,17 @@ export default function SendMessage(props: SendMessageProps) {
   onSettled(() => {
     // Labelled "Voice Agent message" in the feed: it is the user's message,
     // but they did not type it (ditto-app#3910).
-    const stopListening = onLivePromptRequest(({ text, threadId }, control) =>
-      submitAside(
-        text,
-        { ...(threadId ? { targetThreadID: threadId } : {}), voiceAgent: true },
-        control
-      )
+    // A tapped suggested reply is the person's own choice: no label.
+    const stopListening = onLivePromptRequest(
+      ({ text, threadId, source }, control) =>
+        submitAside(
+          text,
+          {
+            ...(threadId ? { targetThreadID: threadId } : {}),
+            voiceAgent: source !== "suggestion",
+          },
+          control
+        )
     )
     return stopListening
   })
