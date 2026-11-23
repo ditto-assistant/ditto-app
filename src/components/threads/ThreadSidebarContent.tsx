@@ -232,10 +232,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   )
 
   // Background-stream indicator for the Main Agent (session id "main").
-  const mainIndicator = useAgentStreamIndicator(
-    () => MAIN_SESSION_ID,
-    () => queueSummaryQuery.dataUpdatedAt
-  )
+  const mainIndicator = useAgentStreamIndicator(() => MAIN_SESSION_ID)
 
   // The backend returns a synthetic "main" session (its queue/stream state);
   // it drives the fixed Main Agent item below, so drop it from the named list to
@@ -619,7 +616,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               handleNewAgentThread(folder().agentId, folder().label)
             }
             newThreadLabel={newThreadLabel(folder().label)}
-            queueRevision={() => queueSummaryQuery.dataUpdatedAt}
             {...folderProps()}
           />
         )
@@ -704,7 +700,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             hasNextPage={hasUnreadNextPage()}
             isFetching={isFetchingUnreadNextPage()}
             onLoadMore={() => void fetchNextUnreadPage()}
-            queueRevision={() => queueSummaryQuery.dataUpdatedAt}
             {...folderProps()}
           />
         </Show>
@@ -716,11 +711,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               !props.compact && "ml-[13px] border-l border-border/40 pl-1"
             )}
           >
-            <ThreadList
-              sessions={orderedMainThreads()}
-              queueRevision={() => queueSummaryQuery.dataUpdatedAt}
-              {...folderProps()}
-            />
+            <ThreadList sessions={orderedMainThreads()} {...folderProps()} />
           </div>
         </Show>
 
@@ -855,7 +846,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   onToggle={() =>
                     toggleFolder(group().key, group().sessions.length)
                   }
-                  queueRevision={() => queueSummaryQuery.dataUpdatedAt}
                   {...folderProps()}
                 />
               )
@@ -1002,7 +992,6 @@ function UnreadThreadsSection(
     hasNextPage: boolean
     isFetching: boolean
     onLoadMore: () => void
-    queueRevision: Accessor<number>
   }
 ) {
   const t = useT()
@@ -1019,7 +1008,6 @@ function UnreadThreadsSection(
         activeThreadId={props.activeThreadId}
         chatSurfaceIsSelected={props.chatSurfaceIsSelected}
         readOnly={props.readOnly}
-        queueRevision={props.queueRevision}
         onSwitch={props.onSwitch}
         onTogglePinned={props.onTogglePinned}
         onArchive={props.onArchive}
@@ -1069,7 +1057,6 @@ function AgentFolderSection(
     onToggle: () => void
     onNewThread: () => void
     newThreadLabel: string
-    queueRevision: Accessor<number>
   }
 ) {
   const t = useT()
@@ -1144,7 +1131,6 @@ function AgentFolderSection(
             compact={props.compact}
             readOnly={props.readOnly}
             extras={extras()}
-            queueRevision={props.queueRevision}
             onSwitch={() => props.onSwitch(props.folder.mainThread.id)}
             onTogglePinned={() => props.onTogglePinned(props.folder.mainThread)}
             onArchive={() => props.onArchive(props.folder.mainThread)}
@@ -1167,7 +1153,6 @@ function AgentFolderSection(
             activeThreadId={props.activeThreadId}
             chatSurfaceIsSelected={props.chatSurfaceIsSelected}
             readOnly={props.readOnly}
-            queueRevision={props.queueRevision}
             onSwitch={props.onSwitch}
             onTogglePinned={props.onTogglePinned}
             onArchive={props.onArchive}
@@ -1193,7 +1178,6 @@ function ConnectorFolderSection(
     /** Disambiguated labels by session id; rows without an entry keep their title. */
     displayTitles: Map<string, string>
     onToggle: () => void
-    queueRevision: Accessor<number>
   }
 ) {
   const listId = () => `connector-folder-${props.group.key}`
@@ -1256,7 +1240,6 @@ function ConnectorFolderSection(
             activeThreadId={props.activeThreadId}
             chatSurfaceIsSelected={props.chatSurfaceIsSelected}
             readOnly={props.readOnly}
-            queueRevision={props.queueRevision}
             onSwitch={props.onSwitch}
             onTogglePinned={props.onTogglePinned}
             onArchive={props.onArchive}
@@ -1273,7 +1256,6 @@ function ThreadList(
     variant?: "chat" | "external"
     /** Optional disambiguated labels by session id (connector folders only). */
     displayTitles?: Map<string, string>
-    queueRevision: Accessor<number>
   }
 ) {
   const rowHeight = () => (props.compact ? 44 : 58)
@@ -1324,7 +1306,6 @@ function ThreadList(
                 displayTitle={props.displayTitles?.get(sessionId)}
                 compact={props.compact}
                 readOnly={props.readOnly}
-                queueRevision={props.queueRevision}
                 onSwitch={() => {
                   setSessionOrder((ids) =>
                     promoteStablePinnedId(
@@ -1350,25 +1331,20 @@ function ThreadList(
  * Per-agent background-stream state for a sidebar row: is this agent's session
  * currently streaming (locally OR via a background/cross-device stream).
  */
-function useAgentStreamIndicator(
-  agentId: Accessor<string>,
-  queueRevision: Accessor<number>
-) {
+function useAgentStreamIndicator(agentId: Accessor<string>) {
   const { isSessionStreaming } = useConversationHistory()
   const { isThreadWaiting } = useComposeContext()
 
-  const streaming = createMemo(() => {
-    void queueRevision()
-    return isSessionStreaming(agentId()) || isThreadWaiting(agentId())
-  })
+  const streaming = createMemo(
+    () => isSessionStreaming(agentId()) || isThreadWaiting(agentId())
+  )
 
   return { streaming }
 }
 
 /**
  * A named/external agent row wired to its background-stream indicator. Kept as a
- * component (not inlined in the <For>) so each row owns its own reactive scope +
- * gated queue query.
+ * component (not inlined in the <For>) so each row owns its own reactive scope.
  */
 function AgentThreadRow(props: {
   session: Session
@@ -1377,16 +1353,12 @@ function AgentThreadRow(props: {
   displayTitle?: string
   compact?: boolean
   readOnly?: boolean
-  queueRevision: Accessor<number>
   extras?: RowExtras
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
 }) {
-  const indicator = useAgentStreamIndicator(
-    () => props.session.id,
-    props.queueRevision
-  )
+  const indicator = useAgentStreamIndicator(() => props.session.id)
   return (
     <ThreadItem
       session={props.session}

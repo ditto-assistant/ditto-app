@@ -2211,7 +2211,8 @@ describe("prompt autocomplete in the real composer", () => {
     )
   })
 
-  it("a queued first send also unlocks full followups after the thread becomes idle", async () => {
+  it("a steered first send also unlocks full followups after the thread becomes idle", async () => {
+    mockCommandProtocolEnabled[1](true)
     mockPromptAutocomplete[1](true)
     mockPromptSuggestionStream.mockImplementation(
       async (_user, _request, _signal, delta) => {
@@ -2219,14 +2220,38 @@ describe("prompt autocomplete in the real composer", () => {
         return true
       }
     )
+    mockSocketExecuteCommand.mockImplementationOnce(
+      async (command: { payload: Record<string, unknown> }) => ({
+        type: "command.ack",
+        data: {
+          turnID: "turn-followup-1",
+          messageID: "turn-followup-1",
+          disposition: "steering",
+          revision: 1,
+          message: {
+            type: "message",
+            id: "turn-followup-1",
+            messageID: "turn-followup-1",
+            clientMessageID: command.payload.clientMessageID,
+            status: "queued",
+            agentID: "main",
+            role: "user",
+            content: "Summarize the decisions.",
+            metadata: { steer: true },
+          },
+        },
+      })
+    )
     mockThreadWaiting[1]({ main: true })
     mockMessage[1]("Summarize the decisions.")
     renderSendMessage()
     fireEvent.click(screen.getByLabelText("Send message"))
-    await waitFor(() => expect(mockSocketEnqueue).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mockSocketExecuteCommand).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mockAddCommandMessage).toHaveBeenCalledOnce())
     await waitFor(() => expect(mockMessage[0]()).toBe(""))
     expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
     mockThreadWaiting[1]({})
+    mockCacheClient.setQueriesData({ queryKey: ["chatQueue"] }, { items: [] })
     await waitFor(() =>
       expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
     )
@@ -8326,13 +8351,40 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Auto-queue follow-ups (FE-3)
+  // Auto-steer follow-ups (FE-3)
   // --------------------------------------------------------------------------
   describe("auto-queue follow-ups", () => {
+    const mockSteerTurnSubmitAck = (
+      agentID = "main",
+      disposition: "starting" | "steering" = "steering"
+    ) => {
+      mockSocketExecuteCommand.mockImplementationOnce(
+        async (command: { payload: Record<string, unknown> }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-steer-ack",
+            messageID: "turn-steer-ack",
+            disposition,
+            revision: 1,
+            message: queueRow({
+              id: "turn-steer-ack",
+              messageID: "turn-steer-ack",
+              clientMessageID: command.payload.clientMessageID,
+              agentID,
+              content: String(command.payload.content ?? ""),
+              metadata:
+                disposition === "steering" ? { steer: true } : undefined,
+            }),
+          },
+        })
+      )
+    }
+
     it.each(["account", "principal", "lifecycle", "thread", "graph"])(
-      "does not upload queued attachments after %s changes during consent",
+      "does not upload follow-up attachments after %s changes during consent",
       async (change) => {
         const consent = createDeferred<boolean>()
+        mockCommandProtocolEnabled[1](true)
         mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
         mockIsThreadWaiting.mockReturnValue(true)
         mockMessage[1]("Original queued prompt")
@@ -8361,7 +8413,7 @@ describe("SendMessage", () => {
         await consent.promise
         await new Promise((done) => setTimeout(done, 0))
         // Files upload when attached (DITTO-835), under the account that
-        // attached them. Nothing is uploaded for the queued turn in the
+        // attached them. Nothing is uploaded for the follow-up turn in the
         // replacement scope, and nothing is sent.
         const uploadCalls = [
           ...mockUploadImage.mock.calls,
@@ -8371,6 +8423,7 @@ describe("SendMessage", () => {
           if (!file.name.startsWith("original")) continue
           expect(rest.at(-1)?.user?.uid).toBe("test-user-123")
         }
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
         expect(mockSocketEnqueue).not.toHaveBeenCalled()
         expect(mockMessage[0]()).toBe("Current scope draft")
         expect(mockDocuments[0]()).toEqual([currentFile])
@@ -8378,13 +8431,15 @@ describe("SendMessage", () => {
     )
 
     it.each([false, true])(
-      "pins every upload lane to the captured user (queued=%s)",
-      async (queued) => {
+      "pins every upload lane to the captured user (command=%s)",
+      async (useCommands) => {
         const image = createTestFile("photo.png", "image/png")
         const document = createTestFile("brief.pdf", "application/pdf")
         const audio = createTestFile("voice.mp3", "audio/mpeg")
         const capturedUser = mockAuthUser[0]()
-        mockIsThreadWaiting.mockReturnValue(queued)
+        mockCommandProtocolEnabled[1](useCommands)
+        if (useCommands) mockSteerTurnSubmitAck()
+        mockIsThreadWaiting.mockReturnValue(useCommands)
         mockMessage[1]("Inspect these files")
         mockImages[1]([image])
         mockDocuments[1]([document])
@@ -8392,7 +8447,9 @@ describe("SendMessage", () => {
         renderSendMessage()
         fireEvent.click(screen.getByLabelText("Send message"))
         await waitFor(() =>
-          expect(queued ? mockSocketEnqueue : mockPrompt).toHaveBeenCalled()
+          expect(
+            useCommands ? mockSocketExecuteCommand : mockPrompt
+          ).toHaveBeenCalled()
         )
         // Started on attach and reused by the send: one upload per file.
         expect(mockUploadImage).toHaveBeenCalledOnce()
@@ -8743,20 +8800,27 @@ describe("SendMessage", () => {
       }
     )
 
-    it("enqueues an attachment-only follow-up instead of stopping the active response", async () => {
+    it("submits an attachment-only follow-up via turn.submit instead of stopping the active response", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockIsThreadWaiting.mockReturnValue(true)
       mockDocuments[1]([createTestFile("follow-up.pdf", "application/pdf")])
       renderSendMessage()
 
       fireEvent.click(screen.getByLabelText("Send message"))
 
-      await waitFor(() => expect(mockSocketEnqueue).toHaveBeenCalledOnce())
+      await waitFor(() =>
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+      )
       expect(mockUploadFile).toHaveBeenCalledOnce()
       expect(mockCancelPrompt).not.toHaveBeenCalled()
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("enqueues over the socket instead of prompting while streaming without a queue toast", async () => {
+    it("submits via turn.submit while streaming without a queue toast and renders in the chat feed", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("thread-followup")
+      mockSteerTurnSubmitAck("thread-followup")
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("queued follow-up")
       renderSendMessage()
@@ -8764,30 +8828,35 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
-      const [, input] = mockSocketEnqueue.mock.calls[0] as [
-        unknown,
-        { content: string; metadata: { input: unknown[] } },
+      const [command] = mockSocketExecuteCommand.mock.calls[0] as [
+        {
+          name: string
+          payload: { content: string; metadata: { input: unknown[] } }
+        },
       ]
-      expect(input.content).toBe("queued follow-up")
-      expect(input.metadata.input).toEqual([
+      expect(command.name).toBe("turn.submit")
+      expect(command.payload.content).toBe("queued follow-up")
+      expect(command.payload.metadata.input).toEqual([
         { type: "text", content: "queued follow-up" },
       ])
-      expect(input.metadata).not.toHaveProperty("skipMemories")
+      expect(command.payload.metadata).not.toHaveProperty("skipMemories")
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSetMessage).toHaveBeenCalledWith("")
       expect(mockAddCommandMessage).toHaveBeenCalledWith(
         [{ type: "text", content: "queued follow-up" }],
-        null,
-        expect.any(String),
+        "thread-followup",
+        "turn-steer-ack",
         { codeTask: false },
         expect.any(String)
       )
       expect(toast.success).not.toHaveBeenCalled()
     })
 
-    it("enqueues when the visible agent has an active conversation stream slot", async () => {
+    it("submits via turn.submit when the visible agent has an active conversation stream slot", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockStreamingSessionId[1]("main")
       mockMessage[1]("stream-slot follow-up")
       renderSendMessage()
@@ -8796,12 +8865,14 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("enqueues for an idle visible agent while another agent has a concrete stream slot", async () => {
+    it("submits via turn.submit for an idle visible agent while another agent has a concrete stream slot", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck("agent-b", "starting")
       mockActiveThreadId[1]("agent-b")
       mockStreamingSessionId[1]("main")
       mockMessage[1]("queue behind main")
@@ -8812,10 +8883,30 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
       expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockSocketEnqueue.mock.calls[0]?.[0]).toContain("agent-b")
+      expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "turn.submit",
+          target: expect.objectContaining({ threadID: "agent-b" }),
+        })
+      )
+    })
+
+    it("sends busy legacy follow-ups directly through /prompt instead of stranding them in a clientless queue", async () => {
+      mockCommandProtocolEnabled[1](false)
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("legacy busy follow-up")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockEnqueueChatMessageREST).not.toHaveBeenCalled()
     })
 
     it("sends normally for an idle visible agent while another agent has a waiting flag", async () => {
@@ -9000,62 +9091,9 @@ describe("SendMessage", () => {
       )
     })
 
-    it("enqueues via REST on native when the socket client is unavailable", async () => {
-      mockIsNativePlatform = true
-      mockSocketClientEnabled = false
-      mockIsThreadWaiting.mockReturnValue(true)
-      mockMessage[1]("native queued follow-up")
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Send message"))
-
-      await waitFor(() => {
-        expect(mockEnqueueChatMessageREST).toHaveBeenCalled()
-      })
-      expect(mockSocketEnqueue).not.toHaveBeenCalled()
-      const [agentID, input] = mockEnqueueChatMessageREST.mock.calls[0]!
-      expect(agentID).toBe("main")
-      expect(input.content).toBe("native queued follow-up")
-      expect(input.metadata?.input).toEqual([
-        { type: "text", content: "native queued follow-up" },
-      ])
-      expect(mockSetMessage).toHaveBeenCalledWith("")
-      expect(toast.success).not.toHaveBeenCalledWith("Queued for this agent")
-    })
-
-    it("uses REST on native while the socket is reconnecting", async () => {
-      mockIsNativePlatform = true
-      mockSocketStatus[1]("degraded")
-      mockIsThreadWaiting.mockReturnValue(true)
-      mockMessage[1]("native reconnect follow-up")
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Send message"))
-
-      await waitFor(() => {
-        expect(mockEnqueueChatMessageREST).toHaveBeenCalled()
-      })
-      expect(mockSocketEnqueue).not.toHaveBeenCalled()
-    })
-
-    it("uses REST on native even when the socket is open", async () => {
-      mockIsNativePlatform = true
-      mockSocketStatus[1]("open")
-      mockIsThreadWaiting.mockReturnValue(true)
-      mockMessage[1]("native open socket follow-up")
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Send message"))
-
-      await waitFor(() => {
-        expect(mockEnqueueChatMessageREST).toHaveBeenCalled()
-      })
-      expect(mockSocketEnqueue).not.toHaveBeenCalled()
-      expect(toast.error).not.toHaveBeenCalled()
-      expect(toast.success).not.toHaveBeenCalledWith("Queued for this agent")
-    })
-
     it("includes skipMemories when submitting with automatic recall off", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockIsThreadWaiting.mockReturnValue(true)
       localStorage.setItem("ditto-memory-recall", "off")
       mockMessage[1]("queued without automatic recall")
@@ -9064,34 +9102,40 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
-      const [, input] = mockSocketEnqueue.mock.calls[0] as [
-        unknown,
-        { metadata: { input: unknown[]; skipMemories?: boolean } },
+      const [command] = mockSocketExecuteCommand.mock.calls[0] as [
+        { payload: { metadata: { input: unknown[]; skipMemories?: boolean } } },
       ]
-      expect(input.metadata.skipMemories).toBe(true)
+      expect(command.payload.metadata.skipMemories).toBe(true)
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("toasts the error and does NOT claim success when enqueue is rejected", async () => {
+    it("files an error and does NOT claim success when turn.submit is rejected", async () => {
+      mockCommandProtocolEnabled[1](true)
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("doomed follow-up")
-      // Reject the enqueue write outright — no ack will ever arrive.
-      mockSocketEnqueue.mockReturnValueOnce(false)
+      mockSocketExecuteCommand.mockRejectedValueOnce(
+        new ChatCommandError({
+          type: "command.nack",
+          code: "invalid_request",
+          error: "message rejected",
+          retryable: false,
+        } as ChatSocketEvent)
+      )
       renderSendMessage()
 
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Couldn't send your message. Try again."
-        )
+        expect(filedErrors().length).toBeGreaterThan(0)
       })
-      expect(toast.success).not.toHaveBeenCalledWith("Queued for this agent")
+      expect(toast.success).not.toHaveBeenCalled()
     })
 
-    it("enqueues via the Enter key while streaming", async () => {
+    it("submits via the Enter key while streaming", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("enter follow-up")
       renderSendMessage()
@@ -9101,12 +9145,14 @@ describe("SendMessage", () => {
       })
 
       await vi.waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("enqueues via the Enter key when queued messages remain after a stream", async () => {
+    it("submits via the Enter key when queued messages remain after a stream", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockChatQueueState = { items: [queueRow()] }
       mockMessage[1]("append after response")
       renderSendMessage()
@@ -9116,13 +9162,12 @@ describe("SendMessage", () => {
       })
 
       await waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
-      const [, input] = mockSocketEnqueue.mock.calls[0] as [
-        unknown,
-        { content: string },
+      const [command] = mockSocketExecuteCommand.mock.calls[0] as [
+        { payload: { content: string } },
       ]
-      expect(input.content).toBe("append after response")
+      expect(command.payload.content).toBe("append after response")
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 

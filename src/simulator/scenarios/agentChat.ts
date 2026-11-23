@@ -413,9 +413,12 @@ function agentChatStreams(timing: Timing) {
             const starting = routerThread ? routerStarts : !threadBusy
             const baseMetadata =
               (payload.metadata as Record<string, unknown> | undefined) ?? null
-            const metadata = starting
-              ? baseMetadata
-              : { ...(baseMetadata ?? {}), steer: true }
+            // Non-router simulator turns wait in startWhenFree rather than
+            // preempting a running turn; only router follow-ups steer.
+            const steering = routerThread && !starting
+            const metadata = steering
+              ? { ...(baseMetadata ?? {}), steer: true }
+              : baseMetadata
             const message = {
               type: "message",
               id: messageID,
@@ -442,7 +445,11 @@ function agentChatStreams(timing: Timing) {
               data: {
                 turnID,
                 messageID,
-                disposition: starting ? "starting" : "steering",
+                disposition: starting
+                  ? "starting"
+                  : steering
+                    ? "steering"
+                    : "queued",
                 revision: 1,
                 queuePosition: 0,
                 message: { ...message, topic, eventID: published.eventID },

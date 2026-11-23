@@ -3751,27 +3751,6 @@ export default function SendMessage(props: SendMessageProps) {
   const activeQueueItemCount = createMemo(
     () => activeQueueState()?.items.length ?? 0
   )
-  const hasQueuedSubmitTarget = createMemo(
-    () => activeQueuedRows().length > 0 || activeRunningMessages().length > 0
-  )
-  const isPromptBusyForQueueing = createMemo(() => {
-    if (usesBackendQueueScheduler()) {
-      return (
-        isActiveAgentStreamingForQueueing() ||
-        activeRunningMessages().length > 0
-      )
-    }
-    return (
-      isAnyPromptBusyForQueueing() ||
-      (isWaitingForResponse() && hasQueuedSubmitTarget())
-    )
-  })
-  const shouldQueueSubmit = createMemo(
-    () =>
-      !codeComposerActive() &&
-      canUseThreadQueue() &&
-      (isPromptBusyForQueueing() || hasQueuedSubmitTarget())
-  )
   const composerSendControl = createMemo(() =>
     sendControlFor(composerDraftState(), composerTurnState())
   )
@@ -4651,256 +4630,6 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  // Auto-queue a follow-up while the active agent is streaming. Mirrors the
-  // normal send's consent + upload preflight, then hands the message to the
-  // queue transport instead of the /prompt path. The transport is socket-first
-  // on web and REST-backed for native foreground reconnect/resume gaps. Content
-  // rides as text; the full input array (incl. attachments) travels in metadata
-  // so the queued turn replays exactly like a direct send.
-  const queueFollowupMessage = async (
-    messageText: string,
-    a2uiAction?: A2UIClientAction,
-    pinnedThreadID?: string
-  ): Promise<ComposeSubmitReceipt> => {
-    const serializedMessageText = transportMessage(messageText)
-    const contextMentions = contextMentionsForMessage(messageText)
-    const queuedUser = authUser()
-    const userID = queuedUser?.uid
-    if (!userID) {
-      toast.error(t(msg("Please log in to send a message")))
-      return { status: "blocked", reason: "Please log in to send a message." }
-    }
-    if (
-      messageText === "" &&
-      images().length === 0 &&
-      documents().length === 0 &&
-      audios().length === 0
-    )
-      return { status: "blocked", reason: "There is no message to queue." }
-    // main's workspace-target validation, reported through V2's receipt.
-    const target = writableActiveGraphTarget(activeGraph())
-    if (!target) {
-      toast.error(
-        t(
-          msg(
-            "This workspace isn't writable yet. Switch workspaces or wait for it to finish loading."
-          )
-        )
-      )
-      return {
-        status: "blocked",
-        reason: "This workspace isn't writable yet.",
-      }
-    }
-    const targetThreadID = pinnedThreadID ?? activeThreadId()
-    const targetAgentID = targetThreadID ?? MAIN_SESSION_ID
-    const targetTopic = activeThreadChatTopicForGraph(
-      activeGraph(),
-      userID,
-      targetThreadID
-    )
-    const surfaceContext: ConversationSurfaceContext | undefined = undefined
-    if (!targetTopic) {
-      toast.info(t(msg("Loading your workspace — try again in a moment.")))
-      return {
-        status: "blocked",
-        reason: "The active workspace is still loading.",
-      }
-    }
-    const queueRevision = observeComposerRevision()
-    const queuedDraft: RollbackData = {
-      messageText,
-      images: [...images()],
-      documents: [...documents()],
-      audios: [...audios()],
-    }
-    const queuedMentions = [...composerMentions()]
-    const queueAccountVersion = accountScopedStateVersion()
-    const sameQueueAccount = () =>
-      !composerDisposed &&
-      isCurrentPrincipal() &&
-      authUser()?.uid === userID &&
-      accountScopedStateVersion() === queueAccountVersion
-    const queueContextChanged = () =>
-      !sameQueueAccount() ||
-      !composerRevisions.sameScope(queueRevision, observeComposerRevision()) ||
-      !activeGraphTargetMatches(target, activeGraph()) ||
-      (!pinnedThreadID &&
-        (activeAgentId() !== targetAgentID ||
-          activeThreadId() !== targetThreadID ||
-          activeThreadTopic() !== targetTopic))
-    try {
-      const consentGranted = await ensureAIDataConsent("chat_send")
-      if (!consentGranted) {
-        toast.info(
-          t(msg("AI processing permission is required before sending."))
-        )
-        return {
-          status: "blocked",
-          reason: "AI processing permission is required before sending.",
-        }
-      }
-      // Consent may resolve after a user, graph or chat switch. Do not start
-      // uploading the original account's files in the replacement scope.
-      if (queueContextChanged()) throw new WorkspaceChangedDuringSubmitError()
-      const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
-        await uploadFiles({
-          user: queuedUser!,
-          images: queuedDraft.images,
-          documents: queuedDraft.documents,
-          audios: queuedDraft.audios,
-          sessionId: targetThreadID ?? MAIN_SESSION_ID,
-        })
-      const hasAttachments =
-        uploadedImageURIs.length > 0 ||
-        uploadedDocURIs.length > 0 ||
-        uploadedAudioURIs.length > 0
-      const defaultText = "Please see the attached files in this message"
-      const input: PromptV2Content[] = []
-      if (messageText.trim().length > 0) {
-        input.push({ type: "text", content: serializedMessageText })
-      } else if (hasAttachments) {
-        input.push({ type: "text", content: defaultText })
-      }
-      input.push(
-        ...uploadedImageURIs.map((u) => ({
-          type: "image" as const,
-          content: u,
-        })),
-        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType,
-          content: url,
-          originalFilename,
-        })),
-        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType as AudioMimeType,
-          content: url,
-          originalFilename,
-        }))
-      )
-      const content =
-        input.find((item) => item.type === "text")?.content ??
-        serializedMessageText
-      if (queueContextChanged()) {
-        throw new WorkspaceChangedDuringSubmitError()
-      }
-      const clientMessageID = newClientMessageID()
-      const result = await enqueueChatQueueMessage({
-        client: chatSocket.client(),
-        topic: targetTopic,
-        agentID: targetAgentID,
-        graphID: target.kgID,
-        allowRestFallback: isNativeApp,
-        waitForSocketAck: waitForEnqueueAck,
-        input: {
-          clientMessageID,
-          content,
-          metadata: queuedPromptMetadata(
-            input,
-            target.kgID,
-            !memoryRecallEnabled(),
-            a2uiAction,
-            surfaceContext,
-            memorySourceProviders(),
-            contextMentions,
-            undefined,
-            userID
-          ),
-        },
-      })
-      // Same rule as the main send path: consent, uploads and the enqueue
-      // above are awaited, so only clear while the composer still holds the
-      // text that was queued.
-      const currentRevision = observeComposerRevision()
-      if (sameQueueAccount()) {
-        {
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "messageText"
-            )
-          )
-            setMessage("")
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "mentions"
-            )
-          )
-            setComposerMentions([])
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "images"
-            )
-          )
-            setImages([])
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "documents"
-            )
-          )
-            setDocuments([])
-          if (
-            composerRevisions.ownsField(
-              queueRevision,
-              currentRevision,
-              "audios"
-            )
-          )
-            setAudios([])
-        }
-      }
-      if (!sameQueueAccount())
-        return { status: "queued", turnID: result.command?.turnID }
-      const turnID =
-        result.command?.turnID ??
-        result.event?.messageID ??
-        result.event?.id ??
-        clientMessageID
-      addCommandMessage(
-        input,
-        targetThreadID,
-        turnID,
-        { codeTask: codeThreadComposerActive() },
-        clientMessageID
-      )
-      applyQueueCommandEvent(result.event)
-      if (!a2uiAction && !codeChromeActive() && !codeThreadComposerActive())
-        promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
-      return {
-        status: "queued",
-        turnID,
-      }
-    } catch (error) {
-      if (!sameQueueAccount())
-        return {
-          status: "failed",
-          reason: "The account changed before queueing finished.",
-        }
-      if (!composerRevisions.owns(queueRevision, observeComposerRevision()))
-        retainFailedSubmission(queueRevision, queuedDraft, queuedMentions)
-      console.error("Failed to queue follow-up message:", error)
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : t(msg("Failed to queue message"))
-      )
-      return {
-        status: "failed",
-        reason:
-          error instanceof Error && error.message
-            ? error.message
-            : "Failed to queue message.",
-      }
-    }
-  }
-
   const refreshQueue = () => {
     if (!canUseThreadQueue()) return
     const client = chatSocket.client()
@@ -5214,28 +4943,25 @@ export default function SendMessage(props: SendMessageProps) {
     const pinnedTargetThreadID = options.targetThreadID
     const messageEdit = editingMessage()
     let messageEditDeleted = false
-    // While the active agent is streaming OR has queued backlog, Send becomes
-    // Queue: enqueue the follow-up instead of letting a new /prompt jump ahead
-    // of the existing stack.
-    if (!usesBackendQueueScheduler() && shouldQueueSubmit()) {
-      if (messageEdit) {
-        toast.info(
-          t(
-            msg(
-              "Wait for the current response to finish before saving the edit."
-            )
-          )
+    // On the legacy /prompt path without chat commands, block editing a sent
+    // message while the active agent is still responding; non-edit follow-ups
+    // proceed directly through /prompt instead of stranding in a clientless queue.
+    if (
+      !usesBackendQueueScheduler() &&
+      messageEdit &&
+      !codeComposerActive() &&
+      (isActiveAgentStreamingForQueueing() ||
+        activeRunningMessages().length > 0)
+    ) {
+      toast.info(
+        t(
+          msg("Wait for the current response to finish before saving the edit.")
         )
-        return {
-          status: "blocked",
-          reason: "Wait for the current response before saving this edit.",
-        }
-      }
-      return queueFollowupMessage(
-        submittedMessageText,
-        submittedGenUIAction,
-        pinnedTargetThreadID ?? undefined
       )
+      return {
+        status: "blocked",
+        reason: "Wait for the current response before saving this edit.",
+      }
     }
     if (submitInFlight) {
       return { status: "blocked", reason: "A message is already being sent." }
