@@ -992,16 +992,16 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
         ? "GM"
         : normalizedError.includes("chutes")
           ? "Chutes"
-          : normalizedError.includes("openai")
-            ? "OpenAI"
-            : normalizedError.includes("claude") ||
-                normalizedError.includes("anthropic")
-              ? "Claude"
-              : normalizedError.includes("google ai") ||
-                  normalizedError.includes("google-ai") ||
-                  normalizedError.includes("generativelanguage") ||
-                  normalizedError.includes("gemini")
-                ? "Google AI"
+          : normalizedError.includes("google ai") ||
+              normalizedError.includes("google-ai") ||
+              normalizedError.includes("generativelanguage") ||
+              normalizedError.includes("gemini")
+            ? "Google AI"
+            : normalizedError.includes("openai")
+              ? "OpenAI"
+              : normalizedError.includes("claude") ||
+                  normalizedError.includes("anthropic")
+                ? "Claude"
                 : normalizedError.includes("engy")
                   ? "Engy"
                   : /\binstant\b/.test(normalizedError)

@@ -2621,6 +2621,7 @@ describe("provider authentication recovery", () => {
     for (const raw of [
       "google-ai rejected credentials",
       "generativelanguage API key invalid",
+      'POST "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions": 401 Unauthorized',
     ]) {
       const text = streamErrorDisplayMessage(
         ChatSocketEventSchema.parse({
@@ -2630,6 +2631,7 @@ describe("provider authentication recovery", () => {
         })
       )
       expect(text).toContain("Google AI rejected the API key")
+      expect(text).not.toContain("OpenAI")
       expect(text).toContain("Settings → Models")
     }
   })
