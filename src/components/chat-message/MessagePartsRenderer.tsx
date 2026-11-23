@@ -728,6 +728,13 @@ interface MessagePartsRendererProps {
   /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
   /**
+   * Consumer main-chat mode: hide expandable developer tool-call/reasoning
+   * Details disclosures and show clean typing dots while waiting on output.
+   * Primary interactive cards (approvals, questions, GenUI, images, artifacts)
+   * stay directly visible.
+   */
+  hideToolDetails?: boolean
+  /**
    * Frame the reply's answer, its final prose, as a chat bubble below every
    * card; memories, Details and cards stay unframed above it (compact only).
    */
@@ -4036,17 +4043,41 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               />
             )}
           </Show>
+          <Show when={!props.hideToolDetails}>
+            <Show
+              when={feedActivity()}
+              fallback={
+                <Show when={compactDetails()}>
+                  {(group) => (
+                    <ActivityGroup
+                      groupKey={group().key}
+                      items={group().items}
+                    />
+                  )}
+                </Show>
+              }
+            >
+              {(activity) => renderFeedDetails(activity)}
+            </Show>
+          </Show>
           <Show
-            when={feedActivity()}
-            fallback={
-              <Show when={compactDetails()}>
-                {(group) => (
-                  <ActivityGroup groupKey={group().key} items={group().items} />
-                )}
-              </Show>
+            when={
+              props.hideToolDetails &&
+              props.isMessageStreaming &&
+              imageParts().length === 0 &&
+              answerItems().length === 0
             }
           >
-            {(activity) => renderFeedDetails(activity)}
+            <div
+              class="chat-typing-dots not-prose"
+              data-testid="chat-typing-dots"
+              role="status"
+              aria-label={t(msg("Ditto is replying"))}
+            >
+              <span />
+              <span />
+              <span />
+            </div>
           </Show>
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>

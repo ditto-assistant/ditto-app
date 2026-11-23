@@ -125,13 +125,15 @@ html .product-shell.studio-shell {
 }
 
 /* One reading rail for messages and the composer. Preserve the list's block
-   padding: it contains the live streaming buffer and bottom clearance. */
+   padding: it contains the live streaming buffer and bottom clearance for
+   Pixel peeking above the composer. */
 html .product-shell.studio-shell .messages-list {
   width: min(
     100%,
     calc(var(--app-message-rail-max) + 2 * var(--app-chat-gutter))
   );
   padding-inline: var(--app-chat-gutter);
+  padding-bottom: max(156px, var(--app-mobile-bottom-clearance));
 }
 html .product-shell.studio-shell .message-pair {
   padding-inline: 0;
@@ -224,12 +226,12 @@ html
   width: fit-content;
   min-width: 0;
   max-width: 100%;
-  padding: 12px 18px;
-  border: 1px solid color-mix(in oklch, var(--app-line) 55%, transparent);
-  border-radius: 20px 20px 20px 6px;
-  background: var(--app-message-received);
-  color: var(--app-message-received-ink);
-  box-shadow: 0 1px 2px color-mix(in oklch, var(--app-ink) 5%, transparent);
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--app-ink);
+  box-shadow: none;
 }
 html
   .product-shell.studio-shell
@@ -270,10 +272,10 @@ html
   .chat-message-row.is-user:not(.is-agent-memory)
   .chat-message-card {
   border: 1px solid transparent !important;
-  border-radius: 24px !important;
+  border-radius: 18px 18px 6px 18px !important;
   background: color-mix(
     in srgb,
-    var(--app-raised) 72%,
+    var(--app-raised) 82%,
     var(--app-canvas)
   ) !important;
   box-shadow: none !important;

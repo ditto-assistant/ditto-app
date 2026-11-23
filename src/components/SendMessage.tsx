@@ -211,6 +211,8 @@ import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { BittensorInferenceIndicator } from "@/components/chat/BittensorInferenceIndicator"
+import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -1683,6 +1685,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { isMobile, isTablet, isIOS, isAndroid, isMac, isPWA, safeAreaBottom } =
     getPlatformInfo()
   const {
+    messages: conversationMessages,
     setRollbackData,
     addOptimisticMessage,
     addCommandMessage,
@@ -6429,6 +6432,10 @@ export default function SendMessage(props: SendMessageProps) {
           setAutoDecision(routing)
           announceStrongestModel(routing, t)
         },
+        onChatEmote: (emote) => {
+          if (authUser()?.uid !== queuedByUID) return
+          applyChatEmoteEvent(targetThreadId, target.kgID, emote)
+        },
         onPairID: (id) => {
           finalizeOptimisticMessage(id)
         },
@@ -8069,6 +8076,10 @@ export default function SendMessage(props: SendMessageProps) {
             if (!sameSubmissionAccount()) return
             setAutoDecision(routing)
             announceStrongestModel(routing, t)
+          },
+          onChatEmote: (emote) => {
+            if (!sameSubmissionAccount()) return
+            applyChatEmoteEvent(targetThreadId, target.kgID, emote)
           },
           onPairID: (id) => {
             if (!sameSubmissionAccount()) return
@@ -10368,6 +10379,20 @@ export default function SendMessage(props: SendMessageProps) {
               : undefined,
           }}
         >
+          <Show
+            when={!accountTransitionMasked() && !codeChromeActive()}
+          >
+            <PixelCompanion
+              graphId={activeKgID()}
+              sessionId={activeThreadId() ?? MAIN_SESSION_ID}
+              composerFocused={isTextareaFocused()}
+              draftText={composerText()}
+              isStreaming={isSessionStreaming(
+                activeThreadId() ?? MAIN_SESSION_ID
+              )}
+              hasMessages={(conversationMessages()?.length ?? 0) > 0}
+            />
+          </Show>
           <Show when={stopRequestHere()}>
             <p
               class="col-span-full px-2 py-1 text-sm text-muted-foreground"

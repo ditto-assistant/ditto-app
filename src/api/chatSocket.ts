@@ -88,6 +88,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "message",
   "stream.start",
   "chat.content",
+  "chat.emote",
   "chat.usage",
   "workflow.suggestion",
   "chat.compaction",
