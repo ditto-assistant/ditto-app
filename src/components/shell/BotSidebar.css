@@ -44,16 +44,27 @@
   background: transparent;
   color: var(--app-ink);
   text-align: left;
-  transition: background var(--app-motion-state) var(--app-ease-out-quart);
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    border-color var(--app-motion-state) var(--app-ease-out-quart),
+    box-shadow var(--app-motion-state) var(--app-ease-out-quart);
 }
 
 .bot-primary__card:hover {
-  background: color-mix(in srgb, var(--app-ink) 5%, transparent);
+  border-color: color-mix(in srgb, #5ce1e6 28%, var(--app-line));
+  background: color-mix(in srgb, #5ce1e6 7%, color-mix(in srgb, var(--app-ink) 4%, transparent));
 }
 
 .bot-primary__card[aria-current="page"] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--app-ink) 10%, transparent);
+  border-color: color-mix(in srgb, #5ce1e6 34%, transparent);
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, #5ce1e6 14%, transparent) 0%,
+    color-mix(in srgb, var(--app-ink) 9%, transparent) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #7bf2f5 18%, transparent),
+    0 4px 16px -6px color-mix(in srgb, #5ce1e6 28%, transparent);
 }
 
 .bot-primary__copy {
@@ -153,7 +164,12 @@
   position: relative;
   display: flex;
   align-items: center;
+  border: 1px solid transparent;
   border-radius: 12px;
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    border-color var(--app-motion-state) var(--app-ease-out-quart),
+    box-shadow var(--app-motion-state) var(--app-ease-out-quart);
 }
 
 .bot-row__line:hover,
@@ -165,6 +181,7 @@
    card's selected state, a step above the hover tint. */
 .bot-row__line:has(> [aria-current="page"]),
 .bot-thread:has([aria-current="page"]) {
+  border-color: color-mix(in srgb, var(--app-ink) 12%, transparent);
   background: color-mix(in srgb, var(--app-ink) 10%, transparent);
 }
 
@@ -180,6 +197,7 @@
   margin: 0 0 4px;
   padding: 0 0 0 48px;
   list-style: none;
+  animation: bot-recent-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bot-recent .bot-thread__open {
@@ -279,7 +297,9 @@
 }
 
 .bot-row__live {
-  animation: bot-live 1.4s ease-in-out infinite;
+  background: #5ce1e6;
+  box-shadow: 0 0 0 0 rgba(92, 225, 230, 0.55);
+  animation: bot-live-pulse 1.5s ease-in-out infinite;
 }
 
 /* Unread messages across the agent's chats, from the agent directory. */
@@ -333,9 +353,33 @@
   }
 }
 
+@keyframes bot-live-pulse {
+  0%,
+  100% {
+    opacity: 0.95;
+    box-shadow: 0 0 0 0 rgba(92, 225, 230, 0.55);
+  }
+  55% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 5px rgba(92, 225, 230, 0);
+  }
+}
+
+@keyframes bot-recent-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bot-row__live,
-  .bot-row__needs-you {
+  .bot-row__needs-you,
+  .bot-recent {
     animation: none;
   }
 }
@@ -351,7 +395,8 @@
   line-height: 1;
 }
 
-.agent-avatar[data-paper] {
+.agent-avatar[data-paper],
+.agent-avatar[data-pixel] {
   background: none;
 }
 
@@ -472,7 +517,7 @@
   }
 }
 
-.agent-avatar[data-kind="main"] {
+.agent-avatar[data-kind="main"]:not([data-pixel]) {
   background: var(--app-ink);
   color: var(--app-canvas);
 }

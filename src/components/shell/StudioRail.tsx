@@ -300,6 +300,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               agent={main()}
               size={32}
               working={working().has(main().id)}
+              active={isActive(main())}
             />
           </RailItem>
         )}
@@ -344,6 +345,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               agent={agent()}
               size={32}
               working={working().has(agent().id)}
+              active={isActive(agent())}
             />
           </RailItem>
         )}

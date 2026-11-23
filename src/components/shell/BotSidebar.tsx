@@ -31,6 +31,7 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
+import { activeChatEmote } from "@/lib/chatEmote"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
@@ -760,6 +761,13 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                       agent={main()}
                       size={40}
                       working={isWorking(main())}
+                      active={isShownActive(main())}
+                      mood={
+                        activeChatEmote(
+                          main().kgId || null,
+                          mainThreadOf(main())
+                        )?.mood
+                      }
                     />
                     <span class="bot-primary__copy">
                       <span class="bot-primary__name">
@@ -956,6 +964,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                 agent={agent()}
                                 size={36}
                                 working={isWorking(agent())}
+                                active={isShownActive(agent())}
                               />
                               <span class="bot-row__copy">
                                 <span class="bot-row__name">
