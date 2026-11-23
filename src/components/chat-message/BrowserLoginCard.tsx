@@ -52,6 +52,17 @@ export function parseBrowserLoginResult(
   return result.success ? result.data : null
 }
 
+/** Whether a raw tool output is a saved-login card, live view or not. */
+export function isBrowserLoginOutput(output: unknown): boolean {
+  if (typeof output !== "string") return !!parseBrowserLoginResult(output)
+  if (!output.includes("browser_login")) return false
+  try {
+    return !!parseBrowserLoginResult(JSON.parse(output))
+  } catch {
+    return false
+  }
+}
+
 export const BrowserLoginCard: Component<{
   result: BrowserLoginResult
   raw: unknown

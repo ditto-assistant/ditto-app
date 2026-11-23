@@ -105,7 +105,11 @@ import {
   parseBrowserToolResult,
 } from "@/lib/browserToolResult"
 import { BrowserSessionCard } from "./BrowserSessionCard"
-import { BrowserLoginCard, parseBrowserLoginResult } from "./BrowserLoginCard"
+import {
+  BrowserLoginCard,
+  isBrowserLoginOutput,
+  parseBrowserLoginResult,
+} from "./BrowserLoginCard"
 import {
   BrowserActionApprovalCard,
   parseBrowserActionProposal,
@@ -791,6 +795,7 @@ const isOtherGenerativeToolResult = (part: ContentV2) => {
   return (
     isGenerativeCardOutput(part.toolCallResponse?.output) ||
     !!findBrowserSessionInToolResult(part.toolCallResponse?.output) ||
+    isBrowserLoginOutput(part.toolCallResponse?.output) ||
     isAskUserQuestionResult(part.toolCallResponse?.output)
   )
 }
