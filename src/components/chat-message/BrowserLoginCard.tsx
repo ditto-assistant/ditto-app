@@ -124,6 +124,9 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
         (grant.scope ?? "") === (props.result.scope ?? "") &&
         (grant.names.length === 0 ||
           grant.names.includes(props.result.login ?? "")) &&
+        // A sealed grant dies with the backend process, so a cached one cannot
+        // prove the chat is still unlocked.
+        !grant.sealed &&
         Date.parse(grant.expiresAt) > Date.now()
     )
   const unlocked = () => state() === "done" || alreadyUnlocked()

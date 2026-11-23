@@ -5082,6 +5082,40 @@ describe.each([true, false])(
       expect(cards[0]!.closest('[data-chat-card="activity"]')).toBeNull()
     })
 
+    it("draws a direct call's result that has no live view", () => {
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: { id: "direct", name: "browser_login", args: "{}" },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "direct",
+            output: JSON.stringify({
+              kind: "browser_login",
+              status: "unavailable",
+              message: "Not used in temporary chats.",
+            }),
+          },
+        },
+      ]
+      const client = new QueryClient()
+      render(() => (
+        <QueryClientProvider client={client}>
+          <MessagePartsRenderer
+            parts={parts.map((part) => ContentV2Schema.parse(part))}
+            keyPrefix="login-direct"
+            genUIEnabled
+            compactAssistant={compact}
+          />
+        </QueryClientProvider>
+      ))
+      expect(screen.getAllByTestId("browser-login-card")).toHaveLength(1)
+    })
+
     it("does not draw one from output without backend provenance", () => {
       renderLogin("browser_login_unlock", "unlock_required", false)
       expect(screen.queryByTestId("browser-login-card")).toBeNull()

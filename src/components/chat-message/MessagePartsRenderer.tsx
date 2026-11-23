@@ -1560,6 +1560,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     if (getInteractiveToolResultRecord(part.toolCallResponse?.output))
       return false
     const { parsedOutput, isStringFallback } = parseToolResultOutput(part)
+    // The saved-login card waits on the person, with or without a live view.
+    if (
+      originToolName === "browser_login" &&
+      parseBrowserLoginResult(parsedOutput)
+    )
+      return false
     if (getToolResultError(parsedOutput, t, originToolName)) return true
     if (originToolName === "artifacts" && !isStringFallback) return false
     if (originToolName === "run_code" && !isStringFallback) return false

@@ -209,6 +209,23 @@ describe("BrowserLoginCard", () => {
     expect(screen.getByText(/unlocked for this chat/i)).toBeTruthy()
   })
 
+  it("asks again when the only grant is sealed", () => {
+    mocks.grants = [
+      {
+        id: "g3",
+        sessionKind: "chat_thread",
+        sessionId: "thread-1",
+        scope: "work",
+        grantedAt: "2026-11-22T00:00:00Z",
+        expiresAt: "2999-01-01T00:00:00Z",
+        names: ["EXAMPLE_LOGIN"],
+        sealed: true,
+      },
+    ]
+    renderCard(unlockResult)
+    expect(screen.getByLabelText("Vault passphrase")).toBeTruthy()
+  })
+
   it("does not treat a grant for another scope as this login's unlock", () => {
     mocks.grants = [
       {
