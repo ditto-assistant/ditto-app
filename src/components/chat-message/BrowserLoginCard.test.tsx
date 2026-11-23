@@ -138,6 +138,43 @@ describe("BrowserLoginCard", () => {
     expect(screen.getByTestId("live-view")).toBeTruthy()
   })
 
+  it.each(["Escape", "Cancel", "Dismiss"])(
+    "returns focus to the save-login opener after %s",
+    async (dismiss) => {
+      renderCard({
+        ...session,
+        kind: "browser_login",
+        status: "no_saved_login",
+        host: "example.com",
+      })
+      const opener = screen.getByRole("button", {
+        name: /save a login for example\.com/i,
+      })
+      Object.defineProperty(opener, "getBoundingClientRect", {
+        value: () => ({
+          width: 100,
+          height: 40,
+          top: 0,
+          left: 0,
+          right: 100,
+          bottom: 40,
+        }),
+      })
+      opener.focus()
+      fireEvent.click(opener)
+      const dialog = await screen.findByRole("dialog", {
+        name: "Add a website login",
+      })
+      const username = screen.getByLabelText("Username")
+      username.focus()
+      fireEvent.input(username, { target: { value: "unsaved username" } })
+      if (dismiss === "Escape") fireEvent.keyDown(dialog, { key: "Escape" })
+      else fireEvent.click(screen.getByRole("button", { name: dismiss }))
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(opener))
+    }
+  )
+
   it("sends a user without a vault to set one up", () => {
     mocks.keyring = { configured: false }
     renderCard({
