@@ -2797,8 +2797,10 @@ describe("ThreadProvider", () => {
     flush()
     flush()
     expect(seenUrls).toHaveLength(0)
+    expect(search.settledQuery()).toBe("")
     await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS)
     vi.useRealTimers()
+    expect(search.settledQuery()).toBe("Aaliyah")
 
     await waitFor(() => expect(search.hasNextPage()).toBe(true))
     await search.fetchNextPage()

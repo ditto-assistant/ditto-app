@@ -1551,6 +1551,7 @@ export function useThreadSearch(
   return {
     sessions,
     agents,
+    settledQuery: searchQuery,
     isPending: () => search.isPending,
     isFetching: () => search.isFetching,
     hasNextPage: () => !!search.hasNextPage,
