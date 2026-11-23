@@ -8777,7 +8777,14 @@ describe("SendMessage", () => {
       expect(input.metadata).not.toHaveProperty("skipMemories")
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSetMessage).toHaveBeenCalledWith("")
-      expect(toast.success).not.toHaveBeenCalledWith("Queued for this agent")
+      expect(mockAddCommandMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "queued follow-up" }],
+        null,
+        expect.any(String),
+        { codeTask: false },
+        expect.any(String)
+      )
+      expect(toast.success).not.toHaveBeenCalled()
     })
 
     it("enqueues when the visible agent has an active conversation stream slot", async () => {
@@ -9181,7 +9188,7 @@ describe("SendMessage", () => {
         )
       })
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
-      expect(toast.success).not.toHaveBeenCalledWith("Queued for this agent")
+      expect(toast.success).not.toHaveBeenCalled()
     })
 
     it("refreshes the native queue when the foreground app resumes", async () => {

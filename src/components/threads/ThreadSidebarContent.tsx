@@ -1348,15 +1348,7 @@ function ThreadList(
 
 /**
  * Per-agent background-stream state for a sidebar row: is this agent's session
- * currently streaming (locally OR via a background/cross-device stream), and how
- * many follow-ups are queued behind it.
- *
- * The queued count reads the per-agent ["chatQueue", agentID] cache — the same
- * cache the composer's queued-messages panel uses, patched in place by the
- * ChatSocketProvider queue-snapshot bridge. The read is GUARDED (isPending → 0)
- * and the fetch is GATED on `streaming` (#1845): a non-streaming agent can't have
- * a live queue, so its query never hits the network — it only reflects whatever
- * a queue-summary socket frame already wrote to the cache.
+ * currently streaming (locally OR via a background/cross-device stream).
  */
 function useAgentStreamIndicator(
   agentId: Accessor<string>,

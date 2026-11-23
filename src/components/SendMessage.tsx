@@ -4858,16 +4858,24 @@ export default function SendMessage(props: SendMessageProps) {
       }
       if (!sameQueueAccount())
         return { status: "queued", turnID: result.command?.turnID }
+      const turnID =
+        result.command?.turnID ??
+        result.event?.messageID ??
+        result.event?.id ??
+        clientMessageID
+      addCommandMessage(
+        input,
+        targetThreadID,
+        turnID,
+        { codeTask: codeThreadComposerActive() },
+        clientMessageID
+      )
       applyQueueCommandEvent(result.event)
       if (!a2uiAction && !codeChromeActive() && !codeThreadComposerActive())
         promptSuggestions.markSent(targetAgentID, target.kgID, messageText)
       return {
         status: "queued",
-        turnID:
-          result.command?.turnID ??
-          result.event?.messageID ??
-          result.event?.id ??
-          clientMessageID,
+        turnID,
       }
     } catch (error) {
       if (!sameQueueAccount())
