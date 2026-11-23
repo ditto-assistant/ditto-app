@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read replies as they arrive",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See clearer Markdown while a reply streams",
+          "description": "Tables now appear while Ditto writes them, and styled text and formatting stay intact in streaming replies."
+        }
+      ]
+    }
+  ]
+}

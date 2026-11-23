@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Home answers with your conversation",
+      "features": [
+        {
+          "type": "new",
+          "title": "Find Home answers in Main",
+          "description": "Answered turns from personal Home can now appear in your Main conversation with their cards, so you can revisit them alongside your chat history. Open a card built from live data to return to Home and view it there."
+        }
+      ]
+    }
+  ]
+}

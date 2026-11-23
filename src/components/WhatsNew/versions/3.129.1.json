@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See how sealed secrets work",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when Ditto can decrypt a sealed secret",
+          "description": "Settings now explains that sealing keeps a secret protected while you're away, but unlocking sends your passphrase to Ditto's servers so they can decrypt it. The contents aren't encrypted in a way that keeps them inaccessible to Ditto."
+        }
+      ]
+    }
+  ]
+}
