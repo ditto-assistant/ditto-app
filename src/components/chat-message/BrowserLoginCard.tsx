@@ -94,10 +94,19 @@ export const BrowserLoginCard: Component<{
       <Show
         when={
           props.result.status === "no_saved_login" ||
-          props.result.status === "unavailable"
+          (props.result.status === "unavailable" && session())
         }
       >
         <NoSavedLoginPanel host={props.result.host ?? ""} />
+      </Show>
+      {/* A temporary chat has no live view to point at. */}
+      <Show when={props.result.status === "unavailable" && !session()}>
+        <p class="text-sm text-muted-foreground">
+          <T>
+            Saved logins can't be used in this chat. Ask Ditto in a regular
+            chat.
+          </T>
+        </p>
       </Show>
       <Show when={props.result.status === "filled"}>
         <p class="flex items-center gap-1.5 text-sm text-muted-foreground">

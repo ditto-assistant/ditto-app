@@ -271,6 +271,17 @@ describe("BrowserLoginCard", () => {
     ).toBeNull()
   })
 
+  it("does not point at a live view that is not there", () => {
+    renderCard({ kind: "browser_login", status: "unavailable" })
+    expect(screen.queryByText(/live view/i)).toBeNull()
+    expect(screen.getByText(/regular chat/i)).toBeTruthy()
+  })
+
+  it("points at the live view when there is one", () => {
+    renderCard({ ...session, kind: "browser_login", status: "unavailable" })
+    expect(screen.getByText(/live view below/i)).toBeTruthy()
+  })
+
   it("ignores results that are not browser_login envelopes", () => {
     expect(parseBrowserLoginResult({ kind: "browser_action_proposal" })).toBe(
       null
