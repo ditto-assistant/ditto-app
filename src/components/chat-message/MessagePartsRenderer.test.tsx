@@ -5024,3 +5024,101 @@ describe("suggested team", () => {
     )
   })
 })
+
+// DITTO-3080: chat runs in Code Mode by default, where a card's result has a
+// synthetic call id and names its tool only on the backend-stamped transport.
+describe.each([true, false])(
+  "saved login card in Code Mode (compactAssistant=%s)",
+  (compact) => {
+    const renderLogin = (kind: string, status: string, stamped: boolean) => {
+      const result = {
+        kind,
+        status,
+        id: "user-browser",
+        viewUrl: "/api/v5/browser/sessions/user-browser/view/",
+        page: { title: "Sign in", url: "https://example.com/login" },
+        host: "example.com",
+      }
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: "run-login",
+            name: "run_code",
+            args: JSON.stringify({ code: "return mcp.browser_login({})" }),
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "code:run-login:1",
+            output: JSON.stringify(result),
+            ...(stamped ? { originToolName: "browser_login" } : {}),
+          },
+        },
+      ]
+      const client = new QueryClient()
+      return render(() => (
+        <QueryClientProvider client={client}>
+          <MessagePartsRenderer
+            parts={parts.map((part) => ContentV2Schema.parse(part))}
+            keyPrefix={`login-${kind}`}
+            genUIEnabled
+            compactAssistant={compact}
+          />
+        </QueryClientProvider>
+      ))
+    }
+
+    it.each([
+      ["browser_login_unlock", "unlock_required"],
+      ["browser_login", "no_saved_login"],
+    ])("draws %s", (kind, status) => {
+      renderLogin(kind, status, true)
+      const cards = screen.getAllByTestId("browser-login-card")
+      expect(cards).toHaveLength(1)
+      expect(cards[0]!.closest('[data-chat-card="activity"]')).toBeNull()
+    })
+
+    it("draws a direct call's result that has no live view", () => {
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: { id: "direct", name: "browser_login", args: "{}" },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "direct",
+            output: JSON.stringify({
+              kind: "browser_login",
+              status: "unavailable",
+              message: "Not used in temporary chats.",
+            }),
+          },
+        },
+      ]
+      const client = new QueryClient()
+      render(() => (
+        <QueryClientProvider client={client}>
+          <MessagePartsRenderer
+            parts={parts.map((part) => ContentV2Schema.parse(part))}
+            keyPrefix="login-direct"
+            genUIEnabled
+            compactAssistant={compact}
+          />
+        </QueryClientProvider>
+      ))
+      expect(screen.getAllByTestId("browser-login-card")).toHaveLength(1)
+    })
+
+    it("does not draw one from output without backend provenance", () => {
+      renderLogin("browser_login_unlock", "unlock_required", false)
+      expect(screen.queryByTestId("browser-login-card")).toBeNull()
+    })
+  }
+)
