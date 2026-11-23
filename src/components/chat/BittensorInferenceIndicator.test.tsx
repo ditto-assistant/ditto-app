@@ -77,14 +77,27 @@ describe("BittensorInferenceIndicator", () => {
     expect(isTap).toHaveBeenCalledTimes(2)
   })
 
-  it("stays shut while disabled, as during an upload", () => {
+  it("stays shut while disabled, as during an upload, and runs no press side effects", () => {
     flags.on.add("bittensor_inference")
-    render(() => <BittensorInferenceIndicator disabled />)
+    const onPress = vi.fn()
+    const isTap = vi.fn(() => true)
+    render(() => (
+      <BittensorInferenceIndicator disabled onPress={onPress} isTap={isTap} />
+    ))
     flush()
     expect(chip()).toBeDisabled()
-    fireEvent.pointerDown(chip()!, { button: 0, pointerId: 4 })
+    // fireEvent returns false when a listener called preventDefault.
+    const downAllowed = fireEvent.pointerDown(chip()!, {
+      button: 0,
+      pointerId: 4,
+    })
     fireEvent.pointerUp(chip()!, { pointerId: 4, clientX: 2 })
     flush()
+    // No haptic or tap tracking from the composer's helper, but the
+    // textarea keeps focus: the press is swallowed, not passed on.
+    expect(onPress).not.toHaveBeenCalled()
+    expect(isTap).not.toHaveBeenCalled()
+    expect(downAllowed).toBe(false)
     expect(chip()).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByTestId("composer-bittensor-explanation")).toBeNull()
   })

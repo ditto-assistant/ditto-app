@@ -59,6 +59,13 @@ export function BittensorInferenceIndicator(props: {
           ref={[
             listen<ChipPointerEvent>("pointerdown", (event) => {
               event.stopPropagation()
+              // A disabled chip does nothing (no haptic, no tap tracking),
+              // but it must not take focus from the textarea either: that
+              // would fold the shelf in the middle of an upload.
+              if (props.disabled) {
+                event.preventDefault()
+                return
+              }
               props.onPress?.(event)
             }),
             listen<PointerEvent>("pointerup", (event) => {
