@@ -227,7 +227,7 @@ export type ChatSidebarReadAllRequest = {
 }
 
 export const ChatSidebarReadAllSchema = z.object({
-  scope: z.string().default(""),
+  scope: z.enum(["all", "apps", "provider", "agent"]),
   provider: z.string().optional().default(""),
   agentId: z.string().optional().default(""),
   markedChats: z.number().int().default(0),

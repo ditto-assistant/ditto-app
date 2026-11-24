@@ -270,6 +270,23 @@ describe("useSidebarContextMenus", () => {
     expect(copyTextToClipboard).toHaveBeenCalledWith(
       expect.stringContaining("/chat/thread-alpha-main")
     )
+
+    const prevHref = window.location.href
+    window.history.replaceState({}, "", "/chat/thread-alpha-main?graph=space-42")
+    try {
+      fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+        clientX: 40,
+        clientY: 260,
+      })
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Copy link" }))
+      flush()
+      expect(copyTextToClipboard).toHaveBeenLastCalledWith(
+        expect.stringContaining("/chat/thread-alpha-main?graph=space-42")
+      )
+    } finally {
+      window.history.replaceState({}, "", prevHref)
+    }
   })
 
   it("marks an unread connector thread read, toggles pin, and toggles memory saving", () => {

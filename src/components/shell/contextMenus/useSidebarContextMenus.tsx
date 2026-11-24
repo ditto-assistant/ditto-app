@@ -88,8 +88,14 @@ export function useSidebarContextMenus() {
   }
 
   const copyLink = async (threadId: string | null) => {
-    const url = buildChatDeepLink(threadId)
-    if (await copyTextToClipboard(url)) {
+    const url = new URL(buildChatDeepLink(threadId))
+    const graph = new URLSearchParams(
+      typeof window !== "undefined" ? window.location.search : ""
+    ).get("graph")
+    if (graph && graph !== "main") {
+      url.searchParams.set("graph", graph)
+    }
+    if (await copyTextToClipboard(url.toString())) {
       toast.success(t(msg("Link copied")))
     } else {
       toast.error(t(msg("Failed to copy link")))

@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -120,8 +120,12 @@ export default function Launcher(props: {
     </DropdownMenuItem>
   )
 
+  const [menuOpen, setMenuOpen] = createSignal(false)
+
   return (
     <DropdownMenu
+      open={menuOpen()}
+      onOpenChange={setMenuOpen}
       modal={false}
       placement={props.placement ?? "bottom-start"}
       gutter={6}
@@ -136,12 +140,15 @@ export default function Launcher(props: {
             : t(msg("Apps, code and tools"))
         }
         title={t(msg("Apps, code and tools"))}
-        onContextMenu={(event: MouseEvent) =>
+        onContextMenu={(event: MouseEvent) => {
           contextMenus.openLauncherContextMenu(event, {
             unreadApps: pane.unreadApps(),
             onNavigate: props.onNavigate,
           })
-        }
+          if (event.defaultPrevented) {
+            setMenuOpen(false)
+          }
+        }}
       >
         <BrandIcon name="grid" />
         <Show when={pane.unreadApps() > 0}>
@@ -167,13 +174,16 @@ export default function Launcher(props: {
                   onSelect={() =>
                     drillInto({ kind: "app", provider: app().provider })
                   }
-                  onContextMenu={(event) =>
+                  onContextMenu={(event) => {
                     contextMenus.openAppContextMenu(event, app(), {
                       onOpen: () =>
                         drillInto({ kind: "app", provider: app().provider }),
                       onNavigate: props.onNavigate,
                     })
-                  }
+                    if (event.defaultPrevented) {
+                      setMenuOpen(false)
+                    }
+                  }}
                 />
               )}
             </For>

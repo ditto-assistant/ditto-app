@@ -1427,6 +1427,19 @@ export function ThreadProvider(props: {
           unreadMessages: 0,
         }
       }
+      if (request.scope === "agent") {
+        const deltaChats = Math.max(0, parsed.markedChats ?? 0)
+        const deltaMessages = Math.max(0, parsed.markedMessages ?? 0)
+        if (deltaChats === 0 && deltaMessages === 0) return old
+        return {
+          ...old,
+          unreadTotal: Math.max(0, (old.unreadTotal ?? 0) - deltaChats),
+          unreadMessages: Math.max(
+            0,
+            (old.unreadMessages ?? 0) - deltaMessages
+          ),
+        }
+      }
       if (clearedChats === 0 && clearedMessages === 0) return old
       return {
         ...old,

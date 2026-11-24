@@ -316,6 +316,11 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     navigation.openSidebar()
   }
 
+  const navigateToChats = (): void => {
+    ensureChatsPrimarySurface()
+    navigation.openSidebar()
+  }
+
   const openAgentHistory = (agent: ChatAgent): void => {
     ensureChatsPrimarySurface()
     setSidebarDrill({ kind: "agent", agent })
@@ -336,6 +341,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               contextMenus.openAgentContextMenu(event, main(), {
                 onOpen: () => openBot(main()),
                 onShowHistory: () => openAgentHistory(main()),
+                onNavigate: navigateToChats,
               })
             }
           >
@@ -382,6 +388,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               contextMenus.openAgentContextMenu(event, agent(), {
                 onOpen: () => openBot(agent()),
                 onShowHistory: () => openAgentHistory(agent()),
+                onNavigate: navigateToChats,
               })
             }
           >
