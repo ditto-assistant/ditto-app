@@ -1,6 +1,6 @@
 import { render } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import PixelAvatar, {
   PIXEL_COLORS,
   PIXEL_PROPS,
@@ -8,7 +8,20 @@ import PixelAvatar, {
   pixelLookFor,
 } from "./PixelAvatar"
 
+class InstantImage {
+  complete = true
+  naturalWidth = 264
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  set src(_value: string) {
+    queueMicrotask(() => this.onload?.())
+  }
+}
+
 describe("PixelAvatar", () => {
+  beforeEach(() => {
+    vi.stubGlobal("Image", InstantImage)
+  })
   afterEach(() => vi.unstubAllGlobals())
 
   it("always gives Main Ditto tide color, round shape, and no prop", () => {
@@ -138,7 +151,7 @@ describe("PixelAvatar", () => {
     expect(largeRoot.querySelector(".pixel-avatar__bits")).not.toBeNull()
   })
 
-  it("burrows down when departed and rises back when returning to the sidebar", () => {
+  it("burrows down into the animated MemoryOrb when departed and rises back when returning", () => {
     vi.useFakeTimers()
     const [departed, setDeparted] = createSignal(false)
     const [working, setWorking] = createSignal(false)
@@ -157,6 +170,9 @@ describe("PixelAvatar", () => {
     const root = container.querySelector(".pixel-avatar")!
     expect(root.classList.contains("pixel-avatar--working")).toBe(false)
     expect(root.classList.contains("pixel-avatar--active")).toBe(false)
+    expect(root.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+    expect(root.querySelector(".pixel-avatar__burrow-well")).toBeNull()
+    expect(root.querySelector(".pixel-avatar__burrow-rim")).toBeNull()
 
     // Reactive Solid 2.0 array class bindings update live on prop changes.
     setWorking(true)
@@ -165,22 +181,249 @@ describe("PixelAvatar", () => {
     expect(root.classList.contains("pixel-avatar--working")).toBe(true)
     expect(root.classList.contains("pixel-avatar--active")).toBe(true)
 
-    // Diving class stays active past the 350ms burrow ripple (70ms delay + 280ms duration).
+    // Departing plays diving animation and mounts the animated MemoryOrb (no empty hole).
     setDeparted(true)
     flush()
     expect(root.getAttribute("data-departed")).toBe("true")
     expect(root.classList.contains("pixel-avatar--departed")).toBe(true)
     expect(root.classList.contains("pixel-avatar--diving")).toBe(true)
-    expect(root.querySelector(".pixel-avatar__burrow")).not.toBeNull()
+    const orb = root.querySelector('[data-testid="sidebar-memory-orb"]')
+    expect(orb).not.toBeNull()
+    expect(orb?.getAttribute("data-motion")).toBe("running")
+    expect(root.querySelector(".pixel-avatar__burrow-well")).toBeNull()
+    expect(root.querySelector(".pixel-avatar__burrow-rim")).toBeNull()
 
-    vi.advanceTimersByTime(300)
+    vi.advanceTimersByTime(320)
     flush()
     expect(root.classList.contains("pixel-avatar--diving")).toBe(true)
 
     vi.advanceTimersByTime(70)
     flush()
     expect(root.classList.contains("pixel-avatar--diving")).toBe(false)
+    expect(
+      root.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+
+    // Returning fades out the MemoryOrb and unmounts it once Pixel rises back.
+    setDeparted(false)
+    flush()
+    expect(root.classList.contains("pixel-avatar--departed")).toBe(false)
+    expect(root.classList.contains("pixel-avatar--rising")).toBe(true)
+    expect(
+      root.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+
+    vi.advanceTimersByTime(390)
+    flush()
+    expect(root.classList.contains("pixel-avatar--rising")).toBe(false)
+    expect(root.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
 
     vi.useRealTimers()
+  })
+
+  it("pauses the departed MemoryOrb off-screen and respects prefers-reduced-motion", () => {
+    let report: (entries: { isIntersecting: boolean }[]) => void = () => {}
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof report) {
+          report = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+
+    const { container, unmount } = render(() => (
+      <PixelAvatar id="custom-1" name="Writer" size={32} departed active />
+    ))
+    const orb = container.querySelector('[data-testid="sidebar-memory-orb"]')!
+    expect(orb).not.toBeNull()
+    expect(orb.getAttribute("data-motion")).toBe("running")
+
+    report([{ isIntersecting: false }])
+    flush()
+    expect(orb.getAttribute("data-motion")).toBe("paused")
+
+    report([{ isIntersecting: true }])
+    flush()
+    expect(orb.getAttribute("data-motion")).toBe("running")
+    unmount()
+
+    // Under prefers-reduced-motion, departing skips transition classes and keeps orb static.
+    const originalMatchMedia = window.matchMedia
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }))
+    try {
+      const [departed, setDeparted] = createSignal(false)
+      const { container: reduced } = render(() => (
+        <PixelAvatar id="main" kind="main" size={40} departed={departed()} />
+      ))
+      const root = reduced.querySelector(".pixel-avatar")!
+      setDeparted(true)
+      flush()
+      expect(root.classList.contains("pixel-avatar--diving")).toBe(false)
+      const staticOrb = root.querySelector('[data-testid="sidebar-memory-orb"]')
+      expect(staticOrb).not.toBeNull()
+      expect(staticOrb?.getAttribute("data-motion")).toBe("paused")
+
+      setDeparted(false)
+      flush()
+      expect(root.classList.contains("pixel-avatar--rising")).toBe(false)
+      expect(
+        root.querySelector('[data-testid="sidebar-memory-orb"]')
+      ).toBeNull()
+    } finally {
+      vi.stubGlobal("matchMedia", originalMatchMedia)
+    }
+  })
+
+  it("ignores historical recall pulses on mount and defers off-screen pulses until visible", async () => {
+    let report: (entries: { isIntersecting: boolean }[]) => void = () => {}
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof report) {
+          report = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const raf = vi.fn(() => 1)
+    vi.stubGlobal("requestAnimationFrame", raf)
+    vi.stubGlobal("cancelAnimationFrame", vi.fn())
+
+    const [departed, setDeparted] = createSignal(true)
+    const [memoryPulse, setMemoryPulse] = createSignal(4)
+    const { container } = render(() => (
+      <PixelAvatar
+        id="main"
+        kind="main"
+        size={40}
+        departed={departed()}
+        active={departed()}
+        memoryPulse={memoryPulse()}
+      />
+    ))
+    await Promise.resolve()
+    flush()
+
+    const orb = container.querySelector('[data-testid="sidebar-memory-orb"]')!
+    // Historical counter (4) present at mount must NOT trigger a recall flash.
+    expect(orb.classList.contains("is-lit")).toBe(false)
+
+    // Scroll off-screen, then emit a new recall pulse: must stay paused with no rAF.
+    report([{ isIntersecting: false }])
+    flush()
+    raf.mockClear()
+    setMemoryPulse(5)
+    flush()
+    expect(orb.classList.contains("is-lit")).toBe(false)
+    expect(raf).not.toHaveBeenCalled()
+
+    // Scrolling back on-screen replays the deferred recall pulse cleanly.
+    report([{ isIntersecting: true }])
+    flush()
+    expect(orb.classList.contains("is-lit")).toBe(true)
+    expect(raf).toHaveBeenCalled()
+
+    // Pausing mid-recall cancels the loop and preserves the pulse for resume.
+    report([{ isIntersecting: false }])
+    flush()
+    expect(orb.classList.contains("is-lit")).toBe(false)
+    raf.mockClear()
+    report([{ isIntersecting: true }])
+    flush()
+    expect(orb.classList.contains("is-lit")).toBe(true)
+    expect(raf).toHaveBeenCalled()
+
+    // Returning home, receiving a recall while hidden, and departing again
+    // captures the new baseline instead of replaying a stale flash.
+    vi.useFakeTimers()
+    setDeparted(false)
+    flush()
+    vi.advanceTimersByTime(450)
+    flush()
+    expect(
+      container.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    setMemoryPulse(6)
+    flush()
+    setDeparted(true)
+    flush()
+    await Promise.resolve()
+    flush()
+    const remountedOrb = container.querySelector(
+      '[data-testid="sidebar-memory-orb"]'
+    )!
+    expect(remountedOrb.classList.contains("is-lit")).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it("does not replay a completed recall pulse after pausing and resuming", async () => {
+    vi.useFakeTimers()
+    let report: (entries: { isIntersecting: boolean }[]) => void = () => {}
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof report) {
+          report = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    let rafCallback: FrameRequestCallback | null = null
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      rafCallback = cb
+      return 1
+    })
+    vi.stubGlobal("cancelAnimationFrame", vi.fn())
+
+    try {
+      const [memoryPulse, setMemoryPulse] = createSignal(0)
+      const { container } = render(() => (
+        <PixelAvatar
+          id="main"
+          kind="main"
+          size={40}
+          departed
+          active
+          memoryPulse={memoryPulse()}
+        />
+      ))
+      await Promise.resolve()
+      flush()
+
+      const orb = container.querySelector('[data-testid="sidebar-memory-orb"]')!
+      setMemoryPulse(1)
+      flush()
+      expect(orb.classList.contains("is-lit")).toBe(true)
+
+      // Advance the recall animation past the final frame and finish the 240ms settle timer.
+      expect(rafCallback).not.toBeNull()
+      rafCallback!(performance.now() + 10_000)
+      vi.advanceTimersByTime(300)
+      flush()
+      expect(orb.classList.contains("is-lit")).toBe(false)
+
+      // Pausing and resuming after settle must not replay the completed recall.
+      report([{ isIntersecting: false }])
+      flush()
+      report([{ isIntersecting: true }])
+      flush()
+      expect(orb.classList.contains("is-lit")).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

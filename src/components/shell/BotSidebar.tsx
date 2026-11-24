@@ -31,7 +31,7 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
-import { activeChatEmote } from "@/lib/chatEmote"
+import { activeChatEmote, memoryOrbPulseCount } from "@/lib/chatEmote"
 import {
   announceSidebarBurrow,
   pixelStageKeyFor,
@@ -802,6 +802,10 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                       working={isWorking(main())}
                       active={isShownActive(main())}
                       departed={isDeparted(main())}
+                      memoryPulse={memoryOrbPulseCount(
+                        main().kgId || null,
+                        mainThreadOf(main())
+                      )}
                       mood={
                         activeChatEmote(
                           main().kgId || null,
@@ -1048,6 +1052,10 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                 working={isWorking(agent())}
                                 active={isShownActive(agent())}
                                 departed={isDeparted(agent())}
+                                memoryPulse={memoryOrbPulseCount(
+                                  agent().kgId || null,
+                                  mainThreadOf(agent())
+                                )}
                               />
                               <span class="bot-row__copy">
                                 <span class="bot-row__name">
