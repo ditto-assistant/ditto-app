@@ -64,8 +64,12 @@ const [browserOpen, setBrowserOpen] = createSignal(false)
 const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
 >(undefined)
-const [requestedBrowserSessionFresh, setRequestedBrowserSessionFresh] =
-  createSignal(false)
+let requestedBrowserSessionFreshFlag = false
+const consumeRequestedBrowserSessionFresh = (): boolean => {
+  if (!requestedBrowserSessionFreshFlag) return false
+  requestedBrowserSessionFreshFlag = false
+  return true
+}
 
 /**
  * Every surface change funnels through here, which makes it the one place that
@@ -139,7 +143,7 @@ const applyRequestedBrowserSession = (
       isDesktopBrowserSession(requestedBrowserSession()) &&
       isDesktopBrowserSession(session)
     if (alreadyOpenSameDesktop) return
-    setRequestedBrowserSessionFresh(freshTicket)
+    requestedBrowserSessionFreshFlag = freshTicket
     setRequestedBrowserSession((prev) =>
       prev &&
       prev.id === session.id &&
@@ -149,12 +153,12 @@ const applyRequestedBrowserSession = (
         : session
     )
   } else {
-    setRequestedBrowserSessionFresh(false)
+    requestedBrowserSessionFreshFlag = false
     setRequestedBrowserSession(undefined)
   }
 }
 const clearRequestedBrowserSession = () => {
-  setRequestedBrowserSessionFresh(false)
+  requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
 }
 const requestBrowser = (session?: BrowserSession) => {
@@ -164,7 +168,7 @@ const requestBrowser = (session?: BrowserSession) => {
 }
 const closeBrowser = () => {
   setBrowserOpen(false)
-  setRequestedBrowserSessionFresh(false)
+  requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
   setBrowserAutoOpenSuppressed(true)
 }
@@ -610,7 +614,7 @@ export {
   autoOpenBrowser,
   browserOpen,
   requestedBrowserSession,
-  requestedBrowserSessionFresh,
+  consumeRequestedBrowserSessionFresh,
   clearRequestedBrowserSession,
   closeBrowser,
   rearmBrowserAutoOpen,

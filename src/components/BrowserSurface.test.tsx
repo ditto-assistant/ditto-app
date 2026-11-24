@@ -74,7 +74,11 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   }),
   closeBrowser: vi.fn(),
   requestedBrowserSession: () => requestedSessionState.current,
-  requestedBrowserSessionFresh: () => requestedSessionState.fresh,
+  consumeRequestedBrowserSessionFresh: () => {
+    if (!requestedSessionState.fresh) return false
+    requestedSessionState.fresh = false
+    return true
+  },
 }))
 // Keep these window tests independent of the separately migrated UI primitives.
 vi.mock("@/components/ui/button", () => ({

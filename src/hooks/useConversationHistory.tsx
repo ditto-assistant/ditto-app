@@ -3512,11 +3512,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if ((toolCallData as Record<string, unknown>).type === "browser_session") {
       const activeKey = activeStreamKey()
       const turnSessionId =
-        (activeKey == null
+        activeKey == null
           ? undefined
-          : streamingStore.bySession[activeKey]?.pendingSessionId) ??
-        currentConversationSessionId()
-      if (turnSessionId === currentConversationSessionId()) {
+          : streamingStore.bySession[activeKey]?.pendingSessionId
+      if (
+        turnSessionId != null &&
+        turnSessionId === currentConversationSessionId()
+      ) {
         const liveSession = findBrowserSessionInToolResult(
           (toolCallData as Record<string, unknown>).session
         )

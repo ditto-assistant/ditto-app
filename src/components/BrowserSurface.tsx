@@ -35,8 +35,8 @@ import {
   browserOpen,
   clearRequestedBrowserSession,
   closeBrowser,
+  consumeRequestedBrowserSessionFresh,
   requestedBrowserSession,
-  requestedBrowserSessionFresh,
 } from "@/hooks/useHomeScreen"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
@@ -107,7 +107,7 @@ export default function BrowserSurface() {
       req &&
       isDesktopBrowserSession(req) &&
       req.viewUrl &&
-      requestedBrowserSessionFresh?.() === true
+      consumeRequestedBrowserSessionFresh?.() === true
     ) {
       return Promise.resolve({
         seq,
@@ -405,13 +405,15 @@ export default function BrowserSurface() {
     return `autoplay; clipboard-read ${allowOrigins}; clipboard-write ${allowOrigins}; fullscreen`
   }
 
-  // Only shown while the page itself is hidden, so a collapsed window still
-  // says which page it is holding.
-  const pageLabel = () => {
+  const desktopHeaderLabel = () => {
     const tab = tabs().find((candidate) => candidate.id === selectedTabID())
     const page = viewSession()?.page
-    return tab?.title || tab?.url || page?.title || page?.url || "Browser"
+    return tab?.title || tab?.url || page?.title || page?.url || ""
   }
+
+  // Only shown while the page itself is hidden, so a collapsed window still
+  // says which page it is holding.
+  const pageLabel = () => desktopHeaderLabel() || "Browser"
 
   const windowStyle = (): JSX.CSSProperties => {
     const shadow = { "box-shadow": WINDOW_SHADOW }
@@ -508,13 +510,9 @@ export default function BrowserSurface() {
                     <span class="truncate text-xs font-medium text-foreground/90">
                       Live computer
                     </span>
-                    <Show
-                      when={
-                        viewSession()?.page.title || viewSession()?.page.url
-                      }
-                    >
+                    <Show when={desktopHeaderLabel()}>
                       <span class="truncate text-xs text-muted-foreground">
-                        {viewSession()?.page.title || viewSession()?.page.url}
+                        {desktopHeaderLabel()}
                       </span>
                     </Show>
                   </Show>
