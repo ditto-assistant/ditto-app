@@ -255,13 +255,18 @@ export function useLocalConnectorMessages(
         eventTimer = setTimeout(() => void refresh(true), 300)
         return
       }
-      if (event.event === "message.deleted" && event.data.id) {
-        const deletedId =
-          localSessionID(destination.service, destination.conversation.id) +
-          `:message:${event.data.id}`
-        setMessages((current) =>
-          current.filter((msg) => msg.messageId !== deletedId)
-        )
+      if (event.event === "message.deleted") {
+        if (event.data.id) {
+          const deletedId =
+            localSessionID(destination.service, destination.conversation.id) +
+            `:message:${event.data.id}`
+          setMessages((current) =>
+            current.filter((msg) => msg.messageId !== deletedId)
+          )
+          return
+        }
+        clearTimeout(eventTimer)
+        eventTimer = setTimeout(() => void refresh(true), 300)
         return
       }
       if (
@@ -477,7 +482,14 @@ export function useLocalConnectorMessages(
           () => {},
           (error) => {
             if (!disposed) {
-              setMessages(previous)
+              setMessages((current) =>
+                current.some((msg) => msg.messageId === messageID)
+                  ? current
+                  : dedupeAndSortMessages([
+                      ...current,
+                      ...previous.filter((msg) => msg.messageId === messageID),
+                    ])
+              )
               toast.error(localError(error))
             }
           }

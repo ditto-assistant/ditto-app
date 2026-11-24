@@ -5,7 +5,10 @@ import {
   localConnection,
   localSelection,
 } from "@/desktop/local-chat-state"
-import { extractLocalMessageId } from "@/desktop/local-chat-model"
+import {
+  extractLocalMessageId,
+  localSessionID,
+} from "@/desktop/local-chat-model"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
 /**
@@ -1000,10 +1003,12 @@ const ReactionPills: Component<{
                     })
               }
               onClick={() => {
+                const messageId = props.message.messageId ?? ""
+                if (!messageId) return
                 if (reaction.byMe || connectorReactionCanAdd(reaction)) {
-                  const isLocalDiscord = props.message.messageId.startsWith(
-                    "desktop-local:discord:"
-                  )
+                  const isLocalDiscord =
+                    isLocalSessionID(messageId) &&
+                    messageId.startsWith(localSessionID("discord", ""))
                   props.onReact(
                     reaction.byMe && !isLocalDiscord
                       ? ""
@@ -4030,15 +4035,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     typingPingedAt = now
     if (local()) {
       const selected = localSelection()
+      const accountId = localChannels().discord?.status?.user?.id || ""
       if (
         selected?.service === "discord" &&
         selected.conversation &&
+        accountId &&
         localBridge()?.channelTyping
       ) {
         void localBridge()
           .channelTyping?.(
             "discord",
             selected.conversation.id,
+            accountId,
             selected.conversation.guildId
           )
           .catch(() => {})

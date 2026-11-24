@@ -585,45 +585,66 @@ func (s *sidecar) connect(token string, generation uint64) error {
 	if err := session.LoadMainPage(s.ctx); err != nil {
 		return fmt.Errorf("load Discord client metadata: %w", err)
 	}
+	s.mu.Lock()
+	s.authGeneration++
+	gen := s.authGeneration
+	s.mu.Unlock()
+	isCurrentGen := func() bool {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.authGeneration == gen
+	}
 	session.AddHandler(func(_ *discordgo.Session, ready *discordgo.Ready) {
+		if !isCurrentGen() {
+			return
+		}
 		s.recordReadyState(ready)
 	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageCreate) {
+		if !isCurrentGen() {
+			return
+		}
 		s.out.write(event{Event: "message.created", Data: s.message(message.Message)})
 	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageUpdate) {
+		if !isCurrentGen() {
+			return
+		}
 		s.out.write(event{Event: "message.updated", Data: s.message(message.Message)})
 	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageDelete) {
+		if !isCurrentGen() {
+			return
+		}
 		s.out.write(event{Event: "message.deleted", Data: map[string]string{"id": message.ID, "channelId": message.ChannelID, "guildId": message.GuildID}})
 	})
 	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionAdd) {
-		if reaction == nil || reaction.MessageReaction == nil {
+		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
 			return
 		}
 		emitReactionEvent(s, "message.reaction.added", reaction.ChannelID, reaction.MessageID, reaction.GuildID, reaction.UserID, reaction.Emoji)
 	})
 	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionRemove) {
-		if reaction == nil || reaction.MessageReaction == nil {
+		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
 			return
 		}
 		emitReactionEvent(s, "message.reaction.removed", reaction.ChannelID, reaction.MessageID, reaction.GuildID, reaction.UserID, reaction.Emoji)
 	})
 	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionRemoveAll) {
-		if reaction == nil || reaction.MessageReaction == nil {
+		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
 			return
 		}
 		s.out.write(event{Event: "message.reactions.cleared", Data: map[string]string{"channelId": reaction.ChannelID, "messageId": reaction.MessageID, "guildId": reaction.GuildID}})
 	})
 	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionRemoveEmoji) {
-		if reaction == nil || reaction.MessageReaction == nil {
+		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
 			return
 		}
 		wire := wireReactionFromEmoji(&reaction.Emoji, 0, false)
 		s.out.write(event{Event: "message.reactions.cleared", Data: map[string]string{"channelId": reaction.ChannelID, "messageId": reaction.MessageID, "guildId": reaction.GuildID, "emoji": wire.Emoji, "customEmojiId": wire.CustomEmojiID}})
 	})
 	session.AddHandler(func(sess *discordgo.Session, typing *discordgo.TypingStart) {
-		if typing == nil || s.isSelfID(typing.UserID) {
+		if !isCurrentGen() || typing == nil || s.isSelfID(typing.UserID) {
 			return
 		}
 		s.out.write(event{
@@ -638,19 +659,22 @@ func (s *sidecar) connect(token string, generation uint64) error {
 		})
 	})
 	session.AddHandler(func(_ *discordgo.Session, ack *discordgo.MessageAck) {
-		if ack == nil || ack.ChannelID == "" {
+		if !isCurrentGen() || ack == nil || ack.ChannelID == "" {
 			return
 		}
 		s.recordAck(ack.ChannelID, ack.MessageID)
 		s.out.write(event{Event: "channel.ack", Data: map[string]string{"channelId": ack.ChannelID, "messageId": ack.MessageID}})
 	})
 	session.AddHandler(func(_ *discordgo.Session, pins *discordgo.ChannelPinsUpdate) {
-		if pins == nil {
+		if !isCurrentGen() || pins == nil {
 			return
 		}
 		s.out.write(event{Event: "pins.updated", Data: map[string]string{"channelId": pins.ChannelID, "guildId": pins.GuildID}})
 	})
 	notifyDirectory := func(reason string) {
+		if !isCurrentGen() {
+			return
+		}
 		s.out.write(event{Event: "directory.changed", Data: map[string]string{"reason": reason}})
 	}
 	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.ChannelCreate) { notifyDirectory("channel.create") })
@@ -663,19 +687,29 @@ func (s *sidecar) connect(token string, generation uint64) error {
 	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.GuildUpdate) { notifyDirectory("guild.update") })
 	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.GuildDelete) { notifyDirectory("guild.delete") })
 	session.AddHandler(func(_ *discordgo.Session, rel *discordgo.RelationshipAdd) {
+		if !isCurrentGen() {
+			return
+		}
 		if rel != nil && rel.Relationship != nil && rel.ID != "" {
 			s.mu.Lock()
-			if s.relationships == nil {
-				s.relationships = make(map[string]*discordgo.Relationship)
+			if s.authGeneration == gen {
+				if s.relationships == nil {
+					s.relationships = make(map[string]*discordgo.Relationship)
+				}
+				s.relationships[rel.ID] = rel.Relationship
 			}
-			s.relationships[rel.ID] = rel.Relationship
 			s.mu.Unlock()
 		}
 	})
 	session.AddHandler(func(_ *discordgo.Session, rel *discordgo.RelationshipRemove) {
+		if !isCurrentGen() {
+			return
+		}
 		if rel != nil && rel.Relationship != nil && rel.ID != "" {
 			s.mu.Lock()
-			delete(s.relationships, rel.ID)
+			if s.authGeneration == gen {
+				delete(s.relationships, rel.ID)
+			}
 			s.mu.Unlock()
 		}
 	})
@@ -772,7 +806,7 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 	var guilds []*discordgo.UserGuild
 	afterID := ""
 	for page := 0; page < 5; page++ {
-		batch, guildErr := session.UserGuilds(200, "", afterID, false)
+		batch, guildErr := session.UserGuilds(200, "", afterID, true)
 		if guildErr != nil {
 			return nil, fmt.Errorf("list Discord servers: %w", guildErr)
 		}

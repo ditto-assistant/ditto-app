@@ -458,8 +458,11 @@ export function connectorMessageActions(
     canReact: exists,
     canEdit:
       exists &&
-      (!groupMe || threadKind?.trim().toLowerCase() !== "dm") &&
-      (!groupMe ||
+      (isLocalDiscord ||
+        !groupMe ||
+        threadKind?.trim().toLowerCase() !== "dm") &&
+      (isLocalDiscord ||
+        !groupMe ||
         (Number.isFinite(age) && age >= 0 && age < 15 * 60 * 1000)) &&
       mine &&
       (message.text ?? "").trim().length > 0,

@@ -64,6 +64,10 @@ class ChannelRuntime {
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
+    for (const entry of fs.readdirSync(this.home)) {
+      if (entry.startsWith(".upload-"))
+        fs.rmSync(path.join(this.home, entry), { recursive: true, force: true })
+    }
     this.channels = new Channels(binaryDir, this.home, emit)
     this.sync = new Sync(this.home, this.channels)
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
@@ -84,6 +88,8 @@ class ChannelRuntime {
         "send",
         "edit",
         "delete",
+        "react",
+        "pin",
         "open-dm",
         "create-thread",
         "login",
@@ -188,8 +194,16 @@ class ChannelRuntime {
         if (replyToId && service !== "discord")
           throw new Error("Replies are only supported for local Discord.")
         const text = typeof content === "string" ? content : ""
-        if ((!text.trim() && rawAttachments.length === 0) || text.length > 8000)
-          throw new Error("Enter a message under 8,000 characters.")
+        const maxLen = service === "discord" ? 4000 : 8000
+        if (
+          (!text.trim() && rawAttachments.length === 0) ||
+          text.length > maxLen
+        )
+          throw new Error(
+            service === "discord"
+              ? "Enter a message under 4,000 characters."
+              : "Enter a message under 8,000 characters."
+          )
         if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
           throw new Error("A local send needs a stable intent identity.")
         if (
@@ -329,7 +343,9 @@ class ChannelRuntime {
             "Typing indicators are supported only for local Discord."
           )
         const id = conversation(args[0])
-        const guildId = optionalId(args[1])
+        const accountId = args[1]
+        const guildId = optionalId(args[2])
+        await this.verifyAccount(service, accountId)
         return this.channels.sendTyping(service, id, guildId)
       }
       case "ack": {

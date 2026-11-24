@@ -564,8 +564,8 @@ func (s *sidecar) createThread(channelID, guildID, messageID, name string, autoA
 	if channelID == "" || name == "" {
 		return wireConversation{}, errors.New("channelId and thread name are required")
 	}
-	if len(name) > 100 {
-		name = name[:100]
+	if runes := []rune(name); len(runes) > 100 {
+		name = string(runes[:100])
 	}
 	if autoArchive <= 0 {
 		autoArchive = 1440
@@ -702,7 +702,7 @@ func embedsFromMessage(embeds []*discordgo.MessageEmbed) []wireEmbed {
 		if embed.Thumbnail != nil {
 			w.ThumbnailURL = embed.Thumbnail.URL
 		}
-		if w.Title != "" || w.Description != "" || w.URL != "" || w.ImageURL != "" || w.ThumbnailURL != "" {
+		if w.Title != "" || w.Description != "" || w.URL != "" || w.AuthorName != "" || w.FooterText != "" || w.ImageURL != "" || w.ThumbnailURL != "" {
 			out = append(out, w)
 		}
 	}

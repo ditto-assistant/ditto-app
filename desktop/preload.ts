@@ -100,8 +100,12 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       accountId: string,
       guildId?: string
     ) => channelCall("pin", service, id, messageId, pinned, accountId, guildId),
-    channelTyping: (service: string, id: string, guildId?: string) =>
-      channelCall("typing", service, id, guildId),
+    channelTyping: (
+      service: string,
+      id: string,
+      accountId: string,
+      guildId?: string
+    ) => channelCall("typing", service, id, accountId, guildId),
     channelAck: (service: string, id: string, messageId: string) =>
       channelCall("ack", service, id, messageId),
     channelMembers: (

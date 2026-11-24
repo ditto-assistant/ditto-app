@@ -206,6 +206,20 @@ describe("Discord mentions, embeds, and message conversion", () => {
         { userId: "9876543210", label: "@maya_2" },
       ])
     ).toBe("Hey <@1234567890> and <@9876543210>!")
+
+    // Email addresses must not be mangled by fallback @-mention matching.
+    expect(
+      formatDiscordMentionsForSend("email@bob.com ping @bob", [
+        { userId: "1234567890", label: "@bob" },
+      ])
+    ).toBe("email@bob.com ping <@1234567890>")
+
+    // Positioned offsets measured against a draft with leading whitespace stay aligned.
+    expect(
+      formatDiscordMentionsForSend("  @bob hi", [
+        { id: "1234567890", offset: 2, length: 4 },
+      ]).trim()
+    ).toBe("<@1234567890> hi")
   })
 
   it("maps reactions, embeds, mentions, and reply references in localConnectorMessage", () => {

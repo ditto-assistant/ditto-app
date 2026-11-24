@@ -1411,6 +1411,14 @@ it("enables full reply, reaction, edit, and delete actions for local Discord mes
     canDelete: false,
     canDeleteForEveryone: true,
   })
+  // Local Discord messages remain editable well past 15 minutes.
+  expect(
+    connectorMessageActions(
+      { ...selfDiscord, sentAt: "2026-08-29T10:00:00Z" },
+      "discord",
+      Date.parse("2026-08-29T18:00:00Z")
+    ).canEdit
+  ).toBe(true)
   expect(connectorMessageActions(peerDiscord, "discord")).toEqual({
     canReply: true,
     canReact: true,

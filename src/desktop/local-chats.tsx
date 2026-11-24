@@ -220,16 +220,29 @@ function DiscordOrganizedDirectory(props: {
 
   const isServerExpanded = (server: DiscordServerGroup): boolean => {
     if (props.search.trim().length > 0) return true
-    if (localSelection()?.conversation?.guildId === server.guildId) return true
+    if (expandedGuilds().has(`!${server.guildId}`)) return false
     if (expandedGuilds().has(server.guildId)) return true
+    if (localSelection()?.conversation?.guildId === server.guildId) return true
     return directory().servers.length <= 2
   }
 
   const toggleServer = (guildId: string) => {
     setExpandedGuilds((current) => {
       const next = new Set(current)
-      if (next.has(guildId)) next.delete(guildId)
-      else next.add(guildId)
+      const collapsedId = `!${guildId}`
+      const currentlyExpanded =
+        props.search.trim().length > 0 ||
+        current.has(guildId) ||
+        (!current.has(collapsedId) &&
+          (localSelection()?.conversation?.guildId === guildId ||
+            directory().servers.length <= 2))
+      if (currentlyExpanded) {
+        next.delete(guildId)
+        next.add(collapsedId)
+      } else {
+        next.delete(collapsedId)
+        next.add(guildId)
+      }
       writeExpandedGuilds(next)
       return next
     })
@@ -265,6 +278,7 @@ function DiscordOrganizedDirectory(props: {
   const startDm = async (friend: LocalParticipant) => {
     const accountId = channels().discord?.status?.user?.id || ""
     if (!friend.id || !accountId || !bridge()?.channelOpenDm) return
+    const selectionAtStart = localSelection()
     setDmBusyId(friend.id)
     try {
       const conv = await bridge().channelOpenDm!(
@@ -272,6 +286,13 @@ function DiscordOrganizedDirectory(props: {
         friend.id,
         accountId
       )
+      const selectionNow = localSelection()
+      if (
+        selectionNow?.service !== selectionAtStart?.service ||
+        selectionNow?.conversation?.id !== selectionAtStart?.conversation?.id
+      ) {
+        return
+      }
       surfaces.openChatDirectory()
       openLocalConversation("discord", conv)
       setDmPickerOpen(false)
@@ -839,6 +860,9 @@ export function LocalChatSurface(props: {
     }
   }
 
+  let pinsReqSeq = 0
+  let membersReqSeq = 0
+
   const togglePinsPanel = async () => {
     if (activePanel() === "pins") {
       setActivePanel(null)
@@ -846,15 +870,20 @@ export function LocalChatSurface(props: {
     }
     const conv = selection().conversation
     if (!conv || !bridge()?.channelPins) return
+    const seq = ++pinsReqSeq
+    const isCurrent = () =>
+      pinsReqSeq === seq &&
+      selection().service === "discord" &&
+      selection().conversation?.id === conv.id
     setActivePanel("pins")
     setPinsLoading(true)
     try {
       const list = await bridge().channelPins!("discord", conv.id)
-      setPins(Array.isArray(list) ? list : [])
+      if (isCurrent()) setPins(Array.isArray(list) ? list : [])
     } catch (failure) {
-      toast.error(localError(failure))
+      if (isCurrent()) toast.error(localError(failure))
     } finally {
-      setPinsLoading(false)
+      if (isCurrent()) setPinsLoading(false)
     }
   }
 
@@ -881,6 +910,12 @@ export function LocalChatSurface(props: {
   const loadMembers = async (query = "") => {
     const conv = selection().conversation
     if (!conv || !bridge()?.channelMembers) return
+    const seq = ++membersReqSeq
+    const isCurrent = () =>
+      membersReqSeq === seq &&
+      selection().service === "discord" &&
+      selection().conversation?.id === conv.id &&
+      memberQuery() === query
     setMembersLoading(true)
     try {
       const list = await bridge().channelMembers!(
@@ -890,11 +925,11 @@ export function LocalChatSurface(props: {
         query,
         60
       )
-      setMembers(Array.isArray(list) ? list : [])
+      if (isCurrent()) setMembers(Array.isArray(list) ? list : [])
     } catch (failure) {
-      toast.error(localError(failure))
+      if (isCurrent()) toast.error(localError(failure))
     } finally {
-      setMembersLoading(false)
+      if (isCurrent()) setMembersLoading(false)
     }
   }
 
@@ -910,12 +945,20 @@ export function LocalChatSurface(props: {
   const openMemberDm = async (member: LocalParticipant) => {
     const accountId = state()?.status?.user?.id || ""
     if (!member.id || !accountId || !bridge()?.channelOpenDm) return
+    const selectionAtStart = selection()
     try {
       const conv = await bridge().channelOpenDm!(
         "discord",
         member.id,
         accountId
       )
+      const selectionNow = localSelection()
+      if (
+        selectionNow?.service !== selectionAtStart.service ||
+        selectionNow?.conversation?.id !== selectionAtStart.conversation?.id
+      ) {
+        return
+      }
       openLocalConversation("discord", conv)
       setActivePanel(null)
     } catch (failure) {

@@ -105,6 +105,7 @@ export interface DesktopChannelBridge {
   channelTyping?: (
     service: LocalService,
     id: string,
+    accountId: string,
     guildId?: string
   ) => Promise<{ ok: boolean }>
   channelAck?: (

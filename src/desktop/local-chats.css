@@ -82,6 +82,11 @@
   color: var(--ditto-ink);
   background: color-mix(in oklch, var(--ditto-ink) 6%, transparent);
 }
+.ditto-discord-dm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .ditto-discord-dm-picker {
   margin: 2px 8px 6px;
   padding: 6px;

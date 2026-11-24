@@ -525,8 +525,7 @@ export function formatDiscordMentionsForSend(
       const end = idx + token.length
       const overlaps = used.slice(idx, end).some(Boolean)
       const boundaryOk =
-        !isWordChar(text[end]) &&
-        (token.startsWith("@") || !isWordChar(text[idx - 1]))
+        !isWordChar(text[end]) && (idx === 0 || !isWordChar(text[idx - 1]))
       if (!overlaps && boundaryOk) {
         for (let i = idx; i < end; i++) used[i] = true
         spans.push({ start: idx, end, uid })
@@ -713,7 +712,7 @@ export async function sendLocalMessage(
     )
   }
 
-  const content = formatDiscordMentionsForSend(text.trim(), options?.mentions)
+  const content = formatDiscordMentionsForSend(text, options?.mentions).trim()
   if (!content && files.length === 0)
     throw new Error("Enter a message or attach a file.")
   if (content.length > 4000)

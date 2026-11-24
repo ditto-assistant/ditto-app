@@ -112,7 +112,11 @@ test("discord: full desktop actions, attachment staging cleanup, pagination, and
   assert.equal((await host.call("pins", "discord", "fixture-chat")).length, 0)
 
   // Typing, ack, members, friends, open-dm, create-thread, emojis.
-  await host.call("typing", "discord", "fixture-chat")
+  await host.call("typing", "discord", "fixture-chat", "discord-fixture")
+  await assert.rejects(
+    host.call("typing", "discord", "fixture-chat", "wrong-account"),
+    /account changed/
+  )
   await host.call("ack", "discord", "fixture-chat", sent.id)
   const members = await host.call("members", "discord", "fixture-chat", undefined, "fix", 25)
   assert.ok(Array.isArray(members) && members.length >= 1)
