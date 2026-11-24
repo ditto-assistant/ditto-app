@@ -2081,6 +2081,20 @@ export const deleteSimulatorConversation = (pairID: string) => {
   return false
 }
 
+/** Simulator-only probe for a saved exchange, independent of the query cache. */
+export const hasSimulatorStoredExchange = (prompt: string, reply: string) => {
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  return [...store.values()].some((conversations) =>
+    conversations.some(
+      (conversation) =>
+        conversation.input?.some((part) => part.content === prompt) &&
+        conversation.output?.some((part) => part.content === reply)
+    )
+  )
+}
+
 let simulatorPairCounter = 0
 const simulatorPairID = () =>
   `sim-pair-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${++simulatorPairCounter}`}`
