@@ -260,6 +260,13 @@ const scenarios: Record<string, (page: Page, check: Check) => Promise<void>> = {
       await feedHas(page, "slow first task"),
       `thread=${await active(page)}`
     )
+    // Past the held request, so the created thread is the one on screen.
+    await page.waitForFunction(
+      () => !!window.__dittoSimulator!.activeChat().threadId,
+      undefined,
+      { timeout: 6000 }
+    )
+    await page.waitForTimeout(1600)
     const v = await value(page)
     check("the newer text goes along", v === "and another thing", v)
   },
@@ -310,7 +317,17 @@ let checks = 0
 for (const vp of selected)
   for (const [name, run] of Object.entries(scenarios)) {
     if (only && !only.includes(name)) continue
-    const page = await fresh(browser, vp, queries[name])
+    let page: Page
+    try {
+      page = await fresh(browser, vp, queries[name])
+    } catch (error) {
+      checks++
+      failures++
+      console.log(
+        `FAIL ${vp}/${name}: could not open: ${String(error).split("\n")[0]}`
+      )
+      continue
+    }
     try {
       await run(page, (label, ok, detail) => {
         checks++
