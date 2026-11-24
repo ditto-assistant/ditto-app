@@ -149,6 +149,8 @@ export function useSidebarContextMenus() {
     }
   }
 
+  const memorySavingSeq = new Map<string, number>()
+
   const toggleMemorySaving = async (session: Session) => {
     const deps = getDeps()
     const principal = deps.auth.user()
@@ -156,6 +158,8 @@ export function useSidebarContextMenus() {
     if (!principal || !scope || !isConnectedChatSession(session)) return
     const nextEnabled = !(session.memorySaving ?? true)
     const previous = session.memorySaving
+    const seq = (memorySavingSeq.get(session.id) ?? 0) + 1
+    memorySavingSeq.set(session.id, seq)
     scope.patch(session.id, { memorySaving: nextEnabled })
     try {
       const result = await setConnectorThreadMemorySaving(
@@ -164,6 +168,7 @@ export function useSidebarContextMenus() {
         principal
       )
       if (result.err) throw result.err
+      if (memorySavingSeq.get(session.id) !== seq) return
       scope.patch(session.id, { memorySaving: result.ok.memorySaving })
       toast.success(
         result.ok.memorySaving
@@ -178,7 +183,9 @@ export function useSidebarContextMenus() {
         queryKey: ["sessions", scope.kgID, scope.uid],
       })
     } catch (error) {
-      scope.patch(session.id, { memorySaving: previous })
+      if (memorySavingSeq.get(session.id) === seq) {
+        scope.patch(session.id, { memorySaving: previous })
+      }
       notifyError(error, t, {
         operation: t(msg("Could not change memory saving for this chat")),
       })

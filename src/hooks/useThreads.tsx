@@ -1246,7 +1246,7 @@ export function ThreadProvider(props: {
     if (readRequestsInFlight.has(requestKey)) return false
     readRequestsInFlight.add(requestKey)
     const agentId = sessionAgentId(cached)
-    const unreadBefore = Math.max(cached.unreadMessages ?? 0, cached.unread ? 1 : 0)
+    const unreadBefore = cached.unreadMessages ?? 0
     try {
       const response = await fetchWithDittoHeaders(
         `${getAPIBaseURL()}${chatSidebarReadUrl(uid, session.id, kgID, provider)}`,
@@ -1265,20 +1265,28 @@ export function ThreadProvider(props: {
         exact: true,
       })
       if (user()?.uid !== uid || activeKgID() !== kgID) return true
-      markAgentDirectoryChatRead(
-        queryClient,
-        { kgID, uid },
-        agentId,
-        unreadBefore
+      const latestCached = cachedSessionById(session.id)
+      const advanced = Boolean(
+        latestCached?.readToken && latestCached.readToken !== readToken
       )
-      locallyReadTokens.set(selectedRowKey(uid, kgID, session.id), readToken)
-      if (marked.item?.id === session.id) {
-        patchSidebarSession(session.id, marked.item)
+      if (!advanced) {
+        markAgentDirectoryChatRead(
+          queryClient,
+          { kgID, uid },
+          agentId,
+          unreadBefore
+        )
+        locallyReadTokens.set(selectedRowKey(uid, kgID, session.id), readToken)
+        if (marked.item?.id === session.id) {
+          patchSidebarSession(session.id, marked.item)
+        } else {
+          patchSidebarSession(session.id, {
+            unread: false,
+            unreadMessages: marked.unreadMessages ?? 0,
+          })
+        }
       } else {
-        patchSidebarSession(session.id, {
-          unread: false,
-          unreadMessages: marked.unreadMessages ?? 0,
-        })
+        void refreshAgentDirectoryHeads(queryClient)
       }
       queryClient.invalidateQueries({
         queryKey: selectedSessionKey(kgID, uid, session.id),
@@ -1311,6 +1319,14 @@ export function ThreadProvider(props: {
     const raw: unknown = await response.json()
     const parsed = ChatSidebarReadAllSchema.parse(raw)
     if (user()?.uid !== uid || activeKgID() !== kgID) return parsed
+    const currentSelectedId = activeThreadId()
+    if (currentSelectedId) {
+      await queryClient.cancelQueries({
+        queryKey: selectedSessionKey(kgID, uid, currentSelectedId),
+        exact: true,
+      })
+      if (user()?.uid !== uid || activeKgID() !== kgID) return parsed
+    }
 
     const connectorProviders = new Set([
       "telegram",
@@ -1411,13 +1427,13 @@ export function ThreadProvider(props: {
       clearAgentDirectoryUnread(queryClient, { kgID, uid }, {
         agentId: targetAgentId,
       })
-    } else if (
-      request.scope === "provider" &&
-      !connectorProviders.has(normalizedProvider)
-    ) {
-      clearAgentDirectoryUnread(queryClient, { kgID, uid })
     }
 
+    if (currentSelectedId) {
+      queryClient.invalidateQueries({
+        queryKey: selectedSessionKey(kgID, uid, currentSelectedId),
+      })
+    }
     queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
     queryClient.invalidateQueries({ queryKey: unreadSessionsKey(kgID, uid) })
     void refreshAgentDirectoryHeads(queryClient)

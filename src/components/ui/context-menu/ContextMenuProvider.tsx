@@ -97,9 +97,13 @@ export function createContextMenuHandler(
     if (!entries.some((entry) => entry.kind === "item")) return
     const trigger =
       event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+    const resolvedOptions = options?.()
     controller.openFromEvent(event, entries, {
-      returnFocusTo: trigger,
-      ...options?.(),
+      ...resolvedOptions,
+      returnFocusTo:
+        resolvedOptions?.returnFocusTo !== undefined
+          ? resolvedOptions.returnFocusTo
+          : trigger,
     })
   }
 }
@@ -173,8 +177,9 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     const trigger =
       event.currentTarget instanceof HTMLElement ? event.currentTarget : null
     openAt({ x: event.clientX, y: event.clientY }, entries, {
-      returnFocusTo: trigger,
       ...options,
+      returnFocusTo:
+        options?.returnFocusTo !== undefined ? options.returnFocusTo : trigger,
     })
     return true
   }
@@ -316,7 +321,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault()
-      const idx = activeIndex()
+      const idx = activeIndex() >= 0 ? activeIndex() : enabled[0]!
       const entry = idx >= 0 ? current.entries[idx] : undefined
       if (entry?.kind === "item" && !entry.disabled) {
         activateItem(entry)

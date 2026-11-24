@@ -481,7 +481,7 @@ function markAllRead(
     const state = stateFor(userId, kgID, session)
     if (!state.unread && state.unreadMessages <= 0) continue
     markedChats += 1
-    markedMessages += Math.max(state.unreadMessages, 1)
+    markedMessages += state.unreadMessages ?? 0
     state.unread = false
     state.unreadMessages = 0
     state.version += 1

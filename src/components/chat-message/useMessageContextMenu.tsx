@@ -98,11 +98,14 @@ export function useMessageContextMenu() {
     input.onBeforeOpen?.()
 
     const readTarget = input.isUser ? "prompt" : "response"
-    const isThisPlaying =
+    const isThisPlaying = () =>
       deps.readAloud.currentPairId() === input.pairID &&
       deps.readAloud.currentTarget() === readTarget &&
       deps.readAloud.isPlaying()
-    const isBookmarked = deps.bookmarks.isBookmarked(input.pairID)
+    const bookmarks = deps.bookmarks
+    const isBookmarked = bookmarks
+      ? bookmarks.isBookmarked(input.pairID)
+      : false
     const canLinkMemory =
       !!input.pairID &&
       !input.isOptimistic &&
@@ -175,31 +178,33 @@ export function useMessageContextMenu() {
       entries.push({
         kind: "item",
         id: "read-aloud",
-        label: isThisPlaying
+        label: isThisPlaying()
           ? t(msg("Pause read aloud"))
           : t(msg("Read aloud")),
         icon: () => <Volume2 size={15} />,
         disabled: input.isOptimistic,
         onSelect: () => {
           triggerHaptic(HapticPattern.Light)
-          if (isThisPlaying) deps.readAloud.pause()
+          if (isThisPlaying()) deps.readAloud.pause()
           else void deps.readAloud.play(input.pairID, readTarget)
         },
       })
     }
 
-    entries.push({
-      kind: "item",
-      id: "toggle-bookmark",
-      label: isBookmarked ? t(msg("Remove bookmark")) : t(msg("Bookmark")),
-      icon: () =>
-        isBookmarked ? <BookmarkCheck size={15} /> : <Bookmark size={15} />,
-      disabled: input.isOptimistic,
-      onSelect: () => {
-        triggerHaptic(HapticPattern.Light)
-        deps.bookmarks.toggleBookmark(input.pairID)
-      },
-    })
+    if (bookmarks) {
+      entries.push({
+        kind: "item",
+        id: "toggle-bookmark",
+        label: isBookmarked ? t(msg("Remove bookmark")) : t(msg("Bookmark")),
+        icon: () =>
+          isBookmarked ? <BookmarkCheck size={15} /> : <Bookmark size={15} />,
+        disabled: input.isOptimistic,
+        onSelect: () => {
+          triggerHaptic(HapticPattern.Light)
+          bookmarks.toggleBookmark(input.pairID)
+        },
+      })
+    }
 
     if (canLinkMemory) {
       entries.push({
@@ -232,7 +237,7 @@ export function useMessageContextMenu() {
       })
     }
 
-    if (!input.hideDelete && input.canDelete !== false && deps.isWritable()) {
+    if (!input.hideDelete && input.canDelete !== false) {
       entries.push(
         { kind: "separator" },
         {
