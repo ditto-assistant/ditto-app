@@ -1183,6 +1183,25 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   const showOrb = () => !!props.departed || burrowAnim() === "rising"
   const orbSize = () => Math.max(20, Math.round(props.size * 0.92))
 
+  // Capture the pulse counter synchronously as the orb mounts so historical
+  // recalls from earlier in the session do not replay when switching agents.
+  let wasShowingOrb = false
+  let orbPulseBaseline = 0
+  const orbPulseDelta = createMemo(() => {
+    const showing = showOrb()
+    const pulse = props.memoryPulse ?? 0
+    if (!showing) {
+      wasShowingOrb = false
+      return 0
+    }
+    if (!wasShowingOrb || pulse < orbPulseBaseline) {
+      wasShowingOrb = true
+      orbPulseBaseline = pulse
+      return 0
+    }
+    return pulse - orbPulseBaseline
+  })
+
   const look = createMemo(() =>
     pixelLookFor({
       id: props.id,
@@ -1452,7 +1471,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           <MemoryOrb
             size={orbSize()}
             loopIdle
-            pulse={props.memoryPulse}
+            pulse={orbPulseDelta()}
             paused={!visible()}
             testId="sidebar-memory-orb"
             class="pixel-avatar__orb"

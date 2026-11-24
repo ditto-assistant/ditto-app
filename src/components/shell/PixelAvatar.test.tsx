@@ -1,6 +1,6 @@
 import { render } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import PixelAvatar, {
   PIXEL_COLORS,
   PIXEL_PROPS,
@@ -8,7 +8,20 @@ import PixelAvatar, {
   pixelLookFor,
 } from "./PixelAvatar"
 
+class InstantImage {
+  complete = true
+  naturalWidth = 264
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  set src(_value: string) {
+    queueMicrotask(() => this.onload?.())
+  }
+}
+
 describe("PixelAvatar", () => {
+  beforeEach(() => {
+    vi.stubGlobal("Image", InstantImage)
+  })
   afterEach(() => vi.unstubAllGlobals())
 
   it("always gives Main Ditto tide color, round shape, and no prop", () => {
@@ -271,5 +284,55 @@ describe("PixelAvatar", () => {
     } finally {
       vi.stubGlobal("matchMedia", originalMatchMedia)
     }
+  })
+
+  it("ignores historical recall pulses on mount and defers off-screen pulses until visible", async () => {
+    let report: (entries: { isIntersecting: boolean }[]) => void = () => {}
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof report) {
+          report = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const raf = vi.fn(() => 1)
+    vi.stubGlobal("requestAnimationFrame", raf)
+    vi.stubGlobal("cancelAnimationFrame", vi.fn())
+
+    const [memoryPulse, setMemoryPulse] = createSignal(4)
+    const { container } = render(() => (
+      <PixelAvatar
+        id="main"
+        kind="main"
+        size={40}
+        departed
+        active
+        memoryPulse={memoryPulse()}
+      />
+    ))
+    await Promise.resolve()
+    flush()
+
+    const orb = container.querySelector('[data-testid="sidebar-memory-orb"]')!
+    // Historical counter (4) present at mount must NOT trigger a recall flash.
+    expect(orb.classList.contains("is-lit")).toBe(false)
+
+    // Scroll off-screen, then emit a new recall pulse: must stay paused with no rAF.
+    report([{ isIntersecting: false }])
+    flush()
+    raf.mockClear()
+    setMemoryPulse(5)
+    flush()
+    expect(orb.classList.contains("is-lit")).toBe(false)
+    expect(raf).not.toHaveBeenCalled()
+
+    // Scrolling back on-screen replays the deferred recall pulse cleanly.
+    report([{ isIntersecting: true }])
+    flush()
+    expect(orb.classList.contains("is-lit")).toBe(true)
+    expect(raf).toHaveBeenCalled()
   })
 })

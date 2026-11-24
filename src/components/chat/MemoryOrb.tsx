@@ -97,6 +97,8 @@ export function MemoryOrb(props: MemoryOrbProps) {
   let idleElapsedMs = 0
   let recallRaf = 0
   let settleTimer: ReturnType<typeof setTimeout> | undefined
+  let isPaused = false
+  let pendingRecall = false
   let disposed = false
 
   const reducedMotion = () =>
@@ -113,10 +115,26 @@ export function MemoryOrb(props: MemoryOrbProps) {
     }
   }
 
+  const cancelRecall = () => {
+    if (recallRaf) {
+      cancelAnimationFrame(recallRaf)
+      recallRaf = 0
+    }
+    if (settleTimer !== undefined) {
+      clearTimeout(settleTimer)
+      settleTimer = undefined
+    }
+  }
+
   const startRecall = () => {
     if (disposed) return
-    if (recallRaf) cancelAnimationFrame(recallRaf)
-    if (settleTimer !== undefined) clearTimeout(settleTimer)
+    cancelRecall()
+    if (isPaused) {
+      pendingRecall = true
+      setLit(false)
+      return
+    }
+    pendingRecall = false
 
     setLit(true)
     const ctx = safeCtx(recallCanvas)
@@ -129,7 +147,10 @@ export function MemoryOrb(props: MemoryOrbProps) {
 
     const t0 = performance.now()
     const step = (now: number) => {
-      if (disposed) return
+      if (disposed || isPaused) {
+        recallRaf = 0
+        return
+      }
       const frame = Math.floor(((now - t0) / 1000) * RECALL_SHEET.fps)
       if (frame >= RECALL_SHEET.frames - 1) {
         drawFrame(ctx, recallImg, RECALL_SHEET, RECALL_SHEET.frames - 1)
@@ -148,6 +169,37 @@ export function MemoryOrb(props: MemoryOrbProps) {
   }
 
   createEffect(
+    () => !!props.paused,
+    (paused) => {
+      isPaused = paused
+      if (paused) {
+        if (recallRaf || settleTimer !== undefined) {
+          cancelRecall()
+          setLit(false)
+          if (props.hold) setHeld(true)
+        }
+        return
+      }
+      if (pendingRecall && recallImg) {
+        startRecall()
+      }
+    }
+  )
+
+  createEffect(
+    () => props.pulse,
+    (pulse) => {
+      if (!pulse) return
+      if (isPaused) {
+        pendingRecall = true
+        return
+      }
+      if (recallImg) startRecall()
+      else pendingRecall = true
+    }
+  )
+
+  createEffect(
     () => true,
     () => {
       void loadSpriteImage(IDLE_SHEET.src).then((img) => {
@@ -159,7 +211,7 @@ export function MemoryOrb(props: MemoryOrbProps) {
       void loadSpriteImage(RECALL_SHEET.src).then((img) => {
         if (disposed || !img) return
         recallImg = img
-        if (props.pulse) {
+        if (pendingRecall) {
           startRecall()
         } else if (props.hold) {
           drawFrame(
@@ -199,18 +251,9 @@ export function MemoryOrb(props: MemoryOrbProps) {
     }
   )
 
-  createEffect(
-    () => props.pulse,
-    (pulse) => {
-      if (!pulse) return
-      if (recallImg) startRecall()
-    }
-  )
-
   onCleanup(() => {
     disposed = true
-    if (recallRaf) cancelAnimationFrame(recallRaf)
-    if (settleTimer !== undefined) clearTimeout(settleTimer)
+    cancelRecall()
   })
 
   const motionState = () =>
