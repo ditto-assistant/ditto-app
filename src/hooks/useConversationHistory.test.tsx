@@ -18,6 +18,7 @@ import {
   useConversationHistory,
 } from "./useConversationHistory"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
+import { resetPendingMessageDeletesForTesting } from "@/lib/pendingMessageDeletes"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
 import {
   autoOpenBrowser,
@@ -127,6 +128,8 @@ beforeEach(() => {
   graphMocks.graph = () => ""
   authMocks.user = () => ({ uid: "user-1" })
   resetPendingCommandMessagesForTesting()
+  resetPendingMessageDeletesForTesting()
+  localStorage.clear()
   activeThreadIdAccessor = () => null
   const [selectedReadState, setNextSelectedReadState] =
     createSignal<SelectedReadState>(null)
@@ -3367,6 +3370,135 @@ describe("memory deletion cache scope", () => {
         ])
         ?.pages[0]?.items.map((item) => item.id)
     ).toEqual(["pair-delete"])
+  })
+
+  // Prod, 2026-11-24: a pair deleted (202) while the reader was scrolling up
+  // stayed in the feed; deleting it again answered 404. An older-page fetch
+  // writes back the pages it read when it STARTED, so a page in flight when
+  // the delete lands puts the removed row back.
+  it("keeps a deleted pair out of the feed when an in-flight page fetch lands", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    let releaseOlderPage!: () => void
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const cursor = new URL(url(), "https://example.test").searchParams.get(
+        "cursor"
+      )
+      if (!cursor)
+        return { items: [pair("newest"), pair("pair-delete")], nextCursor: "1" }
+      await new Promise<void>((resolve) => {
+        releaseOlderPage = resolve
+      })
+      return { items: [pair("older")], nextCursor: "" }
+    })
+    const ctx = renderProvider()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest", "pair-delete"])
+    )
+
+    const olderPage = ctx().fetchNextPage()
+    await waitFor(() => expect(releaseOlderPage).toBeTypeOf("function"))
+    memoryEventMock.handler?.(
+      new CustomEvent("memoryUpdated", {
+        detail: { memoryId: "pair-delete", action: "deleted" },
+      })
+    )
+    flush()
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["newest"])
+
+    releaseOlderPage()
+    await olderPage
+    await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    flush()
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["newest", "older"])
+  })
+
+  // After a reload the stored tombstone must hide the pair before any new
+  // delete happens: the server may not have finished removing it.
+  it("hides a pair deleted before a reload as soon as the feed loads", async () => {
+    localStorage.setItem(
+      "ditto:pending-message-deletes:user-1",
+      JSON.stringify([
+        {
+          ids: ["pair-delete"],
+          deleted: ["pair-delete"],
+          createdAt: Date.now(),
+        },
+      ])
+    )
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    fetchMock.mockResolvedValue({
+      items: [pair("newest"), pair("pair-delete")],
+      nextCursor: "",
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    flush()
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["newest"])
+  })
+
+  // The delete endpoint answers 202 and removes the pair afterwards, so a
+  // refresh right after the delete can still return it.
+  it("keeps a deleted pair out of the feed when a refresh returns it again", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    fetchMock.mockResolvedValue({
+      items: [pair("newest"), pair("pair-delete")],
+      nextCursor: "",
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().messages()).toHaveLength(2))
+
+    memoryEventMock.handler?.(
+      new CustomEvent("memoryUpdated", {
+        detail: { memoryId: "pair-delete", action: "deleted" },
+      })
+    )
+    await queryClient.refetchQueries({ queryKey: ["conversations"] })
+    flush()
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["newest"])
   })
 })
 
