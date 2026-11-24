@@ -2,10 +2,20 @@ import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/firebaseConfig"
 
+export const BrowserEgressSchema = z.object({
+  mode: z.enum(["desktop", "cloud"]),
+  fallback: z.boolean().optional(),
+  reason: z.string().optional(),
+  timezone: z.string().optional(),
+  locale: z.string().optional(),
+})
+export type BrowserEgress = z.infer<typeof BrowserEgressSchema>
+
 export const BrowserSessionSchema = z.object({
   id: z.string(),
   viewUrl: z.string(),
   mode: z.enum(["browser", "desktop"]).optional(),
+  egress: BrowserEgressSchema.optional(),
   page: z.object({ title: z.string(), url: z.string() }),
 })
 export type BrowserSession = z.infer<typeof BrowserSessionSchema>

@@ -29,6 +29,13 @@ const requestedSessionState = vi.hoisted(() => ({
         id: string
         viewUrl: string
         mode?: "browser" | "desktop"
+        egress?: {
+          mode: "desktop" | "cloud"
+          fallback?: boolean
+          reason?: string
+          timezone?: string
+          locale?: string
+        }
         page: { title: string; url: string }
       }
     | undefined,
@@ -636,5 +643,44 @@ describe("BrowserSurface computer desktop mode", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("shows Via Desktop badge when routing through Ditto Desktop and Cloud egress badge on fallback", async () => {
+    const desktopEgressSession = {
+      id: "ditto-c-egress",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-egress/view/?ticket=t5",
+      mode: "desktop" as const,
+      egress: {
+        mode: "desktop" as const,
+        timezone: "America/New_York",
+        locale: "en-US",
+      },
+      page: { title: "X", url: "https://x.com" },
+    }
+    requestedSessionState.current = desktopEgressSession
+    requestedSessionState.fresh = true
+    vi.mocked(createBrowserSession).mockResolvedValue(desktopEgressSession)
+
+    const view = render(() => <BrowserSurface />)
+    const badge = await screen.findByTestId("browser-egress-badge")
+    expect(badge.textContent).toBe("Via Desktop")
+    view.unmount()
+
+    const fallbackSession = {
+      ...desktopEgressSession,
+      id: "ditto-c-egress-fb",
+      egress: {
+        mode: "cloud" as const,
+        fallback: true,
+        reason: "desktop_disconnected",
+      },
+    }
+    requestedSessionState.current = fallbackSession
+    requestedSessionState.fresh = true
+    vi.mocked(createBrowserSession).mockResolvedValue(fallbackSession)
+
+    render(() => <BrowserSurface />)
+    const fbBadge = await screen.findByTestId("browser-egress-badge")
+    expect(fbBadge.textContent).toBe("Cloud egress")
   })
 })

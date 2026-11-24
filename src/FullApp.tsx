@@ -80,6 +80,9 @@ const DesktopLocalShell = lazy(() => import("@/desktop/DesktopLocalShell"))
 const DesktopMusicController = lazy(
   () => import("@/desktop/DesktopMusicController")
 )
+const DesktopEgressController = lazy(
+  () => import("@/desktop/DesktopEgressController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
@@ -764,6 +767,13 @@ const FullApp = () => {
                                   <DesktopComputerController />
                                 </Loading>
                               </Show>
+                              <Show
+                                when={window.dittoDesktop?.egressTunnel?.link}
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopEgressController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
                               <AwayDigestController />
                               <WebPushNotificationsController />
@@ -797,16 +807,12 @@ export default FullApp
 function MainAppEntry() {
   const { user, isLoading } = useAuth()
   const desktopHydrating = () => isDesktopApp() && isLoading()
-  const desktopLocalFirst = () =>
-    isDesktopApp() && !isLoading() && !user()
+  const desktopLocalFirst = () => isDesktopApp() && !isLoading() && !user()
 
   return (
     <Loading fallback={<AppSkeleton />}>
       <RegionGate>
-        <Show
-          when={!desktopHydrating()}
-          fallback={<AppSkeleton />}
-        >
+        <Show when={!desktopHydrating()} fallback={<AppSkeleton />}>
           <Show
             when={!desktopLocalFirst()}
             fallback={
