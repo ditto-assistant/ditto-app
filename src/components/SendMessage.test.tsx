@@ -30,9 +30,7 @@ import { createSignal, flush, Loading, omit } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
-import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import { ChatCommandError, type ChatSocketEvent } from "@/api/chatSocket"
-import type { LiveCompaction } from "@/hooks/useThreadCompaction"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
@@ -140,16 +138,6 @@ const fireEvent = new Proxy(dispatchEvent, {
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
 // ============================================================================
-
-const mockCompactionEntries = createSignal<ThreadCompactionEntry[]>([])
-const mockCompactionLive = createSignal<LiveCompaction | null>(null)
-vi.mock("@/hooks/useThreadCompaction", () => ({
-  useThreadCompactions: () => ({
-    entries: mockCompactionEntries[0],
-    latest: () => mockCompactionEntries[0]()[0] ?? null,
-    live: mockCompactionLive[0],
-  }),
-}))
 
 const mockMessage = createSignal("")
 const mockImages = createSignal<Array<string | File>>([])
@@ -1738,8 +1726,6 @@ beforeEach(() => {
   // Reset signals to defaults
   mockMessage[1]("")
   mockImages[1]([])
-  mockCompactionEntries[1]([])
-  mockCompactionLive[1](null)
   mockDocuments[1]([])
   mockAudios[1]([])
   resetComposerAttachmentModeForTests()
@@ -5725,149 +5711,6 @@ describe("SendMessage", () => {
         })
       }
     )
-
-    it("opens the mobile conversation summary inside the bottom drawer and preserves a focused draft", async () => {
-      const originalMatchMedia = window.matchMedia
-      const originalVisualViewport = Object.getOwnPropertyDescriptor(
-        window,
-        "visualViewport"
-      )
-      const viewport = Object.assign(new EventTarget(), { height: 444 })
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: viewport,
-      })
-      const desktopMedia = Object.assign(new EventTarget(), {
-        matches: false,
-        media: "(min-width: 768px)",
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-      })
-      window.matchMedia = vi.fn(() => desktopMedia)
-      Object.assign(mockPlatformInfo, { isMobile: true })
-      mockCompactionEntries[1]([
-        {
-          id: 2,
-          createdAt: new Date().toISOString(),
-          foldedPairs: 12,
-          anchorPairID: "pair-12",
-          anchorTimestamp: null,
-          compactedState: {
-            currentObjective: "Book the hotel",
-            knowledgeDiff: "Alfama chosen",
-            activeConstraints: "Budget under 2k",
-            summary: "Hotel shortlist narrowed to two.",
-          },
-        },
-      ])
-      try {
-        renderSendMessage()
-        const deck = document.querySelector(
-          ".composer-context-deck"
-        ) as HTMLElement
-        const textarea = screen.getByTestId("chat-composer-textarea")
-        // A phone shows the summary chip among the context chips at rest
-        // (DITTO-2180), not as a preview of its own.
-        expect(deck).toHaveAttribute("data-layout", "context")
-        expect(
-          within(deck).getByRole("button", { name: "Conversation summary" })
-        ).toBeEnabled()
-        mockMessage[1]("Keep this draft")
-        textarea.focus()
-        flush()
-        expect(deck).toHaveAttribute("data-layout", "context")
-        const trigger = within(deck).getByRole("button", {
-          name: "Conversation summary",
-        })
-        fireEvent.pointerDown(trigger, {
-          button: 0,
-          pointerId: 9,
-          pointerType: "touch",
-          clientX: 100,
-          clientY: 100,
-        })
-        fireEvent.pointerUp(trigger, {
-          button: 0,
-          pointerId: 9,
-          pointerType: "touch",
-          clientX: 100,
-          clientY: 100,
-        })
-        fireEvent.click(trigger, { detail: 1 })
-        expect(deck).toHaveAttribute("data-layout", "summary")
-        const frame = deck.closest<HTMLElement>(".composer-form-body")!
-        // The summary is an overlay above the context chips it opened from;
-        // the flow still names the compaction.
-        expect(frame).toHaveAttribute(
-          "data-v2-composer-flow",
-          "summary-preview"
-        )
-        expect(trigger.closest(".composer-context-panel")).toHaveAttribute(
-          "data-active",
-          "true"
-        )
-        expect(
-          frame.style.getPropertyValue("--app-picker-viewport-height")
-        ).toBe("444px")
-        viewport.height = 380
-        viewport.dispatchEvent(new Event("resize"))
-        expect(
-          frame.style.getPropertyValue("--app-picker-viewport-height")
-        ).toBe("380px")
-        const summary = within(deck).getByRole("region", {
-          name: "Conversation summary",
-        })
-        expect(summary).toHaveTextContent("Book the hotel")
-        expect(screen.queryByRole("dialog")).toBeNull()
-        expect(textarea).toHaveFocus()
-        expect(textarea).toHaveValue("Keep this draft")
-        desktopMedia.matches = true
-        desktopMedia.dispatchEvent(new Event("change"))
-        flush()
-        expect(deck).not.toHaveAttribute("data-layout", "summary")
-        desktopMedia.matches = false
-        desktopMedia.dispatchEvent(new Event("change"))
-        flush()
-        expect(
-          within(deck).getByRole("button", { name: "Conversation summary" })
-        ).toHaveAttribute("aria-expanded", "false")
-        fireEvent.click(
-          within(deck).getByRole("button", { name: "Conversation summary" })
-        )
-        fireEvent.click(within(deck).getByRole("button", { name: "Close" }))
-        expect(deck).toHaveAttribute("data-layout", "context")
-        expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
-        expect(textarea).toHaveFocus()
-        viewport.height = 600
-        fireEvent.click(
-          within(deck).getByRole("button", { name: "Conversation summary" })
-        )
-        expect(
-          frame.style.getPropertyValue("--app-picker-viewport-height")
-        ).toBe("600px")
-        const close = within(deck).getByRole("button", { name: "Close" })
-        close.focus()
-        flush()
-        expect(close).toHaveFocus()
-        fireEvent.keyDown(close, { key: "Escape" })
-        await waitFor(() =>
-          expect(
-            within(deck).getByRole("button", { name: "Conversation summary" })
-          ).toHaveFocus()
-        )
-        expect(textarea).toHaveValue("Keep this draft")
-      } finally {
-        window.matchMedia = originalMatchMedia
-        if (originalVisualViewport)
-          Object.defineProperty(
-            window,
-            "visualViewport",
-            originalVisualViewport
-          )
-        else Reflect.deleteProperty(window, "visualViewport")
-      }
-    })
 
     it("ignores dragged or cancelled mobile model touches", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })

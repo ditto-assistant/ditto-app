@@ -282,15 +282,9 @@ describe("notificationList", () => {
     })
   })
 
-  it("routes completed conversation summaries into the bell once", () => {
+  it("ignores compaction.status socket events", () => {
     setNotificationScope("user-1")
-    const compactedState = {
-      currentObjective: "Ship the notification change",
-      knowledgeDiff: "The sticky pill is being retired",
-      activeConstraints: "Keep the timeline marker",
-      summary: "Compaction remains available from conversation history.",
-    }
-    const completed = {
+    ingestSocketNotification({
       type: "compaction.status",
       eventID: "event-17",
       graphID: "app_graph_owner",
@@ -303,33 +297,15 @@ describe("notificationList", () => {
         compactionID: 17,
         foldedPairs: 12,
         lastCompactedAt: "2026-09-11T14:59:00Z",
-        compactedState,
+        compactedState: {
+          currentObjective: "Keep compaction quiet",
+          summary: "Internal compaction state.",
+        },
       },
-    }
-
-    ingestSocketNotification({
-      ...completed,
-      status: "running",
-      data: { ...completed.data, status: "running" },
     })
+
     expect(notificationList()).toHaveLength(0)
-
-    ingestSocketNotification(completed)
-    ingestSocketNotification(completed)
-
-    expect(notificationList()).toEqual([
-      expect.objectContaining({
-        id: "compaction:app_graph_owner:thread-7:17",
-        kind: "memory",
-        serverKind: "thread_compacted",
-        title: "Conversation summarized",
-        body: "Ditto folded 12 earlier turns into a working summary.",
-        threadKey: "app_graph_owner:thread-7",
-        thread: { graphId: "app_graph_owner", sessionId: "thread-7" },
-        timestamp: Date.parse("2026-09-11T14:59:00Z"),
-      }),
-    ])
-    expect(unreadNotificationCount()).toBe(1)
+    expect(unreadNotificationCount()).toBe(0)
   })
 
   it("only scopes live task navigation with an authoritative graph id", () => {
@@ -661,32 +637,6 @@ describe("Personal Main under the server's canonical graph id", () => {
       graphId: "user_memories_user-2",
       sessionId: "main",
     })
-  })
-
-  it('a Main summary opens Main, which the client scopes as ""', () => {
-    setNotificationScope("user-1")
-    ingestSocketNotification(
-      {
-        type: "compaction.status",
-        graphID: "user_memories_user-1",
-        agentID: "main",
-        status: "completed",
-        data: {
-          sessionID: "main",
-          status: "completed",
-          compactionID: 3,
-          foldedPairs: 4,
-          compactedState: { summary: "Folded." },
-        },
-      },
-      { userId: "user-1" }
-    )
-    expect(notificationList()[0]).toEqual(
-      expect.objectContaining({
-        threadKey: ":main",
-        thread: { graphId: "", sessionId: "main" },
-      })
-    )
   })
 
   it("the inbox refresh re-keys a frame that arrived before the uid", () => {

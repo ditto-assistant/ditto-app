@@ -85,7 +85,6 @@ describe("buildChatTimeline conversation starts", () => {
     const timeline = buildChatTimeline(
       [homeStart("pair-first-loaded", "2026-09-03T15:14:00Z")],
       [],
-      [],
       { hasEarlierMessages: true }
     )
 
@@ -156,7 +155,7 @@ describe("buildChatTimeline day dividers", () => {
   const local = (day: number, hour: number) =>
     new Date(2026, 8, day, hour).toISOString()
   const keys = (messages: Memory[], hasEarlierMessages = false) =>
-    buildChatTimeline(messages, [], [], {
+    buildChatTimeline(messages, [], {
       dayDividers: true,
       hasEarlierMessages,
     }).map((entry) => entry.key)
@@ -212,7 +211,6 @@ describe("buildChatTimeline day dividers", () => {
     expect(
       buildChatTimeline(
         [memory("a", local(28, 22)), memory("b", local(29, 9))],
-        [],
         []
       ).map((entry) => entry.key)
     ).toEqual(["memory:a", "memory:b"])
@@ -338,142 +336,6 @@ describe("shouldToastFailedMessage", () => {
   })
 })
 
-describe("buildChatTimeline compaction markers", () => {
-  const pair = (id: string, iso: string) =>
-    ({ id, timestamp: new Date(iso) }) as unknown as Memory
-  const entry = (
-    id: number,
-    anchorTimestamp: string | null,
-    createdAt: string
-  ) => ({
-    id,
-    createdAt,
-    foldedPairs: 12,
-    anchorPairID: "",
-    anchorTimestamp,
-    compactedState: {
-      currentObjective: "x",
-      knowledgeDiff: "",
-      activeConstraints: "",
-      summary: "",
-    },
-  })
-
-  it("places a marker right after its anchor pair", () => {
-    const timeline = buildChatTimeline(
-      [
-        pair("a", "2026-09-06T10:00:00Z"),
-        pair("b", "2026-09-06T10:01:00Z"),
-        pair("c", "2026-09-06T10:02:00Z"),
-      ],
-      [],
-      [entry(5, "2026-09-06T10:01:00Z", "2026-09-06T10:01:30Z")]
-    )
-    expect(timeline.map((e) => e.key)).toEqual([
-      "memory:a",
-      "memory:b",
-      "compaction:5",
-      "memory:c",
-    ])
-  })
-
-  it("lands at the top when the anchor is older than the loaded window", () => {
-    const timeline = buildChatTimeline(
-      [pair("z", "2026-09-06T12:00:00Z")],
-      [],
-      [entry(6, "2026-09-06T09:00:00Z", "2026-09-06T09:00:10Z")]
-    )
-    expect(timeline.map((e) => e.key)).toEqual(["compaction:6", "memory:z"])
-  })
-
-  it("falls back to the pass time when the anchor is unknown", () => {
-    const timeline = buildChatTimeline(
-      [pair("a", "2026-09-06T10:00:00Z"), pair("c", "2026-09-06T10:02:00Z")],
-      [],
-      [entry(0, null, "2026-09-06T10:01:00Z")]
-    )
-    expect(timeline.map((e) => e.key)).toEqual([
-      "memory:a",
-      "compaction:legacy:2026-09-06T10:01:00Z",
-      "memory:c",
-    ])
-  })
-
-  it("keeps only the nearest boundary above a paginated message window", () => {
-    const history = [
-      entry(3, "2026-09-06T10:02:00Z", "2026-09-06T10:02:30Z"),
-      entry(2, "2026-09-06T10:01:00Z", "2026-09-06T10:01:30Z"),
-      entry(1, "2026-09-06T10:00:00Z", "2026-09-06T10:00:30Z"),
-    ]
-    const recent = [pair("c", "2026-09-06T10:02:00Z")]
-    expect(buildChatTimeline(recent, [], history).map((e) => e.key)).toEqual([
-      "compaction:2",
-      "memory:c",
-      "compaction:3",
-    ])
-    // Loading older messages restores their markers at the original anchors.
-    expect(
-      buildChatTimeline(
-        [
-          pair("a", "2026-09-06T10:00:00Z"),
-          pair("b", "2026-09-06T10:01:00Z"),
-          ...recent,
-        ],
-        [],
-        history
-      ).map((e) => e.key)
-    ).toEqual([
-      "memory:a",
-      "compaction:1",
-      "memory:b",
-      "compaction:2",
-      "memory:c",
-      "compaction:3",
-    ])
-    expect(history.map((e) => e.id)).toEqual([3, 2, 1])
-  })
-
-  it("uses durable failures as part of the loaded window", () => {
-    expect(
-      buildChatTimeline(
-        [pair("c", "2026-09-06T10:03:00Z")],
-        [failed("b", "2026-09-06T10:01:00Z")],
-        [
-          entry(1, null, "2026-09-06T10:00:00Z"),
-          entry(2, null, "2026-09-06T10:02:00Z"),
-        ]
-      ).map((e) => e.key)
-    ).toEqual(["compaction:1", "memory:remote-b", "compaction:2", "memory:c"])
-  })
-
-  it("shows one summary boundary when there are no loaded messages", () => {
-    expect(
-      buildChatTimeline(
-        [],
-        [],
-        [
-          entry(1, null, "2026-09-06T10:00:00Z"),
-          entry(2, null, "2026-09-06T10:01:00Z"),
-        ]
-      ).map((e) => e.key)
-    ).toEqual(["compaction:2"])
-    expect(buildChatTimeline([], [], [])).toEqual([])
-  })
-
-  it("preserves separate equal-count passes within the loaded window", () => {
-    expect(
-      buildChatTimeline(
-        [pair("a", "2026-09-06T10:00:00Z")],
-        [],
-        [
-          entry(1, null, "2026-09-06T10:01:00Z"),
-          entry(2, null, "2026-09-06T10:01:00Z"),
-        ]
-      ).map((e) => e.key)
-    ).toEqual(["memory:a", "compaction:1", "compaction:2"])
-  })
-})
-
 // DITTO-2108: one row per turn, through every phase and rename.
 describe("buildChatTimeline turn rows", () => {
   it("keeps a turn's row key when it fails: the Retry card takes over the streamed row", () => {
@@ -560,7 +422,6 @@ describe("buildChatTimeline folded threads", () => {
         memory("c", "2026-10-01T13:00:00Z"),
       ],
       [],
-      [],
       {
         foldedThreads: [
           pill("lisbon", "2026-10-01T10:00:00Z"),
@@ -581,7 +442,6 @@ describe("buildChatTimeline folded threads", () => {
     const timeline = buildChatTimeline(
       [memory("a", "2026-10-02T09:00:00Z")],
       [],
-      [],
       {
         foldedThreads: [
           pill("old", "2026-09-01T09:00:00Z"),
@@ -600,7 +460,6 @@ describe("buildChatTimeline folded threads", () => {
     const timeline = buildChatTimeline(
       [memory("a", "2026-10-02T09:00:00Z")],
       [],
-      [],
       {
         hasEarlierMessages: true,
         foldedThreads: [pill("old", "2026-09-01T09:00:00Z")],
@@ -610,7 +469,7 @@ describe("buildChatTimeline folded threads", () => {
   })
 
   it("draws every chat in an empty main chat", () => {
-    const timeline = buildChatTimeline([], [], [], {
+    const timeline = buildChatTimeline([], [], {
       foldedThreads: [
         pill("one", "2026-09-01T09:00:00Z"),
         pill("two", "2026-09-02T09:00:00Z"),
@@ -626,7 +485,6 @@ describe("buildChatTimeline folded threads", () => {
         homeStart("b", "2026-10-01T11:00:00Z"),
       ],
       [],
-      [],
       { foldedThreads: [pill("mid", "2026-10-01T10:00:00Z")] }
     )
     expect(keys(timeline)).toEqual([
@@ -640,7 +498,6 @@ describe("buildChatTimeline folded threads", () => {
   it("marks a new day above a chat that began on it", () => {
     const timeline = buildChatTimeline(
       [memory("a", "2026-10-01T12:00:00Z")],
-      [],
       [],
       {
         dayDividers: true,
@@ -667,7 +524,7 @@ describe("buildChatTimeline home opening (DITTO-3082)", () => {
     const later = [...rows, memory("c", "2026-11-22T10:10:00Z")]
     expect(
       keys(
-        buildChatTimeline(later, [], [], {
+        buildChatTimeline(later, [], {
           homeOpening: { afterKey: "memory:b" },
         })
       )
@@ -676,11 +533,11 @@ describe("buildChatTimeline home opening (DITTO-3082)", () => {
 
   it("closes the timeline of an empty chat or when its anchor is gone", () => {
     expect(
-      keys(buildChatTimeline([], [], [], { homeOpening: { afterKey: null } }))
+      keys(buildChatTimeline([], [], { homeOpening: { afterKey: null } }))
     ).toEqual(["home-opening"])
     expect(
       keys(
-        buildChatTimeline(rows, [], [], {
+        buildChatTimeline(rows, [], {
           homeOpening: { afterKey: "memory:gone" },
         })
       )
@@ -688,9 +545,6 @@ describe("buildChatTimeline home opening (DITTO-3082)", () => {
   })
 
   it("is absent unless asked for", () => {
-    expect(keys(buildChatTimeline(rows, [], []))).toEqual([
-      "memory:a",
-      "memory:b",
-    ])
+    expect(keys(buildChatTimeline(rows, []))).toEqual(["memory:a", "memory:b"])
   })
 })

@@ -62,10 +62,6 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
-import {
-  handleCompactionStatusEvent,
-  resetLiveCompaction,
-} from "@/hooks/useThreadCompaction"
 import { useThreads } from "@/hooks/useThreads"
 import {
   activeThreadChatTopicForGraph,
@@ -441,7 +437,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   }
 
   function teardownClient() {
-    resetLiveCompaction()
     disposeStatus?.()
     disposeStatus = null
     disposeEvents?.()
@@ -482,12 +477,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // Mirror open/closed health to the module-level signal so background
         // pollers can back off while the socket delivers realtime updates.
         publishChatSocketConnected(nextStatus === "open")
-        if (nextStatus === "open") {
-          void queryClient.invalidateQueries({
-            queryKey: ["threadCompactions", "scope-v2"],
-            predicate: (query) => query.queryKey.at(-1) === uid,
-          })
-        }
       })
       disposeEvents = next.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these reads are
@@ -515,12 +504,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           handleNotificationEvent(event, activeThreadId() ?? MAIN_SESSION_ID)
           return
         }
-        // Background thread compaction progress (pending → running → completed |
-        // skipped | failed) rides the user topic; the hook owns the live
-        // indicator store and, on completion, the summary cache write.
+        // Compaction is an internal backend detail; ignore status frames silently.
         if (event.type === "compaction.status") {
-          if (auth.user()?.uid !== uid) return
-          handleCompactionStatusEvent(event, uid)
           return
         }
 

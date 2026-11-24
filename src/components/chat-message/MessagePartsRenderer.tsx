@@ -162,8 +162,6 @@ import {
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
-import { parseTurnCompaction } from "@/api/turnCompaction"
-import { TurnCompactionPart } from "./TurnCompactionPart"
 import ConnectorTranscript from "./ConnectorTranscript"
 import { parseConnectorToolMessages } from "@/lib/connectorToolMessages"
 import { useThinkingAgentName } from "./thinkingAgentContext"
@@ -1776,23 +1774,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const key = `${props.keyPrefix}-${index}`
 
     switch (part.type) {
-      case "compaction": {
-        const snapshot = parseTurnCompaction(part.content)
-        if (!snapshot) return null
-        return (
-          <TurnCompactionPart
-            snapshot={snapshot}
-            open={collapsedStates()[snapshot.id] ?? false}
-            onOpenChange={(open) => setOpenState(snapshot.id, open)}
-            superseded={nonImageParts()
-              .slice(index + 1)
-              .some(
-                (p) =>
-                  p.type === "compaction" && !!parseTurnCompaction(p.content)
-              )}
-          />
-        )
-      }
+      case "compaction":
+        return null
       // A system notification's card (DITTO-2784). Only the chat apps card
       // of inbox-first setup (DITTO-2777) is drawn; any other kind is
       // skipped, and the text part before it carries the message.

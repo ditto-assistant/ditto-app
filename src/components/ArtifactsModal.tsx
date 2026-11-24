@@ -26,7 +26,6 @@ import {
   Github,
   Globe,
   Info,
-  Layers,
   Link2,
   ListFilter,
   Loader2,
@@ -369,8 +368,6 @@ import {
   isPDFFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
-import { CompactionsList } from "@/components/artifacts/CompactionsList"
-import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import {
   DOCX_CONTENT_TYPE,
   getDocxSession,
@@ -518,7 +515,6 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "image_generation", label: msg("Images") },
   { id: "audio", label: msg("Audio") },
   { id: "bookmark", label: msg("Pinned") },
-  { id: "compactions", label: msg("Compactions") },
 ]
 
 const sourceFilterOptions: Array<{
@@ -547,7 +543,6 @@ const flatArtifactFilters = new Set<ArtifactFilter>([
   "image_generation",
   "audio",
   "projects",
-  "compactions",
 ])
 
 export const shouldUseFlatArtifactList = (filter: ArtifactFilter) =>
@@ -4529,8 +4524,6 @@ export const ArtifactsWorkspace: Component<{
   let isApplyingEditHistory = false
 
   const usesTreeView = () => !shouldUseFlatArtifactList(filter())
-  // Compactions are per thread: the active thread, or the main thread.
-  const compactionsThreadId = () => activeThreadId() ?? MAIN_SESSION_ID
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
@@ -4545,9 +4538,6 @@ export const ArtifactsWorkspace: Component<{
         return { surface: "bookmarks", compact: true }
       case "projects":
         return { project: true }
-      case "compactions":
-        // Rendered from the thread compaction history, not file artifacts.
-        return { compact: true }
     }
   }
   const artifactPageSize = () => {
@@ -4566,10 +4556,7 @@ export const ArtifactsWorkspace: Component<{
       // The Projects view renders from the aggregated projectsQuery below, so we
       // don't run the file-artifact infinite query for it. That's what used to
       // page through every project file (per agent) and spam /artifacts.
-      enabled: () =>
-        filter() !== "projects" &&
-        filter() !== "compactions" &&
-        !isHippiusWorkspace(),
+      enabled: () => filter() !== "projects" && !isHippiusWorkspace(),
     }
   )
   const isAllConversationsList = () =>
@@ -5443,8 +5430,6 @@ export const ArtifactsWorkspace: Component<{
         return isAudioArtifact(artifact)
       case "bookmark":
         return isBookmarkArtifact(artifact)
-      case "compactions":
-        return false
     }
   }
   const artifactMatchesSourceFilter = (artifact: AgentArtifact) => {
@@ -5526,16 +5511,6 @@ export const ArtifactsWorkspace: Component<{
           description: hasSearch
             ? t(msg("Try another title, path, or file type."))
             : t(msg("Create a doc or ask Ditto to save Markdown here.")),
-        }
-      case "compactions":
-        return {
-          icon: Layers,
-          title: t(msg("No compactions yet")),
-          description: t(
-            msg(
-              "Once a conversation grows long, Ditto folds the older turns into a summary and lists each pass here."
-            )
-          ),
         }
       case "projects":
         return {
@@ -7896,9 +7871,6 @@ ${instruction}`
               </div>
             </Show>
             <Switch>
-              <Match when={filter() === "compactions"}>
-                <CompactionsList threadId={compactionsThreadId()} />
-              </Match>
               <Match when={filter() === "projects"}>
                 <Switch>
                   <Match when={projectsQuery.isLoading}>

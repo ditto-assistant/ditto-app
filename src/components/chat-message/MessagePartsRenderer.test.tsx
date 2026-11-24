@@ -404,7 +404,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     }
   )
   it.each([false, true])(
-    "keeps compaction snapshots inspectable with compactAssistant=%s",
+    "hides saved compaction parts with compactAssistant=%s",
     (compactAssistant) => {
       const part = (id: string, summary: string): ContentV2 => ({
         type: "compaction",
@@ -427,47 +427,29 @@ describe("MessagePartsRenderer activity grouping", () => {
         { type: "text", content: "Finished after both" },
         { type: "compaction", content: "invalid compaction payload" },
       ]
-      const [liveParts, setLiveParts] = createSignal(parts)
-      const view = render(() => (
+      render(() => (
         <MessagePartsRenderer
-          parts={liveParts()}
+          parts={parts}
           keyPrefix="compaction-test"
           compactAssistant={compactAssistant}
         />
       ))
-      const markers = screen.getAllByTestId("turn-compaction-part")
-      expect(markers.map((e) => e.getAttribute("data-compaction-id"))).toEqual([
-        "one",
-        "two",
-      ])
-      expect(markers[0]).toHaveTextContent("Superseded")
-      expect(markers[1]).not.toHaveTextContent("Superseded")
+      expect(screen.queryByTestId("turn-compaction-part")).toBeNull()
+      expect(
+        screen.queryByText(/Working context compacted/)
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("First immutable summary")
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("Second immutable summary")
+      ).not.toBeInTheDocument()
       expect(
         screen.queryByText("invalid compaction payload")
       ).not.toBeInTheDocument()
-      const buttons = screen.getAllByRole("button", {
-        name: /Working context compacted/,
-      })
-      fireEvent.click(buttons[0])
-      flush()
-      expect(screen.getByText("First immutable summary")).toBeVisible()
-      fireEvent.click(buttons[1])
-      flush()
-      expect(screen.getByText("Second immutable summary")).toBeVisible()
-      expect(screen.getByText("First immutable summary")).toBeVisible()
-      setLiveParts([...parts, { type: "text", content: "New streamed text" }])
-      flush()
-      expect(screen.getByText("First immutable summary")).toBeVisible()
-      expect(screen.getByText("Second immutable summary")).toBeVisible()
-      view.unmount()
-      render(() => (
-        <MessagePartsRenderer
-          parts={JSON.parse(JSON.stringify(parts))}
-          keyPrefix="reloaded"
-          compactAssistant={compactAssistant}
-        />
-      ))
-      expect(screen.getAllByTestId("turn-compaction-part")).toHaveLength(2)
+      expect(screen.getByText("Before the fold")).toBeVisible()
+      expect(screen.getByText("Continuing the work")).toBeVisible()
+      expect(screen.getByText("Finished after both")).toBeVisible()
     }
   )
 
