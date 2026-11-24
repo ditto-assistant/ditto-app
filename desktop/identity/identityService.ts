@@ -182,6 +182,7 @@ export class DesktopIdentity {
   private readonly remoteTasks = new Map<string, TailnetRemoteTaskRecord>()
   private readonly remoteTaskControllers = new Map<string, AbortController>()
   private readonly remoteTaskUploadReleasers = new Map<string, () => void>()
+  private readonly uploadRefCounts = new Map<string, number>()
   private readonly remoteTaskDispatchRate = new Map<
     string,
     { count: number; resetAt: number }
@@ -393,6 +394,9 @@ export class DesktopIdentity {
     await this.endpoint?.close()
     this.endpoint = null
     this.remoteTasks.clear()
+    this.remoteTaskControllers.clear()
+    this.remoteTaskUploadReleasers.clear()
+    this.uploadRefCounts.clear()
     this.remoteTaskDispatchRate.clear()
   }
 
@@ -763,11 +767,14 @@ export class DesktopIdentity {
   private toPublicTask(
     task: TailnetRemoteTaskRecord
   ): Omit<TailnetRemoteTaskRecord, "peerId"> {
-    const { peerId: _peerId, prompt, ...rest } = task
-    // Bound echoed prompt size so WS responses always stay well under MAX_FRAME.
+    const { peerId: _peerId, prompt, detail, ...rest } = task
+    // Bound echoed prompt and detail sizes so WS responses always stay well under MAX_FRAME.
     return {
       ...rest,
       prompt: prompt.length > 512 ? `${prompt.slice(0, 512)}…` : prompt,
+      ...(detail !== undefined
+        ? { detail: detail.length > 512 ? `${detail.slice(0, 512)}…` : detail }
+        : {}),
     }
   }
 
@@ -776,7 +783,7 @@ export class DesktopIdentity {
     for (const [id, record] of this.remoteTasks) {
       if (this.isTerminalTaskStatus(record.status)) {
         this.remoteTaskControllers.delete(id)
-        this.remoteTaskUploadReleasers.delete(id)
+        this.releaseTaskUploads(id)
         this.remoteTasks.delete(id)
         return
       }
@@ -785,8 +792,7 @@ export class DesktopIdentity {
     if (oldestKey) {
       this.remoteTaskControllers.get(oldestKey)?.abort()
       this.remoteTaskControllers.delete(oldestKey)
-      this.remoteTaskUploadReleasers.get(oldestKey)?.()
-      this.remoteTaskUploadReleasers.delete(oldestKey)
+      this.releaseTaskUploads(oldestKey)
       this.remoteTasks.delete(oldestKey)
     }
   }
@@ -862,9 +868,22 @@ export class DesktopIdentity {
     this.remoteTasks.set(taskId, task)
     this.remoteTaskControllers.set(taskId, controller)
     if (resolvedUploads.length > 0) {
-      const uploadIds = resolvedUploads.map((u) => u.uploadId)
+      const uniqueIds = Array.from(new Set(resolvedUploads.map((u) => u.uploadId)))
+      for (const id of uniqueIds) {
+        const refKey = `${context.peerId}:${id}`
+        this.uploadRefCounts.set(refKey, (this.uploadRefCounts.get(refKey) ?? 0) + 1)
+      }
       this.remoteTaskUploadReleasers.set(taskId, () => {
-        for (const id of uploadIds) context.releaseUpload(id)
+        for (const id of uniqueIds) {
+          const refKey = `${context.peerId}:${id}`
+          const next = (this.uploadRefCounts.get(refKey) ?? 1) - 1
+          if (next <= 0) {
+            this.uploadRefCounts.delete(refKey)
+            context.releaseUpload(id)
+          } else {
+            this.uploadRefCounts.set(refKey, next)
+          }
+        }
       })
     }
 
@@ -1021,6 +1040,7 @@ export class DesktopIdentity {
       const controller = this.remoteTaskControllers.get(taskId)
       this.remoteTaskControllers.delete(taskId)
       controller?.abort()
+      this.releaseTaskUploads(taskId)
     }
   }
 
@@ -1194,7 +1214,7 @@ export class DesktopIdentity {
       Number.isFinite(opts.timeoutMs) &&
       opts.timeoutMs > 0
         ? Math.min(opts.timeoutMs, 30 * 60_000)
-        : 10 * 60_000
+        : 30 * 60_000
     return uploadTailnetFile(this.peer(peerId), bytes, {
       mimeType: typeof opts.mimeType === "string" ? opts.mimeType : undefined,
       sha256: typeof opts.sha256 === "string" ? opts.sha256 : undefined,

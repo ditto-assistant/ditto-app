@@ -417,9 +417,19 @@ export class TailnetEndpoint {
     response: import("node:http").ServerResponse
   ): Promise<void> {
     const url = new URL(request.url ?? "/", "http://loopback")
-    const send = (status: number, body: unknown) => {
-      response.writeHead(status, { "Content-Type": "application/json" })
-      response.end(JSON.stringify(body))
+    const send = (
+      status: number,
+      body: unknown,
+      { close = false }: { close?: boolean } = {}
+    ) => {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      }
+      if (close) headers.Connection = "close"
+      response.writeHead(status, headers)
+      response.end(JSON.stringify(body), () => {
+        if (close) request.destroy()
+      })
     }
     if (request.method === "GET" && url.pathname === TAILNET_PROBE_PATH)
       return send(200, { kind: "ditto-desktop", version: 1 })
@@ -458,7 +468,11 @@ export class TailnetEndpoint {
       tokenHash: hashToken(token),
       pairedAt: new Date(this.now()).toISOString(),
     }
-    this.options.saveGrants([...this.options.grants(), grant].slice(-16))
+    const allGrants = [...this.options.grants(), grant]
+    const kept = allGrants.slice(-16)
+    const evicted = allGrants.slice(0, Math.max(0, allGrants.length - 16))
+    this.options.saveGrants(kept)
+    for (const old of evicted) this.purgePeerUploads(old.id)
     send(200, {
       peerId: grant.id,
       token,
@@ -474,22 +488,33 @@ export class TailnetEndpoint {
    */
   private async onUpload(
     request: IncomingMessage,
-    send: (status: number, body: unknown) => void
+    send: (
+      status: number,
+      body: unknown,
+      options?: { close?: boolean }
+    ) => void
   ): Promise<void> {
     const now = this.now()
     for (const [key, entry] of this.uploadAuthFailures) {
       if (entry.resetAt <= now) this.uploadAuthFailures.delete(key)
     }
     const token = bearer(request)
-    // Key auth-failure throttling by Tailscale forwarded identity/IP when
-    // proxied over loopback `tailscale serve`, falling back to a hash of the
-    // presented invalid token so one peer cannot lock out other peers behind
-    // the shared loopback proxy (and missing-token probes never lock out valid
-    // peers).
-    const forwardedUser = String(request.headers["tailscale-user-login"] ?? "").trim()
-    const forwardedFor = String(request.headers["x-forwarded-for"] ?? "")
-      .split(",")[0]
-      .trim()
+    // Only trust Tailscale forwarded headers when arriving over loopback;
+    // bound the failure map size so spoofed headers can never leak memory.
+    const remoteAddr = request.socket.remoteAddress || ""
+    const isLoopback =
+      remoteAddr === "127.0.0.1" ||
+      remoteAddr === "::1" ||
+      remoteAddr === "::ffff:127.0.0.1"
+    const forwardedUser = isLoopback
+      ? String(request.headers["tailscale-user-login"] ?? "").trim().slice(0, 128)
+      : ""
+    const forwardedFor = isLoopback
+      ? String(request.headers["x-forwarded-for"] ?? "")
+          .split(",")[0]
+          .trim()
+          .slice(0, 64)
+      : ""
     const failureKey = forwardedUser
       ? `ts:${forwardedUser}`
       : forwardedFor
@@ -500,7 +525,7 @@ export class TailnetEndpoint {
     if (failureKey) {
       const failures = this.uploadAuthFailures.get(failureKey)
       if (failures && failures.count >= 30 && failures.resetAt > now) {
-        return send(429, { error: "too_many_auth_failures" })
+        return send(429, { error: "too_many_auth_failures" }, { close: true })
       }
     }
     const grant =
@@ -511,6 +536,10 @@ export class TailnetEndpoint {
       if (failureKey) {
         const current = this.uploadAuthFailures.get(failureKey)
         if (!current || current.resetAt <= now) {
+          if (this.uploadAuthFailures.size >= 1024) {
+            const oldest = this.uploadAuthFailures.keys().next().value
+            if (oldest) this.uploadAuthFailures.delete(oldest)
+          }
           this.uploadAuthFailures.set(failureKey, {
             count: 1,
             resetAt: now + 60_000,
@@ -519,7 +548,7 @@ export class TailnetEndpoint {
           current.count += 1
         }
       }
-      return send(401, { error: "unauthorized" })
+      return send(401, { error: "unauthorized" }, { close: true })
     }
     if (!this.options.uploadsDir) return send(501, { error: "uploads_disabled" })
     if (!UUID.test(grant.id)) return send(401, { error: "unauthorized" })
@@ -561,9 +590,16 @@ export class TailnetEndpoint {
     for (const record of this.uploads.values()) {
       if (record.peerId === grant.id) peerCompleted++
     }
+    let totalInFlight = 0
+    for (const count of this.inFlightUploads.values()) {
+      totalInFlight += count
+    }
     const peerInFlight = this.inFlightUploads.get(grant.id) ?? 0
-    if (peerCompleted + peerInFlight >= MAX_UPLOADS_PER_PEER) {
-      return send(429, { error: "upload_quota_exceeded" })
+    if (
+      peerCompleted + peerInFlight >= MAX_UPLOADS_PER_PEER ||
+      this.uploads.size + totalInFlight >= MAX_UPLOADS_PER_PEER * 4
+    ) {
+      return send(429, { error: "upload_quota_exceeded" }, { close: true })
     }
     this.inFlightUploads.set(grant.id, peerInFlight + 1)
 
