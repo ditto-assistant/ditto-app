@@ -1,0 +1,329 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
+import type { Session } from "@/api/sessions"
+import { ContextMenuProvider } from "@/components/ui/context-menu"
+import { AppTranslationProvider } from "@/i18n"
+import { useSidebarContextMenus } from "./useSidebarContextMenus"
+
+const markAllSidebarRead = vi.fn(async () => ({
+  scope: "provider",
+  provider: "slack",
+  agentId: "",
+  markedChats: 2,
+  markedMessages: 5,
+  readAt: "2026-11-24T12:00:00Z",
+}))
+const markSidebarThreadRead = vi.fn(async () => true)
+const updateThread = vi.fn(async () => {})
+const openSettings = vi.fn()
+const openMemories = vi.fn()
+const openArchive = vi.fn()
+const openNewChat = vi.fn()
+const copyTextToClipboard = vi.fn(async (_text: string) => true)
+const setConnectorThreadMemorySaving = vi.fn(
+  async (_sessionId: string, _enabled: boolean, _principal: unknown) => ({
+    ok: { memorySaving: false, catchUpQueued: false },
+    err: null,
+  })
+)
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    unreadCount: () => 12,
+    activeThreadId: () => null,
+    setActiveThreadId: vi.fn(),
+    isThreadUnread: (session: Session) => Boolean(session.unread),
+    markSidebarThreadRead,
+    markAllSidebarRead,
+    updateThread,
+    registerThreadMetadata: vi.fn(),
+    setEditingSession: vi.fn(),
+    captureThreadWriteScope: () => ({
+      uid: "u1",
+      kgID: "",
+      inScope: () => true,
+      patch: vi.fn(),
+    }),
+  }),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openSettings,
+    openMemories,
+    openArchive,
+    openNewChat,
+  }),
+}))
+
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: "newThread" },
+  useModal: () => ({
+    createOpenHandler: () => vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: (text: string) => copyTextToClipboard(text),
+}))
+
+vi.mock("@/api/connectors", () => ({
+  setConnectorThreadMemorySaving: (
+    sessionId: string,
+    enabled: boolean,
+    principal: unknown
+  ) => setConnectorThreadMemorySaving(sessionId, enabled, principal),
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}))
+
+const sampleAgent: ChatAgent = {
+  id: "agent-alpha",
+  kind: "chat",
+  name: "Research Bot",
+  mainThreadId: "thread-alpha-main",
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 3,
+  lastActivityAt: new Date("2026-11-24T10:00:00Z"),
+  metadata: {},
+  connections: [],
+  unreadChats: 1,
+  unreadMessages: 3,
+}
+
+const sampleConnectorSession: Session = {
+  id: "slack-general",
+  type: "external",
+  title: "#general",
+  status: "active",
+  pinned: false,
+  metadata: { provider: "slack" },
+  createdAt: "2026-11-24T09:00:00Z",
+  updatedAt: "2026-11-24T10:00:00Z",
+  unread: true,
+  unreadMessages: 4,
+  readToken: "tok-1",
+  memorySaving: true,
+}
+
+describe("useSidebarContextMenus", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  function renderHarness() {
+    const queryClient = new QueryClient()
+    const onOpenApp = vi.fn()
+    const onOpenAgent = vi.fn()
+
+    function Harness() {
+      const menus = useSidebarContextMenus()
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="launcher-btn"
+            onContextMenu={(e) =>
+              menus.openLauncherContextMenu(e, { unreadApps: 99 })
+            }
+          >
+            Launcher
+          </button>
+          <button
+            type="button"
+            data-testid="slack-btn"
+            onContextMenu={(e) =>
+              menus.openAppContextMenu(
+                e,
+                { provider: "slack", unread: 40 },
+                { onOpen: onOpenApp }
+              )
+            }
+          >
+            Slack
+          </button>
+          <button
+            type="button"
+            data-testid="agent-btn"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(e, sampleAgent, {
+                onOpen: onOpenAgent,
+              })
+            }
+          >
+            Agent
+          </button>
+          <button
+            type="button"
+            data-testid="thread-btn"
+            onContextMenu={(e) =>
+              menus.openThreadContextMenu(e, sampleConnectorSession)
+            }
+          >
+            Thread
+          </button>
+        </div>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <Harness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+
+    return { onOpenApp, onOpenAgent }
+  }
+
+  it("marks a connector provider read from the Slack sidebar item context menu", () => {
+    renderHarness()
+    fireEvent.contextMenu(screen.getByTestId("slack-btn"), {
+      clientX: 40,
+      clientY: 160,
+    })
+    flush()
+
+    const markAll = screen.getByRole("menuitem", { name: "Mark all read" })
+    expect(markAll).not.toBeDisabled()
+    fireEvent.click(markAll)
+    flush()
+
+    expect(markAllSidebarRead).toHaveBeenCalledWith({
+      scope: "provider",
+      provider: "slack",
+    })
+  })
+
+  it("marks all apps read from the Launcher context menu", () => {
+    renderHarness()
+    fireEvent.contextMenu(screen.getByTestId("launcher-btn"), {
+      clientX: 40,
+      clientY: 60,
+    })
+    flush()
+
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Mark all apps read" })
+    )
+    flush()
+    expect(markAllSidebarRead).toHaveBeenCalledWith({ scope: "apps" })
+  })
+
+  it("marks an agent read and copies its deep link", () => {
+    renderHarness()
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark all read" }))
+    flush()
+    expect(markAllSidebarRead).toHaveBeenCalledWith({
+      scope: "agent",
+      agentId: "agent-alpha",
+    })
+
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy link" }))
+    flush()
+    expect(copyTextToClipboard).toHaveBeenCalledWith(
+      expect.stringContaining("/chat/thread-alpha-main")
+    )
+
+    const prevHref = window.location.href
+    window.history.replaceState({}, "", "/chat/thread-alpha-main?graph=space-42")
+    try {
+      fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+        clientX: 40,
+        clientY: 260,
+      })
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Copy link" }))
+      flush()
+      expect(copyTextToClipboard).toHaveBeenLastCalledWith(
+        expect.stringContaining("/chat/thread-alpha-main?graph=space-42")
+      )
+    } finally {
+      window.history.replaceState({}, "", prevHref)
+    }
+  })
+
+  it("marks an unread connector thread read, toggles pin, and toggles memory saving", () => {
+    renderHarness()
+    fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+      clientX: 120,
+      clientY: 200,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as read" }))
+    flush()
+    expect(markSidebarThreadRead).toHaveBeenCalledWith(sampleConnectorSession)
+
+    fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+      clientX: 120,
+      clientY: 200,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+    expect(updateThread).toHaveBeenCalledWith("slack-general", { pinned: true })
+
+    fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+      clientX: 120,
+      clientY: 200,
+    })
+    flush()
+    const memToggle = screen.getByRole("menuitemcheckbox", {
+      name: "Save to Ditto memories",
+    })
+    expect(memToggle).toHaveAttribute("aria-checked", "true")
+    fireEvent.click(memToggle)
+    flush()
+    expect(setConnectorThreadMemorySaving).toHaveBeenCalledWith(
+      "slack-general",
+      false,
+      { uid: "u1" }
+    )
+  })
+})

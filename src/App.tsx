@@ -3,6 +3,7 @@ import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client
 import { Component, lazy, Loading, onSettled } from "solid-js"
 import { Portal } from "@solidjs/web"
 import { AppToaster } from "@/components/ui/AppToaster"
+import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import ConnectionWindowNotice from "@/components/ConnectionWindowNotice"
@@ -180,21 +181,23 @@ function App() {
           <ThemeProvider>
             <FontSizeProvider>
               <ConfirmationDialogProvider>
-                <AppErrorBoundary>
-                  <Loading fallback={<PageLoader />}>
-                    {isStudioPrototypeEntry && StudioPrototype ? (
-                      <StudioPrototype />
-                    ) : isOnboardingEntry ? (
-                      <OnboardingApp />
-                    ) : (
-                      <FullApp />
-                    )}
-                  </Loading>
-                </AppErrorBoundary>
-                <PinchTextScale />
-                <UpdateNotificationWrapper />
-                <ToasterWrapper />
-                <ConnectionWindowNotice />
+                <ContextMenuProvider>
+                  <AppErrorBoundary>
+                    <Loading fallback={<PageLoader />}>
+                      {isStudioPrototypeEntry && StudioPrototype ? (
+                        <StudioPrototype />
+                      ) : isOnboardingEntry ? (
+                        <OnboardingApp />
+                      ) : (
+                        <FullApp />
+                      )}
+                    </Loading>
+                  </AppErrorBoundary>
+                  <PinchTextScale />
+                  <UpdateNotificationWrapper />
+                  <ToasterWrapper />
+                  <ConnectionWindowNotice />
+                </ContextMenuProvider>
               </ConfirmationDialogProvider>
             </FontSizeProvider>
           </ThemeProvider>

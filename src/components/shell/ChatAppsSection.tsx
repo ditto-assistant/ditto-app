@@ -1,7 +1,12 @@
 import { For, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
-import { APP_LABELS, setSidebarDrill, type useAgentPaneDirectory } from "./agentPane"
+import {
+  APP_LABELS,
+  setSidebarDrill,
+  type useAgentPaneDirectory,
+} from "./agentPane"
+import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 
 /**
  * Connected chat apps (Telegram, Slack, WhatsApp…) in the pane, each opening
@@ -14,8 +19,17 @@ import { APP_LABELS, setSidebarDrill, type useAgentPaneDirectory } from "./agent
  */
 export default function ChatAppsSection(props: {
   apps: ReturnType<typeof useAgentPaneDirectory>["apps"]
+  onNavigate?: () => void
 }) {
   const t = useT()
+  const contextMenus = useSidebarContextMenus()
+
+  const openApp = (provider: string, anchor: HTMLElement | null) => {
+    // Open the app's chats at their header, not at the offset the pane was scrolled to.
+    const scroller = anchor?.closest(".studio-sidebar-scroll")
+    if (scroller) scroller.scrollTop = 0
+    setSidebarDrill({ kind: "app", provider })
+  }
 
   return (
     <Show when={props.apps().length}>
@@ -33,14 +47,15 @@ export default function ChatAppsSection(props: {
                   type="button"
                   class="bot-row__open"
                   data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
-                  onClick={(event) => {
-                    // Open the app's chats at their header, not at the
-                    // offset the pane was scrolled to.
-                    const scroller = event.currentTarget.closest(
-                      ".studio-sidebar-scroll"
-                    )
-                    if (scroller) scroller.scrollTop = 0
-                    setSidebarDrill({ kind: "app", provider: app().provider })
+                  onClick={(event) =>
+                    openApp(app().provider, event.currentTarget)
+                  }
+                  onContextMenu={(event) => {
+                    const anchor = event.currentTarget
+                    contextMenus.openAppContextMenu(event, app(), {
+                      onOpen: () => openApp(app().provider, anchor),
+                      onNavigate: props.onNavigate,
+                    })
                   }}
                 >
                   <span class="bot-row__logo" aria-hidden="true">

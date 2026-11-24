@@ -120,6 +120,10 @@ export function handleMockChatSidebar(
     return withCursorErrors(() => sidebarUnread(userId, kgID, url.searchParams))
   }
 
+  if (method === "POST" && suffix === "read-all") {
+    return markAllRead(userId, kgID, options)
+  }
+
   const itemMatch = suffix.match(/^items\/([^/]+)(?:\/(read))?$/)
   if (itemMatch) {
     const itemId = decodeURIComponent(itemMatch[1] ?? "")
@@ -413,6 +417,87 @@ function markRead(
       readAt: simulatorTimestamp,
       item: toSidebarItem(userId, kgID, session),
       unreadMessages: 0,
+    },
+  }
+}
+
+const CONNECTOR_PROVIDERS = new Set([
+  "telegram",
+  "whatsapp",
+  "slack",
+  "discord",
+  "googlemessages",
+  "groupme",
+])
+
+function markAllRead(
+  userId: string,
+  kgID: string,
+  options: RequestInit
+): MockChatSidebarResult {
+  const body = parseJsonRecord(options.body)
+  const scope =
+    typeof body.scope === "string" ? body.scope.trim().toLowerCase() : ""
+  const rawProvider =
+    typeof body.provider === "string" ? body.provider.trim().toLowerCase() : ""
+  const agentId = typeof body.agentId === "string" ? body.agentId.trim() : ""
+
+  if (!["all", "apps", "provider", "agent"].includes(scope)) {
+    return {
+      handled: true,
+      status: 400,
+      body: { error: "bad_request", message: "unsupported read-all scope" },
+    }
+  }
+  if (scope === "provider" && (!rawProvider || !BACKEND_PROVIDERS.has(rawProvider))) {
+    return {
+      handled: true,
+      status: 400,
+      body: { error: "bad_request", message: "unsupported provider" },
+    }
+  }
+  if (scope === "agent" && !agentId) {
+    return {
+      handled: true,
+      status: 400,
+      body: { error: "bad_request", message: "agentId is required" },
+    }
+  }
+
+  let markedChats = 0
+  let markedMessages = 0
+  for (const session of scopedSessions(userId, kgID)) {
+    const provider = providerFor(session).toLowerCase()
+    const sessionAgent = simulatorSessionAgentId(session)
+    const matches =
+      scope === "all" ||
+      (scope === "apps" && CONNECTOR_PROVIDERS.has(provider)) ||
+      (scope === "provider" && provider === rawProvider) ||
+      (scope === "agent" &&
+        (sessionAgent === agentId ||
+          (agentId === "main" &&
+            (session.id === "main" || sessionAgent === "main"))))
+    if (!matches) continue
+    const state = stateFor(userId, kgID, session)
+    if (!state.unread && state.unreadMessages <= 0) continue
+    markedChats += 1
+    markedMessages += state.unreadMessages ?? 0
+    state.unread = false
+    state.unreadMessages = 0
+    state.version += 1
+    readStates.set(stateKey(userId, kgID, session.id), state)
+  }
+
+  return {
+    handled: true,
+    status: 200,
+    body: {
+      scope,
+      provider: rawProvider || undefined,
+      agentId: agentId || undefined,
+      markedChats,
+      markedMessages,
+      readAt: simulatorTimestamp,
     },
   }
 }
@@ -939,6 +1024,20 @@ function safeIso(value: string | Date | undefined) {
 
 function safeMs(value: string | Date | undefined) {
   return safeDate(value).getTime()
+}
+
+function parseJsonRecord(
+  body: BodyInit | null | undefined
+): Record<string, unknown> {
+  if (!body || typeof body !== "string") return {}
+  try {
+    const parsed: unknown = JSON.parse(body)
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : {}
+  } catch {
+    return {}
+  }
 }
 
 function parseBody(body: BodyInit | null | undefined): { readToken?: string } {

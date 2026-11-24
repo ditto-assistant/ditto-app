@@ -50,6 +50,7 @@ import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
+import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import RemoteSessions from "./RemoteSessions"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
@@ -149,6 +150,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
+  const contextMenus = useSidebarContextMenus()
   const { isThreadStreaming, streamingThreadIds, threadAgentId } =
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
@@ -703,6 +705,15 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     : undefined
                 }
                 onClick={() => openRecent(row.agent, session())}
+                onContextMenu={(event) =>
+                  contextMenus.openThreadContextMenu(event, session(), {
+                    isMain:
+                      session().id === mainThreadOf(row.agent) ||
+                      session().id === row.agent.id,
+                    onOpen: () => openRecent(row.agent, session()),
+                    onNavigate: props.onNavigate,
+                  })
+                }
               >
                 <ThreadTitle
                   threadId={session().id}
@@ -776,6 +787,14 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     data-unread={unreadOf(main()) > 0 ? "" : undefined}
                     data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
                     onClick={() => openBot(main())}
+                    onContextMenu={(event) =>
+                      contextMenus.openAgentContextMenu(event, main(), {
+                        onOpen: () => openBot(main()),
+                        onShowHistory: () =>
+                          setSidebarDrill({ kind: "agent", agent: main() }),
+                        onNavigate: props.onNavigate,
+                      })
+                    }
                   >
                     <AgentAvatar
                       agent={main()}
@@ -824,7 +843,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
               </>
             )}
           </Show>
-          <ChatAppsSection apps={pane.apps} />
+          <ChatAppsSection apps={pane.apps} onNavigate={props.onNavigate} />
           <Show
             when={!directory.isPending() || agents().length}
             fallback={<BotSkeleton />}
@@ -950,6 +969,32 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               surfaces.openThread(threadId)
                               props.onNavigate?.()
                             }}
+                            onContextMenu={(event) => {
+                              const loaded = sessionById().get(threadId)
+                              const open = () => {
+                                dropPendingOpen()
+                                surfaces.openThread(threadId)
+                                props.onNavigate?.()
+                              }
+                              if (loaded) {
+                                contextMenus.openThreadContextMenu(
+                                  event,
+                                  loaded,
+                                  {
+                                    onOpen: open,
+                                    onNavigate: props.onNavigate,
+                                  }
+                                )
+                              } else {
+                                contextMenus.openUnloadedThreadContextMenu(
+                                  event,
+                                  threadId,
+                                  {
+                                    onOpen: open,
+                                  }
+                                )
+                              }
+                            }}
                           >
                             <ThreadTitle
                               threadId={threadId}
@@ -980,6 +1025,22 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                 needsYouOf(agent()) > 0 ? "" : undefined
                               }
                               onClick={() => openBot(agent())}
+                              onContextMenu={(event) =>
+                                contextMenus.openAgentContextMenu(
+                                  event,
+                                  agent(),
+                                  {
+                                    onOpen: () => openBot(agent()),
+                                    onShowHistory: () =>
+                                      setSidebarDrill({
+                                        kind: "agent",
+                                        agent: agent(),
+                                      }),
+                                    onArchive: () => archiveAgent(agent()),
+                                    onNavigate: props.onNavigate,
+                                  }
+                                )
+                              }
                             >
                               <AgentAvatar
                                 agent={agent()}
@@ -1136,6 +1197,7 @@ function BotThreads(props: {
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
+  const contextMenus = useSidebarContextMenus()
   const [search, setSearch] = createSignal("")
   const agent = () =>
     props.drill.kind === "agent" ? props.drill.agent : undefined
@@ -1312,6 +1374,13 @@ function BotThreads(props: {
                       : undefined
                   }
                   onClick={() => open(session())}
+                  onContextMenu={(event) =>
+                    contextMenus.openThreadContextMenu(event, session(), {
+                      isMain: isMainThread(session()),
+                      onOpen: () => open(session()),
+                      onNavigate: props.onNavigate,
+                    })
+                  }
                 >
                   <ThreadTitle
                     threadId={session().id}

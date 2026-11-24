@@ -761,4 +761,47 @@ describe("mock chat sidebar handler", () => {
       target.pinned = previous
     }
   })
+
+  it("bulk marks provider and all unread chats read via POST /chat-sidebar/read-all", () => {
+    const countsBefore = handleMockChatSidebar(`${base}/counts`)
+    const providersBefore = (
+      countsBefore?.body as {
+        providers: Array<{ provider: string; unread?: number }>
+      }
+    ).providers
+    const unreadConnector = providersBefore.find(
+      (entry) => entry.provider !== "ditto" && (entry.unread ?? 0) > 0
+    )
+    expect(unreadConnector).toBeDefined()
+
+    const markedProvider = handleMockChatSidebar(`${base}/read-all`, {
+      method: "POST",
+      body: JSON.stringify({
+        scope: "provider",
+        provider: unreadConnector!.provider,
+      }),
+    })
+    expect(markedProvider?.status).toBe(200)
+    expect(
+      (markedProvider?.body as { markedChats: number }).markedChats
+    ).toBeGreaterThan(0)
+
+    const countsAfterProvider = handleMockChatSidebar(`${base}/counts`)
+    const updatedProvider = (
+      countsAfterProvider?.body as {
+        providers: Array<{ provider: string; unread?: number }>
+      }
+    ).providers.find((entry) => entry.provider === unreadConnector!.provider)
+    expect(updatedProvider?.unread ?? 0).toBe(0)
+
+    const markedAll = handleMockChatSidebar(`${base}/read-all`, {
+      method: "POST",
+      body: JSON.stringify({ scope: "all" }),
+    })
+    expect(markedAll?.status).toBe(200)
+    const countsAfterAll = handleMockChatSidebar(`${base}/counts`)
+    expect(
+      (countsAfterAll?.body as { unreadTotal: number }).unreadTotal
+    ).toBe(0)
+  })
 })
