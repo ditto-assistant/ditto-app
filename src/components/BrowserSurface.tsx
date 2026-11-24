@@ -405,6 +405,9 @@ export default function BrowserSurface() {
     return `autoplay; clipboard-read ${allowOrigins}; clipboard-write ${allowOrigins}; fullscreen`
   }
 
+  const activeEgress = () =>
+    viewSession() ? viewSession()?.egress : requestedBrowserSession?.()?.egress
+
   const desktopHeaderLabel = () => {
     const tab = tabs().find((candidate) => candidate.id === selectedTabID())
     const page = viewSession()?.page
@@ -510,6 +513,29 @@ export default function BrowserSurface() {
                     <span class="truncate text-xs font-medium text-foreground/90">
                       Live computer
                     </span>
+                    <Show when={activeEgress()?.mode === "desktop"}>
+                      <span
+                        class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                        data-testid="browser-egress-badge"
+                        title="Web traffic is routing through your Ditto Desktop network"
+                      >
+                        Via Desktop
+                      </span>
+                    </Show>
+                    <Show
+                      when={
+                        activeEgress()?.mode === "cloud" &&
+                        activeEgress()?.fallback
+                      }
+                    >
+                      <span
+                        class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                        data-testid="browser-egress-badge"
+                        title="Ditto Desktop disconnected; using standard cloud egress"
+                      >
+                        Cloud egress
+                      </span>
+                    </Show>
                     <Show when={desktopHeaderLabel()}>
                       <span class="truncate text-xs text-muted-foreground">
                         {desktopHeaderLabel()}

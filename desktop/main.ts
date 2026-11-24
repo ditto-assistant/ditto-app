@@ -16,6 +16,7 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
+import { registerEgressTunnel } from "./egressTunnel"
 import { btcliAvailable } from "./btcli"
 import { registerLocalWallet } from "./localWallet"
 import {
@@ -307,6 +308,14 @@ registerEdgeNode({
   logError: logDesktopError,
 })
 
+registerEgressTunnel({
+  desktopMainDir,
+  nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
 // Desktop instant start (DITTO-3077). Registered before any window loads, so
 // its fresh-install answer reads userData as this launch found it.
 registerLocalWallet({
@@ -478,7 +487,9 @@ async function openExternalAllowlisted(url: string): Promise<boolean> {
   if (/^discord:\/\//i.test(url)) {
     const parsed = new URL(url)
     const web = `https://discord.com${parsed.pathname}`
-    if (!await Promise.resolve(app.getApplicationNameForProtocol(parsed.href))) {
+    if (
+      !(await Promise.resolve(app.getApplicationNameForProtocol(parsed.href)))
+    ) {
       await shell.openExternal(web)
       return true
     }
@@ -801,7 +812,9 @@ ipcMain.handle("desktop:ditto-sign-in", async (event, options: unknown) => {
     }
     app.focus({ steal: true })
   } else if (result.code === "failed") {
-    logDesktopError("Ditto auth.heyditto.ai sign-in in the default browser failed")
+    logDesktopError(
+      "Ditto auth.heyditto.ai sign-in in the default browser failed"
+    )
   }
   return result
 })

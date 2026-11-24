@@ -113,6 +113,7 @@ export interface DittoDesktopAPI {
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
+  egressTunnel?: DittoDesktopEgressTunnelAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -375,6 +376,41 @@ export interface DittoDesktopEdgeNodeAPI {
     enabled: boolean
   ): Promise<DesktopEdgeNodeResult<DesktopEdgeNodeStatus>>
   onStatus(callback: (status: DesktopEdgeNodeStatus) => void): () => void
+}
+
+export type DesktopEgressTunnelResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+/**
+ * Residential egress tunnel for Ditto's cloud computer browser
+ * (desktop/preloadEgressTunnel.ts).
+ */
+export interface DesktopEgressTunnelStatus {
+  enabled: boolean
+  state: "off" | "disconnected" | "connecting" | "connected"
+  connected: boolean
+  activeStreams: number
+  totalStreams: number
+  bytesSent: number
+  bytesReceived: number
+  timezone: string
+  locale: string
+  platform: string
+}
+
+export interface DittoDesktopEgressTunnelAPI {
+  status(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
+  setEnabled(
+    enabled: boolean
+  ): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
+  link(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
+  unlink(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
+  onStatus(callback: (status: DesktopEgressTunnelStatus) => void): () => void
 }
 
 declare global {
