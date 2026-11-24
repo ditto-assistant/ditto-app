@@ -206,7 +206,11 @@ import { PixelCompanion } from "@/components/chat/PixelCompanion"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
 import { PIXEL_PALETTES, pixelLookFor } from "@/components/shell/PixelAvatar"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
-import { applyChatProgressEvent, clearChatProgress } from "@/lib/chatProgress"
+import {
+  applyChatProgressEvent,
+  beginChatProgressTurn,
+  clearChatProgress,
+} from "@/lib/chatProgress"
 import { pixelStageKeyFor } from "@/lib/pixelStage"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
@@ -6118,7 +6122,9 @@ export default function SendMessage(props: SendMessageProps) {
 
         ownedSubmission.dispatched = true
         ownedSubmission.pairID = optimisticPairID
-        clearChatProgress(targetThreadId, target.kgID)
+        if (sameSubmissionAccount()) {
+          beginChatProgressTurn(targetThreadId, target.kgID)
+        }
         try {
           await prompt({
             user: submittedUser ?? undefined,
@@ -6144,7 +6150,9 @@ export default function SendMessage(props: SendMessageProps) {
             },
             textCallback: (chunk) => {
               if (!sameSubmissionAccount()) return
-              clearChatProgress(targetThreadId, target.kgID)
+              clearChatProgress(targetThreadId, target.kgID, {
+                suppressUntilStart: true,
+              })
               updateOptimisticResponse(chunk)
             },
             pendingTextCallback: (chunk) => {
@@ -6245,7 +6253,9 @@ export default function SendMessage(props: SendMessageProps) {
           })
         } finally {
           if (sameSubmissionAccount()) {
-            clearChatProgress(targetThreadId, target.kgID)
+            clearChatProgress(targetThreadId, target.kgID, {
+              suppressUntilStart: true,
+            })
           }
         }
         if (!sameSubmissionAccount()) return { status: "completed" }

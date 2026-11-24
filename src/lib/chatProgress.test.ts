@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import {
   activeChatProgress,
   applyChatProgressEvent,
+  beginChatProgressTurn,
   clearChatProgress,
   parseChatProgress,
   resetChatProgress,
@@ -104,5 +105,46 @@ describe("chatProgress store", () => {
     const parsed = parseChatProgress({ summary: raw })
     expect(parsed?.summary).toBe(`${"a".repeat(79)}🚀`)
     expect(parsed?.summary.endsWith("\uD83D")).toBe(false)
+  })
+
+  it("normalizes icon aliases before deduplicating under the 4-icon cap", () => {
+    const parsed = parseChatProgress({
+      summary: "Checking apps",
+      icons: ["google-drive", "google_drive", "googledocs", "gmail", "slack"],
+    })
+    expect(parsed?.icons).toEqual([
+      "googledrive",
+      "googledocs",
+      "gmail",
+      "slack",
+    ])
+  })
+
+  it("suppresses late progress frames after turn content/completion until a new turn starts", () => {
+    beginChatProgressTurn("thread-s", "kg-1")
+    applyChatProgressEvent("thread-s", "kg-1", {
+      summary: "Checking Drive",
+      icons: ["googledrive"],
+      seq: 2,
+    })
+    clearChatProgress("thread-s", "kg-1", { suppressUntilStart: true })
+    applyChatProgressEvent("thread-s", "kg-1", {
+      summary: "Late duplicate frame",
+      icons: ["googledrive"],
+      seq: 3,
+    })
+    flush()
+    expect(activeChatProgress("thread-s", "kg-1")).toBeUndefined()
+
+    beginChatProgressTurn("thread-s", "kg-1")
+    applyChatProgressEvent("thread-s", "kg-1", {
+      summary: "Next turn thinking",
+      icons: [],
+      seq: 1,
+    })
+    flush()
+    expect(activeChatProgress("thread-s", "kg-1")?.summary).toBe(
+      "Next turn thinking"
+    )
   })
 })

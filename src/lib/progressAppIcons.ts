@@ -102,13 +102,19 @@ const SLUG_ALIASES: Record<string, string> = {
   desktop: "computer",
 }
 
-// Module-level cache so rolling updates reuse resolved icon descriptors with
-// zero re-parsing or flicker.
+// Module-level caches so rolling updates reuse resolved icon descriptors with
+// zero re-parsing or remounting. Dynamic catalog/fallback descriptors are keyed
+// by their resolved values so rotated catalog URLs/names take effect at once.
 const resolvedCache = new Map<string, ResolvedProgressIcon>()
+const dynamicDescriptorCache = new Map<string, ResolvedProgressIcon>()
 
-function normalizeSlug(raw: string): string {
+export function normalizeProgressAppSlug(raw: string): string {
   const lower = raw.trim().toLowerCase()
   return SLUG_ALIASES[lower] ?? lower
+}
+
+function normalizeSlug(raw: string): string {
+  return normalizeProgressAppSlug(raw)
 }
 
 function humanizeSlug(slug: string): string {
@@ -176,26 +182,37 @@ export function resolveProgressAppIcon(
 
   const catalog = catalogLogoLookup?.(slug)
   if (catalog?.logo) {
-    // Do not cache catalog-derived entries permanently in resolvedCache so
-    // updated/rotated catalog iconUrl values take effect immediately on refresh.
-    return {
+    const label = catalog.name || humanizeSlug(slug)
+    const cacheKey = `${slug}\0${label}\0${catalog.logo}`
+    const existing = dynamicDescriptorCache.get(cacheKey)
+    if (existing) return existing
+    const entry: ResolvedProgressIcon = {
       slug,
-      label: catalog.name || humanizeSlug(slug),
+      label,
       imageUrl: catalog.logo,
       svg: genericAppSvg,
     }
+    dynamicDescriptorCache.set(cacheKey, entry)
+    return entry
   }
 
-  // Fallback glyph (don't cache permanently if catalog wasn't hydrated yet so
-  // a later lookup after catalog loads can upgrade to the real logo).
-  return {
+  // Fallback glyph: preserve any catalog display name and reuse stable object
+  // identity while still checking catalogLogoLookup on future calls.
+  const fallbackLabel = catalog?.name || humanizeSlug(slug) || "App"
+  const fallbackKey = `${slug}\0${fallbackLabel}\0`
+  const existingFallback = dynamicDescriptorCache.get(fallbackKey)
+  if (existingFallback) return existingFallback
+  const fallbackEntry: ResolvedProgressIcon = {
     slug,
-    label: humanizeSlug(slug) || "App",
+    label: fallbackLabel,
     svg: genericAppSvg,
   }
+  dynamicDescriptorCache.set(fallbackKey, fallbackEntry)
+  return fallbackEntry
 }
 
 /** Test helper to reset module-level icon cache. */
 export function clearProgressAppIconCache(): void {
   resolvedCache.clear()
+  dynamicDescriptorCache.clear()
 }

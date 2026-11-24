@@ -86,6 +86,7 @@ import {
   planStreamEvent,
   type QueueSnapshotPatch,
   SESSIONS_HEAD_REFRESH,
+  streamSessionIDForEvent,
   workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
 import {
@@ -100,7 +101,11 @@ import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { applyChatEmoteEvent, notifyMemoryOrbPulse } from "@/lib/chatEmote"
-import { applyChatProgressEvent, clearChatProgress } from "@/lib/chatProgress"
+import {
+  applyChatProgressEvent,
+  beginChatProgressTurn,
+  clearChatProgress,
+} from "@/lib/chatProgress"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 import type { JSX } from "@solidjs/web"
 
@@ -624,9 +629,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // feed now. Keep the synthetic row visible until that refetch succeeds.
         if (event.type === "message" && event.status === "completed") {
           const sessionID = event.agentID || event.threadID
-          const progressSessionID = event.threadID || event.agentID
+          const progressSessionID = streamSessionIDForEvent(event) || sessionID
           if (progressSessionID) {
-            clearChatProgress(progressSessionID, event.graphID)
+            clearChatProgress(progressSessionID, event.graphID, {
+              suppressUntilStart: true,
+            })
           }
           if (sessionID) {
             conversation.confirmRemoteStreamCompletion(
@@ -643,9 +650,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // Canceled or failed before its turn streamed: no stream terminal
           // will come for the placeholder its send opened.
           const sessionID = event.agentID || event.threadID
-          const progressSessionID = event.threadID || event.agentID
+          const progressSessionID = streamSessionIDForEvent(event) || sessionID
           if (progressSessionID) {
-            clearChatProgress(progressSessionID, event.graphID)
+            clearChatProgress(progressSessionID, event.graphID, {
+              suppressUntilStart: true,
+            })
           }
           if (sessionID) {
             conversation.settleUnstartedRemoteStream(
@@ -696,7 +705,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // Live token rendering for a queued turn on the active thread. The WS
           // stream mirrors the SSE surface, including visible reasoning deltas.
           if (streamPlan.phase === "start") {
-            clearChatProgress(streamPlan.sessionId, streamPlan.graphId)
+            beginChatProgressTurn(streamPlan.sessionId, streamPlan.graphId)
             conversation.startRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
@@ -705,7 +714,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.input
             )
           } else if (streamPlan.phase === "content") {
-            clearChatProgress(streamPlan.sessionId, streamPlan.graphId)
+            clearChatProgress(streamPlan.sessionId, streamPlan.graphId, {
+              suppressUntilStart: true,
+            })
             conversation.appendRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
@@ -828,7 +839,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
         if (streamPlan.kind === "rehydrate") {
-          clearChatProgress(streamPlan.sessionId, streamPlan.graphId)
+          clearChatProgress(streamPlan.sessionId, streamPlan.graphId, {
+            suppressUntilStart: true,
+          })
           // Clear any live slot we were rendering for this session so the
           // refetched durable pair replaces the stream with no ghost/dupe (no-op
           // for a background session that never had a live slot).

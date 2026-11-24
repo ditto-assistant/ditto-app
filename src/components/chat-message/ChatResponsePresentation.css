@@ -342,6 +342,9 @@ html:not(.dark) .chat-memory-card-title {
     background-image: none;
     -webkit-text-fill-color: currentColor;
   }
+  .chat-progress-text-out {
+    display: none;
+  }
 }
 
 /* Owned by ChatMessage: the answer, its optional details, and its action row.

@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { normalizeProgressAppSlug } from "@/lib/progressAppIcons"
 
 /**
  * Realtime rolling progress summary emitted by the backend (`chat.progress`)
@@ -45,7 +46,7 @@ export function parseChatProgress(raw: unknown): ChatProgressPayload | null {
     const seen = new Set<string>()
     for (const item of record.icons) {
       if (typeof item !== "string") continue
-      const slug = item.trim().toLowerCase()
+      const slug = normalizeProgressAppSlug(item)
       if (!slug || seen.has(slug)) continue
       seen.add(slug)
       icons.push(slug)
@@ -81,8 +82,30 @@ const [progressByScope, setProgressByScope] = createSignal<
 // Synchronous mirror of the latest entry per scope so rapid same-tick
 // WebSocket frames enforce seq ordering before Solid 2 flushes signals.
 const latestByScope = new Map<string, ChatProgressState>()
+// Scopes where visible assistant text or turn completion already cleared
+// progress; suppress late/duplicate frames until a new turn starts.
+const suppressedScopes = new Set<string>()
 
 let nextUpdateId = 0
+
+/**
+ * Mark the start of a new turn on `(sessionId, graphId)`, lifting any prior
+ * turn's post-content/post-completion suppression and clearing stale state.
+ */
+export function beginChatProgressTurn(
+  sessionId: string | null | undefined,
+  graphId: string | null | undefined
+): void {
+  const key = progressScopeKey(graphId, sessionId)
+  suppressedScopes.delete(key)
+  latestByScope.delete(key)
+  setProgressByScope((prev) => {
+    if (!(key in prev)) return prev
+    const next = { ...prev }
+    delete next[key]
+    return next
+  })
+}
 
 /**
  * Record a realtime `chat.progress` frame for a thread.
@@ -97,6 +120,9 @@ export function applyChatProgressEvent(
   const parsed = parseChatProgress(raw)
   if (!parsed) return null
   const key = progressScopeKey(graphId, sessionId)
+  if (suppressedScopes.has(key)) {
+    return null
+  }
   const existing = latestByScope.get(key)
   // Once a sequenced frame is active for a turn, ignore unsequenced frames so
   // they cannot erase stale-frame protection, and ignore duplicate/older seqs
@@ -118,13 +144,19 @@ export function applyChatProgressEvent(
 
 /**
  * Clear the live progress state for a thread (called when assistant text
- * begins streaming or the turn completes/fails/cancels).
+ * begins streaming or the turn completes/fails/cancels). Pass
+ * `suppressUntilStart: true` to ignore late/duplicate progress frames for the
+ * finished turn until `beginChatProgressTurn` runs for the next turn.
  */
 export function clearChatProgress(
   sessionId: string | null | undefined,
-  graphId: string | null | undefined
+  graphId: string | null | undefined,
+  options?: { suppressUntilStart?: boolean }
 ): void {
   const key = progressScopeKey(graphId, sessionId)
+  if (options?.suppressUntilStart) {
+    suppressedScopes.add(key)
+  }
   latestByScope.delete(key)
   setProgressByScope((prev) => {
     if (!(key in prev)) return prev
@@ -144,6 +176,7 @@ export function activeChatProgress(
 
 /** Test / sign-out reset helper. Keep nextUpdateId monotonic so rapid resets never collide keys. */
 export function resetChatProgress(): void {
+  suppressedScopes.clear()
   latestByScope.clear()
   setProgressByScope({})
 }

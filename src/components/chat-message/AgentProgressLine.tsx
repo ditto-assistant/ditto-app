@@ -116,12 +116,10 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
     return map
   })
 
-  const resolvedIcons = createMemo(() => {
+  const resolveIcon = (slug: string) => {
     const lookup = catalogLogoLookup()
-    return props.progress.icons.map((slug) =>
-      resolveProgressAppIcon(slug, (s) => lookup.get(s))
-    )
-  })
+    return resolveProgressAppIcon(slug, (s) => lookup.get(s))
+  }
 
   // Track outgoing text briefly so consecutive summaries wipe cleanly upward
   // while the new summary fades and rises in from below.
@@ -160,15 +158,17 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
       aria-live="polite"
       aria-label={props.ariaLabel}
     >
-      <Show when={resolvedIcons().length > 0}>
+      <Show when={props.progress.icons.length > 0}>
         <span
           class="chat-progress-icons"
           data-testid="chat-progress-icons"
-          data-count={resolvedIcons().length}
+          data-count={props.progress.icons.length}
           aria-hidden="true"
         >
-          <For each={resolvedIcons()}>
-            {(icon, index) => <IconBadge icon={icon} index={index()} />}
+          <For each={props.progress.icons}>
+            {(slug, index) => (
+              <IconBadge icon={resolveIcon(slug)} index={index()} />
+            )}
           </For>
         </span>
       </Show>
