@@ -13977,7 +13977,10 @@ describe("local card submission", () => {
     expect(mockMessage[0]()).toBe("hello research")
     mockDocuments[1]([])
     flush()
-    void submit()
+    // The target outlives the composer (a layout swap), so its thread must too.
+    cleanup()
+    renderSendMessage()
+    fireEvent.click(screen.getByLabelText("Send message"))
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
     expect(agentThreads.create).toHaveBeenCalledOnce()
   })

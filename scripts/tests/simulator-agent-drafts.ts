@@ -17,9 +17,12 @@ const viewports: Record<string, { width: number; height: number }> = {
   desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
 }
-const selected = (process.env.AGENT_DRAFT_VIEWPORTS ?? "desktop,mobile").split(
-  ","
-)
+const selected = (process.env.AGENT_DRAFT_VIEWPORTS ?? "desktop,mobile")
+  .split(",")
+  .map((name) => name.trim())
+for (const name of selected)
+  if (!Object.hasOwn(viewports, name))
+    throw new Error(`Unknown viewport: ${name}`)
 const only = process.env.AGENT_DRAFT_SCENARIOS?.split(",")
 
 const MAIN_DRAFT = "unfinished thought for Ditto"

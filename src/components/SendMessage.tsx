@@ -785,6 +785,18 @@ const STOP_TERMINAL_GRACE_MS = 10_000
  * composer stops claiming a turn it cannot see. */
 const SUBMIT_HANDOFF_GRACE_MS = 15_000
 
+/**
+ * Threads a send created from a target it could not finish sending to. Module
+ * level like the target itself, so a composer remount does not create another.
+ */
+const createdPendingThreads = new WeakMap<
+  PendingAgentThread,
+  {
+    kgID: string
+    thread: NonNullable<Awaited<ReturnType<typeof createChatAgentThread>>["ok"]>
+  }
+>()
+
 // Which mode the composer's attachments belong to, and the saved chat's
 // attachments set aside while Temporary mode borrows the composer. Module
 // level so a composer remount (the mobile/desktop layout swap) neither loses
@@ -3208,11 +3220,6 @@ export default function SendMessage(props: SendMessageProps) {
       activeThreadId() ?? newThreadDraftAgentID() ?? activeAgentId(),
       mainSurface(),
     ])
-  /** Threads a send created from a target it could not finish sending to. */
-  const createdPendingThreads = new WeakMap<
-    PendingAgentThread,
-    NonNullable<Awaited<ReturnType<typeof createChatAgentThread>>["ok"]>
-  >()
   /** New Thread's draft scope and the created thread's it became. */
   let createdThreadDraftMove: { from: string; to: string } | null = null
   const composerRevisions = createComposerRevisionTracker()
@@ -5504,9 +5511,10 @@ export default function SendMessage(props: SendMessageProps) {
         // A send that failed after creating (an upload, say) left this target
         // open with its text; sending again uses the thread it made.
         const reused = createdPendingThreads.get(pendingAgent)
-        const created = reused
-          ? { ok: reused, err: undefined }
-          : await createChatAgentThread(pendingAgent.agentId, {}, target.kgID)
+        const created =
+          reused?.kgID === target.kgID
+            ? { ok: reused.thread, err: undefined }
+            : await createChatAgentThread(pendingAgent.agentId, {}, target.kgID)
         if (created.err || !created.ok) {
           toast.error(
             created.err?.message || t(msg("Couldn't start a new thread."))
@@ -5525,7 +5533,10 @@ export default function SendMessage(props: SendMessageProps) {
         }
         targetThreadId = created.ok.id
         consumesPendingAgent = true
-        createdPendingThreads.set(pendingAgent, created.ok)
+        createdPendingThreads.set(pendingAgent, {
+          kgID: target.kgID,
+          thread: created.ok,
+        })
         registerThreadMetadata(created.ok)
         // Name the thread from this first message, in parallel with sending it.
         // The post-turn title job only runs once the reply has streamed and
@@ -5850,7 +5861,7 @@ export default function SendMessage(props: SendMessageProps) {
         const opensCreatedThread =
           consumesPendingAgent &&
           pendingAgentThread() === pendingAgent &&
-          createdPendingThreads.get(pendingAgent!)?.id === targetThreadId
+          createdPendingThreads.get(pendingAgent!)?.thread.id === targetThreadId
         if (
           shouldActivateTargetThread &&
           (opensCreatedThread
