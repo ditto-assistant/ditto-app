@@ -12,8 +12,12 @@ export type BrowserSession = z.infer<typeof BrowserSessionSchema>
 
 export const isDesktopBrowserSession = (
   session: Pick<BrowserSession, "id" | "mode"> | null | undefined
-): boolean =>
-  session?.mode === "desktop" || (session?.id?.startsWith("ditto-c-") ?? false)
+): boolean => {
+  if (!session) return false
+  if (session.mode === "desktop") return true
+  if (session.mode === "browser") return false
+  return session.id?.startsWith("ditto-c-") ?? false
+}
 
 export const BrowserTabSchema = z.object({
   id: z.string(),

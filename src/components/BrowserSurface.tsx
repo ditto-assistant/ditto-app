@@ -84,7 +84,11 @@ export default function BrowserSurface() {
   const session = createMemo(() => {
     generation()
     if (browserOpen?.() === false) {
-      return Promise.resolve({ value: undefined, failed: false })
+      return Promise.resolve({
+        value: undefined,
+        failed: false,
+        closed: true,
+      })
     }
     const req = requestedBrowserSession?.()
     const computerSessionId =
@@ -95,13 +99,22 @@ export default function BrowserSurface() {
         ? createBrowserSession({ computerSessionId })
         : createBrowserSession()
     ).then(
-      (value) => ({ value, failed: false }),
-      () => ({ value: undefined, failed: true })
+      (value) => ({ value, failed: false, closed: false }),
+      () => ({ value: undefined, failed: true, closed: false })
     )
   })
 
   createEffect(session, (result) => {
     if (disposed) return
+    if (result.closed) {
+      setViewSession(undefined)
+      setTabs([])
+      setSelectedTabID("")
+      setKnownTabIDs(new Set<string>())
+      setDisconnected(false)
+      setConnectionError(false)
+      return
+    }
     setConnectionError(result.failed)
     if (result.value) {
       setViewSession(result.value)
@@ -298,10 +311,21 @@ export default function BrowserSurface() {
   }
 
   const handleMessage = (event: MessageEvent) => {
-    if (
-      event.data === "browserbase-disconnected" ||
-      event.data === "ditto-desktop-disconnected"
-    ) {
+    if (event.data === "browserbase-disconnected") {
+      setDisconnected(true)
+      return
+    }
+    if (event.data === "ditto-desktop-disconnected") {
+      const frame = liveViewFrame()
+      const current = viewSession()
+      if (!frame || !current || event.source !== frame.contentWindow) return
+      try {
+        const expectedOrigin = new URL(viewURL(current), window.location.origin)
+          .origin
+        if (event.origin !== expectedOrigin) return
+      } catch {
+        return
+      }
       setDisconnected(true)
     }
   }

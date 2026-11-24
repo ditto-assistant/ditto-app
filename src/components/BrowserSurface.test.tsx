@@ -49,8 +49,12 @@ vi.mock("@/components/notifications/notificationList", () => ({
 
 vi.mock("@/api/browserSessions", () => ({
   createBrowserSession: vi.fn(),
-  isDesktopBrowserSession: (s?: { id?: string; mode?: string }) =>
-    s?.mode === "desktop" || (s?.id?.startsWith("ditto-c-") ?? false),
+  isDesktopBrowserSession: (s?: { id?: string; mode?: string }) => {
+    if (!s) return false
+    if (s.mode === "desktop") return true
+    if (s.mode === "browser") return false
+    return s.id?.startsWith("ditto-c-") ?? false
+  },
   listBrowserTabs: vi.fn().mockResolvedValue([]),
   activateBrowserTab: vi.fn(),
   browserViewURL: (path: string) => path,
@@ -474,5 +478,43 @@ describe("BrowserSurface computer desktop mode", () => {
     flush()
     await Promise.resolve()
     expect(createBrowserSession).not.toHaveBeenCalled()
+  })
+
+  it("ignores spoofed ditto-desktop-disconnected messages from untrusted frames or origins", async () => {
+    const desktopSession = {
+      id: "ditto-c-origincheck",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-origincheck/view/?ticket=t3",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+
+    render(() => <BrowserSurface />)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+
+    // Wrong source / wrong origin must not mark disconnected.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: "ditto-desktop-disconnected",
+        origin: "https://evil.example",
+        source: window,
+      })
+    )
+    expect(screen.queryByText(/session ended|disconnected/i)).toBeNull()
+
+    // Exact iframe source + expected origin marks disconnected.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: "ditto-desktop-disconnected",
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByRole("button", { name: "Reconnect" })
   })
 })
