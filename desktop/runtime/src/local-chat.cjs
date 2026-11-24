@@ -493,7 +493,6 @@ class LocalChatController {
           runId,
           sessionId: sid,
           delta,
-          text: accumulated,
         })
       }
 

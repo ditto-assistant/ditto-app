@@ -366,7 +366,11 @@ export class LocalWallet {
   /** This key's SS58 address, creating the key on first use. */
   address(): string {
     const stored = this.read()
-    if (stored) return stored.address
+    if (stored) {
+      if (ss58Encode(Buffer.from(stored.publicKey, "hex")) !== stored.address)
+        throw new LocalWalletError("failed")
+      return stored.address
+    }
     return this.create().address
   }
 

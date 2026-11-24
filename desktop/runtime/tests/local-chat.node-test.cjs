@@ -21,7 +21,10 @@ test("detectLocalEnvironment respects priority claude -> codex -> env keys -> fr
   // Case 1: claude installed wins over codex and env keys.
   const withClaude = await detectLocalEnvironment({
     env,
-    exists: (p) => p.endsWith("/claude") || p.endsWith("/codex") || p.endsWith("/btcli"),
+    exists: (p) =>
+      ["claude", "codex", "btcli"].includes(
+        path.basename(p).replace(/\.(exe|cmd|bat)$/i, "")
+      ),
     fetchImpl: async () => {
       throw new Error("no ollama")
     },
@@ -117,7 +120,18 @@ test("LocalChatController streams env key reply, recalls and persists local Turs
     assert.equal(savedMemories[0].response, "Hello from local Ditto!")
     const history = listLocalChatHistory(store, result.sessionId)
     assert.equal(history.messages.length, 2)
-    assert.ok(events.some((e) => e.scope === "local-chat" && e.type === "delta"))
+    const deltaEvents = events.filter(
+      (e) => e.scope === "local-chat" && e.type === "delta"
+    )
+    assert.equal(deltaEvents.length, 2)
+    assert.equal(
+      deltaEvents.map((e) => e.delta).join(""),
+      "Hello from local Ditto!"
+    )
+    assert.equal(
+      deltaEvents.every((e) => !("text" in e)),
+      true
+    )
     assert.ok(events.some((e) => e.scope === "local-chat" && e.type === "done"))
   } finally {
     store.close()

@@ -1,3 +1,4 @@
+import { getApps } from "firebase/app"
 import { ACCOUNT_SESSIONS_STORAGE_KEY } from "@/lib/authStorageKeys"
 import type { DesktopWalletStatus } from "@/lib/bittensorSignIn"
 
@@ -74,6 +75,88 @@ export function deviceHasSignedIn(): boolean {
   return false
 }
 
+/**
+ * Checks Firebase's IndexedDB persistence (`firebaseLocalStorageDb`) used by
+ * the Web SDK on desktop/Electron, where `localStorage` does not hold
+ * `firebase:authUser:*` entries. Never creates the database if it is absent.
+ */
+async function hasIndexedDBFirebaseSession(): Promise<boolean> {
+  if (typeof indexedDB === "undefined") return false
+  try {
+    if (typeof indexedDB.databases === "function") {
+      const dbs = await indexedDB.databases()
+      if (!dbs.some((db) => db.name === "firebaseLocalStorageDb")) {
+        return false
+      }
+    }
+    return await new Promise<boolean>((resolve) => {
+      let abortedUpgrade = false
+      const request = indexedDB.open("firebaseLocalStorageDb")
+      request.onupgradeneeded = () => {
+        abortedUpgrade = true
+        request.transaction?.abort()
+      }
+      request.onerror = () => resolve(false)
+      request.onsuccess = () => {
+        const db = request.result
+        if (
+          abortedUpgrade ||
+          !db.objectStoreNames.contains("firebaseLocalStorage")
+        ) {
+          db.close()
+          resolve(false)
+          return
+        }
+        try {
+          const tx = db.transaction("firebaseLocalStorage", "readonly")
+          const keysReq = tx.objectStore("firebaseLocalStorage").getAllKeys()
+          keysReq.onsuccess = () => {
+            const keys = Array.isArray(keysReq.result) ? keysReq.result : []
+            db.close()
+            resolve(
+              keys.some(
+                (key) =>
+                  typeof key === "string" &&
+                  key.startsWith("firebase:authUser:")
+              )
+            )
+          }
+          keysReq.onerror = () => {
+            db.close()
+            resolve(false)
+          }
+        } catch {
+          db.close()
+          resolve(false)
+        }
+      }
+    })
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Async version of `deviceHasSignedIn()` that also awaits Firebase Auth
+ * restoration and probes IndexedDB (`firebaseLocalStorageDb`) on desktop.
+ */
+export async function deviceHasSignedInAsync(): Promise<boolean> {
+  if (deviceHasSignedIn()) return true
+  if (getApps().length > 0) {
+    try {
+      const { getActiveAuth } = await import("@/lib/firebase")
+      const auth = getActiveAuth()
+      if (typeof auth.authStateReady === "function") {
+        await auth.authStateReady()
+      }
+      if (auth.currentUser) return true
+    } catch {
+      // Fall through to IndexedDB probe.
+    }
+  }
+  return hasIndexedDBFirebaseSession()
+}
+
 export function shouldAutoStartInstantStart(
   wallet: DesktopWalletStatus | null
 ): boolean {
@@ -86,6 +169,13 @@ export function shouldAutoStartInstantStart(
     !marked(AUTO_ATTEMPTED_KEY) &&
     !deviceHasSignedIn()
   )
+}
+
+export async function shouldAutoStartInstantStartAsync(
+  wallet: DesktopWalletStatus | null
+): Promise<boolean> {
+  if (!shouldAutoStartInstantStart(wallet)) return false
+  return !(await deviceHasSignedInAsync())
 }
 
 /** Recorded before the attempt starts, so a failure is not retried by itself. */

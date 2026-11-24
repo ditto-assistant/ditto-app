@@ -11,6 +11,7 @@ import {
   type WalletSignInResult,
 } from "@/lib/bittensorSignIn"
 import {
+  deviceHasSignedInAsync,
   markInstantStartAutoAttempted,
   shouldAutoStartInstantStart,
 } from "@/lib/desktopInstantStart"
@@ -94,11 +95,15 @@ export function DesktopInstantStart(props: {
   const cancel = () => life.controller?.abort()
 
   if (desktopLocalWallet()) {
-    void Promise.all([bittensorStatus(), desktopLocalWalletStatus()])
-      .then(([status, wallet]) => {
+    void Promise.all([
+      bittensorStatus(),
+      desktopLocalWalletStatus(),
+      deviceHasSignedInAsync(),
+    ])
+      .then(([status, wallet, hasSignedIn]) => {
         if (!life.mounted || !status.instantStart || !wallet?.available) return
         setOffered(true)
-        if (shouldAutoStartInstantStart(wallet)) {
+        if (!hasSignedIn && shouldAutoStartInstantStart(wallet)) {
           markInstantStartAutoAttempted()
           // A sign-in the person began while the probes were out wins, as
           // it does over the button; they chose another way, so this

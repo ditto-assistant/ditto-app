@@ -484,4 +484,21 @@ describe("registerLocalWallet IPC", () => {
     register({ quitting: true })
     expect(call(trusted, "status")).toEqual({ ok: false, code: "unauthorized" })
   })
+
+  it("refuses a stored wallet whose address does not match its publicKey", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ditto-wallet-mismatch-"))
+    try {
+      const cipher = fakeCipher()
+      const store = new LocalWallet(dir, cipher, "darwin")
+      const created = store.address()
+      expect(created).toBeTruthy()
+      const file = join(dir, "local-wallet.json")
+      const parsed = JSON.parse(readFileSync(file, "utf8"))
+      parsed.address = ALICE_ED25519_ADDRESS
+      writeFileSync(file, JSON.stringify(parsed))
+      expect(() => store.address()).toThrow(LocalWalletError)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

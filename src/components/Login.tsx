@@ -317,6 +317,15 @@ const LoginForm = (props: LoginFormProps) => {
     isResolvingGoogleRedirect() ||
     isCompletingEmailLink()
 
+  const signOutIfActiveUser = async (uid: string) => {
+    // Only sign out if this stale/cancelled run's user is still the active
+    // Firebase user; never sign out a newer sign-in or saved-account switch
+    // that completed in the meantime.
+    if (getActiveAuth().currentUser?.uid === uid) {
+      await signOut().catch(() => undefined)
+    }
+  }
+
   const handleDesktopDittoSignIn = async () => {
     if (isAuthBusy()) return
     const run = ++desktopAuthRunId
@@ -331,13 +340,8 @@ const LoginForm = (props: LoginFormProps) => {
       const outcome = await runDesktopDittoSignIn(code)
       if (run !== desktopAuthRunId || abort.signal.aborted) {
         abort.abort()
-        // Only sign out if this stale run's user is still the active Firebase
-        // user; never sign out a newer sign-in that completed in the meantime.
-        if (
-          outcome.ok &&
-          getActiveAuth().currentUser?.uid === outcome.user.uid
-        ) {
-          await signOut().catch(() => undefined)
+        if (outcome.ok) {
+          await signOutIfActiveUser(outcome.user.uid)
         }
         return
       }
@@ -355,8 +359,8 @@ const LoginForm = (props: LoginFormProps) => {
       }
     } catch {
       if (run !== desktopAuthRunId || abort.signal.aborted) return
-      if (establishedUid && getActiveAuth().currentUser?.uid === establishedUid) {
-        await signOut().catch(() => undefined)
+      if (establishedUid) {
+        await signOutIfActiveUser(establishedUid)
       }
       toast.error(
         t(msg("Could not complete sign-in in your browser. Try again."))
@@ -701,7 +705,7 @@ const LoginForm = (props: LoginFormProps) => {
     options?: { newAccount?: boolean; signal?: AbortSignal }
   ) => {
     if (options?.signal?.aborted) {
-      await signOut().catch(() => undefined)
+      await signOutIfActiveUser(user.uid)
       return
     }
     // Link any pending credential from a previous account-exists error. An
@@ -753,12 +757,12 @@ const LoginForm = (props: LoginFormProps) => {
     }
 
     if (options?.signal?.aborted) {
-      await signOut().catch(() => undefined)
+      await signOutIfActiveUser(user.uid)
       return
     }
     const linkInProgress = await prepareProviderLink(user)
     if (options?.signal?.aborted) {
-      await signOut().catch(() => undefined)
+      await signOutIfActiveUser(user.uid)
       return
     }
     track(isNewUser ? "signup_completed" : "login", { method, ...campaign })
@@ -1658,7 +1662,7 @@ const LoginForm = (props: LoginFormProps) => {
     try {
       const { user } = await signInWithCustomToken(auth, session.customToken)
       if (signal?.aborted) {
-        await signOut().catch(() => undefined)
+        await signOutIfActiveUser(user.uid)
         return
       }
       await handlePostSocialSignIn(user, method, undefined, {

@@ -475,6 +475,55 @@ describe("DesktopInstantStart", () => {
     expect(wallet.address).not.toHaveBeenCalled()
     expect(onSession).not.toHaveBeenCalled()
   })
+
+  it("refuses auto-start when Firebase has a persisted IndexedDB session and no localStorage markers", async () => {
+    const originalIndexedDB = globalThis.indexedDB
+    const fakeIndexedDB = {
+      databases: vi.fn(async () => [{ name: "firebaseLocalStorageDb" }]),
+      open: vi.fn(() => {
+        const req: Record<string, unknown> = {}
+        queueMicrotask(() => {
+          req.result = {
+            objectStoreNames: {
+              contains: (name: string) => name === "firebaseLocalStorage",
+            },
+            close: vi.fn(),
+            transaction: () => ({
+              objectStore: () => ({
+                getAllKeys: () => {
+                  const keysReq: Record<string, unknown> = {}
+                  queueMicrotask(() => {
+                    keysReq.result = ["firebase:authUser:key:[DEFAULT]"]
+                    ;(keysReq.onsuccess as (() => void) | undefined)?.()
+                  })
+                  return keysReq
+                },
+              }),
+            }),
+          }
+          ;(req.onsuccess as (() => void) | undefined)?.()
+        })
+        return req
+      }),
+    }
+    Object.defineProperty(globalThis, "indexedDB", {
+      value: fakeIndexedDB,
+      configurable: true,
+    })
+    try {
+      const wallet = desktopWallet({ freshInstall: true })
+      const { onSession } = renderInstantStart()
+      await probesSettled(wallet)
+      await waitFor(() => expect(startButton()).toBeInTheDocument())
+      expect(wallet.address).not.toHaveBeenCalled()
+      expect(onSession).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(globalThis, "indexedDB", {
+        value: originalIndexedDB,
+        configurable: true,
+      })
+    }
+  })
 })
 
 describe("desktopLocalWalletStatus", () => {

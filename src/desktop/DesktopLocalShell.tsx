@@ -186,6 +186,7 @@ export default function DesktopLocalShell() {
 
   let activeSendSeq = 0
   let activeSendRunId: string | null = null
+  let activeSendSessionId: string | null = null
 
   onSettled(() => {
     void refreshEnvironment()
@@ -196,28 +197,41 @@ export default function DesktopLocalShell() {
     unsubscribeCapabilities = window.dittoDesktop?.capabilities?.onEvent?.(
       (event: DesktopCapabilityEvent) => {
         if (event.scope === "local-chat") {
-          if (event.sessionId !== activeSessionId()) return
           const eventRunId =
             typeof event.runId === "string" ? event.runId : null
-          if (event.type === "delta" && typeof event.text === "string") {
+          const isRunningSession =
+            activeSendSessionId !== null &&
+            event.sessionId === activeSendSessionId
+          if (event.type === "delta" && typeof event.delta === "string") {
             if (!isSending()) return
+            if (!isRunningSession && event.sessionId !== activeSessionId())
+              return
             if (activeSendRunId && eventRunId && eventRunId !== activeSendRunId)
               return
             if (!activeSendRunId && eventRunId) activeSendRunId = eventRunId
-            setStreamingText(event.text)
+            if (event.sessionId === activeSessionId()) {
+              setStreamingText((prev) => prev + event.delta!)
+            }
           } else if (
             event.type === "done" ||
             event.type === "cancelled" ||
             event.type === "error"
           ) {
+            if (!isRunningSession && event.sessionId !== activeSessionId())
+              return
             if (activeSendRunId && eventRunId && eventRunId !== activeSendRunId)
               return
-            if (!isSending() && !activeSendRunId) return
+            if (!isSending() && !activeSendRunId && !activeSendSessionId) return
             activeSendRunId = null
+            activeSendSessionId = null
             setStreamingText("")
             setIsSending(false)
             if (event.type === "done") {
-              void refreshHistory(event.sessionId)
+              if (event.sessionId === activeSessionId()) {
+                void refreshHistory(event.sessionId)
+              } else {
+                void refreshHistory(activeSessionId() ?? undefined)
+              }
               void refreshMemories()
             } else if (event.type === "error") {
               setErrorText(
@@ -298,6 +312,7 @@ export default function DesktopLocalShell() {
     setIsSending(true)
     setStreamingText("")
     const optimisticSessionId = activeSessionId() ?? crypto.randomUUID()
+    activeSendSessionId = optimisticSessionId
     const optimisticMessageId = `optimistic-${Date.now()}`
     setActiveSessionId(optimisticSessionId)
     setMessages((prev) => [
@@ -341,8 +356,12 @@ export default function DesktopLocalShell() {
           return null
         })
         if (!provisioned) {
-          rollbackOptimistic()
-          setIsSending(false)
+          if (sendSeq === activeSendSeq) {
+            activeSendRunId = null
+            activeSendSessionId = null
+            rollbackOptimistic()
+            setIsSending(false)
+          }
           return
         }
         trialSession = {
@@ -358,19 +377,24 @@ export default function DesktopLocalShell() {
         ...(trialSession ? { trialSession } : {}),
       })
       if (!result.ok) {
-        rollbackOptimistic()
-        if (!errorText()) {
-          setErrorText(
-            t(msg("Could not run local reply. Check your engine or try again."))
-          )
+        if (sendSeq === activeSendSeq) {
+          activeSendRunId = null
+          activeSendSessionId = null
+          rollbackOptimistic()
+          if (!errorText()) {
+            setErrorText(
+              t(msg("Could not run local reply. Check your engine or try again."))
+            )
+          }
+          setIsSending(false)
+          setStreamingText("")
         }
-        setIsSending(false)
-        setStreamingText("")
         void refreshHistory(optimisticSessionId)
         return
       }
       if (sendSeq === activeSendSeq) {
         activeSendRunId = null
+        activeSendSessionId = null
         if (activeSessionId() === optimisticSessionId) {
           setActiveSessionId(result.value.sessionId)
           setStreamingText("")
@@ -382,6 +406,7 @@ export default function DesktopLocalShell() {
     } catch (err) {
       if (sendSeq === activeSendSeq) {
         activeSendRunId = null
+        activeSendSessionId = null
         rollbackOptimistic()
         setIsSending(false)
         setStreamingText("")
@@ -398,11 +423,14 @@ export default function DesktopLocalShell() {
   }
 
   const handleStop = () => {
+    const cancelSessionId =
+      activeSendSessionId ?? activeSessionId() ?? undefined
     activeSendSeq += 1
     activeSendRunId = null
+    activeSendSessionId = null
     void window.dittoDesktop?.capabilities?.localChatCancel?.(
       LOCAL_UID,
-      activeSessionId() ?? undefined
+      cancelSessionId
     )
     setIsSending(false)
     setStreamingText("")
