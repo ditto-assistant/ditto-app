@@ -4,6 +4,7 @@ import {
   initializeLocalChannels,
   localSelection,
   localSessions,
+  openLocalConversation,
   openLocalSession,
   refreshChannel,
   setLocalSelection,
@@ -14,12 +15,14 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   onSettled,
   Show,
   untrack,
 } from "solid-js"
 import { LocalChatCloudSync } from "./chat-sync"
 import { toast } from "@/lib/toast"
+import type { ConnectorMessage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -27,19 +30,63 @@ import type ConnectorChatSurfaceComponent from "@/components/shell/ConnectorChat
 import {
   canSendLocally,
   discordConversationURLs,
+  type DiscordServerGroup,
+  extractLocalMessageId,
   isLocalSessionID,
   type LocalConversation,
   localError,
+  type LocalMessage,
+  type LocalParticipant,
   type LocalService,
   localServiceName,
   localServices,
   localSessionID,
+  organizeDiscordDirectory,
 } from "./local-chat-model"
 export { isLocalSessionID, localServices, localServiceName }
+
+const DISCORD_EXPANDED_GUILDS_KEY = "ditto.desktop.discord.expandedGuilds"
+
+function readExpandedGuilds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DISCORD_EXPANDED_GUILDS_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === "string")
+        : []
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+function writeExpandedGuilds(ids: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(DISCORD_EXPANDED_GUILDS_KEY, JSON.stringify([...ids]))
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
+
+function serverInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return "?"
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase()
+  return `${words[0][0]}${words[1][0]}`.toUpperCase()
+}
+
+function channelPrefix(kind: string): string {
+  if (kind === "announcement") return "📢"
+  if (kind === "thread") return "↳"
+  return "#"
+}
 
 export function LocalChatRow(props: {
   session: Session
   onNavigate?: () => void
+  conversation?: LocalConversation
+  compact?: boolean
 }) {
   const surfaces = useSurfaceCoordinator()
   const selected = () => {
@@ -50,11 +97,27 @@ export function LocalChatRow(props: {
         props.session.id
     )
   }
+  const conv = () => props.conversation
+  const isDiscordGuildChannel = () =>
+    props.session.metadata?.provider === "discord" && !!conv()?.guildId
+  const labelText = () =>
+    isDiscordGuildChannel()
+      ? conv()?.title || props.session.title || "Untitled channel"
+      : props.session.title || "Untitled chat"
   return (
-    <div class={["studio-recent-row", { "is-selected": selected() }]}>
+    <div
+      class={[
+        "studio-recent-row",
+        {
+          "is-selected": selected(),
+          "ditto-discord-row--unread": conv()?.hasUnread === true,
+          "ditto-discord-row--thread": conv()?.kind === "thread",
+        },
+      ]}
+    >
       <button
         type="button"
-        class="studio-recent"
+        class="studio-recent ditto-discord-row-btn"
         aria-label={`${props.session.title}, Local ${props.session.metadata?.connector}`}
         aria-current={selected() ? "page" : undefined}
         onClick={() => {
@@ -63,13 +126,442 @@ export function LocalChatRow(props: {
           props.onNavigate?.()
         }}
       >
-        <ConnectorLogo provider={props.session.metadata?.provider} size={17} />
-        <span>{props.session.title || "Untitled chat"}</span>
-        <span class="ditto-local-badge">Local</span>
+        <Show
+          when={isDiscordGuildChannel()}
+          fallback={
+            <Show
+              when={conv()?.avatarUrl}
+              fallback={
+                <ConnectorLogo
+                  provider={props.session.metadata?.provider}
+                  size={17}
+                />
+              }
+            >
+              {(url) => (
+                <img
+                  class="ditto-discord-avatar"
+                  src={url()}
+                  alt=""
+                  loading="lazy"
+                />
+              )}
+            </Show>
+          }
+        >
+          <span class="ditto-discord-channel-prefix" aria-hidden="true">
+            {channelPrefix(conv()?.kind || "channel")}
+          </span>
+        </Show>
+        <span class="ditto-discord-row-title">{labelText()}</span>
+        <Show when={(conv()?.mentionCount ?? 0) > 0}>
+          <span
+            class="ditto-discord-mention-badge"
+            aria-label={`${conv()!.mentionCount} unread mentions`}
+          >
+            {conv()!.mentionCount! > 99 ? "99+" : conv()!.mentionCount}
+          </span>
+        </Show>
+        <Show
+          when={
+            conv()?.hasUnread &&
+            !(conv()?.mentionCount && conv()!.mentionCount! > 0)
+          }
+        >
+          <span class="ditto-discord-unread-dot" aria-label="Unread" />
+        </Show>
+        <Show when={!props.compact}>
+          <span class="ditto-local-badge">Local</span>
+        </Show>
       </button>
     </div>
   )
 }
+
+function DiscordOrganizedDirectory(props: {
+  rows: LocalConversation[]
+  search: string
+  onNavigate?: () => void
+}) {
+  const surfaces = useSurfaceCoordinator()
+  const [expandedGuilds, setExpandedGuilds] =
+    createSignal<ReadonlySet<string>>(readExpandedGuilds())
+  const [dmPickerOpen, setDmPickerOpen] = createSignal(false)
+  const [dmFriends, setDmFriends] = createSignal<LocalParticipant[]>([])
+  const [dmLoading, setDmLoading] = createSignal(false)
+  const [dmQuery, setDmQuery] = createSignal("")
+  const [dmBusyId, setDmBusyId] = createSignal("")
+  const [dmLimit, setDmLimit] = createSignal(50)
+  const [serverLimit, setServerLimit] = createSignal(25)
+
+  const directory = createMemo(() =>
+    organizeDiscordDirectory(props.rows, props.search)
+  )
+  const sessionById = createMemo(
+    () => new Map(localSessions().map((s) => [s.id, s]))
+  )
+  const sessionFor = (row: LocalConversation): Session =>
+    sessionById().get(localSessionID("discord", row.id)) ?? {
+      id: localSessionID("discord", row.id),
+      type: "external",
+      title: [row.title || "Untitled chat", row.guildName]
+        .filter(Boolean)
+        .join(" · "),
+      status: "active",
+      pinned: false,
+      createdAt: row.latestMessageAt || "",
+      updatedAt: row.latestMessageAt || "",
+      metadata: {
+        provider: "discord",
+        connector: "Discord",
+        source: "desktop-local",
+        threadId: row.id,
+        threadKind: row.kind,
+        chat: row.title,
+      },
+    }
+
+  const isServerExpanded = (server: DiscordServerGroup): boolean => {
+    if (props.search.trim().length > 0) return true
+    if (expandedGuilds().has(`!${server.guildId}`)) return false
+    if (expandedGuilds().has(server.guildId)) return true
+    if (localSelection()?.conversation?.guildId === server.guildId) return true
+    return directory().servers.length <= 2
+  }
+
+  const toggleServer = (guildId: string) => {
+    if (props.search.trim().length > 0) return
+    const current = expandedGuilds()
+    const next = new Set(current)
+    const collapsedId = `!${guildId}`
+    const currentlyExpanded =
+      current.has(guildId) ||
+      (!current.has(collapsedId) &&
+        (localSelection()?.conversation?.guildId === guildId ||
+          directory().servers.length <= 2))
+    if (currentlyExpanded) {
+      next.delete(guildId)
+      next.add(collapsedId)
+    } else {
+      next.delete(collapsedId)
+      next.add(guildId)
+    }
+    setExpandedGuilds(next)
+    writeExpandedGuilds(next)
+  }
+
+  const openDmPicker = async () => {
+    if (dmPickerOpen()) {
+      setDmPickerOpen(false)
+      return
+    }
+    setDmPickerOpen(true)
+    setDmQuery("")
+    if (!bridge()?.channelFriends) return
+    setDmLoading(true)
+    try {
+      const list = await bridge().channelFriends?.("discord")
+      setDmFriends(Array.isArray(list) ? list : [])
+    } catch (error) {
+      toast.error(localError(error))
+    } finally {
+      setDmLoading(false)
+    }
+  }
+
+  const filteredFriends = createMemo(() => {
+    const q = dmQuery().trim().toLowerCase()
+    if (!q) return dmFriends()
+    return dmFriends().filter((f) =>
+      `${f.displayName || ""} ${f.handle || ""}`.toLowerCase().includes(q)
+    )
+  })
+
+  const startDm = async (friend: LocalParticipant) => {
+    const accountId = channels().discord?.status?.user?.id || ""
+    if (!friend.id || !accountId || !bridge()?.channelOpenDm) return
+    const selectionAtStart = localSelection()
+    setDmBusyId(friend.id)
+    try {
+      const conv = await bridge().channelOpenDm!(
+        "discord",
+        friend.id,
+        accountId
+      )
+      const selectionNow = localSelection()
+      if (
+        selectionNow?.service !== selectionAtStart?.service ||
+        selectionNow?.conversation?.id !== selectionAtStart?.conversation?.id
+      ) {
+        void refreshChannel("discord")
+        return
+      }
+      surfaces.openChatDirectory()
+      openLocalConversation("discord", conv)
+      setDmPickerOpen(false)
+      props.onNavigate?.()
+    } catch (error) {
+      toast.error(localError(error))
+    } finally {
+      setDmBusyId("")
+    }
+  }
+
+  return (
+    <div class="ditto-discord-directory" data-testid="discord-directory">
+      <section
+        class="ditto-discord-section"
+        aria-label="Discord Direct Messages"
+      >
+        <div class="ditto-discord-section-head">
+          <span class="ditto-discord-section-title">
+            Direct Messages
+            <Show when={directory().directMessages.length > 0}>
+              {" "}
+              ({directory().directMessages.length})
+            </Show>
+          </span>
+          <Show when={bridge()?.channelOpenDm}>
+            <button
+              type="button"
+              class="ditto-discord-mini-btn"
+              onClick={() => void openDmPicker()}
+              aria-expanded={dmPickerOpen() ? "true" : "false"}
+              aria-label="Start a Discord direct message"
+            >
+              {dmPickerOpen() ? "Close" : "+ New DM"}
+            </button>
+          </Show>
+        </div>
+
+        <Show when={dmPickerOpen()}>
+          <div class="ditto-discord-dm-picker">
+            <input
+              type="search"
+              class="ditto-chat-search ditto-discord-dm-search"
+              placeholder="Find a Discord contact…"
+              aria-label="Find a Discord contact"
+              value={dmQuery()}
+              onInput={(e) => setDmQuery(e.currentTarget.value)}
+            />
+            <Show when={dmLoading()}>
+              <p class="studio-sidebar-status">Loading contacts…</p>
+            </Show>
+            <Show when={!dmLoading() && filteredFriends().length === 0}>
+              <p class="studio-sidebar-status">
+                No Discord contacts found. Open a server channel to message its
+                members.
+              </p>
+            </Show>
+            <div class="ditto-discord-dm-candidates">
+              <For each={filteredFriends().slice(0, 20)}>
+                {(friend) => (
+                  <button
+                    type="button"
+                    class="ditto-discord-dm-candidate"
+                    disabled={dmBusyId() === friend.id}
+                    onClick={() => void startDm(friend)}
+                  >
+                    <Show
+                      when={friend.avatarUrl}
+                      fallback={
+                        <span class="ditto-discord-avatar-fallback">
+                          {serverInitials(
+                            friend.displayName || friend.handle || "?"
+                          )}
+                        </span>
+                      }
+                    >
+                      {(url) => (
+                        <img
+                          class="ditto-discord-avatar"
+                          src={url()}
+                          alt=""
+                          loading="lazy"
+                        />
+                      )}
+                    </Show>
+                    <span class="ditto-discord-dm-name">
+                      {friend.displayName || friend.handle}
+                      <Show
+                        when={
+                          friend.handle && friend.handle !== friend.displayName
+                        }
+                      >
+                        <small>@{friend.handle}</small>
+                      </Show>
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+
+        <Show when={directory().directMessages.length > 0}>
+          <div class="ditto-discord-dm-list">
+            <For each={directory().directMessages.slice(0, dmLimit())}>
+              {(row) => (
+                <LocalChatRow
+                  session={sessionFor(row)}
+                  conversation={row}
+                  onNavigate={props.onNavigate}
+                  compact
+                />
+              )}
+            </For>
+            <Show when={directory().directMessages.length > dmLimit()}>
+              <button
+                type="button"
+                class="studio-sidebar-retry"
+                onClick={() => setDmLimit((value) => value + 50)}
+              >
+                Show more DMs ({directory().directMessages.length - dmLimit()}{" "}
+                more)
+              </button>
+            </Show>
+          </div>
+        </Show>
+      </section>
+
+      <Show when={directory().servers.length > 0}>
+        <section class="ditto-discord-section" aria-label="Discord Servers">
+          <div class="ditto-discord-section-head">
+            <span class="ditto-discord-section-title">
+              Servers ({directory().servers.length})
+            </span>
+          </div>
+          <div class="ditto-discord-servers">
+            <For each={directory().servers.slice(0, serverLimit())}>
+              {(server) => {
+                const expanded = () => isServerExpanded(server)
+                return (
+                  <div
+                    class="ditto-discord-server"
+                    data-discord-guild-id={server.guildId}
+                  >
+                    <button
+                      type="button"
+                      class={[
+                        "ditto-discord-server-header",
+                        { "is-expanded": expanded() },
+                      ]}
+                      aria-expanded={expanded() ? "true" : "false"}
+                      onClick={() => toggleServer(server.guildId)}
+                    >
+                      <Show
+                        when={server.guildAvatarUrl}
+                        fallback={
+                          <span
+                            class="ditto-discord-server-icon ditto-discord-server-initials"
+                            aria-hidden="true"
+                          >
+                            {serverInitials(server.guildName)}
+                          </span>
+                        }
+                      >
+                        {(url) => (
+                          <img
+                            class="ditto-discord-server-icon"
+                            src={url()}
+                            alt=""
+                            loading="lazy"
+                          />
+                        )}
+                      </Show>
+                      <span class="ditto-discord-server-name">
+                        {server.guildName}
+                      </span>
+                      <Show when={server.mentionCount > 0}>
+                        <span class="ditto-discord-mention-badge">
+                          {server.mentionCount > 99
+                            ? "99+"
+                            : server.mentionCount}
+                        </span>
+                      </Show>
+                      <Show
+                        when={
+                          server.unreadCount > 0 && server.mentionCount === 0
+                        }
+                      >
+                        <span
+                          class="ditto-discord-unread-dot"
+                          aria-label="Unread channels"
+                        />
+                      </Show>
+                      <span class="ditto-discord-chevron" aria-hidden="true">
+                        {expanded() ? "▾" : "▸"}
+                      </span>
+                    </button>
+
+                    <Show when={expanded()}>
+                      <div class="ditto-discord-server-channels">
+                        <For each={server.categories}>
+                          {(category) => (
+                            <div class="ditto-discord-category">
+                              <Show when={category.categoryName}>
+                                <div class="ditto-discord-category-label">
+                                  {category.categoryName}
+                                </div>
+                              </Show>
+                              <For each={category.channels}>
+                                {(node) => (
+                                  <>
+                                    <LocalChatRow
+                                      session={sessionFor(node.channel)}
+                                      conversation={node.channel}
+                                      onNavigate={props.onNavigate}
+                                      compact
+                                    />
+                                    <Show when={node.threads.length > 0}>
+                                      <div class="ditto-discord-thread-children">
+                                        <For each={node.threads}>
+                                          {(thread) => (
+                                            <LocalChatRow
+                                              session={sessionFor(thread)}
+                                              conversation={thread}
+                                              onNavigate={props.onNavigate}
+                                              compact
+                                            />
+                                          )}
+                                        </For>
+                                      </div>
+                                    </Show>
+                                  </>
+                                )}
+                              </For>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+            <Show when={directory().servers.length > serverLimit()}>
+              <button
+                type="button"
+                class="studio-sidebar-retry"
+                onClick={() => setServerLimit((value) => value + 25)}
+              >
+                Show more servers ({directory().servers.length - serverLimit()}{" "}
+                more)
+              </button>
+            </Show>
+          </div>
+        </section>
+      </Show>
+
+      <Show when={props.search.trim() && directory().totalCount === 0}>
+        <p class="studio-sidebar-status" role="status">
+          No Discord channels or DMs match "{props.search.trim()}".
+        </p>
+      </Show>
+    </div>
+  )
+}
+
 export function LocalChatRows(props: {
   provider?: string
   search?: string
@@ -84,11 +576,14 @@ export function LocalChatRows(props: {
   const service = () => localServices.find((row) => row === props.provider)
   const state = () => (service() ? channels()[service()!] : undefined)
   const [limit, setLimit] = createSignal(100)
+  const [localSearch, setLocalSearch] = createSignal("")
+  const effectiveSearch = () =>
+    props.search !== undefined ? props.search : localSearch()
   const rows = createMemo(() =>
     (state()?.rows ?? []).filter((row) =>
       `${row.title} ${row.guildName || ""}`
         .toLowerCase()
-        .includes((props.search || "").toLowerCase())
+        .includes(effectiveSearch().toLowerCase())
     )
   )
   const open = (conversation?: LocalConversation) => {
@@ -101,21 +596,55 @@ export function LocalChatRows(props: {
   return (
     <Show when={service()}>
       <Show when={props.showSetup !== false}>
-        <button
-          type="button"
-          class="studio-recent ditto-local-connection"
-          onClick={() => open()}
-          aria-label={`Manage ${localServiceName(service()!)} on this Mac`}
-        >
-          <span>
-            {state()?.status?.connected
-              ? "Connected on this Mac"
-              : "Connect on this Mac"}
-          </span>
-          <span class="ditto-local-badge">Local</span>
-        </button>
+        <div class="ditto-local-setup-bar">
+          <button
+            type="button"
+            class="studio-recent ditto-local-connection"
+            onClick={() => open()}
+            aria-label={`Manage ${localServiceName(service()!)} on this Mac`}
+          >
+            <span>
+              {state()?.status?.connected
+                ? state()?.status?.user?.displayName
+                  ? `${state()!.status!.user!.displayName} · Connected`
+                  : "Connected on this Mac"
+                : "Connect on this Mac"}
+            </span>
+            <span class="ditto-local-badge">Local</span>
+          </button>
+          <Show when={state()?.status?.connected}>
+            <button
+              type="button"
+              class="ditto-discord-mini-btn"
+              disabled={state()?.loading}
+              onClick={() => void refreshChannel(service()!)}
+              aria-label={`Refresh ${localServiceName(service()!)}`}
+              title="Refresh servers and chats"
+            >
+              ↻
+            </button>
+          </Show>
+        </div>
       </Show>
-      <Show when={state()?.loading && !rows().length}>
+      <Show
+        when={
+          service() === "discord" &&
+          props.showConversations !== false &&
+          props.search === undefined &&
+          state()?.status?.connected &&
+          (state()?.rows?.length ?? 0) > 0
+        }
+      >
+        <input
+          type="search"
+          class="ditto-chat-search"
+          placeholder="Search servers, channels, and DMs…"
+          aria-label="Search Discord servers, channels, and DMs"
+          value={localSearch()}
+          onInput={(e) => setLocalSearch(e.currentTarget.value)}
+        />
+      </Show>
+      <Show when={state()?.loading && !(state()?.rows?.length ?? 0)}>
         <p class="studio-sidebar-status" role="status">
           Checking local chats…
         </p>
@@ -126,26 +655,41 @@ export function LocalChatRows(props: {
         </p>
       </Show>
       <Show when={props.showConversations !== false}>
-        <For each={rows().slice(0, limit())}>
-          {(row) => (
-            <LocalChatRow
-              session={
-                localSessions().find(
-                  (session) => session.id === localSessionID(service()!, row.id)
-                )!
-              }
-              onNavigate={props.onNavigate}
-            />
-          )}
-        </For>
-        <Show when={rows().length > limit()}>
-          <button
-            type="button"
-            class="studio-sidebar-retry"
-            onClick={() => setLimit((value) => value + 100)}
-          >
-            Show more chats
-          </button>
+        <Show
+          when={service() === "discord" && (state()?.rows?.length ?? 0) > 0}
+          fallback={
+            <>
+              <For each={rows().slice(0, limit())}>
+                {(row) => (
+                  <LocalChatRow
+                    session={
+                      localSessions().find(
+                        (session) =>
+                          session.id === localSessionID(service()!, row.id)
+                      )!
+                    }
+                    conversation={row}
+                    onNavigate={props.onNavigate}
+                  />
+                )}
+              </For>
+              <Show when={rows().length > limit()}>
+                <button
+                  type="button"
+                  class="studio-sidebar-retry"
+                  onClick={() => setLimit((value) => value + 100)}
+                >
+                  Show more chats
+                </button>
+              </Show>
+            </>
+          }
+        >
+          <DiscordOrganizedDirectory
+            rows={state()?.rows ?? []}
+            search={effectiveSearch()}
+            onNavigate={props.onNavigate}
+          />
         </Show>
       </Show>
     </Show>
@@ -167,8 +711,27 @@ export function LocalChatSurface(props: {
   const [error, setError] = createSignal("")
   const [packetBusy, setPacketBusy] = createSignal(false)
   const [qr, setQR] = createSignal("")
+  const [activePanel, setActivePanel] = createSignal<
+    null | "pins" | "members" | "threads"
+  >(null)
+  const [pins, setPins] = createSignal<LocalMessage[]>([])
+  const [pinsLoading, setPinsLoading] = createSignal(false)
+  const [pinsError, setPinsError] = createSignal("")
+  const [members, setMembers] = createSignal<LocalParticipant[]>([])
+  const [membersLoading, setMembersLoading] = createSignal(false)
+  const [memberQuery, setMemberQuery] = createSignal("")
+  const [threadDraftOpen, setThreadDraftOpen] = createSignal(false)
+  const [threadName, setThreadName] = createSignal("")
+  const [threadSourceMsgId, setThreadSourceMsgId] = createSignal("")
+  const [threadBusy, setThreadBusy] = createSignal(false)
   let loginTimer: ReturnType<typeof setTimeout> | undefined
+  let memberSearchTimer: ReturnType<typeof setTimeout> | undefined
   let loginGeneration = 0
+  onCleanup(() => {
+    clearTimeout(loginTimer)
+    clearTimeout(memberSearchTimer)
+  })
+
   const pollLogin = async (
     provider: LocalService,
     generation: number,
@@ -221,6 +784,21 @@ export function LocalChatSurface(props: {
       }
     })
   })
+  // Reset side panels when switching conversations.
+  createEffect(
+    () => selection().conversation?.id,
+    () => {
+      clearTimeout(memberSearchTimer)
+      setActivePanel(null)
+      setPins([])
+      setPinsError("")
+      setMembers([])
+      setMemberQuery("")
+      setThreadDraftOpen(false)
+      setThreadName("")
+      setThreadSourceMsgId("")
+    }
+  )
   onSettled(() => () => {
     ++loginGeneration
     clearTimeout(loginTimer)
@@ -294,19 +872,200 @@ export function LocalChatSurface(props: {
     }
   }
   const openInDiscord = async () => {
-    const urls = selection().conversation && discordConversationURLs(selection().conversation!)
+    const urls =
+      selection().conversation &&
+      discordConversationURLs(selection().conversation!)
     if (!urls) return
     try {
       const result = await window.dittoDesktop?.openExternal(urls.app)
       if (result?.ok) return
-    } catch { /* The Discord app may not be installed. */ }
+    } catch {
+      /* The Discord app may not be installed. */
+    }
     try {
       const result = await window.dittoDesktop?.openExternal(urls.web)
-      if (!result?.ok) toast.error("Could not open this conversation in Discord.")
+      if (!result?.ok)
+        toast.error("Could not open this conversation in Discord.")
     } catch {
       toast.error("Could not open this conversation in Discord.")
     }
   }
+
+  let pinsReqSeq = 0
+  let membersReqSeq = 0
+
+  const loadPins = async () => {
+    const conv = selection().conversation
+    if (!conv || !bridge()?.channelPins) return
+    const seq = ++pinsReqSeq
+    const isCurrent = () =>
+      pinsReqSeq === seq &&
+      selection().service === "discord" &&
+      selection().conversation?.id === conv.id
+    setPinsLoading(true)
+    setPinsError("")
+    try {
+      const list = await bridge().channelPins!("discord", conv.id)
+      if (isCurrent()) setPins(Array.isArray(list) ? list : [])
+    } catch (failure) {
+      if (isCurrent()) {
+        const message = localError(failure)
+        setPinsError(message)
+        toast.error(message)
+      }
+    } finally {
+      if (isCurrent()) setPinsLoading(false)
+    }
+  }
+
+  const togglePinsPanel = async () => {
+    if (activePanel() === "pins") {
+      setActivePanel(null)
+      return
+    }
+    const conv = selection().conversation
+    if (!conv || !bridge()?.channelPins) return
+    setActivePanel("pins")
+    await loadPins()
+  }
+
+  const unpinMessage = async (msgId: string) => {
+    const conv = selection().conversation
+    const accountId = state()?.status?.user?.id || ""
+    if (!conv || !accountId || !bridge()?.channelPin) return
+    try {
+      await bridge().channelPin!(
+        "discord",
+        conv.id,
+        msgId,
+        false,
+        accountId,
+        conv.guildId
+      )
+      if (selection().conversation?.id !== conv.id) return
+      setPins((current) => current.filter((m) => m.id !== msgId))
+      toast.success("Message unpinned")
+    } catch (failure) {
+      toast.error(localError(failure))
+    }
+  }
+
+  const loadMembers = async (query = "") => {
+    const conv = selection().conversation
+    if (!conv || !bridge()?.channelMembers) return
+    const seq = ++membersReqSeq
+    const isCurrent = () =>
+      membersReqSeq === seq &&
+      selection().service === "discord" &&
+      selection().conversation?.id === conv.id &&
+      memberQuery() === query
+    setMembersLoading(true)
+    try {
+      const list = await bridge().channelMembers!(
+        "discord",
+        conv.id,
+        conv.guildId,
+        query,
+        60
+      )
+      if (isCurrent()) setMembers(Array.isArray(list) ? list : [])
+    } catch (failure) {
+      if (isCurrent()) toast.error(localError(failure))
+    } finally {
+      if (isCurrent()) setMembersLoading(false)
+    }
+  }
+
+  const toggleMembersPanel = () => {
+    if (activePanel() === "members") {
+      setActivePanel(null)
+      return
+    }
+    setActivePanel("members")
+    void loadMembers(memberQuery())
+  }
+
+  const openMemberDm = async (member: LocalParticipant) => {
+    const accountId = state()?.status?.user?.id || ""
+    if (!member.id || !accountId || !bridge()?.channelOpenDm) return
+    const selectionAtStart = selection()
+    try {
+      const conv = await bridge().channelOpenDm!(
+        "discord",
+        member.id,
+        accountId
+      )
+      const selectionNow = localSelection()
+      if (
+        selectionNow?.service !== selectionAtStart.service ||
+        selectionNow?.conversation?.id !== selectionAtStart.conversation?.id
+      ) {
+        void refreshChannel("discord")
+        return
+      }
+      openLocalConversation("discord", conv)
+      setActivePanel(null)
+    } catch (failure) {
+      toast.error(localError(failure))
+    }
+  }
+
+  const channelThreads = createMemo(() => {
+    const conv = selection().conversation
+    if (service() !== "discord" || !conv?.guildId) return []
+    const parentId = conv.kind === "thread" ? conv.parentId : conv.id
+    if (!parentId) return []
+    return (state()?.rows ?? []).filter(
+      (row) => row.kind === "thread" && row.parentId === parentId
+    )
+  })
+
+  const beginCreateThread = (source?: ConnectorMessage) => {
+    const conv = selection().conversation
+    if (!conv) return
+    setThreadSourceMsgId(
+      source ? extractLocalMessageId("discord", conv.id, source.messageId) : ""
+    )
+    setThreadName(source?.text ? source.text.trim().slice(0, 60) : "")
+    setThreadDraftOpen(true)
+  }
+
+  const submitCreateThread = async (event: Event) => {
+    event.preventDefault()
+    const conv = selection().conversation
+    const accountId = state()?.status?.user?.id || ""
+    const name = threadName().trim()
+    if (!conv || !accountId || !name || !bridge()?.channelCreateThread) return
+    const selectionAtStart = localSelection()
+    setThreadBusy(true)
+    try {
+      const created = await bridge().channelCreateThread!(
+        "discord",
+        conv.id,
+        name,
+        threadSourceMsgId() || undefined,
+        accountId,
+        conv.guildId
+      )
+      const selectionNow = localSelection()
+      if (
+        selectionNow?.service !== selectionAtStart?.service ||
+        selectionNow?.conversation?.id !== selectionAtStart?.conversation?.id
+      ) {
+        void refreshChannel("discord")
+        return
+      }
+      setThreadDraftOpen(false)
+      setThreadName("")
+      setThreadSourceMsgId("")
+      openLocalConversation("discord", created)
+    } catch (failure) {
+      toast.error(localError(failure))
+    } finally {
+      setThreadBusy(false)
+    }
+  }
+
   return (
     <section
       class="ditto-integrated-chat"
@@ -325,6 +1084,388 @@ export function LocalChatSurface(props: {
           <span class="ditto-local-badge">Local</span>
         </header>
       </Show>
+      <Show
+        when={
+          selection().conversation &&
+          state()?.status?.connected &&
+          service() === "discord"
+        }
+      >
+        {(_) => {
+          const conv = () => selection().conversation!
+          return (
+            <header class="ditto-discord-channel-bar">
+              <div class="ditto-discord-channel-meta">
+                <Show
+                  when={conv().guildId}
+                  fallback={
+                    <Show
+                      when={conv().avatarUrl}
+                      fallback={<ConnectorLogo provider="discord" size={20} />}
+                    >
+                      {(url) => (
+                        <img class="ditto-discord-avatar" src={url()} alt="" />
+                      )}
+                    </Show>
+                  }
+                >
+                  <span class="ditto-discord-channel-hash" aria-hidden="true">
+                    {channelPrefix(conv().kind)}
+                  </span>
+                </Show>
+                <div class="ditto-discord-channel-titles">
+                  <div class="ditto-discord-channel-name-row">
+                    <strong>{conv().title || "Untitled channel"}</strong>
+                    <Show when={conv().guildName}>
+                      <span class="ditto-discord-guild-pill">
+                        <Show when={conv().guildAvatarUrl}>
+                          {(url) => (
+                            <img
+                              class="ditto-discord-guild-pill-icon"
+                              src={url()}
+                              alt=""
+                            />
+                          )}
+                        </Show>
+                        <span>{conv().guildName}</span>
+                      </span>
+                    </Show>
+                    <Show when={conv().parentName && conv().kind === "thread"}>
+                      <span class="ditto-discord-topic">
+                        in #{conv().parentName}
+                      </span>
+                    </Show>
+                  </div>
+                  <Show when={conv().topic}>
+                    <p class="ditto-discord-topic" title={conv().topic}>
+                      {conv().topic}
+                    </p>
+                  </Show>
+                </div>
+              </div>
+              <div class="ditto-discord-channel-actions">
+                <Show when={bridge()?.channelPins}>
+                  <button
+                    type="button"
+                    class={{ "is-active": activePanel() === "pins" }}
+                    onClick={() => void togglePinsPanel()}
+                    aria-pressed={activePanel() === "pins" ? "true" : "false"}
+                  >
+                    Pins
+                  </button>
+                </Show>
+                <Show when={conv().guildId && conv().kind !== "thread"}>
+                  <button
+                    type="button"
+                    class={{ "is-active": activePanel() === "threads" }}
+                    onClick={() =>
+                      setActivePanel(
+                        activePanel() === "threads" ? null : "threads"
+                      )
+                    }
+                    aria-pressed={
+                      activePanel() === "threads" ? "true" : "false"
+                    }
+                  >
+                    Threads
+                    <Show when={channelThreads().length > 0}>
+                      {" "}
+                      ({channelThreads().length})
+                    </Show>
+                  </button>
+                </Show>
+                <Show
+                  when={
+                    (conv().guildId || conv().kind === "group") &&
+                    bridge()?.channelMembers
+                  }
+                >
+                  <button
+                    type="button"
+                    class={{ "is-active": activePanel() === "members" }}
+                    onClick={toggleMembersPanel}
+                    aria-pressed={
+                      activePanel() === "members" ? "true" : "false"
+                    }
+                  >
+                    Members
+                  </button>
+                </Show>
+                <Show when={discordConversationURLs(conv())}>
+                  <button type="button" onClick={() => void openInDiscord()}>
+                    Open in Discord
+                  </button>
+                </Show>
+                <button
+                  type="button"
+                  onClick={() => setLocalSelection({ service: "discord" })}
+                >
+                  Account
+                </button>
+              </div>
+            </header>
+          )
+        }}
+      </Show>
+
+      <Show when={threadDraftOpen() && service() === "discord"}>
+        <form
+          class="ditto-discord-inline-drawer"
+          onSubmit={(e) => void submitCreateThread(e)}
+        >
+          <div class="ditto-discord-drawer-head">
+            <strong>
+              {threadSourceMsgId()
+                ? "Create thread from message"
+                : "New thread in #" + (selection().conversation?.title || "")}
+            </strong>
+            <button
+              type="button"
+              onClick={() => setThreadDraftOpen(false)}
+              aria-label="Close thread form"
+            >
+              ✕
+            </button>
+          </div>
+          <div class="ditto-discord-thread-form">
+            <input
+              type="text"
+              maxlength={100}
+              placeholder="Thread name…"
+              aria-label="Thread name"
+              value={threadName()}
+              onInput={(e) => setThreadName(e.currentTarget.value)}
+            />
+            <button
+              type="submit"
+              disabled={threadBusy() || !threadName().trim()}
+            >
+              {threadBusy() ? "Creating…" : "Create thread"}
+            </button>
+          </div>
+        </form>
+      </Show>
+
+      <Show when={activePanel() === "pins" && service() === "discord"}>
+        <div
+          class="ditto-discord-inline-drawer"
+          role="region"
+          aria-label="Pinned messages"
+        >
+          <div class="ditto-discord-drawer-head">
+            <strong>Pinned messages</strong>
+            <button
+              type="button"
+              onClick={() => setActivePanel(null)}
+              aria-label="Close pinned messages"
+            >
+              ✕
+            </button>
+          </div>
+          <Show when={pinsLoading()}>
+            <p class="ditto-discord-drawer-empty">Loading pins…</p>
+          </Show>
+          <Show when={!pinsLoading() && pinsError()}>
+            <p class="ditto-discord-drawer-empty" role="alert">
+              {pinsError()}{" "}
+              <button
+                type="button"
+                class="ditto-discord-mini-btn"
+                onClick={() => void loadPins()}
+              >
+                Retry
+              </button>
+            </p>
+          </Show>
+          <Show when={!pinsLoading() && !pinsError() && pins().length === 0}>
+            <p class="ditto-discord-drawer-empty">
+              No pinned messages in this channel.
+            </p>
+          </Show>
+          <div class="ditto-discord-drawer-list">
+            <For each={pins()}>
+              {(pin) => (
+                <div class="ditto-discord-pin-item">
+                  <div class="ditto-discord-pin-meta">
+                    <strong>{pin.author?.displayName || "Unknown"}</strong>
+                    <span>
+                      {pin.timestamp
+                        ? new Date(pin.timestamp).toLocaleString()
+                        : ""}
+                    </span>
+                    <button
+                      type="button"
+                      class="ditto-discord-mini-btn"
+                      onClick={() => void unpinMessage(pin.id)}
+                    >
+                      Unpin
+                    </button>
+                  </div>
+                  <p class="ditto-discord-pin-body">
+                    {pin.content || "(attachment)"}
+                  </p>
+                </div>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+
+      <Show when={activePanel() === "threads" && service() === "discord"}>
+        <div
+          class="ditto-discord-inline-drawer"
+          role="region"
+          aria-label="Channel threads"
+        >
+          <div class="ditto-discord-drawer-head">
+            <strong>Threads</strong>
+            <div class="ditto-discord-drawer-head-actions">
+              <Show when={bridge()?.channelCreateThread}>
+                <button
+                  type="button"
+                  class="ditto-discord-mini-btn"
+                  onClick={() => {
+                    setActivePanel(null)
+                    beginCreateThread()
+                  }}
+                >
+                  + New thread
+                </button>
+              </Show>
+              <button
+                type="button"
+                onClick={() => setActivePanel(null)}
+                aria-label="Close threads"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+          <Show
+            when={channelThreads().length > 0}
+            fallback={
+              <p class="ditto-discord-drawer-empty">
+                No active threads in this channel yet.
+              </p>
+            }
+          >
+            <div class="ditto-discord-drawer-list">
+              <For each={channelThreads()}>
+                {(thread) => (
+                  <button
+                    type="button"
+                    class="ditto-discord-thread-item"
+                    onClick={() => {
+                      setActivePanel(null)
+                      openLocalConversation("discord", thread)
+                    }}
+                  >
+                    <span>↳ {thread.title}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
+      </Show>
+
+      <Show when={activePanel() === "members" && service() === "discord"}>
+        <div
+          class="ditto-discord-inline-drawer"
+          role="region"
+          aria-label="Channel members"
+        >
+          <div class="ditto-discord-drawer-head">
+            <strong>Members</strong>
+            <button
+              type="button"
+              onClick={() => setActivePanel(null)}
+              aria-label="Close members"
+            >
+              ✕
+            </button>
+          </div>
+          <div class="ditto-discord-member-search-row">
+            <input
+              type="search"
+              placeholder="Search server members…"
+              aria-label="Search server members"
+              value={memberQuery()}
+              onInput={(e) => {
+                const value = e.currentTarget.value
+                setMemberQuery(value)
+                clearTimeout(memberSearchTimer)
+                memberSearchTimer = setTimeout(() => {
+                  void loadMembers(value)
+                }, 200)
+              }}
+            />
+          </div>
+          <Show when={membersLoading()}>
+            <p class="ditto-discord-drawer-empty">Loading members…</p>
+          </Show>
+          <Show when={!membersLoading() && members().length === 0}>
+            <p class="ditto-discord-drawer-empty">
+              No members found. Try typing a username to search this server.
+            </p>
+          </Show>
+          <div class="ditto-discord-drawer-list">
+            <For each={members()}>
+              {(member) => (
+                <div class="ditto-discord-member-item">
+                  <Show
+                    when={member.avatarUrl}
+                    fallback={
+                      <span class="ditto-discord-avatar-fallback">
+                        {serverInitials(
+                          member.displayName || member.handle || "?"
+                        )}
+                      </span>
+                    }
+                  >
+                    {(url) => (
+                      <img
+                        class="ditto-discord-avatar"
+                        src={url()}
+                        alt=""
+                        loading="lazy"
+                      />
+                    )}
+                  </Show>
+                  <div class="ditto-discord-member-copy">
+                    <strong>
+                      {member.displayName || member.handle}
+                      <Show when={member.isBot}>
+                        <span class="ditto-local-badge">BOT</span>
+                      </Show>
+                    </strong>
+                    <Show when={member.handle}>
+                      <span>@{member.handle}</span>
+                    </Show>
+                  </div>
+                  <Show
+                    when={
+                      !member.isSelf &&
+                      !member.isBot &&
+                      member.id &&
+                      bridge()?.channelOpenDm
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="ditto-discord-mini-btn"
+                      onClick={() => void openMemberDm(member)}
+                    >
+                      Message
+                    </button>
+                  </Show>
+                </div>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+
       <Show
         when={selection().conversation && state()?.status?.connected}
         fallback={
@@ -345,13 +1486,13 @@ export function LocalChatSurface(props: {
                     ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
                     : state()?.status?.configured === false
                       ? "This build needs the local chat component configured before sign-in is available."
-                      : "Connect your account on this Mac to read chats and send messages as yourself. Your cloud chats stay in the same app group."}
+                      : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
                 </p>
               }
             >
               <p>
                 Signed in as {state()?.status?.user?.displayName || "you"}.
-                Choose a conversation in the sidebar.
+                Choose a server channel or DM in the sidebar.
               </p>
             </Show>
             <Show when={qr()}>
@@ -448,16 +1589,14 @@ export function LocalChatSurface(props: {
                   },
                 }
               }
+              onStartLocalThread={
+                service() === "discord" ? beginCreateThread : undefined
+              }
             />
           )}
         </Show>
       </Show>
       <Show when={selection().conversation && state()?.status?.connected}>
-        <Show when={service() === "discord" && discordConversationURLs(selection().conversation!)}>
-          <button type="button" onClick={() => void openInDiscord()}>
-            Open in Discord
-          </button>
-        </Show>
         <div class="connector-destination-shelf ditto-local-destination-shelf">
           <div class="connector-mode-toggle" role="group" aria-label="Send to">
             <button
