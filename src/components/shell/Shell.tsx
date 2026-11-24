@@ -1378,7 +1378,7 @@ function ShellHeader(props: {
                   when={connectorSession()}
                   fallback={
                     <Show when={activeBot()} fallback={<AppMark size={24} />}>
-                      {(bot) => <AgentAvatar agent={bot()} size={24} />}
+                      {(bot) => <AgentAvatar agent={bot()} size={24} active />}
                     </Show>
                   }
                 >

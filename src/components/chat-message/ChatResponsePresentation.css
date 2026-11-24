@@ -1,3 +1,194 @@
+/* Clean sender label above assistant replies (Pixel chat redesign). */
+.chat-assistant-who {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #5ce1e6;
+  margin-bottom: 2px;
+}
+
+html:not(.dark) .chat-assistant-who {
+  color: #0e7490;
+}
+
+/* Clean three-dot typing indicator while Ditto thinks/works. */
+.chat-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 1.5rem;
+  padding: 2px 0;
+}
+
+.chat-typing-dots > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--app-muted, var(--muted-foreground));
+  animation: chat-typing-dot 1s ease-in-out infinite;
+}
+
+.chat-typing-dots > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.chat-typing-dots > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes chat-typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* Inline Memory Orb card ("Remembered" / "Saved to memory"). */
+.chat-memory-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  padding: 10px 14px 10px 10px;
+  margin-bottom: 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(92, 225, 230, 0.28);
+  background: rgba(92, 225, 230, 0.06);
+}
+
+html:not(.dark) .chat-memory-card {
+  border-color: rgba(14, 116, 144, 0.24);
+  background: rgba(14, 116, 144, 0.06);
+}
+
+.chat-memory-card-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.chat-memory-card-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #5ce1e6;
+}
+
+html:not(.dark) .chat-memory-card-title {
+  color: #0e7490;
+}
+
+.chat-memory-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.chat-memory-card-pill {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: min(260px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 0;
+  background: color-mix(in oklch, var(--app-ink, #eef2ff) 9%, transparent);
+  color: var(--app-ink, var(--foreground));
+  font-size: 0.78rem;
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.chat-memory-card-pill:hover {
+  background: rgba(92, 225, 230, 0.16);
+}
+
+.chat-memory-card-more {
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.chat-memory-card-status {
+  font-size: 0.75rem;
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+/* Main chat empty hero matching the Pixel redesign. */
+.chat-empty-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  min-height: 100%;
+  padding: 24px 24px 88px;
+  text-align: center;
+}
+
+.chat-empty-hero-title {
+  font-size: clamp(1.875rem, 4vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  color: var(--app-ink, var(--foreground));
+}
+
+.chat-empty-hero-subtitle {
+  max-width: 420px;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.chat-empty-hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 520px;
+}
+
+.chat-empty-hero-chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--app-ink, #eef2ff) 16%, transparent);
+  background: transparent;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.875rem;
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+.chat-empty-hero-chip:hover,
+.chat-empty-hero-chip:focus-visible {
+  background: rgba(92, 225, 230, 0.1);
+  border-color: rgba(92, 225, 230, 0.55);
+  color: var(--app-ink, var(--foreground));
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-typing-dots > span {
+    animation: none;
+    opacity: 0.65;
+  }
+}
+
 /* Owned by ChatMessage: the answer, its optional details, and its action row.
    Geometry changes are immediate; the details controller preserves the reader
    anchor instead of animating transcript height. Existing theme/font tokens win. */

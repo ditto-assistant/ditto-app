@@ -1,0 +1,186 @@
+import { render } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import PixelAvatar, {
+  PIXEL_COLORS,
+  PIXEL_PROPS,
+  PIXEL_SHAPES,
+  pixelLookFor,
+} from "./PixelAvatar"
+
+describe("PixelAvatar", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("always gives Main Ditto tide color, round shape, and no prop", () => {
+    const look = pixelLookFor({
+      id: "main",
+      kind: "main",
+      name: "Ditto",
+      description: "Code writer music lawyer",
+    })
+    expect(look).toEqual({ color: "tide", shape: "round", prop: "none" })
+  })
+
+  it("assigns role-matched outfits and colours from agent name/description", () => {
+    expect(pixelLookFor({ id: "a1", name: "Code" })).toEqual({
+      color: "signal",
+      shape: "tall",
+      prop: "hoodie",
+    })
+    expect(pixelLookFor({ id: "a2", name: "Writer" })).toEqual({
+      color: "amber",
+      shape: "squircle",
+      prop: "readers",
+    })
+    expect(pixelLookFor({ id: "a3", name: "Inbox" })).toEqual({
+      color: "violet",
+      shape: "wide",
+      prop: "headset",
+    })
+    expect(pixelLookFor({ id: "a4", name: "Legal" })).toEqual({
+      color: "silver",
+      shape: "round",
+      prop: "tie",
+    })
+    expect(pixelLookFor({ id: "a5", name: "Music" })).toEqual({
+      color: "coral",
+      shape: "ears",
+      prop: "cansmax",
+    })
+    expect(pixelLookFor({ id: "a6", name: "Study" })).toEqual({
+      color: "sky",
+      shape: "drop",
+      prop: "scholar",
+    })
+    // Multi-word agents sharing a role keyword keep distinct colours/shapes by id.
+    const a54 = pixelLookFor({ id: "archive-54", name: "Archive assistant 54" })
+    const a55 = pixelLookFor({ id: "archive-55", name: "Archive assistant 55" })
+    expect(a54.prop).toBe("bowtie")
+    expect(a55.prop).toBe("bowtie")
+    expect(a54.color !== a55.color || a54.shape !== a55.shape).toBe(true)
+  })
+
+  it("is deterministic for generic ids across the 8 colours, 7 shapes, and props", () => {
+    const first = pixelLookFor({ id: "agent-alpha-42", name: "Helper" })
+    const second = pixelLookFor({ id: "agent-alpha-42", name: "Helper" })
+    expect(first).toEqual(second)
+    expect(PIXEL_COLORS).toContain(first.color)
+    expect(PIXEL_SHAPES).toContain(first.shape)
+    expect(PIXEL_PROPS).toContain(first.prop)
+  })
+
+  it("respects stored legacy PaperLook tint and body indices", () => {
+    const look = pixelLookFor({
+      id: "agent-stored",
+      name: "Custom",
+      paperLook: { body: 1, tint: 4, eyewear: 1 },
+    })
+    expect(look.shape).toBe("squircle")
+    expect(look.color).toBe("silver")
+    expect(look.prop).toBe("readers")
+  })
+
+  it("pauses animations when off screen and switches to thinking face while working", () => {
+    let report: (entries: { isIntersecting: boolean }[]) => void = () => {}
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof report) {
+          report = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+
+    const { container } = render(() => (
+      <PixelAvatar id="main" kind="main" size={40} working />
+    ))
+    const root = container.querySelector(".pixel-avatar")!
+    expect(root.classList.contains("pixel-avatar--working")).toBe(true)
+    expect(root.getAttribute("data-pixel-face")).toBe("thinking")
+    expect(root.getAttribute("data-motion")).toBe("running")
+    expect(root.querySelector("svg g[data-sway]")).not.toBeNull()
+
+    report([{ isIntersecting: false }])
+    flush()
+    expect(root.getAttribute("data-motion")).toBe("paused")
+
+    report([{ isIntersecting: true }])
+    flush()
+    expect(root.getAttribute("data-motion")).toBe("running")
+  })
+
+  it("reflects live emote mood overrides", () => {
+    const { container } = render(() => (
+      <PixelAvatar id="main" kind="main" size={40} mood="celebrate" />
+    ))
+    expect(
+      container.querySelector(".pixel-avatar")?.getAttribute("data-pixel-face")
+    ).toBe("joy")
+  })
+
+  it("uses minimal compact rendering at sidebar sizes and detailed props at larger sizes", () => {
+    const { container: small } = render(() => (
+      <PixelAvatar id="a2" name="Writer" size={36} />
+    ))
+    const smallRoot = small.querySelector(".pixel-avatar")!
+    expect(smallRoot.getAttribute("data-pixel-tier")).toBe("compact")
+    expect(smallRoot.querySelector(".pixel-avatar__prop")).toBeNull()
+    expect(smallRoot.querySelector(".pixel-avatar__bits")).toBeNull()
+
+    const { container: large } = render(() => (
+      <PixelAvatar id="a2" name="Writer" size={64} />
+    ))
+    const largeRoot = large.querySelector(".pixel-avatar")!
+    expect(largeRoot.getAttribute("data-pixel-tier")).toBe("detailed")
+    expect(largeRoot.querySelector(".pixel-avatar__prop")).not.toBeNull()
+    expect(largeRoot.querySelector(".pixel-avatar__bits")).not.toBeNull()
+  })
+
+  it("burrows down when departed and rises back when returning to the sidebar", () => {
+    vi.useFakeTimers()
+    const [departed, setDeparted] = createSignal(false)
+    const [working, setWorking] = createSignal(false)
+    const [active, setActive] = createSignal(false)
+
+    const { container } = render(() => (
+      <PixelAvatar
+        id="main"
+        kind="main"
+        size={40}
+        departed={departed()}
+        working={working()}
+        active={active()}
+      />
+    ))
+    const root = container.querySelector(".pixel-avatar")!
+    expect(root.classList.contains("pixel-avatar--working")).toBe(false)
+    expect(root.classList.contains("pixel-avatar--active")).toBe(false)
+
+    // Reactive Solid 2.0 array class bindings update live on prop changes.
+    setWorking(true)
+    setActive(true)
+    flush()
+    expect(root.classList.contains("pixel-avatar--working")).toBe(true)
+    expect(root.classList.contains("pixel-avatar--active")).toBe(true)
+
+    // Diving class stays active past the 350ms burrow ripple (70ms delay + 280ms duration).
+    setDeparted(true)
+    flush()
+    expect(root.getAttribute("data-departed")).toBe("true")
+    expect(root.classList.contains("pixel-avatar--departed")).toBe(true)
+    expect(root.classList.contains("pixel-avatar--diving")).toBe(true)
+    expect(root.querySelector(".pixel-avatar__burrow")).not.toBeNull()
+
+    vi.advanceTimersByTime(300)
+    flush()
+    expect(root.classList.contains("pixel-avatar--diving")).toBe(true)
+
+    vi.advanceTimersByTime(70)
+    flush()
+    expect(root.classList.contains("pixel-avatar--diving")).toBe(false)
+
+    vi.useRealTimers()
+  })
+})

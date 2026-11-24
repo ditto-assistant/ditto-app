@@ -12979,12 +12979,6 @@ html:not(.dark) .portal-scope .message-dialog button {
   gap: 0;
 }
 
-.composer-queue-label {
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 12px;
-}
-
 .product-shell .composer-plus-slot button,
 .product-shell .composer-send-slot button {
   width: var(--app-composer-control) !important;
@@ -13002,22 +12996,14 @@ html:not(.dark) .portal-scope .message-dialog button {
     color var(--app-motion-state) var(--app-ease-out-quart) !important;
 }
 
-.product-shell
-  .composer-send-slot:is(
-    [data-composer-mode="ready"],
-    [data-composer-mode="queue"]
-  )
-  button {
+.product-shell .composer-send-slot[data-composer-mode="ready"] button {
   background: var(--app-raised) !important;
   color: var(--app-ink) !important;
 }
 
 html:not(.dark)
   .product-shell
-  .composer-send-slot:is(
-    [data-composer-mode="ready"],
-    [data-composer-mode="queue"]
-  )
+  .composer-send-slot[data-composer-mode="ready"]
   button {
   background: var(--app-raised) !important;
   color: var(--app-ink) !important;
@@ -13303,6 +13289,21 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   font-weight: 500;
 }
 
+/* Bittensor inference (DITTO-3078): a quiet note beside the model chip, not
+   a control that competes with it. Muted like the model name. */
+.composer-bittensor-chip {
+  gap: 4px;
+  padding: 0 8px;
+  color: var(--app-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.composer-bittensor-mark {
+  font-size: 13px;
+  line-height: 1;
+}
+
 @media (max-width: 1023px) {
   .composer-recall-chip {
     width: var(--app-target-min);
@@ -13310,6 +13311,15 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   }
 
   .composer-recall-label {
+    display: none;
+  }
+
+  .composer-bittensor-chip {
+    width: var(--app-target-min);
+    padding: 0;
+  }
+
+  .composer-bittensor-label {
     display: none;
   }
 }
@@ -16937,21 +16947,12 @@ html:is(.dark, :not(.dark))
   .mobile-command-region
   .composer-send-slot:is(
     [data-composer-mode="idle"],
-    [data-composer-mode="ready"],
-    [data-composer-mode="queue"]
+    [data-composer-mode="ready"]
   )
   button {
   border-color: transparent !important;
   background: transparent !important;
   box-shadow: none !important;
-}
-
-.product-shell
-  .composer-send-slot[data-composer-mode="queue"]
-  .composer-submit-button
-  > :is(.brand-icon, svg) {
-  width: 22px !important;
-  height: 22px !important;
 }
 
 html:is(.dark, :not(.dark))

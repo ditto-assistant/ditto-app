@@ -185,12 +185,12 @@ try {
         })
         await stop.waitFor({ state: "visible" })
         await field.fill("Keep this follow-up draft")
-        const queue = page.getByRole("button", {
-          name: "Queue message",
+        const send = page.getByRole("button", {
+          name: "Send message",
           exact: true,
         })
-        await queue.waitFor({ state: "visible" })
-        for (const control of [stop, queue, mic, model]) {
+        await send.waitFor({ state: "visible" })
+        for (const control of [stop, send, mic, model]) {
           const box = await control.boundingBox()
           if (
             !box ||

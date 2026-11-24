@@ -4,6 +4,7 @@ import { Auth, User } from "firebase/auth"
 import { toast } from "@/lib/toast"
 import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
 import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
+import { resetChatEmotes } from "@/lib/chatEmote"
 import { runAccountTransition } from "@/lib/accountTransition"
 import {
   admitPrincipal,
@@ -449,7 +450,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
     // Drop it only when the active account changes: carried over, the next
     // account's composer would target it, but removing some other saved
     // account says nothing about the one still in use.
-    if (options.activeAccountChanged !== false) clearPendingAgentThread()
+    if (options.activeAccountChanged !== false) {
+      clearPendingAgentThread()
+      resetChatEmotes()
+    }
   }
 
   const clearQueryCachesIfFullySignedOut = () => {

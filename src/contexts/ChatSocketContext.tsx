@@ -99,6 +99,7 @@ import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
+import { applyChatEmoteEvent, notifyMemoryOrbPulse } from "@/lib/chatEmote"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 import type { JSX } from "@solidjs/web"
 
@@ -656,6 +657,16 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           }
         }
 
+        // Realtime Pixel emote frames classified by Jev on the backend stream
+        // on the thread/userstream topics. Always apply them (even on local
+        // turns) so Pixel reacts immediately without waiting for SSE fallback.
+        if (event.type === "chat.emote") {
+          const emoteSessionID =
+            event.threadID || event.agentID || activeThreadId() || MAIN_SESSION_ID
+          applyChatEmoteEvent(emoteSessionID, event.graphID, event.data)
+          return
+        }
+
         // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
         // device's own in-flight turn (the local optimistic/finalize path owns
         // them); render a REMOTE stream LIVE on the thread the user is viewing;
@@ -695,11 +706,18 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.identity
             )
           } else if (streamPlan.phase === "seed-memories") {
+            notifyMemoryOrbPulse(streamPlan.graphId, streamPlan.sessionId)
             conversation.addRemoteSeedMemories(
               streamPlan.sessionId,
               streamPlan.data,
               streamPlan.graphId,
               streamPlan.identity
+            )
+          } else if (streamPlan.phase === "chat-emote") {
+            applyChatEmoteEvent(
+              streamPlan.sessionId,
+              streamPlan.graphId,
+              streamPlan.data
             )
           } else if (streamPlan.phase === "prompt-moderation") {
             conversation.flagRemoteInputForAndroidModeration(

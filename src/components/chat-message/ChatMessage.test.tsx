@@ -109,10 +109,12 @@ vi.mock("./MessagePartsRenderer", () => ({
     header?: JSX.Element
     footer?: JSX.Element
     isMessageStreaming?: boolean
+    hideToolDetails?: boolean
   }) => (
     <div
       data-testid="message-parts"
       data-streaming={String(!!props.isMessageStreaming)}
+      data-hide-tool-details={String(!!props.hideToolDetails)}
     >
       {props.header}
       <span data-testid="message-parts-text">
@@ -560,7 +562,7 @@ describe("ChatMessage", () => {
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
   })
 
-  it("heads a starting reply with its start line, and not a finished one", () => {
+  it("omits developer Auto model-routing chrome on main-chat assistant replies", () => {
     const decision = {
       model: "openai/gpt-6-luna",
       effort: "low",
@@ -579,16 +581,11 @@ describe("ChatMessage", () => {
         menuProps={{ id: "message-1" }}
       />
     ))
-    const status = screen.getByTestId("reply-start-line")
-    // Passed as the renderer's header, which it draws above Details and the
-    // answer (covered in MessagePartsRenderer.test).
-    expect(
-      status.compareDocumentPosition(screen.getByTestId("message-parts-text")) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+    expect(screen.getByTestId("chat-assistant-who")).toBeInTheDocument()
+    expect(screen.getByTestId("message-parts-text")).toHaveTextContent("Hel")
     unmount()
 
-    // A finished reply keeps the details in its ⋯ menu, not on the reply.
     render(() => (
       <ChatMessage
         timestamp={new Date("2026-05-31T12:00:00Z")}
@@ -602,9 +599,8 @@ describe("ChatMessage", () => {
   })
 
   // DITTO-1938: a pending row whose turn the server already completed (the
-  // slot bridging to its durable row) renders as finished, so the compact
-  // layout keeps the answer below Details. It stays optimistic: its id is not
-  // a durable pair, so it still offers no actions.
+  // slot bridging to its durable row) renders as finished. It stays optimistic:
+  // its id is not a durable pair, so it still offers no actions.
   it("renders a completed pending reply as finished but keeps it optimistic", () => {
     render(() => (
       <ChatMessage
@@ -639,40 +635,69 @@ describe("ChatMessage", () => {
     )
   })
 
-  it("shows Auto's choice before the reply's first part", () => {
-    render(() => (
+  it("hides developer Auto routing and tool details on main chat, while keeping them on flat code frames", () => {
+    const decision = {
+      model: "openai/gpt-6-luna",
+      effort: "low",
+      candidates: ["openai/gpt-6-luna"],
+      level: "quick",
+      tier: "fast",
+      reason: "simple",
+    }
+    const { unmount } = render(() => (
       <ChatMessage
         timestamp={new Date("2026-05-31T12:00:00Z")}
         isUser={false}
         isOptimistic
         outputParts={[]}
-        autoDecision={{
-          model: "openai/gpt-6-luna",
-          effort: "low",
-          candidates: ["openai/gpt-6-luna"],
-          level: "quick",
-          tier: "fast",
-          reason: "simple",
-        }}
+        autoDecision={decision}
         menuProps={{ id: "message-1" }}
       />
+    ))
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+    expect(screen.getByTestId("chat-assistant-who")).toBeInTheDocument()
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-hide-tool-details",
+      "true"
+    )
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "true"
+    )
+    unmount()
+
+    render(() => (
+      <AssistantFrameContext value={() => "flat"}>
+        <ChatMessage
+          timestamp={new Date("2026-05-31T12:00:00Z")}
+          isUser={false}
+          isOptimistic
+          outputParts={[]}
+          autoDecision={decision}
+          menuProps={{ id: "message-2" }}
+        />
+      </AssistantFrameContext>
     ))
     expect(screen.getByTestId("reply-start-line")).toHaveTextContent(
       "GPT-6 Luna"
     )
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-hide-tool-details",
+      "false"
+    )
   })
 
-  it("starts a reply with typing dots before anything else arrives", () => {
-    // A hand-picked model sends no Auto notice: the dots alone say Ditto is
-    // on it, so the pending reply is never an empty card.
+  it("starts a flat frame reply with reply-start-dots before anything else arrives", () => {
     render(() => (
-      <ChatMessage
-        timestamp={new Date("2026-05-31T12:00:00Z")}
-        isUser={false}
-        isOptimistic
-        outputParts={[]}
-        menuProps={{ id: "message-1" }}
-      />
+      <AssistantFrameContext value={() => "flat"}>
+        <ChatMessage
+          timestamp={new Date("2026-05-31T12:00:00Z")}
+          isUser={false}
+          isOptimistic
+          outputParts={[]}
+          menuProps={{ id: "message-1" }}
+        />
+      </AssistantFrameContext>
     ))
     expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
     expect(screen.queryByTestId("auto-decision-tier")).toBeNull()
