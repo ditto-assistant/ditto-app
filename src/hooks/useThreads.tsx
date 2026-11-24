@@ -1409,7 +1409,12 @@ export function ThreadProvider(props: {
         if (!hasDirectory) return null
         if (!signature) {
           agentUnreadReconciled.delete(rowKey)
-          if (reconcileRetryRowKey === rowKey) clearReconcileRetry()
+          if (
+            reconcileRetryRowKey === rowKey &&
+            !selectedMetadataRefreshes.has(rowKey)
+          ) {
+            clearReconcileRetry()
+          }
           return null
         }
         if (agentUnreadReconciled.get(rowKey) === signature) return null

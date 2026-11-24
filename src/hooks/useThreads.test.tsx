@@ -4062,4 +4062,109 @@ describe("ThreadProvider", () => {
       vi.useRealTimers()
     }
   })
+
+  it("retains retry state when a stale-lane refresh recomputes while in flight and then fails", async () => {
+    vi.useFakeTimers()
+    try {
+      const iotaAgent = {
+        id: "iota",
+        kind: "chat" as const,
+        name: "Iota Agent",
+        mainThreadId: "iota-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+        metadata: {},
+        connections: [],
+        unreadChats: 0,
+        unreadMessages: 0,
+      }
+      const iotaRow: Session = {
+        ...makeSession("iota-main"),
+        title: "Iota Agent",
+        agentId: "iota",
+        threadKind: "main",
+        unread: false,
+        unreadMessages: 0,
+      }
+      const otherRow: Session = makeSession("other-main")
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([iotaRow, otherRow])],
+        pageParams: [""],
+      })
+      queryClient.setQueryData(
+        ["sessions", "", "user-1", "agent-directory", ""],
+        {
+          pages: [{ ...sidebarListResponse(), agents: [iotaAgent] }],
+          pageParams: [""],
+        }
+      )
+      let iotaFetches = 0
+      let rejectFirst!: (error: Error) => void
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (urlFactory: unknown) => {
+          const url =
+            typeof urlFactory === "function"
+              ? String(urlFactory())
+              : String(urlFactory)
+          if (url.includes("/items/iota-main")) {
+            iotaFetches += 1
+            if (iotaFetches === 1) {
+              return new Promise((_, reject) => {
+                rejectFirst = reject
+              })
+            }
+            return {
+              item: {
+                ...iotaRow,
+                unread: true,
+                unreadMessages: 1,
+                readToken: "iota-stale-retry-token",
+              },
+              agents: [{ ...iotaAgent, unreadChats: 1, unreadMessages: 1 }],
+            }
+          }
+          if (url.includes("/counts")) return sidebarCountsResponse()
+          if (url.includes("/unread")) return sidebarUnreadResponse()
+          return sidebarListResponse([iotaRow, otherRow])
+        }
+      )
+
+      const threads = renderThreadProvider()
+      threads().setActiveThreadId("other-main")
+      flush()
+      await threads().refreshSelectedThreadMetadata("iota-main", "", "user-1")
+
+      // Return to iota-main: starts stale-lane refresh (token deleted, request in flight).
+      threads().setActiveThreadId("iota-main")
+      flush()
+      expect(iotaFetches).toBe(1)
+
+      // Trigger a reactive recompute while the stale-lane refresh is still in flight
+      // and the agent directory still has no unread signature.
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([iotaRow, otherRow])],
+        pageParams: [""],
+      })
+      flush()
+
+      // First stale-lane request now fails; retry must still be scheduled and recover.
+      rejectFirst(new Error("Transient 503"))
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      await vi.advanceTimersByTimeAsync(3000)
+      flush()
+      expect(iotaFetches).toBe(2)
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "iota-main",
+        readToken: "iota-stale-retry-token",
+        unread: true,
+        unreadMessages: 1,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
