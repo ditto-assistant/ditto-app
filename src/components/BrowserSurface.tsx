@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import {
   browserOpen,
+  clearRequestedBrowserSession,
   closeBrowser,
   requestedBrowserSession,
 } from "@/hooks/useHomeScreen"
@@ -51,6 +52,7 @@ export default function BrowserSurface() {
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
   let refreshingTabs = false
   let disposed = false
+  let sessionRequestSeq = 0
   const [generation, setGeneration] = createSignal(1)
   const [disconnected, setDisconnected] = createSignal(false)
   const [connectionError, setConnectionError] = createSignal(false)
@@ -83,8 +85,10 @@ export default function BrowserSurface() {
   }
   const session = createMemo(() => {
     generation()
+    const seq = ++sessionRequestSeq
     if (browserOpen?.() === false) {
       return Promise.resolve({
+        seq,
         value: undefined,
         failed: false,
         closed: true,
@@ -99,13 +103,13 @@ export default function BrowserSurface() {
         ? createBrowserSession({ computerSessionId })
         : createBrowserSession()
     ).then(
-      (value) => ({ value, failed: false, closed: false }),
-      () => ({ value: undefined, failed: true, closed: false })
+      (value) => ({ seq, value, failed: false, closed: false }),
+      () => ({ seq, value: undefined, failed: true, closed: false })
     )
   })
 
   createEffect(session, (result) => {
-    if (disposed) return
+    if (disposed || result.seq !== sessionRequestSeq) return
     if (result.closed) {
       setViewSession(undefined)
       setTabs([])
@@ -193,6 +197,9 @@ export default function BrowserSurface() {
   }
 
   const retry = () => {
+    if (connectionError()) {
+      clearRequestedBrowserSession?.()
+    }
     setConnectionError(false)
     setGeneration((value) => value + 1)
   }

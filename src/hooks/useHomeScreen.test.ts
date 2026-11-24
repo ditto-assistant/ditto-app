@@ -727,10 +727,11 @@ describe("useHomeScreen requested browser session lifecycle", () => {
     flush()
     expect(requestedBrowserSession()?.id).toBe("ditto-c-session1")
 
-    // Repeated tool results with a fresh object for the same session ID/mode preserve signal identity.
+    // Repeated tool results with a fresh object (even with omitted mode) for the same session ID preserve signal identity.
     const repeatDesktopSession = {
-      ...desktopSession,
+      id: desktopSession.id,
       viewUrl: "/api/v5/browser/sessions/ditto-c-session1/view/?ticket=t2",
+      page: desktopSession.page,
     }
     autoOpenBrowser(repeatDesktopSession)
     flush()

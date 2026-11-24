@@ -63,6 +63,9 @@ vi.mock("@/api/browserSessions", () => ({
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => browserOpenState.current,
+  clearRequestedBrowserSession: vi.fn(() => {
+    requestedSessionState.current = undefined
+  }),
   closeBrowser: vi.fn(),
   requestedBrowserSession: () => requestedSessionState.current,
 }))

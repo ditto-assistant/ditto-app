@@ -1,6 +1,9 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
-import type { BrowserSession } from "@/api/browserSessions"
+import {
+  type BrowserSession,
+  isDesktopBrowserSession,
+} from "@/api/browserSessions"
 import { setSecretFormRequest } from "@/lib/secretFormRequest"
 import { noteHeldSettingsRequest, settingsHeld } from "@/lib/settingsHold"
 import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
@@ -126,7 +129,9 @@ const requestTemporaryChats = () => setMainSurface("temporary")
 const applyRequestedBrowserSession = (session?: BrowserSession) => {
   if (session && typeof session === "object" && "id" in session) {
     setRequestedBrowserSession((prev) =>
-      prev && prev.id === session.id && prev.mode === session.mode
+      prev &&
+      prev.id === session.id &&
+      isDesktopBrowserSession(prev) === isDesktopBrowserSession(session)
         ? prev
         : session
     )
@@ -134,6 +139,7 @@ const applyRequestedBrowserSession = (session?: BrowserSession) => {
     setRequestedBrowserSession(undefined)
   }
 }
+const clearRequestedBrowserSession = () => setRequestedBrowserSession(undefined)
 const requestBrowser = (session?: BrowserSession) => {
   applyRequestedBrowserSession(session)
   setBrowserAutoOpenSuppressed(false)
@@ -586,6 +592,7 @@ export {
   autoOpenBrowser,
   browserOpen,
   requestedBrowserSession,
+  clearRequestedBrowserSession,
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,
