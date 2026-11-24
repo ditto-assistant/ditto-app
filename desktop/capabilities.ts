@@ -44,6 +44,11 @@ const RENDERER_METHODS = new Set([
   "localChat.send",
   "localChat.cancel",
   "localChat.save-memory",
+  "t3.status",
+  "t3.threads",
+  "t3.start",
+  "t3.send",
+  "t3.show",
 ])
 
 interface CapabilityRuntime {

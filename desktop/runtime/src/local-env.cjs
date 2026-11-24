@@ -1,6 +1,7 @@
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
+const { t3BinaryCandidates } = require("./t3-cli.cjs")
 
 // Strictly allowlisted env API keys for local-first Desktop chat.
 // Detection reports PRESENCE ONLY — secret values never cross IPC or logs.
@@ -127,7 +128,10 @@ function detectLocalCLIs(env = process.env, exists = fs.existsSync) {
       "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
     ]
   )
-  const t3 = check(cliCandidates("t3"))
+  // Keep t3 CLI detection aligned with T3CliClient's direct-spawnable binary
+  // constraint (t3.exe on Windows, t3 on POSIX) so the T3 panel never appears
+  // for an unspawnable Windows .cmd/.bat shim.
+  const t3 = check(t3BinaryCandidates())
   const btcli = check(cliCandidates("btcli"))
   const cursor = check(cliCandidates("cursor-agent"))
 

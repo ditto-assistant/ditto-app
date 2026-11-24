@@ -10,6 +10,7 @@ import {
   Send,
   Sparkles,
   Square,
+  Terminal,
   Workflow,
   Zap,
 } from "lucide-solid"
@@ -35,6 +36,7 @@ import type {
   DesktopLocalEngine,
   DesktopLocalEnvironment,
   DesktopMemoryStatus,
+  DesktopT3ThreadSummary,
 } from "@/types/desktopCapabilities"
 
 const LOCAL_UID = "local"
@@ -108,6 +110,9 @@ export default function DesktopLocalShell() {
   const [signingIn, setSigningIn] = createSignal(false)
   const [envLoadFailed, setEnvLoadFailed] = createSignal(false)
   const [errorText, setErrorText] = createSignal<string | null>(null)
+  const [t3Threads, setT3Threads] = createSignal<DesktopT3ThreadSummary[]>([])
+  const [t3TaskPrompt, setT3TaskPrompt] = createSignal("")
+  const [t3Dispatching, setT3Dispatching] = createSignal(false)
 
   let cachedTrialSession: DesktopFreeInferenceSession | null = null
   let unsubscribeCapabilities: (() => void) | undefined
@@ -147,6 +152,9 @@ export default function DesktopLocalShell() {
         if (!selectedEngineId()) {
           setSelectedEngineId(result.value.recommendedEngineId)
         }
+        if (result.value.t3Detected) {
+          void refreshT3Threads()
+        }
         return
       }
       setEnvLoadFailed(true)
@@ -181,6 +189,45 @@ export default function DesktopLocalShell() {
     const result = await bridge.memoryStatus(LOCAL_UID)
     if (result.ok) {
       setMemoryStatus(result.value)
+    }
+  }
+
+  let t3ThreadsReqSeq = 0
+
+  const refreshT3Threads = async (showError = false) => {
+    const bridge = window.dittoDesktop?.capabilities
+    if (!bridge?.t3ListThreads) return
+    const req = ++t3ThreadsReqSeq
+    const result = await bridge.t3ListThreads(LOCAL_UID).catch(() => null)
+    if (req !== t3ThreadsReqSeq) return
+    if (!result?.ok) {
+      if (showError) {
+        toast.error(t(msg("Could not refresh T3 Code threads.")))
+      }
+      return
+    }
+    setT3Threads(result.value.threads.slice(0, 6))
+  }
+
+  const handleDispatchT3Task = async (e?: Event) => {
+    e?.preventDefault()
+    const message = t3TaskPrompt().trim()
+    const bridge = window.dittoDesktop?.capabilities
+    if (!message || !bridge?.t3StartThread || t3Dispatching()) return
+    setT3Dispatching(true)
+    try {
+      const result = await bridge.t3StartThread(LOCAL_UID, { message })
+      if (!result.ok) {
+        toast.error(t(msg("Could not start a T3 Code thread.")))
+        return
+      }
+      setT3TaskPrompt("")
+      toast.success(t(msg("Dispatched task to T3 Code.")))
+      void refreshT3Threads()
+    } catch {
+      toast.error(t(msg("Could not start a T3 Code thread.")))
+    } finally {
+      setT3Dispatching(false)
     }
   }
 
@@ -633,6 +680,74 @@ export default function DesktopLocalShell() {
               </div>
             </Show>
           </section>
+
+          {/* Native T3 Code CLI dispatch (when t3 is detected locally) */}
+          <Show when={env()?.t3Detected}>
+            <section
+              class="space-y-2 border-t border-border/60 pt-3"
+              data-testid="desktop-t3-panel"
+            >
+              <div class="flex items-center justify-between px-1">
+                <span class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <Terminal class="h-3.5 w-3.5" />
+                  <T>T3 Code</T>
+                </span>
+                <button
+                  type="button"
+                  class="inline-flex h-11 w-11 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                  title={t(msg("Refresh T3 threads"))}
+                  aria-label={t(msg("Refresh T3 threads"))}
+                  onClick={() => void refreshT3Threads(true)}
+                >
+                  <RefreshCw class="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <form
+                onSubmit={(e) => void handleDispatchT3Task(e)}
+                class="flex items-center gap-1.5"
+              >
+                <input
+                  type="text"
+                  data-testid="t3-dispatch-input"
+                  aria-label={t(msg("Task prompt for T3 Code"))}
+                  value={t3TaskPrompt()}
+                  onInput={(e) => setT3TaskPrompt(e.currentTarget.value)}
+                  placeholder={t(msg("Dispatch task to T3…"))}
+                  class="min-w-0 flex-1 rounded-md border border-border bg-input px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  data-testid="t3-dispatch-submit"
+                  aria-label={t(msg("Dispatch task to T3 Code"))}
+                  disabled={!t3TaskPrompt().trim() || t3Dispatching()}
+                >
+                  <Send class="h-3 w-3" />
+                </Button>
+              </form>
+              <Show when={t3Threads().length > 0}>
+                <div class="space-y-1">
+                  <For each={t3Threads()}>
+                    {(thread) => (
+                      <div
+                        class="truncate rounded-md border border-border/50 bg-background/50 px-2 py-1 text-xs text-muted-foreground"
+                        title={thread.title || thread.id}
+                      >
+                        <span class="font-medium text-foreground">
+                          {thread.title || thread.id}
+                        </span>
+                        <Show when={thread.state}>
+                          <span class="ml-1.5 text-[10px] uppercase text-muted-foreground">
+                            {thread.state}
+                          </span>
+                        </Show>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </section>
+          </Show>
 
           {/* Ditto Cloud features — inline sign-in prompts */}
           <section class="space-y-1.5 border-t border-border/60 pt-3">
