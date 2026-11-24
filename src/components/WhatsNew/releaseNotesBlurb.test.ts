@@ -125,6 +125,50 @@ describe("formatReleaseNotesBlurb", () => {
     expect(blurb).toContain("Second feature")
   })
 
+  it("stops at uppercase single-letter sentence endings like Plan A.", () => {
+    const notes: VersionNotes = {
+      sections: [
+        {
+          title: "Plans",
+          features: [
+            {
+              type: "new",
+              title: "Choose your plan",
+              description:
+                "You can now pick Plan A. Syncing starts automatically.",
+            },
+          ],
+        },
+      ],
+    }
+    expect(formatReleaseNotesBlurb(notes)).toBe(
+      "Choose your plan: You can now pick Plan A."
+    )
+  })
+
+  it("keeps multi-feature blurbs within 180 characters when the first title is exactly 180 characters", () => {
+    const firstTitle = "A".repeat(180)
+    const notes: VersionNotes = {
+      sections: [
+        {
+          title: "Release",
+          features: [
+            { type: "new", title: firstTitle, description: "First." },
+            {
+              type: "improved",
+              title: "Second highlight",
+              description: "More.",
+            },
+          ],
+        },
+      ],
+    }
+    const blurb = formatReleaseNotesBlurb(notes)
+    expect(blurb).not.toBeNull()
+    expect(blurb!.length).toBeLessThanOrEqual(180)
+    expect(blurb!.endsWith("…")).toBe(true)
+  })
+
   it("returns null for empty or missing notes", () => {
     expect(formatReleaseNotesBlurb(null)).toBeNull()
     expect(formatReleaseNotesBlurb(undefined)).toBeNull()

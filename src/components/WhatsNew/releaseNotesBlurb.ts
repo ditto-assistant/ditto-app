@@ -32,10 +32,10 @@ function firstSentence(text: string): string {
     if (ch === ".") {
       const prev = text[i - 1] ?? ""
       const beforePrev = text[i - 2] ?? ""
-      // Skip decimals/versions and single-letter abbreviations (e.g., i.e.).
+      // Skip decimals/versions and lowercase single-letter abbreviations (e.g., i.e.).
       if (/\d/.test(prev) && /\d/.test(text[i + 1] ?? "")) continue
       if (
-        /[A-Za-z]/.test(prev) &&
+        /[a-z]/.test(prev) &&
         (beforePrev === "" || /[\s.(]/.test(beforePrev))
       )
         continue
@@ -96,7 +96,7 @@ export function formatReleaseNotesBlurb(
     if (candidate.length + reserve <= MAX_BLURB_LENGTH) {
       result = candidate
     } else {
-      return `${result}…`
+      return clipText(`${result}…`, MAX_BLURB_LENGTH)
     }
   }
   return result

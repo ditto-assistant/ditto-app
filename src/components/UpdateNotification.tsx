@@ -44,11 +44,12 @@ export default function UpdateNotification() {
     event: CustomEvent<{ outdated?: boolean; message?: string }>
   ) => {
     if (!event.detail.outdated) return
-    setUpdateState({
+    setUpdateState((current) => ({
       ...getUpdateState(),
+      ...current,
       status: "outdated",
       needsRefresh: true,
-    })
+    }))
   }
 
   window.addEventListener(UPDATE_READY, handleUpdate as EventListener)
@@ -60,18 +61,18 @@ export default function UpdateNotification() {
     window.removeEventListener(UPDATE_ERROR, handleUpdateError as EventListener)
   })
 
+  // Required stale-chunk recovery and active/failed update activation states
+  // run independently from opt-in What's New release-note offers so update
+  // progress transitions never reload or re-timestamp a completed release row.
   createEffect(
     () => {
       const scope = user()?.uid ?? ""
-      const state = updateState()
-      const currentLocale = locale()
-      const outdated = state.status === "outdated"
+      const outdated = updateState().status === "outdated"
       const applying = updateApplying()
       const applyError = updateApplyError()
       // Routine pre-reload "Update available" prompts stay suppressed; only
       // required stale-chunk recovery or an active/failed update attempt shows.
       const showPendingUpdate = outdated || applying || Boolean(applyError)
-      const appUpdatesEnabled = isEnabled(PREF_APP_UPDATES)
       const pendingTitle = applying
         ? t(msg("Updating Ditto"))
         : applyError
@@ -80,52 +81,24 @@ export default function UpdateNotification() {
       const pendingBody = applying
         ? t(msg("Drafts are kept. Ditto will reload when ready."))
         : t(msg("Drafts are saved."))
-      const completedTitle = t(msg("Ditto updated"))
-      const readyTitle = t(msg("Release notes are ready"))
-      // Opt-in What's New notices: only check or consume pending release notes
-      // once the user has enabled App updates.
-      const pendingVersion = appUpdatesEnabled
-        ? readPendingReleaseNotesVersion()
-        : null
-      const notesOffer = appUpdatesEnabled
-        ? decideReleaseNotesOffer({
-            justUpdated: state.justUpdated,
-            currentVersion: state.currentVersion,
-            pendingVersion,
-            hasNotes: hasReleaseNotes,
-          })
-        : { offer: false, pendingVersion: null }
       return {
         scope,
-        state,
-        currentLocale,
         outdated,
         applying,
         applyError,
         showPendingUpdate,
-        appUpdatesEnabled,
         pendingTitle,
         pendingBody,
-        completedTitle,
-        readyTitle,
-        notesOffer,
-        pendingVersion,
       }
     },
     ({
       scope,
-      state,
       outdated,
       applying,
       applyError,
       showPendingUpdate,
-      appUpdatesEnabled,
       pendingTitle,
       pendingBody,
-      completedTitle,
-      readyTitle,
-      notesOffer,
-      pendingVersion,
     }) => {
       untrack(() => {
         // The controller can mount before the chat shell; bind the same account
@@ -153,7 +126,52 @@ export default function UpdateNotification() {
           removeNotification("app-update:pending")
         }
       })
+    }
+  )
 
+  createEffect(
+    () => {
+      const scope = user()?.uid ?? ""
+      const { currentVersion, justUpdated } = updateState()
+      const currentLocale = locale()
+      const appUpdatesEnabled = isEnabled(PREF_APP_UPDATES)
+      const completedTitle = t(msg("Ditto updated"))
+      const readyTitle = t(msg("Release notes are ready"))
+      // Opt-in What's New notices: only check or consume pending release notes
+      // once the user has enabled App updates.
+      const pendingVersion = appUpdatesEnabled
+        ? readPendingReleaseNotesVersion()
+        : null
+      const notesOffer = appUpdatesEnabled
+        ? decideReleaseNotesOffer({
+            justUpdated,
+            currentVersion,
+            pendingVersion,
+            hasNotes: hasReleaseNotes,
+          })
+        : { offer: false, pendingVersion: null }
+      return {
+        scope,
+        currentVersion,
+        justUpdated,
+        currentLocale,
+        appUpdatesEnabled,
+        completedTitle,
+        readyTitle,
+        notesOffer,
+        pendingVersion,
+      }
+    },
+    ({
+      scope,
+      currentVersion,
+      justUpdated,
+      appUpdatesEnabled,
+      completedTitle,
+      readyTitle,
+      notesOffer,
+      pendingVersion,
+    }) => {
       if (!appUpdatesEnabled) return
 
       if (!notesOffer.offer) {
@@ -170,9 +188,7 @@ export default function UpdateNotification() {
       }
 
       let cancelled = false
-      const version = state.currentVersion
-      const justUpdated = state.justUpdated
-      void loadVersionNotes(version)
+      void loadVersionNotes(currentVersion)
         .then((notes) => {
           if (cancelled) return
           const blurb = formatReleaseNotesBlurb(notes, t)
@@ -189,13 +205,13 @@ export default function UpdateNotification() {
             setNotificationScope(scope)
             upsertNotification({
               id: justUpdated
-                ? `app-updated:${version}`
-                : `release-notes-ready:${version}`,
+                ? `app-updated:${currentVersion}`
+                : `release-notes-ready:${currentVersion}`,
               kind: "system",
               title: justUpdated ? completedTitle : readyTitle,
               body: blurb,
               timestamp: Date.now(),
-              releaseNotesVersion: version,
+              releaseNotesVersion: currentVersion,
               severity: "info",
               feedback: {
                 status: justUpdated ? "success" : "info",

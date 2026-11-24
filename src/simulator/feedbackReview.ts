@@ -166,6 +166,12 @@ export function installSimulatorFeedbackReview(
   let loadingId: ToastId | undefined
   let catalogRevision = 0
   let catalogConfirmation: { id: string; title: string } | undefined
+  let savedAppUpdatesPrefs:
+    | readonly [
+        readonly unknown[],
+        { preferences: Record<string, boolean> } | undefined,
+      ][]
+    | undefined
   const clear = (): void => {
     disposeView?.()
     disposeView = undefined
@@ -175,10 +181,12 @@ export function installSimulatorFeedbackReview(
     clearSimulatorOverride(/^\/api\/v5\/notifications\/preferences(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/notifications\/errors(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/tool-approvals(?:\?|$)/)
-    queryClient.setQueriesData(
-      { queryKey: ["notifications", "preferences"] },
-      { preferences: {} }
-    )
+    if (savedAppUpdatesPrefs) {
+      for (const [key, data] of savedAppUpdatesPrefs) {
+        queryClient.setQueryData(key, data)
+      }
+      savedAppUpdatesPrefs = undefined
+    }
     setUpdateActivationReviewState(undefined)
     // Reset the production controller's previous fixture before changing its
     // activation signals again; otherwise a completed row can reappear in the
@@ -326,14 +334,32 @@ export function installSimulatorFeedbackReview(
     })
   }
   const enableAppUpdatesForReview = (): void => {
+    const existingEntries = queryClient.getQueriesData<{
+      preferences: Record<string, boolean>
+    }>({ queryKey: ["notifications", "preferences"] })
+    savedAppUpdatesPrefs = existingEntries.map(([key, data]) => [
+      key,
+      data ? { preferences: { ...data.preferences } } : undefined,
+    ])
+    const basePreferences = existingEntries.find(([, data]) => data)?.[1]
+      ?.preferences
+    const merged = {
+      ...(basePreferences ?? {}),
+      [PREF_APP_UPDATES]: true,
+    }
     setSimulatorOverride(/^\/api\/v5\/notifications\/preferences(?:\?|$)/, {
       method: "GET",
       status: 200,
-      body: { preferences: { [PREF_APP_UPDATES]: true } },
+      body: { preferences: merged },
     })
-    queryClient.setQueriesData(
+    queryClient.setQueriesData<{ preferences: Record<string, boolean> }>(
       { queryKey: ["notifications", "preferences"] },
-      { preferences: { [PREF_APP_UPDATES]: true } }
+      (current) => ({
+        preferences: {
+          ...(current?.preferences ?? {}),
+          [PREF_APP_UPDATES]: true,
+        },
+      })
     )
   }
   const show = (
@@ -552,24 +578,39 @@ export function installSimulatorFeedbackReview(
           action: { label: "Reconnect", onClick: () => record("reconnect") },
         })
         break
-      case "update-ready":
+      case "update-ready": {
+        const readyRevision = catalogRevision
         setUpdateActivationReviewState("ready")
-        upsertNotification({
-          id: "app-update:pending",
-          kind: "system",
-          title: "Update available",
-          body: "New version ready. Drafts are kept.",
-          timestamp: Date.now(),
-          action: "apply_update",
-          severity: "info",
-          feedback: {
-            status: "info",
-            retention: "history",
-            duration,
-            dismissible: true,
-          },
+        window.dispatchEvent(
+          new CustomEvent(UPDATE_READY, {
+            detail: {
+              ...getUpdateState(),
+              status: "update-ready",
+              needsRefresh: true,
+              justUpdated: false,
+            },
+          })
+        )
+        queueMicrotask(() => {
+          if (readyRevision !== catalogRevision) return
+          upsertNotification({
+            id: "app-update:pending",
+            kind: "system",
+            title: "Update available",
+            body: "New version ready. Drafts are kept.",
+            timestamp: Date.now(),
+            action: "apply_update",
+            severity: "info",
+            feedback: {
+              status: "info",
+              retention: "history",
+              duration,
+              dismissible: true,
+            },
+          })
         })
         break
+      }
       case "update-applying":
       case "update-error":
       case "history-update-applying":
@@ -611,20 +652,13 @@ export function installSimulatorFeedbackReview(
           new CustomEvent(UPDATE_COMPLETED, {
             detail: {
               ...getUpdateState(),
-              status: "idle",
-              needsRefresh: false,
+              status: "outdated",
+              needsRefresh: true,
               justUpdated: true,
             },
           })
         )
-        // Give the production controller a turn to load the What's New blurb
-        // before opening the bell drawer alongside a required update row.
-        preparation = Promise.resolve().then(() => {
-          window.dispatchEvent(
-            new CustomEvent(UPDATE_ERROR, { detail: { outdated: true } })
-          )
-          toggleNotificationsPopover(true)
-        })
+        toggleNotificationsPopover(true)
         break
       case "update-completed":
         enableAppUpdatesForReview()

@@ -5,6 +5,10 @@ import type { VersionNotes } from "@/components/WhatsNew/versions/schema"
 import UpdateNotification from "./UpdateNotification"
 
 const [appUpdatesPref, setAppUpdatesPref] = createSignal(false)
+const [applyingSignal, setApplyingSignal] = createSignal(false)
+const [applyErrorSignal, setApplyErrorSignal] = createSignal<
+  string | undefined
+>(undefined)
 
 const mocks = vi.hoisted(() => ({
   state: {
@@ -13,8 +17,6 @@ const mocks = vi.hoisted(() => ({
     needsRefresh: false,
     justUpdated: false,
   },
-  applying: false,
-  applyError: undefined as string | undefined,
   upsert: vi.fn(),
   remove: vi.fn(),
   scope: vi.fn(),
@@ -60,8 +62,8 @@ vi.mock("@/hooks/useNotificationInbox", () => ({
 }))
 vi.mock("@/lib/updateService", () => ({
   getUpdateState: () => mocks.state,
-  updateApplying: () => mocks.applying,
-  updateApplyError: () => mocks.applyError,
+  updateApplying: () => applyingSignal(),
+  updateApplyError: () => applyErrorSignal(),
   UPDATE_READY: "update-ready",
   UPDATE_ERROR: "update-error",
   UPDATE_COMPLETED: "update-completed",
@@ -86,8 +88,8 @@ beforeEach(() => {
     needsRefresh: false,
     justUpdated: false,
   })
-  mocks.applying = false
-  mocks.applyError = undefined
+  setApplyingSignal(false)
+  setApplyErrorSignal(undefined)
   setAppUpdatesPref(false)
   mocks.notes = new Map([
     [
@@ -288,6 +290,31 @@ describe("update notifications", () => {
     render(() => <UpdateNotification />)
     await flushAsync()
     expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+
+  it("does not reload or re-upsert an active release-notes offer when applying or error state changes", async () => {
+    setAppUpdatesPref(true)
+    mocks.state.justUpdated = true
+    render(() => <UpdateNotification />)
+    await flushAsync()
+
+    expect(mocks.loadNotes).toHaveBeenCalledTimes(1)
+    expect(mocks.upsert).toHaveBeenCalledTimes(1)
+    expect(mocks.upsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "app-updated:2.1.0" })
+    )
+
+    setApplyingSignal(true)
+    await flushAsync()
+    setApplyingSignal(false)
+    setApplyErrorSignal("Couldn't restart.")
+    await flushAsync()
+
+    expect(mocks.loadNotes).toHaveBeenCalledTimes(1)
+    const updatedCalls = mocks.upsert.mock.calls.filter(
+      ([entry]) => entry.id === "app-updated:2.1.0"
+    )
+    expect(updatedCalls).toHaveLength(1)
   })
 
   it("keeps the pending version intact when loading release notes fails", async () => {
