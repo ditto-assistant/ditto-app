@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow streaming replies more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See long replies update with less flicker",
+          "description": "Long replies now update only the Markdown and table content that has changed as Ditto writes, helping the conversation stay responsive while preserving formatting."
+        }
+      ]
+    }
+  ]
+}

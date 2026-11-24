@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Quick Search results steady",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your selection as more results load",
+          "description": "Settings matches stay in place while agent and workflow results load, and stronger matches appear first. Your highlighted result stays selected, so pressing Enter opens the item you chose."
+        }
+      ]
+    }
+  ]
+}
