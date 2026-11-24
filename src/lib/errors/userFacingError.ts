@@ -840,6 +840,17 @@ function classify(
       reportable: true,
     }
   }
+  // backend#4607: a file opened by id that does not exist, including a chat
+  // link whose id the model garbled. Say which of the two it may be; there is
+  // nothing to retry.
+  if (code === "artifact_not_found") {
+    return {
+      title: t(msg("This file doesn't exist")),
+      message: t(msg("It may have been deleted, or the link to it is broken.")),
+      retryable: false,
+      reportable: true,
+    }
+  }
   if (status === 404 || code === "not_found") {
     return {
       title: t(msg("We couldn't find that")),

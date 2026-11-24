@@ -777,3 +777,19 @@ describe("region blocks (backend#1702)", () => {
     expect(ue.referenceId).toBe("hdr0geo0000000000000")
   })
 })
+
+describe("artifact_not_found (backend#4607)", () => {
+  it("says the file is missing or the link is broken, with nothing to retry", () => {
+    const verdict = toUserFacingError(
+      new DittoHTTPError(404, "HTTP 404", {
+        payload: { code: "artifact_not_found", status: 404 },
+      })
+    )
+    expect(verdict.title).toBe("This file doesn't exist")
+    expect(verdict.message).toBe(
+      "It may have been deleted, or the link to it is broken."
+    )
+    expect(verdict.retryable).toBe(false)
+    expect(verdict.reportable).toBe(true)
+  })
+})
