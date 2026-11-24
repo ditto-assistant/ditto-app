@@ -21,6 +21,8 @@ export interface RecoveryCache {
   translations: Record<string, unknown>
   /** Locale -> keys flagged by unresolved review threads that must be retranslated. */
   excludedTranslations?: Record<string, string[]>
+  /** Locales with unmappable unresolved review threads: reuse no cached keys for these locales. */
+  excludedLocales?: string[]
   /** Locale -> key -> verified single-key suggestion from Ditto Review bot. */
   suggestedTranslations?: Record<string, Record<string, string>>
 }
@@ -61,6 +63,7 @@ export function reuseReleaseTranslations(
         : {},
     ])
   )
+  const excludedLocales = new Set(cache.excludedLocales ?? [])
   const excludedByLocale = new Map<string, Set<string>>(
     Object.entries(cache.excludedTranslations ?? {}).map(([locale, keys]) => [
       locale,
@@ -74,7 +77,8 @@ export function reuseReleaseTranslations(
       translationValueProblem(locale, text, suggested) === null
     )
       return suggested
-    if (excludedByLocale.get(locale)?.has(key)) return undefined
+    if (excludedLocales.has(locale) || excludedByLocale.get(locale)?.has(key))
+      return undefined
     const raw = (
       cache.translations[`src/locales/${locale}.json`] as
         | Record<string, unknown>

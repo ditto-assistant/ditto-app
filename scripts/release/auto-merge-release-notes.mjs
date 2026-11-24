@@ -12,6 +12,8 @@ import {
 export const REPOSITORY = "ditto-assistant/ditto-app"
 export const RELEASE_BOT = 316714704
 export const REVIEW_BOT = 288481362
+// GitHub GraphQL Bot.login omits the "[bot]" suffix that REST includes
+// (verified live on ditto-app#4415: { __typename: "Bot", login: "ditto-code" }).
 export const REVIEW_BOT_GRAPHQL_LOGIN = "ditto-code"
 export const MAX_REVIEW_REQUESTS_PER_HEAD = 2
 export const REQUIRED_CHECKS = new Map([
@@ -173,7 +175,8 @@ export function scopeProblem(snapshot, { allowEmpty = false } = {}) {
     const problem = translationProblem(
       translationFiles,
       snapshot.translations,
-      snapshot.translationConfig
+      snapshot.translationConfig,
+      snapshot.baseTranslations ?? null
     )
     if (problem) return problem
   }
@@ -421,12 +424,12 @@ export function assess(snapshot) {
       terminal: badLegacy.state !== "pending",
       reason: "non-green legacy commit status",
     }
-  // Our own in-progress check can make GitHub report UNSTABLE. Every other
-  // check has already passed above; BLOCKED/UNKNOWN/DIRTY remain ineligible.
+  // Our own in-progress check can make GitHub report UNSTABLE, and GitHub can
+  // briefly report a stale BLOCKED state right after checks/reviews settle.
+  // Keep this wait non-terminal so bounded polling retries until GitHub catches up.
   if (!["CLEAN", "UNSTABLE"].includes(mergeState) || pr.mergeable !== true)
     return {
       action: "wait",
-      terminal: mergeState === "BLOCKED",
       reason: "GitHub has not confirmed a clean merge",
     }
   return {
@@ -551,7 +554,8 @@ export function untrustedJSON(ref, filename, request = api) {
 }
 
 export function fetchReviewThreads(number, request = api) {
-  const query = `query($endCursor:String){repository(owner:"ditto-assistant",name:"ditto-app"){pullRequest(number:${number}){mergeStateStatus reviewThreads(first:100,after:$endCursor){nodes{id isResolved isOutdated path line originalLine comments(first:20){totalCount nodes{createdAt author{__typename login} body}}} pageInfo{hasNextPage endCursor}}}}}`
+  const query = `query($endCursor:String){repository(owner:"ditto-assistant",name:"ditto-app"){pullRequest(number:${number}){mergeStateStatus reviewThreads(first:100,after:$endCursor){nodes{id isResolved isOutdated path line originalLine comments(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt author{__typename login} body}}} pageInfo{hasNextPage endCursor}}}}}`
+  const commentPageQuery = `query($threadId:ID!,$after:String){node(id:$threadId){... on PullRequestReviewThread{comments(first:100,after:$after){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt author{__typename login} body}}}}}`
   const threads = []
   let mergeState = null
   let cursor = null
@@ -567,7 +571,52 @@ export function fetchReviewThreads(number, request = api) {
       !Array.isArray(pull.reviewThreads.nodes)
     )
       throw new Error("Incomplete review-thread response")
-    threads.push(...pull.reviewThreads.nodes)
+    for (const thread of pull.reviewThreads.nodes) {
+      let commentPage = thread.comments?.pageInfo
+      if (commentPage?.hasNextPage && thread.id) {
+        const allNodes = [...(thread.comments?.nodes ?? [])]
+        let commentCursor = commentPage.endCursor
+        let totalCount = thread.comments?.totalCount ?? allNodes.length
+        while (commentPage?.hasNextPage) {
+          if (!commentCursor)
+            throw new Error("Review-thread comment pagination did not advance")
+          const extra = request("graphql", {
+            method: "POST",
+            body: {
+              query: commentPageQuery,
+              variables: { threadId: thread.id, after: commentCursor },
+            },
+          })
+          const more = extra.data?.node?.comments
+          if (extra.errors || !more?.pageInfo || !Array.isArray(more.nodes))
+            throw new Error("Incomplete review-thread comment page")
+          allNodes.push(...more.nodes)
+          if (Number.isSafeInteger(more.totalCount))
+            totalCount = more.totalCount
+          if (
+            more.pageInfo.hasNextPage &&
+            (!more.pageInfo.endCursor ||
+              more.pageInfo.endCursor === commentCursor)
+          )
+            throw new Error("Review-thread comment pagination did not advance")
+          commentPage = more.pageInfo
+          commentCursor = more.pageInfo.hasNextPage
+            ? more.pageInfo.endCursor
+            : null
+        }
+        threads.push({
+          ...thread,
+          comments: {
+            ...thread.comments,
+            totalCount,
+            nodes: allNodes,
+            pageInfo: commentPage,
+          },
+        })
+      } else {
+        threads.push(thread)
+      }
+    }
     mergeState = pull.mergeStateStatus
     const page = pull.reviewThreads.pageInfo
     if (page.hasNextPage && (!page.endCursor || page.endCursor === cursor))
@@ -603,6 +652,7 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
       content(main, "solid-translate.config.json", request)
     ),
     translations: {},
+    baseTranslations: {},
   }
   snapshot.releaseTag = tagRef(branchVersion(pr.head.ref), request)
   // Reject executable/unexpected files before fetching any contributor content.
@@ -647,6 +697,11 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
         filename,
         request
       )
+    }
+    for (const locale of snapshot.translationConfig.targetLocales) {
+      const filename = `src/locales/${locale}.json`
+      snapshot.baseTranslations[filename] =
+        untrustedJSON(ancestor, filename, request) ?? {}
     }
   }
   if (recoveryScopeProblem(snapshot) || !gates) return snapshot

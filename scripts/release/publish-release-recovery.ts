@@ -56,7 +56,19 @@ export function resolveSupersededBotThreads(
   for (const thread of threads) {
     if (thread.isResolved || !thread.id || !isReviewBotOnlyThread(thread))
       continue
-    const comments = (thread.comments?.nodes ?? []) as { createdAt?: string }[]
+    // Re-fetch live thread state immediately before resolving so a human reply
+    // or new comment arriving after the initial inventory is never resolved.
+    const current = fetchReviewThreads(number, request).threads.find(
+      (candidate) => candidate.id === thread.id
+    )
+    if (
+      !current ||
+      current.isResolved ||
+      !current.id ||
+      !isReviewBotOnlyThread(current)
+    )
+      continue
+    const comments = (current.comments?.nodes ?? []) as { createdAt?: string }[]
     const allBeforePush =
       comments.length > 0 &&
       comments.every((comment: { createdAt?: string }) => {
@@ -66,15 +78,15 @@ export function resolveSupersededBotThreads(
     if (!allBeforePush) continue
     const result = request("graphql", {
       method: "POST",
-      body: { query: mutation, variables: { threadId: thread.id } },
+      body: { query: mutation, variables: { threadId: current.id } },
     })
     if (result?.errors?.length) {
       throw new Error(
-        `Failed to resolve bot review thread ${thread.id}: ${result.errors.map((e: { message?: string }) => e.message).join("; ")}`
+        `Failed to resolve bot review thread ${current.id}: ${result.errors.map((e: { message?: string }) => e.message).join("; ")}`
       )
     }
     if (result?.data?.resolveReviewThread?.thread?.isResolved) {
-      resolved.push(thread.id)
+      resolved.push(current.id)
     }
   }
   return resolved

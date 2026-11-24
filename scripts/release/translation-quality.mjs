@@ -12,8 +12,8 @@ const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u
 const HANGUL = /\p{Script=Hangul}/u
 
 const LATIN_LOCALES = new Set(["es", "fr", "de", "it", "pt-BR"])
+const CJK_PLURAL_EXEMPT_LOCALES = new Set(["ja", "ko", "zh-CN"])
 const PLACEHOLDER = /\{\{[a-zA-Z0-9_]+\}\}|\{[a-zA-Z0-9_]+\}/g
-const NAMED_PLACEHOLDER = /[a-zA-Z_]/
 
 const SCRIPT_RULES = [
   { name: "Cyrillic", pattern: /\p{Script=Cyrillic}/u },
@@ -71,12 +71,14 @@ export function translationValueProblem(locale, source, value) {
   }
 
   for (const placeholder of sourcePlaceholders) {
-    // Allow numeric plural suffixes like `{2}` in `file{2}` to be omitted in
-    // languages without plural suffixes; require all named placeholders.
-    if (
-      NAMED_PLACEHOLDER.test(placeholder) &&
-      !targetPlaceholders.has(placeholder)
-    )
+    // Allow only a trailing numeric plural suffix (e.g. `file{2}`) to be
+    // omitted in CJK locales that have no plural suffix; require every other
+    // named and positional placeholder in all target locales.
+    const isExemptCjkPluralSuffix =
+      placeholder === "{2}" &&
+      CJK_PLURAL_EXEMPT_LOCALES.has(locale) &&
+      /[A-Za-z]\{2\}/.test(source)
+    if (!isExemptCjkPluralSuffix && !targetPlaceholders.has(placeholder))
       return `missing placeholder ${placeholder} in ${locale} translation`
   }
 

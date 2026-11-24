@@ -154,6 +154,17 @@ describe("verified translation reuse", () => {
     }
   })
 
+  it("refuses to reuse cached translations for an excluded locale", () => {
+    const f = fixture()
+    try {
+      f.cache.excludedLocales = ["de"]
+      expect(reuseReleaseTranslations(f.cache, f.cwd)).toBe(0)
+      expect(f.read("src/locales/de.json")).toEqual({ Hello: "Hallo main" })
+    } finally {
+      rmSync(f.cwd, { recursive: true, force: true })
+    }
+  })
+
   it("extracts review guidance from bot threads and skips flagged notes/keys", () => {
     const head = "a".repeat(40)
     const rawZh = ["{", '  "Auto note": "在路由请求时учиты功能"', "}"].join(
@@ -235,7 +246,7 @@ describe("verified translation reuse", () => {
     )
   })
 
-  it("purges defective translations and clears their lock entries for targeted repair", () => {
+  it("purges defective translations while preserving the shared lock and healthy locales", () => {
     const f = fixture()
     try {
       f.write("src/locales/de.json", { Hello: "Hallo范围" })
@@ -249,9 +260,9 @@ describe("verified translation reuse", () => {
       expect(issues[0].locale).toBe("de")
       expect(f.read("src/locales/de.json")).toEqual({})
       expect(f.read("src/locales/es.json")).toEqual({ Hello: "Hola" })
-      expect(
-        f.read("src/locales/.solid-translate.lock").keys.Hello
-      ).toBeUndefined()
+      expect(f.read("src/locales/.solid-translate.lock").keys.Hello).toEqual(
+        entry("Hello")
+      )
     } finally {
       rmSync(f.cwd, { recursive: true, force: true })
     }

@@ -119,6 +119,24 @@ test("enforces placeholder parity without false positives on numeric plural suff
     ),
     null
   )
+
+  // Missing positional placeholders like `{0}` or `{1}` are rejected in all locales
+  assert.match(
+    translationValueProblem(
+      "es",
+      "Uploading {0} of {1} files",
+      "Subiendo {0} archivos"
+    ) ?? "",
+    /missing placeholder \{1\}/
+  )
+  assert.match(
+    translationValueProblem(
+      "ja",
+      "Uploading {0} of {1} file{2}",
+      "{1}個のファイルをアップロード中"
+    ) ?? "",
+    /missing placeholder \{0\}/
+  )
 })
 
 test("findTranslationQualityIssues respects optional per-locale key filters", () => {

@@ -18,6 +18,7 @@ import {
   assess,
   candidates,
   eligible,
+  fetchReviewThreads,
   isReviewBotOnlyThread,
   loadSnapshot,
   recoveryTitle,
@@ -1200,4 +1201,99 @@ test("release-notes workflow defaults to Gemini 4 Neon and keeps periodic safety
     "utf8"
   )
   assert.match(autoMergeWorkflow, /^\s*schedule:/m)
+})
+
+test("transient BLOCKED merge state after all gates pass stays non-terminal so act polls to merge", async () => {
+  const s = fixture()
+  s.mergeState = "BLOCKED"
+  const d = assess(s)
+  assert.equal(d.action, "wait")
+  assert.notEqual(d.terminal, true)
+
+  let count = 0
+  const result = await act(123, head, {
+    writeToken: "test-token",
+    attempts: 2,
+    pause: async () => {},
+    load: () => {
+      const next = structuredClone(s)
+      next.mergeState = count++ === 0 ? "BLOCKED" : "CLEAN"
+      return next
+    },
+    send: (endpoint) =>
+      endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr,
+  })
+  assert.equal(result.action, "merged")
+})
+
+test("fetchReviewThreads paginates comments beyond the first page", () => {
+  let queries = 0
+  const request = (_endpoint, options) => {
+    queries++
+    if (options.body.query.includes("PullRequestReviewThread")) {
+      return {
+        data: {
+          node: {
+            comments: {
+              totalCount: 2,
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [{ author: { __typename: "Bot", login: "ditto-code" } }],
+            },
+          },
+        },
+      }
+    }
+    return {
+      data: {
+        repository: {
+          pullRequest: {
+            mergeStateStatus: "BLOCKED",
+            reviewThreads: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  id: "T_long",
+                  isResolved: false,
+                  comments: {
+                    totalCount: 2,
+                    pageInfo: { hasNextPage: true, endCursor: "c1" },
+                    nodes: [
+                      { author: { __typename: "Bot", login: "ditto-code" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    }
+  }
+  const { threads } = fetchReviewThreads(123, request)
+  assert.equal(queries, 2)
+  assert.equal(threads[0].comments.nodes.length, 2)
+  assert.equal(isReviewBotOnlyThread(threads[0]), true)
+})
+
+test("auto-merge rejects changed corrupted translations when merge-base catalogs are present", () => {
+  const s = fixture()
+  s.translationConfig = { sourceLocale: "en", targetLocales: ["zh-CN"] }
+  s.translations = {
+    "src/locales/en.json": { Hello: "Hello" },
+    "src/locales/zh-CN.json": { Hello: "你好учиты" },
+    "src/locales/.solid-translate.lock": {
+      version: 1,
+      sourceLocale: "en",
+      keys: {
+        Hello: {
+          source: "Hello",
+          hash: createHash("sha256").update("Hello").digest("hex").slice(0, 16),
+        },
+      },
+    },
+  }
+  s.baseTranslations = { "src/locales/zh-CN.json": {} }
+  s.files.push({ filename: "src/locales/zh-CN.json", status: "modified" })
+  s.pr.changed_files++
+  assert.equal(assess(s).action, "ignore")
 })

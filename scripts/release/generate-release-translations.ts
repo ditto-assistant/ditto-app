@@ -39,19 +39,10 @@ export function purgeDefectiveTranslations(
   const issues = findTranslationQualityIssues(source, targets)
   if (!issues.length) return []
 
-  const lockFile = join(dir, ".solid-translate.lock")
-  const lock = existsSync(lockFile)
-    ? (JSON.parse(readFileSync(lockFile, "utf8")) as {
-        version: number
-        sourceLocale: string
-        keys: Record<string, unknown>
-      })
-    : null
   const dirtyLocales = new Set<string>()
   for (const { locale, key } of issues) {
     delete targets[locale]?.[key]
     dirtyLocales.add(locale)
-    if (lock?.keys) delete lock.keys[key]
   }
   for (const locale of dirtyLocales) {
     writeFileSync(
@@ -59,24 +50,26 @@ export function purgeDefectiveTranslations(
       JSON.stringify(targets[locale], null, 2) + "\n"
     )
   }
-  if (lock) {
-    writeFileSync(lockFile, JSON.stringify(lock, null, 2) + "\n")
-  }
   return issues
 }
 
 function readHeadCatalog(locale: string, cwd = process.cwd()) {
+  const file = `src/locales/${locale}.json`
   try {
-    return JSON.parse(
-      execFileSync("git", ["show", `HEAD:src/locales/${locale}.json`], {
-        cwd,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      })
-    ) as Record<string, unknown>
+    execFileSync("git", ["cat-file", "-e", `HEAD:${file}`], {
+      cwd,
+      stdio: "ignore",
+    })
   } catch {
     return {}
   }
+  return JSON.parse(
+    execFileSync("git", ["show", `HEAD:${file}`], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+  ) as Record<string, unknown>
 }
 
 if (import.meta.main) {

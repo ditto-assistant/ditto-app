@@ -40,6 +40,7 @@ export interface ReviewGuidance {
   unresolvedBot: number
   flaggedNotes: Set<string>
   excludedTranslations: Record<string, string[]>
+  excludedLocales: string[]
   suggestedTranslations: Record<string, Record<string, string>>
 }
 
@@ -99,20 +100,18 @@ export function extractReviewGuidance(
   const unresolved = threads.filter((thread) => !thread.isResolved)
   const flaggedNotes = new Set<string>()
   const excluded = new Map<string, Set<string>>()
+  const excludedLocales = new Set<string>()
   const suggested: Record<string, Record<string, string>> = {}
   const targetSet = new Set(config.targetLocales)
-  const rawByPath = new Map<string, string | null>()
+  const rawByPath = new Map<string, string>()
 
   const getRaw = (filePath: string) => {
-    if (rawByPath.has(filePath)) return rawByPath.get(filePath)!
-    try {
-      const value = rawContent(head, filePath, request)
-      rawByPath.set(filePath, value)
-      return value
-    } catch {
-      rawByPath.set(filePath, null)
-      return null
-    }
+    const cached = rawByPath.get(filePath)
+    if (cached !== undefined) return cached
+    // Let read errors propagate so API failures never silently lose exclusions.
+    const value = rawContent(head, filePath, request)
+    rawByPath.set(filePath, value)
+    return value
   }
 
   let unresolvedBot = 0
@@ -132,7 +131,13 @@ export function extractReviewGuidance(
     const key =
       localeKeyAtLine(raw, thread.line) ??
       localeKeyAtLine(raw, thread.originalLine)
-    if (!key) continue
+    // Fail safe: if an unresolved thread on a locale catalog cannot be mapped
+    // to a specific key (e.g. file-level comment or shifted line), exclude the
+    // entire locale from cache reuse so pending keys are freshly re-translated.
+    if (!key) {
+      excludedLocales.add(locale)
+      continue
+    }
     const sourceText = sourceCatalog[key]
     if (botOnly && typeof sourceText === "string") {
       const latestBody = thread.comments?.nodes?.at(-1)?.body ?? ""
@@ -162,6 +167,7 @@ export function extractReviewGuidance(
     unresolvedBot,
     flaggedNotes,
     excludedTranslations,
+    excludedLocales: [...excludedLocales],
     suggestedTranslations: suggested,
   }
 }
@@ -249,6 +255,7 @@ if (import.meta.main) {
   }
   let snapshot: ReturnType<typeof readRecoverySnapshot> | undefined
   let recovery: Recovery | undefined
+  let guidance: ReviewGuidance | undefined
   if (number || head) {
     if (
       !Number.isSafeInteger(number) ||
@@ -259,37 +266,37 @@ if (import.meta.main) {
     try {
       snapshot = readRecoverySnapshot(number)
       recovery = validateRecovery(snapshot, { number, head, mode })
+      const translations = snapshot.translations as Record<string, unknown>
+      const sourceCatalog =
+        (translations[
+          `src/locales/${snapshot.translationConfig.sourceLocale}.json`
+        ] as Record<string, string> | undefined) ?? {}
+      guidance = extractReviewGuidance(
+        number,
+        head,
+        snapshot.translationConfig,
+        sourceCatalog
+      )
     } catch (error) {
       // A supersede source is only a cache seed while drafting a newer version:
-      // if it merged, closed, or moved during draft (or after discovery), fall
-      // back to clean generation from main instead of crashing publish.
-      // Explicit in-place regeneration still fails closed.
-      if (
-        (discovered || mode === "supersede") &&
-        candidateChanged(number, head)
-      ) {
+      // if it merged, closed, moved, or its review guidance cannot be read, fall
+      // back to clean generation from main instead of crashing draft/publish.
+      // Explicit in-place regeneration stays fail-closed.
+      if (discovered || mode === "supersede") {
+        snapshot = undefined
+        recovery = undefined
+        guidance = undefined
         console.error(
-          `#${number} changed or merged during supersession; continuing cleanly from main`
+          `#${number} could not be reused for supersession (${error instanceof Error ? error.message : String(error)}); continuing cleanly from main`
         )
       } else {
         throw error
       }
     }
   }
-  if (!snapshot || !recovery) {
+  if (!snapshot || !recovery || !guidance) {
     console.log("recovery=false\nrecovery_pr=0")
   } else {
-    const translations = snapshot.translations as Record<string, unknown>
-    const sourceCatalog =
-      (translations[
-        `src/locales/${snapshot.translationConfig.sourceLocale}.json`
-      ] as Record<string, string> | undefined) ?? {}
-    const guidance = extractReviewGuidance(
-      number,
-      head,
-      snapshot.translationConfig,
-      sourceCatalog
-    )
     const version = prVersion(snapshot.pr)
     const hasUnresolvedReviewFeedback = guidance.unresolvedTotal > 0
     if (
@@ -310,6 +317,7 @@ if (import.meta.main) {
         config: snapshot.translationConfig,
         translations: snapshot.translations,
         excludedTranslations: guidance.excludedTranslations,
+        excludedLocales: guidance.excludedLocales,
         suggestedTranslations: guidance.suggestedTranslations,
       }
       writeFileSync(cacheFile, JSON.stringify(cache))

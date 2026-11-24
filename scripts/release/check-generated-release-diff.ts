@@ -51,11 +51,16 @@ if (translations.length) {
   const baseContents = Object.fromEntries(
     config.targetLocales.map((locale: string) => {
       const file = `src/locales/${locale}.json`
+      let existsInHead = true
       try {
-        return [file, JSON.parse(git("show", `HEAD:${file}`))]
+        execFileSync("git", ["cat-file", "-e", `HEAD:${file}`], {
+          stdio: "ignore",
+        })
       } catch {
-        return [file, {}]
+        existsInHead = false
       }
+      if (!existsInHead) return [file, {}]
+      return [file, JSON.parse(git("show", `HEAD:${file}`))]
     })
   )
   const problem = translationProblem(
