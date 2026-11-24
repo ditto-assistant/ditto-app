@@ -3064,6 +3064,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           authorUID={props.message.authorUID}
           actorUID={props.actorUID}
           kgID={props.kgID}
+          sessionId={props.sessionId}
           canModerate={props.canModerate}
           genUIEnabled={props.genUIEnabled}
           isLatestMessagePair={isLatestEditablePair()}
@@ -3098,6 +3099,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           authorUID={isPending() ? undefined : props.message.authorUID}
           actorUID={props.actorUID}
           kgID={props.kgID}
+          sessionId={props.sessionId}
           canModerate={props.canModerate}
           genUIEnabled={props.genUIEnabled}
           saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}

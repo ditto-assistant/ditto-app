@@ -40,6 +40,7 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { type AutoDecision } from "@/lib/autoDecision"
+import { activeChatProgress } from "@/lib/chatProgress"
 import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
@@ -199,6 +200,8 @@ interface ChatMessageProps {
   actorUID?: string
   /** Concrete active graph ID captured for delete/edit operations. */
   kgID?: string
+  /** Active thread/session ID for scoping live progress updates. */
+  sessionId?: string
   /** Explicit owner/admin capability for the graph's owning company. */
   canModerate?: boolean
   /** Backroom-controlled Gen UI capability for tool-result presentation. */
@@ -1112,6 +1115,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     isMessageStreaming={isStreaming()}
                                     compactAssistant
                                     hideToolDetails={isAssistantBubble()}
+                                    liveProgress={
+                                      isStreaming() && isAssistantBubble()
+                                        ? activeChatProgress(
+                                            props.kgID,
+                                            props.sessionId
+                                          )
+                                        : undefined
+                                    }
                                     answerBubble={isAssistantBubble()}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}

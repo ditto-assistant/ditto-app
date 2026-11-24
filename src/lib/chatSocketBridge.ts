@@ -781,6 +781,7 @@ export type StreamEventPlan =
         | "prompt-moderation"
         | "model-routing"
         | "chat-emote"
+        | "chat-progress"
         | "compaction"
       data: unknown
     } & StreamIdentityPlan)
@@ -1134,7 +1135,9 @@ export function planStreamEvent(
                         ? "model-routing"
                         : event.type === "chat.emote"
                           ? "chat-emote"
-                          : null
+                          : event.type === "chat.progress"
+                            ? "chat-progress"
+                            : null
   if (dataPhase) {
     return {
       kind: "stream",

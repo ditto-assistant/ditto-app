@@ -1,0 +1,183 @@
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
+import type { ComposioApp } from "@/api/composio"
+import { useOptionalQueryClient } from "@/lib/autoDecision"
+import type { ChatProgressState } from "@/lib/chatProgress"
+import {
+  type ResolvedProgressIcon,
+  resolveProgressAppIcon,
+} from "@/lib/progressAppIcons"
+
+interface AgentProgressLineProps {
+  progress: ChatProgressState
+}
+
+const WIPE_OUT_MS = 220
+
+function IconBadge(props: { icon: ResolvedProgressIcon; index: number }) {
+  const [imgFailed, setImgFailed] = createSignal(false)
+  createEffect(
+    () => props.icon.imageUrl,
+    () => {
+      setImgFailed(false)
+    }
+  )
+
+  return (
+    <span
+      class="chat-progress-icon-badge"
+      data-testid={`chat-progress-icon-${props.icon.slug}`}
+      style={{ "z-index": String(10 - props.index) }}
+      title={props.icon.label}
+      aria-hidden="true"
+    >
+      <Show
+        when={props.icon.imageUrl && !imgFailed()}
+        fallback={
+          <span
+            class="chat-progress-icon-svg"
+            innerHTML={props.icon.svg ?? ""}
+          />
+        }
+      >
+        <img
+          src={props.icon.imageUrl}
+          alt=""
+          width={14}
+          height={14}
+          loading="eager"
+          decoding="async"
+          onError={() => setImgFailed(true)}
+        />
+      </Show>
+    </span>
+  )
+}
+
+/**
+ * Single-line rolling agent progress bar (Claude Code / Grok / Codex inspired):
+ * - Leftmost overlapping app icon stack (1 icon or overlapping stack of up to 4)
+ * - Left-justified concise summary (3-5 words, single-line even on mobile)
+ * - Smooth bottom-up wipe transition between consecutive updates
+ * - Gentle muted-gray to bright-white left-to-right shimmer wave
+ */
+export default function AgentProgressLine(props: AgentProgressLineProps) {
+  const queryClient = useOptionalQueryClient()
+
+  // Read cached Composio app logos without triggering any network fetch.
+  const catalogLogoLookup = createMemo(() => {
+    const map = new Map<string, { name?: string; logo?: string }>()
+    if (!queryClient) return map
+    const queries = queryClient.getQueriesData<unknown>({
+      queryKey: ["composio-apps"],
+    })
+    for (const [, data] of queries) {
+      const list = Array.isArray(data)
+        ? data
+        : data &&
+            typeof data === "object" &&
+            Array.isArray((data as { apps?: unknown[] }).apps)
+          ? (data as { apps: unknown[] }).apps
+          : []
+      for (const item of list) {
+        if (!item || typeof item !== "object") continue
+        const app = item as Partial<ComposioApp> & { logo?: string }
+        const slug = typeof app.slug === "string" ? app.slug.toLowerCase() : ""
+        const logo =
+          typeof app.logo === "string" && app.logo.trim()
+            ? app.logo.trim()
+            : undefined
+        if (slug && logo && !map.has(slug)) {
+          map.set(slug, { name: app.name, logo })
+        }
+      }
+    }
+    return map
+  })
+
+  const resolvedIcons = createMemo(() => {
+    const lookup = catalogLogoLookup()
+    return props.progress.icons.map((slug) =>
+      resolveProgressAppIcon(slug, (s) => lookup.get(s))
+    )
+  })
+
+  // Track outgoing text briefly so consecutive summaries wipe cleanly upward
+  // while the new summary fades and rises in from below.
+  const [exiting, setExiting] = createSignal<{
+    key: number
+    summary: string
+  } | null>(null)
+  let previous: { key: number; summary: string } | null = null
+  let exitTimer: ReturnType<typeof setTimeout> | null = null
+
+  createEffect(
+    () => [props.progress.updateId, props.progress.summary] as const,
+    ([updateId, summary]) => {
+      if (previous && previous.summary !== summary) {
+        if (exitTimer) clearTimeout(exitTimer)
+        setExiting(previous)
+        exitTimer = setTimeout(() => {
+          setExiting(null)
+          exitTimer = null
+        }, WIPE_OUT_MS)
+      }
+      previous = { key: updateId, summary }
+    }
+  )
+
+  onCleanup(() => {
+    if (exitTimer) clearTimeout(exitTimer)
+  })
+
+  return (
+    <div
+      class="chat-progress-line not-prose"
+      data-testid="chat-progress-line"
+      data-phase={props.progress.phase ?? "working"}
+      role="status"
+      aria-live="polite"
+    >
+      <Show when={resolvedIcons().length > 0}>
+        <span
+          class="chat-progress-icons"
+          data-testid="chat-progress-icons"
+          data-count={resolvedIcons().length}
+          aria-hidden="true"
+        >
+          <For each={resolvedIcons()}>
+            {(icon, index) => <IconBadge icon={icon} index={index()} />}
+          </For>
+        </span>
+      </Show>
+      <span class="chat-progress-text-track">
+        <Show when={exiting()}>
+          {(old) => (
+            <span
+              class="chat-progress-text chat-progress-text-out"
+              aria-hidden="true"
+            >
+              {old().summary}
+            </span>
+          )}
+        </Show>
+        <Show when={props.progress} keyed>
+          {(current) => (
+            <span
+              class="chat-progress-text chat-progress-text-in"
+              data-testid="chat-progress-summary"
+            >
+              {current.summary}
+            </span>
+          )}
+        </Show>
+      </span>
+    </div>
+  )
+}

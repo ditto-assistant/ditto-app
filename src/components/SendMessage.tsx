@@ -204,6 +204,7 @@ import { PixelCompanion } from "@/components/chat/PixelCompanion"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
 import { PIXEL_PALETTES, pixelLookFor } from "@/components/shell/PixelAvatar"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
+import { applyChatProgressEvent, clearChatProgress } from "@/lib/chatProgress"
 import { pixelStageKeyFor } from "@/lib/pixelStage"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
@@ -496,7 +497,8 @@ export const queuedPromptMetadata = (
   contextMentions: PromptContextMention[] = [],
   conversationStart?: ConversationStart,
   orchestrationUserID?: string,
-  voiceAgent = false
+  voiceAgent = false,
+  omitLegacyToolStream = false
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -505,6 +507,7 @@ export const queuedPromptMetadata = (
   kgID,
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
+  ...(omitLegacyToolStream ? { omitLegacyToolStream: true } : {}),
   ...(memorySourceProviders.length > 0 ? { memorySourceProviders } : {}),
   ...(contextMentions.length > 0 ? { contextMentions } : {}),
   ...(a2uiAction ? { a2uiAction } : {}),
@@ -6041,7 +6044,8 @@ export default function SendMessage(props: SendMessageProps) {
                 contextMentions,
                 conversationStart,
                 userID,
-                voiceAgent
+                voiceAgent,
+                submittedCodeThreadID !== targetThreadId
               ),
             },
           })
@@ -6118,6 +6122,7 @@ export default function SendMessage(props: SendMessageProps) {
           kgID: target.kgID,
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
+          omitLegacyToolStream: submittedCodeThreadID !== targetThreadId,
           memorySourceProviders: memorySourceProviders(),
           contextMentions,
           a2uiAction: submittedGenUIAction,
@@ -6132,6 +6137,7 @@ export default function SendMessage(props: SendMessageProps) {
           },
           textCallback: (chunk) => {
             if (!sameSubmissionAccount()) return
+            clearChatProgress(targetThreadId, target.kgID)
             updateOptimisticResponse(chunk)
           },
           pendingTextCallback: (chunk) => {
@@ -6158,6 +6164,10 @@ export default function SendMessage(props: SendMessageProps) {
           onChatEmote: (emote) => {
             if (!sameSubmissionAccount()) return
             applyChatEmoteEvent(targetThreadId, target.kgID, emote)
+          },
+          onChatProgress: (progress) => {
+            if (!sameSubmissionAccount()) return
+            applyChatProgressEvent(targetThreadId, target.kgID, progress)
           },
           onPairID: (id) => {
             if (!sameSubmissionAccount()) return

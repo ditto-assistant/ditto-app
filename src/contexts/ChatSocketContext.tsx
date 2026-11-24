@@ -100,6 +100,7 @@ import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { applyChatEmoteEvent, notifyMemoryOrbPulse } from "@/lib/chatEmote"
+import { applyChatProgressEvent, clearChatProgress } from "@/lib/chatProgress"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 import type { JSX } from "@solidjs/web"
 
@@ -624,6 +625,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (event.type === "message" && event.status === "completed") {
           const sessionID = event.agentID || event.threadID
           if (sessionID) {
+            clearChatProgress(sessionID, event.graphID)
             conversation.confirmRemoteStreamCompletion(
               sessionID,
               event.graphID,
@@ -639,6 +641,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // will come for the placeholder its send opened.
           const sessionID = event.agentID || event.threadID
           if (sessionID) {
+            clearChatProgress(sessionID, event.graphID)
             conversation.settleUnstartedRemoteStream(
               sessionID,
               event.graphID,
@@ -662,8 +665,24 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // turns) so Pixel reacts immediately without waiting for SSE fallback.
         if (event.type === "chat.emote") {
           const emoteSessionID =
-            event.threadID || event.agentID || activeThreadId() || MAIN_SESSION_ID
+            event.threadID ||
+            event.agentID ||
+            activeThreadId() ||
+            MAIN_SESSION_ID
           applyChatEmoteEvent(emoteSessionID, event.graphID, event.data)
+          return
+        }
+
+        // Realtime rolling agent progress summaries (`chat.progress`). Always
+        // apply them (even on local turns) so the single-line progress bar
+        // stays live without legacy streaming tool deltas.
+        if (event.type === "chat.progress") {
+          const progressSessionID =
+            event.threadID ||
+            event.agentID ||
+            activeThreadId() ||
+            MAIN_SESSION_ID
+          applyChatProgressEvent(progressSessionID, event.graphID, event.data)
           return
         }
 
@@ -684,6 +703,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // Live token rendering for a queued turn on the active thread. The WS
           // stream mirrors the SSE surface, including visible reasoning deltas.
           if (streamPlan.phase === "start") {
+            clearChatProgress(streamPlan.sessionId, streamPlan.graphId)
             conversation.startRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
@@ -692,6 +712,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.input
             )
           } else if (streamPlan.phase === "content") {
+            clearChatProgress(streamPlan.sessionId, streamPlan.graphId)
             conversation.appendRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
@@ -715,6 +736,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             )
           } else if (streamPlan.phase === "chat-emote") {
             applyChatEmoteEvent(
+              streamPlan.sessionId,
+              streamPlan.graphId,
+              streamPlan.data
+            )
+          } else if (streamPlan.phase === "chat-progress") {
+            applyChatProgressEvent(
               streamPlan.sessionId,
               streamPlan.graphId,
               streamPlan.data
@@ -808,6 +835,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
         if (streamPlan.kind === "rehydrate") {
+          clearChatProgress(streamPlan.sessionId, streamPlan.graphId)
           // Clear any live slot we were rendering for this session so the
           // refetched durable pair replaces the stream with no ghost/dupe (no-op
           // for a background session that never had a live slot).

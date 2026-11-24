@@ -481,6 +481,8 @@ export async function prompt(opts: {
   onModelRouting?: (routing: unknown) => void
   /** Realtime Pixel emote classified by Jev (`chat.emote`). */
   onChatEmote?: (emote: unknown) => void
+  /** Realtime single-line rolling agent progress update (`chat.progress`). */
+  onChatProgress?: (progress: unknown) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
@@ -549,6 +551,9 @@ export async function prompt(opts: {
   // When true the backend skips automatic long-term memory retrieval for this
   // message. Explicit memory tools remain available to the model.
   skipMemories?: boolean
+  // When true the backend skips legacy streaming tool-call/code-mode argument
+  // deltas on the wire in favor of concise `chat.progress` summary frames.
+  omitLegacyToolStream?: boolean
   // Connected chat apps whose user-owned memory graphs may supplement the
   // active workspace. "*" means every active app; omitted/empty means none.
   memorySourceProviders?: string[]
@@ -626,6 +631,9 @@ export async function prompt(opts: {
     }
     if (opts.skipMemories) {
       body.skipMemories = true
+    }
+    if (opts.omitLegacyToolStream) {
+      body.omitLegacyToolStream = true
     }
     if (opts.memorySourceProviders?.length) {
       body.memorySourceProviders = opts.memorySourceProviders
@@ -759,6 +767,12 @@ export async function prompt(opts: {
             case "chat.emote": {
               // Backend sends: EventContent{Data: ChatEmote} -> {"data": {...}}
               opts.onChatEmote?.(eventData?.data)
+              break
+            }
+
+            case "chat.progress": {
+              // Backend sends: EventContent{Data: ChatProgress} -> {"data": {...}}
+              opts.onChatProgress?.(eventData?.data)
               break
             }
 
