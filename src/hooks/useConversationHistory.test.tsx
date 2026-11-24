@@ -3218,6 +3218,81 @@ describe("selected read acknowledgement", () => {
     )
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
+
+  it("retries body proof and acknowledges after switching away during an in-flight proof refetch", async () => {
+    const [active, setActive] = createSignal<string | null>("thread-a")
+    activeThreadIdAccessor = active
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-a"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-b"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    flush()
+    const resolvers: Array<(value: { items: []; nextCursor: "" }) => void> = []
+    fetchMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(
+            resolve as (value: { items: []; nextCursor: "" }) => void
+          )
+        })
+    )
+    renderProvider()
+
+    await waitFor(() => expect(resolvers).toHaveLength(1))
+    resolvers[0]?.({ items: [], nextCursor: "" })
+
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-a1",
+      unread: true,
+      unreadMessages: 1,
+    })
+    flush()
+
+    // Proof refetch for thread-a starts.
+    await waitFor(() => expect(resolvers).toHaveLength(2))
+
+    // User clicks another agent before the proof refetch resolves.
+    setActive("thread-b")
+    setSelectedReadState(null)
+    flush()
+    // Let thread-a's in-flight proof refetch settle while away on thread-b.
+    resolvers[1]?.({ items: [], nextCursor: "" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    // Resolve any fetch started for thread-b if triggered.
+    while (resolvers.length > 2) {
+      resolvers.pop()?.({ items: [], nextCursor: "" })
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(threadMocks.acknowledgeSelectedThreadRead).not.toHaveBeenCalled()
+
+    // Returning to thread-a with the same unread token must retry proof and ack.
+    const callsBeforeReturn = fetchMock.mock.calls.length
+    setActive("thread-a")
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-a1",
+      unread: true,
+      unreadMessages: 1,
+    })
+    flush()
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(callsBeforeReturn)
+    )
+    resolvers.at(-1)?.({ items: [], nextCursor: "" })
+
+    await waitFor(() =>
+      expect(threadMocks.acknowledgeSelectedThreadRead).toHaveBeenCalledWith(
+        "thread-a",
+        "token-a1"
+      )
+    )
+  })
 })
 
 describe("memory deletion cache scope", () => {
