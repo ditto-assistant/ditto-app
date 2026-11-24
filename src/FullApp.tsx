@@ -798,7 +798,7 @@ function MainAppEntry() {
   const { user, isLoading } = useAuth()
   const desktopHydrating = () => isDesktopApp() && isLoading()
   const desktopLocalFirst = () =>
-    isDesktopApp() && !isLoading() && !canAccessAuthenticatedRoutes(user())
+    isDesktopApp() && !isLoading() && !user()
 
   return (
     <Loading fallback={<AppSkeleton />}>

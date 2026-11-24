@@ -143,6 +143,7 @@ export default function DesktopLocalShell() {
       const result = await bridge.localChatEnv(LOCAL_UID)
       if (result.ok) {
         setEnv(result.value)
+        setErrorText(null)
         if (!selectedEngineId()) {
           setSelectedEngineId(result.value.recommendedEngineId)
         }
@@ -168,7 +169,7 @@ export default function DesktopLocalShell() {
     const requested = sessionId ?? null
     const result = await bridge.localChatHistory(LOCAL_UID, sessionId)
     if (!result.ok || req !== historyReqId) return
-    if (requested && activeSessionId() && activeSessionId() !== requested) return
+    if (requested && activeSessionId() !== requested) return
     setSessions(result.value.sessions)
     setActiveSessionId(result.value.activeSession)
     setMessages(result.value.messages)
@@ -352,10 +353,12 @@ export default function DesktopLocalShell() {
         void refreshHistory(optimisticSessionId)
         return
       }
-      setActiveSessionId(result.value.sessionId)
-      setStreamingText("")
+      if (activeSessionId() === optimisticSessionId) {
+        setActiveSessionId(result.value.sessionId)
+        setStreamingText("")
+        void refreshHistory(result.value.sessionId)
+      }
       setIsSending(false)
-      void refreshHistory(result.value.sessionId)
       void refreshMemories()
     } catch (err) {
       rollbackOptimistic()
@@ -388,8 +391,14 @@ export default function DesktopLocalShell() {
       setMemoryResults([])
       return
     }
-    const result = await bridge.memorySearch(LOCAL_UID, trimmed)
+    const result = await bridge
+      .memorySearch(LOCAL_UID, trimmed)
+      .catch(() => null)
     if (memoryQuery().trim() !== trimmed) return
+    if (!result?.ok) {
+      setMemoryResults([])
+      return
+    }
     if (result.ok) {
       const fromMatches = result.value.matches.map((m) => ({
         title: m.title || m.source,

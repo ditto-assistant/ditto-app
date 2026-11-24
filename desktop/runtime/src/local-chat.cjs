@@ -23,6 +23,7 @@ function isTrustedDittoRouterBaseUrl(raw) {
       (TRUSTED_DITTO_API_HOSTS.has(parsed.hostname) ||
         PREVIEW_API_HOST.test(parsed.hostname))
     ) {
+      if (parsed.port && parsed.port !== "443") return false
       return parsed.pathname === "/v1" || parsed.pathname === "/v1/"
     }
     if (
@@ -198,6 +199,26 @@ async function streamOpenAICompatible({
   const decoder = new TextDecoder()
   let buffer = ""
   let full = ""
+  const processLine = (rawLine) => {
+    const line = rawLine.trim()
+    if (!line.startsWith("data:")) return
+    const payload = line.slice(5).trim()
+    if (!payload || payload === "[DONE]") return
+    let parsed
+    try {
+      parsed = JSON.parse(payload)
+    } catch {
+      return
+    }
+    const delta = parsed?.choices?.[0]?.delta?.content
+    if (typeof delta === "string" && delta) {
+      const chunk = delta.slice(0, Math.max(0, MAX_RESPONSE_CHARS - full.length))
+      if (chunk) {
+        full += chunk
+        onDelta(chunk)
+      }
+    }
+  }
   try {
     for (;;) {
       const { done, value } = await reader.read()
@@ -205,27 +226,10 @@ async function streamOpenAICompatible({
       buffer += decoder.decode(value, { stream: true })
       const lines = buffer.split("\n")
       buffer = lines.pop() || ""
-      for (const rawLine of lines) {
-        const line = rawLine.trim()
-        if (!line.startsWith("data:")) continue
-        const payload = line.slice(5).trim()
-        if (!payload || payload === "[DONE]") continue
-        let parsed
-        try {
-          parsed = JSON.parse(payload)
-        } catch {
-          continue
-        }
-        const delta = parsed?.choices?.[0]?.delta?.content
-        if (typeof delta === "string" && delta) {
-          const chunk = delta.slice(0, Math.max(0, MAX_RESPONSE_CHARS - full.length))
-          if (chunk) {
-            full += chunk
-            onDelta(chunk)
-          }
-        }
-      }
+      for (const rawLine of lines) processLine(rawLine)
     }
+    buffer += decoder.decode()
+    if (buffer.trim()) processLine(buffer)
   } finally {
     reader.releaseLock()
   }
@@ -280,6 +284,32 @@ async function streamAnthropicMessages({
   const decoder = new TextDecoder()
   let buffer = ""
   let full = ""
+  const processLine = (rawLine) => {
+    const line = rawLine.trim()
+    if (!line.startsWith("data:")) return
+    const payload = line.slice(5).trim()
+    if (!payload) return
+    let parsed
+    try {
+      parsed = JSON.parse(payload)
+    } catch {
+      return
+    }
+    if (
+      parsed?.type === "content_block_delta" &&
+      parsed?.delta?.type === "text_delta" &&
+      typeof parsed.delta.text === "string"
+    ) {
+      const chunk = parsed.delta.text.slice(
+        0,
+        Math.max(0, MAX_RESPONSE_CHARS - full.length)
+      )
+      if (chunk) {
+        full += chunk
+        onDelta(chunk)
+      }
+    }
+  }
   try {
     for (;;) {
       const { done, value } = await reader.read()
@@ -287,33 +317,10 @@ async function streamAnthropicMessages({
       buffer += decoder.decode(value, { stream: true })
       const lines = buffer.split("\n")
       buffer = lines.pop() || ""
-      for (const rawLine of lines) {
-        const line = rawLine.trim()
-        if (!line.startsWith("data:")) continue
-        const payload = line.slice(5).trim()
-        if (!payload) continue
-        let parsed
-        try {
-          parsed = JSON.parse(payload)
-        } catch {
-          continue
-        }
-        if (
-          parsed?.type === "content_block_delta" &&
-          parsed?.delta?.type === "text_delta" &&
-          typeof parsed.delta.text === "string"
-        ) {
-          const chunk = parsed.delta.text.slice(
-            0,
-            Math.max(0, MAX_RESPONSE_CHARS - full.length)
-          )
-          if (chunk) {
-            full += chunk
-            onDelta(chunk)
-          }
-        }
-      }
+      for (const rawLine of lines) processLine(rawLine)
     }
+    buffer += decoder.decode()
+    if (buffer.trim()) processLine(buffer)
   } finally {
     reader.releaseLock()
   }
@@ -461,6 +468,7 @@ class LocalChatController {
       if (record.cancelled) {
         this.emit({
           scope: "local-chat",
+          accountKey: acct,
           type: "cancelled",
           runId,
           sessionId: sid,
@@ -480,6 +488,7 @@ class LocalChatController {
         accumulated += delta
         this.emit({
           scope: "local-chat",
+          accountKey: acct,
           type: "delta",
           runId,
           sessionId: sid,
@@ -525,6 +534,10 @@ class LocalChatController {
             } else {
               coalesced.push({ role: m.role, content: m.content })
             }
+          }
+          // Anthropic requires the conversation to begin with a user message.
+          while (coalesced.length > 0 && coalesced[0].role !== "user") {
+            coalesced.shift()
           }
           finalText = await streamAnthropicMessages({
             baseUrl: resolvedEnvSpec.baseUrl,
@@ -585,6 +598,7 @@ class LocalChatController {
       if (record.cancelled) {
         this.emit({
           scope: "local-chat",
+          accountKey: acct,
           type: "cancelled",
           runId,
           sessionId: sid,
@@ -612,6 +626,7 @@ class LocalChatController {
       })
       this.emit({
         scope: "local-chat",
+        accountKey: acct,
         type: "done",
         runId,
         sessionId: sid,
@@ -629,6 +644,7 @@ class LocalChatController {
       if (record.cancelled || controller.signal.aborted) {
         this.emit({
           scope: "local-chat",
+          accountKey: acct,
           type: "cancelled",
           runId,
           sessionId: sid,
@@ -646,6 +662,7 @@ class LocalChatController {
         error instanceof Error ? error.message : "Local chat turn failed."
       this.emit({
         scope: "local-chat",
+        accountKey: acct,
         type: "error",
         runId,
         sessionId: sid,

@@ -235,29 +235,50 @@ async function getDesktopTrialAuth() {
 export async function provisionDesktopFreeTrialSession(
   options: { signal?: AbortSignal } = {}
 ): Promise<DesktopFreeInferenceSession> {
-  if (inFlightTrialProvision) {
-    return inFlightTrialProvision
+  if (options.signal?.aborted) throw new DesktopWalletCancelledError()
+  let run = inFlightTrialProvision
+  if (!run) {
+    // Share the provisioning work across concurrent callers without tying the
+    // shared request to any single caller's abort signal.
+    run = (async () => {
+      const walletSession = await signInWithDesktopWallet()
+      const trialAuth = await getDesktopTrialAuth()
+      try {
+        const credential = await signInWithCustomToken(
+          trialAuth,
+          walletSession.customToken
+        )
+        const idToken = await credential.user.getIdToken()
+        return await createDesktopFreeInferenceSession(idToken)
+      } finally {
+        await trialAuth.signOut().catch(() => undefined)
+      }
+    })()
+    inFlightTrialProvision = run
+    void run.finally(() => {
+      if (inFlightTrialProvision === run) inFlightTrialProvision = null
+    })
   }
-  const run = (async () => {
-    const walletSession = await signInWithDesktopWallet(options)
-    const trialAuth = await getDesktopTrialAuth()
-    try {
-      const credential = await signInWithCustomToken(
-        trialAuth,
-        walletSession.customToken
-      )
-      const idToken = await credential.user.getIdToken()
-      return await createDesktopFreeInferenceSession(idToken)
-    } finally {
-      await trialAuth.signOut().catch(() => undefined)
+  const signal = options.signal
+  if (!signal) return run
+  return await new Promise<DesktopFreeInferenceSession>((resolve, reject) => {
+    const onAbort = () => reject(new DesktopWalletCancelledError())
+    if (signal.aborted) {
+      onAbort()
+      return
     }
-  })()
-  inFlightTrialProvision = run
-  try {
-    return await run
-  } finally {
-    if (inFlightTrialProvision === run) inFlightTrialProvision = null
-  }
+    signal.addEventListener("abort", onAbort, { once: true })
+    run.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        resolve(value)
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort)
+        reject(err)
+      }
+    )
+  })
 }
 
 /** Settings: link a browser-wallet coldkey to the signed-in account. */

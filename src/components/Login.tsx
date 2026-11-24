@@ -320,25 +320,29 @@ const LoginForm = (props: LoginFormProps) => {
   const handleDesktopDittoSignIn = async () => {
     if (isAuthBusy()) return
     const run = ++desktopAuthRunId
+    desktopAuthAbort?.abort()
     const abort = new AbortController()
     desktopAuthAbort = abort
     const code = generateDesktopPairingCode()
     setDesktopAuthCode(code)
     setDesktopAuthLoading(true)
+    let establishedUid: string | null = null
     try {
       const outcome = await runDesktopDittoSignIn(code)
       if (run !== desktopAuthRunId || abort.signal.aborted) {
+        abort.abort()
         // Only sign out if this stale run's user is still the active Firebase
         // user; never sign out a newer sign-in that completed in the meantime.
         if (
           outcome.ok &&
           getActiveAuth().currentUser?.uid === outcome.user.uid
         ) {
-          await signOut()
+          await signOut().catch(() => undefined)
         }
         return
       }
       if (outcome.ok) {
+        establishedUid = outcome.user.uid
         await handlePostSocialSignIn(outcome.user, "ditto_auth", undefined, {
           signal: abort.signal,
         })
@@ -351,6 +355,9 @@ const LoginForm = (props: LoginFormProps) => {
       }
     } catch {
       if (run !== desktopAuthRunId || abort.signal.aborted) return
+      if (establishedUid && getActiveAuth().currentUser?.uid === establishedUid) {
+        await signOut().catch(() => undefined)
+      }
       toast.error(
         t(msg("Could not complete sign-in in your browser. Try again."))
       )

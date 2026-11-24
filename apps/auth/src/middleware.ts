@@ -319,6 +319,7 @@ export default async function authMiddleware(
         handoff.data.userID !== actingUserID
       ) {
         const page = await loadAuthPage(context, target, initialSession)
+        page.path = "/desktop-sign-in"
         page.error = publicError(
           msg("Couldn't complete desktop sign-in. Try again."),
           handoff

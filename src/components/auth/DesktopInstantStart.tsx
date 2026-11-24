@@ -72,7 +72,11 @@ export function DesktopInstantStart(props: {
       const session = await signInWithDesktopWallet({ signal: current.signal })
       await props.onSession(session, current.signal)
     } catch (caught) {
-      if (caught instanceof DesktopWalletCancelledError) return
+      if (
+        caught instanceof DesktopWalletCancelledError ||
+        (caught instanceof DOMException && caught.name === "AbortError")
+      )
+        return
       const ue = toUserFacingError(caught, t, {
         operation: t(msg("Couldn't start Ditto")),
       })

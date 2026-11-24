@@ -49,11 +49,15 @@ export async function runDesktopDittoSignIn(
   ) {
     return { ok: false, code: "failed" }
   }
-  const credential = await signInWithCustomToken(
-    getActiveAuth(),
-    result.customToken
-  )
-  return { ok: true, user: credential.user }
+  try {
+    const credential = await signInWithCustomToken(
+      getActiveAuth(),
+      result.customToken
+    )
+    return { ok: true, user: credential.user }
+  } catch {
+    return { ok: false, code: "failed" }
+  }
 }
 
 export function cancelDesktopDittoSignIn(): void {

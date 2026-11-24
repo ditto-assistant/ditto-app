@@ -195,7 +195,11 @@ class CapabilityRuntime {
         onStatus: (status) => this.emit({ scope: "engines", ...status }),
       })
     this.localChat = new LocalChatController({
-      emit: (event) => this.emit(event),
+      emit: (event) => {
+        if (event.accountKey && event.accountKey !== this.active?.key) return
+        const { accountKey: _acct, ...publicEvent } = event
+        this.emit(publicEvent)
+      },
     })
   }
   account(uid) {
@@ -249,6 +253,7 @@ class CapabilityRuntime {
       this.task.cancelled = true
       cancelLocalTask(this.task.child)
     }
+    this.localChat.cancel(undefined, context.key)
     for (const key of [...this.terminal.sessions.keys()])
       if (key.startsWith(`${context.key.slice(0, 12)}:`))
         this.terminal.close(key)
@@ -550,14 +555,18 @@ class CapabilityRuntime {
           throw new Error("Enter a valid memory note.")
         const engine = await this.harness(context)
         if (engine) {
-          return engine.saveMemory({
-            userId: "local",
-            sessionId:
-              typeof note.sessionId === "string" ? note.sessionId : "notes",
-            prompt,
-            response: response || prompt,
-            source: "desktop-local-note",
-          })
+          try {
+            return await engine.saveMemory({
+              userId: "local",
+              sessionId:
+                typeof note.sessionId === "string" ? note.sessionId : "notes",
+              prompt,
+              response: response || prompt,
+              source: "desktop-local-note",
+            })
+          } catch {
+            // Fall through to the local SQLite store so the note is not lost.
+          }
         }
         const saved = store.get().addDoc(
           "local-note",

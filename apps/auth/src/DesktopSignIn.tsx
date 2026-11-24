@@ -75,11 +75,13 @@ export default function DesktopSignIn(props: { page: AuthPageData }) {
                 <p
                   class="font-mono text-3xl font-semibold tracking-[0.3em]"
                   data-testid="desktop-pairing-code"
-                  aria-label={t(msg("Pairing code {{code}}"), {
-                    code: req().pairingCode.split("").join(" "),
-                  })}
                 >
-                  {req().pairingCode}
+                  <span aria-hidden="true">{req().pairingCode}</span>
+                  <span class="sr-only">
+                    {t(msg("Pairing code {{code}}"), {
+                      code: req().pairingCode.split("").join(" "),
+                    })}
+                  </span>
                 </p>
                 <Button type="submit" class="h-11 w-full font-semibold">
                   <T>Continue to Ditto Desktop</T>

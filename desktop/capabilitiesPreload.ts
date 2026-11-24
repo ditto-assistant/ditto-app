@@ -52,8 +52,8 @@ export const capabilitiesBridge = {
   omnisynthSetChatAccess: (uid: string, enabled: boolean) => call("omnisynth.set-chat-access", uid, enabled),
   omnisynthRelayLink: (uid: string, token: string, apiBase: string) => call("omnisynth.link", uid, token, apiBase),
   omnisynthRelayUnlink: (uid: string) => call("omnisynth.unlink", uid),
-  localChatEnv: (uid = "local") => call("localChat.env", uid),
-  localChatHistory: (uid = "local", sessionId?: string) =>
+  localChatEnv: (uid: string) => call("localChat.env", uid),
+  localChatHistory: (uid: string, sessionId?: string) =>
     call("localChat.history", uid, sessionId),
   localChatSend: (
     uid: string,
@@ -64,7 +64,7 @@ export const capabilitiesBridge = {
       trialSession?: { baseUrl: string; apiKey: string; model: string }
     }
   ) => call("localChat.send", uid, request),
-  localChatCancel: (uid = "local", sessionId?: string) =>
+  localChatCancel: (uid: string, sessionId?: string) =>
     call("localChat.cancel", uid, sessionId),
   localChatSaveMemory: (
     uid: string,
