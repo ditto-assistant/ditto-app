@@ -76,11 +76,17 @@ vi.mock("@/lib/liveDockObstacles", () => ({
   registerComposerOccluder: vi.fn(),
 }))
 
-const disconnectLiveView = () =>
+const disconnectLiveView = () => {
+  const iframe = document.querySelector("iframe") as HTMLIFrameElement | null
   fireEvent(
     window,
-    new MessageEvent("message", { data: "browserbase-disconnected" })
+    new MessageEvent("message", {
+      data: "browserbase-disconnected",
+      origin: "https://www.browserbase.com",
+      source: iframe?.contentWindow ?? null,
+    })
   )
+}
 
 afterEach(() => {
   cleanup()
@@ -495,16 +501,21 @@ describe("BrowserSurface computer desktop mode", () => {
       "Remote computer desktop"
     )) as HTMLIFrameElement
 
-    // Wrong source / wrong origin must not mark disconnected.
-    fireEvent(
-      window,
-      new MessageEvent("message", {
-        data: "ditto-desktop-disconnected",
-        origin: "https://evil.example",
-        source: window,
-      })
-    )
-    expect(screen.queryByText(/session ended|disconnected/i)).toBeNull()
+    // Wrong source / wrong origin must not mark disconnected for either event.
+    for (const data of [
+      "ditto-desktop-disconnected",
+      "browserbase-disconnected",
+    ]) {
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          data,
+          origin: "https://evil.example",
+          source: window,
+        })
+      )
+    }
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull()
 
     // Exact iframe source + expected origin marks disconnected.
     fireEvent(

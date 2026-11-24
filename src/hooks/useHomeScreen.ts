@@ -123,12 +123,19 @@ const requestFriends = () => setMainSurface("friends")
 const requestStudio = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
-const requestBrowser = (session?: BrowserSession) => {
+const applyRequestedBrowserSession = (session?: BrowserSession) => {
   if (session && typeof session === "object" && "id" in session) {
-    setRequestedBrowserSession(session)
+    setRequestedBrowserSession((prev) =>
+      prev && prev.id === session.id && prev.mode === session.mode
+        ? prev
+        : session
+    )
   } else {
     setRequestedBrowserSession(undefined)
   }
+}
+const requestBrowser = (session?: BrowserSession) => {
+  applyRequestedBrowserSession(session)
   setBrowserAutoOpenSuppressed(false)
   setBrowserOpen(true)
 }
@@ -140,11 +147,7 @@ const closeBrowser = () => {
 /** Open the live browser/computer desktop for an agent-driven tool call. */
 const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
-  if (session && typeof session === "object" && "id" in session) {
-    setRequestedBrowserSession(session)
-  } else {
-    setRequestedBrowserSession(undefined)
-  }
+  applyRequestedBrowserSession(session)
   setBrowserOpen(true)
 }
 /** A new user turn earns a fresh auto-open. */

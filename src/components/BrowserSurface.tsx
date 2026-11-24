@@ -311,23 +311,25 @@ export default function BrowserSurface() {
   }
 
   const handleMessage = (event: MessageEvent) => {
-    if (event.data === "browserbase-disconnected") {
-      setDisconnected(true)
+    if (
+      event.data !== "browserbase-disconnected" &&
+      event.data !== "ditto-desktop-disconnected"
+    ) {
       return
     }
-    if (event.data === "ditto-desktop-disconnected") {
-      const frame = liveViewFrame()
-      const current = viewSession()
-      if (!frame || !current || event.source !== frame.contentWindow) return
-      try {
-        const expectedOrigin = new URL(viewURL(current), window.location.origin)
-          .origin
-        if (event.origin !== expectedOrigin) return
-      } catch {
-        return
-      }
-      setDisconnected(true)
+    const frame = liveViewFrame()
+    const current = viewSession()
+    if (!frame || !current || event.source !== frame.contentWindow) return
+    const allowedOrigins = new Set<string>(["https://www.browserbase.com"])
+    try {
+      allowedOrigins.add(
+        new URL(viewURL(current), window.location.origin).origin
+      )
+    } catch {
+      return
     }
+    if (!allowedOrigins.has(event.origin)) return
+    setDisconnected(true)
   }
 
   onSettled(() => {
