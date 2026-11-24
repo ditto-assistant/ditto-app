@@ -22,6 +22,7 @@ const {
   LocalChatController,
   listLocalChatHistory,
 } = require("./src/local-chat.cjs")
+const { T3CliClient } = require("./src/t3-cli.cjs")
 const { startPiTask } = require("./pi-runner.cjs")
 
 const LOGIN_ARGS = {
@@ -201,6 +202,7 @@ class CapabilityRuntime {
         this.emit(publicEvent)
       },
     })
+    this.t3 = new T3CliClient()
   }
   account(uid) {
     const key = accountKey(uid)
@@ -581,6 +583,36 @@ class CapabilityRuntime {
           new Date().toISOString()
         )
         return { saved: Boolean(saved), fallback: true }
+      }
+      case "t3.status":
+        return this.t3.status()
+      case "t3.threads":
+        // Always scope to the account's main-process-validated workspace folder;
+        // the renderer never picks arbitrary filesystem paths.
+        return this.t3.listThreads({ project: this.workspace(context) })
+      case "t3.start": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.t3.startThread({
+          project: this.workspace(context),
+          message: req.message,
+          title: req.title,
+          worktree: req.worktree,
+          branch: req.branch,
+        })
+      }
+      case "t3.send": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.t3.sendThread({
+          threadId: req.threadId,
+          message: req.message,
+        })
+      }
+      case "t3.show": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.t3.showThread({
+          threadId: req.threadId,
+          messages: req.messages,
+        })
       }
       default:
         throw new Error("Unsupported local operation.")

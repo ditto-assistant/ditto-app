@@ -145,6 +145,20 @@ export type DesktopCapabilityEvent =
   | { scope: "browser"; type?: "open"; status?: DesktopBrowserStatus }
   | { scope: "engines"; provider: string; updating: boolean; detail: string }
 
+export interface DesktopT3Status {
+  available: boolean
+  binaryPath: string | null
+  status: Record<string, unknown> | null
+  error?: string
+}
+
+export interface DesktopT3ThreadSummary {
+  id: string
+  title?: string
+  state?: string
+  updatedAt?: string
+}
+
 type Call<T> = Promise<DesktopCapabilityResult<T>>
 type Bounds = { x: number; y: number; width: number; height: number }
 
@@ -181,6 +195,27 @@ export interface DesktopCapabilitiesBridge {
     uid: string,
     note: { sessionId?: string; prompt: string; response?: string }
   ): Call<unknown>
+  t3Status?(uid: string): Call<DesktopT3Status>
+  t3ListThreads?(
+    uid: string
+  ): Call<{ threads: DesktopT3ThreadSummary[]; raw?: unknown }>
+  t3StartThread?(
+    uid: string,
+    request: {
+      message: string
+      title?: string
+      worktree?: string
+      branch?: string
+    }
+  ): Call<Record<string, unknown>>
+  t3SendThread?(
+    uid: string,
+    request: { threadId: string; message: string }
+  ): Call<Record<string, unknown>>
+  t3ShowThread?(
+    uid: string,
+    request: { threadId: string; messages?: number }
+  ): Call<Record<string, unknown>>
   memoryChooseRoot(uid: string): Call<string[] | null>
   memoryRemoveRoot(uid: string, root: string): Call<string[]>
   memoryExport(uid: string): Call<{ records: number }>

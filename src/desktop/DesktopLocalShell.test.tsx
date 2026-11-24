@@ -14,6 +14,14 @@ describe("DesktopLocalShell", () => {
       ok: false,
       code: "cancelled",
     })
+    const t3ListThreads = vi.fn().mockResolvedValue({
+      ok: true,
+      value: { threads: [{ id: "thr-42", title: "Ship desktop T3", state: "idle" }] },
+    })
+    const t3StartThread = vi.fn().mockResolvedValue({
+      ok: true,
+      value: { id: "thr-43" },
+    })
     ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
       platform: "electron",
       auth: {
@@ -59,6 +67,8 @@ describe("DesktopLocalShell", () => {
           ok: true,
           value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
         }),
+        t3ListThreads,
+        t3StartThread,
         onEvent: () => () => {},
       },
     }
@@ -84,6 +94,23 @@ describe("DesktopLocalShell", () => {
     const inlinePrompt = getByTestId("cloud-feature-inline-prompt")
     expect(inlinePrompt.textContent).toContain("Cloud Workflows")
     expect(inlinePrompt.textContent).toContain("Sign in with Ditto")
+
+    // Native T3 Code CLI panel appears when t3Detected is true and dispatches tasks.
+    await waitFor(() => {
+      expect(getByTestId("desktop-t3-panel").textContent).toContain(
+        "Ship desktop T3"
+      )
+    })
+    const t3Input = getByTestId("t3-dispatch-input") as HTMLInputElement
+    await fireEvent.input(t3Input, {
+      target: { value: "Refactor local chat tests" },
+    })
+    await fireEvent.click(getByTestId("t3-dispatch-submit"))
+    await waitFor(() => {
+      expect(t3StartThread).toHaveBeenCalledWith("local", {
+        message: "Refactor local chat tests",
+      })
+    })
   })
 
   it("concatenates delta-only chunks and cancels the original running session when switching sessions", async () => {
