@@ -749,36 +749,37 @@ const FullApp = () => {
                     <ComposeProvider>
                       <ReadAloudProvider>
                         <MemoryNodeViewerProvider>
-                          <ModalProvider registry={modalRegistry}>
-                            <BookmarkProvider>
-                              <SimulatorSnapshotController />
-                              <DesktopCommandController />
-                              <Show
-                                when={
-                                  window.dittoDesktop?.capabilities
-                                    ?.omnisynthRelayLink
-                                }
-                              >
-                                <Loading fallback={null}>
-                                  <DesktopMusicController />
-                                </Loading>
-                              </Show>
-                              <Show when={window.dittoDesktop?.computerLive}>
-                                <Loading fallback={null}>
-                                  <DesktopComputerController />
-                                </Loading>
-                              </Show>
-                              <NativeNotificationsController />
-                              <AwayDigestController />
-                              <WebPushNotificationsController />
-                              <TimezoneSync />
-                              <TermsSendHoldSync />
-                              <ReferralClaimSync />
-                              <MemoryLinkHandler />
-                              <ComposeModal />
-                              <FullAppRouter />
-                              <FeedbackCommentModalHost />
-                            </BookmarkProvider>
+                          <ModalProvider
+                            registry={modalRegistry}
+                            contentProvider={BookmarkProvider}
+                          >
+                            <SimulatorSnapshotController />
+                            <DesktopCommandController />
+                            <Show
+                              when={
+                                window.dittoDesktop?.capabilities
+                                  ?.omnisynthRelayLink
+                              }
+                            >
+                              <Loading fallback={null}>
+                                <DesktopMusicController />
+                              </Loading>
+                            </Show>
+                            <Show when={window.dittoDesktop?.computerLive}>
+                              <Loading fallback={null}>
+                                <DesktopComputerController />
+                              </Loading>
+                            </Show>
+                            <NativeNotificationsController />
+                            <AwayDigestController />
+                            <WebPushNotificationsController />
+                            <TimezoneSync />
+                            <TermsSendHoldSync />
+                            <ReferralClaimSync />
+                            <MemoryLinkHandler />
+                            <ComposeModal />
+                            <FullAppRouter />
+                            <FeedbackCommentModalHost />
                           </ModalProvider>
                         </MemoryNodeViewerProvider>
                       </ReadAloudProvider>
