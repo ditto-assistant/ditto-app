@@ -283,6 +283,7 @@ export default async function authMiddleware(
         field(form, "actingUserID") || initialSession?.userID || ""
       if (!parsed) {
         const page = await loadAuthPage(context, target, initialSession)
+        page.path = "/desktop-sign-in"
         page.error = publicError(
           msg("This desktop sign-in link expired. Start again from Ditto Desktop.")
         )

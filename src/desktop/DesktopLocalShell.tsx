@@ -13,7 +13,7 @@ import {
   Workflow,
   Zap,
 } from "lucide-solid"
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Wordmark } from "@/components/shell/Brand"
 import { msg, T, useT } from "@/i18n"
@@ -106,6 +106,14 @@ export default function DesktopLocalShell() {
   const [errorText, setErrorText] = createSignal<string | null>(null)
 
   let cachedTrialSession: DesktopFreeInferenceSession | null = null
+  let unsubscribeCapabilities: (() => void) | undefined
+  let signInRunId = 0
+
+  onCleanup(() => {
+    unsubscribeCapabilities?.()
+    unsubscribeCapabilities = undefined
+    if (signingIn()) cancelDesktopDittoSignIn()
+  })
 
   const activeEngine = createMemo<DesktopLocalEngine | null>(() => {
     const currentEnv = env()
@@ -157,9 +165,11 @@ export default function DesktopLocalShell() {
     void refreshHistory()
     void refreshMemories()
 
-    const unsubscribe = window.dittoDesktop?.capabilities?.onEvent?.(
+    unsubscribeCapabilities?.()
+    unsubscribeCapabilities = window.dittoDesktop?.capabilities?.onEvent?.(
       (event: DesktopCapabilityEvent) => {
         if (event.scope === "local-chat") {
+          if (event.sessionId !== activeSessionId()) return
           if (event.type === "delta" && typeof event.text === "string") {
             setStreamingText(event.text)
           } else if (event.type === "done") {
@@ -181,19 +191,17 @@ export default function DesktopLocalShell() {
         }
       }
     )
-    return () => {
-      unsubscribe?.()
-      if (signingIn()) cancelDesktopDittoSignIn()
-    }
   })
 
   const handleSignInWithDitto = async () => {
     if (signingIn()) return
+    const run = ++signInRunId
     const code = generateDesktopPairingCode()
     setSignInCode(code)
     setSigningIn(true)
     try {
       const outcome = await runDesktopDittoSignIn(code)
+      if (run !== signInRunId) return
       if (!outcome.ok) {
         if (outcome.code !== "cancelled") {
           toast.error(
@@ -206,14 +214,18 @@ export default function DesktopLocalShell() {
         setActiveCloudPrompt(null)
       }
     } catch {
+      if (run !== signInRunId) return
       toast.error(t(msg("Could not complete Ditto sign-in. Try again.")))
     } finally {
-      setSigningIn(false)
-      setSignInCode(null)
+      if (run === signInRunId) {
+        setSigningIn(false)
+        setSignInCode(null)
+      }
     }
   }
 
   const handleCancelSignIn = () => {
+    signInRunId += 1
     cancelDesktopDittoSignIn()
     setSigningIn(false)
     setSignInCode(null)
@@ -243,11 +255,12 @@ export default function DesktopLocalShell() {
     setIsSending(true)
     setStreamingText("")
     const optimisticSessionId = activeSessionId() ?? crypto.randomUUID()
+    const optimisticMessageId = `optimistic-${Date.now()}`
     setActiveSessionId(optimisticSessionId)
     setMessages((prev) => [
       ...prev,
       {
-        id: `optimistic-${Date.now()}`,
+        id: optimisticMessageId,
         session_id: optimisticSessionId,
         role: "user",
         content: text,
@@ -255,6 +268,11 @@ export default function DesktopLocalShell() {
         created_at: new Date().toISOString(),
       },
     ])
+
+    const rollbackOptimistic = () => {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticMessageId))
+      if (!prompt().trim()) setPrompt(text)
+    }
 
     try {
       let trialSession:
@@ -275,6 +293,7 @@ export default function DesktopLocalShell() {
         ...(trialSession ? { trialSession } : {}),
       })
       if (!result.ok) {
+        rollbackOptimistic()
         setErrorText(
           t(msg("Could not run local reply. Check your engine or try again."))
         )
@@ -288,6 +307,7 @@ export default function DesktopLocalShell() {
       void refreshHistory(result.value.sessionId)
       void refreshMemories()
     } catch (err) {
+      rollbackOptimistic()
       setIsSending(false)
       setStreamingText("")
       setErrorText(
@@ -315,6 +335,7 @@ export default function DesktopLocalShell() {
       return
     }
     const result = await bridge.memorySearch(LOCAL_UID, trimmed)
+    if (memoryQuery().trim() !== trimmed) return
     if (result.ok) {
       const fromMatches = result.value.matches.map((m) => ({
         title: m.title || m.source,

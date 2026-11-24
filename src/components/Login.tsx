@@ -304,6 +304,7 @@ const LoginForm = (props: LoginFormProps) => {
     null
   )
   const [desktopAuthLoading, setDesktopAuthLoading] = createSignal(false)
+  let desktopAuthRunId = 0
   const useSingleButtonDesktopAuth = () =>
     getPlatformInfo().isDesktopApp &&
     typeof window.dittoDesktop?.auth?.dittoSignIn === "function"
@@ -317,11 +318,13 @@ const LoginForm = (props: LoginFormProps) => {
 
   const handleDesktopDittoSignIn = async () => {
     if (isAuthBusy()) return
+    const run = ++desktopAuthRunId
     const code = generateDesktopPairingCode()
     setDesktopAuthCode(code)
     setDesktopAuthLoading(true)
     try {
       const outcome = await runDesktopDittoSignIn(code)
+      if (run !== desktopAuthRunId) return
       if (outcome.ok) {
         await handlePostSocialSignIn(outcome.user, "ditto_auth")
       } else if (outcome.code !== "cancelled") {
@@ -332,12 +335,15 @@ const LoginForm = (props: LoginFormProps) => {
         )
       }
     } catch {
+      if (run !== desktopAuthRunId) return
       toast.error(
         t(msg("Could not complete sign-in in your browser. Try again."))
       )
     } finally {
-      setDesktopAuthLoading(false)
-      setDesktopAuthCode(null)
+      if (run === desktopAuthRunId) {
+        setDesktopAuthLoading(false)
+        setDesktopAuthCode(null)
+      }
     }
   }
   const [verificationMessage, setVerificationMessage] = createSignal("")
@@ -2144,6 +2150,7 @@ const LoginForm = (props: LoginFormProps) => {
                       variant="ghost"
                       class="w-full"
                       onClick={() => {
+                        desktopAuthRunId += 1
                         cancelDesktopDittoSignIn()
                         setDesktopAuthLoading(false)
                         setDesktopAuthCode(null)

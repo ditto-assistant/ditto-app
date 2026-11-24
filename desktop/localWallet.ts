@@ -249,6 +249,12 @@ const MAX_CHALLENGE_LENGTH = 512
  * Anything else (another purpose, another key, a transaction payload) is
  * refused, so the renderer cannot make this key sign arbitrary bytes.
  */
+const SIGN_IN_CHALLENGE_DOMAIN = /^[A-Za-z0-9.:-]{1,128}$/
+const SIGN_IN_CHALLENGE_CHAIN = /^[A-Za-z0-9:_-]{1,80}$/
+const SIGN_IN_CHALLENGE_NONCE = /^[A-Za-z0-9_-]{8,128}$/
+const SIGN_IN_CHALLENGE_EXPIRES =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
+
 export function isSignInChallenge(message: unknown, address: string): boolean {
   if (typeof message !== "string") return false
   if (message.length === 0 || message.length > MAX_CHALLENGE_LENGTH)
@@ -257,12 +263,32 @@ export function isSignInChallenge(message: unknown, address: string): boolean {
     const code = message.charCodeAt(index)
     if (code < 0x20 || code === 0x7f) return false
   }
-  return (
-    message.startsWith("Sign in to Ditto (") &&
-    message.includes(`) as ${address} | purpose: sign-in | `) &&
-    message.endsWith(" | no transaction, no fee") &&
-    message.split(" | purpose: ").length === 2
+  const parts = message.split(" | ")
+  if (parts.length !== 6) return false
+  const [header, purpose, chain, nonce, expires, footer] = parts
+  if (purpose !== "purpose: sign-in" || footer !== "no transaction, no fee")
+    return false
+  if (!header.startsWith("Sign in to Ditto (")) return false
+  const marker = `) as ${address}`
+  if (!header.endsWith(marker)) return false
+  const domain = header.slice("Sign in to Ditto (".length, -marker.length)
+  if (!SIGN_IN_CHALLENGE_DOMAIN.test(domain)) return false
+  if (
+    !chain.startsWith("chain: ") ||
+    !SIGN_IN_CHALLENGE_CHAIN.test(chain.slice("chain: ".length))
   )
+    return false
+  if (
+    !nonce.startsWith("nonce: ") ||
+    !SIGN_IN_CHALLENGE_NONCE.test(nonce.slice("nonce: ".length))
+  )
+    return false
+  if (
+    !expires.startsWith("expires: ") ||
+    !SIGN_IN_CHALLENGE_EXPIRES.test(expires.slice("expires: ".length))
+  )
+    return false
+  return true
 }
 
 // --- storage -------------------------------------------------------------

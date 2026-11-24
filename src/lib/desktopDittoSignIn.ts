@@ -24,7 +24,12 @@ export async function runDesktopDittoSignIn(
   if (!dittoSignIn) {
     return { ok: false, code: "unsupported" }
   }
-  const result = await dittoSignIn({ pairingCode })
+  let result: Awaited<ReturnType<typeof dittoSignIn>>
+  try {
+    result = await dittoSignIn({ pairingCode })
+  } catch {
+    return { ok: false, code: "failed" }
+  }
   if (!result || !result.ok) {
     return {
       ok: false,
@@ -33,6 +38,12 @@ export async function runDesktopDittoSignIn(
           ? result.code
           : "failed",
     }
+  }
+  if (
+    typeof result.customToken !== "string" ||
+    !result.customToken.trim()
+  ) {
+    return { ok: false, code: "failed" }
   }
   const credential = await signInWithCustomToken(
     getActiveAuth(),

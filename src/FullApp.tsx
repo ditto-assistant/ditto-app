@@ -796,26 +796,32 @@ export default FullApp
 
 function MainAppEntry() {
   const { user, isLoading } = useAuth()
+  const desktopHydrating = () => isDesktopApp() && isLoading()
   const desktopLocalFirst = () =>
     isDesktopApp() && !isLoading() && !canAccessAuthenticatedRoutes(user())
 
   return (
-    <Show
-      when={!desktopLocalFirst()}
-      fallback={
-        <Loading fallback={<AppSkeleton />}>
-          <DesktopLocalShell />
-        </Loading>
-      }
-    >
-      <Loading fallback={<AppSkeleton />}>
-        <RegionGate>
-          <AuthenticatedRoute preserveRedirect={false}>
-            <ShellRoute />
-          </AuthenticatedRoute>
-        </RegionGate>
-      </Loading>
-    </Show>
+    <Loading fallback={<AppSkeleton />}>
+      <RegionGate>
+        <Show
+          when={!desktopHydrating()}
+          fallback={<AppSkeleton />}
+        >
+          <Show
+            when={!desktopLocalFirst()}
+            fallback={
+              <Loading fallback={<AppSkeleton />}>
+                <DesktopLocalShell />
+              </Loading>
+            }
+          >
+            <AuthenticatedRoute preserveRedirect={false}>
+              <ShellRoute />
+            </AuthenticatedRoute>
+          </Show>
+        </Show>
+      </RegionGate>
+    </Loading>
   )
 }
 

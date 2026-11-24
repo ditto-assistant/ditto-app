@@ -57,8 +57,11 @@ export const localWalletPreload = Object.freeze({
     return result(await ipcRenderer.invoke(CHANNEL, "address"), isAddress)
   },
   async signChallenge(message: string): Promise<WalletResult<string>> {
+    if (typeof message !== "string") {
+      return { ok: false, code: "refused" }
+    }
     return result(
-      await ipcRenderer.invoke(CHANNEL, "sign-challenge", String(message)),
+      await ipcRenderer.invoke(CHANNEL, "sign-challenge", message),
       isSignature
     )
   },
