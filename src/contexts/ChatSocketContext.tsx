@@ -627,12 +627,29 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // The worker only marks a row completed after PromptV2 persisted the
         // conversation pair, so a matching live slot can safely hydrate from the
         // feed now. Keep the synthetic row visible until that refetch succeeds.
+        const progressTurnKey = (identity?: {
+          streamID?: string
+          turnID?: string
+          clientMessageID?: string
+        }) =>
+          identity?.streamID ||
+          identity?.turnID ||
+          identity?.clientMessageID ||
+          undefined
+
         if (event.type === "message" && event.status === "completed") {
           const sessionID = event.agentID || event.threadID
           const progressSessionID = streamSessionIDForEvent(event) || sessionID
+          const completedTurnKey =
+            event.streamID ||
+            event.turnID ||
+            event.messageID ||
+            event.id ||
+            undefined
           if (progressSessionID) {
             clearChatProgress(progressSessionID, event.graphID, {
               suppressUntilStart: true,
+              turnKey: completedTurnKey,
             })
           }
           if (sessionID) {
@@ -651,9 +668,16 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // will come for the placeholder its send opened.
           const sessionID = event.agentID || event.threadID
           const progressSessionID = streamSessionIDForEvent(event) || sessionID
+          const terminalTurnKey =
+            event.streamID ||
+            event.turnID ||
+            event.messageID ||
+            event.id ||
+            undefined
           if (progressSessionID) {
             clearChatProgress(progressSessionID, event.graphID, {
               suppressUntilStart: true,
+              turnKey: terminalTurnKey,
             })
           }
           if (sessionID) {
@@ -704,8 +728,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (streamPlan.kind === "stream") {
           // Live token rendering for a queued turn on the active thread. The WS
           // stream mirrors the SSE surface, including visible reasoning deltas.
+          const turnKey = progressTurnKey(streamPlan.identity)
           if (streamPlan.phase === "start") {
-            beginChatProgressTurn(streamPlan.sessionId, streamPlan.graphId)
+            beginChatProgressTurn(
+              streamPlan.sessionId,
+              streamPlan.graphId,
+              turnKey
+            )
             conversation.startRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
@@ -716,6 +745,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           } else if (streamPlan.phase === "content") {
             clearChatProgress(streamPlan.sessionId, streamPlan.graphId, {
               suppressUntilStart: true,
+              turnKey,
             })
             conversation.appendRemoteStream(
               streamPlan.sessionId,
@@ -748,7 +778,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             applyChatProgressEvent(
               streamPlan.sessionId,
               streamPlan.graphId,
-              streamPlan.data
+              streamPlan.data,
+              turnKey
             )
           } else if (streamPlan.phase === "prompt-moderation") {
             conversation.flagRemoteInputForAndroidModeration(
@@ -841,6 +872,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (streamPlan.kind === "rehydrate") {
           clearChatProgress(streamPlan.sessionId, streamPlan.graphId, {
             suppressUntilStart: true,
+            turnKey: progressTurnKey(streamPlan.identity),
           })
           // Clear any live slot we were rendering for this session so the
           // refetched durable pair replaces the stream with no ghost/dupe (no-op

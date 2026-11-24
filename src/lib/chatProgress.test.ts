@@ -136,15 +136,69 @@ describe("chatProgress store", () => {
     flush()
     expect(activeChatProgress("thread-s", "kg-1")).toBeUndefined()
 
-    beginChatProgressTurn("thread-s", "kg-1")
-    applyChatProgressEvent("thread-s", "kg-1", {
-      summary: "Next turn thinking",
-      icons: [],
-      seq: 1,
-    })
+    beginChatProgressTurn("thread-s", "kg-1", "turn-2")
+    applyChatProgressEvent(
+      "thread-s",
+      "kg-1",
+      {
+        summary: "Next turn thinking",
+        icons: [],
+        seq: 1,
+      },
+      "turn-2"
+    )
     flush()
     expect(activeChatProgress("thread-s", "kg-1")?.summary).toBe(
       "Next turn thinking"
+    )
+  })
+
+  it("ignores stale completions/frames from turn A while turn B runs, and accepts turn B even if stream.start was missed", () => {
+    beginChatProgressTurn("thread-t", "kg-1", "turn-a")
+    applyChatProgressEvent(
+      "thread-t",
+      "kg-1",
+      { summary: "Turn A working", icons: ["gmail"], seq: 5 },
+      "turn-a"
+    )
+
+    // Turn B starts; a delayed completion or delayed frame from Turn A must not disturb Turn B.
+    beginChatProgressTurn("thread-t", "kg-1", "turn-b")
+    applyChatProgressEvent(
+      "thread-t",
+      "kg-1",
+      { summary: "Turn A late frame", icons: ["gmail"], seq: 6 },
+      "turn-a"
+    )
+    applyChatProgressEvent(
+      "thread-t",
+      "kg-1",
+      { summary: "Turn B reading docs", icons: ["googledocs"], seq: 1 },
+      "turn-b"
+    )
+    clearChatProgress("thread-t", "kg-1", {
+      suppressUntilStart: true,
+      turnKey: "turn-a",
+    })
+    flush()
+    expect(activeChatProgress("thread-t", "kg-1")?.summary).toBe(
+      "Turn B reading docs"
+    )
+
+    // Turn B finishes; Turn C arrives without a delivered stream.start frame and still shows progress.
+    clearChatProgress("thread-t", "kg-1", {
+      suppressUntilStart: true,
+      turnKey: "turn-b",
+    })
+    applyChatProgressEvent(
+      "thread-t",
+      "kg-1",
+      { summary: "Turn C without start", icons: ["slack"], seq: 1 },
+      "turn-c"
+    )
+    flush()
+    expect(activeChatProgress("thread-t", "kg-1")?.summary).toBe(
+      "Turn C without start"
     )
   })
 })

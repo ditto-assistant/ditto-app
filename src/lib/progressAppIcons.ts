@@ -103,10 +103,34 @@ const SLUG_ALIASES: Record<string, string> = {
 }
 
 // Module-level caches so rolling updates reuse resolved icon descriptors with
-// zero re-parsing or remounting. Dynamic catalog/fallback descriptors are keyed
-// by their resolved values so rotated catalog URLs/names take effect at once.
+// zero re-parsing or remounting. `resolvedCache` holds static bundled icons;
+// `dynamicDescriptorCache` holds at most one descriptor per slug (keyed by
+// slug with value fingerprint) so catalog/branded refreshes replace stale
+// entries in place without unbounded growth.
+const MAX_DYNAMIC_ICON_CACHE = 256
 const resolvedCache = new Map<string, ResolvedProgressIcon>()
-const dynamicDescriptorCache = new Map<string, ResolvedProgressIcon>()
+const dynamicDescriptorCache = new Map<
+  string,
+  { fingerprint: string; entry: ResolvedProgressIcon }
+>()
+
+function cacheDynamicDescriptor(
+  slug: string,
+  fingerprint: string,
+  build: () => ResolvedProgressIcon
+): ResolvedProgressIcon {
+  const existing = dynamicDescriptorCache.get(slug)
+  if (existing && existing.fingerprint === fingerprint) {
+    return existing.entry
+  }
+  const entry = build()
+  if (!existing && dynamicDescriptorCache.size >= MAX_DYNAMIC_ICON_CACHE) {
+    const oldest = dynamicDescriptorCache.keys().next().value
+    if (oldest !== undefined) dynamicDescriptorCache.delete(oldest)
+  }
+  dynamicDescriptorCache.set(slug, { fingerprint, entry })
+  return entry
+}
 
 export function normalizeProgressAppSlug(raw: string): string {
   const lower = raw.trim().toLowerCase()
@@ -137,13 +161,13 @@ export function resolveProgressAppIcon(
   ) => { name?: string; logo?: string } | undefined
 ): ResolvedProgressIcon {
   const slug = normalizeSlug(rawSlug)
-  const cached = resolvedCache.get(slug)
-  if (cached) return cached
 
   const bundledSvg = Object.hasOwn(BUNDLED_SVGS, slug)
     ? BUNDLED_SVGS[slug]
     : undefined
   if (bundledSvg) {
+    const cached = resolvedCache.get(slug)
+    if (cached) return cached
     const entry: ResolvedProgressIcon = {
       slug,
       label: bundledSvg.label,
@@ -157,6 +181,8 @@ export function resolveProgressAppIcon(
     ? BUNDLED_IMAGES[slug]
     : undefined
   if (bundledImg) {
+    const cached = resolvedCache.get(slug)
+    if (cached) return cached
     const entry: ResolvedProgressIcon = {
       slug,
       label: bundledImg.label,
@@ -170,45 +196,41 @@ export function resolveProgressAppIcon(
   const branded = brandedConnectorForKey(slug)
   const brandedUrl = brandedConnectorLogoURL(branded)
   if (branded && brandedUrl) {
-    const entry: ResolvedProgressIcon = {
+    return cacheDynamicDescriptor(
       slug,
-      label: branded.name,
-      imageUrl: brandedUrl,
-      svg: genericAppSvg,
-    }
-    resolvedCache.set(slug, entry)
-    return entry
+      `branded\0${branded.name}\0${brandedUrl}`,
+      () => ({
+        slug,
+        label: branded.name,
+        imageUrl: brandedUrl,
+        svg: genericAppSvg,
+      })
+    )
   }
 
   const catalog = catalogLogoLookup?.(slug)
   if (catalog?.logo) {
     const label = catalog.name || humanizeSlug(slug)
-    const cacheKey = `${slug}\0${label}\0${catalog.logo}`
-    const existing = dynamicDescriptorCache.get(cacheKey)
-    if (existing) return existing
-    const entry: ResolvedProgressIcon = {
+    return cacheDynamicDescriptor(
       slug,
-      label,
-      imageUrl: catalog.logo,
-      svg: genericAppSvg,
-    }
-    dynamicDescriptorCache.set(cacheKey, entry)
-    return entry
+      `catalog\0${label}\0${catalog.logo}`,
+      () => ({
+        slug,
+        label,
+        imageUrl: catalog.logo,
+        svg: genericAppSvg,
+      })
+    )
   }
 
   // Fallback glyph: preserve any catalog display name and reuse stable object
   // identity while still checking catalogLogoLookup on future calls.
   const fallbackLabel = catalog?.name || humanizeSlug(slug) || "App"
-  const fallbackKey = `${slug}\0${fallbackLabel}\0`
-  const existingFallback = dynamicDescriptorCache.get(fallbackKey)
-  if (existingFallback) return existingFallback
-  const fallbackEntry: ResolvedProgressIcon = {
+  return cacheDynamicDescriptor(slug, `fallback\0${fallbackLabel}`, () => ({
     slug,
     label: fallbackLabel,
     svg: genericAppSvg,
-  }
-  dynamicDescriptorCache.set(fallbackKey, fallbackEntry)
-  return fallbackEntry
+  }))
 }
 
 /** Test helper to reset module-level icon cache. */

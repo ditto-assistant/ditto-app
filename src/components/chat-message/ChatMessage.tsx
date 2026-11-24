@@ -1116,7 +1116,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     compactAssistant
                                     hideToolDetails={isAssistantBubble()}
                                     liveProgress={
-                                      isStreaming() && isAssistantBubble()
+                                      props.sessionId !== undefined &&
+                                      isStreaming() &&
+                                      isAssistantBubble()
                                         ? activeChatProgress(
                                             props.sessionId,
                                             props.kgID

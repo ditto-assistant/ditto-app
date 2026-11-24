@@ -6123,7 +6123,11 @@ export default function SendMessage(props: SendMessageProps) {
         ownedSubmission.dispatched = true
         ownedSubmission.pairID = optimisticPairID
         if (sameSubmissionAccount()) {
-          beginChatProgressTurn(targetThreadId, target.kgID)
+          beginChatProgressTurn(
+            targetThreadId,
+            target.kgID,
+            interactiveClientMessageID
+          )
         }
         try {
           await prompt({
@@ -6152,6 +6156,7 @@ export default function SendMessage(props: SendMessageProps) {
               if (!sameSubmissionAccount()) return
               clearChatProgress(targetThreadId, target.kgID, {
                 suppressUntilStart: true,
+                turnKey: interactiveClientMessageID,
               })
               updateOptimisticResponse(chunk)
             },
@@ -6182,7 +6187,12 @@ export default function SendMessage(props: SendMessageProps) {
             },
             onChatProgress: (progress) => {
               if (!sameSubmissionAccount()) return
-              applyChatProgressEvent(targetThreadId, target.kgID, progress)
+              applyChatProgressEvent(
+                targetThreadId,
+                target.kgID,
+                progress,
+                interactiveClientMessageID
+              )
             },
             onPairID: (id) => {
               if (!sameSubmissionAccount()) return
@@ -6255,6 +6265,7 @@ export default function SendMessage(props: SendMessageProps) {
           if (sameSubmissionAccount()) {
             clearChatProgress(targetThreadId, target.kgID, {
               suppressUntilStart: true,
+              turnKey: interactiveClientMessageID,
             })
           }
         }

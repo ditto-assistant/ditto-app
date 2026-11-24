@@ -17,6 +17,7 @@ export interface ChatProgressPayload {
 export interface ChatProgressState extends ChatProgressPayload {
   updateId: number
   at: number
+  turnKey?: string
 }
 
 const VALID_PHASES: ReadonlySet<string> = new Set([
@@ -82,22 +83,60 @@ const [progressByScope, setProgressByScope] = createSignal<
 // Synchronous mirror of the latest entry per scope so rapid same-tick
 // WebSocket frames enforce seq ordering before Solid 2 flushes signals.
 const latestByScope = new Map<string, ChatProgressState>()
-// Scopes where visible assistant text or turn completion already cleared
-// progress; suppress late/duplicate frames until a new turn starts.
-const suppressedScopes = new Set<string>()
+// Current active turn identity per scope (streamID / turnID / clientMessageID).
+const activeTurnByScope = new Map<string, string>()
+// Bounded per-scope set of turn keys whose visible text or terminal event
+// already ran; delayed frames for those turns are rejected without blocking
+// a subsequent turn whose `stream.start` was missed.
+const MAX_TERMINATED_TURNS_PER_SCOPE = 16
+const terminatedTurnsByScope = new Map<string, Set<string>>()
+// Fallback suppression when a turn has no turnKey at all.
+const suppressedTurnlessScopes = new Set<string>()
 
 let nextUpdateId = 0
 
+function normalizeTurnKey(turnKey?: string | null): string | undefined {
+  const trimmed = typeof turnKey === "string" ? turnKey.trim() : ""
+  return trimmed || undefined
+}
+
+function markTurnTerminated(scopeKey: string, turnKey: string): void {
+  let set = terminatedTurnsByScope.get(scopeKey)
+  if (!set) {
+    set = new Set()
+    terminatedTurnsByScope.set(scopeKey, set)
+  }
+  set.add(turnKey)
+  while (set.size > MAX_TERMINATED_TURNS_PER_SCOPE) {
+    const oldest = set.values().next().value
+    if (oldest === undefined) break
+    set.delete(oldest)
+  }
+}
+
 /**
  * Mark the start of a new turn on `(sessionId, graphId)`, lifting any prior
- * turn's post-content/post-completion suppression and clearing stale state.
+ * turn's post-content/post-completion suppression and recording the new turn's
+ * identity so delayed frames from an older turn cannot overwrite it.
  */
 export function beginChatProgressTurn(
   sessionId: string | null | undefined,
-  graphId: string | null | undefined
+  graphId: string | null | undefined,
+  turnKey?: string | null
 ): void {
   const key = progressScopeKey(graphId, sessionId)
-  suppressedScopes.delete(key)
+  const normalizedTurn = normalizeTurnKey(turnKey)
+  const prevTurn = activeTurnByScope.get(key)
+  if (prevTurn && normalizedTurn && prevTurn !== normalizedTurn) {
+    markTurnTerminated(key, prevTurn)
+  }
+  if (normalizedTurn) {
+    activeTurnByScope.set(key, normalizedTurn)
+    terminatedTurnsByScope.get(key)?.delete(normalizedTurn)
+  } else {
+    activeTurnByScope.delete(key)
+  }
+  suppressedTurnlessScopes.delete(key)
   latestByScope.delete(key)
   setProgressByScope((prev) => {
     if (!(key in prev)) return prev
@@ -115,14 +154,40 @@ export function beginChatProgressTurn(
 export function applyChatProgressEvent(
   sessionId: string | null | undefined,
   graphId: string | null | undefined,
-  raw: unknown
+  raw: unknown,
+  turnKey?: string | null
 ): ChatProgressState | null {
   const parsed = parseChatProgress(raw)
   if (!parsed) return null
   const key = progressScopeKey(graphId, sessionId)
-  if (suppressedScopes.has(key)) {
+  const incomingTurn = normalizeTurnKey(turnKey)
+  const activeTurn = activeTurnByScope.get(key)
+
+  if (incomingTurn) {
+    if (terminatedTurnsByScope.get(key)?.has(incomingTurn)) {
+      return null
+    }
+    if (activeTurn && activeTurn !== incomingTurn) {
+      // A newer turn with a missed `stream.start` can claim the scope only if
+      // the previous active turn has no live progress (already cleared); if
+      // another turn is actively displaying progress, reject out-of-turn frames
+      // unless the active turn was cleared.
+      if (latestByScope.has(key)) {
+        return null
+      }
+      markTurnTerminated(key, activeTurn)
+      activeTurnByScope.set(key, incomingTurn)
+      suppressedTurnlessScopes.delete(key)
+    } else if (!activeTurn) {
+      // First progress frame for a fresh turn whose `stream.start` wasn't
+      // delivered lifts turnless suppression once and binds the turn identity.
+      activeTurnByScope.set(key, incomingTurn)
+      suppressedTurnlessScopes.delete(key)
+    }
+  } else if (suppressedTurnlessScopes.has(key)) {
     return null
   }
+
   const existing = latestByScope.get(key)
   // Once a sequenced frame is active for a turn, ignore unsequenced frames so
   // they cannot erase stale-frame protection, and ignore duplicate/older seqs
@@ -134,6 +199,7 @@ export function applyChatProgressEvent(
   }
   const entry: ChatProgressState = {
     ...parsed,
+    turnKey: incomingTurn ?? activeTurn,
     updateId: ++nextUpdateId,
     at: Date.now(),
   }
@@ -144,19 +210,39 @@ export function applyChatProgressEvent(
 
 /**
  * Clear the live progress state for a thread (called when assistant text
- * begins streaming or the turn completes/fails/cancels). Pass
- * `suppressUntilStart: true` to ignore late/duplicate progress frames for the
- * finished turn until `beginChatProgressTurn` runs for the next turn.
+ * begins streaming or the turn completes/fails/cancels). Pass `turnKey` when
+ * known so a stale completion for an older turn cannot clear or suppress a
+ * newer turn already running in the same session.
  */
 export function clearChatProgress(
   sessionId: string | null | undefined,
   graphId: string | null | undefined,
-  options?: { suppressUntilStart?: boolean }
+  options?: { suppressUntilStart?: boolean; turnKey?: string | null }
 ): void {
   const key = progressScopeKey(graphId, sessionId)
-  if (options?.suppressUntilStart) {
-    suppressedScopes.add(key)
+  const targetTurn = normalizeTurnKey(options?.turnKey)
+  const activeTurn = activeTurnByScope.get(key)
+
+  if (targetTurn) {
+    if (options?.suppressUntilStart) {
+      markTurnTerminated(key, targetTurn)
+    }
+    // Stale completion/content for an older turn must never clear or suppress
+    // a newer active turn on the same session.
+    if (activeTurn && activeTurn !== targetTurn) {
+      return
+    }
+    if (activeTurn === targetTurn) {
+      activeTurnByScope.delete(key)
+    }
+  } else if (options?.suppressUntilStart) {
+    if (activeTurn) {
+      markTurnTerminated(key, activeTurn)
+      activeTurnByScope.delete(key)
+    }
+    suppressedTurnlessScopes.add(key)
   }
+
   latestByScope.delete(key)
   setProgressByScope((prev) => {
     if (!(key in prev)) return prev
@@ -176,7 +262,9 @@ export function activeChatProgress(
 
 /** Test / sign-out reset helper. Keep nextUpdateId monotonic so rapid resets never collide keys. */
 export function resetChatProgress(): void {
-  suppressedScopes.clear()
+  suppressedTurnlessScopes.clear()
+  terminatedTurnsByScope.clear()
+  activeTurnByScope.clear()
   latestByScope.clear()
   setProgressByScope({})
 }
