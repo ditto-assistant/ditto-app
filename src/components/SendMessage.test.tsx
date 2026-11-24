@@ -13939,6 +13939,25 @@ describe("local card submission", () => {
     expect(mockMessage[0]()).toBe("and another thing")
   })
 
+  it("leaves a newer New Thread for the same agent alone when an older send finishes", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const finishUpload = holdUpload()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "older" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    mockMessage[1]("newer")
+    flush()
+    finishUpload()
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+    expect(pendingAgentThread()?.agentId).toBe("research")
+    expect(mockMessage[0]()).toBe("newer")
+  })
+
   it("sends again into the thread a failed first send already created", async () => {
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     // Two files of one name: the send fails after its thread was created.

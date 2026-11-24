@@ -43,6 +43,7 @@ export function clearPendingAgentThread() {
  * Draft identity of the explicit New Thread on screen, or null when the
  * composer writes for a chat that exists. No thread exists yet, so its text
  * cannot be kept under a thread id, and "main" is Main's own draft (FB-120).
+ * An explicit New Thread on Main itself counts too: its send creates a thread.
  * Not a server thread id: these drafts live in the local mirror only. A Main
  * draft (Home) sends into Main and keeps sharing Main's draft.
  */

@@ -5119,6 +5119,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
     activeSubmission = ownedSubmission
     submitInFlight = true
+    // A move belongs to the send that made it, never to a later one.
+    createdThreadDraftMove = null
     // This send's Submitting state, once it consumes the draft. Released in
     // `finally` unless the server took the turn into its queue.
     let submittingToken = 0
@@ -5847,6 +5849,7 @@ export default function SendMessage(props: SendMessageProps) {
         // Send: its first message must be seen. That text goes with them.
         const opensCreatedThread =
           consumesPendingAgent &&
+          pendingAgentThread() === pendingAgent &&
           createdPendingThreads.get(pendingAgent!)?.id === targetThreadId
         if (
           shouldActivateTargetThread &&
