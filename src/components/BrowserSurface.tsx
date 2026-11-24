@@ -199,7 +199,11 @@ export default function BrowserSurface() {
   }
 
   const retry = () => {
-    if (connectionError() && !viewSession()) {
+    const req = requestedBrowserSession?.()
+    const current = viewSession()
+    const errorBelongsToView =
+      connectionError() && req && current && req.id === current.id
+    if (connectionError() && !errorBelongsToView) {
       clearRequestedBrowserSession?.()
     }
     setConnectionError(false)
