@@ -13,7 +13,7 @@ html:not(.dark) .chat-assistant-who {
 
 /* Clean three-dot typing indicator while Ditto thinks/works. */
 .chat-typing-dots {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
   height: 1.5rem;
@@ -52,14 +52,13 @@ html:not(.dark) .chat-assistant-who {
 /* Single-line rolling agent progress bar with overlapping app icons and
    left-to-right muted-gray -> bright-white shimmer wave (Claude Code / Grok style). */
 .chat-progress-line {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
   max-width: 100%;
   min-width: 0;
   height: 1.5rem;
   padding: 2px 0;
-  vertical-align: middle;
 }
 
 .chat-progress-icons {
@@ -198,9 +197,10 @@ html:not(.dark) .chat-progress-text {
 
 /* Inline Memory Orb card ("Remembered" / "Saved to memory"). */
 .chat-memory-card {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 12px;
+  width: fit-content;
   max-width: 100%;
   padding: 10px 14px 10px 10px;
   margin-bottom: 6px;
