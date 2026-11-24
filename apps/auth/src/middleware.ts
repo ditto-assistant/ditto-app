@@ -279,8 +279,7 @@ export default async function authMiddleware(
       params.set("state", field(form, "state") || "")
       params.set("code", field(form, "code") || "")
       const parsed = parseDesktopSignInParams(params)
-      const actingUserID =
-        field(form, "actingUserID") || initialSession?.userID || ""
+      const actingUserID = field(form, "actingUserID") || ""
       if (!parsed) {
         const page = await loadAuthPage(context, target, initialSession)
         page.path = "/desktop-sign-in"
@@ -289,12 +288,14 @@ export default async function authMiddleware(
         )
         return render(page, 400)
       }
+      const acting = initialSession?.accounts.find(
+        (account) => account.userID === actingUserID
+      )
       if (
         !initialSession?.canAccess ||
         !actingUserID ||
-        !initialSession.accounts.some(
-          (account) => account.userID === actingUserID
-        )
+        !acting ||
+        acting.canAccess === false
       ) {
         const page = await loadAuthPage(context, target, initialSession)
         page.path = "/login"
@@ -314,7 +315,8 @@ export default async function authMiddleware(
       if (
         handoff.status < 200 ||
         handoff.status >= 300 ||
-        !handoff.data?.customToken
+        !handoff.data?.customToken ||
+        handoff.data.userID !== actingUserID
       ) {
         const page = await loadAuthPage(context, target, initialSession)
         page.error = publicError(

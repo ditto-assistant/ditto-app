@@ -2,6 +2,7 @@ const fs = require("node:fs")
 const fsp = require("node:fs/promises")
 const os = require("node:os")
 const path = require("node:path")
+const { randomUUID } = require("node:crypto")
 const { spawn } = require("node:child_process")
 const { accountKey } = require("./account-key.cjs")
 const { MemoryStore } = require("./src/memory.cjs")
@@ -527,6 +528,7 @@ class CapabilityRuntime {
           args[0] && typeof args[0] === "object" ? args[0] : {}
         const harness = await this.harness(context)
         return this.localChat.send({
+          accountKey: context.key,
           store: store.get(),
           harness,
           workspace: this.workspace(context),
@@ -538,7 +540,7 @@ class CapabilityRuntime {
         })
       }
       case "localChat.cancel":
-        return this.localChat.cancel(args[0])
+        return this.localChat.cancel(args[0], context.key)
       case "localChat.save-memory": {
         const note = args[0] && typeof args[0] === "object" ? args[0] : {}
         const prompt = typeof note.prompt === "string" ? note.prompt.trim() : ""
@@ -557,7 +559,16 @@ class CapabilityRuntime {
             source: "desktop-local-note",
           })
         }
-        return { saved: true, fallback: true }
+        const saved = store.get().addDoc(
+          "local-note",
+          `note:${randomUUID()}`,
+          0,
+          "user",
+          prompt.slice(0, 80),
+          response ? `${prompt}\n\n${response}` : prompt,
+          new Date().toISOString()
+        )
+        return { saved: Boolean(saved), fallback: true }
       }
       default:
         throw new Error("Unsupported local operation.")

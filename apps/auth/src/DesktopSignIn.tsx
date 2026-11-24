@@ -1,4 +1,4 @@
-import { onSettled, Show } from "solid-js"
+import { Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
 import type { AuthPageData } from "./contracts"
@@ -7,17 +7,11 @@ import type { AuthPageData } from "./contracts"
  * Single-button desktop sign-in handoff on auth.heyditto.ai:
  * 1. Confirms the 6-digit pairing code displayed in Ditto Desktop.
  * 2. After server-side custom token minting (/api/v5/auth/session/handoff),
- *    form-POSTs the one-time token to Ditto Desktop's loopback listener.
+ *    entry-client.tsx auto-submits the form via data-auth-auto-continue="true"
+ *    to form-POST the one-time token to Ditto Desktop's loopback listener.
  */
 export default function DesktopSignIn(props: { page: AuthPageData }) {
   const t = useT()
-  let handoffForm: HTMLFormElement | undefined
-
-  onSettled(() => {
-    if (props.page.desktopHandoff && handoffForm) {
-      handoffForm.submit()
-    }
-  })
 
   return (
     <section
@@ -103,11 +97,9 @@ export default function DesktopSignIn(props: { page: AuthPageData }) {
       >
         {(handoff) => (
           <form
-            ref={(el) => {
-              handoffForm = el
-            }}
             method="post"
-            action={`http://127.0.0.1:${handoff().port}/callback`}
+            action={`http://127.0.0.1:${Number(handoff().port)}/callback`}
+            data-auth-auto-continue="true"
             class="space-y-4"
           >
             <input type="hidden" name="state" value={handoff().state} />

@@ -3,7 +3,11 @@ import { getActiveAuth } from "@/lib/firebase"
 
 export function generateDesktopPairingCode(): string {
   const bytes = new Uint32Array(1)
-  crypto.getRandomValues(bytes)
+  // Rejection sampling avoids modulo bias across the 6-digit code space.
+  const limit = Math.floor(0x100000000 / 1_000_000) * 1_000_000
+  do {
+    crypto.getRandomValues(bytes)
+  } while (bytes[0] >= limit)
   return String(bytes[0] % 1_000_000).padStart(6, "0")
 }
 

@@ -830,6 +830,7 @@ ipcMain.handle("desktop:browser-sign-in", async (event, options: unknown) => {
   }
 
   pendingBrowserSignIn?.cancel()
+  pendingDittoSignIn?.cancel()
   const handle = startBrowserSignIn({
     appOrigin: desktopAppURL.origin,
     provider,

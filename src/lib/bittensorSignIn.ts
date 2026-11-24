@@ -9,7 +9,7 @@ import {
   verifyBittensorChallenge,
 } from "@/api/bittensorAuth"
 import { Capacitor } from "@capacitor/core"
-import { getApps, initializeApp } from "firebase/app"
+import { deleteApp, getApps, initializeApp } from "firebase/app"
 import {
   getAuth,
   inMemoryPersistence,
@@ -210,6 +210,21 @@ export async function signInWithDesktopWallet(
 }
 
 const DESKTOP_TRIAL_AUTH_APP_NAME = "ditto-desktop-free-trial"
+let inFlightTrialProvision: Promise<DesktopFreeInferenceSession> | null = null
+
+async function getDesktopTrialAuth() {
+  const existing = getApps().find((a) => a.name === DESKTOP_TRIAL_AUTH_APP_NAME)
+  if (existing) return getAuth(existing)
+  const created = initializeApp(firebaseConfig, DESKTOP_TRIAL_AUTH_APP_NAME)
+  try {
+    return initializeAuth(created, {
+      persistence: inMemoryPersistence,
+    })
+  } catch (err) {
+    await deleteApp(created).catch(() => undefined)
+    throw err
+  }
+}
 
 /**
  * Silently provisions a short-lived Ditto Router session key using the
@@ -220,22 +235,28 @@ const DESKTOP_TRIAL_AUTH_APP_NAME = "ditto-desktop-free-trial"
 export async function provisionDesktopFreeTrialSession(
   options: { signal?: AbortSignal } = {}
 ): Promise<DesktopFreeInferenceSession> {
-  const walletSession = await signInWithDesktopWallet(options)
-  const existing = getApps().find((a) => a.name === DESKTOP_TRIAL_AUTH_APP_NAME)
-  const trialAuth = existing
-    ? getAuth(existing)
-    : initializeAuth(initializeApp(firebaseConfig, DESKTOP_TRIAL_AUTH_APP_NAME), {
-        persistence: inMemoryPersistence,
-      })
+  if (inFlightTrialProvision) {
+    return inFlightTrialProvision
+  }
+  const run = (async () => {
+    const walletSession = await signInWithDesktopWallet(options)
+    const trialAuth = await getDesktopTrialAuth()
+    try {
+      const credential = await signInWithCustomToken(
+        trialAuth,
+        walletSession.customToken
+      )
+      const idToken = await credential.user.getIdToken()
+      return await createDesktopFreeInferenceSession(idToken)
+    } finally {
+      await trialAuth.signOut().catch(() => undefined)
+    }
+  })()
+  inFlightTrialProvision = run
   try {
-    const credential = await signInWithCustomToken(
-      trialAuth,
-      walletSession.customToken
-    )
-    const idToken = await credential.user.getIdToken()
-    return await createDesktopFreeInferenceSession(idToken)
+    return await run
   } finally {
-    await trialAuth.signOut().catch(() => undefined)
+    if (inFlightTrialProvision === run) inFlightTrialProvision = null
   }
 }
 

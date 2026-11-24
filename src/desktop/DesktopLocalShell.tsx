@@ -23,7 +23,10 @@ import {
   generateDesktopPairingCode,
   runDesktopDittoSignIn,
 } from "@/lib/desktopDittoSignIn"
-import { provisionDesktopFreeTrialSession } from "@/lib/bittensorSignIn"
+import {
+  DesktopWalletError,
+  provisionDesktopFreeTrialSession,
+} from "@/lib/bittensorSignIn"
 import type { DesktopFreeInferenceSession } from "@/api/bittensorAuth"
 import type {
   DesktopCapabilityEvent,
@@ -157,15 +160,18 @@ export default function DesktopLocalShell() {
     }
   }
 
+  let historyReqId = 0
   const refreshHistory = async (sessionId?: string) => {
     const bridge = window.dittoDesktop?.capabilities
     if (!bridge?.localChatHistory) return
+    const req = ++historyReqId
+    const requested = sessionId ?? null
     const result = await bridge.localChatHistory(LOCAL_UID, sessionId)
-    if (result.ok) {
-      setSessions(result.value.sessions)
-      setActiveSessionId(result.value.activeSession)
-      setMessages(result.value.messages)
-    }
+    if (!result.ok || req !== historyReqId) return
+    if (requested && activeSessionId() && activeSessionId() !== requested) return
+    setSessions(result.value.sessions)
+    setActiveSessionId(result.value.activeSession)
+    setMessages(result.value.messages)
   }
 
   const refreshMemories = async () => {
@@ -291,7 +297,7 @@ export default function DesktopLocalShell() {
 
     const rollbackOptimistic = () => {
       setMessages((prev) => prev.filter((m) => m.id !== optimisticMessageId))
-      if (!prompt().trim()) setPrompt(text)
+      setPrompt((prev) => (prev.trim() ? `${text}\n${prev}` : text))
     }
 
     try {
@@ -299,7 +305,29 @@ export default function DesktopLocalShell() {
         | { baseUrl: string; apiKey: string; model: string }
         | undefined
       if (engine.id === "free-trial") {
-        const provisioned = await getTrialSession()
+        const provisioned = await getTrialSession().catch((err) => {
+          setErrorText(
+            err instanceof DesktopWalletError && err.reason === "unavailable"
+              ? t(
+                  msg(
+                    "This computer cannot seal a local trial key. Install a local engine or sign in with Ditto."
+                  )
+                )
+              : err instanceof Error && err.message
+                ? err.message
+                : t(
+                    msg(
+                      "Could not start the free trial session. Switch engines or sign in with Ditto."
+                    )
+                  )
+          )
+          return null
+        })
+        if (!provisioned) {
+          rollbackOptimistic()
+          setIsSending(false)
+          return
+        }
         trialSession = {
           baseUrl: provisioned.baseUrl,
           apiKey: provisioned.apiKey,
@@ -314,11 +342,14 @@ export default function DesktopLocalShell() {
       })
       if (!result.ok) {
         rollbackOptimistic()
-        setErrorText(
-          t(msg("Could not run local reply. Check your engine or try again."))
-        )
+        if (!errorText()) {
+          setErrorText(
+            t(msg("Could not run local reply. Check your engine or try again."))
+          )
+        }
         setIsSending(false)
         setStreamingText("")
+        void refreshHistory(optimisticSessionId)
         return
       }
       setActiveSessionId(result.value.sessionId)
@@ -330,11 +361,14 @@ export default function DesktopLocalShell() {
       rollbackOptimistic()
       setIsSending(false)
       setStreamingText("")
-      setErrorText(
-        err instanceof Error && err.message
-          ? err.message
-          : t(msg("Local chat failed. Try again or switch engines."))
-      )
+      if (!errorText()) {
+        setErrorText(
+          err instanceof Error && err.message
+            ? err.message
+            : t(msg("Local chat failed. Try again or switch engines."))
+        )
+      }
+      void refreshHistory(optimisticSessionId)
     }
   }
 
@@ -451,6 +485,9 @@ export default function DesktopLocalShell() {
                       }`}
                       onClick={() => {
                         setActiveCloudPrompt(null)
+                        setStreamingText("")
+                        setErrorText(null)
+                        setActiveSessionId(session.session_id)
                         void refreshHistory(session.session_id)
                       }}
                     >

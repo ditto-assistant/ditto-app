@@ -110,16 +110,21 @@ function detectLocalCLIs(env = process.env, exists = fs.existsSync) {
     return findExecutable(names, extras, env)
   }
 
-  const claude = check(["claude"])
+  const cliCandidates = (name) =>
+    process.platform === "win32"
+      ? [".exe", ".cmd", ".bat"].map((ext) => `${name}${ext}`)
+      : [name]
+
+  const claude = check(cliCandidates("claude"))
   const codex = check(
-    ["codex"],
+    cliCandidates("codex"),
     [
       "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
     ]
   )
-  const t3 = check(["t3"])
-  const btcli = check(["btcli"])
-  const cursor = check(["cursor-agent"])
+  const t3 = check(cliCandidates("t3"))
+  const btcli = check(cliCandidates("btcli"))
+  const cursor = check(cliCandidates("cursor-agent"))
 
   return {
     claude: Boolean(claude),

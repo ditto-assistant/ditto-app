@@ -328,7 +328,14 @@ const LoginForm = (props: LoginFormProps) => {
     try {
       const outcome = await runDesktopDittoSignIn(code)
       if (run !== desktopAuthRunId || abort.signal.aborted) {
-        if (outcome.ok) await signOut()
+        // Only sign out if this stale run's user is still the active Firebase
+        // user; never sign out a newer sign-in that completed in the meantime.
+        if (
+          outcome.ok &&
+          getActiveAuth().currentUser?.uid === outcome.user.uid
+        ) {
+          await signOut()
+        }
         return
       }
       if (outcome.ok) {
@@ -743,6 +750,10 @@ const LoginForm = (props: LoginFormProps) => {
       return
     }
     const linkInProgress = await prepareProviderLink(user)
+    if (options?.signal?.aborted) {
+      await signOut()
+      return
+    }
     track(isNewUser ? "signup_completed" : "login", { method, ...campaign })
     // No Terms pop-up here: the welcome modal in the app asks for them.
     if (!linkInProgress) navigate(redirectTo())
@@ -2129,7 +2140,7 @@ const LoginForm = (props: LoginFormProps) => {
 
         <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">
           <Show
-            when={!useSingleButtonDesktopAuth()}
+            when={!useSingleButtonDesktopAuth() || emailLinkScreen()}
             fallback={
               <div
                 class="space-y-4 text-center"
@@ -2181,6 +2192,10 @@ const LoginForm = (props: LoginFormProps) => {
                     connect Ditto Cloud.
                   </T>
                 </p>
+                <BittensorSignInButton
+                  disabled={isAuthBusy()}
+                  onSession={handleBittensorSession}
+                />
                 <Button
                   type="button"
                   variant="ghost"

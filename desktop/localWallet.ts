@@ -236,7 +236,7 @@ export function ed25519Sign(seed: Uint8Array, message: Uint8Array): Uint8Array {
 
 // --- the challenge guard -------------------------------------------------
 
-const MAX_CHALLENGE_LENGTH = 512
+const MAX_CHALLENGE_LENGTH = 640
 
 /**
  * Whether `message` is a Ditto sign-in challenge for `address`, in the shape
