@@ -368,4 +368,62 @@ describe("PixelAvatar", () => {
     expect(remountedOrb.classList.contains("is-lit")).toBe(false)
     vi.useRealTimers()
   })
+
+  it("does not replay a completed recall pulse after pausing and resuming", async () => {
+    vi.useFakeTimers()
+    let report: (entries: { isIntersecting: boolean }[]) => void = () => {}
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof report) {
+          report = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    let rafCallback: FrameRequestCallback | null = null
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      rafCallback = cb
+      return 1
+    })
+    vi.stubGlobal("cancelAnimationFrame", vi.fn())
+
+    try {
+      const [memoryPulse, setMemoryPulse] = createSignal(0)
+      const { container } = render(() => (
+        <PixelAvatar
+          id="main"
+          kind="main"
+          size={40}
+          departed
+          active
+          memoryPulse={memoryPulse()}
+        />
+      ))
+      await Promise.resolve()
+      flush()
+
+      const orb = container.querySelector('[data-testid="sidebar-memory-orb"]')!
+      setMemoryPulse(1)
+      flush()
+      expect(orb.classList.contains("is-lit")).toBe(true)
+
+      // Advance the recall animation past the final frame and finish the 240ms settle timer.
+      expect(rafCallback).not.toBeNull()
+      rafCallback!(performance.now() + 10_000)
+      vi.advanceTimersByTime(300)
+      flush()
+      expect(orb.classList.contains("is-lit")).toBe(false)
+
+      // Pausing and resuming after settle must not replay the completed recall.
+      report([{ isIntersecting: false }])
+      flush()
+      report([{ isIntersecting: true }])
+      flush()
+      expect(orb.classList.contains("is-lit")).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

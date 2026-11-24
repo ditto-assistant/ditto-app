@@ -141,7 +141,11 @@ export function MemoryOrb(props: MemoryOrbProps) {
     if (reducedMotion()) {
       drawFrame(ctx, recallImg, RECALL_SHEET, RECALL_SHEET.frames - 1)
       if (props.hold) setHeld(true)
-      settleTimer = setTimeout(() => setLit(false), 600)
+      settleTimer = setTimeout(() => {
+        settleTimer = undefined
+        if (disposed) return
+        setLit(false)
+      }, 600)
       return
     }
 
@@ -156,6 +160,7 @@ export function MemoryOrb(props: MemoryOrbProps) {
         drawFrame(ctx, recallImg, RECALL_SHEET, RECALL_SHEET.frames - 1)
         recallRaf = 0
         settleTimer = setTimeout(() => {
+          settleTimer = undefined
           if (disposed) return
           if (props.hold) setHeld(true)
           setLit(false)
