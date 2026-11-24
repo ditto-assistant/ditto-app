@@ -1907,6 +1907,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   )
 
+  // Read query.fetchStatus instead of query.isFetching / query.isFetchingNextPage.
+  // In solid-query v6, isFetching() probes `isPending(() => data())` once a feed
+  // is settled, subscribing readers to dataStore with REACTIVE_FRAME_READ so
+  // switching to an uncached chat holds the entire Solid 2 transaction until its
+  // /conversations fetch lands.
+  const isFetchingFeed = () => query.fetchStatus === "fetching"
+  const isFetchingOlderPage = () => {
+    if (query.fetchStatus !== "fetching") return false
+    void conversationCacheVersion()
+    const uid = user()?.uid
+    if (!uid) return false
+    const queryKey = conversationKeys.list(
+      uid,
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
+    const feed = queryClient.getQueryCache().find({ queryKey, exact: true })
+    return (
+      feed?.state.fetchStatus === "fetching" &&
+      feed.state.fetchMeta?.fetchMore?.direction === "forward"
+    )
+  }
+
   // A completed queue row is persisted only after PromptV2 saved its pair. The
   // terminal queue frame can outlive (or race past) stream.done, so it marks the
   // synthetic slot as awaiting durable hydration and invalidates the exact
@@ -1926,7 +1949,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         slot,
         recoveryID: slot?.durableCompletionRecoveryID,
         hydrated: slot?.durableCompletionHydratedViews?.includes(view),
-        fetching: query.isFetching,
+        fetching: isFetchingFeed(),
         error: query.isError,
       }
     },
@@ -2494,7 +2517,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   const loadMoreIfIdle = async (): Promise<boolean> => {
-    if (query.isFetching) return false
+    if (isFetchingFeed()) return false
     return loadMore(true)
   }
 
@@ -5399,8 +5422,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         )
       ) !== undefined,
     isError: () => query.isError,
-    isFetching: () => query.isFetching,
-    isFetchingNextPage: () => query.isFetchingNextPage,
+    isFetching: isFetchingFeed,
+    isFetchingNextPage: isFetchingOlderPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server
       if (query.isPending) return false

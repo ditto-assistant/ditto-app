@@ -174,4 +174,66 @@ describe("PixelCompanion", () => {
     flush()
     expect(stagedPixelAgentId()).toBeNull()
   })
+
+  it("swaps immediately on rapid switches while already burrowed without accumulating full delays", () => {
+    vi.useFakeTimers()
+    const [agentKey, setAgentKey] = createSignal("main")
+    const [shape, setShape] = createSignal<"round" | "ears" | "tall">("round")
+    const [tint, setTint] = createSignal("#5CE1E6")
+
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId={agentKey()}
+        agentKey={agentKey()}
+        shape={shape()}
+        tint={tint()}
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={true}
+      />
+    ))
+
+    // First click: ducks down while keeping the previous agent's silhouette briefly.
+    announceSidebarBurrow("agent-ops")
+    setAgentKey("agent-ops")
+    setShape("ears")
+    setTint("#F5C451")
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "burrowed"
+    )
+
+    // Second click 40ms later while still burrowed: swaps immediately to the
+    // newest agent's shape and pops up promptly instead of waiting another 170ms.
+    vi.advanceTimersByTime(40)
+    announceSidebarBurrow("agent-code")
+    setAgentKey("agent-code")
+    setShape("tall")
+    setTint("#5AE89A")
+    flush()
+
+    expect(stagedPixelAgentId()).toBe("agent-code")
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-shape",
+      "tall"
+    )
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "burrowed"
+    )
+
+    vi.advanceTimersByTime(60)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "zooting"
+    )
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-shape",
+      "tall"
+    )
+  })
 })

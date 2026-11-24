@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
@@ -210,7 +210,11 @@ import {
   beginChatProgressTurn,
   clearChatProgress,
 } from "@/lib/chatProgress"
-import { pixelStageKeyFor } from "@/lib/pixelStage"
+import {
+  agentHasKnownMessages,
+  pendingPixelStage,
+  pixelStageKeyFor,
+} from "@/lib/pixelStage"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -322,7 +326,7 @@ import {
 } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { onRetryReplyRequest } from "@/lib/retryReply"
-import { activeBotFor } from "@/components/shell/activeBot"
+import { activeBotFor, isBotMainThread } from "@/components/shell/activeBot"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
@@ -1642,6 +1646,7 @@ export default function SendMessage(props: SendMessageProps) {
     getPlatformInfo()
   const {
     messages: conversationMessages,
+    isLoading: isConversationLoading,
     setRollbackData,
     addOptimisticMessage,
     addCommandMessage,
@@ -3798,6 +3803,8 @@ export default function SendMessage(props: SendMessageProps) {
       ["chat", "new-chat", "temporary"].includes(mainSurface())
   )
   const activePixelAgent = createMemo(() => {
+    const preview = pendingPixelStage()
+    if (preview) return preview.bot
     const pending = pendingAgentThread()
     const list = sidebarAgents?.() ?? []
     const pendingIsMain =
@@ -3844,6 +3851,72 @@ export default function SendMessage(props: SendMessageProps) {
       rimColor: palette.rim,
       coreColor: palette.core,
     }
+  })
+  const cachedFeedHasMessages = (
+    sessionId: string,
+    kgID = resolvedActiveKgID()
+  ): boolean | undefined => {
+    const uid = authUser()?.uid
+    if (!uid || kgID === undefined) return undefined
+    const entry =
+      queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
+        "conversations",
+        uid,
+        kgID,
+        sessionId,
+        "connector-private",
+      ]) ??
+      queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
+        "conversations",
+        uid,
+        kgID,
+        sessionId,
+      ])
+    if (!entry) return undefined
+    return (entry.pages ?? []).some((page) => (page.items?.length ?? 0) > 0)
+  }
+  const pixelCompanionHasMessages = createMemo(() => {
+    const preview = pendingPixelStage()
+    if (preview) {
+      // Check the target thread's cached feed (in the preview bot's own graph)
+      // before falling back to directory metadata so a cached chat with
+      // messages never flashes bashful and an uncached chat never inherits the
+      // previous thread's messages.
+      const previewKgID =
+        preview.bot !== undefined
+          ? preview.bot.kgId
+          : ((sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
+              ?.kgId ??
+            resolvedActiveKgID() ??
+            activeGraph().kgID ??
+            "")
+      const cached = cachedFeedHasMessages(preview.threadId, previewKgID)
+      if (cached !== undefined) return cached
+      return preview.hasKnownMessages
+    }
+    const active = activeThreadId()
+    const loading =
+      typeof isConversationLoading === "function" && isConversationLoading()
+    if (loading) {
+      const targetSession = active ?? MAIN_SESSION_ID
+      const cached = cachedFeedHasMessages(targetSession)
+      if (cached !== undefined) return cached
+      // Only consult agent-level metadata for the agent's main chat so a new
+      // empty secondary thread never inherits activity from another thread.
+      const bot = activePixelAgent()
+      const onMainChat =
+        !active ||
+        active === MAIN_SESSION_ID ||
+        (!!bot && isBotMainThread(bot, active))
+      if (!onMainChat) return false
+      const mainBot =
+        bot ?? (sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
+      return agentHasKnownMessages(mainBot)
+    }
+    return (
+      typeof conversationMessages === "function" &&
+      (conversationMessages()?.length ?? 0) > 0
+    )
   })
 
   // The bot this composer talks to, by name, when it is not Main Ditto:
@@ -4058,7 +4131,11 @@ export default function SendMessage(props: SendMessageProps) {
   // - Detects streams started on other devices
   // - Handles completion for streams detected via polling
   createEffect(
-    () => !streamStatusQuery.isPending && queryData(streamStatusQuery),
+    () => {
+      if (streamStatusQuery.isPending) return false
+      void streamStatusQuery.dataUpdatedAt
+      return latestQueryData(streamStatusQuery)
+    },
     (status, previous) => {
       if (previous === undefined) return
       if (!status) return
@@ -8528,10 +8605,7 @@ export default function SendMessage(props: SendMessageProps) {
                 activeThreadId() ?? MAIN_SESSION_ID,
                 resolvedActiveKgID()!
               )}
-              hasMessages={
-                typeof conversationMessages === "function" &&
-                (conversationMessages()?.length ?? 0) > 0
-              }
+              hasMessages={pixelCompanionHasMessages()}
             />
           </Show>
           <Show when={stopRequestHere()}>

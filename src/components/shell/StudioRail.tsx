@@ -27,7 +27,8 @@ import { msg, useT } from "@/i18n"
 import { memoryOrbPulseCount } from "@/lib/chatEmote"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import {
-  announceSidebarBurrow,
+  announceSidebarBurrowIfSwitching,
+  pendingPixelStage,
   pixelStageKeyFor,
   stagedPixelAgentId,
 } from "@/lib/pixelStage"
@@ -160,7 +161,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
-    announceSidebarBurrow(pixelStageKeyFor(agent))
+    announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
     if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
@@ -173,7 +174,9 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
       agent.metadata.logoKey.length > 0
     )
       return false
-    return isActive(agent) && stagedPixelAgentId() === pixelStageKeyFor(agent)
+    if (!isActive(agent)) return false
+    const key = pixelStageKeyFor(agent)
+    return pendingPixelStage()?.agentKey === key || stagedPixelAgentId() === key
   }
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main" ? t(msg("Ditto")) : agent.name

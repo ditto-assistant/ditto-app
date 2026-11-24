@@ -26,6 +26,7 @@ const RECALL_SHEET: SpriteSheetSpec = {
 }
 
 const loadedImages = new Map<string, Promise<HTMLImageElement | null>>()
+const resolvedImages = new Map<string, HTMLImageElement>()
 
 function loadSpriteImage(src: string): Promise<HTMLImageElement | null> {
   if (typeof Image === "undefined") return Promise.resolve(null)
@@ -33,12 +34,25 @@ function loadSpriteImage(src: string): Promise<HTMLImageElement | null> {
   if (existing) return existing
   const promise = new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image()
-    img.onload = () => resolve(img)
+    img.onload = () => {
+      resolvedImages.set(src, img)
+      resolve(img)
+    }
     img.onerror = () => resolve(null)
     img.src = src
   })
   loadedImages.set(src, promise)
   return promise
+}
+
+/**
+ * Warms the Memory Orb sprite sheets so switching agents in the sidebar draws
+ * frame 0 synchronously on mount without waiting on an image decode or microtask.
+ */
+export function preloadMemoryOrbSprites(): void {
+  if (typeof window === "undefined" || typeof Image === "undefined") return
+  void loadSpriteImage(IDLE_SHEET.src)
+  void loadSpriteImage(RECALL_SHEET.src)
 }
 
 function drawFrame(
@@ -217,14 +231,14 @@ export function MemoryOrb(props: MemoryOrbProps) {
   createEffect(
     () => true,
     () => {
-      void loadSpriteImage(IDLE_SHEET.src).then((img) => {
-        if (disposed || !img) return
+      const applyIdle = (img: HTMLImageElement) => {
+        if (disposed) return
         idleImg = img
         drawFrame(safeCtx(idleCanvas), idleImg, IDLE_SHEET, 0)
         setIdleLoaded(true)
-      })
-      void loadSpriteImage(RECALL_SHEET.src).then((img) => {
-        if (disposed || !img) return
+      }
+      const applyRecall = (img: HTMLImageElement) => {
+        if (disposed) return
         recallImg = img
         if (pendingRecall) {
           startRecall()
@@ -237,7 +251,25 @@ export function MemoryOrb(props: MemoryOrbProps) {
           )
           setHeld(true)
         }
-      })
+      }
+
+      const cachedIdle = resolvedImages.get(IDLE_SHEET.src)
+      if (cachedIdle) {
+        applyIdle(cachedIdle)
+      } else {
+        void loadSpriteImage(IDLE_SHEET.src).then((img) => {
+          if (img) applyIdle(img)
+        })
+      }
+
+      const cachedRecall = resolvedImages.get(RECALL_SHEET.src)
+      if (cachedRecall) {
+        applyRecall(cachedRecall)
+      } else {
+        void loadSpriteImage(RECALL_SHEET.src).then((img) => {
+          if (img) applyRecall(img)
+        })
+      }
     }
   )
 

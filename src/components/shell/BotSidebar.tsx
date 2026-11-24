@@ -33,7 +33,10 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { activeChatEmote, memoryOrbPulseCount } from "@/lib/chatEmote"
 import {
-  announceSidebarBurrow,
+  announceSidebarBurrowIfSwitching,
+  beginPixelStageSwitch,
+  clearPendingPixelStage,
+  pendingPixelStage,
   pixelStageKeyFor,
   stagedPixelAgentId,
 } from "@/lib/pixelStage"
@@ -436,6 +439,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // shortcut, the address bar): the open runs only if the surface and the
   // active chat are still what they were at the click.
   const [pendingAgentId, setPendingAgentId] = createSignal<string | null>(null)
+  let pendingStageToken: number | undefined
   let pendingOpen: (() => void) | undefined
   let cancelPendingOpen: (() => void) | undefined
   const navigationState = (): string =>
@@ -443,19 +447,38 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // Taken at the LATEST click: a navigation between two clicks belongs before
   // the second one, so it must not cancel it.
   let atClick = ""
-  const openAfterPaint = (agentId: string, open: () => void): void => {
-    setPendingAgentId(agentId)
+  const openAfterPaint = (agent: ChatAgent, open: () => void): void => {
+    setPendingAgentId(agent.id)
+    pendingStageToken = beginPixelStageSwitch(agent)
     pendingOpen = open
     atClick = navigationState()
     if (cancelPendingOpen) return
     cancelPendingOpen = afterNextPaint(() => {
       const run = pendingOpen
+      const token = pendingStageToken
       pendingOpen = undefined
+      pendingStageToken = undefined
       cancelPendingOpen = undefined
+      let committed = false
       try {
-        if (navigationState() === atClick) run?.()
+        if (navigationState() === atClick) {
+          run?.()
+          committed = true
+        }
       } finally {
         setPendingAgentId(null)
+        if (committed) {
+          // Keep the pending preview alive through the current flush so
+          // PixelCompanion's claim effect runs before the sidebar orb bridge
+          // clears.
+          queueMicrotask(() => clearPendingPixelStage(token))
+        } else {
+          clearPendingPixelStage(token)
+          const active = agents().find(isActive)
+          announceSidebarBurrowIfSwitching(
+            active ? pixelStageKeyFor(active) : "main"
+          )
+        }
       }
     })
   }
@@ -465,9 +488,18 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     cancelPendingOpen?.()
     cancelPendingOpen = undefined
     pendingOpen = undefined
+    const token = pendingStageToken
+    pendingStageToken = undefined
     setPendingAgentId(null)
+    clearPendingPixelStage(token)
   }
-  onCleanup(() => cancelPendingOpen?.())
+  onCleanup(() => {
+    cancelPendingOpen?.()
+    if (pendingStageToken !== undefined) {
+      clearPendingPixelStage(pendingStageToken)
+      pendingStageToken = undefined
+    }
+  })
 
   /** The row's selection: a click not yet opened wins over the open chat. */
   const isShownActive = (agent: ChatAgent): boolean => {
@@ -498,9 +530,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     )
       return false
     if (!isShownActive(agent)) return false
+    const key = pixelStageKeyFor(agent)
     return (
       pendingAgentId() === agent.id ||
-      stagedPixelAgentId() === pixelStageKeyFor(agent)
+      pendingPixelStage()?.agentKey === key ||
+      stagedPixelAgentId() === key
     )
   }
 
@@ -508,8 +542,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
-    openAfterPaint(agent.id, () => {
-      announceSidebarBurrow(pixelStageKeyFor(agent))
+    openAfterPaint(agent, () => {
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
         threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [
@@ -522,6 +555,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   }
   const openRecent = (agent: ChatAgent, session: Session): void => {
     dropPendingOpen()
+    announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
     threads.registerThreadMetadata(session, [agent])
     surfaces.openThread(session.id)
     props.onNavigate?.()
@@ -1251,6 +1285,7 @@ function BotThreads(props: {
   const open = (session: Session): void => {
     props.onBeforeOpen?.()
     const current = agent()
+    if (current) announceSidebarBurrowIfSwitching(pixelStageKeyFor(current))
     threads.registerThreadMetadata(session, current ? [current] : undefined)
     surfaces.openThread(session.id)
     props.onNavigate?.()
