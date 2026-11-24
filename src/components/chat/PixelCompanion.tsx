@@ -6,6 +6,7 @@ import {
   For,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import {
   activeChatEmote,
@@ -27,7 +28,8 @@ const COMPANION_HEAD_SHAPES: Record<
   { outer: string; inner: string }
 > = {
   round: {
-    outer: "M60 8c26 0 44 20 44 48 0 26-18 42-44 42S16 82 16 56c0-28 18-48 44-48z",
+    outer:
+      "M60 8c26 0 44 20 44 48 0 26-18 42-44 42S16 82 16 56c0-28 18-48 44-48z",
     inner:
       "M60 9.2c25.3 0 42.8 19.6 42.8 46.8 0 25.4-17.5 40.8-42.8 40.8S17.2 81.4 17.2 56c0-27.2 17.5-46.8 42.8-46.8z",
   },
@@ -179,25 +181,29 @@ export function PixelCompanion(props: PixelCompanionProps) {
         return
       }
 
+      const alreadyBurrowed = untrack(stagePhase) === "burrowed"
       clearZootTimers()
-      // If mounting fresh after a sidebar click, jump straight to the new look
-      // below the rim; if switching from another visible agent, let the old
-      // agent duck down first before swapping shape/colour and popping up.
-      if (!switchedAgent) {
+      // If mounting fresh after a sidebar click, or switching rapidly while
+      // already tucked beneath the rim, swap straight to the new look instead
+      // of holding the stale agent through another full burrow delay.
+      if (!switchedAgent || alreadyBurrowed) {
         applyLook()
       }
       setStagePhase("burrowed")
 
-      const remaining = recentSidebarBurrow
-        ? Math.max(80, Math.round(170 - (now - burrow.at)))
-        : 160
+      const elapsed = recentSidebarBurrow ? Math.max(0, now - burrow.at) : 0
+      const remaining = alreadyBurrowed
+        ? 45
+        : recentSidebarBurrow
+          ? Math.max(60, Math.round(120 - elapsed))
+          : 110
 
       zootDelayTimer = setTimeout(() => {
         applyLook()
         setStagePhase("zooting")
         zootSettleTimer = setTimeout(() => {
           setStagePhase("ready")
-        }, 440)
+        }, 400)
       }, remaining)
     }
   )
@@ -290,7 +296,12 @@ export function PixelCompanion(props: PixelCompanionProps) {
   // the conversation while replying, and gently follow pointer when idle.
   createEffect(
     () =>
-      [isTyping(), props.draftText.length, props.isStreaming, effectiveMood()] as const,
+      [
+        isTyping(),
+        props.draftText.length,
+        props.isStreaming,
+        effectiveMood(),
+      ] as const,
     ([typing, len, streaming, mood]) => {
       if (reducedMotion()) {
         setYaw(0)
@@ -472,12 +483,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
                       <feMergeNode in="SourceGraphic" />
                     </feMerge>
                   </filter>
-                  <radialGradient
-                    id={vals().fillId}
-                    cx="50%"
-                    cy="50%"
-                    r="72%"
-                  >
+                  <radialGradient id={vals().fillId} cx="50%" cy="50%" r="72%">
                     <stop
                       offset="0"
                       stop-color={vals().tint}
@@ -500,7 +506,11 @@ export function PixelCompanion(props: PixelCompanionProps) {
                     />
                   </radialGradient>
                   <radialGradient id={vals().rimId} cx="50%" cy="50%" r="50%">
-                    <stop offset="0" stop-color={vals().tint} stop-opacity="0" />
+                    <stop
+                      offset="0"
+                      stop-color={vals().tint}
+                      stop-opacity="0"
+                    />
                     <stop
                       offset="0.7"
                       stop-color={vals().tint}
@@ -543,7 +553,10 @@ export function PixelCompanion(props: PixelCompanionProps) {
                   </clipPath>
                 </defs>
 
-                <g class="pxbob" style={{ "animation-delay": vals().animDelay }}>
+                <g
+                  class="pxbob"
+                  style={{ "animation-delay": vals().animDelay }}
+                >
                   <g class="pxflick">
                     <path
                       d={headShape().outer}
@@ -697,10 +710,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
 
                     <For each={vals().fxFace}>
                       {(p) => (
-                        <g
-                          class={p.cls}
-                          style={{ "animation-delay": p.delay }}
-                        >
+                        <g class={p.cls} style={{ "animation-delay": p.delay }}>
                           <path
                             d={p.d}
                             transform={p.tf}

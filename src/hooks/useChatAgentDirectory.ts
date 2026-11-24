@@ -499,7 +499,9 @@ export function useChatAgentDirectory(
     agents,
     isPending: () => query.isPending,
     isError: () => query.isError,
-    isFetching: () => query.isFetching,
+    // Read fetchStatus directly so sidebar/rail chrome never subscribes to
+    // dataStore via solid-query's isPending(() => data()) probe.
+    isFetching: () => query.fetchStatus === "fetching",
     hasNextPage: () => !!query.hasNextPage,
     fetchNextPage: () => query.fetchNextPage(),
     refetch: () => query.refetch(),

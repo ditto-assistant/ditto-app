@@ -9,7 +9,7 @@ import {
   Switch,
 } from "solid-js"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
-import { MemoryOrb } from "@/components/chat/MemoryOrb"
+import { MemoryOrb, preloadMemoryOrbSprites } from "@/components/chat/MemoryOrb"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
 import "./PixelAvatar.css"
 
@@ -1141,6 +1141,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   const uid = `pxa-${createUniqueId()}`
   const [root, setRoot] = createSignal<HTMLSpanElement>()
   const visible = createOnScreen(root)
+  preloadMemoryOrbSprites()
 
   const prefersReducedMotion = () =>
     typeof window !== "undefined" &&

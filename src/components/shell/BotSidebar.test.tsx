@@ -8,7 +8,12 @@ import {
   clearPendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import { claimPixelStage, resetPixelStage } from "@/lib/pixelStage"
+import {
+  claimPixelStage,
+  latestSidebarBurrow,
+  pendingPixelStage,
+  resetPixelStage,
+} from "@/lib/pixelStage"
 import { setSidebarDrill } from "./agentPane"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -224,6 +229,7 @@ vi.mock("@/lib/toast", () => ({
 vi.mock("./ThreadRowMenu", () => ({ default: () => null }))
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
   default: () => null,
+  presentationalSvg: (svg: string) => svg,
 }))
 
 describe("BotSidebar", () => {
@@ -1480,5 +1486,31 @@ describe("BotSidebar", () => {
     expect(
       inactiveDitto.querySelector('[data-testid="sidebar-memory-orb"]')
     ).toBeNull()
+  })
+
+  it("begins the Pixel stage switch synchronously on click before afterNextPaint and clears it when committed", async () => {
+    claimPixelStage("main")
+    render(() => <BotSidebar />)
+
+    const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    fireEvent.click(ops)
+    flush()
+
+    // On the click frame itself (before afterNextPaint fires navigation), the
+    // sidebar row is already selected/departed AND the companion stage preview
+    // + burrow timestamp are already set so the bottom-right companion starts
+    // switching in the same frame.
+    expect(ops).toHaveAttribute("aria-current", "page")
+    expect(
+      ops.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+    expect(pendingPixelStage()?.agentKey).toBe("ops")
+    expect(latestSidebarBurrow()?.agentId).toBe("ops")
+
+    // Wait for afterNextPaint to run the deferred navigation and clear the preview.
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    flush()
+    expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+    expect(pendingPixelStage()).toBeNull()
   })
 })

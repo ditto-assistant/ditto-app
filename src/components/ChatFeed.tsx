@@ -57,7 +57,7 @@ const CodeSurface = lazy(() =>
 )
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData, queryData } from "@/lib/queryData"
 import "./ChatFeed.css"
 import {
   ArrowLeft,
@@ -1231,7 +1231,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   )
   const foldedThreads = createMemo<FoldedThreadMarker[]>(() =>
     foldThreadsEnabled() && foldedAgentID()
-      ? foldedThreadMarkers(queryData(agentAllThreads)?.items ?? [])
+      ? foldedThreadMarkers(latestQueryData(agentAllThreads)?.items ?? [])
       : []
   )
   const [openedFromPill, setOpenedFromPill] = createSignal<{

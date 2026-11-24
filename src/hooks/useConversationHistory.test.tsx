@@ -7455,3 +7455,99 @@ describe("concurrent turns in one thread", () => {
     expect(get().streamingAssistant()?.output ?? []).toEqual([])
   })
 })
+
+describe("isFetching non-holding thread switch", () => {
+  beforeEach(() => {
+    fetchMock.mockReset()
+    activeThreadIdAccessor = () => null
+    selectedReadStateAccessor = () => null
+    authMocks.user = () => ({ uid: "user-1" })
+    graphMocks.graph = () => ""
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it("commits thread-switch DOM updates immediately even when an effect reads isFetching() and the new feed is pending", async () => {
+    let releaseSecondFeed:
+      | ((value: { items: unknown[]; nextCursor: string }) => void)
+      | undefined
+    fetchMock.mockImplementation((getUrl: string | (() => string)) => {
+      const resolvedUrl = typeof getUrl === "function" ? getUrl() : getUrl
+      if (resolvedUrl.includes("thread-slow")) {
+        return new Promise((resolve) => {
+          releaseSecondFeed = resolve
+        })
+      }
+      return Promise.resolve({
+        items: [
+          {
+            id: "pair-main-1",
+            prompt: "hi",
+            response: "hello",
+            timestamp: "2026-11-24T12:00:00Z",
+          },
+        ],
+        nextCursor: "",
+      })
+    })
+
+    const [threadId, setThreadId] = createSignal<string | null>(null)
+    activeThreadIdAccessor = threadId
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    let history!: ReturnType<typeof useConversationHistory>
+
+    function Probe() {
+      history = useConversationHistory()
+      // Mirrors ChatFeed's effect that reads isFetching() / isFetchingNextPage()
+      // alongside the active thread key.
+      createEffect(
+        () =>
+          [
+            threadId(),
+            history.isFetching(),
+            history.isFetchingNextPage(),
+          ] as const,
+        () => {}
+      )
+      return (
+        <output data-testid="active-thread-output">
+          {threadId() ?? "main"}
+        </output>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </QueryClientProvider>
+    ))
+
+    await vi.waitFor(() => {
+      expect(history.isLoading()).toBe(false)
+      expect(history.isFetching()).toBe(false)
+    })
+
+    // Switch to an uncached thread whose /conversations fetch has NOT resolved.
+    setThreadId("thread-slow")
+    flush()
+
+    await vi.waitFor(() => expect(releaseSecondFeed).toBeDefined())
+    expect(history.isFetching()).toBe(true)
+
+    // Sibling UI driven by activeThreadId must commit immediately without
+    // waiting on the unresolved /conversations request.
+    expect(
+      document.querySelector('[data-testid="active-thread-output"]')
+        ?.textContent
+    ).toBe("thread-slow")
+
+    releaseSecondFeed!({ items: [], nextCursor: "" })
+    await vi.waitFor(() => expect(history.isFetching()).toBe(false))
+  })
+})

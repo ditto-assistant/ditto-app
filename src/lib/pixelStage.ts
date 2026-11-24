@@ -1,4 +1,12 @@
 import { createSignal } from "solid-js"
+import type { ChatAgent } from "@/api/chatAgents"
+
+export interface PendingPixelStage {
+  readonly token: number
+  readonly agentKey: string
+  readonly bot: ChatAgent | undefined
+  readonly hasKnownMessages: boolean
+}
 
 /**
  * Coordinates the two-phase "zup → zoot" handoff between an agent's sidebar
@@ -8,14 +16,22 @@ import { createSignal } from "solid-js"
 const [stagedPixelAgentId, setStagedPixelAgentId] = createSignal<string | null>(
   null
 )
+const [pendingPixelStage, setPendingPixelStage] =
+  createSignal<PendingPixelStage | null>(null)
 
 // Read imperatively during stage handoffs (no reactive subscription needed).
 let lastBurrow: { agentId: string; at: number } | null = null
+let nextPendingToken = 0
 
-export { stagedPixelAgentId }
+export { pendingPixelStage, stagedPixelAgentId }
 
 export function pixelStageKeyFor(agent: { id: string; kind?: string }): string {
   return agent.kind === "main" ? "main" : agent.id
+}
+
+export function agentHasKnownMessages(bot: ChatAgent | undefined): boolean {
+  if (!bot) return false
+  return Boolean(bot.lastMessage?.text?.trim() || (bot.threadCount ?? 0) > 0)
 }
 
 export function claimPixelStage(agentId: string | null): void {
@@ -35,11 +51,38 @@ export function announceSidebarBurrow(agentId: string): void {
   }
 }
 
+/**
+ * Starts a client-side sidebar → bottom-right stage switch on the click frame
+ * itself, before any deferred navigation or conversation fetch runs. Returns a
+ * token that the caller clears once the real navigation commits or cancels.
+ */
+export function beginPixelStageSwitch(bot: ChatAgent | undefined): number {
+  const agentKey = bot ? pixelStageKeyFor(bot) : "main"
+  announceSidebarBurrow(agentKey)
+  const token = ++nextPendingToken
+  setPendingPixelStage({
+    token,
+    agentKey,
+    bot,
+    hasKnownMessages: agentHasKnownMessages(bot),
+  })
+  return token
+}
+
+export function clearPendingPixelStage(token?: number): void {
+  const current = pendingPixelStage()
+  if (!current) return
+  if (token !== undefined && current.token !== token) return
+  setPendingPixelStage(null)
+}
+
 export function latestSidebarBurrow(): { agentId: string; at: number } | null {
   return lastBurrow
 }
 
 export function resetPixelStage(): void {
   setStagedPixelAgentId(null)
+  setPendingPixelStage(null)
   lastBurrow = null
+  nextPendingToken = 0
 }
