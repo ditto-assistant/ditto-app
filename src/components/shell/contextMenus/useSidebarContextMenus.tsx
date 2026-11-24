@@ -1,0 +1,634 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import { getOwner, runWithOwner } from "solid-js"
+import type { ChatAgent } from "@/api/chatAgents"
+import { setConnectorThreadMemorySaving } from "@/api/connectors"
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { type Session, SessionSchema } from "@/api/sessions"
+import { BrandIcon } from "@/components/shell/Brand"
+import { APP_LABELS } from "@/components/shell/agentPane"
+import { isMainThread } from "@/components/threads/agentFolders"
+import {
+  type ContextMenuEntry,
+  useContextMenu,
+} from "@/components/ui/context-menu"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { isConnectedChatSession } from "@/hooks/useChatMemorySaving"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useFeature } from "@/hooks/useFeatures"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
+import { msg, useT } from "@/i18n"
+import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { notifyError } from "@/lib/errors"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
+import { toast } from "@/lib/toast"
+
+function buildChatDeepLink(threadId: string | null): string {
+  const origin =
+    typeof window !== "undefined" && window.location.origin
+      ? window.location.origin
+      : ""
+  const path =
+    threadId && threadId !== "main"
+      ? `/chat/${encodeURIComponent(threadId)}`
+      : "/chat"
+  return `${origin}${path}`
+}
+
+/**
+ * Shared right-click context menu builders for sidebar surfaces:
+ * - Launcher / Apps hub ("Mark all apps read", "Mark everything read", quick links)
+ * - Messaging apps / connectors (Discord, Slack, Telegram, WhatsApp, etc.)
+ * - Agents (Main Ditto & custom agents)
+ * - Conversation / channel / thread rows
+ *
+ * Dependencies are resolved lazily under the component's owner on the first
+ * right-click (matching AgentRowMenu), so large sidebars pay zero render-time
+ * overhead and isolated component tests without every provider keep working.
+ */
+export function useSidebarContextMenus() {
+  const t = useT()
+  const contextMenu = useContextMenu()
+  const owner = getOwner()
+
+  type ResolvedDeps = {
+    threads: ReturnType<typeof useThreads>
+    surfaces: ReturnType<typeof useSurfaceCoordinator>
+    modal: ReturnType<typeof useModal>
+    confirm: ReturnType<typeof useConfirmationDialog>
+    threadsFolded: ReturnType<typeof useFeature>
+    auth: ReturnType<typeof useAuth>
+    activeKgID: ReturnType<typeof useActiveGraphKgID>
+    queryClient: ReturnType<typeof useQueryClient>
+  }
+
+  let cachedDeps: ResolvedDeps | undefined
+  const getDeps = (): ResolvedDeps => {
+    if (cachedDeps) return cachedDeps
+    cachedDeps = runWithOwner(owner, () => ({
+      threads: useThreads(),
+      surfaces: useSurfaceCoordinator(),
+      modal: useModal(),
+      confirm: useConfirmationDialog(),
+      threadsFolded: useFeature(FLAG_FOLD_THREADS),
+      auth: useAuth(),
+      activeKgID: useActiveGraphKgID(),
+      queryClient: useQueryClient(),
+    }))
+    return cachedDeps
+  }
+
+  const copyLink = async (threadId: string | null) => {
+    const url = buildChatDeepLink(threadId)
+    if (await copyTextToClipboard(url)) {
+      toast.success(t(msg("Link copied")))
+    } else {
+      toast.error(t(msg("Failed to copy link")))
+    }
+  }
+
+  const runMarkAllRead = async (
+    request: Parameters<ResolvedDeps["threads"]["markAllSidebarRead"]>[0],
+    successLabel: string
+  ) => {
+    try {
+      await getDeps().threads.markAllSidebarRead(request)
+      toast.success(successLabel)
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Could not mark chats as read")),
+      })
+    }
+  }
+
+  const editAgent = async (agent: ChatAgent, displayName: string) => {
+    const deps = getDeps()
+    const principal = deps.auth.user()
+    const graph = deps.activeKgID()
+    const agentId = agent.kind === "main" ? "main" : agent.id
+    const threadId = agent.mainThreadId || agentId
+    if (!principal || graph === undefined || !threadId) return
+    try {
+      const params = new URLSearchParams()
+      if (graph) params.set("kg", graph)
+      const session = await fetchDittoAPIOrThrow(
+        `/api/v3/users/${encodeURIComponent(principal.uid)}/sessions/${encodeURIComponent(threadId)}${params.size ? `?${params}` : ""}`,
+        SessionSchema,
+        { user: principal }
+      )
+      const resolvedMainAlias =
+        threadId === "main" &&
+        agentId === "main" &&
+        isCanonicalSpaceMainSession(session, graph)
+      if (
+        (session.id !== threadId && !resolvedMainAlias) ||
+        (graph &&
+          threadId === `main:${graph}` &&
+          !isCanonicalSpaceMainSession(session, graph)) ||
+        !isMainThread(session) ||
+        (session.agentId && session.agentId !== agentId && !resolvedMainAlias)
+      ) {
+        throw new Error("The Ditto configuration could not be loaded")
+      }
+      deps.threads.registerThreadMetadata(session)
+      const trimmed = displayName.trim()
+      deps.threads.setEditingSession(
+        trimmed ? { ...session, title: trimmed } : session
+      )
+      deps.modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
+    } catch {
+      toast.error(
+        t(msg("Could not load this agent’s configuration. Please try again."))
+      )
+    }
+  }
+
+  const toggleMemorySaving = async (session: Session) => {
+    const deps = getDeps()
+    const principal = deps.auth.user()
+    const scope = deps.threads.captureThreadWriteScope()
+    if (!principal || !scope || !isConnectedChatSession(session)) return
+    const nextEnabled = !(session.memorySaving ?? true)
+    const previous = session.memorySaving
+    scope.patch(session.id, { memorySaving: nextEnabled })
+    try {
+      const result = await setConnectorThreadMemorySaving(
+        session.id,
+        nextEnabled,
+        principal
+      )
+      if (result.err) throw result.err
+      scope.patch(session.id, { memorySaving: result.ok.memorySaving })
+      toast.success(
+        result.ok.memorySaving
+          ? t(msg("Memory saving is back on."))
+          : t(
+              msg(
+                "This chat is no longer saving to Ditto memories. Nothing was deleted."
+              )
+            )
+      )
+      void deps.queryClient.invalidateQueries({
+        queryKey: ["sessions", scope.kgID, scope.uid],
+      })
+    } catch (error) {
+      scope.patch(session.id, { memorySaving: previous })
+      notifyError(error, t, {
+        operation: t(msg("Could not change memory saving for this chat")),
+      })
+    }
+  }
+
+  const openLauncherContextMenu = (
+    event: MouseEvent,
+    options: {
+      unreadApps: number
+      onNavigate?: () => void
+    }
+  ) => {
+    const deps = getDeps()
+    const totalUnread = deps.threads.unreadCount()
+    const entries: ContextMenuEntry[] = [
+      {
+        kind: "header",
+        label: t(msg("Apps & tools")),
+        subtitle:
+          options.unreadApps > 0
+            ? options.unreadApps === 1
+              ? t(msg("1 unread app chat"))
+              : t(msg("{{count}} unread app chats"), {
+                  count: options.unreadApps,
+                })
+            : undefined,
+      },
+      {
+        kind: "item",
+        id: "mark-apps-read",
+        label: t(msg("Mark all apps read")),
+        icon: () => <BrandIcon name="check" />,
+        disabled: options.unreadApps <= 0,
+        onSelect: () =>
+          runMarkAllRead(
+            { scope: "apps" },
+            t(msg("Marked all app chats as read"))
+          ),
+      },
+      {
+        kind: "item",
+        id: "mark-everything-read",
+        label: t(msg("Mark everything read")),
+        icon: () => <BrandIcon name="card-stack-check" />,
+        disabled: totalUnread <= 0 && options.unreadApps <= 0,
+        onSelect: () =>
+          runMarkAllRead({ scope: "all" }, t(msg("Marked all chats as read"))),
+      },
+      { kind: "separator" },
+      {
+        kind: "item",
+        id: "connect-apps",
+        label: t(msg("Connect apps")),
+        icon: () => <BrandIcon name="plug" />,
+        onSelect: () => {
+          deps.surfaces.openSettings("apps")
+          options.onNavigate?.()
+        },
+      },
+      {
+        kind: "item",
+        id: "open-memory",
+        label: t(msg("Memory")),
+        icon: () => <BrandIcon name="memory-settings" />,
+        onSelect: () => {
+          deps.surfaces.openMemories()
+          options.onNavigate?.()
+        },
+      },
+      {
+        kind: "item",
+        id: "open-archive",
+        label: t(msg("Archive")),
+        icon: () => <BrandIcon name="folder" />,
+        onSelect: () => {
+          deps.surfaces.openArchive()
+          options.onNavigate?.()
+        },
+      },
+    ]
+
+    contextMenu.openFromEvent(event, entries, {
+      ariaLabel: t(msg("Apps & tools actions")),
+    })
+  }
+
+  const openAppContextMenu = (
+    event: MouseEvent,
+    app: { provider: string; unread?: number },
+    options?: {
+      onOpen?: () => void
+      onNavigate?: () => void
+    }
+  ) => {
+    const deps = getDeps()
+    const label = APP_LABELS[app.provider] ?? app.provider
+    const unread = app.unread ?? 0
+    const entries: ContextMenuEntry[] = [
+      {
+        kind: "header",
+        label,
+        subtitle:
+          unread > 0
+            ? unread === 1
+              ? t(msg("1 unread chat"))
+              : t(msg("{{count}} unread chats"), { count: unread })
+            : undefined,
+      },
+      {
+        kind: "item",
+        id: "mark-all-read",
+        label: t(msg("Mark all read")),
+        icon: () => <BrandIcon name="check" />,
+        disabled: unread <= 0,
+        onSelect: () =>
+          runMarkAllRead(
+            { scope: "provider", provider: app.provider },
+            t(msg("Marked {{app}} as read"), { app: label })
+          ),
+      },
+      ...(options?.onOpen
+        ? [
+            {
+              kind: "item" as const,
+              id: "open-app",
+              label: t(msg("Open chats")),
+              icon: () => <BrandIcon name="chats" />,
+              onSelect: () => options.onOpen?.(),
+            },
+          ]
+        : []),
+      { kind: "separator" },
+      {
+        kind: "item",
+        id: "manage-connection",
+        label: t(msg("Manage connection")),
+        icon: () => <BrandIcon name="connections-settings" />,
+        onSelect: () => {
+          deps.surfaces.openSettings("apps")
+          options?.onNavigate?.()
+        },
+      },
+    ]
+
+    contextMenu.openFromEvent(event, entries, {
+      ariaLabel: t(msg("{{name}} actions"), { name: label }),
+    })
+  }
+
+  const openAgentContextMenu = (
+    event: MouseEvent,
+    agent: ChatAgent,
+    options?: {
+      onOpen?: () => void
+      onShowHistory?: () => void
+      onArchive?: () => void
+      onNavigate?: () => void
+    }
+  ) => {
+    const deps = getDeps()
+    const isMain = agent.kind === "main"
+    const name = isMain ? t(msg("Ditto")) : agent.name || t(msg("Agent"))
+    const unread = agent.unreadMessages ?? 0
+    const hasUnread = unread > 0 || (agent.unreadChats ?? 0) > 0
+    const mainThreadId = isMain
+      ? agent.mainThreadId || "main"
+      : agent.mainThreadId || agent.id
+    const agentId = isMain ? "main" : agent.id
+
+    const entries: ContextMenuEntry[] = [
+      {
+        kind: "header",
+        label: name,
+        subtitle:
+          unread > 0
+            ? unread === 1
+              ? t(msg("1 unread message"))
+              : t(msg("{{count}} unread messages"), { count: unread })
+            : undefined,
+      },
+      {
+        kind: "item",
+        id: "mark-all-read",
+        label: t(msg("Mark all read")),
+        icon: () => <BrandIcon name="check" />,
+        disabled: !hasUnread,
+        onSelect: () =>
+          runMarkAllRead(
+            { scope: "agent", agentId },
+            t(msg("Marked {{name}} as read"), { name })
+          ),
+      },
+      ...(options?.onOpen
+        ? [
+            {
+              kind: "item" as const,
+              id: "open-chat",
+              label: t(msg("Open chat")),
+              icon: () => <BrandIcon name="chat" />,
+              onSelect: () => options.onOpen?.(),
+            },
+          ]
+        : []),
+      ...(!deps.threadsFolded()
+        ? [
+            {
+              kind: "item" as const,
+              id: "new-thread",
+              label: t(msg("New chat")),
+              icon: () => <BrandIcon name="chat-plus" />,
+              onSelect: () => {
+                deps.surfaces.openNewChat({ agentId, agentName: name })
+                options?.onNavigate?.()
+              },
+            },
+          ]
+        : []),
+      ...(options?.onShowHistory
+        ? [
+            {
+              kind: "item" as const,
+              id: "all-chats",
+              label: t(msg("All chats")),
+              icon: () => <BrandIcon name="clock" />,
+              onSelect: () => options.onShowHistory?.(),
+            },
+          ]
+        : []),
+      { kind: "separator" },
+      {
+        kind: "item",
+        id: "edit-agent",
+        label: t(msg("Edit agent")),
+        icon: () => <BrandIcon name="edit" />,
+        onSelect: () => editAgent(agent, name),
+      },
+      {
+        kind: "item",
+        id: "open-memory",
+        label: t(msg("Memory")),
+        icon: () => <BrandIcon name="memory-settings" />,
+        onSelect: () => {
+          deps.surfaces.openMemories()
+          options?.onNavigate?.()
+        },
+      },
+      {
+        kind: "item",
+        id: "copy-link",
+        label: t(msg("Copy link")),
+        icon: () => <BrandIcon name="link" />,
+        onSelect: () => copyLink(mainThreadId),
+      },
+      ...(options?.onArchive && !isMain
+        ? [
+            { kind: "separator" as const },
+            {
+              kind: "item" as const,
+              id: "archive-agent",
+              label: t(msg("Archive agent")),
+              icon: () => <BrandIcon name="trash" />,
+              danger: true,
+              onSelect: () => options.onArchive?.(),
+            },
+          ]
+        : []),
+    ]
+
+    contextMenu.openFromEvent(event, entries, {
+      ariaLabel: t(msg("Ditto actions for {{name}}"), { name }),
+    })
+  }
+
+  const openThreadContextMenu = (
+    event: MouseEvent,
+    session: Session,
+    options?: {
+      isMain?: boolean
+      onOpen?: () => void
+      onNavigate?: () => void
+    }
+  ) => {
+    const deps = getDeps()
+    const title = session.title?.trim() || t(msg("Chat"))
+    const unread = deps.threads.isThreadUnread(session)
+    const connected = isConnectedChatSession(session)
+
+    const togglePinned = async () => {
+      const pinned = !session.pinned
+      try {
+        await deps.threads.updateThread(session.id, { pinned })
+        track("threads", {
+          action: pinned ? "pin" : "unpin",
+          entry: "v2_context_menu",
+        })
+        toast.success(
+          pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned"))
+        )
+      } catch {
+        toast.error(
+          pinned
+            ? t(msg("Failed to pin chat"))
+            : t(msg("Failed to unpin chat"))
+        )
+      }
+    }
+
+    const archiveThread = () => {
+      const wasPinned = Boolean(session.pinned)
+      deps.confirm.showConfirmationDialog({
+        title: t(msg("Archive this chat?")),
+        content: () =>
+          t(
+            msg(
+              "“{{title}}” leaves your sidebar. Its messages and memories stay, and you can restore it from Archived."
+            ),
+            { title }
+          ),
+        confirmLabel: t(msg("Archive")),
+        variant: "destructive",
+        onConfirm: async () => {
+          try {
+            await deps.threads.updateThread(session.id, {
+              status: "archived",
+              pinned: false,
+            })
+            if (deps.threads.activeThreadId() === session.id) {
+              deps.threads.setActiveThreadId(null)
+            }
+            toast.success(t(msg("Chat archived")), {
+              duration: 8_000,
+              action: {
+                label: t(msg("Undo")),
+                onClick: () => {
+                  void deps.threads
+                    .updateThread(session.id, {
+                      status: "active",
+                      pinned: wasPinned,
+                    })
+                    .then(() => toast.success(t(msg("Chat restored"))))
+                    .catch(() => toast.error(t(msg("Failed to restore chat"))))
+                },
+              },
+            })
+          } catch {
+            toast.error(t(msg("Failed to archive chat")))
+          }
+        },
+      })
+    }
+
+    const entries: ContextMenuEntry[] = [
+      {
+        kind: "header",
+        label: title,
+      },
+      ...(unread
+        ? [
+            {
+              kind: "item" as const,
+              id: "mark-read",
+              label: t(msg("Mark as read")),
+              icon: () => <BrandIcon name="check" />,
+              onSelect: async () => {
+                try {
+                  const ok = await deps.threads.markSidebarThreadRead(session)
+                  if (ok) toast.success(t(msg("Marked as read")))
+                } catch (error) {
+                  notifyError(error, t, {
+                    operation: t(msg("Could not mark chat as read")),
+                  })
+                }
+              },
+            },
+          ]
+        : []),
+      ...(options?.onOpen
+        ? [
+            {
+              kind: "item" as const,
+              id: "open-thread",
+              label: t(msg("Open chat")),
+              icon: () => <BrandIcon name="chat" />,
+              onSelect: () => options.onOpen?.(),
+            },
+          ]
+        : []),
+      {
+        kind: "item",
+        id: "toggle-pin",
+        label: session.pinned ? t(msg("Unpin")) : t(msg("Pin")),
+        icon: () => <BrandIcon name="pin" />,
+        onSelect: togglePinned,
+      },
+      ...(!options?.isMain && !connected
+        ? [
+            {
+              kind: "item" as const,
+              id: "rename-thread",
+              label: t(msg("Rename")),
+              icon: () => <BrandIcon name="edit" />,
+              onSelect: () => {
+                deps.threads.setEditingSession(session)
+                deps.modal.createOpenHandler(ModalId.newThread)()
+              },
+            },
+          ]
+        : []),
+      ...(connected
+        ? [
+            {
+              kind: "item" as const,
+              id: "toggle-memory-saving",
+              label: t(msg("Save to Ditto memories")),
+              icon: () => <BrandIcon name="memory-settings" />,
+              checked: session.memorySaving ?? true,
+              onSelect: () => toggleMemorySaving(session),
+            },
+          ]
+        : []),
+      {
+        kind: "item",
+        id: "copy-link",
+        label: t(msg("Copy link")),
+        icon: () => <BrandIcon name="link" />,
+        onSelect: () => copyLink(session.id),
+      },
+      ...(!options?.isMain
+        ? [
+            { kind: "separator" as const },
+            {
+              kind: "item" as const,
+              id: "archive-thread",
+              label: t(msg("Archive")),
+              icon: () => <BrandIcon name="trash" />,
+              danger: true,
+              onSelect: archiveThread,
+            },
+          ]
+        : []),
+    ]
+
+    contextMenu.openFromEvent(event, entries, {
+      ariaLabel: t(msg("Chat actions for {{title}}"), { title }),
+    })
+  }
+
+  return {
+    openLauncherContextMenu,
+    openAppContextMenu,
+    openAgentContextMenu,
+    openThreadContextMenu,
+  }
+}

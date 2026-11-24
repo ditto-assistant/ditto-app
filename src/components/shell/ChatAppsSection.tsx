@@ -1,7 +1,12 @@
 import { For, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
-import { APP_LABELS, setSidebarDrill, type useAgentPaneDirectory } from "./agentPane"
+import {
+  APP_LABELS,
+  setSidebarDrill,
+  type useAgentPaneDirectory,
+} from "./agentPane"
+import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 
 /**
  * Connected chat apps (Telegram, Slack, WhatsApp…) in the pane, each opening
@@ -16,6 +21,7 @@ export default function ChatAppsSection(props: {
   apps: ReturnType<typeof useAgentPaneDirectory>["apps"]
 }) {
   const t = useT()
+  const contextMenus = useSidebarContextMenus()
 
   return (
     <Show when={props.apps().length}>
@@ -42,6 +48,15 @@ export default function ChatAppsSection(props: {
                     if (scroller) scroller.scrollTop = 0
                     setSidebarDrill({ kind: "app", provider: app().provider })
                   }}
+                  onContextMenu={(event) =>
+                    contextMenus.openAppContextMenu(event, app(), {
+                      onOpen: () =>
+                        setSidebarDrill({
+                          kind: "app",
+                          provider: app().provider,
+                        }),
+                    })
+                  }
                 >
                   <span class="bot-row__logo" aria-hidden="true">
                     <ConnectorLogo provider={app().provider} size={20} />

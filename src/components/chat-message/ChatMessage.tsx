@@ -53,6 +53,7 @@ import {
 } from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
 import MessageActionSheet from "./MessageActionSheet"
+import { useMessageContextMenu } from "./useMessageContextMenu"
 import InferenceTurnHeader from "./InferenceTurnHeader"
 import MessagePartsRenderer, { isGenUIPart } from "./MessagePartsRenderer"
 import type { SaveAsWorkflowSource } from "./SaveAsWorkflowButton"
@@ -249,6 +250,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const assistantDisplayName = useThinkingAgentName()
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const compose = useComposeContext()
+  const { openMessageContextMenu } = useMessageContextMenu()
 
   const onDelete = () => {
     if (props.source === "onboarding") return
@@ -940,10 +942,32 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           onContextMenu={(event: MouseEvent) => {
             // Android fires contextmenu for the same hold; the sheet owns it.
             // Links and controls keep their native menu.
-            if (!usesActionSheet()) return
-            if ((event.target as Element | null)?.closest(LONG_PRESS_IGNORE))
+            if (usesActionSheet()) {
+              if ((event.target as Element | null)?.closest(LONG_PRESS_IGNORE))
+                return
+              event.preventDefault()
               return
-            event.preventDefault()
+            }
+            if (isOnboardingMessage()) return
+            openMessageContextMenu(event, {
+              pairID: props.menuProps.id,
+              kgID: props.kgID,
+              isUser: props.isUser,
+              isOptimistic: props.isOptimistic,
+              canCopy:
+                !isAndroidExplicitContentHidden() &&
+                getMessageText().trim().length > 0,
+              canCopyUnformatted:
+                hasCopyableRenderedMarkdown() && actionText() !== undefined,
+              plainTextSource: actionText() ?? "",
+              canEdit: canEdit(),
+              canDelete: canDelete(),
+              hideDelete: rawProps.hideActions?.delete,
+              onCopy: copyMessage,
+              onEdit,
+              onDelete,
+              onBeforeOpen: readWholeTextForActions,
+            })
           }}
         >
           <Show when={usesActionSheet() && !props.isOptimistic}>

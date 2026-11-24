@@ -343,6 +343,65 @@ export function markAgentDirectoryChatRead(
   )
 }
 
+/**
+ * Clear unread badges on one agent or every agent in the directory cache after
+ * a bulk mark-all-read action so the sidebar reflects the change immediately.
+ */
+export function clearAgentDirectoryUnread(
+  client: QueryClient,
+  scope: { kgID: string; uid: string },
+  options?: { agentId?: string }
+): void {
+  const targetAgentId = options?.agentId?.trim() || ""
+  const matches = (agent: {
+    id: string
+    unreadChats?: number
+    unreadMessages?: number
+  }): boolean =>
+    ((agent.unreadChats ?? 0) > 0 || (agent.unreadMessages ?? 0) > 0) &&
+    (!targetAgentId || agent.id === targetAgentId)
+
+  client.setQueriesData<InfiniteData<ChatSidebarList>>(
+    {
+      queryKey: ["sessions", scope.kgID, scope.uid, "agent-directory"],
+    },
+    (old) => {
+      if (
+        !old?.pages.some((page) => page.agents.some((agent) => matches(agent)))
+      ) {
+        return undefined
+      }
+      if (headRefreshesInFlight > 0) {
+        for (const page of old.pages) {
+          for (const agent of page.agents) {
+            if (!matches(agent)) continue
+            localReadSeq += 1
+            const readKey = localReadKey(scope.kgID, scope.uid, agent.id)
+            localReads.set(
+              readKey,
+              [
+                ...(localReads.get(readKey) ?? []),
+                { ...snapshotOf(agent), seq: localReadSeq },
+              ].slice(-LOCAL_READS_PER_AGENT)
+            )
+          }
+        }
+      }
+      return {
+        ...old,
+        pages: old.pages.map((page) => ({
+          ...page,
+          agents: page.agents.map((agent) =>
+            matches(agent)
+              ? { ...agent, unreadChats: 0, unreadMessages: 0 }
+              : agent
+          ),
+        })),
+      }
+    }
+  )
+}
+
 /** Query actions that can change a directory's data or reset its status. */
 const DATA_ACTIONS: ReadonlySet<string> = new Set([
   "success",

@@ -1880,6 +1880,7 @@ const PlatformMessageRow: Component<{
   }
 
   const openContext = (event: MouseEvent | KeyboardEvent): void => {
+    if (event instanceof MouseEvent && event.shiftKey) return
     if (!rowIsActionable()) return
     // A long press that the browser turned into `contextmenu` has already
     // decided; the deferred tap must not open a second menu behind it.

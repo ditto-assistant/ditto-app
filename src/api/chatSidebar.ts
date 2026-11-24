@@ -218,6 +218,23 @@ export const ChatSidebarMarkReadSchema = z.object({
   unreadMessages: z.number().int().optional(),
 })
 
+export type ChatSidebarReadAllScope = "all" | "apps" | "provider" | "agent"
+
+export type ChatSidebarReadAllRequest = {
+  scope: ChatSidebarReadAllScope
+  provider?: string
+  agentId?: string
+}
+
+export const ChatSidebarReadAllSchema = z.object({
+  scope: z.string().default(""),
+  provider: z.string().optional().default(""),
+  agentId: z.string().optional().default(""),
+  markedChats: z.number().int().default(0),
+  markedMessages: z.number().int().default(0),
+  readAt: z.string().optional().default(""),
+})
+
 export type ChatSidebarList = z.infer<typeof ChatSidebarListSchema>
 export type ChatSidebarSelectedItem = z.infer<
   typeof ChatSidebarSelectedItemSchema
@@ -225,6 +242,7 @@ export type ChatSidebarSelectedItem = z.infer<
 export type ChatSidebarCounts = z.infer<typeof ChatSidebarCountsSchema>
 export type ChatSidebarUnread = z.infer<typeof ChatSidebarUnreadSchema>
 export type ChatSidebarMarkRead = z.infer<typeof ChatSidebarMarkReadSchema>
+export type ChatSidebarReadAll = z.infer<typeof ChatSidebarReadAllSchema>
 
 export function chatSidebarBaseUrl(userId: string) {
   return `/api/v3/users/${encodeURIComponent(userId)}/chat-sidebar`
@@ -298,6 +316,13 @@ export function chatSidebarReadUrl(
   return `${chatSidebarBaseUrl(userId)}/items/${encodeURIComponent(itemId)}/read${
     qs ? `?${qs}` : ""
   }`
+}
+
+export function chatSidebarReadAllUrl(userId: string, kgID: string) {
+  const params = new URLSearchParams()
+  if (kgID) params.set("kg", kgID)
+  const qs = params.toString()
+  return `${chatSidebarBaseUrl(userId)}/read-all${qs ? `?${qs}` : ""}`
 }
 
 export function chatSidebarCountsUrl(userId: string, kgID: string) {
