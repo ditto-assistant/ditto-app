@@ -4,7 +4,7 @@ import {
 } from "@/api/browserSessions"
 
 export const isBrowserToolName = (name: string | undefined) =>
-  name?.startsWith("browser_") ?? false
+  name === "computer_browser" || (name?.startsWith("browser_") ?? false)
 
 const parseJSON = (value: string): unknown => {
   try {

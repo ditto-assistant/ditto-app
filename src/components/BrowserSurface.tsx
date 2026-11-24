@@ -8,6 +8,7 @@ import {
   Show,
 } from "solid-js"
 import {
+  Check,
   Clipboard,
   ClipboardPaste,
   Maximize2,
@@ -19,15 +20,18 @@ import {
 import {
   activateBrowserTab,
   type BrowserSession,
+  type BrowserSessionScope,
   type BrowserTab,
   browserViewURL,
   createBrowserSession,
+  isDesktopBrowserSession,
   listBrowserTabs,
+  suspendBrowserSession,
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
-import { closeBrowser } from "@/hooks/useHomeScreen"
+import { closeBrowser, requestedBrowserSession } from "@/hooks/useHomeScreen"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
 import type { JSX } from "@solidjs/web"
@@ -55,11 +59,33 @@ export default function BrowserSurface() {
   // Open, the window sits over the composer and its live button.
   registerComposerOccluder(() => !minimized())
   const [maximized, setMaximized] = createSignal(false)
+  const [handingBack, setHandingBack] = createSignal(false)
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
+  const activeComputerSessionID = () => {
+    const req = requestedBrowserSession?.()
+    if (req && isDesktopBrowserSession(req)) return req.id
+    const current = viewSession()
+    if (current && isDesktopBrowserSession(current)) return current.id
+    return undefined
+  }
+  const sessionScope = (): Omit<BrowserSessionScope, "url"> | undefined => {
+    const computerSessionId = activeComputerSessionID()
+    return computerSessionId ? { computerSessionId } : undefined
+  }
+  const isDesktop = () =>
+    isDesktopBrowserSession(viewSession()) ||
+    isDesktopBrowserSession(requestedBrowserSession?.())
   const session = createMemo(() => {
     generation()
+    const req = requestedBrowserSession?.()
+    const computerSessionId =
+      req && isDesktopBrowserSession(req) ? req.id : undefined
     // Resolve failures as data so transport errors remain inside this window.
-    return createBrowserSession().then(
+    return (
+      computerSessionId
+        ? createBrowserSession({ computerSessionId })
+        : createBrowserSession()
+    ).then(
       (value) => ({ value, failed: false }),
       () => ({ value: undefined, failed: true })
     )
@@ -78,7 +104,10 @@ export default function BrowserSurface() {
     if (!tabID || switchingTab()) return
     setSwitchingTab(true)
     try {
-      const value = await activateBrowserTab(tabID)
+      const scope = sessionScope()
+      const value = scope
+        ? await activateBrowserTab(tabID, scope)
+        : await activateBrowserTab(tabID)
       if (disposed) return
       setSelectedTabID(tabID)
       setViewSession(value)
@@ -95,7 +124,10 @@ export default function BrowserSurface() {
     if (!viewSession() || refreshingTabs || disposed) return
     refreshingTabs = true
     try {
-      const nextTabs = await listBrowserTabs()
+      const scope = sessionScope()
+      const nextTabs = scope
+        ? await listBrowserTabs(scope)
+        : await listBrowserTabs()
       if (disposed) return
       const previousIDs = knownTabIDs()
       const newTabs = nextTabs.filter((tab) => !previousIDs.has(tab.id))
@@ -164,7 +196,7 @@ export default function BrowserSurface() {
   }
 
   const pasteClipboard = async () => {
-    const scope = getNotificationScopeRevision()
+    const scopeRev = getNotificationScopeRevision()
     try {
       if (!navigator.clipboard?.readText)
         throw new Error("Clipboard access unavailable")
@@ -172,18 +204,29 @@ export default function BrowserSurface() {
       // page. The value is never placed in app state, logs, or chat history.
       const text = await navigator.clipboard.readText()
       if (!text) {
-        clipboardNotice("Clipboard is empty", scope)
+        clipboardNotice("Clipboard is empty", scopeRev)
         return
       }
       // The toolbar takes focus away from the cross-origin view. Restore it
       // before inserting so the remote page's focused field receives the text.
       liveViewFrame()?.focus()
-      await transferBrowserClipboard("paste", text)
-      clipboardNotice("Pasted into remote browser", scope, {
-        status: "success",
-      })
+      const scope = sessionScope()
+      if (scope) {
+        await transferBrowserClipboard("paste", text, scope)
+      } else {
+        await transferBrowserClipboard("paste", text)
+      }
+      clipboardNotice(
+        isDesktop()
+          ? "Pasted into remote computer"
+          : "Pasted into remote browser",
+        scopeRev,
+        {
+          status: "success",
+        }
+      )
     } catch {
-      clipboardNotice("Couldn’t paste", scope, {
+      clipboardNotice("Couldn’t paste", scopeRev, {
         status: "error",
         description: "Check clipboard permission and focus a field first.",
       })
@@ -191,32 +234,63 @@ export default function BrowserSurface() {
   }
 
   const copySelection = async () => {
-    const scope = getNotificationScopeRevision()
+    const scopeRev = getNotificationScopeRevision()
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard access unavailable")
-      const { text } = await transferBrowserClipboard("copy")
+      const scope = sessionScope()
+      const { text } = scope
+        ? await transferBrowserClipboard("copy", "", scope)
+        : await transferBrowserClipboard("copy")
       if (!text) {
-        clipboardNotice("No text selected", scope, {
+        clipboardNotice("No text selected", scopeRev, {
           description: "Select text in the remote browser, then copy again.",
         })
         return
       }
       await navigator.clipboard.writeText(text)
       liveViewFrame()?.focus()
-      clipboardNotice("Copied from remote browser", scope, {
-        status: "success",
-      })
+      clipboardNotice(
+        isDesktop()
+          ? "Copied from remote computer"
+          : "Copied from remote browser",
+        scopeRev,
+        {
+          status: "success",
+        }
+      )
     } catch {
-      clipboardNotice("Couldn’t copy", scope, {
+      clipboardNotice("Couldn’t copy", scopeRev, {
         status: "error",
         description: "Check clipboard permission.",
       })
     }
   }
 
+  const handBackToDitto = async () => {
+    if (handingBack()) return
+    setHandingBack(true)
+    const scopeRev = getNotificationScopeRevision()
+    try {
+      await suspendBrowserSession(sessionScope())
+      clipboardNotice("Session saved — Ditto can continue", scopeRev, {
+        status: "success",
+      })
+    } catch {
+      // Closing still returns control to Ditto even if checkpointing failed.
+    } finally {
+      setHandingBack(false)
+      closeBrowser()
+    }
+  }
+
   const handleMessage = (event: MessageEvent) => {
-    if (event.data === "browserbase-disconnected") setDisconnected(true)
+    if (
+      event.data === "browserbase-disconnected" ||
+      event.data === "ditto-desktop-disconnected"
+    ) {
+      setDisconnected(true)
+    }
   }
 
   onSettled(() => {
@@ -230,6 +304,19 @@ export default function BrowserSurface() {
   })
 
   const viewURL = (value: BrowserSession) => browserViewURL(value.viewUrl)
+
+  const iframeAllow = () => {
+    const origins = new Set<string>(["https://www.browserbase.com"])
+    try {
+      const apiOrigin = new URL(browserViewURL("/"), window.location.origin)
+        .origin
+      if (apiOrigin) origins.add(apiOrigin)
+    } catch {
+      // Ignore relative paths in non-browser tests.
+    }
+    const allowOrigins = [...origins].join(" ")
+    return `autoplay; clipboard-read ${allowOrigins}; clipboard-write ${allowOrigins}; fullscreen`
+  }
 
   // Only shown while the page itself is hidden, so a collapsed window still
   // says which page it is holding.
@@ -363,6 +450,20 @@ export default function BrowserSurface() {
           </div>
         </Show>
         <div class="flex shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none">
+          <Show when={!minimized() && viewSession() && isDesktop()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 gap-1 px-2 text-xs text-current"
+              aria-label="Save session and hand control back to Ditto"
+              title="Save session and hand control back to Ditto"
+              disabled={handingBack()}
+              onClick={handBackToDitto}
+            >
+              <Check size={14} />
+              Hand back
+            </Button>
+          </Show>
           <Show when={!minimized() && viewSession()}>
             <Button
               variant="ghost"
@@ -465,8 +566,12 @@ export default function BrowserSurface() {
               ref={setLiveViewFrame}
               class="h-full w-full border-0 bg-black"
               src={viewURL(value)}
-              title="Remote browser control"
-              allow="autoplay; clipboard-read https://www.browserbase.com; clipboard-write https://www.browserbase.com; fullscreen"
+              title={
+                isDesktop()
+                  ? "Remote computer desktop"
+                  : "Remote browser control"
+              }
+              allow={iframeAllow()}
             />
           </div>
         )}

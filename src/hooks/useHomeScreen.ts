@@ -1,5 +1,6 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
+import type { BrowserSession } from "@/api/browserSessions"
 import { setSecretFormRequest } from "@/lib/secretFormRequest"
 import { noteHeldSettingsRequest, settingsHeld } from "@/lib/settingsHold"
 import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
@@ -57,6 +58,9 @@ export type FilesMemoryView = "closed" | "list" | "graph"
 const [mainSurface, setMainSurfaceSignal] =
   createSignal<MainSurface>("new-chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
+const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
+  BrowserSession | undefined
+>(undefined)
 
 /**
  * Every surface change funnels through here, which makes it the one place that
@@ -119,7 +123,10 @@ const requestFriends = () => setMainSurface("friends")
 const requestStudio = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
-const requestBrowser = () => {
+const requestBrowser = (session?: BrowserSession) => {
+  if (session && typeof session === "object" && "id" in session) {
+    setRequestedBrowserSession(session)
+  }
   setBrowserAutoOpenSuppressed(false)
   setBrowserOpen(true)
 }
@@ -127,8 +134,11 @@ const closeBrowser = () => {
   setBrowserAutoOpenSuppressed(true)
   setBrowserOpen(false)
 }
-/** Open the live browser for an agent-driven browser tool call. */
-const autoOpenBrowser = () => {
+/** Open the live browser/computer desktop for an agent-driven tool call. */
+const autoOpenBrowser = (session?: BrowserSession) => {
+  if (session && typeof session === "object" && "id" in session) {
+    setRequestedBrowserSession(session)
+  }
   if (browserAutoOpenSuppressed()) return
   setBrowserOpen(true)
 }
@@ -567,6 +577,7 @@ export {
   requestBrowser,
   autoOpenBrowser,
   browserOpen,
+  requestedBrowserSession,
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,

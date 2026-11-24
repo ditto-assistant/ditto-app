@@ -12,8 +12,21 @@ import BrowserSurface from "./BrowserSurface"
 import {
   createBrowserSession,
   listBrowserTabs,
+  suspendBrowserSession,
   transferBrowserClipboard,
 } from "@/api/browserSessions"
+import { closeBrowser } from "@/hooks/useHomeScreen"
+
+const requestedSessionState = vi.hoisted(() => ({
+  current: undefined as
+    | {
+        id: string
+        viewUrl: string
+        mode?: "browser" | "desktop"
+        page: { title: string; url: string }
+      }
+    | undefined,
+}))
 
 const feedback = vi.hoisted(() => ({
   info: vi.fn(),
@@ -34,12 +47,18 @@ vi.mock("@/components/notifications/notificationList", () => ({
 
 vi.mock("@/api/browserSessions", () => ({
   createBrowserSession: vi.fn(),
+  isDesktopBrowserSession: (s?: { id?: string; mode?: string }) =>
+    s?.mode === "desktop" || (s?.id?.startsWith("ditto-c-") ?? false),
   listBrowserTabs: vi.fn().mockResolvedValue([]),
   activateBrowserTab: vi.fn(),
   browserViewURL: (path: string) => path,
+  suspendBrowserSession: vi.fn().mockResolvedValue(undefined),
   transferBrowserClipboard: vi.fn(),
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({ closeBrowser: vi.fn() }))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  closeBrowser: vi.fn(),
+  requestedBrowserSession: () => requestedSessionState.current,
+}))
 // Keep these window tests independent of the separately migrated UI primitives.
 vi.mock("@/components/ui/button", () => ({
   Button: (
@@ -59,6 +78,7 @@ const disconnectLiveView = () =>
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  requestedSessionState.current = undefined
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
   feedback.scope = 0
@@ -378,4 +398,35 @@ describe("BrowserSurface clipboard drawer feedback", () => {
       expect(feedback.error).not.toHaveBeenCalled()
     }
   )
+})
+
+describe("BrowserSurface computer desktop mode", () => {
+  it("attaches to the requested computer desktop session and hands back with checkpoint", async () => {
+    const desktopSession = {
+      id: "ditto-c-testdesktop",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-testdesktop/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Telegram Web", url: "https://web.telegram.org/k/" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote computer desktop")
+
+    expect(createBrowserSession).toHaveBeenCalledWith({
+      computerSessionId: "ditto-c-testdesktop",
+    })
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Save session and hand control back to Ditto",
+      })
+    )
+    await waitFor(() =>
+      expect(suspendBrowserSession).toHaveBeenCalledWith({
+        computerSessionId: "ditto-c-testdesktop",
+      })
+    )
+    expect(closeBrowser).toHaveBeenCalled()
+  })
 })

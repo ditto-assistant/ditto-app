@@ -3834,11 +3834,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ? undefined
         : streamingStore.bySession[activeKey]?.pendingSessionId) ??
       currentConversationSessionId()
+    const detectedBrowserSession = findBrowserSessionInToolResult(
+      toolResult.output
+    )
     if (
       turnSessionId === currentConversationSessionId() &&
-      findBrowserSessionInToolResult(toolResult.output)
+      detectedBrowserSession
     ) {
-      autoOpenBrowser()
+      autoOpenBrowser(detectedBrowserSession)
     }
   }
 
@@ -4624,8 +4627,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const isViewedThread =
       getConversationStreamKey(sessionId, graphID) ===
       getConversationStreamKey(currentConversationSessionId())
-    if (isViewedThread && findBrowserSessionInToolResult(output)) {
-      autoOpenBrowser()
+    const detectedRemoteBrowserSession = findBrowserSessionInToolResult(output)
+    if (isViewedThread && detectedRemoteBrowserSession) {
+      autoOpenBrowser(detectedRemoteBrowserSession)
     }
   }
 
