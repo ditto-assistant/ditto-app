@@ -690,3 +690,59 @@ describe("Bittensor provenance (DITTO-3078)", () => {
     )
   })
 })
+
+describe("Pipeline timings breakdown", () => {
+  it("shows wall time, first text, decode rate, phases, and slowest stages", () => {
+    render(() => (
+      <TokenUsageDisplay
+        detailsOnly
+        usage={{
+          ...baseUsage,
+          timings: {
+            wallMs: 12_400,
+            queueWaitMs: 180,
+            preModelMs: 920,
+            firstVisibleTextMs: 2_350,
+            ttftTotalMs: 1_850,
+            reasoningMs: 1_200,
+            decodeMs: 4_100,
+            toolMs: 3_600,
+            postStreamMs: 450,
+            tokensPerSec: 112.4,
+            stages: [
+              { name: "prep.system_prompt", ms: 50 },
+              { name: "fetch.memories", ms: 280 },
+              { name: "memory_search.lexical", ms: 2_100, calls: 3 },
+              { name: "post.save_pair", ms: 190 },
+              { name: "setup.hotload_app_tools", ms: 640 },
+            ],
+          },
+        }}
+      />
+    ))
+    flush()
+    const time = screen.getByTestId("token-usage-time")
+    expect(time).toHaveTextContent("12.4 s")
+    expect(time).toHaveTextContent("first text 2.4 s")
+    expect(time).toHaveTextContent("112.4 tok/s")
+
+    const pipeline = screen.getByTestId("token-usage-pipeline-timings")
+    expect(pipeline).toHaveTextContent("queue 180 ms")
+    expect(pipeline).toHaveTextContent("prep 920 ms")
+    expect(pipeline).toHaveTextContent("TTFT 1.9 s")
+    expect(pipeline).toHaveTextContent("reasoning 1.2 s")
+    expect(pipeline).toHaveTextContent("decode 4.1 s")
+    expect(pipeline).toHaveTextContent("tools 3.6 s")
+    expect(pipeline).toHaveTextContent("save 450 ms")
+    expect(pipeline).toHaveTextContent("memory_search.lexical 2.1 s (×3)")
+    expect(pipeline).toHaveTextContent("setup.hotload_app_tools 640 ms")
+    // Only top 4 stages are shown to keep the panel compact.
+    expect(pipeline).not.toHaveTextContent("prep.system_prompt")
+  })
+
+  it("omits pipeline phases when timings are absent", () => {
+    render(() => <TokenUsageDisplay detailsOnly usage={baseUsage} />)
+    flush()
+    expect(screen.queryByTestId("token-usage-pipeline-timings")).toBeNull()
+  })
+})
