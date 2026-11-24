@@ -3858,15 +3858,25 @@ export default function SendMessage(props: SendMessageProps) {
   ): boolean | undefined => {
     const uid = authUser()?.uid
     if (!uid || kgID === undefined) return undefined
-    const cached =
-      queryClient.getQueryData<{
-        pages?: { items?: unknown[] }[]
-      }>(["conversations", uid, kgID, sessionId, "connector-private"]) ??
-      queryClient.getQueryData<{
-        pages?: { items?: unknown[] }[]
-      }>(["conversations", uid, kgID, sessionId])
-    if (!cached) return undefined
-    return (cached.pages ?? []).some((page) => (page.items?.length ?? 0) > 0)
+    const entries = [
+      queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
+        "conversations",
+        uid,
+        kgID,
+        sessionId,
+        "connector-private",
+      ]),
+      queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
+        "conversations",
+        uid,
+        kgID,
+        sessionId,
+      ]),
+    ].filter((entry) => entry !== undefined)
+    if (entries.length === 0) return undefined
+    return entries.some((entry) =>
+      (entry.pages ?? []).some((page) => (page.items?.length ?? 0) > 0)
+    )
   }
   const pixelCompanionHasMessages = createMemo(() => {
     const preview = pendingPixelStage()
@@ -3876,7 +3886,13 @@ export default function SendMessage(props: SendMessageProps) {
       // messages never flashes bashful and an uncached chat never inherits the
       // previous thread's messages.
       const previewKgID =
-        preview.bot !== undefined ? preview.bot.kgId : resolvedActiveKgID()
+        preview.bot !== undefined
+          ? preview.bot.kgId
+          : ((sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
+              ?.kgId ??
+            resolvedActiveKgID() ??
+            activeGraph().kgID ??
+            "")
       const cached = cachedFeedHasMessages(preview.threadId, previewKgID)
       if (cached !== undefined) return cached
       return preview.hasKnownMessages

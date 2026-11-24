@@ -460,7 +460,14 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       pendingStageToken = undefined
       cancelPendingOpen = undefined
       try {
-        if (navigationState() === atClick) run?.()
+        if (navigationState() === atClick) {
+          run?.()
+        } else {
+          const active = agents().find(isActive)
+          announceSidebarBurrowIfSwitching(
+            active ? pixelStageKeyFor(active) : "main"
+          )
+        }
       } finally {
         setPendingAgentId(null)
         clearPendingPixelStage(token)

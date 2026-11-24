@@ -247,7 +247,10 @@ async function runExpandedSuite(browser: Browser) {
       document.querySelectorAll(".bot-primary__card")[0] as HTMLElement,
     ]
     const observed: { orb: string; comp: string }[] = []
-    let lastComp: string | null = null
+    let lastComp =
+      document
+        .querySelector('[data-testid="pixel-companion"]')
+        ?.getAttribute("data-pixel-agent") ?? "none"
     for (const btn of btns) {
       btn.click()
       const comp = await new Promise<string>((resolve) => {

@@ -192,11 +192,14 @@ export function PixelCompanion(props: PixelCompanionProps) {
       setStagePhase("burrowed")
 
       const elapsed = recentSidebarBurrow ? Math.max(0, now - burrow.at) : 0
-      const remaining = alreadyBurrowed
-        ? 45
-        : recentSidebarBurrow
-          ? Math.max(60, Math.round(130 - elapsed))
-          : 130
+      let remaining: number
+      if (alreadyBurrowed) {
+        remaining = 45
+      } else if (recentSidebarBurrow) {
+        remaining = Math.max(60, Math.round(130 - elapsed))
+      } else {
+        remaining = 130
+      }
 
       zootDelayTimer = setTimeout(() => {
         applyLook()
