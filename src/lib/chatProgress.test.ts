@@ -1,5 +1,5 @@
 import { flush } from "solid-js"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   activeChatProgress,
   applyChatProgressEvent,
@@ -7,6 +7,7 @@ import {
   clearChatProgress,
   parseChatProgress,
   resetChatProgress,
+  STALE_PROGRESS_LOCK_MS,
 } from "./chatProgress"
 
 describe("chatProgress store", () => {
@@ -200,5 +201,144 @@ describe("chatProgress store", () => {
     expect(activeChatProgress("thread-t", "kg-1")?.summary).toBe(
       "Turn C without start"
     )
+  })
+
+  it("unifies SSE clientMessageID, WS streamID/turnID, and queue rows without streamID for one turn", () => {
+    // Interactive SSE starts turn with clientMessageID.
+    beginChatProgressTurn("thread-u", "kg-1", "cmid-1")
+    applyChatProgressEvent(
+      "thread-u",
+      "kg-1",
+      { summary: "Starting search", icons: ["gmail"], seq: 1 },
+      "cmid-1"
+    )
+
+    // WS stream.start arrives carrying streamID + turnID + clientMessageID:
+    // merges aliases without wiping live progress.
+    beginChatProgressTurn("thread-u", "kg-1", ["stream-1", "turn-1", "cmid-1"])
+    flush()
+    expect(activeChatProgress("thread-u", "kg-1")?.summary).toBe(
+      "Starting search"
+    )
+
+    // Both SSE (clientMessageID) and WS ([streamID, turnID]) progress frames update the turn.
+    applyChatProgressEvent(
+      "thread-u",
+      "kg-1",
+      { summary: "Reading email", icons: ["gmail"], seq: 2 },
+      ["stream-1", "turn-1", "cmid-1"]
+    )
+    applyChatProgressEvent(
+      "thread-u",
+      "kg-1",
+      { summary: "Drafting reply", icons: ["gmail"], seq: 3 },
+      "cmid-1"
+    )
+    flush()
+    expect(activeChatProgress("thread-u", "kg-1")?.summary).toBe(
+      "Drafting reply"
+    )
+
+    // Durable queue completion row lacks streamID, carrying only turnID + clientMessageID:
+    // clears progress AND blocks late frames on every alias (streamID, turnID, clientMessageID).
+    clearChatProgress("thread-u", "kg-1", {
+      suppressUntilStart: true,
+      turnKey: ["turn-1", "cmid-1"],
+    })
+    applyChatProgressEvent(
+      "thread-u",
+      "kg-1",
+      { summary: "Late WS frame after completion", icons: ["gmail"], seq: 4 },
+      "stream-1"
+    )
+    flush()
+    expect(activeChatProgress("thread-u", "kg-1")).toBeUndefined()
+  })
+
+  it("suppresses late turnless frames after an active keyed clear without suppressing a different active turn", () => {
+    beginChatProgressTurn("thread-k", "kg-1", "turn-1")
+    applyChatProgressEvent(
+      "thread-k",
+      "kg-1",
+      { summary: "Working on Turn 1", icons: ["gmail"], seq: 1 },
+      "turn-1"
+    )
+    clearChatProgress("thread-k", "kg-1", {
+      suppressUntilStart: true,
+      turnKey: "turn-1",
+    })
+    // A late turnless frame after clearing the active turn must be rejected.
+    applyChatProgressEvent("thread-k", "kg-1", {
+      summary: "Late turnless frame",
+      icons: ["gmail"],
+      seq: 2,
+    })
+    flush()
+    expect(activeChatProgress("thread-k", "kg-1")).toBeUndefined()
+
+    // Start Turn 2; a stale completion for Turn 1 must NOT suppress Turn 2 or turnless updates on Turn 2.
+    beginChatProgressTurn("thread-k", "kg-1", "turn-2")
+    clearChatProgress("thread-k", "kg-1", {
+      suppressUntilStart: true,
+      turnKey: "turn-1",
+    })
+    applyChatProgressEvent("thread-k", "kg-1", {
+      summary: "Turn 2 turnless progress",
+      icons: ["slack"],
+      seq: 1,
+    })
+    flush()
+    expect(activeChatProgress("thread-k", "kg-1")?.summary).toBe(
+      "Turn 2 turnless progress"
+    )
+  })
+
+  it("releases a lost-terminal turn lock after the stale interval so a subsequent turn can claim and clear", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-11-24T12:00:00Z"))
+      beginChatProgressTurn("thread-stale", "kg-1", "turn-a")
+      applyChatProgressEvent(
+        "thread-stale",
+        "kg-1",
+        { summary: "Turn A stuck", icons: ["computer"], seq: 5 },
+        "turn-a"
+      )
+
+      // While Turn A is fresh, Turn B (whose stream.start was missed) is rejected.
+      vi.advanceTimersByTime(STALE_PROGRESS_LOCK_MS - 1_000)
+      applyChatProgressEvent(
+        "thread-stale",
+        "kg-1",
+        { summary: "Turn B too early", icons: ["gmail"], seq: 1 },
+        "turn-b"
+      )
+      flush()
+      expect(activeChatProgress("thread-stale", "kg-1")?.summary).toBe(
+        "Turn A stuck"
+      )
+
+      // Once Turn A exceeds STALE_PROGRESS_LOCK_MS, Turn B claims the scope cleanly and its clear works.
+      vi.advanceTimersByTime(1_001)
+      applyChatProgressEvent(
+        "thread-stale",
+        "kg-1",
+        { summary: "Turn B takes over", icons: ["gmail"], seq: 1 },
+        "turn-b"
+      )
+      flush()
+      expect(activeChatProgress("thread-stale", "kg-1")?.summary).toBe(
+        "Turn B takes over"
+      )
+
+      clearChatProgress("thread-stale", "kg-1", {
+        suppressUntilStart: true,
+        turnKey: "turn-b",
+      })
+      flush()
+      expect(activeChatProgress("thread-stale", "kg-1")).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

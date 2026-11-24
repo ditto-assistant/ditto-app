@@ -83,30 +83,68 @@ const [progressByScope, setProgressByScope] = createSignal<
 // Synchronous mirror of the latest entry per scope so rapid same-tick
 // WebSocket frames enforce seq ordering before Solid 2 flushes signals.
 const latestByScope = new Map<string, ChatProgressState>()
-// Current active turn identity per scope (streamID / turnID / clientMessageID).
-const activeTurnByScope = new Map<string, string>()
+// Current active turn identity aliases per scope (a single turn can be known by
+// clientMessageID on SSE, streamID/turnID on WS stream frames, and turnID/
+// messageID/clientMessageID on durable queue rows).
+const activeTurnKeysByScope = new Map<string, Set<string>>()
 // Bounded per-scope set of turn keys whose visible text or terminal event
 // already ran; delayed frames for those turns are rejected without blocking
 // a subsequent turn whose `stream.start` was missed.
-const MAX_TERMINATED_TURNS_PER_SCOPE = 16
+const MAX_TERMINATED_TURNS_PER_SCOPE = 32
 const terminatedTurnsByScope = new Map<string, Set<string>>()
-// Fallback suppression when a turn has no turnKey at all.
+// Fallback suppression when a turn has no turnKey at all (or after an active
+// keyed turn clears, to reject late turnless frames until the next turn starts).
 const suppressedTurnlessScopes = new Set<string>()
+// Maximum time a live progress entry from a turn whose terminal event was lost
+// can lock out a different incoming turn whose `stream.start` was also missed.
+export const STALE_PROGRESS_LOCK_MS = 60_000
+
+export type ChatProgressTurnIdentity =
+  | string
+  | readonly (string | null | undefined)[]
+  | null
+  | undefined
 
 let nextUpdateId = 0
 
-function normalizeTurnKey(turnKey?: string | null): string | undefined {
-  const trimmed = typeof turnKey === "string" ? turnKey.trim() : ""
-  return trimmed || undefined
+function normalizeTurnKeys(turnIdentity?: ChatProgressTurnIdentity): string[] {
+  if (!turnIdentity) return []
+  const raw =
+    typeof turnIdentity === "string" ? [turnIdentity] : Array.from(turnIdentity)
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    const trimmed = typeof item === "string" ? item.trim() : ""
+    if (!trimmed || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    out.push(trimmed)
+  }
+  return out
 }
 
-function markTurnTerminated(scopeKey: string, turnKey: string): void {
+function setsOverlap(
+  active: ReadonlySet<string> | undefined,
+  incoming: readonly string[]
+): boolean {
+  if (!active || active.size === 0 || incoming.length === 0) return false
+  for (const key of incoming) {
+    if (active.has(key)) return true
+  }
+  return false
+}
+
+function markTurnsTerminated(
+  scopeKey: string,
+  turnKeys: Iterable<string>
+): void {
   let set = terminatedTurnsByScope.get(scopeKey)
   if (!set) {
     set = new Set()
     terminatedTurnsByScope.set(scopeKey, set)
   }
-  set.add(turnKey)
+  for (const turnKey of turnKeys) {
+    set.add(turnKey)
+  }
   while (set.size > MAX_TERMINATED_TURNS_PER_SCOPE) {
     const oldest = set.values().next().value
     if (oldest === undefined) break
@@ -118,25 +156,42 @@ function markTurnTerminated(scopeKey: string, turnKey: string): void {
  * Mark the start of a new turn on `(sessionId, graphId)`, lifting any prior
  * turn's post-content/post-completion suppression and recording the new turn's
  * identity so delayed frames from an older turn cannot overwrite it.
+ * If `turnKey` shares an alias with the already-active turn (e.g. SSE started
+ * with `clientMessageID` and WS `stream.start` arrives with `[streamID, turnID,
+ * clientMessageID]`), merges the new aliases into the active turn without
+ * wiping live progress.
  */
 export function beginChatProgressTurn(
   sessionId: string | null | undefined,
   graphId: string | null | undefined,
-  turnKey?: string | null
+  turnKey?: ChatProgressTurnIdentity
 ): void {
   const key = progressScopeKey(graphId, sessionId)
-  const normalizedTurn = normalizeTurnKey(turnKey)
-  const prevTurn = activeTurnByScope.get(key)
-  if (prevTurn && normalizedTurn && prevTurn !== normalizedTurn) {
-    markTurnTerminated(key, prevTurn)
+  const nextKeys = normalizeTurnKeys(turnKey)
+  const prevActive = activeTurnKeysByScope.get(key)
+
+  if (nextKeys.length > 0 && setsOverlap(prevActive, nextKeys)) {
+    for (const k of nextKeys) {
+      prevActive?.add(k)
+      terminatedTurnsByScope.get(key)?.delete(k)
+    }
+    suppressedTurnlessScopes.delete(key)
+    return
   }
-  if (normalizedTurn) {
-    activeTurnByScope.set(key, normalizedTurn)
-    terminatedTurnsByScope.get(key)?.delete(normalizedTurn)
-  } else {
-    activeTurnByScope.delete(key)
-  }
+
   suppressedTurnlessScopes.delete(key)
+  if (prevActive && prevActive.size > 0) {
+    markTurnsTerminated(key, prevActive)
+  }
+  if (nextKeys.length > 0) {
+    activeTurnKeysByScope.set(key, new Set(nextKeys))
+    const terminated = terminatedTurnsByScope.get(key)
+    if (terminated) {
+      for (const k of nextKeys) terminated.delete(k)
+    }
+  } else {
+    activeTurnKeysByScope.delete(key)
+  }
   latestByScope.delete(key)
   setProgressByScope((prev) => {
     if (!(key in prev)) return prev
@@ -155,33 +210,39 @@ export function applyChatProgressEvent(
   sessionId: string | null | undefined,
   graphId: string | null | undefined,
   raw: unknown,
-  turnKey?: string | null
+  turnKey?: ChatProgressTurnIdentity
 ): ChatProgressState | null {
   const parsed = parseChatProgress(raw)
   if (!parsed) return null
   const key = progressScopeKey(graphId, sessionId)
-  const incomingTurn = normalizeTurnKey(turnKey)
-  const activeTurn = activeTurnByScope.get(key)
+  const incomingKeys = normalizeTurnKeys(turnKey)
+  const activeAliases = activeTurnKeysByScope.get(key)
 
-  if (incomingTurn) {
-    if (terminatedTurnsByScope.get(key)?.has(incomingTurn)) {
+  if (incomingKeys.length > 0) {
+    const terminated = terminatedTurnsByScope.get(key)
+    if (terminated && incomingKeys.some((k) => terminated.has(k))) {
       return null
     }
-    if (activeTurn && activeTurn !== incomingTurn) {
-      // A newer turn with a missed `stream.start` can claim the scope only if
-      // the previous active turn has no live progress (already cleared); if
-      // another turn is actively displaying progress, reject out-of-turn frames
-      // unless the active turn was cleared.
-      if (latestByScope.has(key)) {
-        return null
+    if (activeAliases && activeAliases.size > 0) {
+      if (setsOverlap(activeAliases, incomingKeys)) {
+        for (const k of incomingKeys) activeAliases.add(k)
+      } else {
+        // A newer turn with a missed `stream.start` can claim the scope when
+        // the previous active turn has no live progress (already cleared) or
+        // its live progress has gone stale (lost terminal event).
+        const existing = latestByScope.get(key)
+        if (existing && Date.now() - existing.at < STALE_PROGRESS_LOCK_MS) {
+          return null
+        }
+        markTurnsTerminated(key, activeAliases)
+        activeTurnKeysByScope.set(key, new Set(incomingKeys))
+        suppressedTurnlessScopes.delete(key)
+        latestByScope.delete(key)
       }
-      markTurnTerminated(key, activeTurn)
-      activeTurnByScope.set(key, incomingTurn)
-      suppressedTurnlessScopes.delete(key)
-    } else if (!activeTurn) {
+    } else {
       // First progress frame for a fresh turn whose `stream.start` wasn't
       // delivered lifts turnless suppression once and binds the turn identity.
-      activeTurnByScope.set(key, incomingTurn)
+      activeTurnKeysByScope.set(key, new Set(incomingKeys))
       suppressedTurnlessScopes.delete(key)
     }
   } else if (suppressedTurnlessScopes.has(key)) {
@@ -197,9 +258,11 @@ export function applyChatProgressEvent(
       return existing
     }
   }
+  const activePrimary =
+    incomingKeys[0] ?? activeTurnKeysByScope.get(key)?.values().next().value
   const entry: ChatProgressState = {
     ...parsed,
-    turnKey: incomingTurn ?? activeTurn,
+    turnKey: activePrimary,
     updateId: ++nextUpdateId,
     at: Date.now(),
   }
@@ -217,28 +280,33 @@ export function applyChatProgressEvent(
 export function clearChatProgress(
   sessionId: string | null | undefined,
   graphId: string | null | undefined,
-  options?: { suppressUntilStart?: boolean; turnKey?: string | null }
+  options?: { suppressUntilStart?: boolean; turnKey?: ChatProgressTurnIdentity }
 ): void {
   const key = progressScopeKey(graphId, sessionId)
-  const targetTurn = normalizeTurnKey(options?.turnKey)
-  const activeTurn = activeTurnByScope.get(key)
+  const targetKeys = normalizeTurnKeys(options?.turnKey)
+  const activeAliases = activeTurnKeysByScope.get(key)
 
-  if (targetTurn) {
+  if (targetKeys.length > 0) {
+    const matchesActive = setsOverlap(activeAliases, targetKeys)
     if (options?.suppressUntilStart) {
-      markTurnTerminated(key, targetTurn)
+      markTurnsTerminated(key, targetKeys)
+      if (matchesActive && activeAliases) {
+        markTurnsTerminated(key, activeAliases)
+        suppressedTurnlessScopes.add(key)
+      }
     }
     // Stale completion/content for an older turn must never clear or suppress
     // a newer active turn on the same session.
-    if (activeTurn && activeTurn !== targetTurn) {
+    if (activeAliases && activeAliases.size > 0 && !matchesActive) {
       return
     }
-    if (activeTurn === targetTurn) {
-      activeTurnByScope.delete(key)
+    if (matchesActive) {
+      activeTurnKeysByScope.delete(key)
     }
   } else if (options?.suppressUntilStart) {
-    if (activeTurn) {
-      markTurnTerminated(key, activeTurn)
-      activeTurnByScope.delete(key)
+    if (activeAliases && activeAliases.size > 0) {
+      markTurnsTerminated(key, activeAliases)
+      activeTurnKeysByScope.delete(key)
     }
     suppressedTurnlessScopes.add(key)
   }
@@ -264,7 +332,7 @@ export function activeChatProgress(
 export function resetChatProgress(): void {
   suppressedTurnlessScopes.clear()
   terminatedTurnsByScope.clear()
-  activeTurnByScope.clear()
+  activeTurnKeysByScope.clear()
   latestByScope.clear()
   setProgressByScope({})
 }
