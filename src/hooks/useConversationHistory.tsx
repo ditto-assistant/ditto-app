@@ -3506,6 +3506,28 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
     if (!toolCallData) return
+    // A Code Mode browser/desktop tool can emit its live stream URL mid-script
+    // via a typed progress event so the floating popover opens immediately
+    // instead of waiting for run_code to finish.
+    if ((toolCallData as Record<string, unknown>).type === "browser_session") {
+      const activeKey = activeStreamKey()
+      const turnSessionId =
+        activeKey == null
+          ? undefined
+          : streamingStore.bySession[activeKey]?.pendingSessionId
+      if (
+        turnSessionId != null &&
+        turnSessionId === currentConversationSessionId()
+      ) {
+        const liveSession = findBrowserSessionInToolResult(
+          (toolCallData as Record<string, unknown>).session
+        )
+        if (liveSession) {
+          autoOpenBrowser(liveSession)
+        }
+      }
+      return
+    }
     const key = activeStreamKey()
     if (key == null) return
     const slot = streamingStore.bySession[key]

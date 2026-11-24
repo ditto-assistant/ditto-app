@@ -64,6 +64,12 @@ const [browserOpen, setBrowserOpen] = createSignal(false)
 const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
 >(undefined)
+let requestedBrowserSessionFreshFlag = false
+const consumeRequestedBrowserSessionFresh = (): boolean => {
+  if (!requestedBrowserSessionFreshFlag) return false
+  requestedBrowserSessionFreshFlag = false
+  return true
+}
 
 /**
  * Every surface change funnels through here, which makes it the one place that
@@ -126,34 +132,50 @@ const requestFriends = () => setMainSurface("friends")
 const requestStudio = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
-const applyRequestedBrowserSession = (session?: BrowserSession) => {
+const applyRequestedBrowserSession = (
+  session?: BrowserSession,
+  freshTicket = false
+) => {
   if (session && typeof session === "object" && "id" in session) {
+    const alreadyOpenSameDesktop =
+      browserOpen() &&
+      requestedBrowserSession()?.id === session.id &&
+      isDesktopBrowserSession(requestedBrowserSession()) &&
+      isDesktopBrowserSession(session)
+    if (alreadyOpenSameDesktop) return
+    requestedBrowserSessionFreshFlag = freshTicket
     setRequestedBrowserSession((prev) =>
       prev &&
       prev.id === session.id &&
+      prev.viewUrl === session.viewUrl &&
       isDesktopBrowserSession(prev) === isDesktopBrowserSession(session)
         ? prev
         : session
     )
   } else {
+    requestedBrowserSessionFreshFlag = false
     setRequestedBrowserSession(undefined)
   }
 }
-const clearRequestedBrowserSession = () => setRequestedBrowserSession(undefined)
+const clearRequestedBrowserSession = () => {
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+}
 const requestBrowser = (session?: BrowserSession) => {
-  applyRequestedBrowserSession(session)
+  applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
   setBrowserOpen(false)
+  requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
   setBrowserAutoOpenSuppressed(true)
 }
 /** Open the live browser/computer desktop for an agent-driven tool call. */
 const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
-  applyRequestedBrowserSession(session)
+  applyRequestedBrowserSession(session, true)
   setBrowserOpen(true)
 }
 /** A new user turn earns a fresh auto-open. */
@@ -592,6 +614,7 @@ export {
   autoOpenBrowser,
   browserOpen,
   requestedBrowserSession,
+  consumeRequestedBrowserSessionFresh,
   clearRequestedBrowserSession,
   closeBrowser,
   rearmBrowserAutoOpen,
