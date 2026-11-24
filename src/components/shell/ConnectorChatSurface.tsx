@@ -1,4 +1,11 @@
-import { isLocalSessionID, localConnection } from "@/desktop/local-chat-state"
+import {
+  bridge as localBridge,
+  channels as localChannels,
+  isLocalSessionID,
+  localConnection,
+  localSelection,
+} from "@/desktop/local-chat-state"
+import { extractLocalMessageId } from "@/desktop/local-chat-model"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
 /**
@@ -141,7 +148,9 @@ import {
 import {
   connectorReactionCanAdd,
   connectorReactionIdentity,
+  discordReactionImageUrl,
   groupMeReactionSprite,
+  parseDiscordReactionKey,
   parseGroupMeReactionKey,
 } from "@/lib/connectorReactionIdentity"
 import {
@@ -374,6 +383,8 @@ interface ConnectorChatSurfaceProps {
    * Absent for the overwhelming majority of threads, which need no qualifier.
    */
   titleQualifier?: string
+  /** Starts a local Discord thread from a specific message. */
+  onStartLocalThread?: (message: ConnectorMessage) => void
 }
 
 /** Compact per-type mark for a non-inline attachment chip. */
@@ -868,7 +879,7 @@ function groupConnectorAttachments(
   attachments: ConnectorAttachment[]
 ): AttachmentGroup[] {
   const groups: AttachmentGroup[] = []
-  for (let index = 0; index < attachments.length;) {
+  for (let index = 0; index < attachments.length; ) {
     const attachment = attachments[index]
     if (attachment.type !== "image") {
       groups.push({ kind: "other", start: index, attachment })
@@ -899,6 +910,7 @@ interface MessageRowActions {
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
   onPin?: (message: ConnectorMessage) => void
+  onStartThread?: (message: ConnectorMessage) => void
   onOpenGroupMe?: (reference: GroupMeRichReference) => void
   reactionOptions: () => {
     reactions: { emoji: string; title: string }[]
@@ -988,15 +1000,37 @@ const ReactionPills: Component<{
                     })
               }
               onClick={() => {
-                if (reaction.byMe || connectorReactionCanAdd(reaction))
-                  props.onReact(
-                    reaction.byMe ? "" : connectorReactionIdentity(reaction)
+                if (reaction.byMe || connectorReactionCanAdd(reaction)) {
+                  const isLocalDiscord = props.message.messageId.startsWith(
+                    "desktop-local:discord:"
                   )
+                  props.onReact(
+                    reaction.byMe && !isLocalDiscord
+                      ? ""
+                      : connectorReactionIdentity(reaction)
+                  )
+                }
               }}
             >
               <Show
                 when={groupMeReactionSprite(reaction)}
-                fallback={<span aria-hidden="true">{label(reaction)}</span>}
+                fallback={
+                  <Show
+                    when={discordReactionImageUrl(reaction)}
+                    fallback={<span aria-hidden="true">{label(reaction)}</span>}
+                  >
+                    {(url) => (
+                      <img
+                        src={url()}
+                        alt={
+                          parseDiscordReactionKey(reaction.customEmojiId)
+                            ?.name || label(reaction)
+                        }
+                        class="inline-block h-4 w-4 object-contain"
+                      />
+                    )}
+                  </Show>
+                }
               >
                 {(sprite) => (
                   <span
@@ -1399,7 +1433,8 @@ const MessageActions: Component<{
             allowed().canEdit ||
             allowed().canDelete ||
             allowed().canDeleteForEveryone ||
-            (!!props.actions.onPin && !!props.message.messageId)
+            (!!props.actions.onPin && !!props.message.messageId) ||
+            (!!props.actions.onStartThread && !!props.message.messageId)
           }
         >
           <button
@@ -1479,7 +1514,24 @@ const MessageActions: Component<{
                   >
                     <Show
                       when={customChoice(choice.emoji)}
-                      fallback={<span aria-hidden="true">{choice.emoji}</span>}
+                      fallback={
+                        <Show
+                          when={discordReactionImageUrl({
+                            customEmojiId: choice.emoji,
+                          })}
+                          fallback={
+                            <span aria-hidden="true">{choice.emoji}</span>
+                          }
+                        >
+                          {(url) => (
+                            <img
+                              src={url()}
+                              alt={choice.title}
+                              class="inline-block h-4 w-4 object-contain"
+                            />
+                          )}
+                        </Show>
+                      }
                     >
                       <Show
                         when={groupMeReactionSprite({
@@ -1700,6 +1752,20 @@ const MessageActions: Component<{
                   }}
                 >
                   {t(msg("Pin message"))}
+                </button>
+              </Show>
+              <Show
+                when={props.actions.onStartThread && props.message.messageId}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    props.actions.onStartThread?.(props.message)
+                  }}
+                >
+                  {t(msg("Create thread"))}
                 </button>
               </Show>
               <Show when={allowed().canDeleteForEveryone}>
@@ -3947,7 +4013,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    */
   const pingTyping = (): void => {
     if (
-      local() ||
       !composer().enabled ||
       connection()?.capabilities?.canSendTyping !== true
     )
@@ -3963,6 +4028,23 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
     typingSessionID = props.session.id
     typingPingedAt = now
+    if (local()) {
+      const selected = localSelection()
+      if (
+        selected?.service === "discord" &&
+        selected.conversation &&
+        localBridge()?.channelTyping
+      ) {
+        void localBridge()
+          .channelTyping?.(
+            "discord",
+            selected.conversation.id,
+            selected.conversation.guildId
+          )
+          .catch(() => {})
+      }
+      return
+    }
     void setConnectorTyping(props.session.id, "typing")
   }
 
@@ -3978,6 +4060,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     const sessionID = typingSessionID
     typingSessionID = ""
     typingPingedAt = 0
+    if (local()) return
     void setConnectorTyping(sessionID, "cancel")
   }
 
@@ -4571,10 +4654,55 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     onDelete: (message, forEveryone) =>
       thread.remove(message.messageId, forEveryone),
     get onPin() {
-      return groupMeToolsAvailable() && composer().enabled
-        ? (message: ConnectorMessage) =>
-            openGroupMeTool({ kind: "pin", id: message.messageId })
-        : undefined
+      if (groupMeToolsAvailable() && composer().enabled) {
+        return (message: ConnectorMessage) =>
+          openGroupMeTool({ kind: "pin", id: message.messageId })
+      }
+      if (
+        local() &&
+        platform() === "discord" &&
+        composer().enabled &&
+        localBridge()?.channelPin
+      ) {
+        return (message: ConnectorMessage) => {
+          const selected = localSelection()
+          const accountId = localChannels().discord?.status?.user?.id || ""
+          if (!selected?.conversation || !accountId) return
+          const rawId = extractLocalMessageId(
+            "discord",
+            selected.conversation.id,
+            message.messageId
+          )
+          void localBridge()
+            .channelPin?.(
+              "discord",
+              selected.conversation.id,
+              rawId,
+              true,
+              accountId,
+              selected.conversation.guildId
+            )
+            .then(
+              () => toast.success(t(msg("Message pinned"))),
+              () => toast.error(t(msg("Couldn't pin this message")))
+            )
+        }
+      }
+      return undefined
+    },
+    get onStartThread() {
+      if (
+        local() &&
+        platform() === "discord" &&
+        composer().enabled &&
+        props.onStartLocalThread &&
+        localSelection()?.conversation?.guildId &&
+        localSelection()?.conversation?.kind !== "thread"
+      ) {
+        return (message: ConnectorMessage) =>
+          props.onStartLocalThread?.(message)
+      }
+      return undefined
     },
     get onOpenGroupMe() {
       return groupMeToolsAvailable() ? openGroupMeTool : undefined
@@ -4588,6 +4716,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     () => (local() ? null : props.session.id),
     mentionsRequested
   )
+  const [localDiscordMembers, setLocalDiscordMembers] = createSignal<
+    ConnectorParticipant[]
+  >([])
 
   /** The @mention token the caret sits in, when the composer can mention. */
   const activeMention = createMemo(() => {
@@ -4595,10 +4726,76 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     return connectorMentionQuery(draft(), mentionCaret())
   })
 
+  createEffect(
+    () => ({
+      isLocalDiscord: local() && platform() === "discord",
+      query: activeMention()?.query ?? null,
+      conv: localSelection()?.conversation,
+    }),
+    ({ isLocalDiscord, query, conv }) => {
+      if (
+        !isLocalDiscord ||
+        query === null ||
+        !conv ||
+        !localBridge()?.channelMembers
+      )
+        return
+      let cancelled = false
+      void localBridge()
+        .channelMembers?.("discord", conv.id, conv.guildId, query, 25)
+        .then((rows) => {
+          if (cancelled || !Array.isArray(rows)) return
+          setLocalDiscordMembers(
+            rows
+              .filter((r) => !!r.id)
+              .map((r) => ({
+                id: r.id!,
+                name: r.displayName || r.handle || r.id!,
+                username: r.handle || "",
+                isSelf: r.isSelf === true,
+                isBot: r.isBot === true,
+              }))
+          )
+        })
+        .catch(() => {})
+      return () => {
+        cancelled = true
+      }
+    }
+  )
+
   const mentionMatches = createMemo(() => {
     const active = activeMention()
     if (!active) return []
     void props.session.id // the participants key
+    if (local() && platform() === "discord") {
+      const byId = new Map<string, ConnectorParticipant>()
+      for (const m of localDiscordMembers()) byId.set(m.id, m)
+      const conv = localSelection()?.conversation
+      for (const p of conv?.participants ?? []) {
+        if (p.id && !byId.has(p.id)) {
+          byId.set(p.id, {
+            id: p.id,
+            name: p.displayName || p.handle || p.id,
+            username: p.handle || "",
+            isSelf: p.isSelf === true,
+            isBot: p.isBot === true,
+          })
+        }
+      }
+      for (const msg of thread.messages()) {
+        if (msg.senderId && !byId.has(msg.senderId)) {
+          byId.set(msg.senderId, {
+            id: msg.senderId,
+            name: msg.senderName || msg.senderId,
+            username: "",
+            isSelf: msg.isFromSelf === true,
+            isBot: false,
+          })
+        }
+      }
+      return filterConnectorParticipants([...byId.values()], active.query)
+    }
     const people = participants.isSuccess
       ? (untrackedQueryData(participants) ?? [])
       : []

@@ -443,10 +443,13 @@ export function connectorMessageActions(
   canDeleteForEveryone: boolean
 } {
   // A message with no provider id has not landed yet (an optimistic bubble
-  // mid-send): nothing can act on it until it exists remotely.
-  const exists =
-    (message.messageId ?? "").trim().length > 0 &&
-    !(message.messageId ?? "").startsWith("desktop-local:")
+  // mid-send): nothing can act on it until it exists remotely. Local Discord
+  // supports reply, react, edit, and delete; local Telegram/iMessage remain
+  // text-send-only for now.
+  const messageId = (message.messageId ?? "").trim()
+  const isLocal = messageId.startsWith("desktop-local:")
+  const isLocalDiscord = messageId.startsWith("desktop-local:discord:")
+  const exists = messageId.length > 0 && (!isLocal || isLocalDiscord)
   const groupMe = provider?.trim().toLowerCase() === "groupme"
   const age = now - Date.parse(message.sentAt ?? "")
   const mine = message.isFromSelf === true
@@ -460,7 +463,8 @@ export function connectorMessageActions(
         (Number.isFinite(age) && age >= 0 && age < 15 * 60 * 1000)) &&
       mine &&
       (message.text ?? "").trim().length > 0,
-    canDelete: exists && !groupMe,
+    // Discord has no "delete for me only" — deleting removes the message for everyone.
+    canDelete: exists && !groupMe && !isLocalDiscord,
     canDeleteForEveryone: exists && mine,
   }
 }

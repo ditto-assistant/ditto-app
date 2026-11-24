@@ -12,16 +12,26 @@
 .v2-studio-recent .ditto-local-badge {
   margin-left: auto;
 }
+.ditto-local-setup-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .ditto-local-connection {
+  flex: 1;
+  min-width: 0;
   font-size: 11px;
   color: var(--ditto-muted);
 }
 .ditto-local-connection > span:first-child {
   flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ditto-chat-search {
-  width: calc(100% - 20px);
-  margin: 5px 10px 8px;
+  width: calc(100% - 16px);
+  margin: 6px 8px 8px;
   padding: 7px 10px;
   border: 1px solid color-mix(in oklch, var(--ditto-ink) 12%, transparent);
   border-radius: 8px;
@@ -30,6 +40,467 @@
   font: inherit;
   font-size: 12px;
 }
+
+/* Discord organized sidebar (DMs + Servers -> Categories -> Channels -> Threads) */
+.ditto-discord-directory {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 12px;
+}
+.ditto-discord-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ditto-discord-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 10px 2px;
+}
+.ditto-discord-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ditto-muted);
+}
+.ditto-discord-mini-btn {
+  flex: none;
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 14%, transparent);
+  border-radius: 6px;
+  padding: 2px 7px;
+  background: transparent;
+  color: var(--ditto-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ditto-discord-mini-btn:hover {
+  color: var(--ditto-ink);
+  background: color-mix(in oklch, var(--ditto-ink) 6%, transparent);
+}
+.ditto-discord-dm-picker {
+  margin: 2px 8px 6px;
+  padding: 6px;
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 12%, transparent);
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--ditto-ink) 3%, transparent);
+}
+.ditto-discord-dm-search {
+  width: 100%;
+  margin: 0 0 6px;
+}
+.ditto-discord-dm-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.ditto-discord-dm-candidate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ditto-ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ditto-discord-dm-candidate:hover {
+  background: color-mix(in oklch, var(--ditto-ink) 7%, transparent);
+}
+.ditto-discord-dm-name {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-discord-dm-name small {
+  color: var(--ditto-muted);
+  font-size: 11px;
+}
+.ditto-discord-avatar,
+.ditto-discord-avatar-fallback {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  object-fit: cover;
+}
+.ditto-discord-avatar-fallback {
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ditto-ink);
+  background: color-mix(in oklch, var(--primary) 16%, transparent);
+}
+.ditto-discord-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ditto-discord-server {
+  display: flex;
+  flex-direction: column;
+}
+.ditto-discord-server-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ditto-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.ditto-discord-server-header:hover {
+  background: color-mix(in oklch, var(--ditto-ink) 6%, transparent);
+}
+.ditto-discord-server-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  object-fit: cover;
+}
+.ditto-discord-server-initials {
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ditto-ink);
+  background: color-mix(in oklch, var(--primary) 18%, transparent);
+}
+.ditto-discord-server-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-discord-chevron {
+  flex: none;
+  font-size: 11px;
+  color: var(--ditto-muted);
+}
+.ditto-discord-server-channels {
+  display: flex;
+  flex-direction: column;
+  padding-left: 10px;
+  margin-top: 2px;
+}
+.ditto-discord-category {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 4px;
+}
+.ditto-discord-category-label {
+  padding: 5px 10px 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ditto-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-discord-thread-children {
+  padding-left: 14px;
+  border-left: 1px solid color-mix(in oklch, var(--ditto-ink) 12%, transparent);
+  margin-left: 14px;
+}
+.ditto-discord-channel-prefix {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--ditto-muted);
+}
+.ditto-discord-row-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ditto-discord-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-discord-row--unread .ditto-discord-row-title {
+  font-weight: 600;
+  color: var(--ditto-ink);
+}
+.ditto-discord-unread-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--primary);
+}
+.ditto-discord-mention-badge {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--destructive, #e5484d);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Discord channel header bar and inline drawers (Pins / Threads / Members) */
+.ditto-discord-channel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--ditto-ink) 10%, transparent);
+  background: var(--ditto-raised);
+  flex: none;
+}
+.ditto-discord-channel-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.ditto-discord-channel-hash {
+  flex: none;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ditto-muted);
+}
+.ditto-discord-channel-titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.ditto-discord-channel-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ditto-discord-channel-name-row strong {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-discord-guild-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 12%, transparent);
+  font-size: 11px;
+  color: var(--ditto-muted);
+}
+.ditto-discord-guild-pill-icon {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.ditto-discord-topic {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ditto-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-discord-channel-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+}
+.ditto-discord-channel-actions button {
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 14%, transparent);
+  border-radius: 7px;
+  padding: 4px 9px;
+  background: transparent;
+  color: var(--ditto-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ditto-discord-channel-actions button:hover,
+.ditto-discord-channel-actions button.is-active {
+  background: color-mix(in oklch, var(--primary) 14%, transparent);
+  border-color: color-mix(in oklch, var(--primary) 45%, transparent);
+}
+.ditto-discord-inline-drawer {
+  flex: none;
+  max-height: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--ditto-ink) 10%, transparent);
+  background: color-mix(in oklch, var(--ditto-ink) 3%, var(--ditto-canvas));
+}
+.ditto-discord-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.ditto-discord-drawer-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ditto-discord-drawer-head button {
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 14%, transparent);
+  border-radius: 6px;
+  padding: 2px 7px;
+  background: transparent;
+  color: var(--ditto-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.ditto-discord-drawer-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ditto-muted);
+}
+.ditto-discord-drawer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+.ditto-discord-pin-item {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 10%, transparent);
+  border-radius: 8px;
+  background: var(--ditto-raised);
+}
+.ditto-discord-pin-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ditto-muted);
+  margin-bottom: 4px;
+}
+.ditto-discord-pin-meta strong {
+  color: var(--ditto-ink);
+}
+.ditto-discord-pin-meta button {
+  margin-left: auto;
+}
+.ditto-discord-pin-body {
+  margin: 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ditto-discord-thread-form,
+.ditto-discord-member-search-row {
+  display: flex;
+  gap: 8px;
+}
+.ditto-discord-thread-form input,
+.ditto-discord-member-search-row input {
+  flex: 1;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 14%, transparent);
+  border-radius: 8px;
+  background: var(--ditto-canvas);
+  color: var(--ditto-ink);
+  font: inherit;
+  font-size: 12px;
+}
+.ditto-discord-thread-form button {
+  border: 1px solid color-mix(in oklch, var(--primary) 45%, transparent);
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: color-mix(in oklch, var(--primary) 16%, transparent);
+  color: var(--ditto-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ditto-discord-thread-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 10%, transparent);
+  border-radius: 8px;
+  background: var(--ditto-raised);
+  color: var(--ditto-ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ditto-discord-thread-item:hover {
+  background: color-mix(in oklch, var(--ditto-ink) 6%, var(--ditto-raised));
+}
+.ditto-discord-member-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--ditto-raised);
+}
+.ditto-discord-member-copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+.ditto-discord-member-copy strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ditto-discord-member-copy span {
+  font-size: 11px;
+  color: var(--ditto-muted);
+}
+
 .ditto-integrated-chat {
   --connector-destination-space: 0px;
   display: flex;
