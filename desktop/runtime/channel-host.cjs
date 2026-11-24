@@ -65,7 +65,17 @@ class ChannelRuntime {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
     for (const entry of fs.readdirSync(this.home)) {
-      if (entry.startsWith(".upload-"))
+      const match = /^\.upload-(\d+)-/.exec(entry)
+      if (!match) continue
+      const ownerPid = Number(match[1])
+      if (!Number.isSafeInteger(ownerPid) || ownerPid <= 0) continue
+      let alive = true
+      try {
+        process.kill(ownerPid, 0)
+      } catch (err) {
+        if (err && err.code === "ESRCH") alive = false
+      }
+      if (!alive)
         fs.rmSync(path.join(this.home, entry), { recursive: true, force: true })
     }
     this.channels = new Channels(binaryDir, this.home, emit)
@@ -124,7 +134,7 @@ class ChannelRuntime {
       throw new Error(
         `Discord messages support at most ${MAX_ATTACHMENTS} attachments.`
       )
-    const dir = fs.mkdtempSync(path.join(this.home, ".upload-"))
+    const dir = fs.mkdtempSync(path.join(this.home, `.upload-${process.pid}-`))
     fs.chmodSync(dir, 0o700)
     const paths = []
     const hashes = []

@@ -369,7 +369,7 @@ export function useLocalConnectorMessages(
     messages,
     refresh: async () => {
       if (!disposed) setPending(true)
-      await refresh(false)
+      await refresh(true)
     },
     hasMore,
     fetchOlder,

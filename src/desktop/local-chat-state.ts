@@ -49,11 +49,37 @@ export async function refreshChannel(service: LocalService): Promise<void> {
       const rows = status.connected
         ? await bridge().channelConversations(service)
         : []
-      update(service, { rows })
-      // Keep the active selection's metadata (topic, unread, title) fresh.
+      // Preserve an active conversation's optimistic read state while an
+      // earlier directory fetch resolves.
       const current = localSelection()
-      if (current?.service === service && current.conversation) {
-        const refreshed = rows.find((r) => r.id === current.conversation!.id)
+      const activeConversation =
+        current?.service === service ? current.conversation : undefined
+      const preserveRead = (row: LocalConversation): LocalConversation => {
+        if (
+          !activeConversation ||
+          row.id !== activeConversation.id ||
+          activeConversation.hasUnread !== false
+        )
+          return row
+        if (
+          activeConversation.lastReadMessageId &&
+          row.lastMessageId &&
+          row.lastMessageId !== activeConversation.lastReadMessageId
+        )
+          return row
+        return {
+          ...row,
+          hasUnread: false,
+          mentionCount: 0,
+          ...(activeConversation.lastReadMessageId
+            ? { lastReadMessageId: activeConversation.lastReadMessageId }
+            : {}),
+        }
+      }
+      const nextRows = rows.map(preserveRead)
+      update(service, { rows: nextRows })
+      if (activeConversation) {
+        const refreshed = nextRows.find((r) => r.id === activeConversation.id)
         if (refreshed) setLocalSelection({ service, conversation: refreshed })
       }
     } catch (error) {
@@ -248,6 +274,12 @@ export function initializeLocalChannels() {
                     ...row,
                     ...(msgId ? { lastMessageId: msgId } : {}),
                     ...(ts ? { latestMessageAt: ts } : {}),
+                    mentionCount:
+                      !isSelf &&
+                      !isViewing &&
+                      event.data?.mentions?.some((mention) => mention.isSelf)
+                        ? (row.mentionCount ?? 0) + 1
+                        : row.mentionCount,
                     hasUnread: isSelf || isViewing ? false : true,
                   }
                 : row

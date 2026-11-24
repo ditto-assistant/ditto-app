@@ -35,6 +35,12 @@ export interface LocalReaction {
   byMe: boolean
 }
 
+export interface LocalEmbedField {
+  name?: string
+  value?: string
+  inline?: boolean
+}
+
 export interface LocalEmbed {
   title?: string
   description?: string
@@ -44,6 +50,7 @@ export interface LocalEmbed {
   imageUrl?: string
   thumbnailUrl?: string
   color?: number
+  fields?: LocalEmbedField[]
 }
 
 export interface LocalGuildEmoji {
@@ -476,17 +483,23 @@ export function formatDiscordMentionsForSend(
   }
 
   // Replace from right to left when offset/length are available so indices stay valid.
+  const isPositioned = (m: {
+    userId?: string
+    id?: string
+    offset?: number
+    length?: number
+  }) =>
+    resolveId(m) !== "" &&
+    typeof m.offset === "number" &&
+    typeof m.length === "number" &&
+    m.offset >= 0 &&
+    m.length > 0 &&
+    m.offset + m.length <= text.length
+
   const positioned = mentions
-    .filter(
-      (m) =>
-        resolveId(m) !== "" &&
-        typeof m.offset === "number" &&
-        typeof m.length === "number" &&
-        m.offset >= 0 &&
-        m.length > 0 &&
-        m.offset + m.length <= text.length
-    )
+    .filter(isPositioned)
     .sort((a, b) => (b.offset ?? 0) - (a.offset ?? 0))
+  const unpositioned = mentions.filter((m) => !isPositioned(m))
 
   if (positioned.length > 0) {
     let out = text
@@ -498,13 +511,15 @@ export function formatDiscordMentionsForSend(
       lastStart = start
       out = `${out.slice(0, start)}<@${resolveId(m)}>${out.slice(end)}`
     }
-    return out
+    text = out
   }
+
+  if (unpositioned.length === 0) return text
 
   // Match labeled mentions (e.g. ConnectorMention `{ userId, label }`) to non-overlapping spans.
   const used = new Array<boolean>(text.length).fill(false)
   const spans: { start: number; end: number; uid: string }[] = []
-  const candidates = mentions
+  const candidates = unpositioned
     .map((m) => ({
       uid: resolveId(m),
       token:
@@ -564,6 +579,14 @@ function formatEmbedsText(
       )
     }
     if (embed.description) lines.push(embed.description)
+    if (embed.fields?.length) {
+      for (const field of embed.fields) {
+        if (field.name && field.value)
+          lines.push(`**${field.name}**: ${field.value}`)
+        else if (field.name) lines.push(`**${field.name}**`)
+        else if (field.value) lines.push(field.value)
+      }
+    }
     if (embed.footerText) lines.push(`_${embed.footerText}_`)
     const summary = lines.join("\n").trim()
     if (!summary) continue
@@ -572,7 +595,8 @@ function formatEmbedsText(
       embed.url &&
       baseText.includes(embed.url) &&
       !embed.description &&
-      !embed.authorName
+      !embed.authorName &&
+      !embed.fields?.length
     )
       continue
     blocks.push(summary)

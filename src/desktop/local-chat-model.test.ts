@@ -228,6 +228,14 @@ describe("Discord mentions, embeds, and message conversion", () => {
         { id: "2222222222", offset: 6, length: 4 },
       ])
     ).toBe("hello <@2222222222> world")
+
+    // Mixed positioned and labeled mentions convert both.
+    expect(
+      formatDiscordMentionsForSend("hi @alice and @bob", [
+        { id: "1111111111", offset: 3, length: 6 },
+        { userId: "2222222222", label: "@bob" },
+      ])
+    ).toBe("hi <@1111111111> and <@2222222222>")
   })
 
   it("maps reactions, embeds, mentions, and reply references in localConnectorMessage", () => {
@@ -259,6 +267,7 @@ describe("Discord mentions, embeds, and message conversion", () => {
           description: "All checks green",
           url: "https://example.com/deploy",
           imageUrl: "https://cdn.example.com/chart.png",
+          fields: [{ name: "Branch", value: "main", inline: true }],
         },
       ],
     })
@@ -268,6 +277,7 @@ describe("Discord mentions, embeds, and message conversion", () => {
       "[Deploy Summary](https://example.com/deploy)"
     )
     expect(mapped.text).toContain("All checks green")
+    expect(mapped.text).toContain("**Branch**: main")
     expect(mapped.replyToMessageId).toBe(
       `${localMessagePrefix("discord", "chan-1")}msg-1`
     )

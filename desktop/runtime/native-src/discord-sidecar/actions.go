@@ -27,15 +27,22 @@ type wireReaction struct {
 	ByMe            bool   `json:"byMe"`
 }
 
+type wireEmbedField struct {
+	Name   string `json:"name,omitempty"`
+	Value  string `json:"value,omitempty"`
+	Inline bool   `json:"inline,omitempty"`
+}
+
 type wireEmbed struct {
-	Title        string `json:"title,omitempty"`
-	Description  string `json:"description,omitempty"`
-	URL          string `json:"url,omitempty"`
-	AuthorName   string `json:"authorName,omitempty"`
-	FooterText   string `json:"footerText,omitempty"`
-	ImageURL     string `json:"imageUrl,omitempty"`
-	ThumbnailURL string `json:"thumbnailUrl,omitempty"`
-	Color        int    `json:"color,omitempty"`
+	Title        string           `json:"title,omitempty"`
+	Description  string           `json:"description,omitempty"`
+	URL          string           `json:"url,omitempty"`
+	AuthorName   string           `json:"authorName,omitempty"`
+	FooterText   string           `json:"footerText,omitempty"`
+	ImageURL     string           `json:"imageUrl,omitempty"`
+	ThumbnailURL string           `json:"thumbnailUrl,omitempty"`
+	Color        int              `json:"color,omitempty"`
+	Fields       []wireEmbedField `json:"fields,omitempty"`
 }
 
 type wireGuildEmoji struct {
@@ -137,12 +144,15 @@ func compareSnowflakes(a, b string) int {
 	return strings.Compare(a, b)
 }
 
-func (s *sidecar) recordReadyState(ready *discordgo.Ready) {
+func (s *sidecar) recordReadyState(ready *discordgo.Ready, expectedGen uint64) {
 	if ready == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.authGeneration != expectedGen {
+		return
+	}
 	if s.readStates == nil {
 		s.readStates = make(map[string]readStateEntry)
 	}
@@ -181,12 +191,15 @@ func (s *sidecar) recordReadyState(ready *discordgo.Ready) {
 	}
 }
 
-func (s *sidecar) recordAck(channelID, messageID string) {
+func (s *sidecar) recordAck(channelID, messageID string, expectedGen uint64) bool {
 	if channelID == "" {
-		return
+		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.authGeneration != expectedGen {
+		return false
+	}
 	if s.readStates == nil {
 		s.readStates = make(map[string]readStateEntry)
 	}
@@ -194,6 +207,7 @@ func (s *sidecar) recordAck(channelID, messageID string) {
 		LastMessageID: messageID,
 		MentionCount:  0,
 	}
+	return true
 }
 
 func (s *sidecar) readStateFor(channelID string) (readStateEntry, bool) {
@@ -357,9 +371,12 @@ func (s *sidecar) sendTyping(channelID, guildID string) (map[string]any, error) 
 }
 
 func (s *sidecar) ackChannel(channelID, messageID string) (map[string]any, error) {
-	session, err := s.currentSession()
-	if err != nil {
-		return nil, err
+	s.mu.RLock()
+	session := s.session
+	gen := s.authGeneration
+	s.mu.RUnlock()
+	if session == nil {
+		return nil, errors.New("Discord is not connected")
 	}
 	if channelID == "" || messageID == "" {
 		return nil, errors.New("channelId and messageId are required")
@@ -369,8 +386,9 @@ func (s *sidecar) ackChannel(channelID, messageID string) (map[string]any, error
 	if _, err := session.ChannelMessageAckNoToken(channelID, messageID, options...); err != nil {
 		return nil, fmt.Errorf("mark Discord channel read: %w", err)
 	}
-	s.recordAck(channelID, messageID)
-	s.out.write(event{Event: "channel.ack", Data: map[string]string{"channelId": channelID, "messageId": messageID}})
+	if s.recordAck(channelID, messageID, gen) {
+		s.out.write(event{Event: "channel.ack", Data: map[string]string{"channelId": channelID, "messageId": messageID}})
+	}
 	return map[string]any{"ok": true, "channelId": channelID, "messageId": messageID}, nil
 }
 
@@ -571,7 +589,9 @@ func (s *sidecar) createThread(channelID, guildID, messageID, name string, autoA
 	if runes := []rune(name); len(runes) > 100 {
 		name = string(runes[:100])
 	}
-	if autoArchive <= 0 {
+	switch autoArchive {
+	case 60, 1440, 4320, 10080:
+	default:
 		autoArchive = 1440
 	}
 	intent := withExplicitWriteIntent(s.ctx)
@@ -706,7 +726,23 @@ func embedsFromMessage(embeds []*discordgo.MessageEmbed) []wireEmbed {
 		if embed.Thumbnail != nil {
 			w.ThumbnailURL = embed.Thumbnail.URL
 		}
-		if w.Title != "" || w.Description != "" || w.URL != "" || w.AuthorName != "" || w.FooterText != "" || w.ImageURL != "" || w.ThumbnailURL != "" {
+		if len(embed.Fields) > 0 {
+			fields := make([]wireEmbedField, 0, len(embed.Fields))
+			for _, field := range embed.Fields {
+				if field == nil || (field.Name == "" && field.Value == "") {
+					continue
+				}
+				fields = append(fields, wireEmbedField{
+					Name:   field.Name,
+					Value:  field.Value,
+					Inline: field.Inline,
+				})
+			}
+			if len(fields) > 0 {
+				w.Fields = fields
+			}
+		}
+		if w.Title != "" || w.Description != "" || w.URL != "" || w.AuthorName != "" || w.FooterText != "" || w.ImageURL != "" || w.ThumbnailURL != "" || len(w.Fields) > 0 {
 			out = append(out, w)
 		}
 	}

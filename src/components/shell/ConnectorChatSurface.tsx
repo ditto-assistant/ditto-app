@@ -4737,6 +4737,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     return connectorMentionQuery(draft(), mentionCaret())
   })
 
+  let lastMentionConvId = ""
   createEffect(
     () => ({
       isLocalDiscord: local() && platform() === "discord",
@@ -4744,14 +4745,20 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       conv: localSelection()?.conversation,
     }),
     ({ isLocalDiscord, query, conv }) => {
-      setLocalDiscordMembers([])
       if (
         !isLocalDiscord ||
         query === null ||
         !conv ||
         !localBridge()?.channelMembers
-      )
+      ) {
+        lastMentionConvId = ""
+        setLocalDiscordMembers([])
         return
+      }
+      if (conv.id !== lastMentionConvId) {
+        lastMentionConvId = conv.id
+        setLocalDiscordMembers([])
+      }
       let cancelled = false
       void localBridge()
         .channelMembers?.("discord", conv.id, conv.guildId, query, 25)

@@ -601,7 +601,7 @@ func (s *sidecar) connect(token string, generation uint64) error {
 		if !isCurrentGen() {
 			return
 		}
-		s.recordReadyState(ready)
+		s.recordReadyState(ready, gen)
 	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageCreate) {
 		if !isCurrentGen() {
@@ -665,8 +665,9 @@ func (s *sidecar) connect(token string, generation uint64) error {
 		if !isCurrentGen() || ack == nil || ack.ChannelID == "" {
 			return
 		}
-		s.recordAck(ack.ChannelID, ack.MessageID)
-		s.out.write(event{Event: "channel.ack", Data: map[string]string{"channelId": ack.ChannelID, "messageId": ack.MessageID}})
+		if s.recordAck(ack.ChannelID, ack.MessageID, gen) {
+			s.out.write(event{Event: "channel.ack", Data: map[string]string{"channelId": ack.ChannelID, "messageId": ack.MessageID}})
+		}
 	})
 	session.AddHandler(func(_ *discordgo.Session, pins *discordgo.ChannelPinsUpdate) {
 		if !isCurrentGen() || pins == nil {
@@ -1135,6 +1136,8 @@ func (s *sidecar) loadReceipts() {
 	if err != nil {
 		return
 	}
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
 	_ = json.Unmarshal(data, &s.receipts)
 }
 

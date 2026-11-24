@@ -715,6 +715,7 @@ export function LocalChatSurface(props: {
   >(null)
   const [pins, setPins] = createSignal<LocalMessage[]>([])
   const [pinsLoading, setPinsLoading] = createSignal(false)
+  const [pinsError, setPinsError] = createSignal("")
   const [members, setMembers] = createSignal<LocalParticipant[]>([])
   const [membersLoading, setMembersLoading] = createSignal(false)
   const [memberQuery, setMemberQuery] = createSignal("")
@@ -783,6 +784,7 @@ export function LocalChatSurface(props: {
     () => {
       setActivePanel(null)
       setPins([])
+      setPinsError("")
       setMembers([])
       setMemberQuery("")
       setThreadDraftOpen(false)
@@ -885,11 +887,7 @@ export function LocalChatSurface(props: {
   let pinsReqSeq = 0
   let membersReqSeq = 0
 
-  const togglePinsPanel = async () => {
-    if (activePanel() === "pins") {
-      setActivePanel(null)
-      return
-    }
+  const loadPins = async () => {
     const conv = selection().conversation
     if (!conv || !bridge()?.channelPins) return
     const seq = ++pinsReqSeq
@@ -897,16 +895,31 @@ export function LocalChatSurface(props: {
       pinsReqSeq === seq &&
       selection().service === "discord" &&
       selection().conversation?.id === conv.id
-    setActivePanel("pins")
     setPinsLoading(true)
+    setPinsError("")
     try {
       const list = await bridge().channelPins!("discord", conv.id)
       if (isCurrent()) setPins(Array.isArray(list) ? list : [])
     } catch (failure) {
-      if (isCurrent()) toast.error(localError(failure))
+      if (isCurrent()) {
+        const message = localError(failure)
+        setPinsError(message)
+        toast.error(message)
+      }
     } finally {
       if (isCurrent()) setPinsLoading(false)
     }
+  }
+
+  const togglePinsPanel = async () => {
+    if (activePanel() === "pins") {
+      setActivePanel(null)
+      return
+    }
+    const conv = selection().conversation
+    if (!conv || !bridge()?.channelPins) return
+    setActivePanel("pins")
+    await loadPins()
   }
 
   const unpinMessage = async (msgId: string) => {
@@ -1016,6 +1029,7 @@ export function LocalChatSurface(props: {
     const accountId = state()?.status?.user?.id || ""
     const name = threadName().trim()
     if (!conv || !accountId || !name || !bridge()?.channelCreateThread) return
+    const selectionAtStart = localSelection()
     setThreadBusy(true)
     try {
       const created = await bridge().channelCreateThread!(
@@ -1026,6 +1040,14 @@ export function LocalChatSurface(props: {
         accountId,
         conv.guildId
       )
+      const selectionNow = localSelection()
+      if (
+        selectionNow?.service !== selectionAtStart?.service ||
+        selectionNow?.conversation?.id !== selectionAtStart?.conversation?.id
+      ) {
+        void refreshChannel("discord")
+        return
+      }
       setThreadDraftOpen(false)
       setThreadName("")
       setThreadSourceMsgId("")
@@ -1236,7 +1258,19 @@ export function LocalChatSurface(props: {
           <Show when={pinsLoading()}>
             <p class="ditto-discord-drawer-empty">Loading pins…</p>
           </Show>
-          <Show when={!pinsLoading() && pins().length === 0}>
+          <Show when={!pinsLoading() && pinsError()}>
+            <p class="ditto-discord-drawer-empty" role="alert">
+              {pinsError()}{" "}
+              <button
+                type="button"
+                class="ditto-discord-mini-btn"
+                onClick={() => void loadPins()}
+              >
+                Retry
+              </button>
+            </p>
+          </Show>
+          <Show when={!pinsLoading() && !pinsError() && pins().length === 0}>
             <p class="ditto-discord-drawer-empty">
               No pinned messages in this channel.
             </p>
