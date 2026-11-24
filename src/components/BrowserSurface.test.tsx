@@ -17,6 +17,8 @@ import {
 } from "@/api/browserSessions"
 import { closeBrowser } from "@/hooks/useHomeScreen"
 
+const browserOpenState = vi.hoisted(() => ({ current: true }))
+
 const requestedSessionState = vi.hoisted(() => ({
   current: undefined as
     | {
@@ -56,6 +58,7 @@ vi.mock("@/api/browserSessions", () => ({
   transferBrowserClipboard: vi.fn(),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
+  browserOpen: () => browserOpenState.current,
   closeBrowser: vi.fn(),
   requestedBrowserSession: () => requestedSessionState.current,
 }))
@@ -78,6 +81,7 @@ const disconnectLiveView = () =>
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  browserOpenState.current = true
   requestedSessionState.current = undefined
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
@@ -462,5 +466,13 @@ describe("BrowserSurface computer desktop mode", () => {
       )
     )
     expect(closeBrowser).toHaveBeenCalled()
+  })
+
+  it("does not provision a new session when browserOpen is false", async () => {
+    browserOpenState.current = false
+    render(() => <BrowserSurface />)
+    flush()
+    await Promise.resolve()
+    expect(createBrowserSession).not.toHaveBeenCalled()
   })
 })

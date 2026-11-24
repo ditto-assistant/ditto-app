@@ -133,15 +133,17 @@ const requestBrowser = (session?: BrowserSession) => {
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
+  setBrowserOpen(false)
   setRequestedBrowserSession(undefined)
   setBrowserAutoOpenSuppressed(true)
-  setBrowserOpen(false)
 }
 /** Open the live browser/computer desktop for an agent-driven tool call. */
 const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
   if (session && typeof session === "object" && "id" in session) {
     setRequestedBrowserSession(session)
+  } else {
+    setRequestedBrowserSession(undefined)
   }
   setBrowserOpen(true)
 }

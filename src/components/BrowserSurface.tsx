@@ -31,7 +31,11 @@ import {
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
-import { closeBrowser, requestedBrowserSession } from "@/hooks/useHomeScreen"
+import {
+  browserOpen,
+  closeBrowser,
+  requestedBrowserSession,
+} from "@/hooks/useHomeScreen"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
 import type { JSX } from "@solidjs/web"
@@ -63,7 +67,7 @@ export default function BrowserSurface() {
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
   const activeComputerSessionID = () => {
     const req = requestedBrowserSession?.()
-    if (req && isDesktopBrowserSession(req)) return req.id
+    if (req) return isDesktopBrowserSession(req) ? req.id : undefined
     const current = viewSession()
     if (current && isDesktopBrowserSession(current)) return current.id
     return undefined
@@ -72,11 +76,16 @@ export default function BrowserSurface() {
     const computerSessionId = activeComputerSessionID()
     return computerSessionId ? { computerSessionId } : undefined
   }
-  const isDesktop = () =>
-    isDesktopBrowserSession(viewSession()) ||
-    isDesktopBrowserSession(requestedBrowserSession?.())
+  const isDesktop = () => {
+    const req = requestedBrowserSession?.()
+    if (req) return isDesktopBrowserSession(req)
+    return isDesktopBrowserSession(viewSession())
+  }
   const session = createMemo(() => {
     generation()
+    if (browserOpen?.() === false) {
+      return Promise.resolve({ value: undefined, failed: false })
+    }
     const req = requestedBrowserSession?.()
     const computerSessionId =
       req && isDesktopBrowserSession(req) ? req.id : undefined

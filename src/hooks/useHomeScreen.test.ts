@@ -720,9 +720,19 @@ describe("useHomeScreen requested browser session lifecycle", () => {
     expect(browserOpen()).toBe(false)
     expect(requestedBrowserSession()).toBeUndefined()
 
-    // Explicit bare requestBrowser opens without attaching to the old computer session.
+    // Bare autoOpenBrowser() clears any previously requested desktop session.
     rearmBrowserAutoOpen()
     flush()
+    autoOpenBrowser(desktopSession)
+    flush()
+    expect(requestedBrowserSession()?.id).toBe("ditto-c-session1")
+
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(requestedBrowserSession()).toBeUndefined()
+
+    // Explicit bare requestBrowser opens without attaching to the old computer session.
     autoOpenBrowser(desktopSession)
     flush()
     expect(requestedBrowserSession()?.id).toBe("ditto-c-session1")

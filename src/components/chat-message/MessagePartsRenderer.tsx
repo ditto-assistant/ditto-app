@@ -2434,11 +2434,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
         // In Code Mode the result has a synthetic call id, so the tool name is
         // only on its backend-stamped transport (DITTO-3080).
-        const resolvedLoginTool =
+        const resolvedToolName =
           originToolName ?? part.toolCallResponse?.originToolName
         if (
-          resolvedLoginTool === "browser_login" ||
-          resolvedLoginTool === "computer_browser"
+          resolvedToolName === "browser_login" ||
+          resolvedToolName === "computer_browser"
         ) {
           const login = parseBrowserLoginResult(parsedOutput)
           if (login) {
@@ -2455,7 +2455,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (isBrowserToolName(originToolName)) {
+        if (isBrowserToolName(resolvedToolName)) {
           const session = parseBrowserToolResult(parsedOutput)
           if (session) return <BrowserSessionCard session={session} />
         }
