@@ -181,8 +181,8 @@ export class DesktopIdentity {
   private endpoint: TailnetEndpoint | null = null
   private readonly remoteTasks = new Map<string, TailnetRemoteTaskRecord>()
   private readonly remoteTaskControllers = new Map<string, AbortController>()
+  private readonly remoteTaskPendingPromises = new Set<string>()
   private readonly remoteTaskUploadReleasers = new Map<string, () => void>()
-  private readonly uploadRefCounts = new Map<string, number>()
   private readonly remoteTaskDispatchRate = new Map<
     string,
     { count: number; resetAt: number }
@@ -395,8 +395,8 @@ export class DesktopIdentity {
     this.endpoint = null
     this.remoteTasks.clear()
     this.remoteTaskControllers.clear()
+    this.remoteTaskPendingPromises.clear()
     this.remoteTaskUploadReleasers.clear()
-    this.uploadRefCounts.clear()
     this.remoteTaskDispatchRate.clear()
   }
 
@@ -792,7 +792,9 @@ export class DesktopIdentity {
     if (oldestKey) {
       this.remoteTaskControllers.get(oldestKey)?.abort()
       this.remoteTaskControllers.delete(oldestKey)
-      this.releaseTaskUploads(oldestKey)
+      if (!this.remoteTaskPendingPromises.has(oldestKey)) {
+        this.releaseTaskUploads(oldestKey)
+      }
       this.remoteTasks.delete(oldestKey)
     }
   }
@@ -870,19 +872,11 @@ export class DesktopIdentity {
     if (resolvedUploads.length > 0) {
       const uniqueIds = Array.from(new Set(resolvedUploads.map((u) => u.uploadId)))
       for (const id of uniqueIds) {
-        const refKey = `${context.peerId}:${id}`
-        this.uploadRefCounts.set(refKey, (this.uploadRefCounts.get(refKey) ?? 0) + 1)
+        context.leaseUpload(id)
       }
       this.remoteTaskUploadReleasers.set(taskId, () => {
         for (const id of uniqueIds) {
-          const refKey = `${context.peerId}:${id}`
-          const next = (this.uploadRefCounts.get(refKey) ?? 1) - 1
-          if (next <= 0) {
-            this.uploadRefCounts.delete(refKey)
-            context.releaseUpload(id)
-          } else {
-            this.uploadRefCounts.set(refKey, next)
-          }
+          context.releaseUpload(id)
         }
       })
     }
@@ -899,7 +893,9 @@ export class DesktopIdentity {
       current.updatedAt = new Date(this.now()).toISOString()
       if (this.isTerminalTaskStatus(current.status)) {
         this.remoteTaskControllers.delete(taskId)
-        this.releaseTaskUploads(taskId)
+        if (!this.remoteTaskPendingPromises.has(taskId)) {
+          this.releaseTaskUploads(taskId)
+        }
       }
     }
 
@@ -922,24 +918,33 @@ export class DesktopIdentity {
         outcome &&
         typeof (outcome as PromiseLike<unknown>).then === "function"
       ) {
+        this.remoteTaskPendingPromises.add(taskId)
         if (!this.isTerminalTaskStatus(task.status) && task.status === "queued") {
           task.status = "running"
           task.updatedAt = new Date(this.now()).toISOString()
         }
-        void Promise.resolve(outcome).then(
-          (resolved) => {
-            if (resolved) applyUpdate(resolved)
-          },
-          (error) => {
-            applyUpdate({
-              status: "failed",
-              detail:
-                error instanceof Error
-                  ? error.message.slice(0, 200)
-                  : "Task failed.",
-            })
-          }
-        )
+        void Promise.resolve(outcome)
+          .then(
+            (resolved) => {
+              if (resolved) applyUpdate(resolved)
+            },
+            (error) => {
+              applyUpdate({
+                status: "failed",
+                detail:
+                  error instanceof Error
+                    ? error.message.slice(0, 200)
+                    : "Task failed.",
+              })
+            }
+          )
+          .finally(() => {
+            this.remoteTaskPendingPromises.delete(taskId)
+            const latest = this.remoteTasks.get(taskId)
+            if (!latest || this.isTerminalTaskStatus(latest.status)) {
+              this.releaseTaskUploads(taskId)
+            }
+          })
       } else if (outcome) {
         applyUpdate(
           outcome as {
@@ -984,7 +989,11 @@ export class DesktopIdentity {
       const controller = this.remoteTaskControllers.get(params.taskId)
       this.remoteTaskControllers.delete(params.taskId)
       controller?.abort()
-      this.releaseTaskUploads(params.taskId)
+      // Keep attachments alive until an async handler promise settles;
+      // synchronous handlers release immediately.
+      if (!this.remoteTaskPendingPromises.has(params.taskId)) {
+        this.releaseTaskUploads(params.taskId)
+      }
     }
     return this.toPublicTask(task)
   }
@@ -1040,7 +1049,9 @@ export class DesktopIdentity {
       const controller = this.remoteTaskControllers.get(taskId)
       this.remoteTaskControllers.delete(taskId)
       controller?.abort()
-      this.releaseTaskUploads(taskId)
+      if (!this.remoteTaskPendingPromises.has(taskId)) {
+        this.releaseTaskUploads(taskId)
+      }
     }
   }
 
@@ -1214,11 +1225,11 @@ export class DesktopIdentity {
       Number.isFinite(opts.timeoutMs) &&
       opts.timeoutMs > 0
         ? Math.min(opts.timeoutMs, 30 * 60_000)
-        : 30 * 60_000
+        : undefined
     return uploadTailnetFile(this.peer(peerId), bytes, {
       mimeType: typeof opts.mimeType === "string" ? opts.mimeType : undefined,
       sha256: typeof opts.sha256 === "string" ? opts.sha256 : undefined,
-      timeoutMs,
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       fetchImpl: this.fetch,
     })
   }

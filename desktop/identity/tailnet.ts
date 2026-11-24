@@ -82,6 +82,9 @@ export interface TailnetUploadRecord {
 export interface TailnetCallContext {
   peerId: string
   resolveUpload(uploadId: string): TailnetUploadRecord | null
+  /** Pins an upload against TTL expiry while an active remote task uses it. */
+  leaseUpload(uploadId: string): void
+  /** Releases one task's lease on an upload, deleting it once unreferenced. */
   releaseUpload(uploadId: string): void
 }
 
@@ -169,7 +172,8 @@ export function validateTailnetRequest(request: unknown): {
       raw.prompt.includes("\0")
     )
       return null
-    const out: TailnetDispatchParams = { prompt: raw.prompt.trim() }
+    // Preserve leading/trailing whitespace (e.g. indented code snippets).
+    const out: TailnetDispatchParams = { prompt: raw.prompt }
     if (raw.title !== undefined) {
       if (
         typeof raw.title !== "string" ||
@@ -249,6 +253,7 @@ export class TailnetEndpoint {
     { fingerprint: string; at: number; result: Promise<unknown> }
   >()
   private readonly uploads = new Map<string, TailnetUploadRecord>()
+  private readonly leasedUploads = new Map<string, number>()
   private readonly inFlightUploads = new Map<string, number>()
   private readonly uploadAuthFailures = new Map<
     string,
@@ -356,8 +361,20 @@ export class TailnetEndpoint {
     return record
   }
 
+  private leaseUpload(peerId: string, uploadId: string): void {
+    const key = `${peerId}:${uploadId}`
+    if (!this.uploads.has(key)) return
+    this.leasedUploads.set(key, (this.leasedUploads.get(key) ?? 0) + 1)
+  }
+
   private releaseUpload(peerId: string, uploadId: string): void {
     const key = `${peerId}:${uploadId}`
+    const remaining = (this.leasedUploads.get(key) ?? 1) - 1
+    if (remaining > 0) {
+      this.leasedUploads.set(key, remaining)
+      return
+    }
+    this.leasedUploads.delete(key)
     const record = this.uploads.get(key)
     if (!record || record.peerId !== peerId) return
     this.uploads.delete(key)
@@ -367,6 +384,7 @@ export class TailnetEndpoint {
   private sweepExpiredUploads(): void {
     const cutoff = this.now() - UPLOAD_TTL_MS
     for (const [key, record] of this.uploads) {
+      if ((this.leasedUploads.get(key) ?? 0) > 0) continue
       if (record.createdAt < cutoff) {
         this.uploads.delete(key)
         rmSync(record.filePath, { force: true })
@@ -378,6 +396,7 @@ export class TailnetEndpoint {
     for (const [key, record] of this.uploads) {
       if (record.peerId === peerId) {
         this.uploads.delete(key)
+        this.leasedUploads.delete(key)
         rmSync(record.filePath, { force: true })
       }
     }
@@ -394,6 +413,7 @@ export class TailnetEndpoint {
       rmSync(record.filePath, { force: true })
     }
     this.uploads.clear()
+    this.leasedUploads.clear()
     if (this.options.uploadsDir) {
       rmSync(this.options.uploadsDir, { recursive: true, force: true })
     }
@@ -750,6 +770,7 @@ export class TailnetEndpoint {
                 peerId,
                 resolveUpload: (uploadId) =>
                   this.resolveUpload(peerId, uploadId),
+                leaseUpload: (uploadId) => this.leaseUpload(peerId, uploadId),
                 releaseUpload: (uploadId) =>
                   this.releaseUpload(peerId, uploadId),
               })

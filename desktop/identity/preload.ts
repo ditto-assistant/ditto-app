@@ -45,7 +45,7 @@ export const identityBridge = {
   uploadTailnet: (
     peerId: string,
     bytes: Uint8Array | ArrayBuffer,
-    options?: { mimeType?: string; sha256?: string }
+    options?: { mimeType?: string; sha256?: string; timeoutMs?: number }
   ) => call("tailnet.upload", peerId, bytes, options),
   onEvent(callback: (event: unknown) => void) {
     const listener = (_event: IpcRendererEvent, value: unknown) =>
