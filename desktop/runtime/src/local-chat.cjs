@@ -401,7 +401,9 @@ class LocalChatController {
     const record = {
       runId,
       sessionId: sid,
+      cancelled: false,
       cancel: () => {
+        record.cancelled = true
         controller.abort()
         if (cliChild) cancelLocalTask(cliChild)
       },
@@ -514,6 +516,22 @@ class LocalChatController {
         throw new Error("Unsupported local chat engine.")
       }
 
+      if (record.cancelled) {
+        this.emit({
+          scope: "local-chat",
+          type: "cancelled",
+          runId,
+          sessionId: sid,
+        })
+        return {
+          runId,
+          sessionId: sid,
+          userMessage: userMsg,
+          assistantMessage: null,
+          recalledCount: memoryLines.length,
+          cancelled: true,
+        }
+      }
       const assistantMsg = insertLocalChatMessage(store, {
         id: randomUUID(),
         sessionId: sid,
@@ -542,6 +560,22 @@ class LocalChatController {
         recalledCount: memoryLines.length,
       }
     } catch (error) {
+      if (record.cancelled || controller.signal.aborted) {
+        this.emit({
+          scope: "local-chat",
+          type: "cancelled",
+          runId,
+          sessionId: sid,
+        })
+        return {
+          runId,
+          sessionId: sid,
+          userMessage: userMsg,
+          assistantMessage: null,
+          recalledCount: memoryLines.length,
+          cancelled: true,
+        }
+      }
       const message =
         error instanceof Error ? error.message : "Local chat turn failed."
       this.emit({

@@ -305,6 +305,7 @@ const LoginForm = (props: LoginFormProps) => {
   )
   const [desktopAuthLoading, setDesktopAuthLoading] = createSignal(false)
   let desktopAuthRunId = 0
+  let desktopAuthAbort: AbortController | null = null
   const useSingleButtonDesktopAuth = () =>
     getPlatformInfo().isDesktopApp &&
     typeof window.dittoDesktop?.auth?.dittoSignIn === "function"
@@ -319,14 +320,21 @@ const LoginForm = (props: LoginFormProps) => {
   const handleDesktopDittoSignIn = async () => {
     if (isAuthBusy()) return
     const run = ++desktopAuthRunId
+    const abort = new AbortController()
+    desktopAuthAbort = abort
     const code = generateDesktopPairingCode()
     setDesktopAuthCode(code)
     setDesktopAuthLoading(true)
     try {
       const outcome = await runDesktopDittoSignIn(code)
-      if (run !== desktopAuthRunId) return
+      if (run !== desktopAuthRunId || abort.signal.aborted) {
+        if (outcome.ok) await signOut()
+        return
+      }
       if (outcome.ok) {
-        await handlePostSocialSignIn(outcome.user, "ditto_auth")
+        await handlePostSocialSignIn(outcome.user, "ditto_auth", undefined, {
+          signal: abort.signal,
+        })
       } else if (outcome.code !== "cancelled") {
         toast.error(
           outcome.code === "timeout"
@@ -335,12 +343,13 @@ const LoginForm = (props: LoginFormProps) => {
         )
       }
     } catch {
-      if (run !== desktopAuthRunId) return
+      if (run !== desktopAuthRunId || abort.signal.aborted) return
       toast.error(
         t(msg("Could not complete sign-in in your browser. Try again."))
       )
     } finally {
       if (run === desktopAuthRunId) {
+        desktopAuthAbort = null
         setDesktopAuthLoading(false)
         setDesktopAuthCode(null)
       }
@@ -677,6 +686,10 @@ const LoginForm = (props: LoginFormProps) => {
     names?: { firstName?: string; lastName?: string },
     options?: { newAccount?: boolean; signal?: AbortSignal }
   ) => {
+    if (options?.signal?.aborted) {
+      await signOut()
+      return
+    }
     // Link any pending credential from a previous account-exists error. An
     // email link never consumes one: that sign-in did not start the link.
     const cred = pendingLink() || method === "email_link" ? null : pendingCred()
@@ -2151,6 +2164,8 @@ const LoginForm = (props: LoginFormProps) => {
                       class="w-full"
                       onClick={() => {
                         desktopAuthRunId += 1
+                        desktopAuthAbort?.abort()
+                        desktopAuthAbort = null
                         cancelDesktopDittoSignIn()
                         setDesktopAuthLoading(false)
                         setDesktopAuthCode(null)

@@ -103,6 +103,7 @@ export default function DesktopLocalShell() {
     createSignal<CloudFeatureKey | null>(null)
   const [signInCode, setSignInCode] = createSignal<string | null>(null)
   const [signingIn, setSigningIn] = createSignal(false)
+  const [envLoadFailed, setEnvLoadFailed] = createSignal(false)
   const [errorText, setErrorText] = createSignal<string | null>(null)
 
   let cachedTrialSession: DesktopFreeInferenceSession | null = null
@@ -130,13 +131,29 @@ export default function DesktopLocalShell() {
 
   const refreshEnvironment = async () => {
     const bridge = window.dittoDesktop?.capabilities
-    if (!bridge?.localChatEnv) return
-    const result = await bridge.localChatEnv(LOCAL_UID)
-    if (result.ok) {
-      setEnv(result.value)
-      if (!selectedEngineId()) {
-        setSelectedEngineId(result.value.recommendedEngineId)
+    if (!bridge?.localChatEnv) {
+      setEnvLoadFailed(true)
+      return
+    }
+    setEnvLoadFailed(false)
+    try {
+      const result = await bridge.localChatEnv(LOCAL_UID)
+      if (result.ok) {
+        setEnv(result.value)
+        if (!selectedEngineId()) {
+          setSelectedEngineId(result.value.recommendedEngineId)
+        }
+        return
       }
+      setEnvLoadFailed(true)
+      setErrorText(
+        t(msg("Could not detect local inference engines. Retry to scan again."))
+      )
+    } catch {
+      setEnvLoadFailed(true)
+      setErrorText(
+        t(msg("Could not detect local inference engines. Retry to scan again."))
+      )
     }
   }
 
@@ -177,6 +194,9 @@ export default function DesktopLocalShell() {
             setIsSending(false)
             void refreshHistory(event.sessionId)
             void refreshMemories()
+          } else if (event.type === "cancelled") {
+            setStreamingText("")
+            setIsSending(false)
           } else if (event.type === "error") {
             setStreamingText("")
             setIsSending(false)
@@ -714,12 +734,20 @@ export default function DesktopLocalShell() {
                   type="button"
                   data-testid="local-engine-badge"
                   class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3 py-1 font-medium text-foreground hover:bg-muted"
-                  onClick={() => setEnginePickerOpen((open) => !open)}
+                  onClick={() => {
+                    if (envLoadFailed() && !env()) {
+                      void refreshEnvironment()
+                      return
+                    }
+                    setEnginePickerOpen((open) => !open)
+                  }}
                 >
                   <span>
                     {activeEngine()
                       ? `Using ${activeEngine()!.badge} · Switch`
-                      : t(msg("Detecting local engines…"))}
+                      : envLoadFailed()
+                        ? t(msg("Engine detection failed · Retry"))
+                        : t(msg("Detecting local engines…"))}
                   </span>
                 </button>
                 <Show when={env()?.t3Detected}>

@@ -326,11 +326,12 @@ export function canSealSecrets(
   try {
     if (!cipher.isEncryptionAvailable()) return false
     // On Linux without a keyring, safeStorage "encrypts" with a fixed key.
-    if (
-      platform === "linux" &&
-      cipher.getSelectedStorageBackend?.() === "basic_text"
-    )
-      return false
+    // Fail closed when the backend cannot be identified.
+    if (platform === "linux") {
+      const backend = cipher.getSelectedStorageBackend?.()
+      if (!backend || backend === "basic_text" || backend === "unknown")
+        return false
+    }
     return true
   } catch {
     return false
@@ -525,7 +526,6 @@ export function registerLocalWallet(options: LocalWalletOptions): void {
               },
             }
           case "address":
-            if (!local.available()) return { ok: false, code: "unavailable" }
             return { ok: true, value: local.address() }
           case "sign-challenge":
             if (!local.available()) return { ok: false, code: "unavailable" }

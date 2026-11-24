@@ -78,8 +78,12 @@ const challengeFor = (address: string, purpose = "sign-in") =>
   `Sign in to Ditto (heyditto.ai) as ${address} | purpose: ${purpose} | chain: bittensor:2f0555cc76fc2840 | nonce: AAAAAAAAAAAAAAAAAAAAAA | expires: 2026-11-13T18:05:00Z | no transaction, no fee`
 
 /** A keychain stand-in: reversible, and never the plaintext on disk. */
-function fakeCipher(options: { available?: boolean; backend?: string } = {}) {
+function fakeCipher(
+  options: { available?: boolean; backend?: string | null } = {}
+) {
   const flip = (buffer: Buffer) => Buffer.from(buffer.map((b) => b ^ 0x5a))
+  const backend =
+    options.backend === undefined ? "gnome_libsecret" : options.backend
   return {
     available: options.available ?? true,
     isEncryptionAvailable() {
@@ -87,9 +91,7 @@ function fakeCipher(options: { available?: boolean; backend?: string } = {}) {
     },
     encryptString: vi.fn((plain: string) => flip(Buffer.from(plain, "utf8"))),
     decryptString: vi.fn((sealed: Buffer) => flip(sealed).toString("utf8")),
-    getSelectedStorageBackend: options.backend
-      ? () => options.backend as string
-      : undefined,
+    getSelectedStorageBackend: backend ? () => backend : undefined,
   }
 }
 
@@ -314,6 +316,20 @@ describe("LocalWallet", () => {
     expect(() => linux.address()).toThrow(
       expect.objectContaining({ code: "unavailable" })
     )
+    expect(
+      new LocalWallet(
+        walletDir(),
+        fakeCipher({ backend: null }),
+        "linux"
+      ).available()
+    ).toBe(false)
+    expect(
+      new LocalWallet(
+        walletDir(),
+        fakeCipher({ backend: "unknown" }),
+        "linux"
+      ).available()
+    ).toBe(false)
     expect(
       new LocalWallet(
         walletDir(),

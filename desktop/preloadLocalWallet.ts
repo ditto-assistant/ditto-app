@@ -10,7 +10,7 @@ type WalletResult<T> = { ok: true; value: T } | { ok: false; code: WalletCode }
 // "failed".
 const CODES = new Set<string>(["unavailable", "refused", "missing", "failed"])
 const SS58 = /^[1-9A-HJ-NP-Za-km-z]{46,48}$/
-const SIGNATURE = /^0x[0-9a-f]{128}$/
+const SIGNATURE = /^0x[0-9a-fA-F]{128}$/
 
 function result<T>(
   raw: unknown,
@@ -58,7 +58,7 @@ export const localWalletPreload = Object.freeze({
   },
   async signChallenge(message: string): Promise<WalletResult<string>> {
     if (typeof message !== "string") {
-      return { ok: false, code: "refused" }
+      return { ok: false, code: "failed" }
     }
     return result(
       await ipcRenderer.invoke(CHANNEL, "sign-challenge", message),

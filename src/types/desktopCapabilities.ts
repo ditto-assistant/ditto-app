@@ -125,7 +125,7 @@ export type DesktopCapabilityEvent =
   | { scope: "memory"; type: "progress" | "done"; message?: string }
   | {
       scope: "local-chat"
-      type: "delta" | "done" | "error"
+      type: "delta" | "done" | "cancelled" | "error"
       runId: string
       sessionId: string
       delta?: string
@@ -172,8 +172,9 @@ export interface DesktopCapabilitiesBridge {
     runId: string
     sessionId: string
     userMessage: DesktopLocalChatMessage
-    assistantMessage: DesktopLocalChatMessage
+    assistantMessage: DesktopLocalChatMessage | null
     recalledCount: number
+    cancelled?: boolean
   }>
   localChatCancel?(uid?: string, sessionId?: string): Call<boolean>
   localChatSaveMemory?(

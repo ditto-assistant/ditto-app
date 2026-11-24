@@ -23,11 +23,15 @@ export function bittensorStatus(): Promise<BittensorStatus> {
     cached.base !== base ||
     Date.now() - cached.at > STATUS_TTL_MS
   ) {
-    cached = {
+    const entry = {
       base,
       at: Date.now(),
-      answer: fetchBittensorStatus().catch(() => OFF),
+      answer: fetchBittensorStatus().catch(() => {
+        if (cached === entry) cached = null
+        return OFF
+      }),
     }
+    cached = entry
   }
   return cached.answer
 }
