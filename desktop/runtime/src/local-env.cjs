@@ -78,7 +78,12 @@ function findExecutable(names, extraCandidates = [], env = process.env) {
   ]
   const dirs = [...new Set([...standardDirs, ...pathDirs])]
   for (const candidate of extraCandidates) {
-    if (candidate && fs.existsSync(candidate)) return candidate
+    try {
+      if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isFile())
+        return candidate
+    } catch {
+      // Ignore unreadable candidate paths.
+    }
   }
   for (const dir of dirs) {
     for (const name of nameList) {

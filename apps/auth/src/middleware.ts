@@ -288,15 +288,8 @@ export default async function authMiddleware(
         )
         return render(page, 400)
       }
-      const acting = initialSession?.accounts.find(
-        (account) => account.userID === actingUserID
-      )
-      if (
-        !initialSession?.canAccess ||
-        !actingUserID ||
-        !acting ||
-        acting.canAccess === false
-      ) {
+      const acting = await actingContext(context, actingUserID)
+      if (!acting) {
         const page = await loadAuthPage(context, target, initialSession)
         page.path = "/login"
         page.error = publicError(
@@ -304,8 +297,19 @@ export default async function authMiddleware(
         )
         return render(page, 401)
       }
+      const checkedPage = await loadAuthPage(acting, target)
+      if (
+        !checkedPage.session?.canAccess ||
+        checkedPage.session.userID !== actingUserID
+      ) {
+        checkedPage.path = "/login"
+        checkedPage.error = publicError(
+          msg("Your session ended. Sign in again to continue.")
+        )
+        return render(checkedPage, 401)
+      }
       const handoff = await authAPI<{ userID: string; customToken: string }>(
-        context,
+        acting,
         "/api/v5/auth/session/handoff",
         {
           method: "POST",
@@ -318,21 +322,21 @@ export default async function authMiddleware(
         !handoff.data?.customToken ||
         handoff.data.userID !== actingUserID
       ) {
-        const page = await loadAuthPage(context, target, initialSession)
-        page.path = "/desktop-sign-in"
-        page.error = publicError(
+        checkedPage.path = "/desktop-sign-in"
+        checkedPage.desktopSignIn = parsed
+        checkedPage.error = publicError(
           msg("Couldn't complete desktop sign-in. Try again."),
           handoff
         )
-        return render(page, handoff.status === 401 ? 401 : 503)
+        return render(checkedPage, handoff.status === 401 ? 401 : 503)
       }
-      const page = await loadAuthPage(context, target, initialSession)
-      page.desktopHandoff = {
+      checkedPage.path = "/desktop-sign-in"
+      checkedPage.desktopHandoff = {
         port: parsed.port,
         state: parsed.state,
         customToken: handoff.data.customToken,
       }
-      return render(page)
+      return render(checkedPage)
     }
     if (url.pathname === "/auth/login") {
       const page = await loadAuthPage(context, target)

@@ -461,7 +461,7 @@ class LocalChatController {
            ORDER BY created_at DESC, rowid DESC
            LIMIT ?`
         )
-        .all(sid, MAX_HISTORY_TURNS)
+        .all(sid, MAX_HISTORY_TURNS * 2)
         .reverse()
 
       memoryLines = await recallLocalMemories(store, harness, prompt)
@@ -612,17 +612,21 @@ class LocalChatController {
           cancelled: true,
         }
       }
+      const assistantContent = finalText.trim()
+      if (!assistantContent) {
+        throw new Error("The selected provider returned an empty reply. Try again or switch engines.")
+      }
       const assistantMsg = insertLocalChatMessage(store, {
         id: randomUUID(),
         sessionId: sid,
         role: "assistant",
-        content: finalText.trim(),
+        content: assistantContent,
         engineId,
       })
       await persistLocalMemory(harness, {
         sessionId: sid,
         prompt: prompt.trim(),
-        response: finalText.trim(),
+        response: assistantContent,
       })
       this.emit({
         scope: "local-chat",
@@ -656,6 +660,17 @@ class LocalChatController {
           assistantMessage: null,
           recalledCount: memoryLines.length,
           cancelled: true,
+        }
+      }
+      // Remove the failed user row so a transient error does not leave an
+      // orphaned prompt that duplicates context on retry.
+      if (userMsg?.id) {
+        try {
+          store.db
+            .prepare(`DELETE FROM local_chat_messages WHERE id = ?`)
+            .run(userMsg.id)
+        } catch {
+          // Best-effort cleanup.
         }
       }
       const message =

@@ -701,7 +701,7 @@ const LoginForm = (props: LoginFormProps) => {
     options?: { newAccount?: boolean; signal?: AbortSignal }
   ) => {
     if (options?.signal?.aborted) {
-      await signOut()
+      await signOut().catch(() => undefined)
       return
     }
     // Link any pending credential from a previous account-exists error. An
@@ -753,12 +753,12 @@ const LoginForm = (props: LoginFormProps) => {
     }
 
     if (options?.signal?.aborted) {
-      await signOut()
+      await signOut().catch(() => undefined)
       return
     }
     const linkInProgress = await prepareProviderLink(user)
     if (options?.signal?.aborted) {
-      await signOut()
+      await signOut().catch(() => undefined)
       return
     }
     track(isNewUser ? "signup_completed" : "login", { method, ...campaign })
@@ -1658,7 +1658,7 @@ const LoginForm = (props: LoginFormProps) => {
     try {
       const { user } = await signInWithCustomToken(auth, session.customToken)
       if (signal?.aborted) {
-        await signOut()
+        await signOut().catch(() => undefined)
         return
       }
       await handlePostSocialSignIn(user, method, undefined, {

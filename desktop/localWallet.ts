@@ -391,9 +391,12 @@ export class LocalWallet {
   private read(): StoredWallet | null {
     let raw: string
     try {
+      if (lstatSync(this.file).isSymbolicLink())
+        throw new LocalWalletError("failed")
       raw = readFileSync(this.file, "utf8")
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return null
+      if (error instanceof LocalWalletError) throw error
       throw new LocalWalletError("failed")
     }
     // A key that exists but cannot be read is never replaced: it may be the

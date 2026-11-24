@@ -94,8 +94,8 @@ export function DesktopInstantStart(props: {
   const cancel = () => life.controller?.abort()
 
   if (desktopLocalWallet()) {
-    void Promise.all([bittensorStatus(), desktopLocalWalletStatus()]).then(
-      ([status, wallet]) => {
+    void Promise.all([bittensorStatus(), desktopLocalWalletStatus()])
+      .then(([status, wallet]) => {
         if (!life.mounted || !status.instantStart || !wallet?.available) return
         setOffered(true)
         if (shouldAutoStartInstantStart(wallet)) {
@@ -106,8 +106,8 @@ export function DesktopInstantStart(props: {
           if (props.disabled) return
           void start()
         }
-      }
-    )
+      })
+      .catch(() => undefined)
   }
 
   return (

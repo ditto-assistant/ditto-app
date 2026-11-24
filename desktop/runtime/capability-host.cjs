@@ -263,7 +263,10 @@ class CapabilityRuntime {
     context.harness ||= this.openHarness(
       this.harnessBinding,
       context.dir
-    ).catch(() => null)
+    ).catch(() => {
+      context.harness = null
+      return null
+    })
     return context.harness
   }
   browser(context) {

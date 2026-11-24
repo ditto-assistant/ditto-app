@@ -255,9 +255,11 @@ export async function provisionDesktopFreeTrialSession(
       }
     })()
     inFlightTrialProvision = run
-    void run.finally(() => {
-      if (inFlightTrialProvision === run) inFlightTrialProvision = null
-    })
+    void run
+      .catch(() => undefined)
+      .finally(() => {
+        if (inFlightTrialProvision === run) inFlightTrialProvision = null
+      })
   }
   const signal = options.signal
   if (!signal) return run

@@ -184,6 +184,9 @@ export default function DesktopLocalShell() {
     }
   }
 
+  let activeSendSeq = 0
+  let activeSendRunId: string | null = null
+
   onSettled(() => {
     void refreshEnvironment()
     void refreshHistory()
@@ -194,24 +197,35 @@ export default function DesktopLocalShell() {
       (event: DesktopCapabilityEvent) => {
         if (event.scope === "local-chat") {
           if (event.sessionId !== activeSessionId()) return
+          const eventRunId =
+            typeof event.runId === "string" ? event.runId : null
           if (event.type === "delta" && typeof event.text === "string") {
+            if (!isSending()) return
+            if (activeSendRunId && eventRunId && eventRunId !== activeSendRunId)
+              return
+            if (!activeSendRunId && eventRunId) activeSendRunId = eventRunId
             setStreamingText(event.text)
-          } else if (event.type === "done") {
+          } else if (
+            event.type === "done" ||
+            event.type === "cancelled" ||
+            event.type === "error"
+          ) {
+            if (activeSendRunId && eventRunId && eventRunId !== activeSendRunId)
+              return
+            if (!isSending() && !activeSendRunId) return
+            activeSendRunId = null
             setStreamingText("")
             setIsSending(false)
-            void refreshHistory(event.sessionId)
-            void refreshMemories()
-          } else if (event.type === "cancelled") {
-            setStreamingText("")
-            setIsSending(false)
-          } else if (event.type === "error") {
-            setStreamingText("")
-            setIsSending(false)
-            setErrorText(
-              typeof event.message === "string"
-                ? event.message
-                : t(msg("Local chat failed. Try again or switch engines."))
-            )
+            if (event.type === "done") {
+              void refreshHistory(event.sessionId)
+              void refreshMemories()
+            } else if (event.type === "error") {
+              setErrorText(
+                typeof event.message === "string"
+                  ? event.message
+                  : t(msg("Local chat failed. Try again or switch engines."))
+              )
+            }
           }
         } else if (event.scope === "memory" && event.type === "done") {
           void refreshMemories()
@@ -279,6 +293,8 @@ export default function DesktopLocalShell() {
 
     setErrorText(null)
     setPrompt("")
+    const sendSeq = ++activeSendSeq
+    activeSendRunId = null
     setIsSending(true)
     setStreamingText("")
     const optimisticSessionId = activeSessionId() ?? crypto.randomUUID()
@@ -353,34 +369,43 @@ export default function DesktopLocalShell() {
         void refreshHistory(optimisticSessionId)
         return
       }
-      if (activeSessionId() === optimisticSessionId) {
-        setActiveSessionId(result.value.sessionId)
-        setStreamingText("")
-        void refreshHistory(result.value.sessionId)
+      if (sendSeq === activeSendSeq) {
+        activeSendRunId = null
+        if (activeSessionId() === optimisticSessionId) {
+          setActiveSessionId(result.value.sessionId)
+          setStreamingText("")
+          void refreshHistory(result.value.sessionId)
+        }
+        setIsSending(false)
       }
-      setIsSending(false)
       void refreshMemories()
     } catch (err) {
-      rollbackOptimistic()
-      setIsSending(false)
-      setStreamingText("")
-      if (!errorText()) {
-        setErrorText(
-          err instanceof Error && err.message
-            ? err.message
-            : t(msg("Local chat failed. Try again or switch engines."))
-        )
+      if (sendSeq === activeSendSeq) {
+        activeSendRunId = null
+        rollbackOptimistic()
+        setIsSending(false)
+        setStreamingText("")
+        if (!errorText()) {
+          setErrorText(
+            err instanceof Error && err.message
+              ? err.message
+              : t(msg("Local chat failed. Try again or switch engines."))
+          )
+        }
       }
       void refreshHistory(optimisticSessionId)
     }
   }
 
   const handleStop = () => {
+    activeSendSeq += 1
+    activeSendRunId = null
     void window.dittoDesktop?.capabilities?.localChatCancel?.(
       LOCAL_UID,
       activeSessionId() ?? undefined
     )
     setIsSending(false)
+    setStreamingText("")
   }
 
   const handleSearchMemories = async (query: string) => {
