@@ -199,13 +199,13 @@ export default function DesktopLocalShell() {
     if (!bridge?.t3ListThreads) return
     const req = ++t3ThreadsReqSeq
     const result = await bridge.t3ListThreads(LOCAL_UID).catch(() => null)
+    if (req !== t3ThreadsReqSeq) return
     if (!result?.ok) {
       if (showError) {
         toast.error(t(msg("Could not refresh T3 Code threads.")))
       }
       return
     }
-    if (req !== t3ThreadsReqSeq) return
     setT3Threads(result.value.threads.slice(0, 6))
   }
 
@@ -709,6 +709,7 @@ export default function DesktopLocalShell() {
                 <input
                   type="text"
                   data-testid="t3-dispatch-input"
+                  aria-label={t(msg("Task prompt for T3 Code"))}
                   value={t3TaskPrompt()}
                   onInput={(e) => setT3TaskPrompt(e.currentTarget.value)}
                   placeholder={t(msg("Dispatch task to T3…"))}

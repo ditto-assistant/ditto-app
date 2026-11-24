@@ -348,19 +348,29 @@ class T3CliClient {
     }
     if (typeof title === "string" && title.trim()) {
       const cleanTitle = title.trim().slice(0, 140)
-      if (cleanTitle.includes("\0")) throw new Error("Invalid thread title.")
+      if (cleanTitle.includes("\0") || cleanTitle.startsWith("-")) {
+        throw new Error("Invalid thread title.")
+      }
       args.push("--title", cleanTitle)
     }
     if (typeof worktree === "string" && worktree.trim()) {
       const cleanRef = worktree.trim()
-      if (!SAFE_REF.test(cleanRef) || cleanRef.startsWith("-")) {
+      if (
+        !SAFE_REF.test(cleanRef) ||
+        cleanRef.startsWith("-") ||
+        cleanRef.includes("..")
+      ) {
         throw new Error("Invalid worktree base ref.")
       }
       args.push("--worktree", cleanRef)
     }
     if (typeof branch === "string" && branch.trim()) {
       const cleanBranch = branch.trim()
-      if (!SAFE_REF.test(cleanBranch) || cleanBranch.startsWith("-")) {
+      if (
+        !SAFE_REF.test(cleanBranch) ||
+        cleanBranch.startsWith("-") ||
+        cleanBranch.includes("..")
+      ) {
         throw new Error("Invalid worktree branch name.")
       }
       args.push("--branch", cleanBranch)
