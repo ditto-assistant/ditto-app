@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { hostname } from "node:os"
 import { type AccountVault, isAccountId, redactSecrets } from "./accountVault"
 import {
@@ -8,10 +9,14 @@ import {
   probeTailnetPeer,
   TAILNET_METHODS,
   TailnetEndpoint,
+  type TailnetCallContext,
+  type TailnetDispatchParams,
   type TailnetGrant,
   type TailnetMethod,
   type TailnetPeer,
+  type TailnetUploadRecord,
   type TailscaleControl,
+  uploadTailnetFile,
   type WsModule,
 } from "./tailnet"
 
@@ -86,9 +91,36 @@ export interface IdentityDeps {
   tailscale: TailscaleControl
   /** The `ws` module, loaded outside the ESM main bundle. */
   ws: WsModule
+  /** Optional override for max tailnet attachment upload size (tests). */
+  maxTailnetUploadBytes?: number
+  /** Optional handler invoked when a paired tailnet peer dispatches a task. */
+  onRemoteTask?(input: {
+    taskId: string
+    peerId: string
+    prompt: string
+    title?: string
+    engine: string
+    attachments: readonly TailnetUploadRecord[]
+  }): Promise<{ status?: "queued" | "running" | "completed"; detail?: string }> | {
+    status?: "queued" | "running" | "completed"
+    detail?: string
+  }
   /** Fixture-only: lets fake tailnet peers listen on plain loopback HTTP. */
   allowLoopbackPeers?: boolean
   now?: () => number
+}
+
+export interface TailnetRemoteTaskRecord {
+  taskId: string
+  peerId: string
+  prompt: string
+  title?: string
+  engine: string
+  status: "queued" | "running" | "completed" | "cancelled" | "failed"
+  detail?: string
+  attachments: { uploadId: string; bytes: number; sha256: string; mimeType: string }[]
+  createdAt: string
+  updatedAt: string
 }
 
 export type IdentityEvent =
@@ -140,6 +172,7 @@ export class DesktopIdentity {
   private devices: DevicesLike | null = null
   private remote: RemoteLike | null = null
   private endpoint: TailnetEndpoint | null = null
+  private readonly remoteTasks = new Map<string, TailnetRemoteTaskRecord>()
   private closed = false
 
   constructor(private readonly deps: IdentityDeps) {}
@@ -224,6 +257,8 @@ export class DesktopIdentity {
         return this.reconnectTailnet(args[0])
       case "tailnet.request":
         return this.requestTailnet(args[0], args[1], args[2])
+      case "tailnet.upload":
+        return this.uploadTailnet(args[0], args[1], args[2])
     }
     throw new IdentityError("Unsupported desktop operation.")
   }
@@ -343,6 +378,7 @@ export class DesktopIdentity {
     this.remote = null
     await this.endpoint?.close()
     this.endpoint = null
+    this.remoteTasks.clear()
   }
 
   async close(): Promise<void> {
@@ -650,6 +686,8 @@ export class DesktopIdentity {
         ws: this.deps.ws,
         name: hostname().replace(/\.local$/, ""),
         version: this.deps.version,
+        uploadsDir: this.deps.vault.privateDir(uid, "tailnet-uploads"),
+        maxUploadBytes: this.deps.maxTailnetUploadBytes,
         now: this.deps.now,
         grants: () => (this.active === uid ? this.readGrants(uid) : []),
         saveGrants: (grants) => {
@@ -661,15 +699,34 @@ export class DesktopIdentity {
             )
         },
         handlers: {
-          call: async (method) => {
+          call: async (method, params, context) => {
             if (method === "desktop.status")
               return {
                 name: "Ditto",
                 version: this.deps.version,
-                capabilities: ["engine-maintenance"],
+                capabilities: [
+                  "engine-maintenance",
+                  "remote-tasks",
+                  "chunked-uploads",
+                ],
               }
             if (method === "engines.status")
               return this.deps.maintenance.status()
+            if (method === "tasks.dispatch")
+              return this.handleTailnetTaskDispatch(
+                params as TailnetDispatchParams,
+                context
+              )
+            if (method === "tasks.status")
+              return this.handleTailnetTaskStatus(
+                params as { taskId: string },
+                context
+              )
+            if (method === "tasks.cancel")
+              return this.handleTailnetTaskCancel(
+                params as { taskId: string },
+                context
+              )
             throw new IdentityError(
               "Engine updates over the tailnet need approval on this computer."
             )
@@ -678,6 +735,92 @@ export class DesktopIdentity {
       })
     }
     return this.endpoint.listen()
+  }
+
+  private async handleTailnetTaskDispatch(
+    params: TailnetDispatchParams,
+    context?: TailnetCallContext
+  ): Promise<Omit<TailnetRemoteTaskRecord, "peerId">> {
+    if (!context?.peerId)
+      throw new IdentityError("Unauthorized tailnet peer.")
+    const resolvedUploads: TailnetUploadRecord[] = []
+    for (const uploadId of params.uploadIds ?? []) {
+      const record = context.resolveUpload(uploadId)
+      if (!record)
+        throw new IdentityError(`Attachment ${uploadId} was not found for this peer.`)
+      resolvedUploads.push(record)
+    }
+    const nowIso = new Date(this.now()).toISOString()
+    const taskId = randomUUID()
+    const engine = params.engine ?? "local"
+    let status: TailnetRemoteTaskRecord["status"] = "queued"
+    let detail: string | undefined
+    if (this.deps.onRemoteTask) {
+      const outcome = await this.deps.onRemoteTask({
+        taskId,
+        peerId: context.peerId,
+        prompt: params.prompt,
+        title: params.title,
+        engine,
+        attachments: resolvedUploads,
+      })
+      if (outcome?.status) status = outcome.status
+      if (outcome?.detail) detail = outcome.detail
+    }
+    const task: TailnetRemoteTaskRecord = {
+      taskId,
+      peerId: context.peerId,
+      prompt: params.prompt,
+      ...(params.title ? { title: params.title } : {}),
+      engine,
+      status,
+      ...(detail ? { detail } : {}),
+      attachments: resolvedUploads.map(
+        ({ uploadId, bytes, sha256, mimeType }) => ({
+          uploadId,
+          bytes,
+          sha256,
+          mimeType,
+        })
+      ),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    }
+    if (this.remoteTasks.size >= 128) {
+      const oldestKey = this.remoteTasks.keys().next().value
+      if (oldestKey) this.remoteTasks.delete(oldestKey)
+    }
+    this.remoteTasks.set(taskId, task)
+    const { peerId: _peerId, ...publicTask } = task
+    return publicTask
+  }
+
+  private handleTailnetTaskStatus(
+    params: { taskId: string },
+    context?: TailnetCallContext
+  ): Omit<TailnetRemoteTaskRecord, "peerId"> {
+    const task = this.remoteTasks.get(params.taskId)
+    if (!task || !context?.peerId || task.peerId !== context.peerId) {
+      throw new IdentityError("Task not found.")
+    }
+    const { peerId: _peerId, ...publicTask } = task
+    return publicTask
+  }
+
+  private handleTailnetTaskCancel(
+    params: { taskId: string },
+    context?: TailnetCallContext
+  ): Omit<TailnetRemoteTaskRecord, "peerId"> {
+    const task = this.remoteTasks.get(params.taskId)
+    if (!task || !context?.peerId || task.peerId !== context.peerId) {
+      throw new IdentityError("Task not found.")
+    }
+    if (task.status === "queued" || task.status === "running") {
+      task.status = "cancelled"
+      task.updatedAt = new Date(this.now()).toISOString()
+    }
+    const { peerId: _peerId, ...publicTask } = task
+    return publicTask
   }
 
   private async restoreTailnet(uid: string): Promise<void> {
@@ -855,6 +998,35 @@ export class DesktopIdentity {
       throw new IdentityError("Unsupported Desktop request.")
     return callTailnetPeer(this.peer(peerId), method as TailnetMethod, params, {
       ws: this.deps.ws,
+    })
+  }
+
+  private async uploadTailnet(
+    peerId: unknown,
+    payload: unknown,
+    options?: unknown
+  ): Promise<{
+    uploadId: string
+    bytes: number
+    sha256: string
+    mimeType: string
+  }> {
+    let bytes: Uint8Array
+    if (payload instanceof Uint8Array) {
+      bytes = payload
+    } else if (payload instanceof ArrayBuffer) {
+      bytes = new Uint8Array(payload)
+    } else {
+      throw new IdentityError("Provide binary attachment bytes to upload.")
+    }
+    const opts =
+      options && typeof options === "object"
+        ? (options as { mimeType?: unknown; sha256?: unknown })
+        : {}
+    return uploadTailnetFile(this.peer(peerId), bytes, {
+      mimeType: typeof opts.mimeType === "string" ? opts.mimeType : undefined,
+      sha256: typeof opts.sha256 === "string" ? opts.sha256 : undefined,
+      fetchImpl: this.fetch,
     })
   }
 }

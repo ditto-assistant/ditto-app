@@ -4,8 +4,17 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto"
+import {
+  createWriteStream,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs"
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
+import { join } from "node:path"
 import type WebSocket from "ws"
 import type { WebSocketServer } from "ws"
 import {
@@ -34,20 +43,46 @@ export interface WsModule {
 
 export const TAILNET_RPC_PATH = "/ditto-desktop/v1"
 export const TAILNET_PAIR_PATH = "/ditto-desktop/v1/pair"
+export const TAILNET_UPLOAD_PATH = "/ditto-desktop/v1/uploads"
 export const TAILNET_PROBE_PATH = "/.well-known/t3/environment"
 /** Not 443, so enrolling never replaces an existing `tailscale serve` site. */
 export const DEFAULT_TAILNET_SERVE_PORT = 47443
+/** Maximum streamed attachment/video upload size over a paired tailnet link. */
+export const MAX_TAILNET_UPLOAD_BYTES = 250 * 1024 * 1024
 const PAIRING_CODE_TTL_MS = 10 * 60 * 1000
+const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
+const MAX_UPLOADS_PER_PEER = 32
 const MAX_FRAME = 64 * 1024
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
+const SHA256_HEX = /^[a-f0-9]{64}$/i
+const MIME_TYPE = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}$/i
 const ENGINES = ["codex", "claude", "cursor", "grok"]
+const TASK_ENGINES = ["local", "t3", "claude", "codex"] as const
 
 export const TAILNET_METHODS = [
   "desktop.status",
   "engines.status",
   "engines.update",
+  "tasks.dispatch",
+  "tasks.status",
+  "tasks.cancel",
 ] as const
 export type TailnetMethod = (typeof TAILNET_METHODS)[number]
+
+export interface TailnetUploadRecord {
+  uploadId: string
+  peerId: string
+  bytes: number
+  sha256: string
+  mimeType: string
+  filePath: string
+  createdAt: number
+}
+
+export interface TailnetCallContext {
+  peerId: string
+  resolveUpload(uploadId: string): TailnetUploadRecord | null
+}
 
 export interface TailscaleControl {
   status(): Promise<{
@@ -78,12 +113,28 @@ export interface TailnetGrant {
 }
 
 export interface TailnetHandlers {
-  call(method: TailnetMethod, params: unknown): Promise<unknown>
+  call(
+    method: TailnetMethod,
+    params: unknown,
+    context?: TailnetCallContext
+  ): Promise<unknown>
 }
 
-export function validateTailnetRequest(
-  request: unknown
-): { id: string; method: TailnetMethod; params?: { provider: string } } | null {
+export type TailnetDispatchParams = {
+  prompt: string
+  title?: string
+  engine?: (typeof TASK_ENGINES)[number]
+  uploadIds?: string[]
+}
+
+export function validateTailnetRequest(request: unknown): {
+  id: string
+  method: TailnetMethod
+  params?:
+    | { provider: string }
+    | TailnetDispatchParams
+    | { taskId: string }
+} | null {
   if (!request || typeof request !== "object") return null
   const { id, version, method, params } = request as Record<string, unknown>
   if (typeof id !== "string" || !UUID.test(id) || version !== 1) return null
@@ -101,6 +152,62 @@ export function validateTailnetRequest(
       method,
       params: { provider: (params as { provider: string }).provider },
     }
+  }
+  if (method === "tasks.dispatch") {
+    if (!params || typeof params !== "object" || Array.isArray(params))
+      return null
+    const raw = params as Record<string, unknown>
+    const allowedKeys = new Set(["prompt", "title", "engine", "uploadIds"])
+    for (const key of Object.keys(raw)) {
+      if (!allowedKeys.has(key)) return null
+    }
+    if (
+      typeof raw.prompt !== "string" ||
+      !raw.prompt.trim() ||
+      raw.prompt.length > 32_000 ||
+      raw.prompt.includes("\0")
+    )
+      return null
+    const out: TailnetDispatchParams = { prompt: raw.prompt.trim() }
+    if (raw.title !== undefined) {
+      if (
+        typeof raw.title !== "string" ||
+        raw.title.length > 140 ||
+        raw.title.includes("\0")
+      )
+        return null
+      if (raw.title.trim()) out.title = raw.title.trim()
+    }
+    if (raw.engine !== undefined) {
+      if (
+        typeof raw.engine !== "string" ||
+        !(TASK_ENGINES as readonly string[]).includes(raw.engine)
+      )
+        return null
+      out.engine = raw.engine as (typeof TASK_ENGINES)[number]
+    }
+    if (raw.uploadIds !== undefined) {
+      if (!Array.isArray(raw.uploadIds) || raw.uploadIds.length > 16) return null
+      const ids: string[] = []
+      for (const item of raw.uploadIds) {
+        if (typeof item !== "string" || !UUID.test(item)) return null
+        ids.push(item)
+      }
+      out.uploadIds = ids
+    }
+    return { id, method, params: out }
+  }
+  if (method === "tasks.status" || method === "tasks.cancel") {
+    if (
+      !params ||
+      typeof params !== "object" ||
+      Array.isArray(params) ||
+      Object.keys(params).length !== 1
+    )
+      return null
+    const taskId = (params as { taskId?: unknown }).taskId
+    if (typeof taskId !== "string" || !UUID.test(taskId)) return null
+    return { id, method, params: { taskId } }
   }
   if (params !== undefined) return null
   return { id, method: method as TailnetMethod }
@@ -135,6 +242,7 @@ export class TailnetEndpoint {
     string,
     { fingerprint: string; at: number; result: Promise<unknown> }
   >()
+  private readonly uploads = new Map<string, TailnetUploadRecord>()
 
   constructor(
     private readonly options: {
@@ -144,6 +252,8 @@ export class TailnetEndpoint {
       saveGrants(grants: TailnetGrant[]): void
       name: string
       version: string
+      uploadsDir?: string
+      maxUploadBytes?: number
       now?: () => number
     }
   ) {}
@@ -195,6 +305,7 @@ export class TailnetEndpoint {
     for (const client of this.sockets?.clients ?? []) client.terminate()
     this.sockets?.close()
     this.sockets = null
+    this.purgeAllUploads()
     if (server)
       await new Promise<void>((resolve) => server.close(() => resolve()))
   }
@@ -217,7 +328,54 @@ export class TailnetEndpoint {
     for (const client of this.sockets?.clients ?? [])
       if ((client as WebSocket & { peerId?: string }).peerId === peerId)
         client.terminate()
+    this.purgePeerUploads(peerId)
     return true
+  }
+
+  private resolveUpload(peerId: string, uploadId: string): TailnetUploadRecord | null {
+    this.sweepExpiredUploads()
+    const record = this.uploads.get(`${peerId}:${uploadId}`)
+    if (!record || record.peerId !== peerId) return null
+    if (!existsSync(record.filePath)) {
+      this.uploads.delete(`${peerId}:${uploadId}`)
+      return null
+    }
+    return record
+  }
+
+  private sweepExpiredUploads(): void {
+    const cutoff = this.now() - UPLOAD_TTL_MS
+    for (const [key, record] of this.uploads) {
+      if (record.createdAt < cutoff) {
+        this.uploads.delete(key)
+        rmSync(record.filePath, { force: true })
+      }
+    }
+  }
+
+  private purgePeerUploads(peerId: string): void {
+    for (const [key, record] of this.uploads) {
+      if (record.peerId === peerId) {
+        this.uploads.delete(key)
+        rmSync(record.filePath, { force: true })
+      }
+    }
+    if (this.options.uploadsDir && UUID.test(peerId)) {
+      rmSync(join(this.options.uploadsDir, peerId), {
+        recursive: true,
+        force: true,
+      })
+    }
+  }
+
+  private purgeAllUploads(): void {
+    for (const record of this.uploads.values()) {
+      rmSync(record.filePath, { force: true })
+    }
+    this.uploads.clear()
+    if (this.options.uploadsDir) {
+      rmSync(this.options.uploadsDir, { recursive: true, force: true })
+    }
   }
 
   private now(): number {
@@ -244,6 +402,8 @@ export class TailnetEndpoint {
     }
     if (request.method === "GET" && url.pathname === TAILNET_PROBE_PATH)
       return send(200, { kind: "ditto-desktop", version: 1 })
+    if (request.method === "POST" && url.pathname === TAILNET_UPLOAD_PATH)
+      return this.onUpload(request, send)
     if (request.method !== "POST" || url.pathname !== TAILNET_PAIR_PATH)
       return send(404, { error: "not_found" })
     let body = ""
@@ -286,6 +446,143 @@ export class TailnetEndpoint {
     })
   }
 
+  /**
+   * Streams an authenticated media/attachment upload directly to a peer-scoped
+   * directory with bounded size, SHA-256 verification, and opaque upload IDs.
+   * Never trusts client-supplied file paths or names.
+   */
+  private async onUpload(
+    request: IncomingMessage,
+    send: (status: number, body: unknown) => void
+  ): Promise<void> {
+    const grant = this.grantFor(bearer(request))
+    if (!grant) return send(401, { error: "unauthorized" })
+    if (!this.options.uploadsDir) return send(501, { error: "uploads_disabled" })
+    if (!UUID.test(grant.id)) return send(401, { error: "unauthorized" })
+
+    const maxBytes = this.options.maxUploadBytes ?? MAX_TAILNET_UPLOAD_BYTES
+    const rawLength = request.headers["content-length"]
+    if (rawLength !== undefined) {
+      const declared = Number(rawLength)
+      if (!Number.isFinite(declared) || declared < 0) {
+        return send(400, { error: "invalid_content_length" })
+      }
+      if (declared > maxBytes) {
+        return send(413, { error: "too_large" })
+      }
+    }
+
+    const expectedShaHeader = request.headers["x-content-sha256"]
+    let expectedSha: string | null = null
+    if (expectedShaHeader !== undefined) {
+      const value = Array.isArray(expectedShaHeader)
+        ? expectedShaHeader[0]
+        : expectedShaHeader
+      if (typeof value !== "string" || !SHA256_HEX.test(value.trim())) {
+        return send(400, { error: "invalid_checksum_header" })
+      }
+      expectedSha = value.trim().toLowerCase()
+    }
+
+    const rawMime = String(request.headers["content-type"] ?? "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase()
+    const mimeType = MIME_TYPE.test(rawMime)
+      ? rawMime
+      : "application/octet-stream"
+
+    this.sweepExpiredUploads()
+    let peerCount = 0
+    for (const record of this.uploads.values()) {
+      if (record.peerId === grant.id) peerCount++
+    }
+    if (peerCount >= MAX_UPLOADS_PER_PEER) {
+      return send(429, { error: "upload_quota_exceeded" })
+    }
+
+    mkdirSync(this.options.uploadsDir, { recursive: true, mode: 0o700 })
+    if (lstatSync(this.options.uploadsDir).isSymbolicLink()) {
+      return send(500, { error: "invalid_upload_storage" })
+    }
+    const peerDir = join(this.options.uploadsDir, grant.id)
+    mkdirSync(peerDir, { recursive: true, mode: 0o700 })
+    if (lstatSync(peerDir).isSymbolicLink()) {
+      return send(500, { error: "invalid_upload_storage" })
+    }
+
+    const uploadId = randomUUID()
+    const partPath = join(peerDir, `${uploadId}.part`)
+    const finalPath = join(peerDir, `${uploadId}.bin`)
+    const hasher = createHash("sha256")
+    const out = createWriteStream(partPath, { flags: "wx", mode: 0o600 })
+    let bytes = 0
+    let tooLarge = false
+
+    const cleanupPart = () => {
+      try {
+        out.destroy()
+      } catch {
+        // Ignore stream destroy errors.
+      }
+      rmSync(partPath, { force: true })
+    }
+
+    try {
+      for await (const chunk of request) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        bytes += buf.length
+        if (bytes > maxBytes) {
+          tooLarge = true
+          break
+        }
+        hasher.update(buf)
+        if (!out.write(buf)) {
+          await new Promise<void>((resolve, reject) => {
+            out.once("drain", resolve)
+            out.once("error", reject)
+          })
+        }
+      }
+      if (tooLarge) {
+        cleanupPart()
+        return send(413, { error: "too_large" })
+      }
+      await new Promise<void>((resolve, reject) => {
+        out.once("finish", resolve)
+        out.once("error", reject)
+        out.end()
+      })
+    } catch {
+      cleanupPart()
+      return send(400, { error: "upload_interrupted" })
+    }
+
+    const sha256 = hasher.digest("hex")
+    if (expectedSha && !sameHash(sha256, expectedSha)) {
+      rmSync(partPath, { force: true })
+      return send(422, { error: "checksum_mismatch" })
+    }
+    // Re-check grant in case the peer was revoked while streaming a large video.
+    if (!this.options.grants().some((candidate) => candidate.id === grant.id)) {
+      rmSync(partPath, { force: true })
+      return send(401, { error: "unauthorized" })
+    }
+
+    renameSync(partPath, finalPath)
+    const record: TailnetUploadRecord = {
+      uploadId,
+      peerId: grant.id,
+      bytes,
+      sha256,
+      mimeType,
+      filePath: finalPath,
+      createdAt: this.now(),
+    }
+    this.uploads.set(`${grant.id}:${uploadId}`, record)
+    send(201, { uploadId, bytes, sha256, mimeType })
+  }
+
   private onSocket(client: WebSocket, peerId: string): void {
     ;(client as WebSocket & { peerId?: string }).peerId = peerId
     let pending = 0
@@ -319,7 +616,11 @@ export class TailnetEndpoint {
               // The grant may be revoked between delivery and execution.
               if (!this.options.grants().some((grant) => grant.id === peerId))
                 throw new Error("Device pairing removed.")
-              return this.options.handlers.call(request.method, request.params)
+              return this.options.handlers.call(request.method, request.params, {
+                peerId,
+                resolveUpload: (uploadId) =>
+                  this.resolveUpload(peerId, uploadId),
+              })
             })
             .then(
               (result) => ({ version: 1, id: request.id, result }),
@@ -515,4 +816,75 @@ export function callTailnetPeer(
       finish(new Error("The other computer disconnected before answering."))
     )
   })
+}
+
+export async function uploadTailnetFile(
+  peer: Pick<TailnetPeer, "httpBaseUrl" | "token">,
+  body: Uint8Array | ReadableStream<Uint8Array>,
+  {
+    mimeType = "application/octet-stream",
+    sha256,
+    fetchImpl = fetch,
+    timeoutMs = 120_000,
+  }: {
+    mimeType?: string
+    sha256?: string
+    fetchImpl?: typeof fetch
+    timeoutMs?: number
+  } = {}
+): Promise<{
+  uploadId: string
+  bytes: number
+  sha256: string
+  mimeType: string
+}> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${peer.token}`,
+    "Content-Type": MIME_TYPE.test(mimeType)
+      ? mimeType
+      : "application/octet-stream",
+  }
+  if (sha256) headers["X-Content-SHA256"] = sha256
+  const init: RequestInit & { duplex?: "half" } = {
+    method: "POST",
+    headers,
+    body: body as BodyInit,
+    signal: AbortSignal.timeout(timeoutMs),
+    redirect: "error",
+  }
+  if (!(body instanceof Uint8Array)) {
+    init.duplex = "half"
+  }
+  const response = await fetchImpl(
+    new URL(TAILNET_UPLOAD_PATH, peer.httpBaseUrl),
+    init
+  )
+  if (!response.ok) {
+    await response.body?.cancel?.().catch(() => {})
+    if (response.status === 401)
+      throw new Error("This pairing was removed on the other computer.")
+    if (response.status === 413)
+      throw new Error("Attachment exceeds the tailnet upload size limit.")
+    if (response.status === 422)
+      throw new Error("Attachment checksum did not match.")
+    throw new Error(
+      `The other computer refused the upload (HTTP ${response.status}).`
+    )
+  }
+  const data = (await response.json()) as Record<string, unknown>
+  if (
+    typeof data.uploadId !== "string" ||
+    !UUID.test(data.uploadId) ||
+    typeof data.bytes !== "number" ||
+    typeof data.sha256 !== "string" ||
+    typeof data.mimeType !== "string"
+  ) {
+    throw new Error("The other computer returned an invalid upload receipt.")
+  }
+  return {
+    uploadId: data.uploadId,
+    bytes: data.bytes,
+    sha256: data.sha256,
+    mimeType: data.mimeType,
+  }
 }
