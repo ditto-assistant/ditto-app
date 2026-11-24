@@ -268,8 +268,68 @@ describe("verified translation reuse", () => {
     }
   })
 
-  it("resolves only pre-push bot-only review threads after recovery push", () => {
+  it("resolves only pre-push bot-only review threads after recovery push without refetching PR inventory", () => {
     const resolvedIds: string[] = []
+    let inventoryCalls = 0
+    let singleThreadCalls = 0
+    const allThreads = [
+      {
+        id: "T_old_bot",
+        isResolved: false,
+        comments: {
+          totalCount: 1,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              createdAt: "2026-11-23T18:00:00Z",
+              author: { __typename: "Bot", login: "ditto-code" },
+            },
+          ],
+        },
+      },
+      {
+        id: "T_old_bot_2",
+        isResolved: false,
+        comments: {
+          totalCount: 1,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              createdAt: "2026-11-23T18:01:00Z",
+              author: { __typename: "Bot", login: "ditto-code" },
+            },
+          ],
+        },
+      },
+      {
+        id: "T_human",
+        isResolved: false,
+        comments: {
+          totalCount: 1,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              createdAt: "2026-11-23T18:00:00Z",
+              author: { __typename: "User", login: "Peyton-Spencer" },
+            },
+          ],
+        },
+      },
+      {
+        id: "T_new_bot",
+        isResolved: false,
+        comments: {
+          totalCount: 1,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              createdAt: "2026-11-23T19:05:00Z",
+              author: { __typename: "Bot", login: "ditto-code" },
+            },
+          ],
+        },
+      },
+    ]
     const fakeApi = ((
       endpoint: string,
       options?: { body?: { query?: string; variables?: { threadId?: string } } }
@@ -290,56 +350,24 @@ describe("verified translation reuse", () => {
           },
         }
       }
+      if (
+        endpoint === "graphql" &&
+        options?.body?.query?.includes("node(id:$threadId)")
+      ) {
+        singleThreadCalls++
+        const node = allThreads.find(
+          (t) => t.id === options.body?.variables?.threadId
+        )
+        return { data: { node } }
+      }
+      inventoryCalls++
       return {
         data: {
           repository: {
             pullRequest: {
               mergeStateStatus: "BLOCKED",
               reviewThreads: {
-                nodes: [
-                  {
-                    id: "T_old_bot",
-                    isResolved: false,
-                    comments: {
-                      totalCount: 1,
-                      nodes: [
-                        {
-                          createdAt: "2026-11-23T18:00:00Z",
-                          author: { __typename: "Bot", login: "ditto-code" },
-                        },
-                      ],
-                    },
-                  },
-                  {
-                    id: "T_human",
-                    isResolved: false,
-                    comments: {
-                      totalCount: 1,
-                      nodes: [
-                        {
-                          createdAt: "2026-11-23T18:00:00Z",
-                          author: {
-                            __typename: "User",
-                            login: "Peyton-Spencer",
-                          },
-                        },
-                      ],
-                    },
-                  },
-                  {
-                    id: "T_new_bot",
-                    isResolved: false,
-                    comments: {
-                      totalCount: 1,
-                      nodes: [
-                        {
-                          createdAt: "2026-11-23T19:05:00Z",
-                          author: { __typename: "Bot", login: "ditto-code" },
-                        },
-                      ],
-                    },
-                  },
-                ],
+                nodes: allThreads,
                 pageInfo: { hasNextPage: false, endCursor: null },
               },
             },
@@ -350,8 +378,10 @@ describe("verified translation reuse", () => {
 
     expect(
       resolveSupersededBotThreads(4415, "2026-11-23T19:00:00Z", fakeApi)
-    ).toEqual(["T_old_bot"])
-    expect(resolvedIds).toEqual(["T_old_bot"])
+    ).toEqual(["T_old_bot", "T_old_bot_2"])
+    expect(resolvedIds).toEqual(["T_old_bot", "T_old_bot_2"])
+    expect(inventoryCalls).toBe(1)
+    expect(singleThreadCalls).toBe(3)
   })
 })
 

@@ -553,9 +553,62 @@ export function untrustedJSON(ref, filename, request = api) {
   }
 }
 
+const THREAD_COMMENT_PAGE_QUERY = `query($threadId:ID!,$after:String){node(id:$threadId){... on PullRequestReviewThread{comments(first:100,after:$after){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt author{__typename login} body}}}}}`
+
+function hydrateThreadComments(thread, request) {
+  let commentPage = thread.comments?.pageInfo
+  if (!commentPage?.hasNextPage || !thread.id) return thread
+  const allNodes = [...(thread.comments?.nodes ?? [])]
+  let commentCursor = commentPage.endCursor
+  let totalCount = thread.comments?.totalCount ?? allNodes.length
+  while (commentPage?.hasNextPage) {
+    if (!commentCursor)
+      throw new Error("Review-thread comment pagination did not advance")
+    const extra = request("graphql", {
+      method: "POST",
+      body: {
+        query: THREAD_COMMENT_PAGE_QUERY,
+        variables: { threadId: thread.id, after: commentCursor },
+      },
+    })
+    const more = extra.data?.node?.comments
+    if (extra.errors || !more?.pageInfo || !Array.isArray(more.nodes))
+      throw new Error("Incomplete review-thread comment page")
+    allNodes.push(...more.nodes)
+    if (Number.isSafeInteger(more.totalCount)) totalCount = more.totalCount
+    if (
+      more.pageInfo.hasNextPage &&
+      (!more.pageInfo.endCursor || more.pageInfo.endCursor === commentCursor)
+    )
+      throw new Error("Review-thread comment pagination did not advance")
+    commentPage = more.pageInfo
+    commentCursor = more.pageInfo.hasNextPage ? more.pageInfo.endCursor : null
+  }
+  return {
+    ...thread,
+    comments: {
+      ...thread.comments,
+      totalCount,
+      nodes: allNodes,
+      pageInfo: commentPage,
+    },
+  }
+}
+
+export function fetchReviewThread(threadId, request = api) {
+  const query = `query($threadId:ID!){node(id:$threadId){... on PullRequestReviewThread{id isResolved isOutdated path line originalLine comments(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt author{__typename login} body}}}}}`
+  const graph = request("graphql", {
+    method: "POST",
+    body: { query, variables: { threadId } },
+  })
+  const node = graph.data?.node
+  if (graph.errors || !node?.id)
+    throw new Error("Incomplete review-thread lookup")
+  return hydrateThreadComments(node, request)
+}
+
 export function fetchReviewThreads(number, request = api) {
   const query = `query($endCursor:String){repository(owner:"ditto-assistant",name:"ditto-app"){pullRequest(number:${number}){mergeStateStatus reviewThreads(first:100,after:$endCursor){nodes{id isResolved isOutdated path line originalLine comments(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt author{__typename login} body}}} pageInfo{hasNextPage endCursor}}}}}`
-  const commentPageQuery = `query($threadId:ID!,$after:String){node(id:$threadId){... on PullRequestReviewThread{comments(first:100,after:$after){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt author{__typename login} body}}}}}`
   const threads = []
   let mergeState = null
   let cursor = null
@@ -572,50 +625,7 @@ export function fetchReviewThreads(number, request = api) {
     )
       throw new Error("Incomplete review-thread response")
     for (const thread of pull.reviewThreads.nodes) {
-      let commentPage = thread.comments?.pageInfo
-      if (commentPage?.hasNextPage && thread.id) {
-        const allNodes = [...(thread.comments?.nodes ?? [])]
-        let commentCursor = commentPage.endCursor
-        let totalCount = thread.comments?.totalCount ?? allNodes.length
-        while (commentPage?.hasNextPage) {
-          if (!commentCursor)
-            throw new Error("Review-thread comment pagination did not advance")
-          const extra = request("graphql", {
-            method: "POST",
-            body: {
-              query: commentPageQuery,
-              variables: { threadId: thread.id, after: commentCursor },
-            },
-          })
-          const more = extra.data?.node?.comments
-          if (extra.errors || !more?.pageInfo || !Array.isArray(more.nodes))
-            throw new Error("Incomplete review-thread comment page")
-          allNodes.push(...more.nodes)
-          if (Number.isSafeInteger(more.totalCount))
-            totalCount = more.totalCount
-          if (
-            more.pageInfo.hasNextPage &&
-            (!more.pageInfo.endCursor ||
-              more.pageInfo.endCursor === commentCursor)
-          )
-            throw new Error("Review-thread comment pagination did not advance")
-          commentPage = more.pageInfo
-          commentCursor = more.pageInfo.hasNextPage
-            ? more.pageInfo.endCursor
-            : null
-        }
-        threads.push({
-          ...thread,
-          comments: {
-            ...thread.comments,
-            totalCount,
-            nodes: allNodes,
-            pageInfo: commentPage,
-          },
-        })
-      } else {
-        threads.push(thread)
-      }
+      threads.push(hydrateThreadComments(thread, request))
     }
     mergeState = pull.mergeStateStatus
     const page = pull.reviewThreads.pageInfo

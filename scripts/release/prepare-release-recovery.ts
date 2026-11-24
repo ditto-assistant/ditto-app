@@ -323,11 +323,12 @@ if (import.meta.main) {
       writeFileSync(cacheFile, JSON.stringify(cache))
       if (
         guidance.flaggedNotes.size ||
+        guidance.excludedLocales.length ||
         Object.keys(guidance.excludedTranslations).length ||
         Object.keys(guidance.suggestedTranslations).length
       ) {
         console.error(
-          `Review guidance from #${number}: flaggedNotes=${guidance.flaggedNotes.size}, excludedLocales=${Object.keys(guidance.excludedTranslations).join(",") || "none"}, suggestedLocales=${Object.keys(guidance.suggestedTranslations).join(",") || "none"}`
+          `Review guidance from #${number}: flaggedNotes=${guidance.flaggedNotes.size}, excludedLocales=${guidance.excludedLocales.join(",") || "none"}, excludedKeys=${Object.keys(guidance.excludedTranslations).join(",") || "none"}, suggestedLocales=${Object.keys(guidance.suggestedTranslations).join(",") || "none"}`
         )
       }
       if (!preservedPlan) {

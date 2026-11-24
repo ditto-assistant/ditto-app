@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import {
   api,
+  fetchReviewThread,
   fetchReviewThreads,
   isReviewBotOnlyThread,
 } from "./auto-merge-release-notes.mjs"
@@ -56,11 +57,9 @@ export function resolveSupersededBotThreads(
   for (const thread of threads) {
     if (thread.isResolved || !thread.id || !isReviewBotOnlyThread(thread))
       continue
-    // Re-fetch live thread state immediately before resolving so a human reply
-    // or new comment arriving after the initial inventory is never resolved.
-    const current = fetchReviewThreads(number, request).threads.find(
-      (candidate) => candidate.id === thread.id
-    )
+    // Re-fetch live state for this thread only (paginating all comments) before
+    // resolving so a human reply arriving after initial inventory is never resolved.
+    const current = fetchReviewThread(thread.id, request)
     if (
       !current ||
       current.isResolved ||
