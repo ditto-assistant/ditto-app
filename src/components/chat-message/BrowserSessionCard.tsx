@@ -26,7 +26,12 @@ export function BrowserSessionCard(props: { session: BrowserSession }) {
                 : "Sign in securely, then hand control back to Ditto.")}
           </div>
         </div>
-        <Button size="sm" onClick={() => requestBrowser(props.session)}>
+        <Button
+          size="sm"
+          onClick={() =>
+            requestBrowser(isDesktop() ? props.session : undefined)
+          }
+        >
           {isDesktop() ? "Take control" : "Open browser"}
         </Button>
       </div>

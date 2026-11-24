@@ -128,19 +128,20 @@ export default function BrowserSurface() {
 
   const switchToTab = async (tabID: string) => {
     if (!tabID || switchingTab()) return
+    const seq = sessionRequestSeq
     setSwitchingTab(true)
     try {
       const scope = sessionScope()
       const value = scope
         ? await activateBrowserTab(tabID, scope)
         : await activateBrowserTab(tabID)
-      if (disposed) return
+      if (disposed || seq !== sessionRequestSeq) return
       setSelectedTabID(tabID)
       setViewSession(value)
       setDisconnected(false)
       setConnectionError(false)
     } catch {
-      if (!disposed) setConnectionError(true)
+      if (!disposed && seq === sessionRequestSeq) setConnectionError(true)
     } finally {
       setSwitchingTab(false)
     }
@@ -148,13 +149,14 @@ export default function BrowserSurface() {
 
   const refreshTabs = async () => {
     if (!viewSession() || refreshingTabs || disposed) return
+    const seq = sessionRequestSeq
     refreshingTabs = true
     try {
       const scope = sessionScope()
       const nextTabs = scope
         ? await listBrowserTabs(scope)
         : await listBrowserTabs()
-      if (disposed) return
+      if (disposed || seq !== sessionRequestSeq) return
       const previousIDs = knownTabIDs()
       const newTabs = nextTabs.filter((tab) => !previousIDs.has(tab.id))
       const selectedStillExists = nextTabs.some(
@@ -197,7 +199,7 @@ export default function BrowserSurface() {
   }
 
   const retry = () => {
-    if (connectionError()) {
+    if (connectionError() && !viewSession()) {
       clearRequestedBrowserSession?.()
     }
     setConnectionError(false)

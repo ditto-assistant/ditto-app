@@ -10,12 +10,16 @@ import type { ComponentProps } from "@solidjs/web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
 import {
+  activateBrowserTab,
   createBrowserSession,
   listBrowserTabs,
   suspendBrowserSession,
   transferBrowserClipboard,
 } from "@/api/browserSessions"
-import { closeBrowser } from "@/hooks/useHomeScreen"
+import {
+  clearRequestedBrowserSession,
+  closeBrowser,
+} from "@/hooks/useHomeScreen"
 
 const browserOpenState = vi.hoisted(() => ({ current: true }))
 
@@ -530,5 +534,49 @@ describe("BrowserSurface computer desktop mode", () => {
       })
     )
     await screen.findByRole("button", { name: "Reconnect" })
+  })
+
+  it("preserves the requested desktop binding when retrying after a tab-activation error", async () => {
+    vi.useFakeTimers()
+    try {
+      const desktopSession = {
+        id: "ditto-c-tabretry",
+        viewUrl: "/api/v5/browser/sessions/ditto-c-tabretry/view/?ticket=t4",
+        mode: "desktop" as const,
+        page: { title: "Desktop", url: "https://example.com" },
+      }
+      requestedSessionState.current = desktopSession
+      vi.mocked(createBrowserSession).mockResolvedValue(desktopSession)
+      vi.mocked(listBrowserTabs).mockResolvedValue([
+        { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+      ])
+      vi.mocked(activateBrowserTab).mockRejectedValueOnce(
+        new Error("transient tab error")
+      )
+
+      render(() => <BrowserSurface />)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+      expect(screen.getByTitle("Remote computer desktop")).toBeInTheDocument()
+
+      await vi.advanceTimersByTimeAsync(3_100)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      const retryBtn = screen.getByRole("button", { name: "Try again" })
+      fireEvent.click(retryBtn)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      expect(createBrowserSession).toHaveBeenLastCalledWith({
+        computerSessionId: "ditto-c-tabretry",
+      })
+      expect(clearRequestedBrowserSession).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
