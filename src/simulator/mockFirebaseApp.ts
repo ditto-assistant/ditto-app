@@ -12,6 +12,12 @@ export const initializeApp = (_options?: unknown, name = "[DEFAULT]") => {
 }
 
 export const getApps = () => apps
+
+export const deleteApp = async (app: { name: string }): Promise<void> => {
+  const index = apps.indexOf(app)
+  if (index !== -1) apps.splice(index, 1)
+}
+
 export class FirebaseError extends Error {
   code: string
   constructor(code: string, message: string) {
