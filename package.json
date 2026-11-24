@@ -60,6 +60,7 @@
     "test:simulator-home-links-layout": "bun scripts/tests/simulator-home-links-layout.ts",
     "test:simulator-home-links-layout:ci": "bash scripts/tests/run-simulator-home-links-layout-ci.sh",
     "test:simulator-settings-focus-clip": "bun scripts/tests/simulator-settings-focus-clip.ts",
+    "test:simulator-live-mobile-controls": "bun scripts/tests/simulator-live-mobile-controls.ts",
     "test:simulator-touch-focus": "bun scripts/tests/simulator-touch-focus.ts",
     "test:simulator-touch-focus:ci": "bash scripts/tests/run-simulator-touch-focus-ci.sh",
     "test:simulator-empty-account": "bun scripts/tests/simulator-empty-account.ts",
