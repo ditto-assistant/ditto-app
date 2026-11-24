@@ -146,10 +146,12 @@ function prune(now: number): void {
     (entry) => now - entry.createdAt < TOMBSTONE_TTL_MS
   )
   // The cap only ever drops finished tombstones; one still waiting on a
-  // cancel or a pair delete is kept until it expires.
+  // cancel or a pair delete is kept until it expires. The newest finished one
+  // is always kept: it can be a delete confirmed a moment ago whose pair an
+  // in-flight page is about to write back.
   const pending = fresh.filter(isPendingTombstone)
   const finished = fresh.filter((entry) => !isPendingTombstone(entry))
-  const room = Math.max(0, MAX_TOMBSTONES - pending.length)
+  const room = Math.max(1, MAX_TOMBSTONES - pending.length)
   const keptFinished = new Set(finished.slice(finished.length - room))
   tombstones = fresh.filter(
     (entry) => isPendingTombstone(entry) || keptFinished.has(entry)

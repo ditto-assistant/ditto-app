@@ -425,6 +425,16 @@ describe("deleted saved pairs", () => {
     expect(mocks.deleteConversation).toHaveBeenCalledTimes(1)
   })
 
+  it("keeps a just-confirmed delete when the cap is full of pending work", () => {
+    const now = Date.now()
+    // 100 rows deleted while saving whose turns never reached a pair.
+    for (let index = 0; index < 100; index++)
+      requestPendingMessageDelete(`remote-turn-p${index}`, { now: now + index })
+    rememberDeletedMessage("pair-confirmed", { now: now + 200 })
+    expect(isMessagePendingDelete("pair-confirmed")).toBe(true)
+    expect(isMessagePendingDelete("remote-turn-p0")).toBe(true)
+  })
+
   it("expires with the other tombstones", () => {
     const now = Date.now()
     rememberDeletedMessage("pair-old", { now: now - 25 * 60 * 60 * 1000 })
