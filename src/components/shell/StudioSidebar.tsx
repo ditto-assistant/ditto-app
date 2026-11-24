@@ -227,6 +227,7 @@ function StudioDesktopSidebar(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
+  const onHome = () => mainSurface() === "new-chat" && !pendingAgentThread()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
@@ -349,6 +350,18 @@ function StudioDesktopSidebar(props: {
             an open history and its scroll position are there on the way
             back. */}
         <div class="studio-panel-home" hidden={!agentsActive()}>
+          <button
+            type="button"
+            class="studio-create studio-home-entry"
+            aria-label={t(msg("Home"))}
+            aria-current={onHome() ? "page" : undefined}
+            onClick={() => navigate(surfaces.openChatDirectory)}
+          >
+            <BrandIcon name="home" />
+            <span>
+              <T>Home</T>
+            </span>
+          </button>
           <div class="studio-sidebar-scroll">
             <Loading
               fallback={

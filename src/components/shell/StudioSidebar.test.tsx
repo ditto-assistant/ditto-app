@@ -903,7 +903,7 @@ describe("Studio sidebar: the agents pane", () => {
   })
 })
 
-describe("mobile pane Home row (DITTO-2665)", () => {
+describe("pane Home row", () => {
   it("returns to Home from inside a chat and closes the pane", () => {
     mocks.surface = "chat"
     const onNavigate = vi.fn()
@@ -923,8 +923,20 @@ describe("mobile pane Home row (DITTO-2665)", () => {
     ).toBe("page")
   })
 
-  it("is not added to the desktop pane", () => {
+  it("returns to Home from the desktop pane without the removed header button", async () => {
+    const onNavigate = vi.fn()
+    render(() => <StudioSidebar onNavigate={onNavigate} />)
+    await fireEvent.click(screen.getByRole("button", { name: "Home" }))
+    expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
+  })
+
+  it("marks desktop Home current while Home is open", () => {
+    mocks.surface = "new-chat"
     render(() => <StudioSidebar />)
-    expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
   })
 })
