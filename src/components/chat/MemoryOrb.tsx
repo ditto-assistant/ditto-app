@@ -176,7 +176,17 @@ export function MemoryOrb(props: MemoryOrbProps) {
         if (recallRaf || settleTimer !== undefined) {
           cancelRecall()
           setLit(false)
-          if (props.hold) setHeld(true)
+          if (props.hold) {
+            drawFrame(
+              safeCtx(recallCanvas),
+              recallImg,
+              RECALL_SHEET,
+              RECALL_SHEET.frames - 1
+            )
+            setHeld(true)
+          } else {
+            pendingRecall = true
+          }
         }
         return
       }

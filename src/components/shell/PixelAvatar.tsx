@@ -1187,6 +1187,12 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   // recalls from earlier in the session do not replay when switching agents.
   let wasShowingOrb = false
   let orbPulseBaseline = 0
+  createEffect(
+    () => showOrb(),
+    (showing) => {
+      if (!showing) wasShowingOrb = false
+    }
+  )
   const orbPulseDelta = createMemo(() => {
     const showing = showOrb()
     const pulse = props.memoryPulse ?? 0

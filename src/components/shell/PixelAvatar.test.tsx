@@ -302,14 +302,15 @@ describe("PixelAvatar", () => {
     vi.stubGlobal("requestAnimationFrame", raf)
     vi.stubGlobal("cancelAnimationFrame", vi.fn())
 
+    const [departed, setDeparted] = createSignal(true)
     const [memoryPulse, setMemoryPulse] = createSignal(4)
     const { container } = render(() => (
       <PixelAvatar
         id="main"
         kind="main"
         size={40}
-        departed
-        active
+        departed={departed()}
+        active={departed()}
         memoryPulse={memoryPulse()}
       />
     ))
@@ -334,5 +335,37 @@ describe("PixelAvatar", () => {
     flush()
     expect(orb.classList.contains("is-lit")).toBe(true)
     expect(raf).toHaveBeenCalled()
+
+    // Pausing mid-recall cancels the loop and preserves the pulse for resume.
+    report([{ isIntersecting: false }])
+    flush()
+    expect(orb.classList.contains("is-lit")).toBe(false)
+    raf.mockClear()
+    report([{ isIntersecting: true }])
+    flush()
+    expect(orb.classList.contains("is-lit")).toBe(true)
+    expect(raf).toHaveBeenCalled()
+
+    // Returning home, receiving a recall while hidden, and departing again
+    // captures the new baseline instead of replaying a stale flash.
+    vi.useFakeTimers()
+    setDeparted(false)
+    flush()
+    vi.advanceTimersByTime(450)
+    flush()
+    expect(
+      container.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    setMemoryPulse(6)
+    flush()
+    setDeparted(true)
+    flush()
+    await Promise.resolve()
+    flush()
+    const remountedOrb = container.querySelector(
+      '[data-testid="sidebar-memory-orb"]'
+    )!
+    expect(remountedOrb.classList.contains("is-lit")).toBe(false)
+    vi.useRealTimers()
   })
 })
