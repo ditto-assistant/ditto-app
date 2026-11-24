@@ -16,10 +16,15 @@ on:
   workflow_run:
     workflows: ["Deploy to Firebase Hosting on merge"]
     types: [completed]
+  # Periodic safety net: if a deploy-triggered run failed transiently, catch up
+  # automatically without manual intervention. Fresh catalogs + no missing notes
+  # exit early in the read-only draft job with zero AI calls.
+  schedule:
+    - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
       regenerate_pr:
-        description: "Conflicted generated PR to rebuild from latest main"
+        description: "Conflicted or review-blocked generated PR to rebuild from latest main"
         type: string
         required: false
       regenerate_head:
@@ -28,7 +33,7 @@ on:
         required: false
       model:
         description: "Router model for the release-notes agent (ditto/<model id>)"
-        default: "ditto/gm/gpt-6-luna"
+        default: "ditto/gm/gemini-4-neon"
         required: false
 
 permissions:
@@ -42,6 +47,7 @@ jobs:
   draft:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' ||
+          github.event_name == 'schedule' ||
           (github.event.workflow_run.conclusion == 'success' &&
            github.event.workflow_run.head_branch == 'main') }}
     # GitHub-hosted and ephemeral on purpose: the agent reads contributor-
@@ -186,7 +192,7 @@ jobs:
         env:
           # A dispatch input is caller-controlled text: passed through env and
           # jq --arg only, and limited to a Router model id.
-          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gpt-6-luna' }}
+          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gemini-4-neon' }}
         run: |
           set -euo pipefail
           if [[ ! "$MODEL" =~ ^ditto/[A-Za-z0-9._/-]+$ ]]; then
@@ -259,7 +265,7 @@ jobs:
           # ephemeral $OPENCODE_CONFIG. See the header comment. Deliberately no
           # GitHub token of any kind.
           DITTO_ROUTER_API_KEY: ${{ secrets.DITTO_ROUTER_RELEASE_NOTES_KEY }}
-          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gpt-6-luna' }}
+          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gemini-4-neon' }}
           PLAN_FILE: ${{ runner.temp }}/release-notes-input/plan.json
           RELEASE_VERSION: ${{ steps.gate.outputs.version }}
           FAIRCOPY_RECEIPT: ${{ runner.temp }}/release-tools/faircopy-receipt.jsonl
