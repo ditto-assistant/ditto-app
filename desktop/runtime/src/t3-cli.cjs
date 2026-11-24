@@ -453,4 +453,5 @@ class T3CliClient {
 module.exports = {
   T3CliClient,
   findT3Binary,
+  t3BinaryCandidates,
 }

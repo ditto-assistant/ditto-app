@@ -199,12 +199,14 @@ export default function DesktopLocalShell() {
     if (!bridge?.t3ListThreads) return
     const req = ++t3ThreadsReqSeq
     const result = await bridge.t3ListThreads(LOCAL_UID).catch(() => null)
-    if (req !== t3ThreadsReqSeq) return
-    if (result?.ok) {
-      setT3Threads(result.value.threads.slice(0, 6))
-    } else if (showError) {
-      toast.error(t(msg("Could not refresh T3 Code threads.")))
+    if (!result?.ok) {
+      if (showError) {
+        toast.error(t(msg("Could not refresh T3 Code threads.")))
+      }
+      return
     }
+    if (req !== t3ThreadsReqSeq) return
+    setT3Threads(result.value.threads.slice(0, 6))
   }
 
   const handleDispatchT3Task = async (e?: Event) => {
@@ -692,7 +694,7 @@ export default function DesktopLocalShell() {
                 </span>
                 <button
                   type="button"
-                  class="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  class="inline-flex h-11 w-11 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
                   title={t(msg("Refresh T3 threads"))}
                   aria-label={t(msg("Refresh T3 threads"))}
                   onClick={() => void refreshT3Threads(true)}
