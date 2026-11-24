@@ -69,8 +69,14 @@ vi.mock("@/lib/haptics", () => ({
 }))
 
 vi.mock("../MarkdownRenderer", () => ({
-  default: (props: { children?: JSX.Element }) => (
-    <div class="markdown-content">{props.children}</div>
+  default: (props: { children?: JSX.Element; class?: string }) => (
+    <div
+      class={
+        props.class ? `markdown-content ${props.class}` : "markdown-content"
+      }
+    >
+      {props.children}
+    </div>
   ),
 }))
 
@@ -110,11 +116,13 @@ vi.mock("./MessagePartsRenderer", () => ({
     footer?: JSX.Element
     isMessageStreaming?: boolean
     hideToolDetails?: boolean
+    answerBubble?: boolean
   }) => (
     <div
       data-testid="message-parts"
       data-streaming={String(!!props.isMessageStreaming)}
       data-hide-tool-details={String(!!props.hideToolDetails)}
+      data-answer-bubble={String(!!props.answerBubble)}
     >
       {props.header}
       <span data-testid="message-parts-text">
@@ -292,8 +300,46 @@ describe("ChatMessage", () => {
     expect(rows).toHaveLength(3)
     expect(rows[0]).not.toHaveClass("is-assistant-bubble")
     expect(rows[1]).toHaveClass("is-assistant", "is-assistant-bubble")
+    expect(
+      rows[1].querySelector('[data-testid="message-parts"]')
+    ).toHaveAttribute("data-answer-bubble", "true")
     expect(rows[2]).toHaveClass("is-assistant")
     expect(rows[2]).not.toHaveClass("is-assistant-bubble")
+    expect(
+      rows[2].querySelector('[data-testid="message-parts"]')
+    ).toHaveAttribute("data-answer-bubble", "false")
+  })
+
+  it("applies .chat-answer-bubble to plain fallback assistant replies only on bubble frames", () => {
+    const { container } = render(() => (
+      <>
+        <ChatMessage
+          content="Legacy plain reply."
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          menuProps={{ id: "fallback-bubble" }}
+        />
+        <ChatMessage
+          content="Flat code reply."
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          assistantFrame="flat"
+          menuProps={{ id: "fallback-flat" }}
+        />
+        <ChatMessage
+          content="User prompt."
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser
+          menuProps={{ id: "fallback-user" }}
+        />
+      </>
+    ))
+    const rows = container.querySelectorAll(".chat-message-row")
+    expect(rows[0].querySelector(".chat-answer-bubble")).toHaveTextContent(
+      "Legacy plain reply."
+    )
+    expect(rows[1].querySelector(".chat-answer-bubble")).toBeNull()
+    expect(rows[2].querySelector(".chat-answer-bubble")).toBeNull()
   })
 
   it("takes the frame from the surface, so a Ditto Code thread stays flat", () => {

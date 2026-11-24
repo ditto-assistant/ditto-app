@@ -1875,6 +1875,69 @@ describe("MessagePartsRenderer activity grouping", () => {
       expect(screen.getByText("Plain reply.")).toBeInTheDocument()
       expect(bubbles()).toHaveLength(0)
     })
+
+    it("keeps sender label, memory card, progress indicator, and cards unbubbled in consumer chat", () => {
+      const [streaming, setStreaming] = createSignal(true)
+      const [parts, setParts] = createSignal<ContentV2[]>([
+        { type: "text", content: "Checking your settings..." },
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: { id: "lookup-live", name: "search_web", args: "{}" },
+        },
+      ])
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts()}
+          keyPrefix="consumer-bubble"
+          compactAssistant
+          hideToolDetails
+          answerBubble
+          isMessageStreaming={streaming()}
+          liveProgress={{
+            summary: "Searching the web",
+            icons: [],
+            phase: "tools",
+            updateId: 1,
+            at: Date.now(),
+          }}
+          header={
+            <>
+              <div class="chat-assistant-who" data-testid="sender-label">
+                Ditto
+              </div>
+              <div class="chat-memory-card" data-testid="memory-card">
+                Remembered
+              </div>
+            </>
+          }
+        />
+      ))
+      // While waiting on tools, progress indicator renders unbubbled.
+      expect(bubbles()).toHaveLength(0)
+      expect(screen.getByText("Searching the web")).toBeInTheDocument()
+
+      setParts([
+        { type: "text", content: "Checking your settings..." },
+        ...searchStep,
+        ...uiActionCard("consumer-card"),
+        { type: "text", content: "All set — here is your answer." },
+      ])
+      setStreaming(false)
+      flush()
+
+      const [bubble, ...others] = bubbles()
+      expect(others).toHaveLength(0)
+      expect(bubble).toHaveTextContent("All set — here is your answer.")
+      expect(bubble).not.toHaveTextContent("Checking your settings...")
+      const sender = screen.getByTestId("sender-label")
+      const memoryCard = screen.getByTestId("memory-card")
+      const card = screen.getByTestId("ui-action-card")
+      for (const above of [sender, memoryCard, card]) {
+        expect(bubble.contains(above)).toBe(false)
+        expect(follows(above, bubble)).toBe(true)
+      }
+    })
   })
 
   it("keeps existing cards inline when the Gen UI Backroom flag is off", () => {
