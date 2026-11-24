@@ -1,0 +1,126 @@
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const { detectLocalEnvironment } = require("../src/local-env.cjs")
+const {
+  LocalChatController,
+  isTrustedDittoRouterBaseUrl,
+  listLocalChatHistory,
+} = require("../src/local-chat.cjs")
+const { MemoryStore } = require("../src/memory.cjs")
+
+test("detectLocalEnvironment respects priority claude -> codex -> env keys -> free-trial and never leaks key values", async () => {
+  const secretValue = "sk-ant-super-secret-value-never-leak"
+  const env = {
+    ANTHROPIC_API_KEY: secretValue,
+    OPENAI_API_KEY: "sk-openai-secret-never-leak",
+  }
+
+  // Case 1: claude installed wins over codex and env keys.
+  const withClaude = await detectLocalEnvironment({
+    env,
+    exists: (p) => p.endsWith("/claude") || p.endsWith("/codex") || p.endsWith("/btcli"),
+    fetchImpl: async () => {
+      throw new Error("no ollama")
+    },
+    harnessAvailable: true,
+  })
+  assert.equal(withClaude.recommendedEngineId, "cli:claude")
+  assert.equal(withClaude.btcliDetected, true)
+  assert.equal(withClaude.harnessAvailable, true)
+  assert.equal(JSON.stringify(withClaude).includes(secretValue), false)
+
+  // Case 2: no CLIs installed -> detected env API key wins before $1 free trial.
+  const envOnly = await detectLocalEnvironment({
+    env,
+    exists: () => false,
+    fetchImpl: async () => {
+      throw new Error("no ollama")
+    },
+  })
+  assert.equal(envOnly.recommendedEngineId, "env:ANTHROPIC_API_KEY")
+  assert.equal(envOnly.envKeys.length, 2)
+  assert.equal(JSON.stringify(envOnly).includes(secretValue), false)
+
+  // Case 3: nothing installed -> silent $1 free trial fallback.
+  const bare = await detectLocalEnvironment({
+    env: {},
+    exists: () => false,
+    fetchImpl: async () => {
+      throw new Error("no ollama")
+    },
+  })
+  assert.equal(bare.recommendedEngineId, "free-trial")
+})
+
+test("isTrustedDittoRouterBaseUrl allowlists only Ditto API /v1 and loopback", () => {
+  assert.equal(isTrustedDittoRouterBaseUrl("https://api.heyditto.ai/v1"), true)
+  assert.equal(isTrustedDittoRouterBaseUrl("https://staging-api.heyditto.ai/v1"), true)
+  assert.equal(isTrustedDittoRouterBaseUrl("https://pr-4394-api.heyditto.ai/v1"), true)
+  assert.equal(isTrustedDittoRouterBaseUrl("http://127.0.0.1:3400/v1"), true)
+  assert.equal(isTrustedDittoRouterBaseUrl("https://evil.example/v1"), false)
+  assert.equal(isTrustedDittoRouterBaseUrl("https://api.heyditto.ai/api/v5/secrets"), false)
+})
+
+test("LocalChatController streams env key reply, recalls and persists local Turso memories", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-chat-"))
+  const store = new MemoryStore(dir)
+  const savedMemories = []
+  const fakeHarness = {
+    async searchMemories(_uid, query) {
+      return [{ summary: `Remembered preference for ${query}` }]
+    },
+    async saveMemory(entry) {
+      savedMemories.push(entry)
+      return entry
+    },
+  }
+  const events = []
+  let capturedHeaders = null
+  let capturedBody = null
+
+  const controller = new LocalChatController({
+    emit: (ev) => events.push(ev),
+    env: { OPENAI_API_KEY: "sk-test-local-only" },
+    fetchImpl: async (_url, init) => {
+      capturedHeaders = init.headers
+      capturedBody = JSON.parse(init.body)
+      const sse = [
+        'data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"from local Ditto!"}}]}\n\n',
+        "data: [DONE]\n\n",
+      ].join("")
+      return new Response(sse, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      })
+    },
+  })
+
+  try {
+    const result = await controller.send({
+      store,
+      harness: fakeHarness,
+      workspace: dir,
+      stateDir: dir,
+      prompt: "What do you remember about my editor?",
+      engineId: "env:OPENAI_API_KEY",
+    })
+    assert.equal(result.assistantMessage.content, "Hello from local Ditto!")
+    assert.equal(result.recalledCount, 1)
+    assert.equal(capturedHeaders.Authorization, "Bearer sk-test-local-only")
+    assert.match(capturedBody.messages[0].content, /Remembered preference/)
+    assert.equal(savedMemories.length, 1)
+    assert.equal(savedMemories[0].userId, "local")
+    assert.equal(savedMemories[0].response, "Hello from local Ditto!")
+    const history = listLocalChatHistory(store, result.sessionId)
+    assert.equal(history.messages.length, 2)
+    assert.ok(events.some((e) => e.scope === "local-chat" && e.type === "delta"))
+    assert.ok(events.some((e) => e.scope === "local-chat" && e.type === "done"))
+  } finally {
+    store.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

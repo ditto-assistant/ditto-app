@@ -39,6 +39,11 @@ const RENDERER_METHODS = new Set([
   "omnisynth.set-chat-access",
   "omnisynth.link",
   "omnisynth.unlink",
+  "localChat.env",
+  "localChat.history",
+  "localChat.send",
+  "localChat.cancel",
+  "localChat.save-memory",
 ])
 
 interface CapabilityRuntime {

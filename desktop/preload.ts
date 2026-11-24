@@ -63,6 +63,12 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerLive: computerLivePreload,
   edgeNode: edgeNodePreload,
   auth: {
+    dittoSignIn: (options: { pairingCode: string }) =>
+      ipcRenderer.invoke("desktop:ditto-sign-in", {
+        pairingCode: String(options.pairingCode),
+      }),
+    cancelDittoSignIn: () =>
+      ipcRenderer.invoke("desktop:ditto-sign-in-cancel"),
     browserSignInProviders: Object.keys(BROWSER_SIGN_IN_PROVIDERS),
     browserSignIn: (options: { provider: string; pairingCode: string }) =>
       ipcRenderer.invoke("desktop:browser-sign-in", {

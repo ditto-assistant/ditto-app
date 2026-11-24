@@ -31,6 +31,9 @@ import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
+import { useAuth } from "@/hooks/useAuth"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { isDesktopApp } from "@/lib/platform"
 import ConsentGate, {
   LinkedAPIConsentGate,
 } from "@/components/onboarding/ConsentGate"
@@ -73,6 +76,7 @@ import type { JSX } from "@solidjs/web"
 const DesktopComputerController = lazy(
   () => import("@/desktop/DesktopComputerController")
 )
+const DesktopLocalShell = lazy(() => import("@/desktop/DesktopLocalShell"))
 const DesktopMusicController = lazy(
   () => import("@/desktop/DesktopMusicController")
 )
@@ -692,15 +696,7 @@ const FullAppRouter = createRouter({
 
         {
           path: "*",
-          component: () => (
-            <Loading fallback={<AppSkeleton />}>
-              <RegionGate>
-                <AuthenticatedRoute preserveRedirect={false}>
-                  <ShellRoute />
-                </AuthenticatedRoute>
-              </RegionGate>
-            </Loading>
-          ),
+          component: () => <MainAppEntry />,
         },
       ],
     },
@@ -797,6 +793,31 @@ const FullApp = () => {
 }
 
 export default FullApp
+
+function MainAppEntry() {
+  const { user, isLoading } = useAuth()
+  const desktopLocalFirst = () =>
+    isDesktopApp() && !isLoading() && !canAccessAuthenticatedRoutes(user())
+
+  return (
+    <Show
+      when={!desktopLocalFirst()}
+      fallback={
+        <Loading fallback={<AppSkeleton />}>
+          <DesktopLocalShell />
+        </Loading>
+      }
+    >
+      <Loading fallback={<AppSkeleton />}>
+        <RegionGate>
+          <AuthenticatedRoute preserveRedirect={false}>
+            <ShellRoute />
+          </AuthenticatedRoute>
+        </RegionGate>
+      </Loading>
+    </Show>
+  )
+}
 
 function SimulatorSnapshotController() {
   const threads = useThreads()

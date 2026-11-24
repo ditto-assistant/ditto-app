@@ -118,7 +118,11 @@ export function getBittensorChallenge(
 }
 
 export function verifyBittensorChallenge(
-  request: { challengeId: string; signature: string },
+  request: {
+    challengeId: string
+    signature: string
+    deviceFingerprint?: string
+  },
   options: { purpose: BittensorPurpose } = { purpose: "sign-in" }
 ): Promise<BittensorVerifyResult> {
   const url =
@@ -127,6 +131,35 @@ export function verifyBittensorChallenge(
     method: "POST",
     body: request,
   })
+}
+
+export const DesktopFreeInferenceSessionSchema = z.object({
+  baseUrl: z.string().min(1),
+  apiKey: z.string().min(1),
+  model: z.string().min(1),
+  models: z.array(z.string()),
+  expiresAt: z.string(),
+})
+export type DesktopFreeInferenceSession = z.infer<
+  typeof DesktopFreeInferenceSessionSchema
+>
+
+/**
+ * Mints a short-lived Ditto Router session key backed by the $1 free desktop
+ * Bittensor-first ladder (Instant -> Engy -> GM -> Haiku 5.5) with cloud
+ * recall/record disabled so local memories stay on disk in Turso.
+ */
+export function createDesktopFreeInferenceSession(
+  idToken: string
+): Promise<DesktopFreeInferenceSession> {
+  return fetchDittoAPIOrThrow(
+    "/api/v5/desktop/free-inference/session",
+    DesktopFreeInferenceSessionSchema,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${idToken}` },
+    }
+  )
 }
 
 export function redeemBittensorChallenge(request: {

@@ -31,7 +31,16 @@ export type DittoDesktopGoogleSignInResult =
   | { ok: true; idToken?: string; accessToken?: string }
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
+export type DittoDesktopDittoSignInResult =
+  | { ok: true; customToken: string }
+  | { ok: false; code: "cancelled" | "timeout" | "failed" }
+
 export interface DittoDesktopAuthAPI {
+  /** Single-button sign-in through auth.heyditto.ai in the default browser. */
+  dittoSignIn?(options: {
+    pairingCode: string
+  }): Promise<DittoDesktopDittoSignInResult>
+  cancelDittoSignIn?(): Promise<{ ok: boolean }>
   /**
    * Providers this shell's browser sign-in accepts. Shells before Microsoft
    * sign-in (DITTO-2113) do not publish it.

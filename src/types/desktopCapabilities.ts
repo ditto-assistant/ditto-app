@@ -63,9 +63,76 @@ export interface DesktopOmniSynthStatus {
   cloudConnected?: boolean
 }
 
+export interface DesktopLocalEngine {
+  id: string
+  kind: "cli" | "env-key" | "ollama" | "free-trial"
+  provider: string
+  envVar?: string
+  model?: string
+  label: string
+  badge: string
+  detail: string
+}
+
+export interface DesktopLocalEnvironment {
+  clis: {
+    claude: boolean
+    codex: boolean
+    t3: boolean
+    btcli: boolean
+    cursor: boolean
+  }
+  envKeys: {
+    id: string
+    envVar: string
+    provider: string
+    label: string
+    defaultModel: string
+  }[]
+  ollamaModels: string[]
+  engines: DesktopLocalEngine[]
+  recommendedEngineId: string
+  btcliDetected: boolean
+  t3Detected: boolean
+  harnessAvailable: boolean
+}
+
+export interface DesktopLocalChatMessage {
+  id: string
+  session_id: string
+  role: "user" | "assistant"
+  content: string
+  engine_id: string
+  created_at: string
+}
+
+export interface DesktopLocalChatSessionSummary {
+  session_id: string
+  started_at: string
+  updated_at: string
+  message_count: number
+  title: string | null
+}
+
+export interface DesktopLocalChatHistory {
+  sessions: DesktopLocalChatSessionSummary[]
+  activeSession: string | null
+  messages: DesktopLocalChatMessage[]
+}
+
 export type DesktopCapabilityEvent =
   | { scope: "omnisynth"; type: "access" | "relay"; connected?: boolean; leaseID?: string; enabled?: boolean }
   | { scope: "memory"; type: "progress" | "done"; message?: string }
+  | {
+      scope: "local-chat"
+      type: "delta" | "done" | "error"
+      runId: string
+      sessionId: string
+      delta?: string
+      text?: string
+      message?: DesktopLocalChatMessage | string
+      recalledCount?: number
+    }
   | {
       scope: "pi"
       id: number
@@ -88,6 +155,31 @@ export interface DesktopCapabilitiesBridge {
     uid: string,
     query: string
   ): Call<{ matches: DesktopMemoryMatch[]; memories: unknown[] }>
+  localChatEnv?(uid?: string): Call<DesktopLocalEnvironment>
+  localChatHistory?(
+    uid?: string,
+    sessionId?: string
+  ): Call<DesktopLocalChatHistory>
+  localChatSend?(
+    uid: string,
+    request: {
+      sessionId?: string
+      prompt: string
+      engineId: string
+      trialSession?: { baseUrl: string; apiKey: string; model: string }
+    }
+  ): Call<{
+    runId: string
+    sessionId: string
+    userMessage: DesktopLocalChatMessage
+    assistantMessage: DesktopLocalChatMessage
+    recalledCount: number
+  }>
+  localChatCancel?(uid?: string, sessionId?: string): Call<boolean>
+  localChatSaveMemory?(
+    uid: string,
+    note: { sessionId?: string; prompt: string; response?: string }
+  ): Call<unknown>
   memoryChooseRoot(uid: string): Call<string[] | null>
   memoryRemoveRoot(uid: string, root: string): Call<string[]>
   memoryExport(uid: string): Call<{ records: number }>

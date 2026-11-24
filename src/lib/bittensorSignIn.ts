@@ -2,11 +2,22 @@ import {
   type BittensorCryptoType,
   type BittensorIdentity,
   type BittensorPendingChallenge,
+  type DesktopFreeInferenceSession,
   createBittensorChallenge,
+  createDesktopFreeInferenceSession,
   redeemBittensorChallenge,
   verifyBittensorChallenge,
 } from "@/api/bittensorAuth"
 import { Capacitor } from "@capacitor/core"
+import { getApps, initializeApp } from "firebase/app"
+import {
+  getAuth,
+  inMemoryPersistence,
+  initializeAuth,
+  signInWithCustomToken,
+} from "firebase/auth"
+import { firebaseConfig } from "@/firebaseConfig"
+import { getDeviceID } from "@/lib/deviceId"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   normalizeSignature,
@@ -186,14 +197,46 @@ export async function signInWithDesktopWallet(
   const signature = await wallet.signChallenge(challenge.message)
   if (!signature.ok) throw new DesktopWalletError(signature.code)
   stopIfCancelled()
+  const deviceFingerprint = getDeviceID()
   const session = sessionFrom(
     await verifyBittensorChallenge({
       challengeId: challenge.challengeId,
       signature: signature.value,
+      ...(deviceFingerprint ? { deviceFingerprint } : {}),
     })
   )
   stopIfCancelled()
   return session
+}
+
+const DESKTOP_TRIAL_AUTH_APP_NAME = "ditto-desktop-free-trial"
+
+/**
+ * Silently provisions a short-lived Ditto Router session key using the
+ * computer's safeStorage-sealed ed25519 Bittensor wallet without signing the
+ * main app UI into Ditto Cloud. Used only when the user chats on the $1 free
+ * trial fallback in local-first Desktop mode.
+ */
+export async function provisionDesktopFreeTrialSession(
+  options: { signal?: AbortSignal } = {}
+): Promise<DesktopFreeInferenceSession> {
+  const walletSession = await signInWithDesktopWallet(options)
+  const existing = getApps().find((a) => a.name === DESKTOP_TRIAL_AUTH_APP_NAME)
+  const trialAuth = existing
+    ? getAuth(existing)
+    : initializeAuth(initializeApp(firebaseConfig, DESKTOP_TRIAL_AUTH_APP_NAME), {
+        persistence: inMemoryPersistence,
+      })
+  try {
+    const credential = await signInWithCustomToken(
+      trialAuth,
+      walletSession.customToken
+    )
+    const idToken = await credential.user.getIdToken()
+    return await createDesktopFreeInferenceSession(idToken)
+  } finally {
+    await trialAuth.signOut().catch(() => undefined)
+  }
 }
 
 /** Settings: link a browser-wallet coldkey to the signed-in account. */

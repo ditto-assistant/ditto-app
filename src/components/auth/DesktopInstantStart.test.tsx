@@ -215,6 +215,7 @@ describe("DesktopInstantStart", () => {
     expect(mocks.verifyBittensorChallenge).toHaveBeenCalledWith({
       challengeId: "c-1",
       signature: SIG,
+      deviceFingerprint: expect.any(String),
     })
   })
 

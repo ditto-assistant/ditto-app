@@ -16,6 +16,11 @@ const { EngineMaintenance } = require("./src/maintenance.cjs")
 const { DesktopTerminal } = require("./src/terminal.cjs")
 const { OmniSynth } = require("./src/omnisynth.cjs")
 const { OmniSynthRelay } = require("./src/omnisynth-relay.cjs")
+const { detectLocalEnvironment } = require("./src/local-env.cjs")
+const {
+  LocalChatController,
+  listLocalChatHistory,
+} = require("./src/local-chat.cjs")
 const { startPiTask } = require("./pi-runner.cjs")
 
 const LOGIN_ARGS = {
@@ -188,6 +193,9 @@ class CapabilityRuntime {
         busy: () => Boolean(this.task) || this.externalBusy(),
         onStatus: (status) => this.emit({ scope: "engines", ...status }),
       })
+    this.localChat = new LocalChatController({
+      emit: (event) => this.emit(event),
+    })
   }
   account(uid) {
     const key = accountKey(uid)
@@ -504,6 +512,53 @@ class CapabilityRuntime {
         if (this.setting(context, "omnisynthAccess", false) !== true && this.setting(context, "omnisynthChatAccess", false) !== true)
           throw new Error("Turn on OmniSynth access first.")
         return this.omnisynth.launch()
+      case "localChat.env":
+        return detectLocalEnvironment({
+          harnessAvailable: Boolean(
+            this.harnessBinding && fs.existsSync(this.harnessBinding)
+          ),
+        })
+      case "localChat.history":
+        return context.exists
+          ? listLocalChatHistory(store.get(), args[0])
+          : { sessions: [], activeSession: null, messages: [] }
+      case "localChat.send": {
+        const req =
+          args[0] && typeof args[0] === "object" ? args[0] : {}
+        const harness = await this.harness(context)
+        return this.localChat.send({
+          store: store.get(),
+          harness,
+          workspace: this.workspace(context),
+          stateDir: path.join(context.dir, "provider-runtime"),
+          sessionId: req.sessionId,
+          prompt: req.prompt,
+          engineId: req.engineId,
+          trialSession: req.trialSession,
+        })
+      }
+      case "localChat.cancel":
+        return this.localChat.cancel(args[0])
+      case "localChat.save-memory": {
+        const note = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const prompt = typeof note.prompt === "string" ? note.prompt.trim() : ""
+        const response =
+          typeof note.response === "string" ? note.response.trim() : ""
+        if (!prompt || prompt.length > 8000 || response.length > 16000)
+          throw new Error("Enter a valid memory note.")
+        const engine = await this.harness(context)
+        if (engine) {
+          return engine.saveMemory({
+            userId: "local",
+            sessionId:
+              typeof note.sessionId === "string" ? note.sessionId : "notes",
+            prompt,
+            response: response || prompt,
+            source: "desktop-local-note",
+          })
+        }
+        return { saved: true, fallback: true }
+      }
       default:
         throw new Error("Unsupported local operation.")
     }

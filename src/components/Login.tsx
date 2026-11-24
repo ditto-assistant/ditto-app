@@ -122,6 +122,11 @@ import {
   nativeMicrosoftIdToken,
   resetNativeAuthBridge,
 } from "@/lib/authProviders"
+import {
+  cancelDesktopDittoSignIn,
+  generateDesktopPairingCode,
+  runDesktopDittoSignIn,
+} from "@/lib/desktopDittoSignIn"
 import { getPlatformInfo } from "@/lib/platform"
 import { previewEnvironmentID } from "@/lib/previewEnvironment"
 import type { WalletSignInResult } from "@/lib/bittensorSignIn"
@@ -295,12 +300,46 @@ const LoginForm = (props: LoginFormProps) => {
     emailLinkHref() !== null || emailLinkSentTo() !== ""
   // Desktop instant start between pressing it and its session arriving.
   const [instantStartRunning, setInstantStartRunning] = createSignal(false)
+  const [desktopAuthCode, setDesktopAuthCode] = createSignal<string | null>(
+    null
+  )
+  const [desktopAuthLoading, setDesktopAuthLoading] = createSignal(false)
+  const useSingleButtonDesktopAuth = () =>
+    getPlatformInfo().isDesktopApp &&
+    typeof window.dittoDesktop?.auth?.dittoSignIn === "function"
   const isAuthBusy = () =>
     isSubmitting() ||
     instantStartRunning() ||
+    desktopAuthLoading() ||
     socialProviderLoading() !== null ||
     isResolvingGoogleRedirect() ||
     isCompletingEmailLink()
+
+  const handleDesktopDittoSignIn = async () => {
+    if (isAuthBusy()) return
+    const code = generateDesktopPairingCode()
+    setDesktopAuthCode(code)
+    setDesktopAuthLoading(true)
+    try {
+      const outcome = await runDesktopDittoSignIn(code)
+      if (outcome.ok) {
+        await handlePostSocialSignIn(outcome.user, "ditto_auth")
+      } else if (outcome.code !== "cancelled") {
+        toast.error(
+          outcome.code === "timeout"
+            ? t(msg("Sign-in timed out. Try again."))
+            : t(msg("Could not complete sign-in in your browser. Try again."))
+        )
+      }
+    } catch {
+      toast.error(
+        t(msg("Could not complete sign-in in your browser. Try again."))
+      )
+    } finally {
+      setDesktopAuthLoading(false)
+      setDesktopAuthCode(null)
+    }
+  }
   const [verificationMessage, setVerificationMessage] = createSignal("")
   const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
@@ -2071,6 +2110,67 @@ const LoginForm = (props: LoginFormProps) => {
 
         <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">
           <Show
+            when={!useSingleButtonDesktopAuth()}
+            fallback={
+              <div
+                class="space-y-4 text-center"
+                data-testid="desktop-single-sign-in"
+              >
+                <Show
+                  when={desktopAuthLoading() && desktopAuthCode()}
+                  fallback={
+                    <Button
+                      type="button"
+                      class="h-11 w-full rounded-md font-semibold"
+                      disabled={isAuthBusy()}
+                      onClick={() => void handleDesktopDittoSignIn()}
+                    >
+                      <T>Sign in with Ditto</T>
+                    </Button>
+                  }
+                >
+                  <div class="space-y-2 rounded-md border border-border bg-muted/40 p-4">
+                    <p class="text-sm text-muted-foreground">
+                      <T>Confirm this code on auth.heyditto.ai in your browser:</T>
+                    </p>
+                    <p
+                      class="font-mono text-3xl font-semibold tracking-[0.3em]"
+                      data-testid="desktop-login-pairing-code"
+                    >
+                      {desktopAuthCode()}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      class="w-full"
+                      onClick={() => {
+                        cancelDesktopDittoSignIn()
+                        setDesktopAuthLoading(false)
+                        setDesktopAuthCode(null)
+                      }}
+                    >
+                      <T>Cancel</T>
+                    </Button>
+                  </div>
+                </Show>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Sign in once in your default browser on auth.heyditto.ai to
+                    connect Ditto Cloud.
+                  </T>
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="w-full"
+                  onClick={() => navigate("/")}
+                >
+                  <T>Continue locally without signing in</T>
+                </Button>
+              </div>
+            }
+          >
+          <Show
             when={
               previewID &&
               !createdAccountEmail() &&
@@ -2832,6 +2932,7 @@ const LoginForm = (props: LoginFormProps) => {
                 <T>Terms of Service</T>
               </button>
             </p>
+          </Show>
           </Show>
         </div>
       </div>
