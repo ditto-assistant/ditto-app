@@ -186,10 +186,14 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
 
   const activateItem = (entry: ContextMenuItemEntry) => {
     if (entry.disabled) return
-    close({ restoreFocus: false })
-    void Promise.resolve(entry.onSelect()).catch((error) => {
+    close({ restoreFocus: true })
+    try {
+      void Promise.resolve(entry.onSelect()).catch((error) => {
+        console.error("Context menu action failed:", error)
+      })
+    } catch (error) {
       console.error("Context menu action failed:", error)
-    })
+    }
   }
 
   const itemDomId = (menuId: number, index: number) =>

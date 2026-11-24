@@ -280,7 +280,7 @@ export function ThreadProvider(props: {
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
-  const readRequestsInFlight = new Set<string>()
+  const readRequestsInFlight = new Map<string, Promise<boolean>>()
   // A successful mark-read can clear unread without moving the read token, so a
   // metadata response that left the server before the ack carries that same
   // token and would resurrect unread. The token names the frontier: once this
@@ -965,69 +965,73 @@ export function ThreadProvider(props: {
     const unreadBefore = session.unreadMessages ?? 0
     const requestKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readToken}`
     if (readRequestsInFlight.has(requestKey)) return
-    readRequestsInFlight.add(requestKey)
-    try {
-      const response = await fetchWithDittoHeaders(
-        `${getAPIBaseURL()}${chatSidebarReadUrl(uid, sessionId, kgID, provider)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ readToken }),
+    const pending = (async (): Promise<boolean> => {
+      try {
+        const response = await fetchWithDittoHeaders(
+          `${getAPIBaseURL()}${chatSidebarReadUrl(uid, sessionId, kgID, provider)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ readToken }),
+          }
+        )
+        if (!response.ok) throw new Error("Failed to mark thread read")
+        const data: unknown = await response.json()
+        const marked = ChatSidebarMarkReadSchema.parse(data)
+        // Invalidation only cancels refetches that already have cached data.
+        // Cancel explicitly so a first item GET cannot undo this successful ack.
+        await queryClient.cancelQueries({
+          queryKey: selectedSessionKey(kgID, uid, sessionId),
+          exact: true,
+        })
+        if (user()?.uid !== uid || activeKgID() !== kgID) {
+          return true
         }
-      )
-      if (!response.ok) throw new Error("Failed to mark thread read")
-      const data: unknown = await response.json()
-      const marked = ChatSidebarMarkReadSchema.parse(data)
-      // Invalidation only cancels refetches that already have cached data.
-      // Cancel explicitly so a first item GET cannot undo this successful ack.
-      await queryClient.cancelQueries({
-        queryKey: selectedSessionKey(kgID, uid, sessionId),
-        exact: true,
-      })
-      if (user()?.uid !== uid || activeKgID() !== kgID) {
-        return
-      }
-      // The server persisted this read even if the user switched chats while
-      // the request was in flight. Update that row's cache by identity so a
-      // quick return cannot show the stale unread state again.
-      const latest = cachedSessionById(sessionId)
-      if (latest?.readToken !== readToken) {
-        // The chat moved on during the request, so how much of it is still
-        // unread is the server's to say: re-read the directory's head rather
-        // than subtract the count captured before it.
-        void refreshAgentDirectoryHeads(queryClient)
+        // The server persisted this read even if the user switched chats while
+        // the request was in flight. Update that row's cache by identity so a
+        // quick return cannot show the stale unread state again.
+        const latest = cachedSessionById(sessionId)
+        if (latest?.readToken !== readToken) {
+          // The chat moved on during the request, so how much of it is still
+          // unread is the server's to say: re-read the directory's head rather
+          // than subtract the count captured before it.
+          void refreshAgentDirectoryHeads(queryClient)
+          queryClient.invalidateQueries({
+            queryKey: selectedSessionKey(kgID, uid, sessionId),
+          })
+          queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
+          queryClient.invalidateQueries({
+            queryKey: unreadSessionsKey(kgID, uid),
+          })
+          return true
+        }
+        markAgentDirectoryChatRead(
+          queryClient,
+          { kgID, uid },
+          agentId,
+          unreadBefore
+        )
+        locallyReadTokens.set(selectedRowKey(uid, kgID, sessionId), readToken)
+        if (marked.item?.id === sessionId) {
+          patchSidebarSession(sessionId, marked.item)
+        } else {
+          patchSidebarSession(sessionId, {
+            unread: false,
+            unreadMessages: marked.unreadMessages ?? 0,
+          })
+        }
         queryClient.invalidateQueries({
           queryKey: selectedSessionKey(kgID, uid, sessionId),
         })
         queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
-        queryClient.invalidateQueries({
-          queryKey: unreadSessionsKey(kgID, uid),
-        })
-        return
+        queryClient.invalidateQueries({ queryKey: unreadSessionsKey(kgID, uid) })
+        return true
+      } finally {
+        readRequestsInFlight.delete(requestKey)
       }
-      markAgentDirectoryChatRead(
-        queryClient,
-        { kgID, uid },
-        agentId,
-        unreadBefore
-      )
-      locallyReadTokens.set(selectedRowKey(uid, kgID, sessionId), readToken)
-      if (marked.item?.id === sessionId) {
-        patchSidebarSession(sessionId, marked.item)
-      } else {
-        patchSidebarSession(sessionId, {
-          unread: false,
-          unreadMessages: marked.unreadMessages ?? 0,
-        })
-      }
-      queryClient.invalidateQueries({
-        queryKey: selectedSessionKey(kgID, uid, sessionId),
-      })
-      queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
-      queryClient.invalidateQueries({ queryKey: unreadSessionsKey(kgID, uid) })
-    } finally {
-      readRequestsInFlight.delete(requestKey)
-    }
+    })()
+    readRequestsInFlight.set(requestKey, pending)
+    await pending
   }
 
   // A finished reply changes the selected row's read token. When that row
@@ -1243,60 +1247,64 @@ export function ThreadProvider(props: {
     }
     if (!readToken) return false
     const requestKey = `${uid}\u0000${kgID}\u0000${session.id}\u0000${readToken}`
-    if (readRequestsInFlight.has(requestKey)) return false
-    readRequestsInFlight.add(requestKey)
+    const existing = readRequestsInFlight.get(requestKey)
+    if (existing) return existing
     const agentId = sessionAgentId(cached)
     const unreadBefore = cached.unreadMessages ?? 0
-    try {
-      const response = await fetchWithDittoHeaders(
-        `${getAPIBaseURL()}${chatSidebarReadUrl(uid, session.id, kgID, provider)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ readToken }),
-        }
-      )
-      if (!response.ok) throw new Error("Failed to mark thread read")
-      const data: unknown = await response.json()
-      const marked = ChatSidebarMarkReadSchema.parse(data)
-      if (user()?.uid !== uid || activeKgID() !== kgID) return true
-      await queryClient.cancelQueries({
-        queryKey: selectedSessionKey(kgID, uid, session.id),
-        exact: true,
-      })
-      if (user()?.uid !== uid || activeKgID() !== kgID) return true
-      const latestCached = cachedSessionById(session.id)
-      const advanced = Boolean(
-        latestCached?.readToken && latestCached.readToken !== readToken
-      )
-      if (!advanced) {
-        markAgentDirectoryChatRead(
-          queryClient,
-          { kgID, uid },
-          agentId,
-          unreadBefore
+    const pending = (async (): Promise<boolean> => {
+      try {
+        const response = await fetchWithDittoHeaders(
+          `${getAPIBaseURL()}${chatSidebarReadUrl(uid, session.id, kgID, provider)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ readToken }),
+          }
         )
-        locallyReadTokens.set(selectedRowKey(uid, kgID, session.id), readToken)
-        if (marked.item?.id === session.id) {
-          patchSidebarSession(session.id, marked.item)
+        if (!response.ok) throw new Error("Failed to mark thread read")
+        const data: unknown = await response.json()
+        const marked = ChatSidebarMarkReadSchema.parse(data)
+        if (user()?.uid !== uid || activeKgID() !== kgID) return true
+        await queryClient.cancelQueries({
+          queryKey: selectedSessionKey(kgID, uid, session.id),
+          exact: true,
+        })
+        if (user()?.uid !== uid || activeKgID() !== kgID) return true
+        const latestCached = cachedSessionById(session.id)
+        const advanced = Boolean(
+          latestCached?.readToken && latestCached.readToken !== readToken
+        )
+        if (!advanced) {
+          markAgentDirectoryChatRead(
+            queryClient,
+            { kgID, uid },
+            agentId,
+            unreadBefore
+          )
+          locallyReadTokens.set(selectedRowKey(uid, kgID, session.id), readToken)
+          if (marked.item?.id === session.id) {
+            patchSidebarSession(session.id, marked.item)
+          } else {
+            patchSidebarSession(session.id, {
+              unread: false,
+              unreadMessages: marked.unreadMessages ?? 0,
+            })
+          }
         } else {
-          patchSidebarSession(session.id, {
-            unread: false,
-            unreadMessages: marked.unreadMessages ?? 0,
-          })
+          void refreshAgentDirectoryHeads(queryClient)
         }
-      } else {
-        void refreshAgentDirectoryHeads(queryClient)
+        queryClient.invalidateQueries({
+          queryKey: selectedSessionKey(kgID, uid, session.id),
+        })
+        queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
+        queryClient.invalidateQueries({ queryKey: unreadSessionsKey(kgID, uid) })
+        return true
+      } finally {
+        readRequestsInFlight.delete(requestKey)
       }
-      queryClient.invalidateQueries({
-        queryKey: selectedSessionKey(kgID, uid, session.id),
-      })
-      queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
-      queryClient.invalidateQueries({ queryKey: unreadSessionsKey(kgID, uid) })
-      return true
-    } finally {
-      readRequestsInFlight.delete(requestKey)
-    }
+    })()
+    readRequestsInFlight.set(requestKey, pending)
+    return pending
   }
 
   const markAllSidebarRead = async (
@@ -1395,29 +1403,39 @@ export function ThreadProvider(props: {
       }
     )
 
-    // Optimistically zero matching provider counts.
+    // Optimistically zero matching provider counts without losing unrepresented totals (e.g. Router).
     queryClient.setQueryData<ChatSidebarCounts>(countsKey(kgID, uid), (old) => {
       if (!old) return old
-      let unreadTotal = 0
-      let unreadMessages = 0
+      let clearedChats = 0
+      let clearedMessages = 0
       const providers = old.providers.map((entry) => {
         const key = entry.provider.toLowerCase()
         const shouldClear =
           request.scope === "all" ||
           (request.scope === "apps" && connectorProviders.has(key)) ||
           (request.scope === "provider" && key === normalizedProvider)
-        const next = shouldClear
-          ? { ...entry, unread: 0, unreadMessages: 0 }
-          : entry
-        unreadTotal += next.unread ?? 0
-        unreadMessages += next.unreadMessages ?? 0
-        return next
+        if (!shouldClear) return entry
+        clearedChats += entry.unread ?? 0
+        clearedMessages += entry.unreadMessages ?? 0
+        return { ...entry, unread: 0, unreadMessages: 0 }
       })
+      if (request.scope === "all") {
+        return {
+          ...old,
+          providers,
+          unreadTotal: 0,
+          unreadMessages: 0,
+        }
+      }
+      if (clearedChats === 0 && clearedMessages === 0) return old
       return {
         ...old,
         providers,
-        unreadTotal: request.scope === "all" ? 0 : unreadTotal,
-        unreadMessages: request.scope === "all" ? 0 : unreadMessages,
+        unreadTotal: Math.max(0, (old.unreadTotal ?? 0) - clearedChats),
+        unreadMessages: Math.max(
+          0,
+          (old.unreadMessages ?? 0) - clearedMessages
+        ),
       }
     })
 

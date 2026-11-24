@@ -19,6 +19,7 @@ import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
  */
 export default function ChatAppsSection(props: {
   apps: ReturnType<typeof useAgentPaneDirectory>["apps"]
+  onNavigate?: () => void
 }) {
   const t = useT()
   const contextMenus = useSidebarContextMenus()
@@ -46,11 +47,14 @@ export default function ChatAppsSection(props: {
                   type="button"
                   class="bot-row__open"
                   data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
-                  onClick={(event) => openApp(app().provider, event.currentTarget)}
+                  onClick={(event) =>
+                    openApp(app().provider, event.currentTarget)
+                  }
                   onContextMenu={(event) => {
                     const anchor = event.currentTarget
                     contextMenus.openAppContextMenu(event, app(), {
                       onOpen: () => openApp(app().provider, anchor),
+                      onNavigate: props.onNavigate,
                     })
                   }}
                 >

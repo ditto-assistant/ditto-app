@@ -948,7 +948,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               event.preventDefault()
               return
             }
-            if (isOnboardingMessage()) return
+            if (props.source === "onboarding" || isOnboardingMessage()) return
             openMessageContextMenu(event, {
               pairID: props.menuProps.id,
               kgID: props.kgID,

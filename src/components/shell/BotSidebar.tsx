@@ -708,7 +708,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 onContextMenu={(event) =>
                   contextMenus.openThreadContextMenu(event, session(), {
                     isMain:
-                      session().id === row.agent.mainThreadId ||
+                      session().id === mainThreadOf(row.agent) ||
                       session().id === row.agent.id,
                     onOpen: () => openRecent(row.agent, session()),
                     onNavigate: props.onNavigate,
@@ -843,7 +843,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
               </>
             )}
           </Show>
-          <ChatAppsSection apps={pane.apps} />
+          <ChatAppsSection apps={pane.apps} onNavigate={props.onNavigate} />
           <Show
             when={!directory.isPending() || agents().length}
             fallback={<BotSkeleton />}
@@ -970,25 +970,30 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               props.onNavigate?.()
                             }}
                             onContextMenu={(event) => {
-                              const targetSession =
-                                sessionById().get(threadId) ??
-                                ({
-                                  id: threadId,
-                                  title: "",
-                                  status: "active",
-                                } as Session)
-                              contextMenus.openThreadContextMenu(
-                                event,
-                                targetSession,
-                                {
-                                  onOpen: () => {
-                                    dropPendingOpen()
-                                    surfaces.openThread(threadId)
-                                    props.onNavigate?.()
-                                  },
-                                  onNavigate: props.onNavigate,
-                                }
-                              )
+                              const loaded = sessionById().get(threadId)
+                              const open = () => {
+                                dropPendingOpen()
+                                surfaces.openThread(threadId)
+                                props.onNavigate?.()
+                              }
+                              if (loaded) {
+                                contextMenus.openThreadContextMenu(
+                                  event,
+                                  loaded,
+                                  {
+                                    onOpen: open,
+                                    onNavigate: props.onNavigate,
+                                  }
+                                )
+                              } else {
+                                contextMenus.openUnloadedThreadContextMenu(
+                                  event,
+                                  threadId,
+                                  {
+                                    onOpen: open,
+                                  }
+                                )
+                              }
                             }}
                           >
                             <ThreadTitle

@@ -25,13 +25,18 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
+import { isNativePlatform } from "@/lib/platform"
 import { toast } from "@/lib/toast"
+
+const PUBLIC_APP_ORIGIN = "https://app.heyditto.ai"
 
 function buildChatDeepLink(threadId: string | null): string {
   const origin =
-    typeof window !== "undefined" && window.location.origin
+    typeof window !== "undefined" &&
+    !isNativePlatform() &&
+    /^https?:\/\//i.test(window.location.origin)
       ? window.location.origin
-      : ""
+      : PUBLIC_APP_ORIGIN
   const path =
     threadId && threadId !== "main"
       ? `/chat/${encodeURIComponent(threadId)}`
@@ -638,10 +643,48 @@ export function useSidebarContextMenus() {
     })
   }
 
+  const openUnloadedThreadContextMenu = (
+    event: MouseEvent,
+    threadId: string,
+    options?: {
+      onOpen?: () => void
+    }
+  ) => {
+    const entries: ContextMenuEntry[] = [
+      {
+        kind: "header",
+        label: t(msg("Chat")),
+      },
+      ...(options?.onOpen
+        ? [
+            {
+              kind: "item" as const,
+              id: "open-thread",
+              label: t(msg("Open chat")),
+              icon: () => <BrandIcon name="chat" />,
+              onSelect: () => options.onOpen?.(),
+            },
+          ]
+        : []),
+      {
+        kind: "item",
+        id: "copy-link",
+        label: t(msg("Copy link")),
+        icon: () => <BrandIcon name="link" />,
+        onSelect: () => copyLink(threadId),
+      },
+    ]
+
+    contextMenu.openFromEvent(event, entries, {
+      ariaLabel: t(msg("Chat actions")),
+    })
+  }
+
   return {
     openLauncherContextMenu,
     openAppContextMenu,
     openAgentContextMenu,
     openThreadContextMenu,
+    openUnloadedThreadContextMenu,
   }
 }
