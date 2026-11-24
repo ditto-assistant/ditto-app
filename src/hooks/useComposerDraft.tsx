@@ -173,7 +173,7 @@ export function useComposerDraft(
           })
         }
       }
-      if (options.localOnly || accountRefreshScheduled) return
+      if (accountRefreshScheduled) return
       accountRefreshScheduled = true
       // User and account version can change in either order in one turn.
       // Re-read the final scope after both updates and mark only its cached
@@ -185,7 +185,7 @@ export function useComposerDraft(
         const accountChanged = accountChangedWhileScheduled
         accountChangedWhileScheduled = false
         const current = scope()
-        if (disposed || !current) return
+        if (disposed || !current || current.localOnly) return
         const key = [...composerDraftKey(current), current.uid]
         // A missing or pending query already starts its own fetch. Avoid a
         // second request, and join a cached query's in-flight read if any.

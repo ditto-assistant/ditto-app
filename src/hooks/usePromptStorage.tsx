@@ -33,9 +33,9 @@ interface PromptStorageData {
  * Drafts are keyed by the active thread/agent id ("main" for the default
  * thread; `newThreadDraftAgentID` for a thread not created yet) and the active
  * graph, so the root composer and each thread reply keep their own in-progress
- * text. All of the storage, keying, precedence and flush behaviour lives in `useComposerDraft` / `src/lib/composerDrafts.ts`,
- * shared with the connected-chat composers — this hook is just the Ditto
- * composer's scope.
+ * text. All of the storage, keying, precedence and flush behaviour lives in
+ * `useComposerDraft` / `src/lib/composerDrafts.ts`, shared with the
+ * connected-chat composers — this hook is just the Ditto composer's scope.
  */
 export function usePromptStorage(): PromptStorageData {
   const { activeThreadId } = useThreads()
