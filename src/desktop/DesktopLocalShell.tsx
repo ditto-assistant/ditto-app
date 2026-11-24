@@ -192,12 +192,18 @@ export default function DesktopLocalShell() {
     }
   }
 
-  const refreshT3Threads = async () => {
+  let t3ThreadsReqSeq = 0
+
+  const refreshT3Threads = async (showError = false) => {
     const bridge = window.dittoDesktop?.capabilities
     if (!bridge?.t3ListThreads) return
+    const req = ++t3ThreadsReqSeq
     const result = await bridge.t3ListThreads(LOCAL_UID).catch(() => null)
+    if (req !== t3ThreadsReqSeq) return
     if (result?.ok) {
       setT3Threads(result.value.threads.slice(0, 6))
+    } else if (showError) {
+      toast.error(t(msg("Could not refresh T3 Code threads.")))
     }
   }
 
@@ -688,7 +694,8 @@ export default function DesktopLocalShell() {
                   type="button"
                   class="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                   title={t(msg("Refresh T3 threads"))}
-                  onClick={() => void refreshT3Threads()}
+                  aria-label={t(msg("Refresh T3 threads"))}
+                  onClick={() => void refreshT3Threads(true)}
                 >
                   <RefreshCw class="h-3.5 w-3.5" />
                 </button>
@@ -709,6 +716,7 @@ export default function DesktopLocalShell() {
                   type="submit"
                   size="sm"
                   data-testid="t3-dispatch-submit"
+                  aria-label={t(msg("Dispatch task to T3 Code"))}
                   disabled={!t3TaskPrompt().trim() || t3Dispatching()}
                 >
                   <Send class="h-3 w-3" />

@@ -603,6 +603,7 @@ class CapabilityRuntime {
       case "t3.send": {
         const req = args[0] && typeof args[0] === "object" ? args[0] : {}
         return this.t3.sendThread({
+          project: this.workspace(context),
           threadId: req.threadId,
           message: req.message,
         })
@@ -610,6 +611,7 @@ class CapabilityRuntime {
       case "t3.show": {
         const req = args[0] && typeof args[0] === "object" ? args[0] : {}
         return this.t3.showThread({
+          project: this.workspace(context),
           threadId: req.threadId,
           messages: req.messages,
         })

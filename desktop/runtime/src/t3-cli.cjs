@@ -2,11 +2,13 @@ const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const { spawn } = require("node:child_process")
+const { StringDecoder } = require("node:string_decoder")
 
 const MAX_MESSAGE_CHARS = 32_000
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 const DEFAULT_TIMEOUT_MS = 15_000
 const STATUS_TIMEOUT_MS = 5_000
+const KILL_GRACE_MS = 2_000
 const SAFE_ID = /^[A-Za-z0-9._-]{1,128}$/
 const SAFE_REF = /^[A-Za-z0-9._/@-]{1,128}$/
 
@@ -19,10 +21,11 @@ function isRegularFile(candidate, existsImpl = fs.existsSync, statImpl = fs.stat
   }
 }
 
-function t3BinaryCandidates() {
-  return process.platform === "win32"
-    ? ["t3.exe", "t3.cmd", "t3.bat"]
-    : ["t3"]
+function t3BinaryCandidates(platform = process.platform) {
+  // Only return directly spawnable executables (`shell: false`): on Windows,
+  // Node cannot directly spawn `.cmd`/`.bat` shims without a shell, so we
+  // restrict discovery to `t3.exe` so detection and direct execution agree.
+  return platform === "win32" ? ["t3.exe"] : ["t3"]
 }
 
 /**
@@ -34,18 +37,20 @@ function findT3Binary({
   exists = fs.existsSync,
   stat = fs.statSync,
   home = os.homedir(),
-} = {}) {
-  const names = t3BinaryCandidates()
-  const pathDirs = String(env.PATH || "")
-    .split(path.delimiter)
-    .filter(Boolean)
-  const extraDirs = [
+  platform = process.platform,
+  extraDirs = [
     path.join(home, ".local", "bin"),
     "/opt/homebrew/bin",
     "/usr/local/bin",
-  ]
+  ],
+} = {}) {
+  const names = t3BinaryCandidates(platform)
+  const delimiter = platform === "win32" ? ";" : ":"
+  const pathDirs = String(env.PATH || "")
+    .split(delimiter)
+    .filter(Boolean)
   const seen = new Set()
-  for (const dir of [...pathDirs, ...extraDirs]) {
+  for (const dir of [...pathDirs, ...(Array.isArray(extraDirs) ? extraDirs : [])]) {
     if (!dir || seen.has(dir)) continue
     seen.add(dir)
     for (const name of names) {
@@ -124,11 +129,37 @@ function runT3Command({
       windowsHide: true,
     })
 
+    const stdoutDecoder = new StringDecoder("utf8")
+    const stderrDecoder = new StringDecoder("utf8")
     let stdout = ""
     let stderr = ""
     let stdoutBytes = 0
     let stderrBytes = 0
     let settled = false
+    let killTimer = null
+
+    const escalateTerminate = () => {
+      try {
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill("SIGTERM")
+        }
+      } catch {
+        // Ignore kill failures on already exited processes.
+      }
+      if (!killTimer) {
+        killTimer = setTimeout(() => {
+          killTimer = null
+          try {
+            if (child.exitCode === null && child.signalCode === null) {
+              child.kill("SIGKILL")
+            }
+          } catch {
+            // Ignore kill failures on already exited processes.
+          }
+        }, KILL_GRACE_MS)
+        killTimer.unref?.()
+      }
+    }
 
     const finish = (err, value) => {
       if (settled) return
@@ -139,11 +170,7 @@ function runT3Command({
     }
 
     const timer = setTimeout(() => {
-      try {
-        child.kill("SIGTERM")
-      } catch {
-        // Ignore kill failures on already exited processes.
-      }
+      escalateTerminate()
       finish(new Error("T3 CLI timed out."))
     }, timeoutMs)
 
@@ -151,30 +178,37 @@ function runT3Command({
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
       stdoutBytes += buf.length
       if (stdoutBytes > MAX_OUTPUT_BYTES) {
-        try {
-          child.kill("SIGTERM")
-        } catch {
-          // Ignore kill errors.
-        }
+        escalateTerminate()
         finish(new Error("T3 CLI output exceeded the size limit."))
         return
       }
-      stdout += buf.toString("utf8")
+      stdout += stdoutDecoder.write(buf)
     })
 
     child.stderr?.on("data", (chunk) => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      stderrBytes += buf.length
-      if (stderrBytes <= 64 * 1024) {
-        stderr += buf.toString("utf8")
+      const remaining = 64 * 1024 - stderrBytes
+      if (remaining > 0) {
+        stderr += stderrDecoder.write(buf.subarray(0, remaining))
+        stderrBytes += Math.min(buf.length, remaining)
       }
     })
 
     child.once("error", (err) => {
+      if (killTimer) {
+        clearTimeout(killTimer)
+        killTimer = null
+      }
       finish(new Error(`Could not run T3 CLI: ${redactErrorText(err.message)}`))
     })
 
     child.once("close", (code) => {
+      if (killTimer) {
+        clearTimeout(killTimer)
+        killTimer = null
+      }
+      stdout += stdoutDecoder.end()
+      stderr += stderrDecoder.end()
       if (code !== 0) {
         const detail = redactErrorText(stderr || stdout)
         finish(
@@ -219,12 +253,16 @@ class T3CliClient {
     stat = fs.statSync,
     spawnImpl = spawn,
     home = os.homedir(),
+    platform = process.platform,
+    extraDirs,
   } = {}) {
     this.env = env
     this.exists = exists
     this.stat = stat
     this.spawnImpl = spawnImpl
     this.home = home
+    this.platform = platform
+    this.extraDirs = extraDirs
   }
 
   resolveBinary() {
@@ -233,6 +271,8 @@ class T3CliClient {
       exists: this.exists,
       stat: this.stat,
       home: this.home,
+      platform: this.platform,
+      ...(this.extraDirs !== undefined ? { extraDirs: this.extraDirs } : {}),
     })
   }
 
@@ -338,10 +378,29 @@ class T3CliClient {
     return parseJsonOutput(stdout, "thread start")
   }
 
-  async sendThread({ threadId, message, baseDir } = {}) {
+  async assertWorkspaceOwnsThread({ project, threadId, baseDir }) {
+    const cleanProject = validatePathOrProject(project, "T3 project")
+    const listed = await this.listThreads({ project: cleanProject, baseDir })
+    const threads = Array.isArray(listed?.threads) ? listed.threads : []
+    const owned = threads.some(
+      (entry) => entry && typeof entry === "object" && entry.id === threadId
+    )
+    if (!owned) {
+      throw new Error("T3 thread does not belong to the active workspace.")
+    }
+  }
+
+  async sendThread({ project, threadId, message, baseDir } = {}) {
     const binary = this.requireBinary()
     const cleanId = validateThreadId(threadId)
     const cleanMessage = validateMessage(message)
+    if (project) {
+      await this.assertWorkspaceOwnsThread({
+        project,
+        threadId: cleanId,
+        baseDir,
+      })
+    }
     const args = ["thread", "send", "--json"]
     if (baseDir) {
       args.push("--base-dir", validatePathOrProject(baseDir, "T3 base directory"))
@@ -351,15 +410,23 @@ class T3CliClient {
       binary,
       args,
       stdinText: cleanMessage,
+      cwd: project && fs.existsSync(project) ? project : undefined,
       env: this.env,
       spawnImpl: this.spawnImpl,
     })
     return parseJsonOutput(stdout, "thread send")
   }
 
-  async showThread({ threadId, messages, baseDir } = {}) {
+  async showThread({ project, threadId, messages, baseDir } = {}) {
     const binary = this.requireBinary()
     const cleanId = validateThreadId(threadId)
+    if (project) {
+      await this.assertWorkspaceOwnsThread({
+        project,
+        threadId: cleanId,
+        baseDir,
+      })
+    }
     const args = ["thread", "show", "--json"]
     if (baseDir) {
       args.push("--base-dir", validatePathOrProject(baseDir, "T3 base directory"))
@@ -375,6 +442,7 @@ class T3CliClient {
     const { stdout } = await runT3Command({
       binary,
       args,
+      cwd: project && fs.existsSync(project) ? project : undefined,
       env: this.env,
       spawnImpl: this.spawnImpl,
     })
