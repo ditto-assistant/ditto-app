@@ -20,11 +20,15 @@
 /* Only larger (> 44px) avatars get an ambient holographic glow; compact
    sidebar icons stay completely crisp with zero blur halo at rest. */
 .pixel-avatar:not(.pixel-avatar--compact) .pixel-avatar__svg {
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--px-glow) 50%, transparent));
+  filter: drop-shadow(
+    0 0 4px color-mix(in srgb, var(--px-glow) 50%, transparent)
+  );
 }
 
-.pixel-avatar:not(.pixel-avatar--compact).pixel-avatar--active .pixel-avatar__svg,
-.pixel-avatar:not(.pixel-avatar--compact).pixel-avatar--working .pixel-avatar__svg {
+.pixel-avatar:not(.pixel-avatar--compact).pixel-avatar--active
+  .pixel-avatar__svg,
+.pixel-avatar:not(.pixel-avatar--compact).pixel-avatar--working
+  .pixel-avatar__svg {
   filter: drop-shadow(0 0 7px var(--px-glow));
 }
 
@@ -39,57 +43,79 @@
   transform-origin: 50% 76%;
 }
 
-/* Recessed ground burrow pad: hidden while Pixel sits in the sidebar,
-   visible while Pixel is out on stage above the composer. */
+/* Transient portal ripple during the "zup!" dive; no empty hole remains once settled. */
 .pixel-avatar__burrow {
   opacity: 0;
   transform-box: view-box;
-  transform-origin: 50% 75%;
-  transition: opacity 180ms ease;
-}
-
-.pixel-avatar__burrow-rim {
-  opacity: 0.58;
+  transform-origin: 50% 72%;
 }
 
 .pixel-avatar__burrow-ripple {
   opacity: 0;
   transform-box: view-box;
-  transform-origin: 50% 75%;
+  transform-origin: 50% 72%;
 }
 
-/* Settled departed state: Pixel has burrowed down into the ground slot. */
-.pixel-avatar--departed .pixel-avatar__burrow {
+/* Animated Memory Orb occupying the sidebar slot while Pixel is live on stage. */
+.pixel-avatar__orb-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
   opacity: 1;
+  transform: scale(1);
 }
 
+.pixel-avatar__orb {
+  pointer-events: none;
+  filter: none;
+  box-shadow:
+    0 0 0 1.5px
+      color-mix(
+        in srgb,
+        var(--px-accent, #5ce1e6) 72%,
+        rgba(92, 225, 230, 0.48)
+      ),
+    0 0 12px color-mix(in srgb, var(--px-accent, #5ce1e6) 34%, transparent);
+}
+
+/* Settled departed state: Pixel has burrowed out and the Memory Orb lives in the slot. */
 .pixel-avatar--departed:not(.pixel-avatar--diving) .pixel-avatar__burrow-body {
   opacity: 0;
   transform: translateY(84px) scale(0.84, 0.55);
 }
 
-/* Subtle breathing on the burrow rim while the departed agent is working. */
-.pixel-avatar--departed.pixel-avatar--working .pixel-avatar__burrow-rim {
-  animation: pixel-av-burrow-pulse 1.6s ease-in-out infinite;
+/* Luminous pulse on the orb ring while the departed agent is actively working. */
+.pixel-avatar--departed.pixel-avatar--working .pixel-avatar__orb {
+  animation: pixel-av-orb-work 1.6s ease-in-out infinite;
 }
 
-/* Phase 1 ("zup!"): quick tuck down into the ground slit + soft ripple. */
+/* Phase 1 ("zup!"): quick tuck down into the slot, transient ripple, then orb blooms in. */
+.pixel-avatar--diving .pixel-avatar__burrow {
+  opacity: 1;
+}
+
 .pixel-avatar--diving .pixel-avatar__burrow-body {
   animation: pixel-av-burrow-down 190ms cubic-bezier(0.55, 0.05, 0.78, 0.25)
     both;
 }
 
 .pixel-avatar--diving .pixel-avatar__burrow-ripple {
-  animation: pixel-av-burrow-ripple 280ms ease-out 70ms both;
+  animation: pixel-av-burrow-ripple 260ms ease-out 60ms both;
 }
 
-/* Returning home: springy pop back up out of the sidebar burrow. */
+.pixel-avatar--diving .pixel-avatar__orb-stage {
+  animation: pixel-av-orb-in 260ms cubic-bezier(0.22, 1.35, 0.36, 1) 110ms both;
+}
+
+/* Returning home: Memory Orb dissolves out while Pixel springs back into the slot. */
+.pixel-avatar--rising .pixel-avatar__orb-stage {
+  animation: pixel-av-orb-out 150ms ease-out both;
+}
+
 .pixel-avatar--rising .pixel-avatar__burrow-body {
-  animation: pixel-av-burrow-up 340ms cubic-bezier(0.22, 1.4, 0.48, 1) both;
-}
-
-.pixel-avatar--rising .pixel-avatar__burrow {
-  animation: pixel-av-burrow-fade 300ms ease-out both;
+  animation: pixel-av-burrow-up 320ms cubic-bezier(0.22, 1.4, 0.48, 1) 40ms both;
 }
 
 /* Staggered organic blink (offset per agent via --px-blink-delay). */
@@ -203,22 +229,48 @@
   }
 }
 
-@keyframes pixel-av-burrow-fade {
+@keyframes pixel-av-orb-in {
   0% {
+    opacity: 0;
+    transform: scale(0.62);
+  }
+  70% {
     opacity: 1;
+    transform: scale(1.05);
   }
   100% {
-    opacity: 0;
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
-@keyframes pixel-av-burrow-pulse {
+@keyframes pixel-av-orb-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.68);
+  }
+}
+
+@keyframes pixel-av-orb-work {
   0%,
   100% {
-    opacity: 0.4;
+    box-shadow:
+      0 0 0 1.5px
+        color-mix(
+          in srgb,
+          var(--px-accent, #5ce1e6) 72%,
+          rgba(92, 225, 230, 0.48)
+        ),
+      0 0 10px color-mix(in srgb, var(--px-accent, #5ce1e6) 28%, transparent);
   }
   50% {
-    opacity: 0.95;
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--px-accent, #5ce1e6) 95%, #ffffff),
+      0 0 18px color-mix(in srgb, var(--px-accent, #5ce1e6) 62%, transparent);
   }
 }
 
@@ -287,13 +339,27 @@
   .pixel-avatar [data-sway],
   .pixel-avatar__burrow,
   .pixel-avatar__burrow-body,
-  .pixel-avatar__burrow-rim,
   .pixel-avatar__burrow-ripple,
+  .pixel-avatar__orb-stage,
+  .pixel-avatar__orb,
   .pixel-avatar--working [data-sway],
   .pixel-avatar--working .pixel-avatar__halo,
   .pixel-avatar--working .pixel-avatar__bit,
   [data-needs-you] .pixel-avatar [data-sway] {
     animation: none !important;
     transition: none !important;
+  }
+
+  .pixel-avatar--departed .pixel-avatar__burrow-body {
+    opacity: 0;
+  }
+
+  .pixel-avatar--departed .pixel-avatar__orb-stage {
+    opacity: 1;
+    transform: none;
+  }
+
+  .pixel-avatar:not(.pixel-avatar--departed) .pixel-avatar__orb-stage {
+    opacity: 0;
   }
 }

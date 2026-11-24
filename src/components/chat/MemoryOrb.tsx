@@ -73,6 +73,10 @@ export interface MemoryOrbProps {
   pulse?: number | boolean
   /** Keep the lit recall frame settled after playback (inline memory cards). */
   hold?: boolean
+  /** Pause the continuous idle loop (e.g. while scrolled off-screen). */
+  paused?: boolean
+  /** Optional test id override (defaults to "memory-orb"). */
+  testId?: string
   class?: string
 }
 
@@ -86,10 +90,11 @@ export function MemoryOrb(props: MemoryOrbProps) {
   let recallCanvas: HTMLCanvasElement | undefined
   const [lit, setLit] = createSignal(false)
   const [held, setHeld] = createSignal(false)
+  const [idleLoaded, setIdleLoaded] = createSignal(false)
 
   let idleImg: HTMLImageElement | null = null
   let recallImg: HTMLImageElement | null = null
-  let idleRaf = 0
+  let idleElapsedMs = 0
   let recallRaf = 0
   let settleTimer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
@@ -148,20 +153,8 @@ export function MemoryOrb(props: MemoryOrbProps) {
       void loadSpriteImage(IDLE_SHEET.src).then((img) => {
         if (disposed || !img) return
         idleImg = img
-        const ctx = safeCtx(idleCanvas)
-        drawFrame(ctx, idleImg, IDLE_SHEET, 0)
-        if (props.loopIdle && !reducedMotion()) {
-          const t0 = performance.now()
-          const step = (now: number) => {
-            if (disposed) return
-            const frame =
-              Math.floor(((now - t0) / 1000) * IDLE_SHEET.fps) %
-              IDLE_SHEET.frames
-            drawFrame(ctx, idleImg, IDLE_SHEET, frame)
-            idleRaf = requestAnimationFrame(step)
-          }
-          idleRaf = requestAnimationFrame(step)
-        }
+        drawFrame(safeCtx(idleCanvas), idleImg, IDLE_SHEET, 0)
+        setIdleLoaded(true)
       })
       void loadSpriteImage(RECALL_SHEET.src).then((img) => {
         if (disposed || !img) return
@@ -182,6 +175,31 @@ export function MemoryOrb(props: MemoryOrbProps) {
   )
 
   createEffect(
+    () => [idleLoaded(), !!props.loopIdle, !!props.paused] as const,
+    ([loaded, loopIdle, paused]) => {
+      if (!loaded || !loopIdle || paused || reducedMotion() || !idleImg) return
+      const ctx = safeCtx(idleCanvas)
+      if (!ctx) return
+      let raf = 0
+      const baseMs = idleElapsedMs
+      const t0 = performance.now()
+      const step = (now: number) => {
+        if (disposed) return
+        idleElapsedMs = baseMs + (now - t0)
+        const frame =
+          Math.floor((idleElapsedMs / 1000) * IDLE_SHEET.fps) %
+          IDLE_SHEET.frames
+        drawFrame(ctx, idleImg, IDLE_SHEET, frame)
+        raf = requestAnimationFrame(step)
+      }
+      raf = requestAnimationFrame(step)
+      return () => {
+        if (raf) cancelAnimationFrame(raf)
+      }
+    }
+  )
+
+  createEffect(
     () => props.pulse,
     (pulse) => {
       if (!pulse) return
@@ -191,17 +209,20 @@ export function MemoryOrb(props: MemoryOrbProps) {
 
   onCleanup(() => {
     disposed = true
-    if (idleRaf) cancelAnimationFrame(idleRaf)
     if (recallRaf) cancelAnimationFrame(recallRaf)
     if (settleTimer !== undefined) clearTimeout(settleTimer)
   })
+
+  const motionState = () =>
+    props.loopIdle && !props.paused && !reducedMotion() ? "running" : "paused"
 
   return (
     <span
       class={`ditto-memory-orb ${lit() ? "is-lit" : ""} ${held() ? "is-held" : ""} ${props.class ?? ""}`}
       style={{ "--orb-size": `${props.size ?? 44}px` }}
       aria-hidden="true"
-      data-testid="memory-orb"
+      data-testid={props.testId ?? "memory-orb"}
+      data-motion={motionState()}
     >
       <canvas
         ref={idleCanvas}

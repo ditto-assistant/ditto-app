@@ -34,6 +34,8 @@ export default function AgentAvatar(props: {
    * because its live Pixel companion is currently on stage in the chat.
    */
   departed?: boolean
+  /** Incrementing pulse counter for memory recall highlights on the sidebar orb. */
+  memoryPulse?: number
   /** Optional live emotive mood (e.g. from the active Jev emote stream). */
   mood?: ChatEmoteMood
 }) {
@@ -98,6 +100,7 @@ export default function AgentAvatar(props: {
             working={props.working}
             active={props.active}
             departed={props.departed}
+            memoryPulse={props.memoryPulse}
             mood={props.mood}
           />
         }

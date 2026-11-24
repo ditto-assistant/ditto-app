@@ -9,6 +9,7 @@ import {
   Switch,
 } from "solid-js"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
+import { MemoryOrb } from "@/components/chat/MemoryOrb"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
 import "./PixelAvatar.css"
 
@@ -322,7 +323,8 @@ export function pixelLookFor(opts: {
   }
   const h = fnv1a(opts.id || "agent")
   const trimmedName = (opts.name ?? "").trim()
-  const isCanonicalSingleWord = trimmedName.length > 0 && !/\s/.test(trimmedName)
+  const isCanonicalSingleWord =
+    trimmedName.length > 0 && !/\s/.test(trimmedName)
   const text = `${trimmedName} ${opts.description ?? ""}`.trim()
   const hint = text
     ? ROLE_HINTS.find((entry) => entry.pattern.test(text))
@@ -482,7 +484,14 @@ function PixelPropFront(props: { prop: PixelProp; palette: PaletteSpec }) {
             stroke-linecap="round"
           />
           <g transform="translate(81 12) rotate(34)">
-            <rect x="-3" y="-12" width="6" height="19" rx="1.5" fill="#F5C451" />
+            <rect
+              x="-3"
+              y="-12"
+              width="6"
+              height="19"
+              rx="1.5"
+              fill="#F5C451"
+            />
             <polygon points="-3,7 3,7 0,13" fill="#FFF3C4" />
             <rect x="-3" y="-15" width="6" height="4" rx="1.5" fill="#F489B8" />
           </g>
@@ -814,8 +823,22 @@ function PixelFaceCompact(props: { face: FaceKind; rimColor: string }) {
       </g>
 
       {/* Subtle soft cheek blushes matching PixelCompanion */}
-      <ellipse cx="26.5" cy="63.5" rx="4.4" ry="2.5" fill="#FFFFFF" opacity="0.22" />
-      <ellipse cx="73.5" cy="63.5" rx="4.4" ry="2.5" fill="#FFFFFF" opacity="0.22" />
+      <ellipse
+        cx="26.5"
+        cy="63.5"
+        rx="4.4"
+        ry="2.5"
+        fill="#FFFFFF"
+        opacity="0.22"
+      />
+      <ellipse
+        cx="73.5"
+        cy="63.5"
+        rx="4.4"
+        ry="2.5"
+        fill="#FFFFFF"
+        opacity="0.22"
+      />
 
       {/* Compact, sweet white smile (never overly wide) */}
       <Switch
@@ -1014,8 +1037,22 @@ function PixelFaceDetailed(props: { face: FaceKind }) {
         </g>
       </g>
 
-      <ellipse cx="25" cy="61" rx="4.2" ry="2.4" fill="#FFFFFF" opacity="0.22" />
-      <ellipse cx="75" cy="61" rx="4.2" ry="2.4" fill="#FFFFFF" opacity="0.22" />
+      <ellipse
+        cx="25"
+        cy="61"
+        rx="4.2"
+        ry="2.4"
+        fill="#FFFFFF"
+        opacity="0.22"
+      />
+      <ellipse
+        cx="75"
+        cy="61"
+        rx="4.2"
+        ry="2.4"
+        fill="#FFFFFF"
+        opacity="0.22"
+      />
 
       <Switch
         fallback={
@@ -1085,9 +1122,12 @@ export interface PixelAvatarProps {
   active?: boolean
   /**
    * This agent has burrowed down out of its sidebar slot to appear live in the
-   * chat composer (Phase 1 "zup!" -> Phase 2 "zoot!").
+   * chat composer (Phase 1 "zup!" -> Phase 2 "zoot!"), leaving the animated
+   * Memory Orb artifact in its sidebar slot while on stage.
    */
   departed?: boolean
+  /** Incrementing pulse counter for memory recall highlights on the sidebar orb. */
+  memoryPulse?: number
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
   mood?: ChatEmoteMood
 }
@@ -1102,8 +1142,13 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   const [root, setRoot] = createSignal<HTMLSpanElement>()
   const visible = createOnScreen(root)
 
+  const prefersReducedMotion = () =>
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+
   // Track burrow transitions so an already-departed mount renders settled
-  // while live clicks play the crisp "zup!" dive-down or "zoot!" surface-up.
+  // while live clicks play the crisp "zup!" dive-down -> Memory Orb bloom or
+  // orb fade -> "zoot!" surface-up.
   const [burrowAnim, setBurrowAnim] = createSignal<
     "idle" | "diving" | "rising"
   >("idle")
@@ -1122,17 +1167,21 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       if (departed === prevDeparted) return
       prevDeparted = departed
       if (burrowTimer !== undefined) clearTimeout(burrowTimer)
+      if (prefersReducedMotion()) {
+        setBurrowAnim("idle")
+        return
+      }
       setBurrowAnim(departed ? "diving" : "rising")
-      // Keep diving class active past the burrow ripple (70ms delay + 280ms duration).
-      burrowTimer = setTimeout(
-        () => setBurrowAnim("idle"),
-        departed ? 360 : 380
-      )
+      // Keep diving active past the orb bloom (110ms delay + 260ms duration).
+      burrowTimer = setTimeout(() => setBurrowAnim("idle"), 380)
     }
   )
   onCleanup(() => {
     if (burrowTimer !== undefined) clearTimeout(burrowTimer)
   })
+
+  const showOrb = () => !!props.departed || burrowAnim() === "rising"
+  const orbSize = () => Math.max(20, Math.round(props.size * 0.92))
 
   const look = createMemo(() =>
     pixelLookFor({
@@ -1149,7 +1198,8 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   const shapePath = () => SHAPE_PATHS[look().shape]
   const face = () => faceKindFor(props.mood, props.working)
   // Staggered blink offset per agent so a list of Pixels never blinks in unison.
-  const blinkDelay = () => `-${((fnv1a(props.id || "main") % 58) / 10).toFixed(1)}s`
+  const blinkDelay = () =>
+    `-${((fnv1a(props.id || "main") % 58) / 10).toFixed(1)}s`
   const viewBox = () => (compact() ? "-4 -4 108 108" : "-14 -20 128 136")
 
   return (
@@ -1265,44 +1315,24 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           </clipPath>
         </defs>
 
-        {/* Quiet recessed burrow pad shown while Pixel is live on stage in the chat */}
+        {/* Transient portal ripple shown briefly as Pixel dives down into the slot */}
         <g class="pixel-avatar__burrow" aria-hidden="true">
-          <ellipse
-            class="pixel-avatar__burrow-well"
-            cx="50"
-            cy="75"
-            rx="27"
-            ry="7.5"
-            fill={palette().core}
-            fill-opacity="0.55"
-          />
-          <ellipse
-            class="pixel-avatar__burrow-rim"
-            cx="50"
-            cy="75"
-            rx="27"
-            ry="7.5"
-            fill="none"
-            stroke={palette().accent}
-            stroke-width="2.6"
-          />
           <ellipse
             class="pixel-avatar__burrow-ripple"
             cx="50"
-            cy="75"
+            cy="72"
             rx="32"
-            ry="9.5"
+            ry="10"
             fill="none"
             stroke={palette().rim}
-            stroke-width="2"
+            stroke-width="2.2"
           />
         </g>
 
         {/* Soft halo ring only for larger cards or while compact agent is working */}
         <Show
           when={
-            !props.departed &&
-            (props.working || (!compact() && props.active))
+            !props.departed && (props.working || (!compact() && props.active))
           }
         >
           <circle
@@ -1417,6 +1447,18 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           </g>
         </Show>
       </svg>
+      <Show when={showOrb()}>
+        <span class="pixel-avatar__orb-stage" aria-hidden="true">
+          <MemoryOrb
+            size={orbSize()}
+            loopIdle
+            pulse={props.memoryPulse}
+            paused={!visible()}
+            testId="sidebar-memory-orb"
+            class="pixel-avatar__orb"
+          />
+        </span>
+      </Show>
     </span>
   )
 }

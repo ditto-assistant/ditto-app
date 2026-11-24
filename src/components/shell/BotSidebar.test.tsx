@@ -8,6 +8,7 @@ import {
   clearPendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
+import { claimPixelStage, resetPixelStage } from "@/lib/pixelStage"
 import { setSidebarDrill } from "./agentPane"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -50,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   laneRows: [] as Session[],
   sessions: [] as Session[],
   streaming: [] as string[],
+  activeThreadId: null as string | null,
   surface: "chat",
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
@@ -111,7 +113,7 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    activeThreadId: () => null,
+    activeThreadId: () => mocks.activeThreadId,
     sessions: () => mocks.sessions,
     isThreadUnread: () => false,
     sidebarCounts: () => mocks.counts,
@@ -258,11 +260,13 @@ describe("BotSidebar", () => {
     mocks.counts = null
     mocks.sessions = []
     mocks.streaming = []
+    mocks.activeThreadId = null
     mocks.laneOptions = []
     mocks.laneRows = []
     mocks.foldThreads = false
     mocks.graphAlias = "main"
     mocks.sections = []
+    resetPixelStage()
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
@@ -1448,5 +1452,33 @@ describe("BotSidebar", () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(mocks.refetch).toHaveBeenCalled()
+  })
+
+  it("renders the animated MemoryOrb in the departed selected agent slot for Main Ditto and custom agents", () => {
+    claimPixelStage("main")
+    render(() => <BotSidebar />)
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    expect(ditto).toHaveAttribute("aria-current", "page")
+    expect(
+      ditto.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+    expect(ops).not.toHaveAttribute("aria-current")
+    expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+    cleanup()
+
+    mocks.activeThreadId = "ops-main"
+    claimPixelStage("ops")
+    render(() => <BotSidebar />)
+    const activeOps = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    const inactiveDitto = screen.getByRole("button", { name: "Ditto" })
+    expect(activeOps).toHaveAttribute("aria-current", "page")
+    expect(
+      activeOps.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+    expect(inactiveDitto).not.toHaveAttribute("aria-current")
+    expect(
+      inactiveDitto.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
   })
 })

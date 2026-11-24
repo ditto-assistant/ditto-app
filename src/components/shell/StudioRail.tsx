@@ -24,6 +24,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
+import { memoryOrbPulseCount } from "@/lib/chatEmote"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import {
   announceSidebarBurrow,
@@ -351,6 +352,10 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               working={working().has(main().id)}
               active={isActive(main())}
               departed={isDeparted(main())}
+              memoryPulse={memoryOrbPulseCount(
+                main().kgId || null,
+                mainThreadOf(main())
+              )}
             />
           </RailItem>
         )}
@@ -398,6 +403,10 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               working={working().has(agent().id)}
               active={isActive(agent())}
               departed={isDeparted(agent())}
+              memoryPulse={memoryOrbPulseCount(
+                agent().kgId || null,
+                mainThreadOf(agent())
+              )}
             />
           </RailItem>
         )}
