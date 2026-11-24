@@ -1940,6 +1940,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   let failedSelectedReadBodyDataUpdatedAt = 0
   const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
     createSignal("")
+  const [selectedReadRetryVersion, setSelectedReadRetryVersion] =
+    createSignal(0)
   createEffect(
     () => [
       user()?.uid,
@@ -1947,6 +1949,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       selectedReadState(),
       currentConversationSessionId(),
       selectedReadBodyProofKey(),
+      selectedReadRetryVersion(),
       query.status,
       query.isPlaceholderData,
       query.fetchStatus,
@@ -1989,33 +1992,48 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         requestedSelectedReadBodyKey = tokenKey
         inFlightSelectedReadBodyKey = tokenKey
         const observedToken = readState.readToken
+        const isSameTarget = () =>
+          user()?.uid === uid &&
+          activeKgID() === kgID &&
+          currentConversationSessionId() === sessionId &&
+          selectedReadState()?.readToken === observedToken
         void query
           .refetch()
           .then((result) => {
-            if (
-              result.status === "success" &&
-              user()?.uid === uid &&
-              activeKgID() === kgID &&
-              currentConversationSessionId() === sessionId &&
-              selectedReadState()?.readToken === observedToken
-            ) {
+            if (result.status === "success" && isSameTarget()) {
               requestedSelectedReadBodyKey = ""
               failedSelectedReadBodyKey = ""
               failedSelectedReadBodyDataUpdatedAt = 0
               setSelectedReadBodyProofKey(tokenKey)
+            } else if (!isSameTarget()) {
+              // The user switched chats, changed scope, or observed a newer
+              // read token while the proof refetch was in flight (which may
+              // also cancel the request). Do not poison this token as failed
+              // so returning to the chat can prove and acknowledge it.
+              if (requestedSelectedReadBodyKey === tokenKey) {
+                requestedSelectedReadBodyKey = ""
+              }
             } else {
               failedSelectedReadBodyKey = tokenKey
               failedSelectedReadBodyDataUpdatedAt = conversationCacheVersion()
             }
           })
           .catch(() => {
-            failedSelectedReadBodyKey = tokenKey
-            failedSelectedReadBodyDataUpdatedAt = conversationCacheVersion()
-            requestedSelectedReadBodyKey = ""
+            if (isSameTarget()) {
+              failedSelectedReadBodyKey = tokenKey
+              failedSelectedReadBodyDataUpdatedAt = conversationCacheVersion()
+            }
+            if (requestedSelectedReadBodyKey === tokenKey) {
+              requestedSelectedReadBodyKey = ""
+            }
           })
           .finally(() => {
-            if (inFlightSelectedReadBodyKey === tokenKey)
+            if (inFlightSelectedReadBodyKey === tokenKey) {
               inFlightSelectedReadBodyKey = ""
+              if (requestedSelectedReadBodyKey === "") {
+                setSelectedReadRetryVersion((v) => v + 1)
+              }
+            }
           })
         return
       }
