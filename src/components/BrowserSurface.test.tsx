@@ -10,10 +10,29 @@ import type { ComponentProps } from "@solidjs/web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
 import {
+  activateBrowserTab,
   createBrowserSession,
   listBrowserTabs,
+  suspendBrowserSession,
   transferBrowserClipboard,
 } from "@/api/browserSessions"
+import {
+  clearRequestedBrowserSession,
+  closeBrowser,
+} from "@/hooks/useHomeScreen"
+
+const browserOpenState = vi.hoisted(() => ({ current: true }))
+
+const requestedSessionState = vi.hoisted(() => ({
+  current: undefined as
+    | {
+        id: string
+        viewUrl: string
+        mode?: "browser" | "desktop"
+        page: { title: string; url: string }
+      }
+    | undefined,
+}))
 
 const feedback = vi.hoisted(() => ({
   info: vi.fn(),
@@ -34,12 +53,26 @@ vi.mock("@/components/notifications/notificationList", () => ({
 
 vi.mock("@/api/browserSessions", () => ({
   createBrowserSession: vi.fn(),
+  isDesktopBrowserSession: (s?: { id?: string; mode?: string }) => {
+    if (!s) return false
+    if (s.mode === "desktop") return true
+    if (s.mode === "browser") return false
+    return s.id?.startsWith("ditto-c-") ?? false
+  },
   listBrowserTabs: vi.fn().mockResolvedValue([]),
   activateBrowserTab: vi.fn(),
   browserViewURL: (path: string) => path,
+  suspendBrowserSession: vi.fn().mockResolvedValue(undefined),
   transferBrowserClipboard: vi.fn(),
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({ closeBrowser: vi.fn() }))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  browserOpen: () => browserOpenState.current,
+  clearRequestedBrowserSession: vi.fn(() => {
+    requestedSessionState.current = undefined
+  }),
+  closeBrowser: vi.fn(),
+  requestedBrowserSession: () => requestedSessionState.current,
+}))
 // Keep these window tests independent of the separately migrated UI primitives.
 vi.mock("@/components/ui/button", () => ({
   Button: (
@@ -50,15 +83,23 @@ vi.mock("@/lib/liveDockObstacles", () => ({
   registerComposerOccluder: vi.fn(),
 }))
 
-const disconnectLiveView = () =>
+const disconnectLiveView = () => {
+  const iframe = document.querySelector("iframe") as HTMLIFrameElement | null
   fireEvent(
     window,
-    new MessageEvent("message", { data: "browserbase-disconnected" })
+    new MessageEvent("message", {
+      data: "browserbase-disconnected",
+      origin: "https://www.browserbase.com",
+      source: iframe?.contentWindow ?? null,
+    })
   )
+}
 
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  browserOpenState.current = true
+  requestedSessionState.current = undefined
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
   feedback.scope = 0
@@ -378,4 +419,164 @@ describe("BrowserSurface clipboard drawer feedback", () => {
       expect(feedback.error).not.toHaveBeenCalled()
     }
   )
+})
+
+describe("BrowserSurface computer desktop mode", () => {
+  it("attaches to the requested computer desktop session and hands back with checkpoint", async () => {
+    const desktopSession = {
+      id: "ditto-c-testdesktop",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-testdesktop/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Telegram Web", url: "https://web.telegram.org/k/" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote computer desktop")
+
+    expect(createBrowserSession).toHaveBeenCalledWith({
+      computerSessionId: "ditto-c-testdesktop",
+    })
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Save session and hand control back to Ditto",
+      })
+    )
+    await waitFor(() =>
+      expect(suspendBrowserSession).toHaveBeenCalledWith({
+        computerSessionId: "ditto-c-testdesktop",
+      })
+    )
+    expect(closeBrowser).toHaveBeenCalled()
+  })
+
+  it("reports a checkpoint failure before closing on hand-back", async () => {
+    const desktopSession = {
+      id: "ditto-c-failcheckpoint",
+      viewUrl:
+        "/api/v5/browser/sessions/ditto-c-failcheckpoint/view/?ticket=t2",
+      mode: "desktop" as const,
+      page: { title: "Example", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+    vi.mocked(suspendBrowserSession).mockRejectedValueOnce(
+      new Error("checkpoint timeout")
+    )
+
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote computer desktop")
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Save session and hand control back to Ditto",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Couldn’t save browser session",
+        expect.objectContaining({
+          description:
+            "Control returned to Ditto, but recent page state may not have been saved.",
+        })
+      )
+    )
+    expect(closeBrowser).toHaveBeenCalled()
+  })
+
+  it("does not provision a new session when browserOpen is false", async () => {
+    browserOpenState.current = false
+    render(() => <BrowserSurface />)
+    flush()
+    await Promise.resolve()
+    expect(createBrowserSession).not.toHaveBeenCalled()
+  })
+
+  it("ignores spoofed ditto-desktop-disconnected messages from untrusted frames or origins", async () => {
+    const desktopSession = {
+      id: "ditto-c-origincheck",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-origincheck/view/?ticket=t3",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+
+    render(() => <BrowserSurface />)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+
+    // Wrong source / wrong origin must not mark disconnected for either event.
+    for (const data of [
+      "ditto-desktop-disconnected",
+      "browserbase-disconnected",
+    ]) {
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          data,
+          origin: "https://evil.example",
+          source: window,
+        })
+      )
+    }
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull()
+
+    // Exact iframe source + expected origin marks disconnected.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: "ditto-desktop-disconnected",
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByRole("button", { name: "Reconnect" })
+  })
+
+  it("preserves the requested desktop binding when retrying after a tab-activation error", async () => {
+    vi.useFakeTimers()
+    try {
+      const desktopSession = {
+        id: "ditto-c-tabretry",
+        viewUrl: "/api/v5/browser/sessions/ditto-c-tabretry/view/?ticket=t4",
+        mode: "desktop" as const,
+        page: { title: "Desktop", url: "https://example.com" },
+      }
+      requestedSessionState.current = desktopSession
+      vi.mocked(createBrowserSession).mockResolvedValue(desktopSession)
+      vi.mocked(listBrowserTabs).mockResolvedValue([
+        { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+      ])
+      vi.mocked(activateBrowserTab).mockRejectedValueOnce(
+        new Error("transient tab error")
+      )
+
+      render(() => <BrowserSurface />)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+      expect(screen.getByTitle("Remote computer desktop")).toBeInTheDocument()
+
+      await vi.advanceTimersByTimeAsync(3_100)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      const retryBtn = screen.getByRole("button", { name: "Try again" })
+      fireEvent.click(retryBtn)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      expect(createBrowserSession).toHaveBeenLastCalledWith({
+        computerSessionId: "ditto-c-tabretry",
+      })
+      expect(clearRequestedBrowserSession).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

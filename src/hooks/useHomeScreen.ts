@@ -1,5 +1,9 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
+import {
+  type BrowserSession,
+  isDesktopBrowserSession,
+} from "@/api/browserSessions"
 import { setSecretFormRequest } from "@/lib/secretFormRequest"
 import { noteHeldSettingsRequest, settingsHeld } from "@/lib/settingsHold"
 import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
@@ -57,6 +61,9 @@ export type FilesMemoryView = "closed" | "list" | "graph"
 const [mainSurface, setMainSurfaceSignal] =
   createSignal<MainSurface>("new-chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
+const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
+  BrowserSession | undefined
+>(undefined)
 
 /**
  * Every surface change funnels through here, which makes it the one place that
@@ -119,17 +126,34 @@ const requestFriends = () => setMainSurface("friends")
 const requestStudio = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
-const requestBrowser = () => {
+const applyRequestedBrowserSession = (session?: BrowserSession) => {
+  if (session && typeof session === "object" && "id" in session) {
+    setRequestedBrowserSession((prev) =>
+      prev &&
+      prev.id === session.id &&
+      isDesktopBrowserSession(prev) === isDesktopBrowserSession(session)
+        ? prev
+        : session
+    )
+  } else {
+    setRequestedBrowserSession(undefined)
+  }
+}
+const clearRequestedBrowserSession = () => setRequestedBrowserSession(undefined)
+const requestBrowser = (session?: BrowserSession) => {
+  applyRequestedBrowserSession(session)
   setBrowserAutoOpenSuppressed(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
-  setBrowserAutoOpenSuppressed(true)
   setBrowserOpen(false)
+  setRequestedBrowserSession(undefined)
+  setBrowserAutoOpenSuppressed(true)
 }
-/** Open the live browser for an agent-driven browser tool call. */
-const autoOpenBrowser = () => {
+/** Open the live browser/computer desktop for an agent-driven tool call. */
+const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
+  applyRequestedBrowserSession(session)
   setBrowserOpen(true)
 }
 /** A new user turn earns a fresh auto-open. */
@@ -567,6 +591,8 @@ export {
   requestBrowser,
   autoOpenBrowser,
   browserOpen,
+  requestedBrowserSession,
+  clearRequestedBrowserSession,
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,

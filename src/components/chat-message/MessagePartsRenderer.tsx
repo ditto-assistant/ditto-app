@@ -1580,8 +1580,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       return false
     const { parsedOutput, isStringFallback } = parseToolResultOutput(part)
     // The saved-login card waits on the person, with or without a live view.
+    const loginToolName =
+      originToolName ?? part.toolCallResponse?.originToolName
     if (
-      originToolName === "browser_login" &&
+      (loginToolName === "browser_login" ||
+        loginToolName === "computer_browser") &&
       parseBrowserLoginResult(parsedOutput)
     )
       return false
@@ -2438,9 +2441,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
         // In Code Mode the result has a synthetic call id, so the tool name is
         // only on its backend-stamped transport (DITTO-3080).
+        const resolvedToolName =
+          originToolName ?? part.toolCallResponse?.originToolName
         if (
-          (originToolName ?? part.toolCallResponse?.originToolName) ===
-          "browser_login"
+          resolvedToolName === "browser_login" ||
+          resolvedToolName === "computer_browser"
         ) {
           const login = parseBrowserLoginResult(parsedOutput)
           if (login) {
@@ -2457,7 +2462,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (isBrowserToolName(originToolName)) {
+        if (isBrowserToolName(resolvedToolName)) {
           const session = parseBrowserToolResult(parsedOutput)
           if (session) return <BrowserSessionCard session={session} />
         }

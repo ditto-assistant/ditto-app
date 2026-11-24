@@ -5166,6 +5166,95 @@ describe.each([true, false])(
       expect(cards[0]!.closest('[data-chat-card="activity"]')).toBeNull()
     })
 
+    it("draws computer_browser saved-login unlock cards in Code Mode", () => {
+      const result = {
+        kind: "browser_login_unlock",
+        status: "unlock_required",
+        id: "ditto-c-desk1",
+        mode: "desktop",
+        viewUrl: "/api/v5/browser/sessions/ditto-c-desk1/view/?ticket=t1",
+        page: { title: "Sign in", url: "https://example.com/login" },
+        host: "example.com",
+        login: "EXAMPLE_LOGIN",
+        sessionKind: "chat_thread",
+        sessionId: "thread-1",
+      }
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: "run-comp-login",
+            name: "run_code",
+            args: JSON.stringify({
+              code: 'return mcp.computer_browser({ action: "login" })',
+            }),
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "code:run-comp-login:1",
+            output: JSON.stringify(result),
+            originToolName: "computer_browser",
+          },
+        },
+      ]
+      const client = new QueryClient()
+      render(() => (
+        <QueryClientProvider client={client}>
+          <MessagePartsRenderer
+            parts={parts.map((part) => ContentV2Schema.parse(part))}
+            keyPrefix="comp-login"
+            genUIEnabled
+            compactAssistant={compact}
+          />
+        </QueryClientProvider>
+      ))
+      const cards = screen.getAllByTestId("browser-login-card")
+      expect(cards).toHaveLength(1)
+      expect(screen.getByText("Remote computer ready")).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Take control" })
+      ).toBeInTheDocument()
+    })
+
+    it("draws a BrowserSessionCard for Code Mode computer_browser desktop takeover", () => {
+      const parts: ContentV2[] = [
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "cm-takeover-1",
+            originToolName: "computer_browser",
+            output: JSON.stringify({
+              id: "ditto-c-codemode1",
+              viewUrl:
+                "/api/v5/browser/sessions/ditto-c-codemode1/view/?ticket=t1",
+              mode: "desktop",
+              page: { title: "Login", url: "https://example.com/login" },
+            }),
+          },
+        },
+      ]
+      const client = new QueryClient()
+      render(() => (
+        <QueryClientProvider client={client}>
+          <MessagePartsRenderer
+            parts={parts.map((part) => ContentV2Schema.parse(part))}
+            keyPrefix="comp-session-cm"
+            genUIEnabled
+            compactAssistant={compact}
+          />
+        </QueryClientProvider>
+      ))
+      expect(screen.getByText("Remote computer ready")).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Take control" })
+      ).toBeInTheDocument()
+    })
+
     it("draws a direct call's result that has no live view", () => {
       const parts: ContentV2[] = [
         {

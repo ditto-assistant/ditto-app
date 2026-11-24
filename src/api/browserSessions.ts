@@ -5,9 +5,19 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 export const BrowserSessionSchema = z.object({
   id: z.string(),
   viewUrl: z.string(),
+  mode: z.enum(["browser", "desktop"]).optional(),
   page: z.object({ title: z.string(), url: z.string() }),
 })
 export type BrowserSession = z.infer<typeof BrowserSessionSchema>
+
+export const isDesktopBrowserSession = (
+  session: Pick<BrowserSession, "id" | "mode"> | null | undefined
+): boolean => {
+  if (!session) return false
+  if (session.mode === "desktop") return true
+  if (session.mode === "browser") return false
+  return session.id?.startsWith("ditto-c-") ?? false
+}
 
 export const BrowserTabSchema = z.object({
   id: z.string(),
@@ -17,27 +27,58 @@ export const BrowserTabSchema = z.object({
 })
 export type BrowserTab = z.infer<typeof BrowserTabSchema>
 
-export async function createBrowserSession(url?: string) {
+export interface BrowserSessionScope {
+  url?: string
+  sessionId?: string
+  kgId?: string
+  computerSessionId?: string
+}
+
+function buildScopeQuery(scope?: Omit<BrowserSessionScope, "url">): string {
+  if (!scope) return ""
+  const params = new URLSearchParams()
+  if (scope.computerSessionId)
+    params.set("computerSessionId", scope.computerSessionId)
+  if (scope.sessionId) params.set("sessionId", scope.sessionId)
+  if (scope.kgId) params.set("kgId", scope.kgId)
+  const qs = params.toString()
+  return qs ? `?${qs}` : ""
+}
+
+export async function createBrowserSession(
+  urlOrScope?: string | BrowserSessionScope
+) {
+  const body =
+    typeof urlOrScope === "string"
+      ? urlOrScope
+        ? { url: urlOrScope }
+        : {}
+      : (urlOrScope ?? {})
   return fetchDittoAPIOrThrow(
     "/api/v5/browser/sessions",
     BrowserSessionSchema,
-    { method: "POST", body: url ? { url } : {} }
+    { method: "POST", body }
   )
 }
 
 export const browserViewURL = (path: string) => `${getAPIBaseURL()}${path}`
 
-export async function listBrowserTabs() {
+export async function listBrowserTabs(
+  scope?: Omit<BrowserSessionScope, "url">
+) {
   const response = await fetchDittoAPIOrThrow(
-    "/api/v5/browser/sessions/current/tabs",
+    `/api/v5/browser/sessions/current/tabs${buildScopeQuery(scope)}`,
     z.object({ tabs: z.array(BrowserTabSchema) })
   )
   return response.tabs
 }
 
-export async function activateBrowserTab(tabID: string) {
+export async function activateBrowserTab(
+  tabID: string,
+  scope?: Omit<BrowserSessionScope, "url">
+) {
   return fetchDittoAPIOrThrow(
-    `/api/v5/browser/sessions/current/tabs/${encodeURIComponent(tabID)}/activate`,
+    `/api/v5/browser/sessions/current/tabs/${encodeURIComponent(tabID)}/activate${buildScopeQuery(scope)}`,
     BrowserSessionSchema,
     { method: "POST" }
   )
@@ -45,12 +86,23 @@ export async function activateBrowserTab(tabID: string) {
 
 export async function transferBrowserClipboard(
   operation: "paste" | "copy",
-  text = ""
+  text = "",
+  scope?: Omit<BrowserSessionScope, "url">
 ) {
   return fetchDittoAPIOrThrow(
-    `/api/v5/browser/sessions/current/clipboard/${operation}`,
+    `/api/v5/browser/sessions/current/clipboard/${operation}${buildScopeQuery(scope)}`,
     z.object({ text: z.string() }),
     { method: "POST", body: operation === "paste" ? { text } : {} }
+  )
+}
+
+export async function suspendBrowserSession(
+  scope?: Omit<BrowserSessionScope, "url">
+) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/browser/sessions/current/suspend${buildScopeQuery(scope)}`,
+    z.undefined(),
+    { method: "POST" }
   )
 }
 
