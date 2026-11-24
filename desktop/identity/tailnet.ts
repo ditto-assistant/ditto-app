@@ -195,6 +195,11 @@ export function validateTailnetRequest(request: unknown): {
       }
       out.uploadIds = ids
     }
+    // Bound serialized JSON byte size so escaped control/Unicode chars fit
+    // safely inside the 64 KiB WebSocket frame limit.
+    if (Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_FRAME - 4096) {
+      return null
+    }
     return { id, method, params: out }
   }
   if (method === "tasks.status" || method === "tasks.cancel") {
@@ -243,6 +248,11 @@ export class TailnetEndpoint {
     { fingerprint: string; at: number; result: Promise<unknown> }
   >()
   private readonly uploads = new Map<string, TailnetUploadRecord>()
+  private readonly inFlightUploads = new Map<string, number>()
+  private readonly uploadAuthFailures = new Map<
+    string,
+    { count: number; resetAt: number }
+  >()
 
   constructor(
     private readonly options: {
@@ -265,6 +275,8 @@ export class TailnetEndpoint {
 
   async listen(): Promise<number> {
     if (this.server) return this.port!
+    // Purge any orphaned upload files left behind by an earlier unclean exit.
+    this.purgeAllUploads()
     const server = createServer((request, response) => {
       // A peer that disconnects mid-body rejects the read; answer instead of
       // letting the rejection reach the main process unhandled.
@@ -455,8 +467,32 @@ export class TailnetEndpoint {
     request: IncomingMessage,
     send: (status: number, body: unknown) => void
   ): Promise<void> {
-    const grant = this.grantFor(bearer(request))
-    if (!grant) return send(401, { error: "unauthorized" })
+    const sourceKey = request.socket.remoteAddress || "unknown"
+    const now = this.now()
+    for (const [key, entry] of this.uploadAuthFailures) {
+      if (entry.resetAt <= now) this.uploadAuthFailures.delete(key)
+    }
+    const failures = this.uploadAuthFailures.get(sourceKey)
+    if (failures && failures.count >= 30 && failures.resetAt > now) {
+      return send(429, { error: "too_many_auth_failures" })
+    }
+    const token = bearer(request)
+    const grant =
+      token && /^[A-Za-z0-9_-]{32,128}$/.test(token)
+        ? this.grantFor(token)
+        : null
+    if (!grant) {
+      const current = this.uploadAuthFailures.get(sourceKey)
+      if (!current || current.resetAt <= now) {
+        this.uploadAuthFailures.set(sourceKey, {
+          count: 1,
+          resetAt: now + 60_000,
+        })
+      } else {
+        current.count += 1
+      }
+      return send(401, { error: "unauthorized" })
+    }
     if (!this.options.uploadsDir) return send(501, { error: "uploads_disabled" })
     if (!UUID.test(grant.id)) return send(401, { error: "unauthorized" })
 
@@ -493,94 +529,124 @@ export class TailnetEndpoint {
       : "application/octet-stream"
 
     this.sweepExpiredUploads()
-    let peerCount = 0
+    let peerCompleted = 0
     for (const record of this.uploads.values()) {
-      if (record.peerId === grant.id) peerCount++
+      if (record.peerId === grant.id) peerCompleted++
     }
-    if (peerCount >= MAX_UPLOADS_PER_PEER) {
+    const peerInFlight = this.inFlightUploads.get(grant.id) ?? 0
+    if (peerCompleted + peerInFlight >= MAX_UPLOADS_PER_PEER) {
       return send(429, { error: "upload_quota_exceeded" })
     }
-
-    mkdirSync(this.options.uploadsDir, { recursive: true, mode: 0o700 })
-    if (lstatSync(this.options.uploadsDir).isSymbolicLink()) {
-      return send(500, { error: "invalid_upload_storage" })
-    }
-    const peerDir = join(this.options.uploadsDir, grant.id)
-    mkdirSync(peerDir, { recursive: true, mode: 0o700 })
-    if (lstatSync(peerDir).isSymbolicLink()) {
-      return send(500, { error: "invalid_upload_storage" })
-    }
-
-    const uploadId = randomUUID()
-    const partPath = join(peerDir, `${uploadId}.part`)
-    const finalPath = join(peerDir, `${uploadId}.bin`)
-    const hasher = createHash("sha256")
-    const out = createWriteStream(partPath, { flags: "wx", mode: 0o600 })
-    let bytes = 0
-    let tooLarge = false
-
-    const cleanupPart = () => {
-      try {
-        out.destroy()
-      } catch {
-        // Ignore stream destroy errors.
-      }
-      rmSync(partPath, { force: true })
-    }
+    this.inFlightUploads.set(grant.id, peerInFlight + 1)
 
     try {
-      for await (const chunk of request) {
-        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-        bytes += buf.length
-        if (bytes > maxBytes) {
-          tooLarge = true
-          break
-        }
-        hasher.update(buf)
-        if (!out.write(buf)) {
-          await new Promise<void>((resolve, reject) => {
-            out.once("drain", resolve)
-            out.once("error", reject)
-          })
-        }
+      mkdirSync(this.options.uploadsDir, { recursive: true, mode: 0o700 })
+      if (lstatSync(this.options.uploadsDir).isSymbolicLink()) {
+        return send(500, { error: "invalid_upload_storage" })
       }
-      if (tooLarge) {
-        cleanupPart()
-        return send(413, { error: "too_large" })
+      const peerDir = join(this.options.uploadsDir, grant.id)
+      mkdirSync(peerDir, { recursive: true, mode: 0o700 })
+      if (lstatSync(peerDir).isSymbolicLink()) {
+        return send(500, { error: "invalid_upload_storage" })
       }
-      await new Promise<void>((resolve, reject) => {
-        out.once("finish", resolve)
-        out.once("error", reject)
-        out.end()
+
+      const uploadId = randomUUID()
+      const partPath = join(peerDir, `${uploadId}.part`)
+      const finalPath = join(peerDir, `${uploadId}.bin`)
+      const hasher = createHash("sha256")
+      const out = createWriteStream(partPath, { flags: "wx", mode: 0o600 })
+      let writeError: Error | null = null
+      // Always attach an error listener immediately so an early disk error can
+      // never become an uncaught EventEmitter crash in the Electron main process.
+      out.on("error", (err) => {
+        writeError = err
+        request.destroy(err)
       })
-    } catch {
-      cleanupPart()
-      return send(400, { error: "upload_interrupted" })
-    }
+      let bytes = 0
+      let tooLarge = false
 
-    const sha256 = hasher.digest("hex")
-    if (expectedSha && !sameHash(sha256, expectedSha)) {
-      rmSync(partPath, { force: true })
-      return send(422, { error: "checksum_mismatch" })
-    }
-    // Re-check grant in case the peer was revoked while streaming a large video.
-    if (!this.options.grants().some((candidate) => candidate.id === grant.id)) {
-      rmSync(partPath, { force: true })
-      return send(401, { error: "unauthorized" })
-    }
+      const cleanupPart = () => {
+        try {
+          out.destroy()
+        } catch {
+          // Ignore stream destroy errors.
+        }
+        rmSync(partPath, { force: true })
+      }
 
-    renameSync(partPath, finalPath)
-    const record: TailnetUploadRecord = {
-      uploadId,
-      peerId: grant.id,
-      bytes,
-      sha256,
-      mimeType,
-      filePath: finalPath,
-      createdAt: this.now(),
+      try {
+        for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+          if (writeError) throw writeError
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+          bytes += buf.length
+          if (bytes > maxBytes) {
+            tooLarge = true
+            break
+          }
+          hasher.update(buf)
+          if (!out.write(buf)) {
+            await new Promise<void>((resolve, reject) => {
+              const onDrain = () => {
+                out.off("error", onErr)
+                resolve()
+              }
+              const onErr = (err: Error) => {
+                out.off("drain", onDrain)
+                reject(err)
+              }
+              out.once("drain", onDrain)
+              out.once("error", onErr)
+            })
+          }
+        }
+        if (tooLarge) {
+          cleanupPart()
+          send(413, { error: "too_large" })
+          // Drain remaining body without aborting the socket so the 413 reaches the peer.
+          request.resume()
+          return
+        }
+        if (writeError) throw writeError
+        await new Promise<void>((resolve, reject) => {
+          out.once("finish", resolve)
+          out.once("error", reject)
+          out.end()
+        })
+      } catch {
+        cleanupPart()
+        return send(writeError ? 500 : 400, {
+          error: writeError ? "upload_write_failed" : "upload_interrupted",
+        })
+      }
+
+      const sha256 = hasher.digest("hex")
+      if (expectedSha && !sameHash(sha256, expectedSha)) {
+        rmSync(partPath, { force: true })
+        return send(422, { error: "checksum_mismatch" })
+      }
+      // Re-check grant in case the peer was revoked while streaming a large video.
+      if (!this.options.grants().some((candidate) => candidate.id === grant.id)) {
+        rmSync(partPath, { force: true })
+        return send(401, { error: "unauthorized" })
+      }
+
+      renameSync(partPath, finalPath)
+      const record: TailnetUploadRecord = {
+        uploadId,
+        peerId: grant.id,
+        bytes,
+        sha256,
+        mimeType,
+        filePath: finalPath,
+        createdAt: this.now(),
+      }
+      this.uploads.set(`${grant.id}:${uploadId}`, record)
+      send(201, { uploadId, bytes, sha256, mimeType })
+    } finally {
+      const remaining = (this.inFlightUploads.get(grant.id) ?? 1) - 1
+      if (remaining <= 0) this.inFlightUploads.delete(grant.id)
+      else this.inFlightUploads.set(grant.id, remaining)
     }
-    this.uploads.set(`${grant.id}:${uploadId}`, record)
-    send(201, { uploadId, bytes, sha256, mimeType })
   }
 
   private onSocket(client: WebSocket, peerId: string): void {
@@ -825,11 +891,12 @@ export async function uploadTailnetFile(
     mimeType = "application/octet-stream",
     sha256,
     fetchImpl = fetch,
-    timeoutMs = 120_000,
+    timeoutMs,
   }: {
     mimeType?: string
     sha256?: string
     fetchImpl?: typeof fetch
+    /** Opt-in deadline; omitted by default so large 250 MiB video transfers over slow links are not aborted. */
     timeoutMs?: number
   } = {}
 ): Promise<{
@@ -849,7 +916,9 @@ export async function uploadTailnetFile(
     method: "POST",
     headers,
     body: body as BodyInit,
-    signal: AbortSignal.timeout(timeoutMs),
+    ...(typeof timeoutMs === "number" && timeoutMs > 0
+      ? { signal: AbortSignal.timeout(timeoutMs) }
+      : {}),
     redirect: "error",
   }
   if (!(body instanceof Uint8Array)) {

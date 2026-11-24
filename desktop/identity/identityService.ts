@@ -101,8 +101,15 @@ export interface IdentityDeps {
     title?: string
     engine: string
     attachments: readonly TailnetUploadRecord[]
-  }): Promise<{ status?: "queued" | "running" | "completed"; detail?: string }> | {
-    status?: "queued" | "running" | "completed"
+    /** Aborted when the peer cancels the task or the service closes. */
+    signal: AbortSignal
+    /** Reports asynchronous progress or terminal completion back to `tasks.status`. */
+    updateStatus(update: {
+      status: "running" | "completed" | "failed"
+      detail?: string
+    }): void
+  }): Promise<{ status?: "queued" | "running" | "completed" | "failed"; detail?: string }> | {
+    status?: "queued" | "running" | "completed" | "failed"
     detail?: string
   }
   /** Fixture-only: lets fake tailnet peers listen on plain loopback HTTP. */
@@ -173,6 +180,11 @@ export class DesktopIdentity {
   private remote: RemoteLike | null = null
   private endpoint: TailnetEndpoint | null = null
   private readonly remoteTasks = new Map<string, TailnetRemoteTaskRecord>()
+  private readonly remoteTaskControllers = new Map<string, AbortController>()
+  private readonly remoteTaskDispatchRate = new Map<
+    string,
+    { count: number; resetAt: number }
+  >()
   private closed = false
 
   constructor(private readonly deps: IdentityDeps) {}
@@ -372,6 +384,7 @@ export class DesktopIdentity {
   }
 
   private async stopAccountServices(): Promise<void> {
+    this.abortTasksForPeer()
     this.devices?.stop()
     this.devices = null
     this.remote?.stop()
@@ -379,6 +392,7 @@ export class DesktopIdentity {
     await this.endpoint?.close()
     this.endpoint = null
     this.remoteTasks.clear()
+    this.remoteTaskDispatchRate.clear()
   }
 
   async close(): Promise<void> {
@@ -706,7 +720,7 @@ export class DesktopIdentity {
                 version: this.deps.version,
                 capabilities: [
                   "engine-maintenance",
-                  "remote-tasks",
+                  ...(this.deps.onRemoteTask ? ["remote-tasks"] : []),
                   "chunked-uploads",
                 ],
               }
@@ -743,6 +757,28 @@ export class DesktopIdentity {
   ): Promise<Omit<TailnetRemoteTaskRecord, "peerId">> {
     if (!context?.peerId)
       throw new IdentityError("Unauthorized tailnet peer.")
+    if (!this.deps.onRemoteTask) {
+      throw new IdentityError(
+        "Remote task dispatch is not enabled on this computer."
+      )
+    }
+    const nowMs = this.now()
+    for (const [peerKey, entry] of this.remoteTaskDispatchRate) {
+      if (entry.resetAt <= nowMs) this.remoteTaskDispatchRate.delete(peerKey)
+    }
+    const rate = this.remoteTaskDispatchRate.get(context.peerId)
+    if (rate && rate.count >= 30 && rate.resetAt > nowMs) {
+      throw new IdentityError("Too many remote tasks dispatched. Try again shortly.")
+    }
+    if (!rate || rate.resetAt <= nowMs) {
+      this.remoteTaskDispatchRate.set(context.peerId, {
+        count: 1,
+        resetAt: nowMs + 60_000,
+      })
+    } else {
+      rate.count += 1
+    }
+
     const resolvedUploads: TailnetUploadRecord[] = []
     for (const uploadId of params.uploadIds ?? []) {
       const record = context.resolveUpload(uploadId)
@@ -753,28 +789,14 @@ export class DesktopIdentity {
     const nowIso = new Date(this.now()).toISOString()
     const taskId = randomUUID()
     const engine = params.engine ?? "local"
-    let status: TailnetRemoteTaskRecord["status"] = "queued"
-    let detail: string | undefined
-    if (this.deps.onRemoteTask) {
-      const outcome = await this.deps.onRemoteTask({
-        taskId,
-        peerId: context.peerId,
-        prompt: params.prompt,
-        title: params.title,
-        engine,
-        attachments: resolvedUploads,
-      })
-      if (outcome?.status) status = outcome.status
-      if (outcome?.detail) detail = outcome.detail
-    }
+    const controller = new AbortController()
     const task: TailnetRemoteTaskRecord = {
       taskId,
       peerId: context.peerId,
       prompt: params.prompt,
       ...(params.title ? { title: params.title } : {}),
       engine,
-      status,
-      ...(detail ? { detail } : {}),
+      status: "queued",
       attachments: resolvedUploads.map(
         ({ uploadId, bytes, sha256, mimeType }) => ({
           uploadId,
@@ -788,9 +810,64 @@ export class DesktopIdentity {
     }
     if (this.remoteTasks.size >= 128) {
       const oldestKey = this.remoteTasks.keys().next().value
-      if (oldestKey) this.remoteTasks.delete(oldestKey)
+      if (oldestKey) {
+        this.remoteTaskControllers.get(oldestKey)?.abort()
+        this.remoteTaskControllers.delete(oldestKey)
+        this.remoteTasks.delete(oldestKey)
+      }
     }
     this.remoteTasks.set(taskId, task)
+    this.remoteTaskControllers.set(taskId, controller)
+
+    const updateStatus = (update: {
+      status: "running" | "completed" | "failed"
+      detail?: string
+    }) => {
+      const current = this.remoteTasks.get(taskId)
+      if (!current || current.status === "cancelled") return
+      current.status = update.status
+      if (update.detail !== undefined) current.detail = update.detail
+      current.updatedAt = new Date(this.now()).toISOString()
+      if (update.status === "completed" || update.status === "failed") {
+        this.remoteTaskControllers.delete(taskId)
+      }
+    }
+
+    try {
+      const outcome = await this.deps.onRemoteTask({
+        taskId,
+        peerId: context.peerId,
+        prompt: params.prompt,
+        title: params.title,
+        engine,
+        attachments: resolvedUploads,
+        signal: controller.signal,
+        updateStatus,
+      })
+      if (task.status !== "cancelled") {
+        if (outcome?.status) {
+          task.status = outcome.status
+          task.updatedAt = new Date(this.now()).toISOString()
+        }
+        if (outcome?.detail !== undefined) task.detail = outcome.detail
+      }
+      if (
+        task.status === "completed" ||
+        task.status === "failed" ||
+        task.status === "cancelled"
+      ) {
+        this.remoteTaskControllers.delete(taskId)
+      }
+    } catch (error) {
+      if (task.status !== "cancelled") {
+        task.status = "failed"
+        task.detail =
+          error instanceof Error ? error.message.slice(0, 200) : "Task failed."
+        task.updatedAt = new Date(this.now()).toISOString()
+      }
+      this.remoteTaskControllers.delete(taskId)
+      throw error
+    }
     const { peerId: _peerId, ...publicTask } = task
     return publicTask
   }
@@ -818,6 +895,9 @@ export class DesktopIdentity {
     if (task.status === "queued" || task.status === "running") {
       task.status = "cancelled"
       task.updatedAt = new Date(this.now()).toISOString()
+      const controller = this.remoteTaskControllers.get(params.taskId)
+      this.remoteTaskControllers.delete(params.taskId)
+      controller?.abort()
     }
     const { peerId: _peerId, ...publicTask } = task
     return publicTask
@@ -864,9 +944,23 @@ export class DesktopIdentity {
     return this.publish()
   }
 
+  private abortTasksForPeer(peerId?: string): void {
+    for (const [taskId, task] of this.remoteTasks) {
+      if (peerId && task.peerId !== peerId) continue
+      if (task.status === "queued" || task.status === "running") {
+        task.status = "cancelled"
+        task.updatedAt = new Date(this.now()).toISOString()
+      }
+      const controller = this.remoteTaskControllers.get(taskId)
+      this.remoteTaskControllers.delete(taskId)
+      controller?.abort()
+    }
+  }
+
   private async disenrollTailnet(): Promise<IdentityStatus> {
     const uid = this.requireAccount()
     const tailnet = this.deps.vault.readSettings(uid).tailnet
+    this.abortTasksForPeer()
     await this.endpoint?.close()
     this.endpoint = null
     if (tailnet?.enrolled) await this.deps.tailscale.serveOff(tailnet.servePort)
@@ -967,6 +1061,7 @@ export class DesktopIdentity {
         throw new IdentityError("Choose a paired computer.")
       this.deps.vault.writeSecret(uid, "tailnet-grants", JSON.stringify(next))
     }
+    this.abortTasksForPeer(peerId)
     return this.publish()
   }
 

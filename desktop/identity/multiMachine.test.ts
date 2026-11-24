@@ -243,7 +243,15 @@ describe("tailnet pairing between two computers", () => {
   })
 
   it("streams authenticated uploads with SHA-256 verification, isolates peers, and dispatches/cancels remote tasks", async () => {
-    const receivedTasks: { taskId: string; attachmentPaths: string[] }[] = []
+    const receivedTasks: {
+      taskId: string
+      attachmentPaths: string[]
+      signal: AbortSignal
+      updateStatus: (update: {
+        status: "running" | "completed" | "failed"
+        detail?: string
+      }) => void
+    }[] = []
     const studioDir = tempDir("ditto-studio-upload-")
     const studioTailscale = new FakeTailscale("studio.tail0.ts.net")
     await studioTailscale.start()
@@ -251,10 +259,12 @@ describe("tailnet pairing between two computers", () => {
       dir: studioDir.path,
       tailscale: studioTailscale,
       maxTailnetUploadBytes: 1024,
-      onRemoteTask: ({ taskId, attachments }) => {
+      onRemoteTask: ({ taskId, attachments, signal, updateStatus }) => {
         receivedTasks.push({
           taskId,
           attachmentPaths: attachments.map((a) => a.filePath),
+          signal,
+          updateStatus,
         })
         return { status: "running", detail: "dispatched to local runtime" }
       },
@@ -388,6 +398,23 @@ describe("tailnet pairing between two computers", () => {
       { taskId: dispatched.taskId },
     ])) as { status: string }
     expect(cancelled.status).toBe("cancelled")
+    expect(receivedTasks[0].signal.aborted).toBe(true)
+
+    // A second task can transition asynchronously to completed via updateStatus.
+    const second = (await phoneA.identity.dispatch("tailnet.request", [
+      peerAId,
+      "tasks.dispatch",
+      { prompt: "Run quick build check", engine: "local" },
+    ])) as { taskId: string; status: string }
+    expect(second.status).toBe("running")
+    receivedTasks[1].updateStatus({ status: "completed", detail: "all green" })
+    const completedStatus = (await phoneA.identity.dispatch("tailnet.request", [
+      peerAId,
+      "tasks.status",
+      { taskId: second.taskId },
+    ])) as { status: string; detail?: string }
+    expect(completedStatus.status).toBe("completed")
+    expect(completedStatus.detail).toBe("all green")
 
     // Revoking phone A purges its uploaded files from disk.
     const uploadedPath = receivedTasks[0].attachmentPaths[0]
