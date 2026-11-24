@@ -124,11 +124,36 @@ export interface TokenUsage {
   /** The user stopped this turn; its saved output is the partial answer. */
   stopped?: boolean
   execution?: ExecutionProvenance
+  timings?: TurnTimings
   estimatedInputBreakdown?: {
     systemPromptTokens: number
     toolSchemaTokens: number
     historyTokens: number
   }
+}
+
+export interface TurnStageTiming {
+  name: string
+  ms: number
+  calls?: number
+}
+
+export interface TurnTimings {
+  wallMs: number
+  queueWaitMs?: number
+  preModelMs?: number
+  firstTokenMs?: number
+  firstVisibleTextMs?: number
+  firstProgressMs?: number
+  firstRoundTtftMs?: number
+  ttftTotalMs?: number
+  modelMs?: number
+  reasoningMs?: number
+  decodeMs?: number
+  toolMs?: number
+  postStreamMs?: number
+  tokensPerSec?: number
+  stages?: TurnStageTiming[]
 }
 
 /**
