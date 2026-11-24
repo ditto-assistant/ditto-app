@@ -177,6 +177,23 @@ export function bittensorRefusal(
         t(msg("That coldkey is no longer linked")),
         t(msg("Refresh the list to see your current wallet keys."))
       )
+    // Desktop instant start (DITTO-3077): the key on this computer.
+    case "bittensor_device_wallet_unavailable":
+      return verdict(
+        t(msg("Instant start isn't available on this computer")),
+        t(
+          msg(
+            "Ditto can't keep a wallet key safely here. Sign in or create an account instead."
+          )
+        )
+      )
+    case "bittensor_device_wallet_failed":
+      return verdict(
+        t(msg("Couldn't use this computer's wallet")),
+        t(msg("Try again, or sign in or create an account instead.")),
+        "retry",
+        true
+      )
     case "bittensor_unavailable":
       return verdict(
         t(msg("Wallet sign-in is unavailable right now")),

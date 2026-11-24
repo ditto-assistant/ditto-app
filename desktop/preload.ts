@@ -5,6 +5,7 @@ import { capabilitiesBridge } from "./capabilitiesPreload"
 import { identityBridge } from "./identity/preload"
 import { computerLivePreload } from "./preloadComputerLive"
 import { edgeNodePreload } from "./preloadEdgeNode"
+import { localWalletPreload } from "./preloadLocalWallet"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -62,6 +63,12 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerLive: computerLivePreload,
   edgeNode: edgeNodePreload,
   auth: {
+    dittoSignIn: (options: { pairingCode: string }) =>
+      ipcRenderer.invoke("desktop:ditto-sign-in", {
+        pairingCode: String(options.pairingCode),
+      }),
+    cancelDittoSignIn: () =>
+      ipcRenderer.invoke("desktop:ditto-sign-in-cancel"),
     browserSignInProviders: Object.keys(BROWSER_SIGN_IN_PROVIDERS),
     browserSignIn: (options: { provider: string; pairingCode: string }) =>
       ipcRenderer.invoke("desktop:browser-sign-in", {
@@ -97,6 +104,9 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       const result = await ipcRenderer.invoke("desktop:bittensor-btcli")
       return result?.ok === true && result.available === true
     },
+    // Desktop instant start: a key on this computer that signs Ditto
+    // sign-in challenges and nothing else (localWallet.ts).
+    localWallet: localWalletPreload,
   },
   local: {
     networkStatus: () => ipcRenderer.invoke("desktop:local", "network-status"),

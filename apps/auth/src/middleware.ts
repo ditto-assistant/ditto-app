@@ -18,6 +18,7 @@ import {
   authRequestContext,
   authResponse,
   loadAuthPage,
+  parseDesktopSignInParams,
   publicError,
   readAuthForm,
   readAuthSession,
@@ -177,7 +178,9 @@ export default async function authMiddleware(
       return finish(json({ service: "ditto-auth", rendering: "solid-2-ssr" }))
     if (event.request.method === "GET") {
       if (
-        !["/", "/login", "/signup", "/oauth/consent"].includes(url.pathname) &&
+        !["/", "/login", "/signup", "/oauth/consent", "/desktop-sign-in"].includes(
+          url.pathname
+        ) &&
         !/^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname)
       )
         return finish(new Response("Not found", { status: 404 }))
@@ -269,6 +272,71 @@ export default async function authMiddleware(
         result
       )
       return render(page, 503)
+    }
+    if (url.pathname === "/auth/desktop-sign-in/confirm") {
+      const params = new URLSearchParams()
+      params.set("port", field(form, "port") || "")
+      params.set("state", field(form, "state") || "")
+      params.set("code", field(form, "code") || "")
+      const parsed = parseDesktopSignInParams(params)
+      const actingUserID = field(form, "actingUserID") || ""
+      if (!parsed) {
+        const page = await loadAuthPage(context, target, initialSession)
+        page.path = "/desktop-sign-in"
+        page.error = publicError(
+          msg("This desktop sign-in link expired. Start again from Ditto Desktop.")
+        )
+        return render(page, 400)
+      }
+      const acting = await actingContext(context, actingUserID)
+      if (!acting) {
+        const page = await loadAuthPage(context, target, initialSession)
+        page.path = "/login"
+        page.error = publicError(
+          msg("Your session ended. Sign in again to continue.")
+        )
+        return render(page, 401)
+      }
+      const checkedPage = await loadAuthPage(acting, target)
+      if (
+        !checkedPage.session?.canAccess ||
+        checkedPage.session.userID !== actingUserID
+      ) {
+        checkedPage.path = "/login"
+        checkedPage.error = publicError(
+          msg("Your session ended. Sign in again to continue.")
+        )
+        return render(checkedPage, 401)
+      }
+      const handoff = await authAPI<{ userID: string; customToken: string }>(
+        acting,
+        "/api/v5/auth/session/handoff",
+        {
+          method: "POST",
+          body: { userID: actingUserID },
+        }
+      )
+      if (
+        handoff.status < 200 ||
+        handoff.status >= 300 ||
+        !handoff.data?.customToken ||
+        handoff.data.userID !== actingUserID
+      ) {
+        checkedPage.path = "/desktop-sign-in"
+        checkedPage.desktopSignIn = parsed
+        checkedPage.error = publicError(
+          msg("Couldn't complete desktop sign-in. Try again."),
+          handoff
+        )
+        return render(checkedPage, handoff.status === 401 ? 401 : 503)
+      }
+      checkedPage.path = "/desktop-sign-in"
+      checkedPage.desktopHandoff = {
+        port: parsed.port,
+        state: parsed.state,
+        customToken: handoff.data.customToken,
+      }
+      return render(checkedPage)
     }
     if (url.pathname === "/auth/login") {
       const page = await loadAuthPage(context, target)

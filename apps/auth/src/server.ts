@@ -214,7 +214,7 @@ function applySetCookies(
 }
 
 const API_ROUTES = [
-  /^\/api\/v5\/auth\/session(?:\/switch)?$/,
+  /^\/api\/v5\/auth\/session(?:\/(?:switch|handoff))?$/,
   /^\/api\/v2\/oauth\/consent-context$/,
   /^\/api\/v5\/consent-profile\/[^/]+$/,
   /^\/api\/v5\/chat-agents$/,
@@ -335,6 +335,18 @@ export async function readAuthSession(
   }
 }
 
+export function parseDesktopSignInParams(
+  params: URLSearchParams
+): { port: number; state: string; pairingCode: string } | null {
+  const port = Number(params.get("port"))
+  const state = params.get("state") ?? ""
+  const pairingCode = params.get("code") ?? ""
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return null
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(state)) return null
+  if (!/^\d{6}$/.test(pairingCode)) return null
+  return { port, state, pairingCode }
+}
+
 /** Only local auth/consent routes can be a continuation; never an arbitrary URL. */
 export function safeReturnTo(value: unknown): string {
   if (
@@ -349,7 +361,9 @@ export function safeReturnTo(value: unknown): string {
       return "/"
     if (
       url.pathname === "/oauth/consent" ||
-      /^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname)
+      /^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname) ||
+      (url.pathname === "/desktop-sign-in" &&
+        parseDesktopSignInParams(url.searchParams) !== null)
     )
       return url.pathname + url.search
     return "/"
@@ -460,6 +474,9 @@ export async function loadAuthPage(
       `/api/v5/consent-requests/${encodeURIComponent(id)}`
     )
     page.appConsent = response.data?.consentRequest ?? null
+  } else if (consent.pathname === "/desktop-sign-in") {
+    page.desktopSignIn =
+      parseDesktopSignInParams(consent.searchParams) ?? undefined
   }
   return page
 }
@@ -545,7 +562,7 @@ export function authResponse(
   // Browsers apply form-action to the complete redirect chain. OAuth's
   // registered callback is deliberately cross-origin, including after retry.
   const oauthPage =
-    /^\/(?:oauth\/consent|auth\/oauth\/(?:approve|deny|accept-terms))$/.test(
+    /^\/(?:oauth\/consent|desktop-sign-in|auth\/(?:oauth\/(?:approve|deny|accept-terms)|desktop-sign-in\/confirm))$/.test(
       new URL(context.request.url).pathname
     )
   response.headers.set(

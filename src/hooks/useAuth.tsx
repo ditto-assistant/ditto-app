@@ -65,6 +65,7 @@ import {
 } from "../lib/revenueCatPurchases"
 import { msg, useT } from "@/i18n"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
+import { markDeviceSignedIn } from "@/lib/desktopInstantStart"
 import { onCredentialRevoked } from "@/lib/sessionRevocation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -145,8 +146,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
   // visible until the next flush, which would refuse the new account's first
   // requests as if they came from the old screen.
   let publishedUID = initialUser?.uid ?? null
+  // Desktop instant start never runs by itself where anyone signed in.
+  if (initialUser) markDeviceSignedIn()
   const setUser = (next: User | null) => {
     publishedUID = next?.uid ?? null
+    if (next) markDeviceSignedIn()
     setUserSignal(next)
   }
   // Firebase's currentUser is not a Solid signal. Notify consumers when its

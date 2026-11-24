@@ -50,6 +50,7 @@ import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { BittensorSignInButton } from "@/components/auth/BittensorSignInButton"
+import { DesktopInstantStart } from "@/components/auth/DesktopInstantStart"
 import {
   EMAIL_LINK_RATE_LIMIT_COOLDOWN_S,
   EMAIL_LINK_RESEND_COOLDOWN_S,
@@ -121,6 +122,11 @@ import {
   nativeMicrosoftIdToken,
   resetNativeAuthBridge,
 } from "@/lib/authProviders"
+import {
+  cancelDesktopDittoSignIn,
+  generateDesktopPairingCode,
+  runDesktopDittoSignIn,
+} from "@/lib/desktopDittoSignIn"
 import { getPlatformInfo } from "@/lib/platform"
 import { previewEnvironmentID } from "@/lib/previewEnvironment"
 import type { WalletSignInResult } from "@/lib/bittensorSignIn"
@@ -292,11 +298,81 @@ const LoginForm = (props: LoginFormProps) => {
     createSignal(!emailLinkEnabled)
   const emailLinkScreen = () =>
     emailLinkHref() !== null || emailLinkSentTo() !== ""
+  // Desktop instant start between pressing it and its session arriving.
+  const [instantStartRunning, setInstantStartRunning] = createSignal(false)
+  const [desktopAuthCode, setDesktopAuthCode] = createSignal<string | null>(
+    null
+  )
+  const [desktopAuthLoading, setDesktopAuthLoading] = createSignal(false)
+  let desktopAuthRunId = 0
+  let desktopAuthAbort: AbortController | null = null
+  const useSingleButtonDesktopAuth = () =>
+    getPlatformInfo().isDesktopApp &&
+    typeof window.dittoDesktop?.auth?.dittoSignIn === "function"
   const isAuthBusy = () =>
     isSubmitting() ||
+    instantStartRunning() ||
+    desktopAuthLoading() ||
     socialProviderLoading() !== null ||
     isResolvingGoogleRedirect() ||
     isCompletingEmailLink()
+
+  const signOutIfActiveUser = async (uid: string) => {
+    // Only sign out if this stale/cancelled run's user is still the active
+    // Firebase user; never sign out a newer sign-in or saved-account switch
+    // that completed in the meantime.
+    if (getActiveAuth().currentUser?.uid === uid) {
+      await signOut().catch(() => undefined)
+    }
+  }
+
+  const handleDesktopDittoSignIn = async () => {
+    if (isAuthBusy()) return
+    const run = ++desktopAuthRunId
+    desktopAuthAbort?.abort()
+    const abort = new AbortController()
+    desktopAuthAbort = abort
+    const code = generateDesktopPairingCode()
+    setDesktopAuthCode(code)
+    setDesktopAuthLoading(true)
+    let establishedUid: string | null = null
+    try {
+      const outcome = await runDesktopDittoSignIn(code)
+      if (run !== desktopAuthRunId || abort.signal.aborted) {
+        abort.abort()
+        if (outcome.ok) {
+          await signOutIfActiveUser(outcome.user.uid)
+        }
+        return
+      }
+      if (outcome.ok) {
+        establishedUid = outcome.user.uid
+        await handlePostSocialSignIn(outcome.user, "ditto_auth", undefined, {
+          signal: abort.signal,
+        })
+      } else if (outcome.code !== "cancelled") {
+        toast.error(
+          outcome.code === "timeout"
+            ? t(msg("Sign-in timed out. Try again."))
+            : t(msg("Could not complete sign-in in your browser. Try again."))
+        )
+      }
+    } catch {
+      if (run !== desktopAuthRunId || abort.signal.aborted) return
+      if (establishedUid) {
+        await signOutIfActiveUser(establishedUid)
+      }
+      toast.error(
+        t(msg("Could not complete sign-in in your browser. Try again."))
+      )
+    } finally {
+      if (run === desktopAuthRunId) {
+        desktopAuthAbort = null
+        setDesktopAuthLoading(false)
+        setDesktopAuthCode(null)
+      }
+    }
+  }
   const [verificationMessage, setVerificationMessage] = createSignal("")
   const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
@@ -620,12 +696,18 @@ const LoginForm = (props: LoginFormProps) => {
   // are the ones typed at sign-up, for providers that carry no display name.
   // `newAccount` is the server's own answer for sign-ins whose users row it
   // already created (a Bittensor wallet), where getUser cannot tell.
+  // `signal` (Desktop instant start's cancel) aborted before the sign-in is
+  // used signs it out instead.
   const handlePostSocialSignIn = async (
     user: User,
     method: string,
     names?: { firstName?: string; lastName?: string },
-    options?: { newAccount?: boolean }
+    options?: { newAccount?: boolean; signal?: AbortSignal }
   ) => {
+    if (options?.signal?.aborted) {
+      await signOutIfActiveUser(user.uid)
+      return
+    }
     // Link any pending credential from a previous account-exists error. An
     // email link never consumes one: that sign-in did not start the link.
     const cred = pendingLink() || method === "email_link" ? null : pendingCred()
@@ -674,7 +756,15 @@ const LoginForm = (props: LoginFormProps) => {
       }
     }
 
+    if (options?.signal?.aborted) {
+      await signOutIfActiveUser(user.uid)
+      return
+    }
     const linkInProgress = await prepareProviderLink(user)
+    if (options?.signal?.aborted) {
+      await signOutIfActiveUser(user.uid)
+      return
+    }
     track(isNewUser ? "signup_completed" : "login", { method, ...campaign })
     // No Terms pop-up here: the welcome modal in the app asks for them.
     if (!linkInProgress) navigate(redirectTo())
@@ -1557,13 +1647,27 @@ const LoginForm = (props: LoginFormProps) => {
    * created, with no email. It continues down the same post-sign-in path as
    * every provider; createUser is skipped there because there is no email.
    * Failures surface inside the wallet dialog.
+   *
+   * Desktop instant start passes its cancel as `signal`: aborted before the
+   * sign-in, nothing signs in; aborted while Firebase signs in or the account
+   * is looked up, the session is signed out again before anything uses it.
    */
-  const handleBittensorSession = async (session: WalletSignInResult) => {
+  const handleBittensorSession = async (
+    session: WalletSignInResult,
+    method = "bittensor",
+    signal?: AbortSignal
+  ) => {
+    if (signal?.aborted) return
     setSocialProviderLoading("bittensor")
     try {
       const { user } = await signInWithCustomToken(auth, session.customToken)
-      await handlePostSocialSignIn(user, "bittensor", undefined, {
+      if (signal?.aborted) {
+        await signOutIfActiveUser(user.uid)
+        return
+      }
+      await handlePostSocialSignIn(user, method, undefined, {
         newAccount: session.newAccount,
+        signal,
       })
     } finally {
       setSocialProviderLoading(null)
@@ -2047,6 +2151,74 @@ const LoginForm = (props: LoginFormProps) => {
 
         <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">
           <Show
+            when={!useSingleButtonDesktopAuth() || emailLinkScreen()}
+            fallback={
+              <div
+                class="space-y-4 text-center"
+                data-testid="desktop-single-sign-in"
+              >
+                <Show
+                  when={desktopAuthLoading() && desktopAuthCode()}
+                  fallback={
+                    <Button
+                      type="button"
+                      class="h-11 w-full rounded-md font-semibold"
+                      disabled={isAuthBusy()}
+                      onClick={() => void handleDesktopDittoSignIn()}
+                    >
+                      <T>Sign in with Ditto</T>
+                    </Button>
+                  }
+                >
+                  <div class="space-y-2 rounded-md border border-border bg-muted/40 p-4">
+                    <p class="text-sm text-muted-foreground">
+                      <T>Confirm this code on auth.heyditto.ai in your browser:</T>
+                    </p>
+                    <p
+                      class="font-mono text-3xl font-semibold tracking-[0.3em]"
+                      data-testid="desktop-login-pairing-code"
+                    >
+                      {desktopAuthCode()}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      class="w-full"
+                      onClick={() => {
+                        desktopAuthRunId += 1
+                        desktopAuthAbort?.abort()
+                        desktopAuthAbort = null
+                        cancelDesktopDittoSignIn()
+                        setDesktopAuthLoading(false)
+                        setDesktopAuthCode(null)
+                      }}
+                    >
+                      <T>Cancel</T>
+                    </Button>
+                  </div>
+                </Show>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Sign in once in your default browser on auth.heyditto.ai to
+                    connect Ditto Cloud.
+                  </T>
+                </p>
+                <BittensorSignInButton
+                  disabled={isAuthBusy()}
+                  onSession={handleBittensorSession}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="w-full"
+                  onClick={() => navigate("/")}
+                >
+                  <T>Continue locally without signing in</T>
+                </Button>
+              </div>
+            }
+          >
+          <Show
             when={
               previewID &&
               !createdAccountEmail() &&
@@ -2105,6 +2277,21 @@ const LoginForm = (props: LoginFormProps) => {
               onSessionEnded={(account) => {
                 if (account.email) setEmail(account.email)
               }}
+            />
+            {/* Desktop instant start (DITTO-3077) leads; the usual card
+                follows for anyone with an account. Nothing renders outside
+                the desktop app or while the backend flag is off. */}
+            <DesktopInstantStart
+              disabled={isAuthBusy()}
+              creatingAccount={isCreatingAccount()}
+              onRunningChange={setInstantStartRunning}
+              onSession={(session, signal) =>
+                handleBittensorSession(
+                  session,
+                  "bittensor_instant_start",
+                  signal
+                )
+              }
             />
           </Show>
           <Switch>
@@ -2793,6 +2980,7 @@ const LoginForm = (props: LoginFormProps) => {
                 <T>Terms of Service</T>
               </button>
             </p>
+          </Show>
           </Show>
         </div>
       </div>

@@ -2,6 +2,7 @@ const fs = require("node:fs")
 const fsp = require("node:fs/promises")
 const os = require("node:os")
 const path = require("node:path")
+const { randomUUID } = require("node:crypto")
 const { spawn } = require("node:child_process")
 const { accountKey } = require("./account-key.cjs")
 const { MemoryStore } = require("./src/memory.cjs")
@@ -16,6 +17,11 @@ const { EngineMaintenance } = require("./src/maintenance.cjs")
 const { DesktopTerminal } = require("./src/terminal.cjs")
 const { OmniSynth } = require("./src/omnisynth.cjs")
 const { OmniSynthRelay } = require("./src/omnisynth-relay.cjs")
+const { detectLocalEnvironment } = require("./src/local-env.cjs")
+const {
+  LocalChatController,
+  listLocalChatHistory,
+} = require("./src/local-chat.cjs")
 const { startPiTask } = require("./pi-runner.cjs")
 
 const LOGIN_ARGS = {
@@ -188,6 +194,13 @@ class CapabilityRuntime {
         busy: () => Boolean(this.task) || this.externalBusy(),
         onStatus: (status) => this.emit({ scope: "engines", ...status }),
       })
+    this.localChat = new LocalChatController({
+      emit: (event) => {
+        if (event.accountKey && event.accountKey !== this.active?.key) return
+        const { accountKey: _acct, ...publicEvent } = event
+        this.emit(publicEvent)
+      },
+    })
   }
   account(uid) {
     const key = accountKey(uid)
@@ -240,6 +253,7 @@ class CapabilityRuntime {
       this.task.cancelled = true
       cancelLocalTask(this.task.child)
     }
+    this.localChat.cancel(undefined, context.key)
     for (const key of [...this.terminal.sessions.keys()])
       if (key.startsWith(`${context.key.slice(0, 12)}:`))
         this.terminal.close(key)
@@ -249,7 +263,10 @@ class CapabilityRuntime {
     context.harness ||= this.openHarness(
       this.harnessBinding,
       context.dir
-    ).catch(() => null)
+    ).catch(() => {
+      context.harness = null
+      return null
+    })
     return context.harness
   }
   browser(context) {
@@ -504,6 +521,67 @@ class CapabilityRuntime {
         if (this.setting(context, "omnisynthAccess", false) !== true && this.setting(context, "omnisynthChatAccess", false) !== true)
           throw new Error("Turn on OmniSynth access first.")
         return this.omnisynth.launch()
+      case "localChat.env":
+        return detectLocalEnvironment({
+          harnessAvailable: Boolean(
+            this.harnessBinding && fs.existsSync(this.harnessBinding)
+          ),
+        })
+      case "localChat.history":
+        return context.exists
+          ? listLocalChatHistory(store.get(), args[0])
+          : { sessions: [], activeSession: null, messages: [] }
+      case "localChat.send": {
+        const req =
+          args[0] && typeof args[0] === "object" ? args[0] : {}
+        const harness = await this.harness(context)
+        return this.localChat.send({
+          accountKey: context.key,
+          store: store.get(),
+          harness,
+          workspace: this.workspace(context),
+          stateDir: path.join(context.dir, "provider-runtime"),
+          sessionId: req.sessionId,
+          prompt: req.prompt,
+          engineId: req.engineId,
+          trialSession: req.trialSession,
+        })
+      }
+      case "localChat.cancel":
+        return this.localChat.cancel(args[0], context.key)
+      case "localChat.save-memory": {
+        const note = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const prompt = typeof note.prompt === "string" ? note.prompt.trim() : ""
+        const response =
+          typeof note.response === "string" ? note.response.trim() : ""
+        if (!prompt || prompt.length > 8000 || response.length > 16000)
+          throw new Error("Enter a valid memory note.")
+        const engine = await this.harness(context)
+        if (engine) {
+          try {
+            return await engine.saveMemory({
+              userId: "local",
+              sessionId:
+                typeof note.sessionId === "string" ? note.sessionId : "notes",
+              prompt,
+              response: response || prompt,
+              source: "desktop-local-note",
+            })
+          } catch {
+            // Fall through to the local SQLite store so the note is not lost.
+          }
+        }
+        const saved = store.get().addDoc(
+          "local-note",
+          `note:${randomUUID()}`,
+          0,
+          "user",
+          prompt.slice(0, 80),
+          response ? `${prompt}\n\n${response}` : prompt,
+          new Date().toISOString()
+        )
+        return { saved: Boolean(saved), fallback: true }
+      }
       default:
         throw new Error("Unsupported local operation.")
     }
