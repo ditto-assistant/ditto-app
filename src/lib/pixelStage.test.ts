@@ -114,6 +114,9 @@ describe("pixelStage client-side switch coordination", () => {
     expect(agentHasKnownMessages(undefined)).toBe(false)
     expect(agentHasKnownMessages(makeAgent("empty"))).toBe(false)
     expect(
+      agentHasKnownMessages(makeAgent("lone-empty-main", { threadCount: 1 }))
+    ).toBe(false)
+    expect(
       agentHasKnownMessages(makeAgent("with-threads", { threadCount: 2 }))
     ).toBe(true)
     expect(

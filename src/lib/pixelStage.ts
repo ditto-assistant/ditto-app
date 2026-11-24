@@ -39,7 +39,7 @@ export function agentHasKnownMessages(bot: ChatAgent | undefined): boolean {
       !bot.lastMessage.threadId || bot.lastMessage.threadId === mainThreadId
     )
   }
-  return (bot.threadCount ?? 0) > 0
+  return (bot.threadCount ?? 0) > 1
 }
 
 export function claimPixelStage(agentId: string | null): void {
