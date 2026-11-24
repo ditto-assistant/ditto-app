@@ -165,7 +165,7 @@ describe("workflow approval errors", () => {
         })
       )
     )
-    expect(ue.title).toBe("This one-time run already happened")
+    expect(ue.title).toBe("This one-time run's time has passed")
     expect(ue.message).toContain("Set a new time")
     expect(ue.action).toBe("fix_input")
     expect(ue.reportable).toBe(false)
