@@ -195,8 +195,8 @@ export function PixelCompanion(props: PixelCompanionProps) {
       const remaining = alreadyBurrowed
         ? 45
         : recentSidebarBurrow
-          ? Math.max(60, Math.round(120 - elapsed))
-          : 110
+          ? Math.max(60, Math.round(130 - elapsed))
+          : 130
 
       zootDelayTimer = setTimeout(() => {
         applyLook()

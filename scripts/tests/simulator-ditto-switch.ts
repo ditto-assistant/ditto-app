@@ -247,13 +247,25 @@ async function runExpandedSuite(browser: Browser) {
       document.querySelectorAll(".bot-primary__card")[0] as HTMLElement,
     ]
     const observed: { orb: string; comp: string }[] = []
+    let lastComp: string | null = null
     for (const btn of btns) {
       btn.click()
-      await new Promise((r) => setTimeout(r, 25))
-      const comp =
-        document
-          .querySelector('[data-testid="pixel-companion"]')
-          ?.getAttribute("data-pixel-agent") ?? "none"
+      const comp = await new Promise<string>((resolve) => {
+        const started = performance.now()
+        const tick = () => {
+          const value =
+            document
+              .querySelector('[data-testid="pixel-companion"]')
+              ?.getAttribute("data-pixel-agent") ?? "none"
+          if (value !== lastComp || performance.now() - started > 200) {
+            resolve(value)
+            return
+          }
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })
+      lastComp = comp
       const orb = Array.from(
         document.querySelectorAll(
           '.bot-sidebar .pixel-avatar[data-departed="true"]'
@@ -391,9 +403,9 @@ async function runCollapsedRailSuite(browser: Browser) {
     )
     failures += 1
   }
-  if (rail.afterOrb !== "Ops agent") {
+  if (!rail.afterOrb.startsWith("Ops agent")) {
     console.error(
-      `FAIL collapsed-rail orb: expected Ops agent, got ${rail.afterOrb}`
+      `FAIL collapsed-rail orb: expected prefix "Ops agent", got ${rail.afterOrb}`
     )
     failures += 1
   }

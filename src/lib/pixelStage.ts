@@ -66,8 +66,8 @@ export function announceSidebarBurrow(agentId: string): void {
  * agent does not re-burrow an already-staged companion.
  */
 export function announceSidebarBurrowIfSwitching(agentId: string): void {
-  const current = pendingPixelStage()?.agentKey ?? stagedPixelAgentId()
-  if (current === agentId) return
+  if (pendingPixelStage()?.agentKey === agentId) return
+  if (stagedPixelAgentId() === agentId) return
   announceSidebarBurrow(agentId)
 }
 

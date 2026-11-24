@@ -3852,23 +3852,32 @@ export default function SendMessage(props: SendMessageProps) {
       coreColor: palette.core,
     }
   })
-  const cachedFeedHasMessages = (sessionId: string): boolean | undefined => {
+  const cachedFeedHasMessages = (
+    sessionId: string,
+    kgID = resolvedActiveKgID()
+  ): boolean | undefined => {
     const uid = authUser()?.uid
-    const kgID = resolvedActiveKgID()
     if (!uid || kgID === undefined) return undefined
-    const cached = queryClient.getQueryData<{
-      pages?: { items?: unknown[] }[]
-    }>(["conversations", uid, kgID, sessionId])
+    const cached =
+      queryClient.getQueryData<{
+        pages?: { items?: unknown[] }[]
+      }>(["conversations", uid, kgID, sessionId, "connector-private"]) ??
+      queryClient.getQueryData<{
+        pages?: { items?: unknown[] }[]
+      }>(["conversations", uid, kgID, sessionId])
     if (!cached) return undefined
     return (cached.pages ?? []).some((page) => (page.items?.length ?? 0) > 0)
   }
   const pixelCompanionHasMessages = createMemo(() => {
     const preview = pendingPixelStage()
     if (preview) {
-      // Check the target thread's cached feed before falling back to directory
-      // metadata so a cached chat with messages never flashes bashful and an
-      // uncached chat never inherits the previous thread's messages.
-      const cached = cachedFeedHasMessages(preview.threadId)
+      // Check the target thread's cached feed (in the preview bot's own graph)
+      // before falling back to directory metadata so a cached chat with
+      // messages never flashes bashful and an uncached chat never inherits the
+      // previous thread's messages.
+      const previewKgID =
+        preview.bot !== undefined ? preview.bot.kgId : resolvedActiveKgID()
+      const cached = cachedFeedHasMessages(preview.threadId, previewKgID)
       if (cached !== undefined) return cached
       return preview.hasKnownMessages
     }

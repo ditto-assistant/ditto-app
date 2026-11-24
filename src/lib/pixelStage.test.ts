@@ -93,6 +93,19 @@ describe("pixelStage client-side switch coordination", () => {
     announceSidebarBurrowIfSwitching("ops")
     expect(latestSidebarBurrow()).toBeNull()
 
+    // Even while another agent is pending, announcing for the already-staged
+    // agent must still be suppressed.
+    const token = beginPixelStageSwitch(research)
+    flush()
+    expect(latestSidebarBurrow()?.agentId).toBe("research")
+    announceSidebarBurrowIfSwitching("ops")
+    expect(latestSidebarBurrow()?.agentId).toBe("research")
+    clearPendingPixelStage(token)
+    flush()
+
+    resetPixelStage()
+    claimPixelStage("ops")
+    flush()
     announceSidebarBurrowIfSwitching("research")
     expect(latestSidebarBurrow()?.agentId).toBe("research")
   })
