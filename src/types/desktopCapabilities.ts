@@ -207,15 +207,15 @@ export interface DesktopCapabilitiesBridge {
       worktree?: string
       branch?: string
     }
-  ): Call<Record<string, unknown>>
+  ): Call<unknown>
   t3SendThread?(
     uid: string,
     request: { threadId: string; message: string }
-  ): Call<Record<string, unknown>>
+  ): Call<unknown>
   t3ShowThread?(
     uid: string,
     request: { threadId: string; messages?: number }
-  ): Call<Record<string, unknown>>
+  ): Call<unknown>
   memoryChooseRoot(uid: string): Call<string[] | null>
   memoryRemoveRoot(uid: string, root: string): Call<string[]>
   memoryExport(uid: string): Call<{ records: number }>
