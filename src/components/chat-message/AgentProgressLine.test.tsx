@@ -45,7 +45,9 @@ describe("AgentProgressLine", () => {
       at: Date.now(),
     })
 
-    render(() => <AgentProgressLine progress={progress()} />)
+    const { container } = render(() => (
+      <AgentProgressLine progress={progress()} />
+    ))
     expect(screen.queryByTestId("chat-progress-icons")).toBeNull()
     expect(screen.getByTestId("chat-progress-summary")).toHaveTextContent(
       "Thinking it through"
@@ -67,6 +69,9 @@ describe("AgentProgressLine", () => {
     expect(screen.getByTestId("chat-progress-summary")).toHaveTextContent(
       "Opening the webpage"
     )
+    expect(
+      container.querySelector(".chat-progress-text-out")?.textContent
+    ).toBe("Thinking it through")
   })
 
   it("refreshes catalog iconUrl reactively when composio-apps loads after mount", () => {
@@ -105,5 +110,23 @@ describe("AgentProgressLine", () => {
       .querySelector("img")
     expect(img).not.toBeNull()
     expect(img?.getAttribute("src")).toBe("https://cdn.example.com/acmecrm.svg")
+
+    // Catalog refresh with a rotated iconUrl must immediately update the badge.
+    queryClient.setQueryData(["composio-apps", "all"], {
+      apps: [
+        {
+          slug: "acmecrm",
+          name: "Acme CRM",
+          iconUrl: "https://cdn.example.com/acmecrm-v2.svg",
+        },
+      ],
+    })
+    flush()
+    const updatedImg = screen
+      .getByTestId("chat-progress-icon-acmecrm")
+      .querySelector("img")
+    expect(updatedImg?.getAttribute("src")).toBe(
+      "https://cdn.example.com/acmecrm-v2.svg"
+    )
   })
 })

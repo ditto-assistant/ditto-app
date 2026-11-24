@@ -33,7 +33,15 @@ describe("resolveProgressAppIcon", () => {
     )
     expect(withCatalog.label).toBe("Jira")
     expect(withCatalog.imageUrl).toBe("https://cdn.example.com/jira.svg")
-    // Cached once resolved with catalog logo.
-    expect(resolveProgressAppIcon("jira")).toBe(withCatalog)
+    expect(withCatalog.svg).toContain("<svg")
+
+    // Catalog refresh picks up updated/rotated logo URLs immediately.
+    const refreshed = resolveProgressAppIcon("jira", (slug) =>
+      slug === "jira"
+        ? { name: "Jira Cloud", logo: "https://cdn.example.com/jira-v2.svg" }
+        : undefined
+    )
+    expect(refreshed.label).toBe("Jira Cloud")
+    expect(refreshed.imageUrl).toBe("https://cdn.example.com/jira-v2.svg")
   })
 })

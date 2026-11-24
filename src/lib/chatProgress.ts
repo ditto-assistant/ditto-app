@@ -142,9 +142,8 @@ export function activeChatProgress(
   return progressByScope()[progressScopeKey(graphId, sessionId)]
 }
 
-/** Test / sign-out reset helper. */
+/** Test / sign-out reset helper. Keep nextUpdateId monotonic so rapid resets never collide keys. */
 export function resetChatProgress(): void {
   latestByScope.clear()
   setProgressByScope({})
-  nextUpdateId = 0
 }

@@ -624,8 +624,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // feed now. Keep the synthetic row visible until that refetch succeeds.
         if (event.type === "message" && event.status === "completed") {
           const sessionID = event.agentID || event.threadID
+          const progressSessionID = event.threadID || event.agentID
+          if (progressSessionID) {
+            clearChatProgress(progressSessionID, event.graphID)
+          }
           if (sessionID) {
-            clearChatProgress(sessionID, event.graphID)
             conversation.confirmRemoteStreamCompletion(
               sessionID,
               event.graphID,
@@ -640,8 +643,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // Canceled or failed before its turn streamed: no stream terminal
           // will come for the placeholder its send opened.
           const sessionID = event.agentID || event.threadID
+          const progressSessionID = event.threadID || event.agentID
+          if (progressSessionID) {
+            clearChatProgress(progressSessionID, event.graphID)
+          }
           if (sessionID) {
-            clearChatProgress(sessionID, event.graphID)
             conversation.settleUnstartedRemoteStream(
               sessionID,
               event.graphID,

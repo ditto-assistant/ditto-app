@@ -104,8 +104,10 @@ import {
 } from "@/api/sessions"
 import {
   CHAT_COMMAND_CAPABILITY,
+  CHAT_PROGRESS_CAPABILITY,
   type ChatSocketClient,
   type ChatSocketEvent,
+  chatSocketCapabilities,
   chatSocketRoutesAvailable,
   isCommandInProgress,
   isDefinitiveCommandRejection,
@@ -6045,7 +6047,8 @@ export default function SendMessage(props: SendMessageProps) {
                 conversationStart,
                 userID,
                 voiceAgent,
-                submittedCodeThreadID !== targetThreadId
+                !submittedCodeThreadID &&
+                  chatSocketCapabilities().includes(CHAT_PROGRESS_CAPABILITY)
               ),
             },
           })
@@ -6124,7 +6127,9 @@ export default function SendMessage(props: SendMessageProps) {
             kgID: target.kgID,
             clientMessageID: interactiveClientMessageID,
             skipMemories: memoryRecallEnabled() ? undefined : true,
-            omitLegacyToolStream: submittedCodeThreadID !== targetThreadId,
+            omitLegacyToolStream:
+              !submittedCodeThreadID &&
+              chatSocketCapabilities().includes(CHAT_PROGRESS_CAPABILITY),
             memorySourceProviders: memorySourceProviders(),
             contextMentions,
             a2uiAction: submittedGenUIAction,

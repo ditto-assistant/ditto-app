@@ -155,6 +155,7 @@ export function resolveProgressAppIcon(
       slug,
       label: bundledImg.label,
       imageUrl: bundledImg.imageUrl,
+      svg: genericAppSvg,
     }
     resolvedCache.set(slug, entry)
     return entry
@@ -167,6 +168,7 @@ export function resolveProgressAppIcon(
       slug,
       label: branded.name,
       imageUrl: brandedUrl,
+      svg: genericAppSvg,
     }
     resolvedCache.set(slug, entry)
     return entry
@@ -174,13 +176,14 @@ export function resolveProgressAppIcon(
 
   const catalog = catalogLogoLookup?.(slug)
   if (catalog?.logo) {
-    const entry: ResolvedProgressIcon = {
+    // Do not cache catalog-derived entries permanently in resolvedCache so
+    // updated/rotated catalog iconUrl values take effect immediately on refresh.
+    return {
       slug,
       label: catalog.name || humanizeSlug(slug),
       imageUrl: catalog.logo,
+      svg: genericAppSvg,
     }
-    resolvedCache.set(slug, entry)
-    return entry
   }
 
   // Fallback glyph (don't cache permanently if catalog wasn't hydrated yet so
