@@ -395,6 +395,36 @@ describe("deleted saved pairs", () => {
     ).toHaveLength(1)
   })
 
+  it("records a confirmed delete on a tombstone whose own delete gave up", async () => {
+    vi.useFakeTimers()
+    mocks.deleteConversation.mockResolvedValue(new Error("offline"))
+    requestPendingMessageDelete("remote-turn-30")
+    rememberMessageRenderKey("pair-30", "remote-turn-30")
+    await vi.advanceTimersByTimeAsync(60_000)
+    const attempts = mocks.deleteConversation.mock.calls.length
+
+    // The user deletes the pair another way and the server confirms it.
+    rememberDeletedMessage("pair-30")
+    resetPendingMessageDeletesForTesting()
+    loadPendingDeletesForAccount("user-a")
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(isMessagePendingDelete("pair-30")).toBe(true)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(attempts)
+  })
+
+  it("stops retrying a pair once another delete confirmed it", async () => {
+    vi.useFakeTimers()
+    mocks.deleteConversation.mockResolvedValue(new Error("offline"))
+    requestPendingMessageDelete("remote-turn-31")
+    rememberMessageRenderKey("pair-31", "remote-turn-31")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(1)
+
+    rememberDeletedMessage("pair-31")
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mocks.deleteConversation).toHaveBeenCalledTimes(1)
+  })
+
   it("expires with the other tombstones", () => {
     const now = Date.now()
     rememberDeletedMessage("pair-old", { now: now - 25 * 60 * 60 * 1000 })

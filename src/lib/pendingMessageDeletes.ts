@@ -269,6 +269,11 @@ function startPairDelete(entry: Tombstone, pairID: string): void {
       startedDeletes.delete(key)
       return
     }
+    // Another delete of this pair was confirmed meanwhile.
+    if ((findTombstone(pairID) ?? entry).deleted.includes(pairID)) {
+      startedDeletes.delete(key)
+      return
+    }
     const remove = host.deletePair ?? deleteSavedPair
     let confirmed = false
     try {
@@ -350,7 +355,17 @@ export function rememberDeletedMessage(
   pairID: string,
   options: { now?: number } = {}
 ): void {
-  if (!pairID || isUnsavedMessageId(pairID) || findTombstone(pairID)) return
+  if (!pairID || isUnsavedMessageId(pairID)) return
+  // A row deleted while saving whose own delete gave up (or is still
+  // retrying): this delete is confirmed, so no later load sends it again.
+  const tracked = findTombstone(pairID)
+  if (tracked) {
+    if (!tracked.deleted.includes(pairID)) {
+      tracked.deleted.push(pairID)
+      persist()
+    }
+    return
+  }
   const now = options.now ?? Date.now()
   tombstones.push({ ids: [pairID], deleted: [pairID], createdAt: now })
   prune(now)
