@@ -4,6 +4,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 export interface PendingPixelStage {
   readonly token: number
   readonly agentKey: string
+  readonly threadId: string
   readonly bot: ChatAgent | undefined
   readonly hasKnownMessages: boolean
 }
@@ -31,7 +32,15 @@ export function pixelStageKeyFor(agent: { id: string; kind?: string }): string {
 
 export function agentHasKnownMessages(bot: ChatAgent | undefined): boolean {
   if (!bot) return false
-  return Boolean(bot.lastMessage?.text?.trim() || (bot.threadCount ?? 0) > 0)
+  const mainThreadId = bot.kind === "main" ? "main" : bot.mainThreadId || bot.id
+  if (bot.lastMessage?.text?.trim()) {
+    return (
+      !bot.lastMessage.threadId ||
+      bot.lastMessage.threadId === mainThreadId ||
+      bot.kind === "main"
+    )
+  }
+  return (bot.threadCount ?? 0) > 0
 }
 
 export function claimPixelStage(agentId: string | null): void {
@@ -69,11 +78,14 @@ export function announceSidebarBurrowIfSwitching(agentId: string): void {
  */
 export function beginPixelStageSwitch(bot: ChatAgent | undefined): number {
   const agentKey = bot ? pixelStageKeyFor(bot) : "main"
+  const threadId =
+    !bot || bot.kind === "main" ? "main" : bot.mainThreadId || bot.id
   announceSidebarBurrowIfSwitching(agentKey)
   const token = ++nextPendingToken
   setPendingPixelStage({
     token,
     agentKey,
+    threadId,
     bot,
     hasKnownMessages: agentHasKnownMessages(bot),
   })

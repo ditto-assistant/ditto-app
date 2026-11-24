@@ -108,7 +108,7 @@ describe("pixelStage client-side switch coordination", () => {
         makeAgent("with-preview", {
           lastMessage: {
             at: new Date("2026-11-24T12:00:00Z"),
-            threadId: "t1",
+            threadId: "with-preview-main",
             text: "Hello",
             senderName: "Bot",
             fromSelf: false,
@@ -116,6 +116,20 @@ describe("pixelStage client-side switch coordination", () => {
         })
       )
     ).toBe(true)
+    expect(
+      agentHasKnownMessages(
+        makeAgent("secondary-only", {
+          threadCount: 2,
+          lastMessage: {
+            at: new Date("2026-11-24T12:00:00Z"),
+            threadId: "secondary-thread-99",
+            text: "Other thread",
+            senderName: "Bot",
+            fromSelf: false,
+          },
+        })
+      )
+    ).toBe(false)
   })
 
   it("resolves agents whose mainThreadId is empty using their agent id", () => {

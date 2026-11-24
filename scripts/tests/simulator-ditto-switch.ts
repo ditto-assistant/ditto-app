@@ -28,6 +28,7 @@ interface SwitchMetrics {
   compZootMs: number
   orbTransitions: string[]
   afterAgent: string
+  afterOrb: string
 }
 
 let failures = 0
@@ -65,24 +66,32 @@ async function runExpandedSuite(browser: Browser) {
       sel: ".bot-row__open:has(.pixel-avatar)",
       nth: 2,
       desc: "Ditto->Research",
+      expectedAgent: "sim-chat-agent",
+      expectedOrb: "Research agent",
       waitAfter: 600,
     },
     {
       sel: ".bot-row__open:has(.pixel-avatar)",
       nth: 0,
       desc: "Research->Ops",
+      expectedAgent: "sim-chat-agent-ops",
+      expectedOrb: "Ops agent",
       waitAfter: 600,
     },
     {
       sel: ".bot-primary__card",
       nth: 0,
       desc: "Ops->Ditto",
+      expectedAgent: "main",
+      expectedOrb: "Ditto",
       waitAfter: SLOW + 200,
     },
     {
       sel: ".bot-row__open:has(.pixel-avatar)",
       nth: 1,
       desc: "Ditto(settled)->Planning",
+      expectedAgent: "sim-chat-agent-planning",
+      expectedOrb: "Planning agent",
       waitAfter: 600,
     },
   ]
@@ -179,6 +188,7 @@ async function runExpandedSuite(browser: Browser) {
           }
           requestAnimationFrame(tick)
         })
+        const finalState = read()
         return {
           before: before.compAgent,
           targetName,
@@ -187,19 +197,32 @@ async function runExpandedSuite(browser: Browser) {
           compAgentMs,
           compZootMs,
           orbTransitions,
-          afterAgent: read().compAgent,
+          afterAgent: finalState.compAgent,
+          afterOrb: finalState.orbKey,
         }
       },
       { sel: step.sel, nth: step.nth, slowMs: SLOW }
     )) as SwitchMetrics
 
     console.log(
-      `[expanded] ${step.desc}: sidebar=${metrics.sidebarMs}ms orb=${metrics.orbMs}ms comp=${metrics.compAgentMs}ms zoot=${metrics.compZootMs}ms orbTransitions=${JSON.stringify(metrics.orbTransitions)}`
+      `[expanded] ${step.desc}: sidebar=${metrics.sidebarMs}ms orb=${metrics.orbMs}ms comp=${metrics.compAgentMs}ms zoot=${metrics.compZootMs}ms afterAgent=${metrics.afterAgent} orbTransitions=${JSON.stringify(metrics.orbTransitions)}`
     )
     assertBelow(`${step.desc} sidebar`, metrics.sidebarMs, MAX_MS)
     assertBelow(`${step.desc} orb`, metrics.orbMs, MAX_MS)
     assertBelow(`${step.desc} compAgent`, metrics.compAgentMs, MAX_MS)
     assertBelow(`${step.desc} compZoot`, metrics.compZootMs, ZOOT_MAX_MS)
+    if (metrics.afterAgent !== step.expectedAgent) {
+      console.error(
+        `FAIL ${step.desc} companion agent: expected ${step.expectedAgent}, got ${metrics.afterAgent}`
+      )
+      failures += 1
+    }
+    if (metrics.afterOrb !== step.expectedOrb) {
+      console.error(
+        `FAIL ${step.desc} sidebar orb: expected ${step.expectedOrb}, got ${metrics.afterOrb}`
+      )
+      failures += 1
+    }
     if (metrics.orbTransitions.length !== 1) {
       console.error(
         `FAIL ${step.desc} orb flicker: expected 1 transition, got ${JSON.stringify(metrics.orbTransitions)}`
@@ -346,15 +369,34 @@ async function runCollapsedRailSuite(browser: Browser) {
       }
       requestAnimationFrame(tick)
     })
-    return { orbMs, compMs, zootMs }
+    const after = read()
+    return {
+      orbMs,
+      compMs,
+      zootMs,
+      afterAgent: after.compAgent,
+      afterOrb: after.orb,
+    }
   }, SLOW)
 
   console.log(
-    `[collapsed-rail] Ditto->RailAg1: orb=${rail.orbMs}ms comp=${rail.compMs}ms zoot=${rail.zootMs}ms`
+    `[collapsed-rail] Ditto->RailAg1: orb=${rail.orbMs}ms comp=${rail.compMs}ms zoot=${rail.zootMs}ms afterAgent=${rail.afterAgent} afterOrb=${rail.afterOrb}`
   )
   assertBelow("collapsed-rail orb", rail.orbMs, MAX_MS)
   assertBelow("collapsed-rail comp", rail.compMs, MAX_MS)
   assertBelow("collapsed-rail zoot", rail.zootMs, ZOOT_MAX_MS)
+  if (rail.afterAgent !== "sim-chat-agent-ops") {
+    console.error(
+      `FAIL collapsed-rail companion agent: expected sim-chat-agent-ops, got ${rail.afterAgent}`
+    )
+    failures += 1
+  }
+  if (rail.afterOrb !== "Ops agent") {
+    console.error(
+      `FAIL collapsed-rail orb: expected Ops agent, got ${rail.afterOrb}`
+    )
+    failures += 1
+  }
   await ctx.close()
 }
 

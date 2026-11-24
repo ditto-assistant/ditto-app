@@ -326,7 +326,7 @@ import {
 } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { onRetryReplyRequest } from "@/lib/retryReply"
-import { activeBotFor } from "@/components/shell/activeBot"
+import { activeBotFor, isBotMainThread } from "@/components/shell/activeBot"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
@@ -3852,25 +3852,49 @@ export default function SendMessage(props: SendMessageProps) {
       coreColor: palette.core,
     }
   })
+  const cachedFeedHasMessages = (sessionId: string): boolean | undefined => {
+    const uid = authUser()?.uid
+    const kgID = resolvedActiveKgID()
+    if (!uid || kgID === undefined) return undefined
+    const cached = queryClient.getQueryData<{
+      pages?: { items?: unknown[] }[]
+    }>(["conversations", uid, kgID, sessionId])
+    if (!cached) return undefined
+    return (cached.pages ?? []).some((page) => (page.items?.length ?? 0) > 0)
+  }
   const pixelCompanionHasMessages = createMemo(() => {
     const preview = pendingPixelStage()
-    if (preview) return preview.hasKnownMessages
-    if (
+    if (preview) {
+      // Check the target thread's cached feed before falling back to directory
+      // metadata so a cached chat with messages never flashes bashful and an
+      // uncached chat never inherits the previous thread's messages.
+      const cached = cachedFeedHasMessages(preview.threadId)
+      if (cached !== undefined) return cached
+      return preview.hasKnownMessages
+    }
+    const active = activeThreadId()
+    const loading =
+      typeof isConversationLoading === "function" && isConversationLoading()
+    if (loading) {
+      const targetSession = active ?? MAIN_SESSION_ID
+      const cached = cachedFeedHasMessages(targetSession)
+      if (cached !== undefined) return cached
+      // Only consult agent-level metadata for the agent's main chat so a new
+      // empty secondary thread never inherits activity from another thread.
+      const bot = activePixelAgent()
+      const onMainChat =
+        !active ||
+        active === MAIN_SESSION_ID ||
+        (!!bot && isBotMainThread(bot, active))
+      if (!onMainChat) return false
+      const mainBot =
+        bot ?? (sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
+      return agentHasKnownMessages(mainBot)
+    }
+    return (
       typeof conversationMessages === "function" &&
       (conversationMessages()?.length ?? 0) > 0
-    ) {
-      return true
-    }
-    if (
-      typeof isConversationLoading === "function" &&
-      isConversationLoading()
-    ) {
-      const bot =
-        activePixelAgent() ??
-        (sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
-      return agentHasKnownMessages(bot)
-    }
-    return false
+    )
   })
 
   // The bot this composer talks to, by name, when it is not Main Ditto:
