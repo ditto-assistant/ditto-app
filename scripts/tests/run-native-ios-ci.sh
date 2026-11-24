@@ -32,13 +32,20 @@ trap cleanup EXIT
 
 if [[ -z "${IOS_SIMULATOR_ID:-}" ]]; then
   # Select an installed runtime, rather than depending on a runner's default
-  # booted device. This simulator belongs exclusively to this run.
+  # booted device. This simulator belongs exclusively to this run. Xcode 27
+  # also installs device-specific runtimes (e.g. iOS-27-2-iPhone19-4, which
+  # supports only iPhone Duo) at the same version, so only consider runtimes
+  # that support the device type created below.
+  IOS_DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro
   IOS_RUNTIME="$(xcrun simctl list runtimes available -j | python3 -c '
 import json, sys
-runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")]
+device_type = sys.argv[1]
+runtimes = [r for r in json.load(sys.stdin)["runtimes"]
+            if r["isAvailable"] and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
+            and any(t["identifier"] == device_type for t in r.get("supportedDeviceTypes", []))]
 print(max(runtimes, key=lambda r: tuple(map(int, r["version"].split("."))))["identifier"])
-')"
-  IOS_SIMULATOR_ID="$(xcrun simctl create DittoNativeKeyboardCI com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$IOS_RUNTIME")"
+' "$IOS_DEVICE_TYPE")"
+  IOS_SIMULATOR_ID="$(xcrun simctl create DittoNativeKeyboardCI "$IOS_DEVICE_TYPE" "$IOS_RUNTIME")"
   CREATED_SIMULATOR="$IOS_SIMULATOR_ID"
   xcrun simctl boot "$IOS_SIMULATOR_ID"
 fi
