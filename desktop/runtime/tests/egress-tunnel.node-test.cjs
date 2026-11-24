@@ -277,7 +277,13 @@ test("egress-env orders primary language fallback before secondary locales and d
     release: "10.0.22621",
     arch: "x64",
   })
-  assert.equal(win11_22h2.platformVersion, "14.0.0")
+  assert.equal(win11_22h2.platformVersion, "13.0.0")
+  const win11_23h2 = collectBrowserEnvironment({
+    nodePlatform: "win32",
+    release: "10.0.22631",
+    arch: "x64",
+  })
+  assert.equal(win11_23h2.platformVersion, "14.0.0")
   const win11_24h2 = collectBrowserEnvironment({
     nodePlatform: "win32",
     release: "10.0.26100",

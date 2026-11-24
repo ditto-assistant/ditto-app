@@ -45,7 +45,7 @@ export default function DesktopEgressController() {
 
     let tunnelConnected = false
     const off = api!.onStatus((status) => {
-      tunnelConnected = status.connected
+      tunnelConnected = !status.enabled || status.connected
       if (disposed) return
       if (status.enabled && status.state === "disconnected") {
         void connect()

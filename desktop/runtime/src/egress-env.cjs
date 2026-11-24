@@ -83,7 +83,7 @@ function collectBrowserEnvironment(overrides = {}) {
     platformVersion =
       build >= 26100
         ? "15.0.0"
-        : build >= 22621
+        : build >= 22631
           ? "14.0.0"
           : build >= 22000
             ? "13.0.0"

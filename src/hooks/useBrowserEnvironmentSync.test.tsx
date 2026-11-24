@@ -108,4 +108,48 @@ describe("BrowserEnvironmentSync", () => {
       expect(mocks.syncClientBrowserEnvironment).toHaveBeenCalledTimes(3)
     )
   })
+
+  it("queues a visibility sync while an upload is in flight and cleans up on unmount", async () => {
+    let resolveFirst!: () => void
+    mocks.syncClientBrowserEnvironment
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((r) => {
+            resolveFirst = r
+          })
+      )
+      .mockResolvedValue(undefined)
+
+    const { unmount } = render(() => <BrowserEnvironmentSync />)
+    await waitFor(() =>
+      expect(mocks.syncClientBrowserEnvironment).toHaveBeenCalledTimes(1)
+    )
+
+    // Change env and trigger visibilitychange while first upload is still pending.
+    mocks.state.env = {
+      ...mocks.state.env,
+      timezone: "Asia/Tokyo",
+      locale: "ja-JP",
+    }
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    })
+    document.dispatchEvent(new Event("visibilitychange"))
+
+    resolveFirst()
+    await waitFor(() =>
+      expect(mocks.syncClientBrowserEnvironment).toHaveBeenCalledTimes(2)
+    )
+    expect(mocks.syncClientBrowserEnvironment).toHaveBeenLastCalledWith(
+      mocks.state.env
+    )
+
+    // After unmount, visibilitychange no longer triggers sync.
+    unmount()
+    mocks.state.env = { ...mocks.state.env, timezone: "Australia/Sydney" }
+    document.dispatchEvent(new Event("visibilitychange"))
+    await Promise.resolve()
+    expect(mocks.syncClientBrowserEnvironment).toHaveBeenCalledTimes(2)
+  })
 })
