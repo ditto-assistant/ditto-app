@@ -541,11 +541,14 @@ func (s *sidecar) listFriends() ([]wireParticipant, error) {
 
 	channels, chErr := session.UserChannels()
 	if chErr != nil {
-		return nil, fmt.Errorf("list Discord direct messages for friends: %w", chErr)
-	}
-	for _, ch := range channels {
-		for _, recipient := range ch.Recipients {
-			addUser(recipient, "")
+		if len(friends) == 0 {
+			return nil, fmt.Errorf("list Discord direct messages for friends: %w", chErr)
+		}
+	} else {
+		for _, ch := range channels {
+			for _, recipient := range ch.Recipients {
+				addUser(recipient, "")
+			}
 		}
 	}
 

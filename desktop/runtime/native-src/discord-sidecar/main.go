@@ -395,8 +395,10 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		var input struct {
 			GuildID string `json:"guildId,omitempty"`
 		}
-		if len(params) > 0 {
-			_ = json.Unmarshal(params, &input)
+		if trimmed := strings.TrimSpace(string(params)); trimmed != "" && trimmed != "null" {
+			if err := json.Unmarshal(params, &input); err != nil {
+				return nil, fmt.Errorf("invalid emojis.list parameters: %w", err)
+			}
 		}
 		return s.listGuildEmojis(input.GuildID)
 	default:

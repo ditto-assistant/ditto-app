@@ -15,6 +15,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -724,7 +725,12 @@ export function LocalChatSurface(props: {
   const [threadSourceMsgId, setThreadSourceMsgId] = createSignal("")
   const [threadBusy, setThreadBusy] = createSignal(false)
   let loginTimer: ReturnType<typeof setTimeout> | undefined
+  let memberSearchTimer: ReturnType<typeof setTimeout> | undefined
   let loginGeneration = 0
+  onCleanup(() => {
+    clearTimeout(loginTimer)
+    clearTimeout(memberSearchTimer)
+  })
 
   const pollLogin = async (
     provider: LocalService,
@@ -782,6 +788,7 @@ export function LocalChatSurface(props: {
   createEffect(
     () => selection().conversation?.id,
     () => {
+      clearTimeout(memberSearchTimer)
       setActivePanel(null)
       setPins([])
       setPinsError("")
@@ -1387,7 +1394,10 @@ export function LocalChatSurface(props: {
               onInput={(e) => {
                 const value = e.currentTarget.value
                 setMemberQuery(value)
-                void loadMembers(value)
+                clearTimeout(memberSearchTimer)
+                memberSearchTimer = setTimeout(() => {
+                  void loadMembers(value)
+                }, 200)
               }}
             />
           </div>
