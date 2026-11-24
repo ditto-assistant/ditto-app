@@ -46,6 +46,11 @@ import { fetchConversationHistoryPage } from "@/api/conversationFeed"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
+  loadPendingDeletesForAccount,
+  rememberDeletedMessage,
+  withoutPendingDeletes,
+} from "@/lib/pendingMessageDeletes"
+import {
   COLLAPSE_AFTER_PAGES,
   retainHeadsOfUnwatchedFeeds,
   retainNewestPages,
@@ -2148,7 +2153,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   )
 
-  const messages = createMemo(() => {
+  const feedMessages = createMemo(() => {
     // A pending selected view may use stableMessages instead of rawMessages;
     // owner-cache reads still change retired body/placement evidence.
     conversationCacheVersion()
@@ -2322,6 +2327,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ...shownItems,
     ]
   })
+
+  // A deleted pair stays out of the feed whatever draws it again: an older
+  // page that was in flight when the delete landed writes back the pages it
+  // read when it started, and the delete endpoint answers 202 before the pair
+  // is gone, so a refresh right after it can still return the pair.
+  const messages = createMemo(() => withoutPendingDeletes(feedMessages()))
 
   // Once the conversation endpoint contains a command's durable pair, the
   // module-level bridge is no longer needed. Only finalized IDs are pruned:
@@ -2550,6 +2561,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         const uid = user()?.uid
         if (!memoryId || !uid) return
 
+        loadPendingDeletesForAccount(uid)
+        rememberDeletedMessage(memoryId)
         const targetKgID = event.detail.kgID ?? activeConversationGraphID()
         queryClient.setQueriesData(
           { queryKey: ["conversations", uid, targetKgID] },

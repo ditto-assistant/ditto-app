@@ -9,6 +9,7 @@ import {
   isUnsavedMessageId,
   linkPendingDeleteTurn,
   loadPendingDeletesForAccount,
+  rememberDeletedMessage,
   requestPendingMessageDelete,
   resetPendingMessageDeletesForTesting,
   setPendingDeleteHost,
@@ -358,5 +359,47 @@ describe("pending message deletes", () => {
     rememberMessageRenderKey("pair-8", "remote-turn-8")
     expect(isMessagePendingDelete("pair-8")).toBe(false)
     expect(cancelTurn).not.toHaveBeenCalled()
+  })
+})
+
+describe("deleted saved pairs", () => {
+  it("hides a deleted pair across reloads without deleting it again", async () => {
+    rememberDeletedMessage("pair-gone")
+    expect(isMessagePendingDelete("pair-gone")).toBe(true)
+    expect(
+      withoutPendingDeletes([{ id: "pair-gone" }, { id: "pair-kept" }])
+    ).toEqual([{ id: "pair-kept" }])
+
+    // A reload reads the tombstone back; it is already deleted, so nothing
+    // is sent to the server.
+    resetPendingMessageDeletesForTesting()
+    loadPendingDeletesForAccount("user-a")
+    await settle()
+    expect(isMessagePendingDelete("pair-gone")).toBe(true)
+    expect(mocks.deleteConversation).not.toHaveBeenCalled()
+
+    // Another account never sees it.
+    loadPendingDeletesForAccount("user-b")
+    expect(isMessagePendingDelete("pair-gone")).toBe(false)
+  })
+
+  it("ignores client-only ids and pairs it already tracks", () => {
+    rememberDeletedMessage("remote-turn")
+    expect(isMessagePendingDelete("remote-turn")).toBe(false)
+    rememberDeletedMessage("pair-twice")
+    rememberDeletedMessage("pair-twice")
+    expect(
+      JSON.parse(
+        localStorage.getItem("ditto:pending-message-deletes:user-a") ?? "[]"
+      )
+    ).toHaveLength(1)
+  })
+
+  it("expires with the other tombstones", () => {
+    const now = Date.now()
+    rememberDeletedMessage("pair-old", { now: now - 25 * 60 * 60 * 1000 })
+    resetPendingMessageDeletesForTesting()
+    loadPendingDeletesForAccount("user-a", now)
+    expect(isMessagePendingDelete("pair-old")).toBe(false)
   })
 })

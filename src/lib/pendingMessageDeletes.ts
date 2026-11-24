@@ -17,6 +17,11 @@
 //
 // Every rename of a turn's id goes through `rememberMessageRenderKey`, which
 // is how a tombstone follows a row from one id to the next.
+//
+// A saved pair deleted from the feed gets a tombstone too
+// (`rememberDeletedMessage`), already marked deleted: the delete endpoint
+// answers before the pair is gone and a page fetch in flight writes back the
+// rows it read earlier, so without it the row came back (2026-11-24).
 
 import { createSignal } from "solid-js"
 import { deleteConversation } from "@/api/userContent"
@@ -333,6 +338,24 @@ export function requestPendingMessageDelete(
     for (const alias of entry.ids)
       if (!isUnsavedMessageId(alias)) startPairDelete(entry, alias)
   } else for (const alias of entry.ids) follow(entry, alias)
+}
+
+/**
+ * Hide a saved pair the server has accepted a delete for. The delete endpoint
+ * answers before the pair is gone, and a page fetch already in flight writes
+ * back the rows it read before the delete, so either can draw the pair again;
+ * this tombstone keeps it out of the feed until it expires.
+ */
+export function rememberDeletedMessage(
+  pairID: string,
+  options: { now?: number } = {}
+): void {
+  if (!pairID || isUnsavedMessageId(pairID) || findTombstone(pairID)) return
+  const now = options.now ?? Date.now()
+  tombstones.push({ ids: [pairID], deleted: [pairID], createdAt: now })
+  prune(now)
+  persist()
+  bump()
 }
 
 /** Record that `newId` is the same turn as the tombstoned `knownId`. */
