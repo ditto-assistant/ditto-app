@@ -1141,7 +1141,9 @@ export default function PixelAvatar(props: PixelAvatarProps) {
   const uid = `pxa-${createUniqueId()}`
   const [root, setRoot] = createSignal<HTMLSpanElement>()
   const visible = createOnScreen(root)
-  preloadMemoryOrbSprites()
+  createEffect(visible, (onScreen) => {
+    if (onScreen) preloadMemoryOrbSprites()
+  })
 
   const prefersReducedMotion = () =>
     typeof window !== "undefined" &&

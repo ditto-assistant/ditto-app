@@ -52,13 +52,24 @@ export function announceSidebarBurrow(agentId: string): void {
 }
 
 /**
+ * Announces a sidebar burrow only when switching to a different agent than the
+ * one currently staged or pending, so navigating between threads of the same
+ * agent does not re-burrow an already-staged companion.
+ */
+export function announceSidebarBurrowIfSwitching(agentId: string): void {
+  const current = pendingPixelStage()?.agentKey ?? stagedPixelAgentId()
+  if (current === agentId) return
+  announceSidebarBurrow(agentId)
+}
+
+/**
  * Starts a client-side sidebar → bottom-right stage switch on the click frame
  * itself, before any deferred navigation or conversation fetch runs. Returns a
  * token that the caller clears once the real navigation commits or cancels.
  */
 export function beginPixelStageSwitch(bot: ChatAgent | undefined): number {
   const agentKey = bot ? pixelStageKeyFor(bot) : "main"
-  announceSidebarBurrow(agentKey)
+  announceSidebarBurrowIfSwitching(agentKey)
   const token = ++nextPendingToken
   setPendingPixelStage({
     token,
@@ -84,5 +95,6 @@ export function resetPixelStage(): void {
   setStagedPixelAgentId(null)
   setPendingPixelStage(null)
   lastBurrow = null
-  nextPendingToken = 0
+  // Keep nextPendingToken monotonic across resets so stale tokens held from
+  // before a reset can never collide with and clear a newer switch preview.
 }

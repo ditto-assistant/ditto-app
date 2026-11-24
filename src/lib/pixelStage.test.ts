@@ -4,7 +4,9 @@ import type { ChatAgent } from "@/api/chatAgents"
 import { activeBotFor } from "@/components/shell/activeBot"
 import {
   agentHasKnownMessages,
+  announceSidebarBurrowIfSwitching,
   beginPixelStageSwitch,
+  claimPixelStage,
   clearPendingPixelStage,
   latestSidebarBurrow,
   pendingPixelStage,
@@ -65,6 +67,34 @@ describe("pixelStage client-side switch coordination", () => {
     clearPendingPixelStage(token2)
     flush()
     expect(pendingPixelStage()).toBeNull()
+  })
+
+  it("keeps pending tokens monotonic across resets and skips burrow announcements for an already-staged agent", () => {
+    const ops = makeAgent("ops", { name: "Ops" })
+    const research = makeAgent("research", { name: "Research" })
+
+    const beforeResetToken = beginPixelStageSwitch(ops)
+    flush()
+    resetPixelStage()
+    flush()
+
+    const afterResetToken = beginPixelStageSwitch(research)
+    flush()
+    expect(afterResetToken).not.toBe(beforeResetToken)
+    clearPendingPixelStage(beforeResetToken)
+    flush()
+    expect(pendingPixelStage()?.agentKey).toBe("research")
+    clearPendingPixelStage(afterResetToken)
+    flush()
+
+    resetPixelStage()
+    claimPixelStage("ops")
+    flush()
+    announceSidebarBurrowIfSwitching("ops")
+    expect(latestSidebarBurrow()).toBeNull()
+
+    announceSidebarBurrowIfSwitching("research")
+    expect(latestSidebarBurrow()?.agentId).toBe("research")
   })
 
   it("detects known messages from agent metadata before history loads", () => {

@@ -1508,9 +1508,10 @@ describe("BotSidebar", () => {
     expect(latestSidebarBurrow()?.agentId).toBe("ops")
 
     // Wait for afterNextPaint to run the deferred navigation and clear the preview.
-    await new Promise((resolve) => setTimeout(resolve, 40))
-    flush()
-    expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
-    expect(pendingPixelStage()).toBeNull()
+    await vi.waitFor(() => {
+      flush()
+      expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+      expect(pendingPixelStage()).toBeNull()
+    })
   })
 })

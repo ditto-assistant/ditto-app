@@ -33,7 +33,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { activeChatEmote, memoryOrbPulseCount } from "@/lib/chatEmote"
 import {
-  announceSidebarBurrow,
+  announceSidebarBurrowIfSwitching,
   beginPixelStageSwitch,
   clearPendingPixelStage,
   pendingPixelStage,
@@ -540,7 +540,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   }
   const openRecent = (agent: ChatAgent, session: Session): void => {
     dropPendingOpen()
-    announceSidebarBurrow(pixelStageKeyFor(agent))
+    announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
     threads.registerThreadMetadata(session, [agent])
     surfaces.openThread(session.id)
     props.onNavigate?.()
@@ -1270,7 +1270,7 @@ function BotThreads(props: {
   const open = (session: Session): void => {
     props.onBeforeOpen?.()
     const current = agent()
-    if (current) announceSidebarBurrow(pixelStageKeyFor(current))
+    if (current) announceSidebarBurrowIfSwitching(pixelStageKeyFor(current))
     threads.registerThreadMetadata(session, current ? [current] : undefined)
     surfaces.openThread(session.id)
     props.onNavigate?.()

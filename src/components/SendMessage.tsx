@@ -4085,7 +4085,11 @@ export default function SendMessage(props: SendMessageProps) {
   // - Detects streams started on other devices
   // - Handles completion for streams detected via polling
   createEffect(
-    () => !streamStatusQuery.isPending && latestQueryData(streamStatusQuery),
+    () => {
+      if (streamStatusQuery.isPending) return false
+      void streamStatusQuery.dataUpdatedAt
+      return latestQueryData(streamStatusQuery)
+    },
     (status, previous) => {
       if (previous === undefined) return
       if (!status) return

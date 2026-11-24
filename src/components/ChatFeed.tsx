@@ -1229,11 +1229,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       mainSurface() === "chat" &&
       activeKgID() !== undefined
   )
-  const foldedThreads = createMemo<FoldedThreadMarker[]>(() =>
-    foldThreadsEnabled() && foldedAgentID()
-      ? foldedThreadMarkers(latestQueryData(agentAllThreads)?.items ?? [])
-      : []
-  )
+  const foldedThreads = createMemo<FoldedThreadMarker[]>(() => {
+    if (!foldThreadsEnabled() || !foldedAgentID()) return []
+    void agentAllThreads.dataUpdatedAt
+    return foldedThreadMarkers(latestQueryData(agentAllThreads)?.items ?? [])
+  })
   const [openedFromPill, setOpenedFromPill] = createSignal<{
     threadId: string
     mainThreadId: string
