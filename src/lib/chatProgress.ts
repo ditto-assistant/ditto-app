@@ -219,13 +219,20 @@ export function applyChatProgressEvent(
   const activeAliases = activeTurnKeysByScope.get(key)
 
   if (incomingKeys.length > 0) {
+    const matchesActive = setsOverlap(activeAliases, incomingKeys)
     const terminated = terminatedTurnsByScope.get(key)
-    if (terminated && incomingKeys.some((k) => terminated.has(k))) {
+    if (
+      !matchesActive &&
+      terminated &&
+      incomingKeys.some((k) => terminated.has(k))
+    ) {
       return null
     }
     if (activeAliases && activeAliases.size > 0) {
-      if (setsOverlap(activeAliases, incomingKeys)) {
-        for (const k of incomingKeys) activeAliases.add(k)
+      if (matchesActive) {
+        for (const k of incomingKeys) {
+          if (!terminated?.has(k)) activeAliases.add(k)
+        }
       } else {
         // A newer turn with a missed `stream.start` can claim the scope when
         // the previous active turn has no live progress (already cleared) or

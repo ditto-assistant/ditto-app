@@ -341,4 +341,38 @@ describe("chatProgress store", () => {
       vi.useRealTimers()
     }
   })
+
+  it("accepts a live-turn frame carrying an active alias alongside a terminated alias without re-admitting terminated-only frames", () => {
+    beginChatProgressTurn("thread-mix", "kg-1", "old-alias")
+    clearChatProgress("thread-mix", "kg-1", {
+      suppressUntilStart: true,
+      turnKey: "old-alias",
+    })
+
+    beginChatProgressTurn("thread-mix", "kg-1", "live-turn")
+    applyChatProgressEvent(
+      "thread-mix",
+      "kg-1",
+      { summary: "Live turn running", icons: ["gmail"], seq: 1 },
+      ["old-alias", "live-turn"]
+    )
+    flush()
+    expect(activeChatProgress("thread-mix", "kg-1")?.summary).toBe(
+      "Live turn running"
+    )
+
+    // Terminated-only frames (including newly paired unattached aliases) stay rejected.
+    clearChatProgress("thread-mix", "kg-1", {
+      suppressUntilStart: true,
+      turnKey: "live-turn",
+    })
+    applyChatProgressEvent(
+      "thread-mix",
+      "kg-1",
+      { summary: "Late frame for cleared turn", icons: ["gmail"], seq: 2 },
+      ["late-stream-id", "live-turn"]
+    )
+    flush()
+    expect(activeChatProgress("thread-mix", "kg-1")).toBeUndefined()
+  })
 })
