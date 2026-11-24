@@ -1,10 +1,18 @@
+import { createHash } from "node:crypto"
+import { existsSync, readdirSync } from "node:fs"
 import { createRequire } from "node:module"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
+import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import WebSocket, { WebSocketServer } from "ws"
 import { DesktopIdentity } from "./identityService"
-import { callTailnetPeer, parseTailnetPairingUrl } from "./tailnet"
+import {
+  callTailnetPeer,
+  parseTailnetPairingUrl,
+  TAILNET_UPLOAD_PATH,
+  uploadTailnetFile,
+} from "./tailnet"
 import { FakeTailscale, harness, type Harness, tempDir } from "./testSupport"
 
 const KEY_A = "ditto_mcp_aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -232,6 +240,208 @@ describe("tailnet pairing between two computers", () => {
     await studio.identity.dispatch("account.sign-out", ["uid-a"])
     expect(studio.tailscale.offs).toEqual([47443])
     expect(studio.vault.readSecret("uid-a", "tailnet-grants")).toBeNull()
+  })
+
+  it("streams authenticated uploads with SHA-256 verification, isolates peers, and dispatches/cancels remote tasks", async () => {
+    const receivedTasks: {
+      taskId: string
+      attachmentPaths: string[]
+      signal: AbortSignal
+      updateStatus: (update: {
+        status: "running" | "completed" | "failed"
+        detail?: string
+      }) => void
+    }[] = []
+    const studioDir = tempDir("ditto-studio-upload-")
+    const studioTailscale = new FakeTailscale("studio.tail0.ts.net")
+    await studioTailscale.start()
+    const studio = harness({
+      dir: studioDir.path,
+      tailscale: studioTailscale,
+      maxTailnetUploadBytes: 1024,
+      onRemoteTask: ({ taskId, attachments, signal, updateStatus }) => {
+        receivedTasks.push({
+          taskId,
+          attachmentPaths: attachments.map((a) => a.filePath),
+          signal,
+          updateStatus,
+        })
+        return { status: "running", detail: "dispatched to local runtime" }
+      },
+    })
+    studio.vault.saveKey("uid-a", KEY_A, "https://api.heyditto.test")
+    await studio.identity.dispatch("account.set-active", ["uid-a"])
+    cleanup.push(
+      () => studioDir.remove(),
+      () => studioTailscale.stop(),
+      () => studio.identity.close()
+    )
+
+    const phoneA = await machine("phone-a", "uid-a", KEY_A)
+    const phoneB = await machine("phone-b", "uid-a", KEY_A)
+    await studio.identity.dispatch("tailnet.enroll", [CONSENT])
+
+    const pairedA = (await phoneA.identity.dispatch("tailnet.pair", [
+      await pairingLink(studio),
+    ])) as { tailnet: { peers: { id: string }[] } }
+    const peerAId = pairedA.tailnet.peers[0].id
+
+    const pairedB = (await phoneB.identity.dispatch("tailnet.pair", [
+      await pairingLink(studio),
+    ])) as { tailnet: { peers: { id: string }[] } }
+    const peerBId = pairedB.tailnet.peers[0].id
+
+    // Unauthenticated uploads are rejected with 401.
+    const unauthRes = await fetch(
+      `http://127.0.0.1:${studioTailscale.proxyPort}${TAILNET_UPLOAD_PATH}`,
+      { method: "POST", body: new Uint8Array([1, 2, 3]) }
+    )
+    expect(unauthRes.status).toBe(401)
+
+    // Stream a valid video clip with SHA-256 verification.
+    const videoBytes = new Uint8Array(512).fill(0x42)
+    const videoSha = createHash("sha256").update(videoBytes).digest("hex")
+    const receipt = (await phoneA.identity.dispatch("tailnet.upload", [
+      peerAId,
+      videoBytes,
+      { mimeType: "video/mp4", sha256: videoSha },
+    ])) as { uploadId: string; bytes: number; sha256: string; mimeType: string }
+    expect(receipt.bytes).toBe(512)
+    expect(receipt.sha256).toBe(videoSha)
+    expect(receipt.mimeType).toBe("video/mp4")
+
+    // Checksum mismatch returns an error and leaves no partial file behind.
+    await expect(
+      phoneA.identity.dispatch("tailnet.upload", [
+        peerAId,
+        videoBytes,
+        { mimeType: "video/mp4", sha256: "0".repeat(64) },
+      ])
+    ).rejects.toThrow(/checksum/)
+
+    // Oversized payload (> 1024 bytes test cap) is rejected with 413.
+    await expect(
+      phoneA.identity.dispatch("tailnet.upload", [
+        peerAId,
+        new Uint8Array(2048),
+        { mimeType: "video/mp4" },
+      ])
+    ).rejects.toThrow(/size limit/)
+
+    // Streaming ReadableStream upload works end-to-end too.
+    const rawPeerA = (
+      phoneA.identity as unknown as {
+        readPeers(uid: string): { httpBaseUrl: string; token: string }[]
+      }
+    ).readPeers("uid-a")[0]
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([10, 20]))
+        controller.enqueue(new Uint8Array([30, 40]))
+        controller.close()
+      },
+    })
+    const streamed = await uploadTailnetFile(rawPeerA, stream, {
+      mimeType: "image/png",
+    })
+    expect(streamed.bytes).toBe(4)
+
+    // Cross-peer isolation: phone B cannot reference phone A's uploadId.
+    await expect(
+      phoneB.identity.dispatch("tailnet.request", [
+        peerBId,
+        "tasks.dispatch",
+        { prompt: "Inspect stolen video", uploadIds: [receipt.uploadId] },
+      ])
+    ).rejects.toThrow(/not found/)
+
+    // Phone A dispatches a remote task referencing its verified uploads.
+    const dispatched = (await phoneA.identity.dispatch("tailnet.request", [
+      peerAId,
+      "tasks.dispatch",
+      {
+        prompt: "Summarize this screen recording",
+        title: "Mobile clip review",
+        engine: "t3",
+        uploadIds: [receipt.uploadId, streamed.uploadId],
+      },
+    ])) as {
+      taskId: string
+      status: string
+      attachments: { uploadId: string; bytes: number }[]
+    }
+    expect(dispatched.status).toBe("running")
+    expect(dispatched.attachments).toHaveLength(2)
+    expect(receivedTasks).toHaveLength(1)
+    expect(existsSync(receivedTasks[0].attachmentPaths[0])).toBe(true)
+
+    // Phone B cannot read or cancel Phone A's task.
+    await expect(
+      phoneB.identity.dispatch("tailnet.request", [
+        peerBId,
+        "tasks.status",
+        { taskId: dispatched.taskId },
+      ])
+    ).rejects.toThrow(/Task not found/)
+
+    // Phone A checks status and cancels its task.
+    const status = (await phoneA.identity.dispatch("tailnet.request", [
+      peerAId,
+      "tasks.status",
+      { taskId: dispatched.taskId },
+    ])) as { status: string }
+    expect(status.status).toBe("running")
+
+    // Phone A cancels its first task, which aborts its signal and releases its uploads.
+    const uploadedPath = receivedTasks[0].attachmentPaths[0]
+    expect(existsSync(uploadedPath)).toBe(true)
+    const cancelled = (await phoneA.identity.dispatch("tailnet.request", [
+      peerAId,
+      "tasks.cancel",
+      { taskId: dispatched.taskId },
+    ])) as { status: string }
+    expect(cancelled.status).toBe("cancelled")
+    expect(receivedTasks[0].signal.aborted).toBe(true)
+    expect(existsSync(uploadedPath)).toBe(false)
+
+    // A second task can transition asynchronously to completed via updateStatus,
+    // and terminal statuses are sticky against later updates.
+    const second = (await phoneA.identity.dispatch("tailnet.request", [
+      peerAId,
+      "tasks.dispatch",
+      { prompt: "Run quick build check", engine: "local" },
+    ])) as { taskId: string; status: string }
+    expect(second.status).toBe("running")
+    receivedTasks[1].updateStatus({ status: "completed", detail: "all green" })
+    receivedTasks[1].updateStatus({ status: "running", detail: "stale update" })
+    const completedStatus = (await phoneA.identity.dispatch("tailnet.request", [
+      peerAId,
+      "tasks.status",
+      { taskId: second.taskId },
+    ])) as { status: string; detail?: string }
+    expect(completedStatus.status).toBe("completed")
+    expect(completedStatus.detail).toBe("all green")
+
+    // Revoking phone A purges any remaining unattached uploads from disk too.
+    const extraReceipt = (await phoneA.identity.dispatch("tailnet.upload", [
+      peerAId,
+      new Uint8Array([9, 8, 7]),
+      { mimeType: "application/octet-stream" },
+    ])) as { uploadId: string }
+    const peerUploadDir = join(
+      studio.vault.privateDir("uid-a", "tailnet-uploads"),
+      peerAId
+    )
+    expect(existsSync(join(peerUploadDir, `${extraReceipt.uploadId}.bin`))).toBe(true)
+    await studio.identity.dispatch("tailnet.revoke", [peerAId])
+    expect(existsSync(join(peerUploadDir, `${extraReceipt.uploadId}.bin`))).toBe(false)
+    // No .part temp files left in the uploads root.
+    const uploadsRoot = join(studio.vault.privateDir("uid-a", "tailnet-uploads"))
+    if (existsSync(uploadsRoot)) {
+      for (const entry of readdirSync(uploadsRoot)) {
+        expect(entry).not.toMatch(/\.part$/)
+      }
+    }
   })
 })
 
