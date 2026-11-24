@@ -96,7 +96,8 @@ export function useSidebarContextMenus() {
     successLabel: string
   ) => {
     try {
-      await getDeps().threads.markAllSidebarRead(request)
+      const result = await getDeps().threads.markAllSidebarRead(request)
+      if (!result) return
       toast.success(successLabel)
     } catch (error) {
       notifyError(error, t, {
@@ -115,8 +116,9 @@ export function useSidebarContextMenus() {
     try {
       const params = new URLSearchParams()
       if (graph) params.set("kg", graph)
+      const qs = params.toString()
       const session = await fetchDittoAPIOrThrow(
-        `/api/v3/users/${encodeURIComponent(principal.uid)}/sessions/${encodeURIComponent(threadId)}${params.size ? `?${params}` : ""}`,
+        `/api/v3/users/${encodeURIComponent(principal.uid)}/sessions/${encodeURIComponent(threadId)}${qs ? `?${qs}` : ""}`,
         SessionSchema,
         { user: principal }
       )
@@ -341,22 +343,29 @@ export function useSidebarContextMenus() {
     const isMain = agent.kind === "main"
     const name = isMain ? t(msg("Ditto")) : agent.name || t(msg("Agent"))
     const unread = agent.unreadMessages ?? 0
-    const hasUnread = unread > 0 || (agent.unreadChats ?? 0) > 0
+    const unreadChats = agent.unreadChats ?? 0
+    const hasUnread = unread > 0 || unreadChats > 0
     const mainThreadId = isMain
       ? agent.mainThreadId || "main"
       : agent.mainThreadId || agent.id
     const agentId = isMain ? "main" : agent.id
 
+    const subtitle =
+      unread > 0
+        ? unread === 1
+          ? t(msg("1 unread message"))
+          : t(msg("{{count}} unread messages"), { count: unread })
+        : unreadChats > 0
+          ? unreadChats === 1
+            ? t(msg("1 unread chat"))
+            : t(msg("{{count}} unread chats"), { count: unreadChats })
+          : undefined
+
     const entries: ContextMenuEntry[] = [
       {
         kind: "header",
         label: name,
-        subtitle:
-          unread > 0
-            ? unread === 1
-              ? t(msg("1 unread message"))
-              : t(msg("{{count}} unread messages"), { count: unread })
-            : undefined,
+        subtitle,
       },
       {
         kind: "item",
@@ -462,6 +471,7 @@ export function useSidebarContextMenus() {
   ) => {
     const deps = getDeps()
     const title = session.title?.trim() || t(msg("Chat"))
+    const isMain = options?.isMain ?? isMainThread(session)
     const unread = deps.threads.isThreadUnread(session)
     const connected = isConnectedChatSession(session)
 
@@ -473,14 +483,10 @@ export function useSidebarContextMenus() {
           action: pinned ? "pin" : "unpin",
           entry: "v2_context_menu",
         })
-        toast.success(
-          pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned"))
-        )
+        toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
       } catch {
         toast.error(
-          pinned
-            ? t(msg("Failed to pin chat"))
-            : t(msg("Failed to unpin chat"))
+          pinned ? t(msg("Failed to pin chat")) : t(msg("Failed to unpin chat"))
         )
       }
     }
@@ -572,7 +578,7 @@ export function useSidebarContextMenus() {
         icon: () => <BrandIcon name="pin" />,
         onSelect: togglePinned,
       },
-      ...(!options?.isMain && !connected
+      ...(!isMain && !connected
         ? [
             {
               kind: "item" as const,
@@ -605,7 +611,7 @@ export function useSidebarContextMenus() {
         icon: () => <BrandIcon name="link" />,
         onSelect: () => copyLink(session.id),
       },
-      ...(!options?.isMain
+      ...(!isMain
         ? [
             { kind: "separator" as const },
             {

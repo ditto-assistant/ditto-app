@@ -12,6 +12,7 @@ import {
 } from "@/components/shell/AppIcons"
 import {
   type ContextMenuEntry,
+  shouldAllowNativeContextMenu,
   useContextMenu,
 } from "@/components/ui/context-menu"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
@@ -36,6 +37,7 @@ export type MessageContextMenuInput = {
   canCopy: boolean
   canCopyUnformatted?: boolean
   plainTextSource?: string
+  getPlainTextSource?: () => string | Promise<string>
   canEdit?: boolean
   canDelete?: boolean
   hideDelete?: boolean
@@ -87,6 +89,10 @@ export function useMessageContextMenu() {
     ) {
       return false
     }
+    // Check native-menu guard before resolving providers or triggering full-text loads.
+    if (shouldAllowNativeContextMenu(event)) {
+      return false
+    }
 
     const deps = getDeps()
     input.onBeforeOpen?.()
@@ -123,9 +129,8 @@ export function useMessageContextMenu() {
     if (
       !input.isUser &&
       input.canCopyUnformatted &&
-      input.plainTextSource?.trim()
+      (input.getPlainTextSource || input.plainTextSource?.trim())
     ) {
-      const source = input.plainTextSource
       entries.push({
         kind: "item",
         id: "copy-unformatted",
@@ -134,10 +139,17 @@ export function useMessageContextMenu() {
         disabled: input.isOptimistic,
         onSelect: async () => {
           triggerHaptic(HapticPattern.Light)
-          const plain = markdownSourceToPlainText(source)
-          if (plain && (await copyTextToClipboard(plain))) {
-            toast.success(t(msg("Copied to clipboard")))
-          } else {
+          try {
+            const source = input.getPlainTextSource
+              ? await input.getPlainTextSource()
+              : (input.plainTextSource ?? "")
+            const plain = markdownSourceToPlainText(source)
+            if (plain && (await copyTextToClipboard(plain))) {
+              toast.success(t(msg("Copied to clipboard")))
+            } else {
+              toast.error(t(msg("Failed to copy to clipboard")))
+            }
+          } catch {
             toast.error(t(msg("Failed to copy to clipboard")))
           }
         },

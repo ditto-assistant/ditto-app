@@ -37,14 +37,20 @@ async function main() {
   for (let i = 0; i < 4; i++) {
     if (!(await page.locator('[data-slot="dialog-overlay"]').count())) break
     await page.keyboard.press("Escape")
-    await page.locator('[data-slot="dialog-overlay"]').first().waitFor({
-      state: "detached",
-      timeout: 2_000,
-    }).catch(() => {})
+    await page
+      .locator('[data-slot="dialog-overlay"]')
+      .first()
+      .waitFor({
+        state: "detached",
+        timeout: 2_000,
+      })
+      .catch(() => {})
   }
 
   // Wait for sidebar chat apps or agents to render.
-  const appRow = page.locator(".bot-chat-apps .bot-row__open[data-unread]").first()
+  const appRow = page
+    .locator(".bot-chat-apps .bot-row__open[data-unread]")
+    .first()
   await appRow.waitFor({ state: "visible", timeout: 30_000 })
 
   // 1. Right-click unread messaging app in expanded sidebar -> Mark all read.
@@ -58,7 +64,10 @@ async function main() {
   const box = await menu.boundingBox()
   assert(box, "context menu must have a bounding box")
   assert(
-    box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 860,
+    box.x >= 0 &&
+      box.y >= 0 &&
+      box.x + box.width <= 1280 &&
+      box.y + box.height <= 860,
     `context menu clipped off-screen: ${JSON.stringify(box)}`
   )
   await page.screenshot({ path: `${OUT}/sidebar-app-context-menu.png` })
@@ -95,7 +104,9 @@ async function main() {
   )
 
   // 4. Collapse sidebar to StudioRail and right-click Launcher & an app on the rail.
-  const toggleSidebar = page.getByRole("button", { name: "Collapse sidebar" }).first()
+  const toggleSidebar = page
+    .getByRole("button", { name: "Collapse sidebar" })
+    .first()
   await toggleSidebar.waitFor({ state: "visible", timeout: 5_000 })
   await toggleSidebar.click()
   const rail = page.locator(".studio-rail")

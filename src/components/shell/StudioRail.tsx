@@ -301,13 +301,24 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     }
   )
 
-  const openApp = (provider: string): void => {
+  const ensureChatsPrimarySurface = (): void => {
     if (
       !shouldShowChatHistory(mainSurface()) ||
       mainSurface() === "temporary"
-    )
+    ) {
       surfaces.openPrimary("chats")
+    }
+  }
+
+  const openApp = (provider: string): void => {
+    ensureChatsPrimarySurface()
     setSidebarDrill({ kind: "app", provider })
+    navigation.openSidebar()
+  }
+
+  const openAgentHistory = (agent: ChatAgent): void => {
+    ensureChatsPrimarySurface()
+    setSidebarDrill({ kind: "agent", agent })
     navigation.openSidebar()
   }
 
@@ -324,10 +335,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             onContextMenu={(event) =>
               contextMenus.openAgentContextMenu(event, main(), {
                 onOpen: () => openBot(main()),
-                onShowHistory: () => {
-                  setSidebarDrill({ kind: "agent", agent: main() })
-                  navigation.openSidebar()
-                },
+                onShowHistory: () => openAgentHistory(main()),
               })
             }
           >
@@ -373,10 +381,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             onContextMenu={(event) =>
               contextMenus.openAgentContextMenu(event, agent(), {
                 onOpen: () => openBot(agent()),
-                onShowHistory: () => {
-                  setSidebarDrill({ kind: "agent", agent: agent() })
-                  navigation.openSidebar()
-                },
+                onShowHistory: () => openAgentHistory(agent()),
               })
             }
           >

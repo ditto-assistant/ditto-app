@@ -102,22 +102,33 @@ describe("shouldAllowNativeContextMenu", () => {
     }
   })
 
-  it("allows native menu when user has an active text selection", () => {
+  it("allows native menu when selection intersects the target, but not on unrelated controls", () => {
     const p = document.createElement("p")
     p.textContent = "Selectable message text"
+    const sidebarBtn = document.createElement("button")
+    sidebarBtn.textContent = "Slack"
     document.body.appendChild(p)
+    document.body.appendChild(sidebarBtn)
+
     const range = document.createRange()
     range.selectNodeContents(p)
     const selection = window.getSelection()
     selection?.removeAllRanges()
     selection?.addRange(range)
 
-    const event = new MouseEvent("contextmenu", {
+    const onSelected = new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,
     })
-    Object.defineProperty(event, "target", { value: p })
-    expect(shouldAllowNativeContextMenu(event)).toBe(true)
+    Object.defineProperty(onSelected, "target", { value: p })
+    expect(shouldAllowNativeContextMenu(onSelected)).toBe(true)
+
+    const onUnrelated = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    })
+    Object.defineProperty(onUnrelated, "target", { value: sidebarBtn })
+    expect(shouldAllowNativeContextMenu(onUnrelated)).toBe(false)
   })
 
   it("intercepts ordinary right-click on a regular button", () => {

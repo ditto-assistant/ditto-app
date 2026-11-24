@@ -957,9 +957,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               canCopy:
                 !isAndroidExplicitContentHidden() &&
                 getMessageText().trim().length > 0,
-              canCopyUnformatted:
-                hasCopyableRenderedMarkdown() && actionText() !== undefined,
-              plainTextSource: actionText() ?? "",
+              canCopyUnformatted: hasCopyableRenderedMarkdown(),
+              getPlainTextSource: () => actionText() ?? getFullMessageText(),
               canEdit: canEdit(),
               canDelete: canDelete(),
               hideDelete: rawProps.hideActions?.delete,

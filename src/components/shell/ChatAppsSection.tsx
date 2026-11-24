@@ -23,6 +23,13 @@ export default function ChatAppsSection(props: {
   const t = useT()
   const contextMenus = useSidebarContextMenus()
 
+  const openApp = (provider: string, anchor: HTMLElement | null) => {
+    // Open the app's chats at their header, not at the offset the pane was scrolled to.
+    const scroller = anchor?.closest(".studio-sidebar-scroll")
+    if (scroller) scroller.scrollTop = 0
+    setSidebarDrill({ kind: "app", provider })
+  }
+
   return (
     <Show when={props.apps().length}>
       <section class="bot-chat-apps" aria-label={t(msg("Chat apps"))}>
@@ -39,24 +46,13 @@ export default function ChatAppsSection(props: {
                   type="button"
                   class="bot-row__open"
                   data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
-                  onClick={(event) => {
-                    // Open the app's chats at their header, not at the
-                    // offset the pane was scrolled to.
-                    const scroller = event.currentTarget.closest(
-                      ".studio-sidebar-scroll"
-                    )
-                    if (scroller) scroller.scrollTop = 0
-                    setSidebarDrill({ kind: "app", provider: app().provider })
-                  }}
-                  onContextMenu={(event) =>
+                  onClick={(event) => openApp(app().provider, event.currentTarget)}
+                  onContextMenu={(event) => {
+                    const anchor = event.currentTarget
                     contextMenus.openAppContextMenu(event, app(), {
-                      onOpen: () =>
-                        setSidebarDrill({
-                          kind: "app",
-                          provider: app().provider,
-                        }),
+                      onOpen: () => openApp(app().provider, anchor),
                     })
-                  }
+                  }}
                 >
                   <span class="bot-row__logo" aria-hidden="true">
                     <ConnectorLogo provider={app().provider} size={20} />

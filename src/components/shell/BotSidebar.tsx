@@ -707,6 +707,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 onClick={() => openRecent(row.agent, session())}
                 onContextMenu={(event) =>
                   contextMenus.openThreadContextMenu(event, session(), {
+                    isMain:
+                      session().id === row.agent.mainThreadId ||
+                      session().id === row.agent.id,
                     onOpen: () => openRecent(row.agent, session()),
                     onNavigate: props.onNavigate,
                   })
@@ -967,8 +970,13 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               props.onNavigate?.()
                             }}
                             onContextMenu={(event) => {
-                              const targetSession = sessionById().get(threadId)
-                              if (!targetSession) return
+                              const targetSession =
+                                sessionById().get(threadId) ??
+                                ({
+                                  id: threadId,
+                                  title: "",
+                                  status: "active",
+                                } as Session)
                               contextMenus.openThreadContextMenu(
                                 event,
                                 targetSession,

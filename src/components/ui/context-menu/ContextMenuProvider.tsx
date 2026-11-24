@@ -54,8 +54,7 @@ const NOOP_CONTROLLER: ContextMenuController = {
   close: () => {},
 }
 
-const ContextMenuContext =
-  createContext<ContextMenuController>(NOOP_CONTROLLER)
+const ContextMenuContext = createContext<ContextMenuController>(NOOP_CONTROLLER)
 
 /** Remove leading, trailing, or consecutive separators so dynamic menus stay clean. */
 export function normalizeContextMenuEntries(
@@ -173,21 +172,30 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     event.stopPropagation()
     const trigger =
       event.currentTarget instanceof HTMLElement ? event.currentTarget : null
-    openAt(
-      { x: event.clientX, y: event.clientY },
-      entries,
-      {
-        returnFocusTo: trigger,
-        ...options,
-      }
-    )
+    openAt({ x: event.clientX, y: event.clientY }, entries, {
+      returnFocusTo: trigger,
+      ...options,
+    })
     return true
   }
 
   const activateItem = (entry: ContextMenuItemEntry) => {
     if (entry.disabled) return
     close({ restoreFocus: false })
-    void entry.onSelect()
+    void Promise.resolve(entry.onSelect()).catch((error) => {
+      console.error("Context menu action failed:", error)
+    })
+  }
+
+  const itemDomId = (menuId: number, index: number) =>
+    `ditto-context-menu-${menuId}-item-${index}`
+
+  const selectIndexWithKeyboard = (idx: number) => {
+    setActiveIndex(idx)
+    const activeEl = menuRef?.querySelector<HTMLElement>(
+      `[data-context-menu-index="${idx}"]`
+    )
+    activeEl?.scrollIntoView?.({ block: "nearest" })
   }
 
   // Clamp coordinates to the viewport once mounted & whenever menu opens,
@@ -219,20 +227,14 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       })
 
       const onPointerDown = (event: PointerEvent) => {
-        if (
-          event.target instanceof Node &&
-          menuRef?.contains(event.target)
-        ) {
+        if (event.target instanceof Node && menuRef?.contains(event.target)) {
           return
         }
         close()
       }
 
       const onWindowContextMenu = (event: MouseEvent) => {
-        if (
-          event.target instanceof Node &&
-          menuRef?.contains(event.target)
-        ) {
+        if (event.target instanceof Node && menuRef?.contains(event.target)) {
           event.preventDefault()
           return
         }
@@ -290,7 +292,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         currentPos === -1
           ? enabled[0]!
           : enabled[(currentPos + 1) % enabled.length]!
-      setActiveIndex(next)
+      selectIndexWithKeyboard(next)
       return
     }
     if (event.key === "ArrowUp") {
@@ -299,17 +301,17 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         currentPos === -1
           ? enabled[enabled.length - 1]!
           : enabled[(currentPos - 1 + enabled.length) % enabled.length]!
-      setActiveIndex(next)
+      selectIndexWithKeyboard(next)
       return
     }
     if (event.key === "Home") {
       event.preventDefault()
-      setActiveIndex(enabled[0]!)
+      selectIndexWithKeyboard(enabled[0]!)
       return
     }
     if (event.key === "End") {
       event.preventDefault()
-      setActiveIndex(enabled[enabled.length - 1]!)
+      selectIndexWithKeyboard(enabled[enabled.length - 1]!)
       return
     }
     if (event.key === "Enter" || event.key === " ") {
@@ -339,7 +341,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
           candidate.label.trim().toLowerCase().startsWith(needle)
         ) {
           event.preventDefault()
-          setActiveIndex(idx)
+          selectIndexWithKeyboard(idx)
           return
         }
       }
@@ -368,6 +370,11 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
               data-testid="ditto-context-menu"
               data-slot="context-menu-content"
               aria-label={current().ariaLabel ?? t(msg("Context menu"))}
+              aria-activedescendant={
+                activeIndex() >= 0
+                  ? itemDomId(current().id, activeIndex())
+                  : undefined
+              }
               class={cn(
                 "ditto-context-menu bg-popover text-foreground shadow-surface ring-1 ring-border"
               )}
@@ -413,15 +420,21 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
                   const isCheckbox = entry.checked !== undefined
                   return (
                     <button
+                      id={itemDomId(current().id, index())}
                       type="button"
                       role={isCheckbox ? "menuitemcheckbox" : "menuitem"}
                       aria-checked={
-                        isCheckbox ? (entry.checked ? "true" : "false") : undefined
+                        isCheckbox
+                          ? entry.checked
+                            ? "true"
+                            : "false"
+                          : undefined
                       }
                       aria-disabled={entry.disabled ? "true" : undefined}
                       disabled={entry.disabled}
                       tabindex="-1"
                       data-context-menu-item={entry.id}
+                      data-context-menu-index={index()}
                       data-active={
                         activeIndex() === index() ? "true" : undefined
                       }

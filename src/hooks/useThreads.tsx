@@ -1260,6 +1260,11 @@ export function ThreadProvider(props: {
       const data: unknown = await response.json()
       const marked = ChatSidebarMarkReadSchema.parse(data)
       if (user()?.uid !== uid || activeKgID() !== kgID) return true
+      await queryClient.cancelQueries({
+        queryKey: selectedSessionKey(kgID, uid, session.id),
+        exact: true,
+      })
+      if (user()?.uid !== uid || activeKgID() !== kgID) return true
       markAgentDirectoryChatRead(
         queryClient,
         { kgID, uid },
