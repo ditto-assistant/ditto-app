@@ -43,7 +43,9 @@ export default function DesktopEgressController() {
       }
     }
 
+    let tunnelConnected = false
     const off = api!.onStatus((status) => {
+      tunnelConnected = status.connected
       if (disposed) return
       if (status.enabled && status.state === "disconnected") {
         void connect()
@@ -53,8 +55,10 @@ export default function DesktopEgressController() {
     window.addEventListener("online", onOnline)
 
     void connect()
-    // Refresh token & keep tunnel alive every 30s (link() is a no-op when already open with the same token).
-    const timer = setInterval(() => void connect(), 30_000)
+    // Refresh the token when reconnecting, without interrupting an active tunnel.
+    const timer = setInterval(() => {
+      if (!tunnelConnected) void connect()
+    }, 30_000)
 
     return () => {
       disposed = true

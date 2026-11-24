@@ -12,7 +12,10 @@ const {
   EgressTunnelClient,
   egressRelayURL,
 } = require("../src/egress-tunnel.cjs")
-const { collectBrowserEnvironment } = require("../src/egress-env.cjs")
+const {
+  buildAcceptLanguage,
+  collectBrowserEnvironment,
+} = require("../src/egress-env.cjs")
 const { safeDial } = require("../src/egress-policy.cjs")
 const proto = require("../src/egress-protocol.cjs")
 const {
@@ -61,7 +64,7 @@ test("collectBrowserEnvironment emits clean Chrome UA with matching platform, lo
   assert.equal(mac.bitness, "64")
   assert.equal(mac.timezone, "America/New_York")
   assert.equal(mac.locale, "en-US")
-  assert.match(mac.acceptLanguage, /^en-US,fr-FR;q=0\.9,en;q=0\.8$/)
+  assert.match(mac.acceptLanguage, /^en-US,en;q=0\.9,fr-FR;q=0\.8$/)
   assert.match(mac.userAgent, /Macintosh; Intel Mac OS X 10_15_7.*Chrome\/136\.0\.0\.0/)
   assert.equal(mac.userAgent.includes("Electron"), false)
   assert.equal(mac.userAgent.includes("Ditto"), false)
@@ -251,6 +254,160 @@ test("createEgressTunnelHost persists toggle in 0600 settings file and disconnec
     const host2 = createEgressTunnelHost({ userDataDir: dir, allowLocal: true })
     assert.equal(host2.status().enabled, false)
     await host2.close()
+  } finally {
+    await host.close()
+    wss.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("egress-env orders primary language fallback before secondary locales and derives Windows platformVersion", () => {
+  assert.equal(
+    buildAcceptLanguage("en-GB", ["en-GB", "fr-FR"]),
+    "en-GB,en;q=0.9,fr-FR;q=0.8"
+  )
+  const win10 = collectBrowserEnvironment({
+    nodePlatform: "win32",
+    release: "10.0.19045",
+    arch: "x64",
+  })
+  assert.equal(win10.platformVersion, "10.0.0")
+  const win11_22h2 = collectBrowserEnvironment({
+    nodePlatform: "win32",
+    release: "10.0.22621",
+    arch: "x64",
+  })
+  assert.equal(win11_22h2.platformVersion, "14.0.0")
+  const win11_24h2 = collectBrowserEnvironment({
+    nodePlatform: "win32",
+    release: "10.0.26100",
+    arch: "x64",
+  })
+  assert.equal(win11_24h2.platformVersion, "15.0.0")
+})
+
+test("EgressTunnelClient resets stream cap on reconnect, coalesces concurrent links, and buffers DATA while dialing", async () => {
+  const { PassThrough } = require("node:stream")
+  let releaseDial = null
+  const dialStarted = new Promise((r) => {
+    releaseDial = r
+  })
+  const writtenChunks = []
+
+  const wssLow = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+  const wssHigh = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+  await Promise.all([
+    new Promise((r) => wssLow.once("listening", r)),
+    new Promise((r) => wssHigh.once("listening", r)),
+  ])
+  let lowConnections = 0
+  let highSocket = null
+  wssLow.on("connection", (ws) => {
+    lowConnections++
+    ws.send(JSON.stringify({ type: "ready", leaseId: randomUUID(), maxStreams: 2 }))
+  })
+  wssHigh.on("connection", (ws) => {
+    highSocket = ws
+    ws.send(JSON.stringify({ type: "ready", leaseId: randomUUID(), maxStreams: 32 }))
+  })
+
+  let finishDial = null
+  let resolveData = null
+  const dataReceived = new Promise((r) => {
+    resolveData = r
+  })
+  const client = new EgressTunnelClient({
+    allowLocal: true,
+    skipJwtClaimCheck: true,
+    maxStreams: 16,
+    dial: async () => {
+      releaseDial()
+      await new Promise((r) => {
+        finishDial = r
+      })
+      const pt = new PassThrough()
+      pt.on("data", (c) => {
+        writtenChunks.push(c.toString("utf8"))
+        if (writtenChunks.join("") === "early-payload") resolveData()
+      })
+      return pt
+    },
+  })
+
+  try {
+    // Concurrent links with same credentials share one in-flight handshake.
+    const urlLow = `http://127.0.0.1:${wssLow.address().port}`
+    const [s1, s2] = await Promise.all([
+      client.link("u1", "tok1", urlLow),
+      client.link("u1", "tok1", urlLow),
+    ])
+    assert.equal(s1.connected, true)
+    assert.equal(s2.connected, true)
+    assert.equal(lowConnections, 1)
+    assert.equal(client.maxStreams, 2)
+
+    // Reconnecting to a higher-cap relay resets cap from configuredMaxStreams (16), not stale 2.
+    const urlHigh = `http://127.0.0.1:${wssHigh.address().port}`
+    await client.link("u1", "tok1", urlHigh)
+    assert.equal(client.maxStreams, 16)
+
+    // FRAME_DATA arriving while dial() is still pending is buffered and flushed after dial resolves.
+    const openOkPromise = new Promise((resolve) => {
+      highSocket.on("message", (data, isBinary) => {
+        if (!isBinary) return
+        const f = proto.decodeFrame(Buffer.from(data))
+        if (f && f.streamId === 7 && f.type === proto.FRAME_OPEN_OK) resolve(f)
+      })
+    })
+    highSocket.send(
+      proto.encodeFrame(
+        proto.FRAME_OPEN,
+        7,
+        Buffer.from(JSON.stringify({ host: "example.com", port: 443 }))
+      ),
+      { binary: true }
+    )
+    await dialStarted
+    highSocket.send(
+      proto.encodeFrame(proto.FRAME_DATA, 7, Buffer.from("early-payload")),
+      { binary: true }
+    )
+    // Wait until the client receives and buffers the early FRAME_DATA while still dialing.
+    while ((client.streams.get(7)?.pendingWrites?.length || 0) === 0) {
+      await new Promise((r) => setImmediate(r))
+    }
+    assert.equal(client.streams.get(7).opening, true)
+    finishDial()
+    await openOkPromise
+    await dataReceived
+    assert.equal(writtenChunks.join(""), "early-payload")
+  } finally {
+    client.stop()
+    wssLow.close()
+    wssHigh.close()
+  }
+})
+
+test("createEgressTunnelHost stops client on disable even when settings write fails", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-egress-host-err-"))
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+  await new Promise((r) => wss.once("listening", r))
+  wss.on("connection", (ws) => {
+    ws.send(JSON.stringify({ type: "ready", leaseId: randomUUID(), maxStreams: 64 }))
+  })
+  const host = createEgressTunnelHost({
+    userDataDir: dir,
+    allowLocal: true,
+    skipJwtClaimCheck: true,
+    writeSettings: async () => {
+      throw new Error("disk full")
+    },
+  })
+  try {
+    await host.handle("link", "u1", "tok", `http://127.0.0.1:${wss.address().port}`)
+    assert.equal(host.status().connected, true)
+    await assert.rejects(() => host.handle("set-enabled", false), /disk full/)
+    assert.equal(host.status().connected, false)
   } finally {
     await host.close()
     wss.close()

@@ -52,6 +52,7 @@ function createEgressTunnelHost({
   dial,
   allowedPorts,
   skipJwtClaimCheck = false,
+  writeSettings: writeSettingsImpl = writeSettings,
 }) {
   const settingsFile = path.join(userDataDir, SETTINGS_FILE)
   let settings = readSettings(settingsFile)
@@ -61,7 +62,7 @@ function createEgressTunnelHost({
 
   function saveSettings(patch) {
     settings = { ...settings, ...patch }
-    const write = saving.then(() => writeSettings(settingsFile, settings))
+    const write = saving.then(() => writeSettingsImpl(settingsFile, settings))
     saving = write.catch(() => {})
     return write
   }
@@ -122,9 +123,9 @@ function createEgressTunnelHost({
     if (operation === "set-enabled") {
       if (typeof args[0] !== "boolean") return INVALID
       const enabled = args[0]
+      if (!enabled) client.stop()
       await saveSettings({ enabled })
       if (!enabled) {
-        client.stop()
         publish()
         return { ok: true, value: status() }
       }

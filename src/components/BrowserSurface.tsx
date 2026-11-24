@@ -406,7 +406,7 @@ export default function BrowserSurface() {
   }
 
   const activeEgress = () =>
-    viewSession()?.egress ?? requestedBrowserSession?.()?.egress
+    viewSession() ? viewSession()?.egress : requestedBrowserSession?.()?.egress
 
   const desktopHeaderLabel = () => {
     const tab = tabs().find((candidate) => candidate.id === selectedTabID())

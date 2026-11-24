@@ -28,7 +28,12 @@ function buildAcceptLanguage(locale, preferredLanguages) {
   if (ordered.length === 0) push("en-US")
   const primary = ordered[0]
   if (primary.includes("-")) {
-    push(primary.split("-")[0])
+    const base = primary.split("-")[0]
+    push(base)
+    const baseIndex = ordered.findIndex(
+      (tag) => tag.toLowerCase() === base.toLowerCase()
+    )
+    if (baseIndex > 1) ordered.splice(1, 0, ordered.splice(baseIndex, 1)[0])
   }
   return ordered
     .slice(0, 4)
@@ -74,7 +79,15 @@ function collectBrowserEnvironment(overrides = {}) {
     uaOS = "Macintosh; Intel Mac OS X 10_15_7"
   } else if (nodePlatform === "win32") {
     platform = "Windows"
-    platformVersion = "15.0.0"
+    const build = Number.parseInt(String(release).split(".")[2] || "0", 10)
+    platformVersion =
+      build >= 26100
+        ? "15.0.0"
+        : build >= 22621
+          ? "14.0.0"
+          : build >= 22000
+            ? "13.0.0"
+            : "10.0.0"
     navigatorPlatform = "Win32"
     uaOS = "Windows NT 10.0; Win64; x64"
   }

@@ -69,18 +69,21 @@ class EgressTunnelClient {
     this.skipJwtClaimCheck = skipJwtClaimCheck
     this.dial = dial
     this.allowedPorts = allowedPorts
+    this.configuredMaxStreams = maxStreams
     this.maxStreams = maxStreams
     this.connectTimeoutMs = connectTimeoutMs
     this.idleTimeoutMs = idleTimeoutMs
 
     this.socket = null
     this.heartbeat = null
+    this._connectPromise = null
+    this._connectingKey = ""
     this.leaseID = ""
     this.uid = ""
     this.token = ""
     this.base = ""
     this.state = "disconnected" // "disconnected" | "connecting" | "connected"
-    this.streams = new Map() // streamId -> { sock, sendWindow, unackedRx, opening, idleTimer, closed }
+    this.streams = new Map() // streamId -> { sock, sendWindow, unackedRx, opening, pendingWrites, pendingBytes, pendingEof, idleTimer, closed }
     this.totalStreams = 0
     this.bytesSent = 0
     this.bytesReceived = 0
@@ -108,6 +111,9 @@ class EgressTunnelClient {
     const hadState = Boolean(this.socket || this.leaseID || this.state !== "disconnected")
     const socket = this.socket
     this.socket = null
+    this._connectPromise = null
+    this._connectingKey = ""
+    this.maxStreams = this.configuredMaxStreams
     this.leaseID = ""
     this.uid = ""
     this.token = ""
@@ -144,11 +150,24 @@ class EgressTunnelClient {
     ) {
       return this.status()
     }
+    const credKey = `${uid}\0${base}\0${token}`
+    if (
+      this._connectPromise &&
+      this._connectingKey === credKey &&
+      this.state === "connecting" &&
+      this.socket &&
+      (this.socket.readyState === this.WebSocket.CONNECTING ||
+        this.socket.readyState === this.WebSocket.OPEN)
+    ) {
+      return this._connectPromise
+    }
     this.stop()
     this.base = base
     this.uid = uid
     this.token = token
     this.state = "connecting"
+    this._connectingKey = credKey
+    this.maxStreams = this.configuredMaxStreams
     this.env = this.getEnv()
     this.onChange(this.status())
 
@@ -172,13 +191,21 @@ class EgressTunnelClient {
     }, HEARTBEAT_INTERVAL_MS)
     this.heartbeat.unref?.()
 
-    return new Promise((resolve, reject) => {
+    const connectPromise = new Promise((resolve, reject) => {
       let ready = false
       const timer = setTimeout(() => socket.terminate(), 10_000)
       timer.unref?.()
 
+      const clearPending = () => {
+        if (this._connectPromise === connectPromise) {
+          this._connectPromise = null
+          this._connectingKey = ""
+        }
+      }
+
       const disconnected = () => {
         clearTimeout(timer)
+        clearPending()
         if (this.socket === socket) this.stop()
         if (!ready) reject(new Error("Residential egress tunnel disconnected."))
       }
@@ -202,11 +229,13 @@ class EgressTunnelClient {
             }
             clearTimeout(timer)
             ready = true
+            clearPending()
             this.leaseID = msg.leaseId
             this.state = "connected"
-            if (typeof msg.maxStreams === "number" && msg.maxStreams > 0) {
-              this.maxStreams = Math.min(this.maxStreams, msg.maxStreams)
-            }
+            this.maxStreams =
+              typeof msg.maxStreams === "number" && msg.maxStreams > 0
+                ? Math.min(this.configuredMaxStreams, msg.maxStreams)
+                : this.configuredMaxStreams
             this.env = this.getEnv()
             this._sendText(socket, { type: "hello", env: this.env })
             this.onChange(this.status())
@@ -223,6 +252,8 @@ class EgressTunnelClient {
         this._handleBinaryFrame(socket, data)
       })
     })
+    this._connectPromise = connectPromise
+    return connectPromise
   }
 
   _sendText(socket, obj) {
@@ -265,6 +296,27 @@ class EgressTunnelClient {
     this.onChange(this.status())
   }
 
+  _writeToStream(socket, streamId, entry, payload) {
+    this.bytesSent += payload.length
+    const flushed = entry.sock.write(payload, () => {
+      if (entry.closed) return
+      entry.unackedRx += payload.length
+      if (entry.unackedRx >= proto.WINDOW_REFILL_THRESHOLD) {
+        const delta = entry.unackedRx
+        entry.unackedRx = 0
+        this._sendBinary(socket, proto.encodeWindow(streamId, delta))
+      }
+    })
+    if (!flushed) {
+      entry.sock.once("drain", () => {
+        if (entry.closed || entry.unackedRx === 0) return
+        const delta = entry.unackedRx
+        entry.unackedRx = 0
+        this._sendBinary(socket, proto.encodeWindow(streamId, delta))
+      })
+    }
+  }
+
   _handleBinaryFrame(socket, raw) {
     const frame = proto.decodeFrame(raw)
     if (!frame || frame.streamId === 0) return
@@ -284,25 +336,16 @@ class EgressTunnelClient {
         return
       }
       this._touchIdle(streamId, entry)
-      if (!entry.sock || entry.opening) return
-      this.bytesSent += payload.length
-      const flushed = entry.sock.write(payload, () => {
-        if (entry.closed) return
-        entry.unackedRx += payload.length
-        if (entry.unackedRx >= proto.WINDOW_REFILL_THRESHOLD) {
-          const delta = entry.unackedRx
-          entry.unackedRx = 0
-          this._sendBinary(socket, proto.encodeWindow(streamId, delta))
+      if (!entry.sock || entry.opening) {
+        if (entry.pendingBytes + payload.length > proto.INITIAL_STREAM_WINDOW) {
+          this._closeStream(streamId, true)
+          return
         }
-      })
-      if (!flushed) {
-        entry.sock.once("drain", () => {
-          if (entry.closed || entry.unackedRx === 0) return
-          const delta = entry.unackedRx
-          entry.unackedRx = 0
-          this._sendBinary(socket, proto.encodeWindow(streamId, delta))
-        })
+        entry.pendingWrites.push(Buffer.from(payload))
+        entry.pendingBytes += payload.length
+        return
       }
+      this._writeToStream(socket, streamId, entry, payload)
       return
     }
 
@@ -318,7 +361,11 @@ class EgressTunnelClient {
     }
 
     if (type === proto.FRAME_EOF) {
-      entry.sock?.end?.()
+      if (!entry.sock || entry.opening) {
+        entry.pendingEof = true
+        return
+      }
+      entry.sock.end()
       return
     }
 
@@ -352,6 +399,9 @@ class EgressTunnelClient {
       sendWindow: proto.INITIAL_STREAM_WINDOW,
       unackedRx: 0,
       opening: true,
+      pendingWrites: [],
+      pendingBytes: 0,
+      pendingEof: false,
       idleTimer: null,
       closed: false,
     }
@@ -388,6 +438,20 @@ class EgressTunnelClient {
     entry.sock = sock
     entry.opening = false
     this._sendBinary(socket, proto.encodeFrame(proto.FRAME_OPEN_OK, streamId))
+
+    if (entry.pendingWrites.length > 0) {
+      const queued = entry.pendingWrites
+      entry.pendingWrites = []
+      entry.pendingBytes = 0
+      for (const chunk of queued) {
+        if (entry.closed) break
+        this._writeToStream(socket, streamId, entry, chunk)
+      }
+    }
+    if (entry.pendingEof && !entry.closed) {
+      entry.pendingEof = false
+      sock.end()
+    }
 
     sock.on("data", (chunk) => {
       if (entry.closed || this.socket !== socket) return
