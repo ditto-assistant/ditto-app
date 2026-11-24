@@ -1,6 +1,7 @@
 import { Accessor } from "solid-js"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { newThreadDraftAgentID } from "@/hooks/usePendingAgentThread"
 import { useThreads } from "@/hooks/useThreads"
 import type { DraftHydration, DraftMeta } from "@/lib/composerDrafts"
 import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
@@ -30,9 +31,9 @@ interface PromptStorageData {
  * The Ditto composer's draft, for the active thread.
  *
  * Drafts are keyed by the active thread/agent id ("main" for the default
- * thread) and the active graph, so the root composer and each thread reply
- * keep their own in-progress text. All of the storage, keying, precedence and
- * flush behaviour lives in `useComposerDraft` / `src/lib/composerDrafts.ts`,
+ * thread; `newThreadDraftAgentID` for a thread not created yet) and the active
+ * graph, so the root composer and each thread reply keep their own in-progress
+ * text. All of the storage, keying, precedence and flush behaviour lives in `useComposerDraft` / `src/lib/composerDrafts.ts`,
  * shared with the connected-chat composers — this hook is just the Ditto
  * composer's scope.
  */
@@ -40,13 +41,19 @@ export function usePromptStorage(): PromptStorageData {
   const { activeThreadId } = useThreads()
   const activeGraph = useActiveGraphState()
 
-  const agentId = (): string => activeThreadId() ?? MAIN_SESSION_ID
+  // An explicit New Thread has its own draft until its first message creates
+  // the thread; keyed as "main" it showed, replaced and consumed Main's.
+  const newThreadID = (): string | null =>
+    activeThreadId() === null ? newThreadDraftAgentID() : null
+  const agentId = (): string =>
+    activeThreadId() ?? newThreadID() ?? MAIN_SESSION_ID
   const draft = useComposerDraft({
     agentID: agentId,
     // The Ditto composer's drafts have always been graph-scoped, and its
     // threads belong to the active graph, so pass it explicitly.
     kgID: () => activeGraph().kgID,
     enabled: () => activeGraph().ready,
+    localOnly: () => newThreadID() !== null,
   })
   const isPrivateConnectorChat = (): boolean =>
     isConnectorDittoChatSession(agentId())

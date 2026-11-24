@@ -191,8 +191,10 @@ describe("HomeContinueInChat", () => {
     })
     expect(mocks.setMessage).not.toHaveBeenCalled()
     // Scoped to this account and the new chat's draft scope only.
-    expect(consumeComposerPrefill("person-b", "main")).toBe("")
-    expect(consumeComposerPrefill("person-a", "main")).toBe(
+    const scope = "__new_thread__:research"
+    expect(consumeComposerPrefill("person-b", scope)).toBe("")
+    expect(consumeComposerPrefill("person-a", "main")).toBe("")
+    expect(consumeComposerPrefill("person-a", scope)).toBe(
       buildHomeHandoffDraft(turns)
     )
   })

@@ -17,6 +17,7 @@ import { useComposeContext } from "@/contexts/ComposeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
+import { newThreadDraftAgentID } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
@@ -235,15 +236,23 @@ export function HomeContinueInChat(props: {
       const text = draft()
       if (!uid || !text || activeKgID() !== props.graphId) return
       triggerHaptic(HapticPattern.Light)
-      // A new chat's composer uses the "main" draft scope. Coming from a
-      // thread, the scope changes and ComposeContext hydrates it once: queue
+      // Main's chat uses the "main" draft scope, another agent's new chat its
+      // own. Coming from a different one, the scope changes and ComposeContext hydrates it once: queue
       // the text for that hydration, which joins it to any draft waiting
       // there. Already in that scope, hydration will not run again, so write
       // the composer directly, keeping what the person had typed.
+      const targetScope =
+        newThreadDraftAgentID({
+          agentId: target.agentId,
+          agentName: target.name,
+          main: target.main,
+        }) ?? MAIN_SESSION_ID
       const switchingScope =
-        (threads.activeThreadId() ?? MAIN_SESSION_ID) !== MAIN_SESSION_ID
+        (threads.activeThreadId() ??
+          newThreadDraftAgentID() ??
+          MAIN_SESSION_ID) !== targetScope
       if (switchingScope) {
-        queueComposerPrefill(uid, MAIN_SESSION_ID, text, {
+        queueComposerPrefill(uid, targetScope, text, {
           onBlocked: "append",
         })
       }
