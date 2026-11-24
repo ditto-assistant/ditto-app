@@ -3357,6 +3357,42 @@ describe("memory deletion cache scope", () => {
     ).toEqual(["newest", "older"])
   })
 
+  // After a reload the stored tombstone must hide the pair before any new
+  // delete happens: the server may not have finished removing it.
+  it("hides a pair deleted before a reload as soon as the feed loads", async () => {
+    localStorage.setItem(
+      "ditto:pending-message-deletes:user-1",
+      JSON.stringify([
+        {
+          ids: ["pair-delete"],
+          deleted: ["pair-delete"],
+          createdAt: Date.now(),
+        },
+      ])
+    )
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    fetchMock.mockResolvedValue({
+      items: [pair("newest"), pair("pair-delete")],
+      nextCursor: "",
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    flush()
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["newest"])
+  })
+
   // The delete endpoint answers 202 and removes the pair afterwards, so a
   // refresh right after the delete can still return it.
   it("keeps a deleted pair out of the feed when a refresh returns it again", async () => {

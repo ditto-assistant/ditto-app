@@ -2551,7 +2551,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // object references and causes For to recreate DOM, resetting scroll position
   createEffect(
     () => user()?.uid,
-    () => {
+    (uid) => {
+      // The feed filters by this account's stored tombstones from the first
+      // load: a pair deleted before a reload may still be on the server.
+      if (uid) loadPendingDeletesForAccount(uid)
       const handleMemoryUpdate = (
         event: CustomEvent<MemoryUpdatedEventDetail>
       ) => {
