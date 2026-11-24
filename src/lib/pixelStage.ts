@@ -32,12 +32,11 @@ export function pixelStageKeyFor(agent: { id: string; kind?: string }): string {
 
 export function agentHasKnownMessages(bot: ChatAgent | undefined): boolean {
   if (!bot) return false
-  const mainThreadId = bot.kind === "main" ? "main" : bot.mainThreadId || bot.id
+  const mainThreadId =
+    bot.mainThreadId || (bot.kind === "main" ? "main" : bot.id)
   if (bot.lastMessage?.text?.trim()) {
     return (
-      !bot.lastMessage.threadId ||
-      bot.lastMessage.threadId === mainThreadId ||
-      bot.kind === "main"
+      !bot.lastMessage.threadId || bot.lastMessage.threadId === mainThreadId
     )
   }
   return (bot.threadCount ?? 0) > 0

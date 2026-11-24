@@ -3858,25 +3858,22 @@ export default function SendMessage(props: SendMessageProps) {
   ): boolean | undefined => {
     const uid = authUser()?.uid
     if (!uid || kgID === undefined) return undefined
-    const entries = [
+    const entry =
       queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
         "conversations",
         uid,
         kgID,
         sessionId,
         "connector-private",
-      ]),
+      ]) ??
       queryClient.getQueryData<{ pages?: { items?: unknown[] }[] }>([
         "conversations",
         uid,
         kgID,
         sessionId,
-      ]),
-    ].filter((entry) => entry !== undefined)
-    if (entries.length === 0) return undefined
-    return entries.some((entry) =>
-      (entry.pages ?? []).some((page) => (page.items?.length ?? 0) > 0)
-    )
+      ])
+    if (!entry) return undefined
+    return (entry.pages ?? []).some((page) => (page.items?.length ?? 0) > 0)
   }
   const pixelCompanionHasMessages = createMemo(() => {
     const preview = pendingPixelStage()

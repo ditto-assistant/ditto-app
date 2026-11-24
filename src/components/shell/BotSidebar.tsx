@@ -459,18 +459,26 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       pendingOpen = undefined
       pendingStageToken = undefined
       cancelPendingOpen = undefined
+      let committed = false
       try {
         if (navigationState() === atClick) {
           run?.()
+          committed = true
+        }
+      } finally {
+        setPendingAgentId(null)
+        if (committed) {
+          // Keep the pending preview alive through the current flush so
+          // PixelCompanion's claim effect runs before the sidebar orb bridge
+          // clears.
+          queueMicrotask(() => clearPendingPixelStage(token))
         } else {
+          clearPendingPixelStage(token)
           const active = agents().find(isActive)
           announceSidebarBurrowIfSwitching(
             active ? pixelStageKeyFor(active) : "main"
           )
         }
-      } finally {
-        setPendingAgentId(null)
-        clearPendingPixelStage(token)
       }
     })
   }

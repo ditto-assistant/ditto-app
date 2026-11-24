@@ -1918,19 +1918,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     void conversationCacheVersion()
     const uid = user()?.uid
     if (!uid) return false
-    const graphID = activeConversationGraphID()
-    const sessionID = currentConversationSessionId()
-    const keys = [
-      conversationKeys.list(uid, graphID, sessionID, false),
-      conversationKeys.list(uid, graphID, sessionID, true),
-    ]
-    return keys.some((queryKey) => {
-      const feed = queryClient.getQueryCache().find({ queryKey, exact: true })
-      return (
-        feed?.state.fetchStatus === "fetching" &&
-        feed.state.fetchMeta?.fetchMore?.direction === "forward"
-      )
-    })
+    const queryKey = conversationKeys.list(
+      uid,
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
+    const feed = queryClient.getQueryCache().find({ queryKey, exact: true })
+    return (
+      feed?.state.fetchStatus === "fetching" &&
+      feed.state.fetchMeta?.fetchMore?.direction === "forward"
+    )
   }
 
   // A completed queue row is persisted only after PromptV2 saved its pair. The
