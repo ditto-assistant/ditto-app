@@ -181,6 +181,7 @@ export class DesktopIdentity {
   private endpoint: TailnetEndpoint | null = null
   private readonly remoteTasks = new Map<string, TailnetRemoteTaskRecord>()
   private readonly remoteTaskControllers = new Map<string, AbortController>()
+  private readonly remoteTaskUploadReleasers = new Map<string, () => void>()
   private readonly remoteTaskDispatchRate = new Map<
     string,
     { count: number; resetAt: number }
@@ -751,10 +752,57 @@ export class DesktopIdentity {
     return this.endpoint.listen()
   }
 
-  private async handleTailnetTaskDispatch(
+  private isTerminalTaskStatus(
+    status: TailnetRemoteTaskRecord["status"]
+  ): boolean {
+    return (
+      status === "completed" || status === "failed" || status === "cancelled"
+    )
+  }
+
+  private toPublicTask(
+    task: TailnetRemoteTaskRecord
+  ): Omit<TailnetRemoteTaskRecord, "peerId"> {
+    const { peerId: _peerId, prompt, ...rest } = task
+    // Bound echoed prompt size so WS responses always stay well under MAX_FRAME.
+    return {
+      ...rest,
+      prompt: prompt.length > 512 ? `${prompt.slice(0, 512)}…` : prompt,
+    }
+  }
+
+  private evictOldestRemoteTask(): void {
+    // Prefer evicting a completed/failed/cancelled record before aborting live work.
+    for (const [id, record] of this.remoteTasks) {
+      if (this.isTerminalTaskStatus(record.status)) {
+        this.remoteTaskControllers.delete(id)
+        this.remoteTaskUploadReleasers.delete(id)
+        this.remoteTasks.delete(id)
+        return
+      }
+    }
+    const oldestKey = this.remoteTasks.keys().next().value
+    if (oldestKey) {
+      this.remoteTaskControllers.get(oldestKey)?.abort()
+      this.remoteTaskControllers.delete(oldestKey)
+      this.remoteTaskUploadReleasers.get(oldestKey)?.()
+      this.remoteTaskUploadReleasers.delete(oldestKey)
+      this.remoteTasks.delete(oldestKey)
+    }
+  }
+
+  private releaseTaskUploads(taskId: string): void {
+    const releaser = this.remoteTaskUploadReleasers.get(taskId)
+    if (releaser) {
+      this.remoteTaskUploadReleasers.delete(taskId)
+      releaser()
+    }
+  }
+
+  private handleTailnetTaskDispatch(
     params: TailnetDispatchParams,
     context?: TailnetCallContext
-  ): Promise<Omit<TailnetRemoteTaskRecord, "peerId">> {
+  ): Omit<TailnetRemoteTaskRecord, "peerId"> {
     if (!context?.peerId)
       throw new IdentityError("Unauthorized tailnet peer.")
     if (!this.deps.onRemoteTask) {
@@ -809,32 +857,39 @@ export class DesktopIdentity {
       updatedAt: nowIso,
     }
     if (this.remoteTasks.size >= 128) {
-      const oldestKey = this.remoteTasks.keys().next().value
-      if (oldestKey) {
-        this.remoteTaskControllers.get(oldestKey)?.abort()
-        this.remoteTaskControllers.delete(oldestKey)
-        this.remoteTasks.delete(oldestKey)
-      }
+      this.evictOldestRemoteTask()
     }
     this.remoteTasks.set(taskId, task)
     this.remoteTaskControllers.set(taskId, controller)
+    if (resolvedUploads.length > 0) {
+      const uploadIds = resolvedUploads.map((u) => u.uploadId)
+      this.remoteTaskUploadReleasers.set(taskId, () => {
+        for (const id of uploadIds) context.releaseUpload(id)
+      })
+    }
 
-    const updateStatus = (update: {
-      status: "running" | "completed" | "failed"
+    const applyUpdate = (update: {
+      status?: "queued" | "running" | "completed" | "failed"
       detail?: string
     }) => {
       const current = this.remoteTasks.get(taskId)
-      if (!current || current.status === "cancelled") return
-      current.status = update.status
+      // Terminal statuses are sticky: ignore late updates/outcomes after completion or cancel.
+      if (!current || this.isTerminalTaskStatus(current.status)) return
+      if (update.status) current.status = update.status
       if (update.detail !== undefined) current.detail = update.detail
       current.updatedAt = new Date(this.now()).toISOString()
-      if (update.status === "completed" || update.status === "failed") {
+      if (this.isTerminalTaskStatus(current.status)) {
         this.remoteTaskControllers.delete(taskId)
+        this.releaseTaskUploads(taskId)
       }
     }
 
+    // Invoke the handler without blocking the WS RPC response on long-running
+    // promises: synchronous returns apply immediately, while async handlers
+    // run detached so the caller immediately receives `taskId` for polling and
+    // cancellation without tripping the 30s RPC timeout.
     try {
-      const outcome = await this.deps.onRemoteTask({
+      const outcome = this.deps.onRemoteTask({
         taskId,
         peerId: context.peerId,
         prompt: params.prompt,
@@ -842,34 +897,47 @@ export class DesktopIdentity {
         engine,
         attachments: resolvedUploads,
         signal: controller.signal,
-        updateStatus,
+        updateStatus: applyUpdate,
       })
-      if (task.status !== "cancelled") {
-        if (outcome?.status) {
-          task.status = outcome.status
+      if (
+        outcome &&
+        typeof (outcome as PromiseLike<unknown>).then === "function"
+      ) {
+        if (!this.isTerminalTaskStatus(task.status) && task.status === "queued") {
+          task.status = "running"
           task.updatedAt = new Date(this.now()).toISOString()
         }
-        if (outcome?.detail !== undefined) task.detail = outcome.detail
-      }
-      if (
-        task.status === "completed" ||
-        task.status === "failed" ||
-        task.status === "cancelled"
-      ) {
-        this.remoteTaskControllers.delete(taskId)
+        void Promise.resolve(outcome).then(
+          (resolved) => {
+            if (resolved) applyUpdate(resolved)
+          },
+          (error) => {
+            applyUpdate({
+              status: "failed",
+              detail:
+                error instanceof Error
+                  ? error.message.slice(0, 200)
+                  : "Task failed.",
+            })
+          }
+        )
+      } else if (outcome) {
+        applyUpdate(
+          outcome as {
+            status?: "queued" | "running" | "completed" | "failed"
+            detail?: string
+          }
+        )
       }
     } catch (error) {
-      if (task.status !== "cancelled") {
-        task.status = "failed"
-        task.detail =
-          error instanceof Error ? error.message.slice(0, 200) : "Task failed."
-        task.updatedAt = new Date(this.now()).toISOString()
-      }
-      this.remoteTaskControllers.delete(taskId)
+      applyUpdate({
+        status: "failed",
+        detail:
+          error instanceof Error ? error.message.slice(0, 200) : "Task failed.",
+      })
       throw error
     }
-    const { peerId: _peerId, ...publicTask } = task
-    return publicTask
+    return this.toPublicTask(task)
   }
 
   private handleTailnetTaskStatus(
@@ -880,8 +948,7 @@ export class DesktopIdentity {
     if (!task || !context?.peerId || task.peerId !== context.peerId) {
       throw new IdentityError("Task not found.")
     }
-    const { peerId: _peerId, ...publicTask } = task
-    return publicTask
+    return this.toPublicTask(task)
   }
 
   private handleTailnetTaskCancel(
@@ -892,15 +959,15 @@ export class DesktopIdentity {
     if (!task || !context?.peerId || task.peerId !== context.peerId) {
       throw new IdentityError("Task not found.")
     }
-    if (task.status === "queued" || task.status === "running") {
+    if (!this.isTerminalTaskStatus(task.status)) {
       task.status = "cancelled"
       task.updatedAt = new Date(this.now()).toISOString()
       const controller = this.remoteTaskControllers.get(params.taskId)
       this.remoteTaskControllers.delete(params.taskId)
       controller?.abort()
+      this.releaseTaskUploads(params.taskId)
     }
-    const { peerId: _peerId, ...publicTask } = task
-    return publicTask
+    return this.toPublicTask(task)
   }
 
   private async restoreTailnet(uid: string): Promise<void> {
@@ -1116,11 +1183,22 @@ export class DesktopIdentity {
     }
     const opts =
       options && typeof options === "object"
-        ? (options as { mimeType?: unknown; sha256?: unknown })
+        ? (options as {
+            mimeType?: unknown
+            sha256?: unknown
+            timeoutMs?: unknown
+          })
         : {}
+    const timeoutMs =
+      typeof opts.timeoutMs === "number" &&
+      Number.isFinite(opts.timeoutMs) &&
+      opts.timeoutMs > 0
+        ? Math.min(opts.timeoutMs, 30 * 60_000)
+        : 10 * 60_000
     return uploadTailnetFile(this.peer(peerId), bytes, {
       mimeType: typeof opts.mimeType === "string" ? opts.mimeType : undefined,
       sha256: typeof opts.sha256 === "string" ? opts.sha256 : undefined,
+      timeoutMs,
       fetchImpl: this.fetch,
     })
   }

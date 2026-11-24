@@ -82,6 +82,7 @@ export interface TailnetUploadRecord {
 export interface TailnetCallContext {
   peerId: string
   resolveUpload(uploadId: string): TailnetUploadRecord | null
+  releaseUpload(uploadId: string): void
 }
 
 export interface TailscaleControl {
@@ -355,6 +356,14 @@ export class TailnetEndpoint {
     return record
   }
 
+  private releaseUpload(peerId: string, uploadId: string): void {
+    const key = `${peerId}:${uploadId}`
+    const record = this.uploads.get(key)
+    if (!record || record.peerId !== peerId) return
+    this.uploads.delete(key)
+    rmSync(record.filePath, { force: true })
+  }
+
   private sweepExpiredUploads(): void {
     const cutoff = this.now() - UPLOAD_TTL_MS
     for (const [key, record] of this.uploads) {
@@ -467,29 +476,48 @@ export class TailnetEndpoint {
     request: IncomingMessage,
     send: (status: number, body: unknown) => void
   ): Promise<void> {
-    const sourceKey = request.socket.remoteAddress || "unknown"
     const now = this.now()
     for (const [key, entry] of this.uploadAuthFailures) {
       if (entry.resetAt <= now) this.uploadAuthFailures.delete(key)
     }
-    const failures = this.uploadAuthFailures.get(sourceKey)
-    if (failures && failures.count >= 30 && failures.resetAt > now) {
-      return send(429, { error: "too_many_auth_failures" })
-    }
     const token = bearer(request)
+    // Key auth-failure throttling by Tailscale forwarded identity/IP when
+    // proxied over loopback `tailscale serve`, falling back to a hash of the
+    // presented invalid token so one peer cannot lock out other peers behind
+    // the shared loopback proxy (and missing-token probes never lock out valid
+    // peers).
+    const forwardedUser = String(request.headers["tailscale-user-login"] ?? "").trim()
+    const forwardedFor = String(request.headers["x-forwarded-for"] ?? "")
+      .split(",")[0]
+      .trim()
+    const failureKey = forwardedUser
+      ? `ts:${forwardedUser}`
+      : forwardedFor
+        ? `xff:${forwardedFor}`
+        : token
+          ? `tok:${hashToken(token).slice(0, 16)}`
+          : null
+    if (failureKey) {
+      const failures = this.uploadAuthFailures.get(failureKey)
+      if (failures && failures.count >= 30 && failures.resetAt > now) {
+        return send(429, { error: "too_many_auth_failures" })
+      }
+    }
     const grant =
       token && /^[A-Za-z0-9_-]{32,128}$/.test(token)
         ? this.grantFor(token)
         : null
     if (!grant) {
-      const current = this.uploadAuthFailures.get(sourceKey)
-      if (!current || current.resetAt <= now) {
-        this.uploadAuthFailures.set(sourceKey, {
-          count: 1,
-          resetAt: now + 60_000,
-        })
-      } else {
-        current.count += 1
+      if (failureKey) {
+        const current = this.uploadAuthFailures.get(failureKey)
+        if (!current || current.resetAt <= now) {
+          this.uploadAuthFailures.set(failureKey, {
+            count: 1,
+            resetAt: now + 60_000,
+          })
+        } else {
+          current.count += 1
+        }
       }
       return send(401, { error: "unauthorized" })
     }
@@ -686,6 +714,8 @@ export class TailnetEndpoint {
                 peerId,
                 resolveUpload: (uploadId) =>
                   this.resolveUpload(peerId, uploadId),
+                releaseUpload: (uploadId) =>
+                  this.releaseUpload(peerId, uploadId),
               })
             })
             .then(

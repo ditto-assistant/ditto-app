@@ -392,6 +392,9 @@ describe("tailnet pairing between two computers", () => {
     ])) as { status: string }
     expect(status.status).toBe("running")
 
+    // Phone A cancels its first task, which aborts its signal and releases its uploads.
+    const uploadedPath = receivedTasks[0].attachmentPaths[0]
+    expect(existsSync(uploadedPath)).toBe(true)
     const cancelled = (await phoneA.identity.dispatch("tailnet.request", [
       peerAId,
       "tasks.cancel",
@@ -399,8 +402,10 @@ describe("tailnet pairing between two computers", () => {
     ])) as { status: string }
     expect(cancelled.status).toBe("cancelled")
     expect(receivedTasks[0].signal.aborted).toBe(true)
+    expect(existsSync(uploadedPath)).toBe(false)
 
-    // A second task can transition asynchronously to completed via updateStatus.
+    // A second task can transition asynchronously to completed via updateStatus,
+    // and terminal statuses are sticky against later updates.
     const second = (await phoneA.identity.dispatch("tailnet.request", [
       peerAId,
       "tasks.dispatch",
@@ -408,6 +413,7 @@ describe("tailnet pairing between two computers", () => {
     ])) as { taskId: string; status: string }
     expect(second.status).toBe("running")
     receivedTasks[1].updateStatus({ status: "completed", detail: "all green" })
+    receivedTasks[1].updateStatus({ status: "running", detail: "stale update" })
     const completedStatus = (await phoneA.identity.dispatch("tailnet.request", [
       peerAId,
       "tasks.status",
@@ -416,11 +422,19 @@ describe("tailnet pairing between two computers", () => {
     expect(completedStatus.status).toBe("completed")
     expect(completedStatus.detail).toBe("all green")
 
-    // Revoking phone A purges its uploaded files from disk.
-    const uploadedPath = receivedTasks[0].attachmentPaths[0]
-    expect(existsSync(uploadedPath)).toBe(true)
+    // Revoking phone A purges any remaining unattached uploads from disk too.
+    const extraReceipt = (await phoneA.identity.dispatch("tailnet.upload", [
+      peerAId,
+      new Uint8Array([9, 8, 7]),
+      { mimeType: "application/octet-stream" },
+    ])) as { uploadId: string }
+    const peerUploadDir = join(
+      studio.vault.privateDir("uid-a", "tailnet-uploads"),
+      peerAId
+    )
+    expect(existsSync(join(peerUploadDir, `${extraReceipt.uploadId}.bin`))).toBe(true)
     await studio.identity.dispatch("tailnet.revoke", [peerAId])
-    expect(existsSync(uploadedPath)).toBe(false)
+    expect(existsSync(join(peerUploadDir, `${extraReceipt.uploadId}.bin`))).toBe(false)
     // No .part temp files left in the uploads root.
     const uploadsRoot = join(studio.vault.privateDir("uid-a", "tailnet-uploads"))
     if (existsSync(uploadsRoot)) {
