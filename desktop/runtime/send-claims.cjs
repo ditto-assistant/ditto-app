@@ -28,6 +28,7 @@ class SendClaims {
         ? JSON.stringify([text, replyToId, attachmentHashes])
         : text
     const hash = createHash("sha256").update(material).digest("hex")
+    const legacyHash = createHash("sha256").update(text).digest("hex")
     const existing = this.db
       .prepare("SELECT * FROM claims WHERE service=? AND action=?")
       .get(service, actionId)
@@ -35,7 +36,8 @@ class SendClaims {
       existing &&
       (existing.account !== accountId ||
         existing.conversation !== conversationId ||
-        existing.content_hash !== hash)
+        (existing.content_hash !== hash &&
+          existing.content_hash !== legacyHash))
     )
       throw new Error("A different message needs a new send intent.")
     if (existing?.state === "confirmed") return JSON.parse(existing.receipt)

@@ -586,8 +586,11 @@ func (s *sidecar) connect(token string, generation uint64) error {
 		return fmt.Errorf("load Discord client metadata: %w", err)
 	}
 	s.mu.Lock()
-	s.authGeneration++
-	gen := s.authGeneration
+	if s.authGeneration != generation {
+		s.mu.Unlock()
+		return context.Canceled
+	}
+	gen := generation
 	s.mu.Unlock()
 	isCurrentGen := func() bool {
 		s.mu.RLock()
@@ -1157,6 +1160,15 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 	if message == nil {
 		return wireMessage{}
 	}
+	s.mu.RLock()
+	selfID := ""
+	if s.self != nil {
+		selfID = s.self.ID
+	}
+	s.mu.RUnlock()
+	isSelfUser := func(user *discordgo.User) bool {
+		return user != nil && selfID != "" && user.ID == selfID
+	}
 	attachments := make([]wireAttachment, 0, len(message.Attachments))
 	for _, attachment := range message.Attachments {
 		attachments = append(attachments, wireAttachment{ID: attachment.ID, Filename: attachment.Filename, ContentType: attachment.ContentType, Size: attachment.Size, URL: attachment.URL, ProxyURL: attachment.ProxyURL})
@@ -1173,7 +1185,7 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 		if mentioned == nil {
 			continue
 		}
-		mentions = append(mentions, participantFromUser(mentioned, s.isSelf(mentioned)))
+		mentions = append(mentions, participantFromUser(mentioned, isSelfUser(mentioned)))
 	}
 	result := wireMessage{
 		ID:          message.ID,
@@ -1181,7 +1193,7 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 		GuildID:     message.GuildID,
 		Content:     message.Content,
 		Timestamp:   safeTimestamp(message.Timestamp),
-		Author:      participantFromUser(message.Author, s.isSelf(message.Author)),
+		Author:      participantFromUser(message.Author, isSelfUser(message.Author)),
 		Attachments: attachments,
 		Reactions:   reactions,
 		Embeds:      embedsFromMessage(message.Embeds),
@@ -1197,7 +1209,7 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 	}
 	if message.ReferencedMessage != nil {
 		if message.ReferencedMessage.Author != nil {
-			result.ReplyToAuthor = participantFromUser(message.ReferencedMessage.Author, s.isSelf(message.ReferencedMessage.Author)).DisplayName
+			result.ReplyToAuthor = participantFromUser(message.ReferencedMessage.Author, isSelfUser(message.ReferencedMessage.Author)).DisplayName
 		}
 		result.ReplyToContent = message.ReferencedMessage.Content
 	}
@@ -1209,9 +1221,7 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 }
 
 func (s *sidecar) isSelf(user *discordgo.User) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return user != nil && s.self != nil && user.ID == s.self.ID
+	return user != nil && s.isSelfID(user.ID)
 }
 
 func participantFromUser(user *discordgo.User, self bool) wireParticipant {

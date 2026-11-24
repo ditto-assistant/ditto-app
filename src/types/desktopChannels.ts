@@ -111,7 +111,8 @@ export interface DesktopChannelBridge {
   channelAck?: (
     service: LocalService,
     id: string,
-    messageId: string
+    messageId: string,
+    accountId: string
   ) => Promise<{ ok: boolean }>
   channelMembers?: (
     service: LocalService,

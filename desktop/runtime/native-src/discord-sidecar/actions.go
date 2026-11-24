@@ -440,11 +440,13 @@ func (s *sidecar) listMembers(channelID, guildID, query string, limit int) ([]wi
 	// For a guild query where the local cache has few matches, run a read-only
 	// member search (GET) to discover server members.
 	if guildID != "" && needle != "" && len(participants) < limit {
-		if found, searchErr := session.GuildMembersSearch(guildID, needle, limit); searchErr == nil {
-			for _, m := range found {
-				if m != nil && m.User != nil {
-					addUser(m.User, m.Nick)
-				}
+		found, searchErr := session.GuildMembersSearch(guildID, needle, limit)
+		if searchErr != nil {
+			return nil, fmt.Errorf("search Discord guild members: %w", searchErr)
+		}
+		for _, m := range found {
+			if m != nil && m.User != nil {
+				addUser(m.User, m.Nick)
 			}
 		}
 	}
@@ -519,11 +521,13 @@ func (s *sidecar) listFriends() ([]wireParticipant, error) {
 		session.State.RUnlock()
 	}
 
-	if channels, chErr := session.UserChannels(); chErr == nil {
-		for _, ch := range channels {
-			for _, recipient := range ch.Recipients {
-				addUser(recipient, "")
-			}
+	channels, chErr := session.UserChannels()
+	if chErr != nil {
+		return nil, fmt.Errorf("list Discord direct messages for friends: %w", chErr)
+	}
+	for _, ch := range channels {
+		for _, recipient := range ch.Recipients {
+			addUser(recipient, "")
 		}
 	}
 

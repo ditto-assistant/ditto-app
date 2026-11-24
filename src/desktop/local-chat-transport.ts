@@ -94,7 +94,8 @@ export function useLocalConnectorMessages(
     localConnectorMessage(destination.service, destination.conversation.id, row)
 
   const ackLatest = (rows: readonly LocalMessage[]) => {
-    if (!isDiscord || document.hidden || !bridge().channelAck) return
+    const acct = accountId()
+    if (!isDiscord || document.hidden || !acct || !bridge().channelAck) return
     const latest = rows[rows.length - 1]
     if (!latest?.id) return
     markLocalConversationRead(
@@ -103,7 +104,12 @@ export function useLocalConnectorMessages(
       latest.id
     )
     void bridge()
-      .channelAck?.(destination.service, destination.conversation.id, latest.id)
+      .channelAck?.(
+        destination.service,
+        destination.conversation.id,
+        latest.id,
+        acct
+      )
       .catch(() => {})
   }
 
@@ -239,7 +245,7 @@ export function useLocalConnectorMessages(
                 text: event.data!.content !== undefined ? patch.text : msg.text,
                 editedAt: patch.editedAt || msg.editedAt,
                 attachments:
-                  event.data!.attachments && event.data!.attachments.length > 0
+                  event.data!.attachments !== undefined
                     ? patch.attachments
                     : msg.attachments,
                 reactions:

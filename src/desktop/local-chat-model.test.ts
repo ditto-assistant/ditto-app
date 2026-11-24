@@ -220,6 +220,14 @@ describe("Discord mentions, embeds, and message conversion", () => {
         { id: "1234567890", offset: 2, length: 4 },
       ]).trim()
     ).toBe("<@1234567890> hi")
+
+    // Overlapping positioned spans skip the intersecting earlier span instead of corrupting text.
+    expect(
+      formatDiscordMentionsForSend("hello @bob world", [
+        { id: "1111111111", offset: 0, length: 10 },
+        { id: "2222222222", offset: 6, length: 4 },
+      ])
+    ).toBe("hello <@2222222222> world")
   })
 
   it("maps reactions, embeds, mentions, and reply references in localConnectorMessage", () => {

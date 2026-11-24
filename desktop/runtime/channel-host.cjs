@@ -90,6 +90,7 @@ class ChannelRuntime {
         "delete",
         "react",
         "pin",
+        "ack",
         "open-dm",
         "create-thread",
         "login",
@@ -353,6 +354,8 @@ class ChannelRuntime {
           throw new Error("Read receipts are supported only for local Discord.")
         const id = conversation(args[0])
         const messageId = requiredMessageId(args[1])
+        const accountId = args[2]
+        await this.verifyAccount(service, accountId)
         return this.channels.ackChannel(service, id, messageId)
       }
       case "members": {

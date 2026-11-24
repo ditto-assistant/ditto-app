@@ -270,7 +270,7 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--destructive, #e5484d);
+  background: var(--app-danger, #e5484d);
   color: #fff;
   font-size: 10px;
   font-weight: 700;

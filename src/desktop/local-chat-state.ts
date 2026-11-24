@@ -137,10 +137,12 @@ export function openLocalConversation(
 ): void {
   upsertLocalConversation(service, conversation)
   setLocalSelection({ service, conversation })
+  const accountId = channels()[service]?.status?.user?.id || ""
   if (
     service === "discord" &&
     conversation.hasUnread &&
     conversation.lastMessageId &&
+    accountId &&
     bridge()?.channelAck
   ) {
     markLocalConversationRead(
@@ -149,7 +151,12 @@ export function openLocalConversation(
       conversation.lastMessageId
     )
     void bridge()
-      .channelAck?.(service, conversation.id, conversation.lastMessageId)
+      .channelAck?.(
+        service,
+        conversation.id,
+        conversation.lastMessageId,
+        accountId
+      )
       .catch(() => {})
   }
 }

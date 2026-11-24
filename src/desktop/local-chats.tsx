@@ -190,6 +190,8 @@ function DiscordOrganizedDirectory(props: {
   const [dmLoading, setDmLoading] = createSignal(false)
   const [dmQuery, setDmQuery] = createSignal("")
   const [dmBusyId, setDmBusyId] = createSignal("")
+  const [dmLimit, setDmLimit] = createSignal(50)
+  const [serverLimit, setServerLimit] = createSignal(25)
 
   const directory = createMemo(() =>
     organizeDiscordDirectory(props.rows, props.search)
@@ -227,25 +229,24 @@ function DiscordOrganizedDirectory(props: {
   }
 
   const toggleServer = (guildId: string) => {
-    setExpandedGuilds((current) => {
-      const next = new Set(current)
-      const collapsedId = `!${guildId}`
-      const currentlyExpanded =
-        props.search.trim().length > 0 ||
-        current.has(guildId) ||
-        (!current.has(collapsedId) &&
-          (localSelection()?.conversation?.guildId === guildId ||
-            directory().servers.length <= 2))
-      if (currentlyExpanded) {
-        next.delete(guildId)
-        next.add(collapsedId)
-      } else {
-        next.delete(collapsedId)
-        next.add(guildId)
-      }
-      writeExpandedGuilds(next)
-      return next
-    })
+    if (props.search.trim().length > 0) return
+    const current = expandedGuilds()
+    const next = new Set(current)
+    const collapsedId = `!${guildId}`
+    const currentlyExpanded =
+      current.has(guildId) ||
+      (!current.has(collapsedId) &&
+        (localSelection()?.conversation?.guildId === guildId ||
+          directory().servers.length <= 2))
+    if (currentlyExpanded) {
+      next.delete(guildId)
+      next.add(collapsedId)
+    } else {
+      next.delete(collapsedId)
+      next.add(guildId)
+    }
+    setExpandedGuilds(next)
+    writeExpandedGuilds(next)
   }
 
   const openDmPicker = async () => {
@@ -291,6 +292,7 @@ function DiscordOrganizedDirectory(props: {
         selectionNow?.service !== selectionAtStart?.service ||
         selectionNow?.conversation?.id !== selectionAtStart?.conversation?.id
       ) {
+        void refreshChannel("discord")
         return
       }
       surfaces.openChatDirectory()
@@ -397,7 +399,7 @@ function DiscordOrganizedDirectory(props: {
 
         <Show when={directory().directMessages.length > 0}>
           <div class="ditto-discord-dm-list">
-            <For each={directory().directMessages}>
+            <For each={directory().directMessages.slice(0, dmLimit())}>
               {(row) => (
                 <LocalChatRow
                   session={sessionFor(row)}
@@ -407,6 +409,16 @@ function DiscordOrganizedDirectory(props: {
                 />
               )}
             </For>
+            <Show when={directory().directMessages.length > dmLimit()}>
+              <button
+                type="button"
+                class="studio-sidebar-retry"
+                onClick={() => setDmLimit((value) => value + 50)}
+              >
+                Show more DMs ({directory().directMessages.length - dmLimit()}{" "}
+                more)
+              </button>
+            </Show>
           </div>
         </Show>
       </section>
@@ -419,7 +431,7 @@ function DiscordOrganizedDirectory(props: {
             </span>
           </div>
           <div class="ditto-discord-servers">
-            <For each={directory().servers}>
+            <For each={directory().servers.slice(0, serverLimit())}>
               {(server) => {
                 const expanded = () => isServerExpanded(server)
                 return (
@@ -526,6 +538,16 @@ function DiscordOrganizedDirectory(props: {
                 )
               }}
             </For>
+            <Show when={directory().servers.length > serverLimit()}>
+              <button
+                type="button"
+                class="studio-sidebar-retry"
+                onClick={() => setServerLimit((value) => value + 25)}
+              >
+                Show more servers ({directory().servers.length - serverLimit()}{" "}
+                more)
+              </button>
+            </Show>
           </div>
         </section>
       </Show>
@@ -900,6 +922,7 @@ export function LocalChatSurface(props: {
         accountId,
         conv.guildId
       )
+      if (selection().conversation?.id !== conv.id) return
       setPins((current) => current.filter((m) => m.id !== msgId))
       toast.success("Message unpinned")
     } catch (failure) {
@@ -957,6 +980,7 @@ export function LocalChatSurface(props: {
         selectionNow?.service !== selectionAtStart.service ||
         selectionNow?.conversation?.id !== selectionAtStart.conversation?.id
       ) {
+        void refreshChannel("discord")
         return
       }
       openLocalConversation("discord", conv)

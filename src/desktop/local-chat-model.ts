@@ -225,7 +225,7 @@ function compareActivityDesc(
   a: LocalConversation,
   b: LocalConversation
 ): number {
-  if (a.lastMessageId || b.lastMessageId) {
+  if (a.lastMessageId && b.lastMessageId) {
     const diff = compareSnowflakeDesc(a.lastMessageId, b.lastMessageId)
     if (diff !== 0) return diff
   }
@@ -490,9 +490,12 @@ export function formatDiscordMentionsForSend(
 
   if (positioned.length > 0) {
     let out = text
+    let lastStart = Number.POSITIVE_INFINITY
     for (const m of positioned) {
       const start = m.offset!
       const end = start + m.length!
+      if (end > lastStart) continue
+      lastStart = start
       out = `${out.slice(0, start)}<@${resolveId(m)}>${out.slice(end)}`
     }
     return out

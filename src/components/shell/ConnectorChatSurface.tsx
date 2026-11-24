@@ -4675,7 +4675,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         return (message: ConnectorMessage) => {
           const selected = localSelection()
           const accountId = localChannels().discord?.status?.user?.id || ""
-          if (!selected?.conversation || !accountId) return
+          if (!selected?.conversation || !accountId) {
+            toast.error(t(msg("Couldn't pin this message")))
+            return
+          }
           const rawId = extractLocalMessageId(
             "discord",
             selected.conversation.id,
@@ -4741,6 +4744,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       conv: localSelection()?.conversation,
     }),
     ({ isLocalDiscord, query, conv }) => {
+      setLocalDiscordMembers([])
       if (
         !isLocalDiscord ||
         query === null ||
@@ -4791,6 +4795,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           })
         }
       }
+      const knownBotIds = new Set<string>()
+      for (const row of localChannels().discord?.rows ?? []) {
+        for (const p of row.participants ?? []) {
+          if (p.id && p.isBot) knownBotIds.add(p.id)
+        }
+      }
       for (const msg of thread.messages()) {
         if (msg.senderId && !byId.has(msg.senderId)) {
           byId.set(msg.senderId, {
@@ -4798,7 +4808,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             name: msg.senderName || msg.senderId,
             username: "",
             isSelf: msg.isFromSelf === true,
-            isBot: false,
+            isBot: knownBotIds.has(msg.senderId),
           })
         }
       }
