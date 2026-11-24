@@ -185,10 +185,13 @@ describe("trusted release notes publication", () => {
     expect(() => reconcileReleasePlans(historical, plan)).toThrow(
       "release range changed"
     )
-    const recovery = { ...newer, recovery: {} }
+    const recovery = { ...newer, recovery: { mode: "regenerate" } }
     expect(() => reconcileReleasePlans(recovery, plan)).toThrow(
       "during recovery"
     )
+    // Auto-discovered supersession opens a new PR and safely follows catch-up
+    const supersede = { ...newer, recovery: { mode: "supersede" } }
+    expect(reconcileReleasePlans(supersede, plan).version).toBe("1.2.0")
   })
 
   it("validates every backfilled file and rejects unplanned or edited entries", () => {

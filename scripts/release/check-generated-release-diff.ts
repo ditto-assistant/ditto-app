@@ -48,6 +48,16 @@ if (translations.length) {
       ),
     ].map((file) => [file, JSON.parse(readFileSync(file, "utf8"))])
   )
+  const baseContents = Object.fromEntries(
+    config.targetLocales.map((locale: string) => {
+      const file = `src/locales/${locale}.json`
+      try {
+        return [file, JSON.parse(git("show", `HEAD:${file}`))]
+      } catch {
+        return [file, {}]
+      }
+    })
+  )
   const problem = translationProblem(
     translations.map((change) => ({
       filename: change.path,
@@ -59,7 +69,8 @@ if (translations.length) {
             : "invalid",
     })),
     contents,
-    config
+    config,
+    baseContents
   )
   if (problem) throw new Error(problem)
 }

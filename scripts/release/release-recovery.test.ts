@@ -14,7 +14,12 @@ import {
   type RecoveryCache,
   reuseReleaseTranslations,
 } from "./reuse-release-translations"
-import { recoveryCommit } from "./publish-release-recovery"
+import {
+  recoveryCommit,
+  resolveSupersededBotThreads,
+} from "./publish-release-recovery"
+import { extractReviewGuidance } from "./prepare-release-recovery"
+import { purgeDefectiveTranslations } from "./generate-release-translations"
 
 const entry = (source: string, context?: string) => ({
   source,
@@ -125,6 +130,217 @@ describe("verified translation reuse", () => {
     } finally {
       rmSync(f.cwd, { recursive: true, force: true })
     }
+  })
+
+  it("refuses to reuse corrupted or review-excluded translations and applies verified bot suggestions", () => {
+    const f = fixture()
+    try {
+      // Corrupt de translation in cache -> must not be reused
+      ;(
+        f.cache.translations["src/locales/de.json"] as Record<string, string>
+      ).New = "Neu范围"
+      expect(reuseReleaseTranslations(f.cache, f.cwd)).toBe(0)
+      expect(f.read("src/locales/de.json")).toEqual({ Hello: "Hallo main" })
+
+      // Provide a verified bot suggestion -> replaces corrupted value cleanly
+      f.cache.suggestedTranslations = { de: { New: "Neu" } }
+      expect(reuseReleaseTranslations(f.cache, f.cwd)).toBe(2)
+      expect(f.read("src/locales/de.json")).toEqual({
+        Hello: "Hallo main",
+        New: "Neu",
+      })
+    } finally {
+      rmSync(f.cwd, { recursive: true, force: true })
+    }
+  })
+
+  it("extracts review guidance from bot threads and skips flagged notes/keys", () => {
+    const head = "a".repeat(40)
+    const rawZh = ["{", '  "Auto note": "在路由请求时учиты功能"', "}"].join(
+      "\n"
+    )
+    const fakeApi = ((endpoint: string) => {
+      if (endpoint === "graphql") {
+        return {
+          data: {
+            repository: {
+              pullRequest: {
+                mergeStateStatus: "BLOCKED",
+                reviewThreads: {
+                  nodes: [
+                    {
+                      id: "T_zh",
+                      isResolved: false,
+                      path: "src/locales/zh-CN.json",
+                      line: 2,
+                      originalLine: 2,
+                      comments: {
+                        totalCount: 1,
+                        nodes: [
+                          {
+                            createdAt: "2026-11-23T18:56:09Z",
+                            author: { __typename: "Bot", login: "ditto-code" },
+                            body: 'Fix Cyrillic:\n```suggestion\n  "Auto note": "在路由请求时考虑到功能",\n```',
+                          },
+                        ],
+                      },
+                    },
+                    {
+                      id: "T_note",
+                      isResolved: false,
+                      path: "src/components/WhatsNew/versions/3.134.1.json",
+                      line: 5,
+                      originalLine: 5,
+                      comments: {
+                        totalCount: 1,
+                        nodes: [
+                          {
+                            createdAt: "2026-11-23T18:56:09Z",
+                            author: { __typename: "Bot", login: "ditto-code" },
+                            body: "Fix wording",
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              },
+            },
+          },
+        }
+      }
+      if (endpoint.includes("contents/src/locales/zh-CN.json")) {
+        return {
+          encoding: "base64",
+          content: Buffer.from(rawZh).toString("base64"),
+        }
+      }
+      throw new Error(`Unexpected endpoint: ${endpoint}`)
+    }) as never
+
+    const guidance = extractReviewGuidance(
+      4415,
+      head,
+      { sourceLocale: "en", targetLocales: ["zh-CN"] },
+      { "Auto note": "Account for model support when routing your request." },
+      fakeApi
+    )
+    expect(guidance.unresolvedBot).toBe(2)
+    expect(
+      guidance.flaggedNotes.has("src/components/WhatsNew/versions/3.134.1.json")
+    ).toBe(true)
+    expect(guidance.suggestedTranslations["zh-CN"]["Auto note"]).toBe(
+      "在路由请求时考虑到功能"
+    )
+  })
+
+  it("purges defective translations and clears their lock entries for targeted repair", () => {
+    const f = fixture()
+    try {
+      f.write("src/locales/de.json", { Hello: "Hallo范围" })
+      f.write("src/locales/es.json", { Hello: "Hola" })
+      f.write("src/locales/en.json", { Hello: "Hello" })
+      const issues = purgeDefectiveTranslations(
+        { sourceLocale: "en", targetLocales: ["es", "de"] },
+        f.cwd
+      )
+      expect(issues).toHaveLength(1)
+      expect(issues[0].locale).toBe("de")
+      expect(f.read("src/locales/de.json")).toEqual({})
+      expect(f.read("src/locales/es.json")).toEqual({ Hello: "Hola" })
+      expect(
+        f.read("src/locales/.solid-translate.lock").keys.Hello
+      ).toBeUndefined()
+    } finally {
+      rmSync(f.cwd, { recursive: true, force: true })
+    }
+  })
+
+  it("resolves only pre-push bot-only review threads after recovery push", () => {
+    const resolvedIds: string[] = []
+    const fakeApi = ((
+      endpoint: string,
+      options?: { body?: { query?: string; variables?: { threadId?: string } } }
+    ) => {
+      if (
+        endpoint === "graphql" &&
+        options?.body?.query?.includes("mutation")
+      ) {
+        resolvedIds.push(options.body.variables?.threadId ?? "")
+        return {
+          data: {
+            resolveReviewThread: {
+              thread: {
+                id: options.body.variables?.threadId,
+                isResolved: true,
+              },
+            },
+          },
+        }
+      }
+      return {
+        data: {
+          repository: {
+            pullRequest: {
+              mergeStateStatus: "BLOCKED",
+              reviewThreads: {
+                nodes: [
+                  {
+                    id: "T_old_bot",
+                    isResolved: false,
+                    comments: {
+                      totalCount: 1,
+                      nodes: [
+                        {
+                          createdAt: "2026-11-23T18:00:00Z",
+                          author: { __typename: "Bot", login: "ditto-code" },
+                        },
+                      ],
+                    },
+                  },
+                  {
+                    id: "T_human",
+                    isResolved: false,
+                    comments: {
+                      totalCount: 1,
+                      nodes: [
+                        {
+                          createdAt: "2026-11-23T18:00:00Z",
+                          author: {
+                            __typename: "User",
+                            login: "Peyton-Spencer",
+                          },
+                        },
+                      ],
+                    },
+                  },
+                  {
+                    id: "T_new_bot",
+                    isResolved: false,
+                    comments: {
+                      totalCount: 1,
+                      nodes: [
+                        {
+                          createdAt: "2026-11-23T19:05:00Z",
+                          author: { __typename: "Bot", login: "ditto-code" },
+                        },
+                      ],
+                    },
+                  },
+                ],
+                pageInfo: { hasNextPage: false, endCursor: null },
+              },
+            },
+          },
+        },
+      }
+    }) as never
+
+    expect(
+      resolveSupersededBotThreads(4415, "2026-11-23T19:00:00Z", fakeApi)
+    ).toEqual(["T_old_bot"])
+    expect(resolvedIds).toEqual(["T_old_bot"])
   })
 })
 

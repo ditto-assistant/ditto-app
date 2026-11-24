@@ -24,9 +24,16 @@ export function reconcileReleasePlans(
   if (compareVersions(draftedPlan.version, plan.version) > 0)
     throw new Error("The drafted release is newer than the current release")
   if (draftedPlan.version !== plan.version) {
-    // Recovery has additional identity and supersession rules. Keep its
-    // existing fail-closed behavior until those rules support partial plans.
-    if ("recovery" in plan || "recovery" in draftedPlan)
+    // In-place PR regeneration has additional identity and branch-lease rules.
+    // Auto-discovered supersession opens a new PR (never mutates the old one),
+    // so it safely follows normal catch-up reconciliation if a newer tag lands.
+    const isInPlaceRecovery = (value: ReleaseNotesPlan) => {
+      if (!("recovery" in value)) return false
+      const recovery = (value as { recovery?: { mode?: string } | null })
+        .recovery
+      return Boolean(recovery && recovery.mode !== "supersede")
+    }
+    if (isInPlaceRecovery(plan) || isInPlaceRecovery(draftedPlan))
       throw new Error(
         "The release advanced during recovery; a fresh run is required"
       )
