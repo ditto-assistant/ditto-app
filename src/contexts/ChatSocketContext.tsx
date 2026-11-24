@@ -673,19 +673,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
 
-        // Realtime rolling agent progress summaries (`chat.progress`). Always
-        // apply them (even on local turns) so the single-line progress bar
-        // stays live without legacy streaming tool deltas.
-        if (event.type === "chat.progress") {
-          const progressSessionID =
-            event.threadID ||
-            event.agentID ||
-            activeThreadId() ||
-            MAIN_SESSION_ID
-          applyChatProgressEvent(progressSessionID, event.graphID, event.data)
-          return
-        }
-
         // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
         // device's own in-flight turn (the local optimistic/finalize path owns
         // them); render a REMOTE stream LIVE on the thread the user is viewing;

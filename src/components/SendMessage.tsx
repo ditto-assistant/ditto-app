@@ -6115,124 +6115,134 @@ export default function SendMessage(props: SendMessageProps) {
 
         ownedSubmission.dispatched = true
         ownedSubmission.pairID = optimisticPairID
-        await prompt({
-          user: submittedUser ?? undefined,
-          input,
-          sessionId: targetThreadId,
-          kgID: target.kgID,
-          clientMessageID: interactiveClientMessageID,
-          skipMemories: memoryRecallEnabled() ? undefined : true,
-          omitLegacyToolStream: submittedCodeThreadID !== targetThreadId,
-          memorySourceProviders: memorySourceProviders(),
-          contextMentions,
-          a2uiAction: submittedGenUIAction,
-          surfaceContext,
-          conversationStart,
-          voiceAgent,
-          onOpen: () => {
-            ownedSubmission.streamOpened = true
-            // The server has the turn: a first message finishes
-            // conversational onboarding (ConversationalOnboardingController).
-            if (sameSubmissionAccount()) notePromptSent()
-          },
-          textCallback: (chunk) => {
-            if (!sameSubmissionAccount()) return
-            clearChatProgress(targetThreadId, target.kgID)
-            updateOptimisticResponse(chunk)
-          },
-          pendingTextCallback: (chunk) => {
-            if (!sameSubmissionAccount()) return
-            addPendingModerationResponse(chunk)
-          },
-          approvedTextCallback: (chunk) => {
-            if (!sameSubmissionAccount()) return
-            approvePendingModerationResponse(chunk)
-          },
-          revealTextCallback: (text) => {
-            if (!sameSubmissionAccount()) return
-            revealPendingModerationResponse(text)
-          },
-          inputModerationCallback: (payload) => {
-            if (!sameSubmissionAccount()) return
-            flagOptimisticInputForAndroidModeration(payload)
-          },
-          onModelRouting: (routing) => {
-            if (!sameSubmissionAccount()) return
-            setAutoDecision(routing)
-            announceStrongestModel(routing, t)
-          },
-          onChatEmote: (emote) => {
-            if (!sameSubmissionAccount()) return
-            applyChatEmoteEvent(targetThreadId, target.kgID, emote)
-          },
-          onChatProgress: (progress) => {
-            if (!sameSubmissionAccount()) return
-            applyChatProgressEvent(targetThreadId, target.kgID, progress)
-          },
-          onPairID: (id) => {
-            if (!sameSubmissionAccount()) return
-            placementPairIds.add(id)
-            finalizeOptimisticMessage(id)
-            // Legacy sends have no queue receipt to name the turn; record
-            // under the real pair id (the optimistic id is already covered).
-            if (submittedGenUIMeta) {
-              recordGenUIProvenance([id, optimisticPairID], submittedGenUIMeta)
-            }
-          },
-          onImagePartial: (toolCallId, index, b64) => {
-            if (!sameSubmissionAccount()) return
-            setImagePartial(toolCallId, index, b64)
-          },
-          onImageCompleted: (toolCallId, url, title) => {
-            if (!sameSubmissionAccount()) return
-            setImageCompleted(toolCallId, url, title)
-          },
-          onToolCalls: (calls) => {
-            if (sameSubmissionAccount()) addToolCalls(calls)
-          },
-          onToolCallProgress: (toolCallData) => {
-            if (!sameSubmissionAccount()) return
-            // Handle image previews from tool call progress
-            if (toolCallData.type === "image_preview") {
-              const tcId = String(toolCallData.id || "")
-              const index = Number(toolCallData.index ?? 0)
-              const b64 = String(toolCallData.b64 || "")
-              if (!Number.isNaN(index) && b64) {
-                setImagePartial(tcId, index, b64)
+        clearChatProgress(targetThreadId, target.kgID)
+        try {
+          await prompt({
+            user: submittedUser ?? undefined,
+            input,
+            sessionId: targetThreadId,
+            kgID: target.kgID,
+            clientMessageID: interactiveClientMessageID,
+            skipMemories: memoryRecallEnabled() ? undefined : true,
+            omitLegacyToolStream: submittedCodeThreadID !== targetThreadId,
+            memorySourceProviders: memorySourceProviders(),
+            contextMentions,
+            a2uiAction: submittedGenUIAction,
+            surfaceContext,
+            conversationStart,
+            voiceAgent,
+            onOpen: () => {
+              ownedSubmission.streamOpened = true
+              // The server has the turn: a first message finishes
+              // conversational onboarding (ConversationalOnboardingController).
+              if (sameSubmissionAccount()) notePromptSent()
+            },
+            textCallback: (chunk) => {
+              if (!sameSubmissionAccount()) return
+              clearChatProgress(targetThreadId, target.kgID)
+              updateOptimisticResponse(chunk)
+            },
+            pendingTextCallback: (chunk) => {
+              if (!sameSubmissionAccount()) return
+              addPendingModerationResponse(chunk)
+            },
+            approvedTextCallback: (chunk) => {
+              if (!sameSubmissionAccount()) return
+              approvePendingModerationResponse(chunk)
+            },
+            revealTextCallback: (text) => {
+              if (!sameSubmissionAccount()) return
+              revealPendingModerationResponse(text)
+            },
+            inputModerationCallback: (payload) => {
+              if (!sameSubmissionAccount()) return
+              flagOptimisticInputForAndroidModeration(payload)
+            },
+            onModelRouting: (routing) => {
+              if (!sameSubmissionAccount()) return
+              setAutoDecision(routing)
+              announceStrongestModel(routing, t)
+            },
+            onChatEmote: (emote) => {
+              if (!sameSubmissionAccount()) return
+              applyChatEmoteEvent(targetThreadId, target.kgID, emote)
+            },
+            onChatProgress: (progress) => {
+              if (!sameSubmissionAccount()) return
+              applyChatProgressEvent(targetThreadId, target.kgID, progress)
+            },
+            onPairID: (id) => {
+              if (!sameSubmissionAccount()) return
+              placementPairIds.add(id)
+              finalizeOptimisticMessage(id)
+              // Legacy sends have no queue receipt to name the turn; record
+              // under the real pair id (the optimistic id is already covered).
+              if (submittedGenUIMeta) {
+                recordGenUIProvenance(
+                  [id, optimisticPairID],
+                  submittedGenUIMeta
+                )
               }
-            } else {
-              // Handle regular tool call argument streaming
-              addToolCallProgress(toolCallData)
-            }
-          },
-          onToolCallCompleted: (id, name) => {
-            if (!sameSubmissionAccount()) return
-            addToolCallCompleted(id, name)
-          },
-          onToolResult: (toolResult) => {
-            if (!sameSubmissionAccount()) return
-            addToolResult(toolResult)
-          },
-          onArtifactPresented: (artifact) => {
-            if (sameSubmissionAccount()) handleArtifactPresented(artifact)
-          },
-          onReasoningContent: (content) => {
-            if (!sameSubmissionAccount()) return
-            addReasoningContent(content)
-          },
-          onReasoningComplete: () => {
-            if (!sameSubmissionAccount()) return
-            setReasoningComplete()
-          },
-          onSeedMemories: (seedMemories) => {
-            if (!sameSubmissionAccount()) return
-            addSeedMemories(seedMemories)
-          },
-          onUsage: (usage) => {
-            if (!sameSubmissionAccount()) return
-            setTokenUsage(usage)
-          },
-        })
+            },
+            onImagePartial: (toolCallId, index, b64) => {
+              if (!sameSubmissionAccount()) return
+              setImagePartial(toolCallId, index, b64)
+            },
+            onImageCompleted: (toolCallId, url, title) => {
+              if (!sameSubmissionAccount()) return
+              setImageCompleted(toolCallId, url, title)
+            },
+            onToolCalls: (calls) => {
+              if (sameSubmissionAccount()) addToolCalls(calls)
+            },
+            onToolCallProgress: (toolCallData) => {
+              if (!sameSubmissionAccount()) return
+              // Handle image previews from tool call progress
+              if (toolCallData.type === "image_preview") {
+                const tcId = String(toolCallData.id || "")
+                const index = Number(toolCallData.index ?? 0)
+                const b64 = String(toolCallData.b64 || "")
+                if (!Number.isNaN(index) && b64) {
+                  setImagePartial(tcId, index, b64)
+                }
+              } else {
+                // Handle regular tool call argument streaming
+                addToolCallProgress(toolCallData)
+              }
+            },
+            onToolCallCompleted: (id, name) => {
+              if (!sameSubmissionAccount()) return
+              addToolCallCompleted(id, name)
+            },
+            onToolResult: (toolResult) => {
+              if (!sameSubmissionAccount()) return
+              addToolResult(toolResult)
+            },
+            onArtifactPresented: (artifact) => {
+              if (sameSubmissionAccount()) handleArtifactPresented(artifact)
+            },
+            onReasoningContent: (content) => {
+              if (!sameSubmissionAccount()) return
+              addReasoningContent(content)
+            },
+            onReasoningComplete: () => {
+              if (!sameSubmissionAccount()) return
+              setReasoningComplete()
+            },
+            onSeedMemories: (seedMemories) => {
+              if (!sameSubmissionAccount()) return
+              addSeedMemories(seedMemories)
+            },
+            onUsage: (usage) => {
+              if (!sameSubmissionAccount()) return
+              setTokenUsage(usage)
+            },
+          })
+        } finally {
+          if (sameSubmissionAccount()) {
+            clearChatProgress(targetThreadId, target.kgID)
+          }
+        }
         if (!sameSubmissionAccount()) return { status: "completed" }
         // Immediately reset waiting state when prompt completes
         finishSubmissionWaiting()

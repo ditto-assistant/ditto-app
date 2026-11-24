@@ -5,6 +5,7 @@ import { toast } from "@/lib/toast"
 import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
 import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
 import { resetChatEmotes } from "@/lib/chatEmote"
+import { resetChatProgress } from "@/lib/chatProgress"
 import { runAccountTransition } from "@/lib/accountTransition"
 import {
   admitPrincipal,
@@ -449,6 +450,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     if (options.activeAccountChanged !== false) {
       clearPendingAgentThread()
       resetChatEmotes()
+      resetChatProgress()
     }
   }
 

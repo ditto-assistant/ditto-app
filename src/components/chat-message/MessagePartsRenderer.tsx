@@ -4105,7 +4105,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               props.hideToolDetails &&
               props.isMessageStreaming &&
               answerItems().length === 0 &&
-              (props.liveProgress || imageParts().length === 0)
+              imageParts().length === 0
             }
           >
             <Show
@@ -4123,7 +4123,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </div>
               }
             >
-              {(progress) => <AgentProgressLine progress={progress()} />}
+              {(progress) => (
+                <AgentProgressLine
+                  progress={progress()}
+                  ariaLabel={t(msg("Ditto is replying"))}
+                />
+              )}
             </Show>
           </Show>
           {/* Render images: carousel for multiple, single image otherwise */}

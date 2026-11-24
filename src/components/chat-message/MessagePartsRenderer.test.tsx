@@ -5273,4 +5273,29 @@ describe("MessagePartsRenderer liveProgress", () => {
     expect(screen.queryByTestId("chat-progress-line")).toBeNull()
     expect(screen.getByText("Here is your document.")).toBeTruthy()
   })
+
+  it("hides AgentProgressLine once an image part is visible", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "image",
+            content: "https://example.com/preview.png",
+          }),
+        ]}
+        keyPrefix="progress-with-image"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Generating an image",
+          icons: ["image"],
+          phase: "tools",
+          seq: 2,
+          updateId: 1,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+  })
 })

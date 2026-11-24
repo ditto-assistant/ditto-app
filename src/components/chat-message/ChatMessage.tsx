@@ -1118,8 +1118,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     liveProgress={
                                       isStreaming() && isAssistantBubble()
                                         ? activeChatProgress(
-                                            props.kgID,
-                                            props.sessionId
+                                            props.sessionId,
+                                            props.kgID
                                           )
                                         : undefined
                                     }

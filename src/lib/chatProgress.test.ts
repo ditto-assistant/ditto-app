@@ -63,18 +63,46 @@ describe("chatProgress store", () => {
     })
 
     flush()
-    expect(activeChatProgress("kg-1", "thread-a")?.summary).toBe(
+    expect(activeChatProgress("thread-a", "kg-1")?.summary).toBe(
       "Opening the webpage"
     )
-    expect(activeChatProgress("kg-1", "thread-b")?.summary).toBe(
+    expect(activeChatProgress("thread-b", "kg-1")?.summary).toBe(
       "Checking your email"
+    )
+
+    // Duplicate seq and unsequenced frames must not overwrite a newer sequenced frame.
+    const beforeUpdateId = activeChatProgress("thread-a", "kg-1")?.updateId
+    applyChatProgressEvent("thread-a", "kg-1", {
+      summary: "Duplicate seq frame",
+      icons: ["computer"],
+      phase: "tools",
+      seq: 3,
+    })
+    applyChatProgressEvent("thread-a", "kg-1", {
+      summary: "Unsequenced frame",
+      icons: [],
+      phase: "thinking",
+    })
+    flush()
+    expect(activeChatProgress("thread-a", "kg-1")?.summary).toBe(
+      "Opening the webpage"
+    )
+    expect(activeChatProgress("thread-a", "kg-1")?.updateId).toBe(
+      beforeUpdateId
     )
 
     clearChatProgress("thread-a", "kg-1")
     flush()
-    expect(activeChatProgress("kg-1", "thread-a")).toBeUndefined()
-    expect(activeChatProgress("kg-1", "thread-b")?.summary).toBe(
+    expect(activeChatProgress("thread-a", "kg-1")).toBeUndefined()
+    expect(activeChatProgress("thread-b", "kg-1")?.summary).toBe(
       "Checking your email"
     )
+  })
+
+  it("truncates long summaries by code points without splitting emoji surrogate pairs", () => {
+    const raw = `${"a".repeat(79)}🚀extra`
+    const parsed = parseChatProgress({ summary: raw })
+    expect(parsed?.summary).toBe(`${"a".repeat(79)}🚀`)
+    expect(parsed?.summary.endsWith("\uD83D")).toBe(false)
   })
 })

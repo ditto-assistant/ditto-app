@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { render, screen } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { describe, expect, it } from "vitest"
@@ -66,5 +67,43 @@ describe("AgentProgressLine", () => {
     expect(screen.getByTestId("chat-progress-summary")).toHaveTextContent(
       "Opening the webpage"
     )
+  })
+
+  it("refreshes catalog iconUrl reactively when composio-apps loads after mount", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AgentProgressLine
+          progress={{
+            summary: "Checking Acme CRM",
+            icons: ["acmecrm"],
+            phase: "tools",
+            seq: 1,
+            updateId: 1,
+            at: Date.now(),
+          }}
+        />
+      </QueryClientProvider>
+    ))
+    const badge = screen.getByTestId("chat-progress-icon-acmecrm")
+    expect(badge.querySelector("img")).toBeNull()
+
+    queryClient.setQueryData(["composio-apps", "all"], {
+      apps: [
+        {
+          slug: "acmecrm",
+          name: "Acme CRM",
+          iconUrl: "https://cdn.example.com/acmecrm.svg",
+        },
+      ],
+    })
+    flush()
+    const img = screen
+      .getByTestId("chat-progress-icon-acmecrm")
+      .querySelector("img")
+    expect(img).not.toBeNull()
+    expect(img?.getAttribute("src")).toBe("https://cdn.example.com/acmecrm.svg")
   })
 })

@@ -16,6 +16,7 @@ import {
 
 interface AgentProgressLineProps {
   progress: ChatProgressState
+  ariaLabel?: string
 }
 
 const WIPE_OUT_MS = 220
@@ -69,9 +70,21 @@ function IconBadge(props: { icon: ResolvedProgressIcon; index: number }) {
  */
 export default function AgentProgressLine(props: AgentProgressLineProps) {
   const queryClient = useOptionalQueryClient()
+  const [catalogRev, setCatalogRev] = createSignal(0)
+
+  if (queryClient) {
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      const key = event?.query?.queryKey
+      if (Array.isArray(key) && key[0] === "composio-apps") {
+        setCatalogRev((n) => n + 1)
+      }
+    })
+    onCleanup(unsubscribe)
+  }
 
   // Read cached Composio app logos without triggering any network fetch.
   const catalogLogoLookup = createMemo(() => {
+    catalogRev()
     const map = new Map<string, { name?: string; logo?: string }>()
     if (!queryClient) return map
     const queries = queryClient.getQueriesData<unknown>({
@@ -89,12 +102,14 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
         if (!item || typeof item !== "object") continue
         const app = item as Partial<ComposioApp> & { logo?: string }
         const slug = typeof app.slug === "string" ? app.slug.toLowerCase() : ""
-        const logo =
-          typeof app.logo === "string" && app.logo.trim()
-            ? app.logo.trim()
-            : undefined
-        if (slug && logo && !map.has(slug)) {
-          map.set(slug, { name: app.name, logo })
+        const rawLogo =
+          typeof app.iconUrl === "string" && app.iconUrl.trim()
+            ? app.iconUrl.trim()
+            : typeof app.logo === "string" && app.logo.trim()
+              ? app.logo.trim()
+              : undefined
+        if (slug && rawLogo && !map.has(slug)) {
+          map.set(slug, { name: app.name, logo: rawLogo })
         }
       }
     }
@@ -143,6 +158,7 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
       data-phase={props.progress.phase ?? "working"}
       role="status"
       aria-live="polite"
+      aria-label={props.ariaLabel}
     >
       <Show when={resolvedIcons().length > 0}>
         <span

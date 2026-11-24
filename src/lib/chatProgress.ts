@@ -34,9 +34,10 @@ export function parseChatProgress(raw: unknown): ChatProgressPayload | null {
   const summaryRaw =
     typeof record.summary === "string" ? record.summary.trim() : ""
   if (!summaryRaw) return null
+  const chars = Array.from(summaryRaw)
   const summary =
-    summaryRaw.length > MAX_SUMMARY_CHARS
-      ? summaryRaw.slice(0, MAX_SUMMARY_CHARS).trim()
+    chars.length > MAX_SUMMARY_CHARS
+      ? chars.slice(0, MAX_SUMMARY_CHARS).join("").trim()
       : summaryRaw
 
   const icons: string[] = []
@@ -97,13 +98,13 @@ export function applyChatProgressEvent(
   if (!parsed) return null
   const key = progressScopeKey(graphId, sessionId)
   const existing = latestByScope.get(key)
-  // Ignore out-of-order stale frames when both carry a server sequence number.
-  if (
-    existing?.seq !== undefined &&
-    parsed.seq !== undefined &&
-    parsed.seq < existing.seq
-  ) {
-    return existing
+  // Once a sequenced frame is active for a turn, ignore unsequenced frames so
+  // they cannot erase stale-frame protection, and ignore duplicate/older seqs
+  // (e.g. when delivered over both WebSocket and SSE).
+  if (existing?.seq !== undefined) {
+    if (parsed.seq === undefined || parsed.seq <= existing.seq) {
+      return existing
+    }
   }
   const entry: ChatProgressState = {
     ...parsed,
@@ -135,8 +136,8 @@ export function clearChatProgress(
 
 /** Read the active rolling progress update for a thread, if any. */
 export function activeChatProgress(
-  graphId?: string | null,
-  sessionId?: string | null
+  sessionId?: string | null,
+  graphId?: string | null
 ): ChatProgressState | undefined {
   return progressByScope()[progressScopeKey(graphId, sessionId)]
 }

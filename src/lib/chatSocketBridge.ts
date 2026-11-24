@@ -691,6 +691,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
   "chat.emote",
+  "chat.progress",
   "chat.usage",
   "chat.compaction",
   "seed.memories",
