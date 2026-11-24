@@ -5063,7 +5063,9 @@ describe("MessagePartsRenderer hideToolDetails (consumer main chat)", () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/Details/i)).toBeNull()
     expect(screen.queryByText(/google_search/i)).toBeNull()
-    expect(screen.queryByText(/Internal developer chain of thought/i)).toBeNull()
+    expect(
+      screen.queryByText(/Internal developer chain of thought/i)
+    ).toBeNull()
     expect(screen.queryByTestId("chat-typing-dots")).toBeNull()
   })
 
@@ -5204,3 +5206,96 @@ describe.each([true, false])(
     })
   }
 )
+
+describe("MessagePartsRenderer liveProgress", () => {
+  it("renders AgentProgressLine instead of typing dots when liveProgress is active", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[]}
+        keyPrefix="progress-active"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Checking Google Drive and Docs",
+          icons: ["googledrive", "googledocs"],
+          phase: "tools",
+          seq: 2,
+          updateId: 1,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Checking Google Drive and Docs"
+    )
+    expect(screen.getByTestId("chat-progress-icon-googledrive")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-icon-googledocs")).toBeTruthy()
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+  })
+
+  it("falls back to typing dots while streaming when liveProgress is absent", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[]}
+        keyPrefix="progress-fallback"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={undefined}
+      />
+    ))
+    expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+    expect(container.querySelector(".chat-typing-dots")).toBeTruthy()
+  })
+
+  it("replaces AgentProgressLine once visible assistant text arrives", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "text",
+            content: "Here is your document.",
+          }),
+        ]}
+        keyPrefix="progress-with-text"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Checking Google Drive",
+          icons: ["googledrive"],
+          phase: "tools",
+          seq: 2,
+          updateId: 1,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+    expect(screen.getByText("Here is your document.")).toBeTruthy()
+  })
+
+  it("hides AgentProgressLine once an image part is visible", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "image",
+            content: "https://example.com/preview.png",
+          }),
+        ]}
+        keyPrefix="progress-with-image"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Generating an image",
+          icons: ["image"],
+          phase: "tools",
+          seq: 2,
+          updateId: 1,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+  })
+})

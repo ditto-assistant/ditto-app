@@ -1,3 +1,5 @@
+import type { ChatProgressState } from "@/lib/chatProgress"
+import AgentProgressLine from "./AgentProgressLine"
 import { useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
@@ -739,6 +741,11 @@ interface MessagePartsRendererProps {
    * stay directly visible.
    */
   hideToolDetails?: boolean
+  /**
+   * Live single-line rolling progress summary (`chat.progress`) for this
+   * streaming consumer-chat reply. Replaces plain typing dots when present.
+   */
+  liveProgress?: ChatProgressState
   /**
    * Frame the reply's answer, its final prose, as a chat bubble below every
    * card; memories, Details and cards stay unframed above it (compact only).
@@ -4097,20 +4104,32 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             when={
               props.hideToolDetails &&
               props.isMessageStreaming &&
-              imageParts().length === 0 &&
-              answerItems().length === 0
+              answerItems().length === 0 &&
+              imageParts().length === 0
             }
           >
-            <div
-              class="chat-typing-dots not-prose"
-              data-testid="chat-typing-dots"
-              role="status"
-              aria-label={t(msg("Ditto is replying"))}
+            <Show
+              when={props.liveProgress}
+              fallback={
+                <div
+                  class="chat-typing-dots not-prose"
+                  data-testid="chat-typing-dots"
+                  role="status"
+                  aria-label={t(msg("Ditto is replying"))}
+                >
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              }
             >
-              <span />
-              <span />
-              <span />
-            </div>
+              {(progress) => (
+                <AgentProgressLine
+                  progress={progress()}
+                  ariaLabel={t(msg("Ditto is replying"))}
+                />
+              )}
+            </Show>
           </Show>
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>

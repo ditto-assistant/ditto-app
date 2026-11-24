@@ -691,6 +691,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
   "chat.emote",
+  "chat.progress",
   "chat.usage",
   "chat.compaction",
   "seed.memories",
@@ -781,6 +782,7 @@ export type StreamEventPlan =
         | "prompt-moderation"
         | "model-routing"
         | "chat-emote"
+        | "chat-progress"
         | "compaction"
       data: unknown
     } & StreamIdentityPlan)
@@ -845,7 +847,7 @@ function sessionIDFromPayload(event: ChatSocketEvent): string {
   return ""
 }
 
-function streamSessionIDForEvent(event: ChatSocketEvent): string {
+export function streamSessionIDForEvent(event: ChatSocketEvent): string {
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   if (parsed) return parsed.threadID || MAIN_SESSION_ID
   return event.threadID || sessionIDFromPayload(event) || event.agentID || ""
@@ -1134,7 +1136,9 @@ export function planStreamEvent(
                         ? "model-routing"
                         : event.type === "chat.emote"
                           ? "chat-emote"
-                          : null
+                          : event.type === "chat.progress"
+                            ? "chat-progress"
+                            : null
   if (dataPhase) {
     return {
       kind: "stream",

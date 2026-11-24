@@ -89,6 +89,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.start",
   "chat.content",
   "chat.emote",
+  "chat.progress",
   "chat.usage",
   "workflow.suggestion",
   "chat.compaction",
@@ -221,6 +222,7 @@ const ChatSocketTicketSchema = z.object({
 export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
 export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export const CONNECTOR_MESSAGE_EVENTS_CAPABILITY = "connector_message_events_v1"
+export const CHAT_PROGRESS_CAPABILITY = "chat_progress_v1"
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
