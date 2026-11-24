@@ -125,15 +125,30 @@ html .product-shell.studio-shell {
 }
 
 /* One reading rail for messages and the composer. Preserve the list's block
-   padding: it contains the live streaming buffer and bottom clearance for
-   Pixel peeking above the composer. */
+   padding: it provides bottom clearance for Pixel peeking above the composer
+   (and for a growing mobile draft). Publish the resolved value so the latest
+   turn's send buffer stays within the live viewport. */
 html .product-shell.studio-shell .messages-list {
+  --chat-feed-list-bottom-padding: max(
+    156px,
+    var(--app-mobile-bottom-clearance),
+    var(--chat-feed-bottom-reserve, 0px)
+  );
   width: min(
     100%,
     calc(var(--app-message-rail-max) + 2 * var(--app-chat-gutter))
   );
   padding-inline: var(--app-chat-gutter);
-  padding-bottom: max(156px, var(--app-mobile-bottom-clearance));
+  padding-bottom: var(--chat-feed-list-bottom-padding);
+}
+@media (max-width: 767px) {
+  html .product-shell.studio-shell .messages-list {
+    --chat-feed-list-bottom-padding: max(
+      124px,
+      var(--app-mobile-bottom-clearance),
+      var(--chat-feed-bottom-reserve, 0px)
+    );
+  }
 }
 html .product-shell.studio-shell .message-pair {
   padding-inline: 0;

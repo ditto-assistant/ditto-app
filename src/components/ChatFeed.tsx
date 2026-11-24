@@ -1037,9 +1037,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     )
   }
 
-  // A send from this device: reserve the viewport for the new turn, bring the
-  // reader to the latest message (one write, and none when already there),
-  // and hold the prompt at the top while the reply grows below it (Lifted).
+  // A send from this device: apply a compact send buffer on the new turn,
+  // bring the reader to the latest message (one write, and none when already
+  // there), and hold the prompt at the top if a long reply outgrows the
+  // viewport (Lifted).
   const settleLocalSend = (turnID: string) => {
     setReserveLatestTurn(true)
     feedScroll?.toLatest({ reason: "send" })

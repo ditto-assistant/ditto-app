@@ -391,8 +391,8 @@
    (keyboard/composer) changes, and prepended history lands beyond the origin
    without moving what is on screen. Readers above the origin are held by
    native scroll anchoring (Chromium) or the controller's WebKit fallback.
-   container-type lets the latest turn reserve the viewport in pure CSS
-   (100cqh tracks the live scroller height; no measured buffer). */
+   container-type lets the latest turn size its compact send buffer in pure CSS
+   (cqh tracks the live scroller height; no measured buffer). */
 .chat-scroll-view,
 .messages-scroll-view {
   display: flex;
@@ -452,14 +452,30 @@ body.kb-open
   overflow-anchor: none;
 }
 
-/* The turn this device just sent fills the viewport, so its prompt sits at
-   the top with the reply streaming below (ChatGPT-style). It is CSS, not a
-   measured buffer: 100cqh is the scroller's live height, so a keyboard
-   opening or closing never leaves a stale band. Kept after the stream ends,
-   so nothing moves then either. */
+/* The turn this device just sent keeps a compact breathing buffer below it so
+   the prompt stays steady while the memory card, rolling progress line, and
+   short reply arrive — without pushing prior conversation off-screen into a
+   full-viewport void. Capped below the live viewport minus the list's actual
+   bottom padding so the prompt never clips above the top edge; if a longer
+   reply outgrows the viewport, the scroll controller's liftLatest holds the
+   prompt at LIFT_TOP_INSET_PX (12px). */
 .messages-list[data-reserve-latest="true"] .message-pair[data-latest-turn] {
   box-sizing: border-box;
-  min-height: calc(100cqh - var(--chat-feed-bottom-reserve, 0px) - 12px);
+  min-height: max(
+    0px,
+    min(
+      28cqh,
+      220px,
+      calc(
+        100cqh -
+          var(
+            --chat-feed-list-bottom-padding,
+            var(--chat-feed-bottom-reserve, 0px)
+          ) -
+          12px
+      )
+    )
+  );
 }
 
 /* Jump to latest: an overlay over the bottom of the scroller, never part of

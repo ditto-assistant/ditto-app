@@ -880,27 +880,83 @@ async function clickStudioDestination(
   await launch(label === "Temporary" ? "Temporary chat" : label)
 }
 
-/** Top edge of the newest prompt row, relative to the top of the scroll view. */
-async function readPromptTop(page: Page): Promise<number> {
-  const top = await page.evaluate(() => {
-    const scrollView = document.querySelector(".messages-scroll-view")
+type LatestTurnLayout = {
+  promptTop: number
+  turnTop: number
+  turnHeight: number
+  turnMinHeight: number
+  viewportHeight: number
+  listPaddingBottom: number
+}
+
+/** Geometry of the newest turn relative to the scroll view. */
+async function readLatestTurnLayout(page: Page): Promise<LatestTurnLayout> {
+  const layout = await page.evaluate(() => {
+    const scrollView = document.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    const list = scrollView?.querySelector<HTMLElement>(".messages-list")
+    const pair = scrollView?.querySelector<HTMLElement>(
+      ".message-pair[data-latest-turn]"
+    )
     const rows = scrollView?.querySelectorAll(".chat-message-row.is-user")
     const row = rows?.[rows.length - 1]
-    if (!scrollView || !row) return null
-    return (
-      row.getBoundingClientRect().top - scrollView.getBoundingClientRect().top
-    )
+    if (!scrollView || !list || !pair || !row) return null
+    const viewRect = scrollView.getBoundingClientRect()
+    const pairRect = pair.getBoundingClientRect()
+    const rowRect = row.getBoundingClientRect()
+    return {
+      promptTop: rowRect.top - viewRect.top,
+      turnTop: pairRect.top - viewRect.top,
+      turnHeight: pairRect.height,
+      turnMinHeight: parseFloat(getComputedStyle(pair).minHeight) || 0,
+      viewportHeight: scrollView.clientHeight,
+      listPaddingBottom: parseFloat(getComputedStyle(list).paddingBottom) || 0,
+    }
   })
-  if (top === null) throw new Error("prompt row not found")
-  return top
+  if (layout === null) throw new Error("latest turn layout not found")
+  return layout
 }
 
 const PROMPT_TOP_INSET_PX = 12
+const MAX_SEND_BUFFER_PX = 220
 
-function assertPromptLifted(label: string, promptTop: number) {
-  if (Math.abs(promptTop - PROMPT_TOP_INSET_PX) > 6) {
+function assertCompactSendBuffer(
+  label: string,
+  layout: LatestTurnLayout,
+  options: {
+    expectHistoryVisible?: boolean
+    expectTopOfEmptyFeed?: boolean
+  } = {}
+) {
+  if (layout.promptTop < PROMPT_TOP_INSET_PX - 2) {
     throw new Error(
-      `${label}: prompt row sits ${promptTop.toFixed(1)}px from the top of the feed, expected ~${PROMPT_TOP_INSET_PX}px`
+      `${label}: prompt row clipped above top edge (${layout.promptTop.toFixed(1)}px < ${PROMPT_TOP_INSET_PX}px; ${JSON.stringify(layout)})`
+    )
+  }
+  if (layout.promptTop > layout.viewportHeight - 60) {
+    throw new Error(
+      `${label}: prompt row sits off the bottom (${layout.promptTop.toFixed(1)}px in ${layout.viewportHeight}px viewport)`
+    )
+  }
+  if (layout.turnMinHeight > MAX_SEND_BUFFER_PX + 1) {
+    throw new Error(
+      `${label}: send buffer min-height ${layout.turnMinHeight.toFixed(1)}px exceeds ${MAX_SEND_BUFFER_PX}px cap`
+    )
+  }
+  if (layout.turnMinHeight > layout.viewportHeight * 0.35 + 1) {
+    throw new Error(
+      `${label}: send buffer min-height ${layout.turnMinHeight.toFixed(1)}px exceeds 35% of ${layout.viewportHeight}px viewport`
+    )
+  }
+  if (options.expectTopOfEmptyFeed && layout.promptTop > 120) {
+    throw new Error(
+      `${label}: first prompt in empty feed sits ${layout.promptTop.toFixed(1)}px from top, expected <= 120px`
+    )
+  }
+  if (options.expectHistoryVisible && layout.promptTop <= 100) {
+    throw new Error(
+      `${label}: prior history was pushed off-screen (promptTop ${layout.promptTop.toFixed(1)}px in ${layout.viewportHeight}px viewport)`
     )
   }
 }
@@ -7660,8 +7716,10 @@ async function main() {
             .waitFor({ state: "visible", timeout: 15_000 })
           await sendMessage(page, `new-chat lift ${viewport.id}`)
           await page.waitForTimeout(1400)
-          const promptTop = await readPromptTop(page)
-          assertPromptLifted("after first send", promptTop)
+          const layout = await readLatestTurnLayout(page)
+          assertCompactSendBuffer("after first send", layout, {
+            expectTopOfEmptyFeed: true,
+          })
           await page
             .locator('[data-streaming="true"]')
             .waitFor({ state: "hidden", timeout: 15_000 })
@@ -7682,44 +7740,61 @@ async function main() {
             )
           }
           return {
-            promptTop,
+            promptTop: layout.promptTop,
+            turnMinHeight: layout.turnMinHeight,
             switchedThreadAtBottom: afterThreadSwitch.wasAtBottom,
             switchedThreadFraction: afterThreadSwitch.fractionFromTop,
           }
         },
       },
       {
-        // The ChatGPT-style send: the just-sent prompt is lifted to the top of
-        // the feed so the whole viewport below it is free for the reply. This
-        // regressed silently on the V2 shell when its list padding overwrote
-        // the gesture buffer that supplies the room to scroll that far.
+        // Sending a message keeps a compact send buffer on the latest turn
+        // instead of reserving the full viewport; when a long reply outgrows
+        // the viewport, liftLatest holds the prompt at the top inset without
+        // clipping it above the feed.
         id: "send-lifts-prompt-to-top",
         run: async () => {
           await sendMessage(page, `lift ${viewport.id}`)
           await page.waitForTimeout(1400)
-          const promptTop = await readPromptTop(page)
-          assertPromptLifted("after send", promptTop)
-          return { promptTop }
+          const layout = await readLatestTurnLayout(page)
+          const remainingAboveTurn =
+            layout.viewportHeight - layout.listPaddingBottom - layout.turnHeight
+          assertCompactSendBuffer("after send", layout, {
+            expectHistoryVisible: remainingAboveTurn > 120,
+          })
+          if (
+            remainingAboveTurn <= PROMPT_TOP_INSET_PX &&
+            Math.abs(layout.promptTop - PROMPT_TOP_INSET_PX) > 12
+          ) {
+            throw new Error(
+              `after long reply: prompt row sits ${layout.promptTop.toFixed(1)}px from top, expected ~${PROMPT_TOP_INSET_PX}px`
+            )
+          }
+          return layout
         },
       },
       {
-        // A reply that finalizes within the first frames (and a late usage
-        // delta that re-finalizes the pair) used to cancel the slide-up
-        // mid-animation, and the stream-end collapse then dragged the short
-        // exchange down to the composer. It must stay parked at the top. The
-        // --gesture-buffer that used to supply the room is gone: the latest
-        // turn's reservation is CSS (100cqh) and the controller holds it
-        // Lifted, so the buffer assertion went with it.
+        // A fast short reply must settle cleanly with no collapse jump and
+        // without leaving an overly large full-viewport empty buffer below it.
         id: "short-reply-stays-lifted",
         run: async () => {
           await sendMessage(page, "usage footer race")
           await page.waitForTimeout(1400)
-          const lifted = await readPromptTop(page)
-          assertPromptLifted("after fast finalize", lifted)
-          // Stream-end grace (1400ms) + collapse animation + settle.
+          const lifted = await readLatestTurnLayout(page)
+          assertCompactSendBuffer("after fast finalize", lifted, {
+            expectHistoryVisible: true,
+          })
+          // Stream-end grace (1400ms) + settle.
           await page.waitForTimeout(2600)
-          const settled = await readPromptTop(page)
-          assertPromptLifted("after buffer collapse", settled)
+          const settled = await readLatestTurnLayout(page)
+          assertCompactSendBuffer("after settle", settled, {
+            expectHistoryVisible: true,
+          })
+          if (Math.abs(settled.promptTop - lifted.promptTop) > 6) {
+            throw new Error(
+              `short reply shifted after settle (${lifted.promptTop.toFixed(1)}px -> ${settled.promptTop.toFixed(1)}px)`
+            )
+          }
           return { lifted, settled }
         },
       },
