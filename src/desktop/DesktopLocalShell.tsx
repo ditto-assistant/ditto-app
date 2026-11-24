@@ -187,6 +187,7 @@ export default function DesktopLocalShell() {
   let activeSendSeq = 0
   let activeSendRunId: string | null = null
   let activeSendSessionId: string | null = null
+  let activeSendAccumulated = ""
 
   onSettled(() => {
     void refreshEnvironment()
@@ -209,8 +210,9 @@ export default function DesktopLocalShell() {
             if (activeSendRunId && eventRunId && eventRunId !== activeSendRunId)
               return
             if (!activeSendRunId && eventRunId) activeSendRunId = eventRunId
+            activeSendAccumulated += event.delta
             if (event.sessionId === activeSessionId()) {
-              setStreamingText((prev) => prev + event.delta!)
+              setStreamingText(activeSendAccumulated)
             }
           } else if (
             event.type === "done" ||
@@ -224,21 +226,22 @@ export default function DesktopLocalShell() {
             if (!isSending() && !activeSendRunId && !activeSendSessionId) return
             activeSendRunId = null
             activeSendSessionId = null
+            activeSendAccumulated = ""
             setStreamingText("")
             setIsSending(false)
             if (event.type === "done") {
               if (event.sessionId === activeSessionId()) {
                 void refreshHistory(event.sessionId)
-              } else {
-                void refreshHistory(activeSessionId() ?? undefined)
               }
               void refreshMemories()
             } else if (event.type === "error") {
-              setErrorText(
-                typeof event.message === "string"
-                  ? event.message
-                  : t(msg("Local chat failed. Try again or switch engines."))
-              )
+              if (event.sessionId === activeSessionId()) {
+                setErrorText(
+                  typeof event.message === "string"
+                    ? event.message
+                    : t(msg("Local chat failed. Try again or switch engines."))
+                )
+              }
             }
           }
         } else if (event.scope === "memory" && event.type === "done") {
@@ -309,6 +312,7 @@ export default function DesktopLocalShell() {
     setPrompt("")
     const sendSeq = ++activeSendSeq
     activeSendRunId = null
+    activeSendAccumulated = ""
     setIsSending(true)
     setStreamingText("")
     const optimisticSessionId = activeSessionId() ?? crypto.randomUUID()
@@ -428,6 +432,7 @@ export default function DesktopLocalShell() {
     activeSendSeq += 1
     activeSendRunId = null
     activeSendSessionId = null
+    activeSendAccumulated = ""
     void window.dittoDesktop?.capabilities?.localChatCancel?.(
       LOCAL_UID,
       cancelSessionId
@@ -547,7 +552,11 @@ export default function DesktopLocalShell() {
                       }`}
                       onClick={() => {
                         setActiveCloudPrompt(null)
-                        setStreamingText("")
+                        setStreamingText(
+                          isSending() && session.session_id === activeSendSessionId
+                            ? activeSendAccumulated
+                            : ""
+                        )
                         setErrorText(null)
                         setActiveSessionId(session.session_id)
                         void refreshHistory(session.session_id)

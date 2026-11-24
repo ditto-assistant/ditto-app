@@ -80,6 +80,40 @@ export function deviceHasSignedIn(): boolean {
  * the Web SDK on desktop/Electron, where `localStorage` does not hold
  * `firebase:authUser:*` entries. Never creates the database if it is absent.
  */
+const FIREBASE_SESSION_PROBE_TIMEOUT_MS = 1_500
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  fallback: T
+): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true
+        resolve(fallback)
+      }
+    }, timeoutMs)
+    promise.then(
+      (value) => {
+        if (!settled) {
+          settled = true
+          clearTimeout(timer)
+          resolve(value)
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true
+          clearTimeout(timer)
+          resolve(fallback)
+        }
+      }
+    )
+  })
+}
+
 async function hasIndexedDBFirebaseSession(): Promise<boolean> {
   if (typeof indexedDB === "undefined") return false
   try {
@@ -96,6 +130,9 @@ async function hasIndexedDBFirebaseSession(): Promise<boolean> {
         abortedUpgrade = true
         request.transaction?.abort()
       }
+      // Treat a blocked database open conservatively (assume a session may
+      // exist so auto-start refuses rather than hanging the card forever).
+      request.onblocked = () => resolve(true)
       request.onerror = () => resolve(false)
       request.onsuccess = () => {
         const db = request.result
@@ -139,22 +176,28 @@ async function hasIndexedDBFirebaseSession(): Promise<boolean> {
 /**
  * Async version of `deviceHasSignedIn()` that also awaits Firebase Auth
  * restoration and probes IndexedDB (`firebaseLocalStorageDb`) on desktop.
+ * Bounded by a timeout (failing closed to `true` on stall) so a blocked DB
+ * or slow auth restoration never prevents the manual instant-start button
+ * from rendering.
  */
 export async function deviceHasSignedInAsync(): Promise<boolean> {
   if (deviceHasSignedIn()) return true
-  if (getApps().length > 0) {
-    try {
-      const { getActiveAuth } = await import("@/lib/firebase")
-      const auth = getActiveAuth()
-      if (typeof auth.authStateReady === "function") {
-        await auth.authStateReady()
+  const probe = async (): Promise<boolean> => {
+    if (getApps().length > 0) {
+      try {
+        const { getActiveAuth } = await import("@/lib/firebase")
+        const auth = getActiveAuth()
+        if (typeof auth.authStateReady === "function") {
+          await auth.authStateReady()
+        }
+        if (auth.currentUser) return true
+      } catch {
+        // Fall through to IndexedDB probe.
       }
-      if (auth.currentUser) return true
-    } catch {
-      // Fall through to IndexedDB probe.
     }
+    return hasIndexedDBFirebaseSession()
   }
-  return hasIndexedDBFirebaseSession()
+  return withTimeout(probe(), FIREBASE_SESSION_PROBE_TIMEOUT_MS, true)
 }
 
 export function shouldAutoStartInstantStart(
