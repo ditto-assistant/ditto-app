@@ -183,24 +183,45 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
     if (!tm) return []
     const phases: { label: string; value: string }[] = []
     if ((tm.queueWaitMs ?? 0) > 0)
-      phases.push({ label: "queue", value: formatDuration(tm.queueWaitMs!) })
+      phases.push({
+        label: t(msg("queue")),
+        value: formatDuration(tm.queueWaitMs!),
+      })
     if ((tm.preModelMs ?? 0) > 0)
-      phases.push({ label: "prep", value: formatDuration(tm.preModelMs!) })
+      phases.push({
+        label: t(msg("prep")),
+        value: formatDuration(tm.preModelMs!),
+      })
     if ((tm.ttftTotalMs ?? 0) > 0)
-      phases.push({ label: "TTFT", value: formatDuration(tm.ttftTotalMs!) })
+      phases.push({
+        label: t(msg("TTFT")),
+        value: formatDuration(tm.ttftTotalMs!),
+      })
     if ((tm.reasoningMs ?? 0) > 0)
       phases.push({
-        label: "reasoning",
+        label: t(msg("reasoning")),
         value: formatDuration(tm.reasoningMs!),
       })
     if ((tm.decodeMs ?? 0) > 0)
-      phases.push({ label: "decode", value: formatDuration(tm.decodeMs!) })
+      phases.push({
+        label: t(msg("decode")),
+        value: formatDuration(tm.decodeMs!),
+      })
     if ((tm.toolMs ?? 0) > 0)
-      phases.push({ label: "tools", value: formatDuration(tm.toolMs!) })
+      phases.push({
+        label: t(msg("tools")),
+        value: formatDuration(tm.toolMs!),
+      })
     if ((tm.postStreamMs ?? 0) > 0)
-      phases.push({ label: "save", value: formatDuration(tm.postStreamMs!) })
+      phases.push({
+        label: t(msg("save")),
+        value: formatDuration(tm.postStreamMs!),
+      })
     return phases
   })
+  const topTimingStages = createMemo(() =>
+    [...(timings()?.stages ?? [])].sort((a, b) => b.ms - a.ms).slice(0, 4)
+  )
 
   return (
     <div
@@ -500,7 +521,8 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   {seconds(timings()?.wallMs ?? totalDurationMs() ?? 0)}
                   <Show when={(timings()?.firstVisibleTextMs ?? 0) > 0}>
                     <span class="text-muted-foreground/60">
-                      {" · first text "}
+                      {" · "}
+                      {t(msg("first text"))}{" "}
                       {formatDuration(timings()!.firstVisibleTextMs!)}
                     </span>
                   </Show>
@@ -527,9 +549,9 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                     )}
                   </For>
                 </div>
-                <Show when={(timings()?.stages?.length ?? 0) > 0}>
+                <Show when={topTimingStages().length > 0}>
                   <div class="mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] text-muted-foreground/50 tabular-nums">
-                    <For each={timings()!.stages!.slice(0, 4)}>
+                    <For each={topTimingStages()}>
                       {(stage) => (
                         <span>
                           {stage.name} {formatDuration(stage.ms)}

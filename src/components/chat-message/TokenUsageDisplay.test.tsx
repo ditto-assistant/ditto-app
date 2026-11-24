@@ -710,11 +710,11 @@ describe("Pipeline timings breakdown", () => {
             postStreamMs: 450,
             tokensPerSec: 112.4,
             stages: [
-              { name: "memory_search.lexical", ms: 2_100, calls: 3 },
-              { name: "setup.hotload_app_tools", ms: 640 },
-              { name: "fetch.memories", ms: 280 },
-              { name: "post.save_pair", ms: 190 },
               { name: "prep.system_prompt", ms: 50 },
+              { name: "fetch.memories", ms: 280 },
+              { name: "memory_search.lexical", ms: 2_100, calls: 3 },
+              { name: "post.save_pair", ms: 190 },
+              { name: "setup.hotload_app_tools", ms: 640 },
             ],
           },
         }}
