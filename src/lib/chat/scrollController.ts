@@ -331,14 +331,14 @@ export function createChatScrollController(
     Math.abs(element.scrollTop - target) <=
       element.clientHeight * SMOOTH_MAX_VIEWPORTS
 
-  /* Lifted. A send reserves the viewport for its turn (CSS), so the prompt
-     starts at the top with the reply below. The scroller's origin is the
-     bottom, so once the reply outgrows the viewport, staying at the origin
-     would carry the prompt up and out of view: the feed would follow the
-     stream. While lifted, a growth that moves the turn's top above its inset
-     is answered here, before paint, by scrolling up by exactly that much.
-     A finger, wheel, key or pointer on the feed ends it, as does any other
-     request (Jump to latest, a thread opening, a restore). */
+  /* Lifted. A send gives its turn a compact CSS buffer so short replies sit
+     comfortably in context without emptying the viewport. The scroller's
+     origin is the bottom, so once a longer reply outgrows the viewport,
+     staying at the origin would carry the prompt up and out of view: the feed
+     would follow the stream. While lifted, a growth that moves the turn's top
+     above its inset is answered here, before paint, by scrolling up by
+     exactly that much. A finger, wheel, key or pointer on the feed ends it,
+     as does any other request (Jump to latest, a thread opening, a restore). */
   let lifted: { row: HTMLElement | null; turnKey?: string } | null = null
   let liftObserver: ResizeObserver | undefined
   const endLift = () => {
