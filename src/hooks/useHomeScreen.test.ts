@@ -24,6 +24,7 @@ import {
   requestAgentTasks,
   requestArchive,
   requestBrowser,
+  requestedBrowserSession,
   requestedFilesNavigation,
   requestedFilesWorkspaceId,
   requestFiles,
@@ -694,3 +695,44 @@ it.each([false, true])(
     }
   }
 )
+
+describe("useHomeScreen requested browser session lifecycle", () => {
+  it("clears requestedBrowserSession on closeBrowser and bare requestBrowser", () => {
+    const desktopSession = {
+      id: "ditto-c-session1",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-session1/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestBrowser(desktopSession)
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(requestedBrowserSession()?.id).toBe("ditto-c-session1")
+
+    closeBrowser()
+    flush()
+    expect(browserOpen()).toBe(false)
+    expect(requestedBrowserSession()).toBeUndefined()
+
+    // Suppressed auto-open must not store a stale desktop session either.
+    autoOpenBrowser(desktopSession)
+    flush()
+    expect(browserOpen()).toBe(false)
+    expect(requestedBrowserSession()).toBeUndefined()
+
+    // Explicit bare requestBrowser opens without attaching to the old computer session.
+    rearmBrowserAutoOpen()
+    flush()
+    autoOpenBrowser(desktopSession)
+    flush()
+    expect(requestedBrowserSession()?.id).toBe("ditto-c-session1")
+
+    requestBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(requestedBrowserSession()).toBeUndefined()
+
+    closeBrowser()
+    flush()
+  })
+})

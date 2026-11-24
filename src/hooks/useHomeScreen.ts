@@ -126,20 +126,23 @@ const requestTemporaryChats = () => setMainSurface("temporary")
 const requestBrowser = (session?: BrowserSession) => {
   if (session && typeof session === "object" && "id" in session) {
     setRequestedBrowserSession(session)
+  } else {
+    setRequestedBrowserSession(undefined)
   }
   setBrowserAutoOpenSuppressed(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
+  setRequestedBrowserSession(undefined)
   setBrowserAutoOpenSuppressed(true)
   setBrowserOpen(false)
 }
 /** Open the live browser/computer desktop for an agent-driven tool call. */
 const autoOpenBrowser = (session?: BrowserSession) => {
+  if (browserAutoOpenSuppressed()) return
   if (session && typeof session === "object" && "id" in session) {
     setRequestedBrowserSession(session)
   }
-  if (browserAutoOpenSuppressed()) return
   setBrowserOpen(true)
 }
 /** A new user turn earns a fresh auto-open. */

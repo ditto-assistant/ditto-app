@@ -429,4 +429,38 @@ describe("BrowserSurface computer desktop mode", () => {
     )
     expect(closeBrowser).toHaveBeenCalled()
   })
+
+  it("reports a checkpoint failure before closing on hand-back", async () => {
+    const desktopSession = {
+      id: "ditto-c-failcheckpoint",
+      viewUrl:
+        "/api/v5/browser/sessions/ditto-c-failcheckpoint/view/?ticket=t2",
+      mode: "desktop" as const,
+      page: { title: "Example", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+    vi.mocked(suspendBrowserSession).mockRejectedValueOnce(
+      new Error("checkpoint timeout")
+    )
+
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote computer desktop")
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Save session and hand control back to Ditto",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Couldn’t save browser session",
+        expect.objectContaining({
+          description:
+            "Control returned to Ditto, but recent page state may not have been saved.",
+        })
+      )
+    )
+    expect(closeBrowser).toHaveBeenCalled()
+  })
 })

@@ -277,7 +277,11 @@ export default function BrowserSurface() {
         status: "success",
       })
     } catch {
-      // Closing still returns control to Ditto even if checkpointing failed.
+      clipboardNotice("Couldn’t save browser session", scopeRev, {
+        status: "error",
+        description:
+          "Control returned to Ditto, but recent page state may not have been saved.",
+      })
     } finally {
       setHandingBack(false)
       closeBrowser()

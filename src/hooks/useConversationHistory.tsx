@@ -3834,14 +3834,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ? undefined
         : streamingStore.bySession[activeKey]?.pendingSessionId) ??
       currentConversationSessionId()
-    const detectedBrowserSession = findBrowserSessionInToolResult(
-      toolResult.output
-    )
-    if (
-      turnSessionId === currentConversationSessionId() &&
-      detectedBrowserSession
-    ) {
-      autoOpenBrowser(detectedBrowserSession)
+    if (turnSessionId === currentConversationSessionId()) {
+      const detectedBrowserSession = findBrowserSessionInToolResult(
+        toolResult.output
+      )
+      if (detectedBrowserSession) {
+        autoOpenBrowser(detectedBrowserSession)
+      }
     }
   }
 
