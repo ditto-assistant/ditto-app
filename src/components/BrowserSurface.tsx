@@ -36,6 +36,7 @@ import {
   clearRequestedBrowserSession,
   closeBrowser,
   requestedBrowserSession,
+  requestedBrowserSessionFresh,
 } from "@/hooks/useHomeScreen"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
@@ -84,7 +85,7 @@ export default function BrowserSurface() {
     return isDesktopBrowserSession(viewSession())
   }
   const session = createMemo(() => {
-    generation()
+    const gen = generation()
     const seq = ++sessionRequestSeq
     if (browserOpen?.() === false) {
       return Promise.resolve({
@@ -97,6 +98,24 @@ export default function BrowserSurface() {
     const req = requestedBrowserSession?.()
     const computerSessionId =
       req && isDesktopBrowserSession(req) ? req.id : undefined
+    // When a live tool call just minted a fresh desktop viewUrl ticket, attach
+    // the floating stream immediately instead of paying an extra round-trip to
+    // POST /api/v5/browser/sessions. Manual opens from history and retries
+    // still request a fresh ticket from the backend.
+    if (
+      gen === 1 &&
+      req &&
+      isDesktopBrowserSession(req) &&
+      req.viewUrl &&
+      requestedBrowserSessionFresh?.() === true
+    ) {
+      return Promise.resolve({
+        seq,
+        value: req,
+        failed: false,
+        closed: false,
+      })
+    }
     // Resolve failures as data so transport errors remain inside this window.
     return (
       computerSessionId
@@ -137,7 +156,17 @@ export default function BrowserSurface() {
         : await activateBrowserTab(tabID)
       if (disposed || seq !== sessionRequestSeq) return
       setSelectedTabID(tabID)
-      setViewSession(value)
+      // All tabs on a computer desktop share the same live X11/noVNC display;
+      // preserve the exact viewSession object reference so <Show keyed> keeps
+      // the live noVNC iframe and WebSocket mounted across tab switches.
+      setViewSession((prev) =>
+        prev &&
+        isDesktopBrowserSession(prev) &&
+        isDesktopBrowserSession(value) &&
+        prev.id === value.id
+          ? prev
+          : value
+      )
       setDisconnected(false)
       setConnectionError(false)
     } catch {
@@ -165,13 +194,19 @@ export default function BrowserSurface() {
       setTabs(nextTabs)
       setKnownTabIDs(new Set(nextTabs.map((tab) => tab.id)))
 
-      // The first poll establishes the resumed session baseline. Browserbase's
-      // list order is not an activation order, so select its active page rather
-      // than treating every restored tab as a newly opened popup.
+      // The first poll establishes the resumed session baseline. On a shared
+      // desktop stream the active tab is already visible on X11, so record its
+      // ID without forcing an activation call (which would otherwise reload the
+      // live stream). Browserbase's list order is not an activation order, so
+      // keep selecting its active page explicitly.
       if (previousIDs.size === 0) {
         const activeTab = nextTabs.find((tab) => tab.active) ?? nextTabs[0]
         if (activeTab && activeTab.id !== selectedTabID()) {
-          await switchToTab(activeTab.id)
+          if (isDesktop()) {
+            setSelectedTabID(activeTab.id)
+          } else {
+            await switchToTab(activeTab.id)
+          }
         }
         return
       }
@@ -462,7 +497,29 @@ export default function BrowserSurface() {
           when={!minimized() && tabs().length > 1}
           fallback={
             <div class="flex min-w-0 flex-1 items-center gap-2">
-              <Show when={minimized()}>
+              <Show
+                when={minimized()}
+                fallback={
+                  <Show when={isDesktop()}>
+                    <span
+                      class="size-2 shrink-0 rounded-full bg-emerald-500"
+                      aria-hidden="true"
+                    />
+                    <span class="truncate text-xs font-medium text-foreground/90">
+                      Live computer
+                    </span>
+                    <Show
+                      when={
+                        viewSession()?.page.title || viewSession()?.page.url
+                      }
+                    >
+                      <span class="truncate text-xs text-muted-foreground">
+                        {viewSession()?.page.title || viewSession()?.page.url}
+                      </span>
+                    </Show>
+                  </Show>
+                }
+              >
                 <Monitor size={14} class="shrink-0 text-muted-foreground" />
                 <span class="truncate text-xs text-muted-foreground">
                   {pageLabel()}

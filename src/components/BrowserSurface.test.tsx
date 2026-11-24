@@ -32,6 +32,7 @@ const requestedSessionState = vi.hoisted(() => ({
         page: { title: string; url: string }
       }
     | undefined,
+  fresh: false,
 }))
 
 const feedback = vi.hoisted(() => ({
@@ -69,9 +70,11 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => browserOpenState.current,
   clearRequestedBrowserSession: vi.fn(() => {
     requestedSessionState.current = undefined
+    requestedSessionState.fresh = false
   }),
   closeBrowser: vi.fn(),
   requestedBrowserSession: () => requestedSessionState.current,
+  requestedBrowserSessionFresh: () => requestedSessionState.fresh,
 }))
 // Keep these window tests independent of the separately migrated UI primitives.
 vi.mock("@/components/ui/button", () => ({
@@ -100,6 +103,7 @@ afterEach(() => {
   vi.clearAllMocks()
   browserOpenState.current = true
   requestedSessionState.current = undefined
+  requestedSessionState.fresh = false
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
   feedback.scope = 0
@@ -536,7 +540,47 @@ describe("BrowserSurface computer desktop mode", () => {
     await screen.findByRole("button", { name: "Reconnect" })
   })
 
-  it("preserves the requested desktop binding when retrying after a tab-activation error", async () => {
+  it("renders a freshly auto-opened desktop stream immediately without refetching, and refetches on reconnect", async () => {
+    const desktopSession = {
+      id: "ditto-c-freshstream",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-freshstream/view/?ticket=t0",
+      mode: "desktop" as const,
+      page: { title: "X Login", url: "https://x.com/i/flow/login" },
+    }
+    const reconnectedSession = {
+      ...desktopSession,
+      viewUrl: "/api/v5/browser/sessions/ditto-c-freshstream/view/?ticket=t1",
+    }
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(reconnectedSession)
+
+    render(() => <BrowserSurface />)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+    expect(iframe.getAttribute("src")).toBe(desktopSession.viewUrl)
+    expect(createBrowserSession).not.toHaveBeenCalled()
+    expect(screen.getByText("Live computer")).toBeInTheDocument()
+
+    // Disconnecting and clicking Reconnect must mint a fresh ticket via POST.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: "ditto-desktop-disconnected",
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }))
+    await waitFor(() =>
+      expect(createBrowserSession).toHaveBeenCalledWith({
+        computerSessionId: "ditto-c-freshstream",
+      })
+    )
+  })
+
+  it("does not reload desktop stream on initial tab poll and preserves binding on tab-switch retry", async () => {
     vi.useFakeTimers()
     try {
       const desktopSession = {
@@ -549,6 +593,7 @@ describe("BrowserSurface computer desktop mode", () => {
       vi.mocked(createBrowserSession).mockResolvedValue(desktopSession)
       vi.mocked(listBrowserTabs).mockResolvedValue([
         { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+        { id: "1", url: "https://x.com", title: "Tab 2", active: false },
       ])
       vi.mocked(activateBrowserTab).mockRejectedValueOnce(
         new Error("transient tab error")
@@ -561,6 +606,15 @@ describe("BrowserSurface computer desktop mode", () => {
       expect(screen.getByTitle("Remote computer desktop")).toBeInTheDocument()
 
       await vi.advanceTimersByTimeAsync(3_100)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      // Initial baseline poll on desktop mode must NOT call activateBrowserTab.
+      expect(activateBrowserTab).not.toHaveBeenCalled()
+
+      // Explicitly clicking Tab 2 triggers activateBrowserTab; its error shows Try again.
+      fireEvent.click(screen.getByRole("tab", { name: "Tab 2" }))
       await Promise.resolve()
       await Promise.resolve()
       flush()
