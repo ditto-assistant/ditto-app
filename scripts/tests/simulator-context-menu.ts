@@ -141,14 +141,13 @@ async function main() {
 
   // Composer textarea must keep native right-click menu.
   const composer = page.locator("textarea").first()
-  if (await composer.isVisible().catch(() => false)) {
-    await composer.click({ button: "right" })
-    assert.equal(
-      await menu.count(),
-      0,
-      "Right-clicking inside composer textarea must preserve native menu"
-    )
-  }
+  await composer.waitFor({ state: "visible", timeout: 5_000 })
+  await composer.click({ button: "right" })
+  assert.equal(
+    await menu.count(),
+    0,
+    "Right-clicking inside composer textarea must preserve native menu"
+  )
 
   assert.equal(
     consoleErrors.length,

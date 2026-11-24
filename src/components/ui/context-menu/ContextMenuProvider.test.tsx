@@ -248,13 +248,16 @@ describe("ContextMenuProvider", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
     expect(document.activeElement).toBe(target)
 
-    // Reopen and dismiss on outside pointerdown.
+    // Reopen and dismiss on outside pointerdown; focus restores to trigger button.
     fireEvent.contextMenu(target, { clientX: 80, clientY: 90 })
     flush()
-    expect(screen.getByRole("menu")).toBeInTheDocument()
+    const outsideMenu = screen.getByRole("menu")
+    outsideMenu.focus()
+    expect(document.activeElement).toBe(outsideMenu)
     fireEvent.pointerDown(document.body)
     flush()
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(target)
 
     // Shift+Right-Click does not open the custom menu (preserves native browser menu).
     const shiftEvent = new MouseEvent("contextmenu", {

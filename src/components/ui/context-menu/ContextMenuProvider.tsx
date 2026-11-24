@@ -239,7 +239,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         if (event.target instanceof Node && menuRef?.contains(event.target)) {
           return
         }
-        close()
+        close({ restoreFocus: true })
       }
 
       const onWindowContextMenu = (event: MouseEvent) => {
@@ -247,31 +247,32 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
           event.preventDefault()
           return
         }
-        close()
+        close({ restoreFocus: true })
       }
 
       const onWindowScroll = (event: Event) => {
         if (event.target instanceof Node && menuRef?.contains(event.target)) {
           return
         }
-        close()
+        close({ restoreFocus: true })
       }
 
-      const onWindowDismiss = () => close()
+      const onWindowResize = () => close({ restoreFocus: true })
+      const onWindowBlur = () => close()
 
       window.addEventListener("pointerdown", onPointerDown, true)
       window.addEventListener("contextmenu", onWindowContextMenu, true)
       window.addEventListener("scroll", onWindowScroll, true)
-      window.addEventListener("resize", onWindowDismiss)
-      window.addEventListener("blur", onWindowDismiss)
+      window.addEventListener("resize", onWindowResize)
+      window.addEventListener("blur", onWindowBlur)
 
       return () => {
         cancelAnimationFrame(frame)
         window.removeEventListener("pointerdown", onPointerDown, true)
         window.removeEventListener("contextmenu", onWindowContextMenu, true)
         window.removeEventListener("scroll", onWindowScroll, true)
-        window.removeEventListener("resize", onWindowDismiss)
-        window.removeEventListener("blur", onWindowDismiss)
+        window.removeEventListener("resize", onWindowResize)
+        window.removeEventListener("blur", onWindowBlur)
       }
     }
   )
