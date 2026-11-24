@@ -5,7 +5,6 @@ import {
   onSettled,
   untrack,
 } from "solid-js"
-import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useFeature } from "@/hooks/useFeatures"
@@ -27,6 +26,7 @@ import {
   useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
 import { inboxFirstSetupAnswered, SUGGEST_AGENTS_FLAG } from "./inboxFirstSteps"
+import { useInboxFirstSetup, useSetupAssignmentPending } from "./setupVariant"
 
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
@@ -61,7 +61,11 @@ export default function ConversationalOnboardingController(props: {
   const patch = usePatchOnboardingProfile()
   const aiConsent = useAIDataConsent()
   // The setup chat (and its keys card) ships behind its flag.
-  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
+  // inbox_first_setup, or the account's holdout arm once the gate answered.
+  const inboxFirst = useInboxFirstSetup()
+  // Until the flags are current and the holdout gate (when on) has
+  // answered, neither setup's rule may end setup.
+  const assignmentPending = useSetupAssignmentPending()
   const agentsOffered = useFeature(SUGGEST_AGENTS_FLAG)
 
   // Fixed for this mount: the gate decides once.
@@ -89,7 +93,12 @@ export default function ConversationalOnboardingController(props: {
     // view) the request gets the notice like any other. The model picker
     // reads the same condition, so it offers the keys only when this would
     // show them.
-    if (tab === "models" && untrack(inboxFirst) && untrack(keysInSetup)) {
+    if (
+      tab === "models" &&
+      !untrack(assignmentPending) &&
+      untrack(inboxFirst) &&
+      untrack(keysInSetup)
+    ) {
       // The keys are on screen in the chat: no reveal is left for a later
       // visit to Settings.
       finishProviderKeysReveal()
@@ -153,6 +162,7 @@ export default function ConversationalOnboardingController(props: {
   createEffect(
     () =>
       !reconsent &&
+      !assignmentPending() &&
       !inboxFirst() &&
       !props.setupFinished() &&
       props.termsAccepted() &&
@@ -177,6 +187,7 @@ export default function ConversationalOnboardingController(props: {
   createEffect(
     () =>
       !reconsent &&
+      !assignmentPending() &&
       inboxFirst() &&
       !props.setupFinished() &&
       props.termsAccepted() &&

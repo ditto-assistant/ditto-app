@@ -26,7 +26,10 @@ const APIKeysTabContent = lazy(
  *   provider key"): Settings › Models' keys as a card at the end of the chat.
  * - Skip setup, always last.
  */
-export default function SetupConversation(props: { onSkip: () => void }) {
+export default function SetupConversation(props: {
+  onSkip: () => void
+  inboxRef?: (el: HTMLDivElement) => void
+}) {
   // A Gmail connection started in the chat may ask for no reply, so its
   // verification is this chat's to finish: this keeps checking the attempt
   // (it polls only while one is pending), after the card folds away too.
@@ -41,7 +44,7 @@ export default function SetupConversation(props: { onSkip: () => void }) {
         </p>
       </div>
 
-      <InboxFirstSetup />
+      <InboxFirstSetup exposureRef={props.inboxRef} />
 
       <Show when={setupAside()?.kind === "provider-keys" && setupAside()}>
         {(aside) => (

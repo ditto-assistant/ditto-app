@@ -112,6 +112,12 @@ vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <p>Provider keys form</p>,
 }))
+// Exposure reports (DITTO-2989) have their own tests (setupVariant.test.tsx).
+vi.mock("@/api/featureRollouts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/featureRollouts")>()),
+  requestRolloutAssignment: vi.fn(async () => null),
+  reportRolloutExposure: vi.fn(async () => "done"),
+}))
 
 function startSetup(steps: Record<string, "completed" | "skipped"> = {}) {
   const owner = claimSetupSteps()

@@ -48,7 +48,9 @@ vi.mock("@/components/MarkdownRenderer", () => ({
 // Inbox-first setup, the setup chat's first step, has its own tests
 // (InboxFirstSetup.test.tsx).
 vi.mock("@/components/onboarding/InboxFirstSetup", () => ({
-  default: () => <div data-testid="setup-inbox" />,
+  default: (props: { exposureRef?: (el: HTMLDivElement) => void }) => (
+    <div data-testid="setup-inbox" ref={(el) => props.exposureRef?.(el)} />
+  ),
 }))
 // A refused setup write is reported with a retry that patches directly.
 const errors = vi.hoisted(() => ({
@@ -71,6 +73,13 @@ vi.mock(
 )
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <p>Provider keys form</p>,
+}))
+// Exposure reports and the holdout gate have their own tests
+// (setupVariant.test.tsx); here they go nowhere.
+vi.mock("@/api/featureRollouts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/featureRollouts")>()),
+  requestRolloutAssignment: vi.fn(async () => null),
+  reportRolloutExposure: vi.fn(async () => "done"),
 }))
 
 describe("ConversationalWelcome", () => {
