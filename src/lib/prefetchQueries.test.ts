@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { prefetchQueries } from "./prefetchQueries"
 import { queryClient } from "./queryClient"
 import {
@@ -52,6 +52,9 @@ vi.mock(
 )
 
 describe("prefetchQueries", () => {
+  let scheduledIdle: IdleRequestCallback | null = null
+  const originalRequestIdleCallback = window.requestIdleCallback
+
   beforeEach(() => {
     localStorage.clear()
     clearAllMainFeedSnapshots()
@@ -62,6 +65,15 @@ describe("prefetchQueries", () => {
     mocks.getUser.mockReset()
     mocks.fetchDittoAPIOrThrow.mockResolvedValue({ has_accepted: true })
     mocks.getUser.mockResolvedValue({ ok: { uid: "user-1" } })
+    scheduledIdle = null
+    window.requestIdleCallback = ((cb: IdleRequestCallback) => {
+      scheduledIdle = cb
+      return 1
+    }) as typeof window.requestIdleCallback
+  })
+
+  afterEach(() => {
+    window.requestIdleCallback = originalRequestIdleCallback
   })
 
   it("encodes reserved characters in uid when prefetching ToS status", async () => {
@@ -137,5 +149,34 @@ describe("prefetchQueries", () => {
     } finally {
       unsubscribe()
     }
+  })
+
+  it("repeats critical prefetches for a new active UID that switches in before idle", async () => {
+    mocks.currentUid = "user-1"
+    const user2TosPath = Promise.withResolvers<string>()
+    const user2Feed = Promise.withResolvers<string>()
+    mocks.fetchConversationHistoryPage.mockImplementation(
+      async ({ uid }: { uid: string }) => {
+        if (uid === "user-2") user2Feed.resolve(uid)
+        return { items: [], nextCursor: "" }
+      }
+    )
+    mocks.fetchDittoAPIOrThrow.mockImplementation(async (path: string) => {
+      if (path === "/api/v2/users/user-2/tos-status") user2TosPath.resolve(path)
+      return { has_accepted: true }
+    })
+
+    prefetchQueries("user-1")
+    expect(scheduledIdle).not.toBeNull()
+
+    // Switch accounts before the idle callback fires.
+    mocks.currentUid = "user-2"
+    scheduledIdle!({
+      didTimeout: false,
+      timeRemaining: () => 50,
+    })
+
+    expect(await user2Feed.promise).toBe("user-2")
+    expect(await user2TosPath.promise).toBe("/api/v2/users/user-2/tos-status")
   })
 })

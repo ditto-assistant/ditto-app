@@ -139,7 +139,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
   const prefetchIdle = () => {
     const uid = getActiveAuth().currentUser?.uid
     if (!uid) return
-    if (!criticalPrefetched) {
+    if (!criticalPrefetched || uid !== immediateUid) {
       prefetchCritical(uid)
     }
 

@@ -2,14 +2,27 @@ import { z } from "zod"
 
 const homeTurnCardPanelSchema = z.object({
   id: z.string().min(1).max(80),
-  title: z.string().max(160),
+  title: z
+    .string()
+    .max(160)
+    .refine((text) => text.trim().length > 0),
   layout: z.string().max(32).default("brief"),
   body: z.string().max(2000).optional(),
 })
 
 const homeTurnCardPlanSchema = z.object({
-  message: z.string().max(2000).default(""),
-  panels: z.array(homeTurnCardPanelSchema).max(6),
+  message: z
+    .string()
+    .max(2000)
+    .refine((text) => text.trim().length > 0),
+  panels: z
+    .array(homeTurnCardPanelSchema)
+    .max(6)
+    .refine(
+      (panels) =>
+        new Set(panels.map((panel) => panel.id)).size === panels.length,
+      "Duplicate panel IDs"
+    ),
 })
 
 const homeTurnRecordSchema = z.object({

@@ -44,6 +44,7 @@ describe("homeTurnCardRecord", () => {
       kind: "home_panels",
       data: {
         plan: {
+          message: "Summary",
           panels: [{ id: "p1", title: "T", body: "b".repeat(2001) }],
         },
       },
@@ -54,6 +55,7 @@ describe("homeTurnCardRecord", () => {
       kind: "home_panels",
       data: {
         plan: {
+          message: "Summary",
           panels: [{ id: "i".repeat(81), title: "T" }],
         },
       },
@@ -64,6 +66,7 @@ describe("homeTurnCardRecord", () => {
       kind: "home_panels",
       data: {
         plan: {
+          message: "Summary",
           panels: Array.from({ length: 7 }, (_, i) => ({
             id: `p-${i}`,
             title: `Card ${i}`,
@@ -72,5 +75,43 @@ describe("homeTurnCardRecord", () => {
       },
     })
     expect(homeTurnCardRecord(tooManyPanels)).toBeNull()
+  })
+
+  it("rejects blank titles, blank messages, and duplicate panel IDs", () => {
+    const blankMessage = JSON.stringify({
+      kind: "home_panels",
+      data: {
+        plan: {
+          message: "   ",
+          panels: [{ id: "p1", title: "Today", body: "All clear." }],
+        },
+      },
+    })
+    expect(homeTurnCardRecord(blankMessage)).toBeNull()
+
+    const blankTitle = JSON.stringify({
+      kind: "home_panels",
+      data: {
+        plan: {
+          message: "Summary",
+          panels: [{ id: "p1", title: "  \t ", body: "All clear." }],
+        },
+      },
+    })
+    expect(homeTurnCardRecord(blankTitle)).toBeNull()
+
+    const duplicatePanelIds = JSON.stringify({
+      kind: "home_panels",
+      data: {
+        plan: {
+          message: "Summary",
+          panels: [
+            { id: "dup", title: "First", body: "One" },
+            { id: "dup", title: "Second", body: "Two" },
+          ],
+        },
+      },
+    })
+    expect(homeTurnCardRecord(duplicatePanelIds)).toBeNull()
   })
 })

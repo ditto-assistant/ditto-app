@@ -100,12 +100,19 @@ vi.mock("@/components/PendingOnboardingSetups", () => ({
   default: () => <div data-testid="pending-onboarding-setups" />,
 }))
 vi.mock("@/components/ChatFeed", () => ({
-  default: () => <div data-testid="chat-feed" />,
+  default: (props: any) => (
+    <div>
+      <div data-testid="chat-feed" />
+      {props.sendMessage}
+    </div>
+  ),
 }))
 vi.mock("@/components/ChatFeedErrorBoundary", () => ({
   ChatFeedErrorBoundary: (props: any) => props.children,
 }))
-vi.mock("@/components/SendMessage", () => ({ default: () => null }))
+vi.mock("@/components/SendMessage", () => ({
+  default: () => <div data-testid="send-message" />,
+}))
 vi.mock("@/components/RemoteControlComposer", () => ({ default: () => null }))
 vi.mock("@/components/modals/CameraModal", () => ({ default: () => null }))
 vi.mock("@/components/onboarding/OnboardingGate", () => ({
@@ -135,7 +142,7 @@ describe("HomeScreen archived Space recovery and pending setups", () => {
 
   afterEach(cleanup)
 
-  it("shows PendingOnboardingSetups on legacy /chats and hides it on /chat/archive", () => {
+  it("shows PendingOnboardingSetups on legacy /chats and hides it on /chat/archive variants", () => {
     setPathname("/chats")
     flush()
     render(() => (
@@ -145,12 +152,23 @@ describe("HomeScreen archived Space recovery and pending setups", () => {
     ))
     expect(screen.getByTestId("pending-onboarding-setups")).toBeTruthy()
 
-    setPathname("/chat/archive")
+    for (const archivePath of [
+      "/chat/archive",
+      "/chat/archive/",
+      "/chat/archive/old",
+    ]) {
+      setPathname(archivePath)
+      flush()
+      expect(screen.queryByTestId("pending-onboarding-setups")).toBeNull()
+    }
+
+    // A conversation whose thread ID starts with "archive" is not the archive route.
+    setPathname("/chat/archived")
     flush()
-    expect(screen.queryByTestId("pending-onboarding-setups")).toBeNull()
+    expect(screen.getByTestId("pending-onboarding-setups")).toBeTruthy()
   })
 
-  it("lets a manager restore an archived Space opened directly by URL", () => {
+  it("keeps ChatFeed history mounted while offering Restore Space to managers", () => {
     setGraphState({
       ready: false,
       canWrite: false,
@@ -178,7 +196,8 @@ describe("HomeScreen archived Space recovery and pending setups", () => {
       </TranslationProvider>
     ))
 
-    expect(screen.queryByTestId("chat-feed")).toBeNull()
+    expect(screen.getByTestId("chat-feed")).toBeTruthy()
+    expect(screen.queryByTestId("send-message")).toBeNull()
     expect(screen.getByText("Client A is archived")).toBeTruthy()
     const restoreBtn = screen.getByRole("button", { name: "Restore Space" })
     fireEvent.click(restoreBtn)
@@ -189,7 +208,7 @@ describe("HomeScreen archived Space recovery and pending setups", () => {
     })
   })
 
-  it("hides Restore Space for non-managers and offers retry when lookup fails", () => {
+  it("keeps ChatFeed history readable for non-managers with sending disabled and offers retry on failure", () => {
     setGraphState({
       ready: false,
       canWrite: false,
@@ -217,6 +236,8 @@ describe("HomeScreen archived Space recovery and pending setups", () => {
       </TranslationProvider>
     ))
 
+    expect(screen.getByTestId("chat-feed")).toBeTruthy()
+    expect(screen.queryByTestId("send-message")).toBeNull()
     expect(screen.getByText("Client A is archived")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Restore Space" })).toBeNull()
 

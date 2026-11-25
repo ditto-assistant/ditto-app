@@ -9,13 +9,14 @@ import {
 import { msg, useT } from "@/i18n"
 
 const quietButton =
-  "inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+  "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
 
 /**
- * Shown in place of the chat feed when the selected Space is missing from the
- * active Space list. Identifies archived Spaces and offers managers a direct
- * Restore action, preserves lookup retry on error, and avoids prematurely
- * claiming unavailability while the archived list is still loading.
+ * Shown in the composer slot when the selected Space is missing from the
+ * active Space list so read-only history in ChatFeed remains visible while
+ * sending stays disabled. Identifies archived Spaces and offers managers a
+ * direct Restore action, preserves lookup retry on error, and avoids
+ * prematurely claiming unavailability while the archived list is still loading.
  */
 export default function MissingSpaceNotice() {
   const t = useT()
@@ -33,14 +34,17 @@ export default function MissingSpaceNotice() {
               when={!lookup.checking()}
               fallback={
                 <div
-                  class="flex h-full items-center justify-center p-8 text-sm text-muted-foreground"
+                  class="flex w-full items-center justify-center border-t border-border px-4 py-3 text-sm text-muted-foreground"
                   role="status"
                 >
                   {t(msg("Checking workspace…"))}
                 </div>
               }
             >
-              <p role="status" class="p-8 text-muted-foreground">
+              <p
+                role="status"
+                class="w-full border-t border-border px-4 py-3 text-center text-sm text-muted-foreground"
+              >
                 {t(
                   msg(
                     "This workspace is unavailable. Switch to another Workspace to chat."
@@ -50,7 +54,10 @@ export default function MissingSpaceNotice() {
             </Show>
           }
         >
-          <div role="alert" class="space-y-3 p-8">
+          <div
+            role="alert"
+            class="flex w-full flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm"
+          >
             <p class="text-muted-foreground">
               {t(
                 msg(
@@ -71,14 +78,14 @@ export default function MissingSpaceNotice() {
       }
     >
       {(space) => (
-        <div class="space-y-3 p-8">
-          <div role="status" class="space-y-3">
-            <p class="font-medium">
+        <div class="flex w-full flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+          <div role="status" class="space-y-1">
+            <p class="text-sm font-medium">
               {t(msg("{{label}} is archived"), {
                 label: archivedSpaceLabel(space()),
               })}
             </p>
-            <p class="text-sm text-muted-foreground">
+            <p class="text-xs text-muted-foreground">
               {space().canRestore
                 ? t(
                     msg(

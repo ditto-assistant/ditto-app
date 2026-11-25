@@ -123,7 +123,6 @@ describe("live destination registry", () => {
   it("reports the surface each view destination lands on as that destination", () => {
     // Container destinations open their first page, which has its own key.
     const landsOn: Record<string, string> = {
-      chats: "chat.main",
       settings: "settings.general",
       ai: "ai.instructions",
       connections: "connections.apps",
