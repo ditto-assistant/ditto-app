@@ -360,6 +360,26 @@ describe("the landing context a website sign-up brings (DITTO-3132)", () => {
     view.unmount()
   })
 
+  it("retries a failed send while setup is open, and stops with it", async () => {
+    vi.useFakeTimers()
+    try {
+      sendLanding.mockRejectedValue(new Error("offline"))
+      rememberLanding("u1", { landing: "home" })
+      setAgreed(true)
+      flush()
+      const view = mount()
+      expect(sendLanding).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(sendLanding).toHaveBeenCalledTimes(2)
+      view.unmount()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(sendLanding).toHaveBeenCalledTimes(2)
+      expect(readLanding("u1")).toEqual({ landing: "home" })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("never sends another account's landing", () => {
     rememberLanding("u2", { landing: "home" })
     setAgreed(true)

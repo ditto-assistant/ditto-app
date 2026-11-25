@@ -68,7 +68,10 @@ import {
   effectiveOnboardingProfile,
   onboardingLocalRevision,
 } from "@/lib/onboardingLocalState"
-import { inConversationalOnboarding } from "@/lib/conversationalOnboarding"
+import {
+  inConversationalOnboarding,
+  setupStale,
+} from "@/lib/conversationalOnboarding"
 import { rememberLanding } from "@/lib/landingNote"
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
 import {
@@ -352,6 +355,9 @@ export default function OnboardingScreen() {
     !tos.tosLoading &&
     !userQuery.isPending &&
     flagsSettled() &&
+    // Until a step is on screen, a flags re-read is waited out: it must not
+    // look like "not in chat setup" for a moment and start the steps.
+    (current() !== null || flagsAnswer() !== "waiting") &&
     // A cross-tool setup resumes at its first unanswered step, which only
     // the server knows (a brief, a live connection, a readback).
     (!crossTool() ||
@@ -384,6 +390,11 @@ export default function OnboardingScreen() {
       everAcceptedTerms: tos.status?.ever_accepted,
       profile: effective(),
       finished: effective().finished,
+      stale: setupStale({
+        startedAt: effective().startedAt,
+        termsAcceptedAt: tos.status?.accepted_at,
+        now: Date.now(),
+      }),
     })
   let sentToChat: string | null = null
   createEffect(

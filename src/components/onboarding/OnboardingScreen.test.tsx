@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   handle: "",
   openAgent: vi.fn(),
   uid: (() => "fresh") as () => string,
+  settled: (() => true) as () => boolean,
 }))
 
 vi.mock(
@@ -83,7 +84,7 @@ vi.mock("@/hooks/useTermsOfService", () => ({
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   useOnboardingProfile: () => ({
     profile: () => mocks.profile,
-    settled: () => true,
+    settled: () => mocks.settled(),
     unavailable: () => false,
   }),
   usePatchOnboardingProfile: () => ({
@@ -241,7 +242,7 @@ vi.mock("./steps/DoneStep", () => ({
   ),
 }))
 
-import { setTestFlags } from "@/test/featureFlags"
+import { setTestFeaturesAnswer, setTestFlags } from "@/test/featureFlags"
 import { readLanding } from "@/lib/landingNote"
 import OnboardingScreen from "./OnboardingScreen"
 
@@ -256,6 +257,8 @@ describe("OnboardingScreen", () => {
     vi.clearAllMocks()
     localStorage.clear()
     setTestFlags({})
+    setTestFeaturesAnswer("current")
+    mocks.settled = () => true
     mocks.params = {}
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
     mocks.handle = ""
@@ -335,6 +338,36 @@ describe("OnboardingScreen", () => {
       visit("?landing=home")
       expect(mocks.navigate).not.toHaveBeenCalled()
       expect(screen.getByTestId("step-terms")).toBeInTheDocument()
+    })
+
+    it("keeps a stale setup on this page, as the gate no longer holds it", () => {
+      mocks.tosStatus = { has_accepted: true, ever_accepted: true }
+      mocks.setTosAccepted(true)
+      mocks.profile = {
+        ...EMPTY_ONBOARDING_PROFILE,
+        exists: true,
+        startedAt: new Date(Date.now() - 48 * 3600_000).toISOString(),
+        steps: { terms: "completed", "chat-consent": "completed" },
+      }
+      visit("?landing=home")
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(readLanding("fresh")).toBeNull()
+    })
+
+    it("waits out a flags re-read before starting the steps", () => {
+      // Latch the flags while the account is still loading, then re-read.
+      const [settled, setSettled] = createSignal(false)
+      mocks.settled = settled
+      visit("?landing=home")
+      setTestFeaturesAnswer("waiting")
+      setSettled(true)
+      flush()
+      expect(screen.queryByTestId("step-terms")).toBeNull()
+      setTestFeaturesAnswer("current")
+      flush()
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
+        replace: true,
+      })
     })
 
     it("leaves an established account alone", () => {

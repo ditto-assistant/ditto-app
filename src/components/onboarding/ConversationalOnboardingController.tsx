@@ -32,6 +32,9 @@ import {
 } from "./conversationalOnboardingState"
 import { inboxFirstSetupAnswered, SUGGEST_AGENTS_FLAG } from "./inboxFirstSteps"
 
+/** Waits between tries to send the landing context. */
+const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
+
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
  * Ditto's chat (DITTO-2676). Renders nothing.
@@ -153,9 +156,28 @@ export default function ConversationalOnboardingController(props: {
   // The landing context this account signed up from, noted by /onboarding
   // (DITTO-3132): sent once both consents are on record. Not through the
   // profile mutation, whose response would replace the cached record and
-  // could undo a step written at the same moment. A failed send keeps the
-  // note for the next visit.
+  // could undo a step written at the same moment. A failed send is retried
+  // a few times while setup is open, and keeps the note for the next visit.
   let landingSent = false
+  let landingRetry: ReturnType<typeof setTimeout> | undefined
+  let landingMounted = true
+  onCleanup(() => {
+    landingMounted = false
+    clearTimeout(landingRetry)
+  })
+  const sendLanding = (
+    uid: string,
+    landing: Record<string, string>,
+    delays: readonly number[]
+  ) => {
+    void patchOnboardingProfile({ acquisition: landing }, uid)
+      .then(() => forgetLanding(uid))
+      .catch(() => {
+        const [delay, ...rest] = delays
+        if (delay === undefined || !landingMounted) return
+        landingRetry = setTimeout(() => sendLanding(uid, landing, rest), delay)
+      })
+  }
   createEffect(
     () =>
       !reconsent &&
@@ -168,9 +190,7 @@ export default function ConversationalOnboardingController(props: {
       const landing = readLanding(uid)
       if (!landing) return
       landingSent = true
-      void patchOnboardingProfile({ acquisition: landing }, uid)
-        .then(() => forgetLanding(uid))
-        .catch(() => undefined)
+      sendLanding(uid, landing, LANDING_RETRY_MS)
     }
   )
 
