@@ -33,7 +33,7 @@ export const AgentEmailRecordSchema = z.object({
   domain: z.string(),
   address: z.string(),
   displayName: z.string().optional().default(""),
-  senderPolicy: AgentEmailPolicySchema.or(z.string()).default("owner_only"),
+  senderPolicy: AgentEmailPolicySchema.default("owner_only"),
   allowlist: z.array(z.string()).default([]),
   autoReplyEnabled: z.boolean().default(false),
   status: z

@@ -190,10 +190,9 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
         ? { status: statusOverride }
         : {
             senderPolicy: policy(),
-            allowlist:
-              policy() === "allowlist"
-                ? parseAllowlistText(allowlistText())
-                : [],
+            ...(policy() === "allowlist"
+              ? { allowlist: parseAllowlistText(allowlistText()) }
+              : {}),
             autoReplyEnabled: autoReply(),
           }
       return updateAgentEmail(props.agentId, body, user)
@@ -267,6 +266,8 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
     const ok = await copyTextToClipboard(addr)
     if (ok) {
       toast.success(t(msg("Copied {{address}}"), { address: addr }))
+    } else {
+      toast.error(t(msg("Couldn't copy email address")))
     }
   }
 
