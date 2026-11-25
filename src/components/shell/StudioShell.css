@@ -1653,23 +1653,8 @@ html .product-shell.studio-shell .settings-header-trigger {
     }
   }
 }
-/* Below 360px six 44px header controls leave the chat title no room. The
-   Temporary chat toggle is also in the Launcher and sidebar; keep it while
-   pressed, because it is then the way back to Chats. */
-@media (max-width: 359px) {
-  .studio-shell
-    .shell-header
-    > .header-temporary-toggle:not([data-active="true"]) {
-    display: none;
-  }
-}
 @media (max-width: 700px) {
   .studio-shell .shell-header .header-search-trigger {
-    display: none;
-  }
-  /* The chat's own search leads Chat details (the info button) on phones;
-     a second icon here squeezed the chat title to its first letter. */
-  .studio-shell .shell-header .studio-chat-search-toggle {
     display: none;
   }
   .studio-shell
@@ -2225,11 +2210,7 @@ html[data-interface-input="keyboard"]
    Keep drawer owners mounted so changing header layout never resets content. */
 .studio-shell
   .shell-header[data-compact-agent-header="true"]
-  > :is(
-    .header-search-trigger,
-    .header-temporary-toggle,
-    .studio-chat-search-toggle
-  ),
+  > .header-search-trigger,
 .studio-shell
   .shell-header[data-compact-agent-header="true"]
   > .card-indicator-anchor
@@ -2292,15 +2273,10 @@ html[data-interface-input="keyboard"]
   }
 }
 .shell-header[data-onboarding-revealing~="navigation"] .header-search-trigger,
-.shell-header[data-onboarding-revealing~="tools"]
-  :is(.header-temporary-toggle, .header-live-mode),
+.shell-header[data-onboarding-revealing~="tools"] .header-live-mode,
 .shell-header[data-onboarding-revealing~="notifications"] .island-anchor,
 .shell-header[data-onboarding-revealing~="chat-tools"]
-  :is(
-    .studio-chat-search-toggle,
-    .header-title-pill,
-    .mobile-agent-menu-trigger
-  ) {
+  :is(.header-title-pill, .mobile-agent-menu-trigger) {
   animation: onboarding-reveal 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 @keyframes onboarding-reveal {
@@ -2323,10 +2299,8 @@ html[data-interface-input="keyboard"]
   .shell-header[data-onboarding-revealing]
     :is(
       .header-search-trigger,
-      .header-temporary-toggle,
       .header-live-mode,
       .island-anchor,
-      .studio-chat-search-toggle,
       .header-title-pill,
       .mobile-agent-menu-trigger
     ) {

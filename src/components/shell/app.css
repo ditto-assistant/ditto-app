@@ -17311,13 +17311,6 @@ html.dark
 }
 /* End desktop composer card. */
 
-/* Header Temporary chat toggle: a filled pill while Temporary Chats is open,
-   so "you are here; press to leave" reads at a glance. */
-.product-shell .header-temporary-toggle[data-active="true"] {
-  background: var(--app-ink) !important;
-  color: var(--app-surface, var(--app-bg)) !important;
-}
-
 /* ---------------------------------------------------------------------------
    Temporary Chats (the surface that replaced V2 Search)
    --------------------------------------------------------------------------- */
