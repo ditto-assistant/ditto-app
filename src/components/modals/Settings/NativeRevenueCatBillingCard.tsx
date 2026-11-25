@@ -234,7 +234,9 @@ function v5PlanIncludedCredits(
     (allowance) => allowance.resource === "inference"
   )
   if (!inference || inference.included <= 0) return null
-  return inference.included
+  const credits = inference.included * inference.creditUnitsPerQuantity
+  if (!Number.isFinite(credits) || credits <= 0) return null
+  return credits
 }
 
 function formatNativePlanTokenGrant(
@@ -257,8 +259,7 @@ function refreshShowsActiveTestFlight(
     refresh?.testActive === true ||
     refresh?.testSubscriptionStatus === "active" ||
     refresh?.testSubscriptionStatus === "trialing" ||
-    (refresh?.testPlanTier ?? 0) > 0 ||
-    !!normalizeNativeV5PlanKey(refresh?.testPlanKey)
+    (refresh?.testPlanTier ?? 0) > 0
   )
 }
 
@@ -497,6 +498,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       account()?.billingProvider === "stripe" &&
       account()?.subscriptionStatus === "active") ||
     (!!activeV5PlanKey() &&
+      !!account() &&
       account()?.billingProvider !== "revenuecat" &&
       !refreshV5State().planKey)
   const isLegacyNativeSubscriber = () =>
@@ -508,11 +510,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   // Spark/Strong/Hero tiers to an account that already has a v5 contract, while
   // still serving existing legacy subscribers and closed-catalog acquisition.
   const legacyAcquisition = () => {
+    const snapshot = resourceSnapshot()
+    if (!snapshot) return false
     if (hasV5Contract()) return false
     if (isLegacyNativeSubscriber()) return true
     if (v5CatalogEnabled()) return false
-    const snapshot = resourceSnapshot()
-    if (!snapshot) return false
     return (
       snapshot.status === "legacy" ||
       snapshot.status === "unavailable" ||
@@ -520,8 +522,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       snapshot.planVersion === "legacy"
     )
   }
-  const canSellV5Plans = () =>
-    queryData(resourcePlansQuery)?.enabled !== false || hasV5Contract()
+  const canSellV5Plans = () => {
+    const catalog = queryData(resourcePlansQuery)
+    if (!catalog) return hasV5Contract()
+    return catalog.enabled || hasV5Contract()
+  }
   const isTestEnvironment = () => isTestBillingEnvironment(billingEnvironment())
   const canShowExternalWebBilling = () => appStorefront.isUSAppStorefront()
   const shouldShowTokenBalances = () => !hasActiveWebBilling()
@@ -535,10 +540,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       : formatDollarBalance(balance)
   const statusDisplayLabel = () => {
     const versioned = versionedPlan()
-    if (
-      versioned &&
-      (versioned.planKey === "solo" || versioned.planKey === "pro")
-    ) {
+    const planKey = normalizeNativeV5PlanKey(versioned?.planKey)
+    if (versioned && planKey && versioned.status !== "unavailable") {
       return versioned.status === "active"
         ? t(msg("{{tier}} · Active"), { tier: versioned.planName })
         : t(msg("{{tier}} · Payment needed"), { tier: versioned.planName })

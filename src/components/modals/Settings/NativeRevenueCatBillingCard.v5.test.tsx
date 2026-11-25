@@ -11,6 +11,7 @@ import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 const mocks = vi.hoisted(() => ({
   isNative: true,
   platform: "ios",
+  storeEnvironment: "production" as "production" | "sandbox",
   purchases: {
     configure: vi.fn(() => Promise.resolve()),
     getAppUserID: vi.fn(() => Promise.resolve({ appUserID: "user-1" })),
@@ -168,6 +169,12 @@ vi.mock("@/lib/toast", () => ({
   toast: mocks.toast,
 }))
 
+vi.mock("@/lib/billingEnvironment", async (original) => ({
+  ...(await original<typeof import("@/lib/billingEnvironment")>()),
+  getInitialBillingStoreEnvironment: () => mocks.storeEnvironment,
+  loadBillingStoreEnvironment: () => Promise.resolve(mocks.storeEnvironment),
+}))
+
 vi.mock("@/hooks/useAppStorefront", () => ({
   useAppStorefront: () => ({
     countryCode: () => null,
@@ -293,6 +300,9 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
       })
     )
     resetRevenueCatPurchasesForTests()
+    mocks.storeEnvironment = "production"
+    mocks.userQuery.isPending = false
+    mocks.userQuery.isError = false
     mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("free")
     mocks.resourceBillingPlansQuery.data = makeV5CatalogPlans()
     mocks.userQuery.data = {
@@ -609,5 +619,248 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
       expect(mocks.toast.success).toHaveBeenCalledWith("Subscription activated")
     )
     expect(mocks.billingResourcesQuery.refetch).toHaveBeenCalled()
+  })
+
+  it("keeps native credit labels when userQuery is pending even if a v5 snapshot is active", () => {
+    mocks.userQuery.isPending = true
+    mocks.userQuery.data = undefined as unknown as Record<string, unknown>
+    mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("solo")
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("Credits")).toBeInTheDocument()
+    expect(screen.queryByText("Balance")).not.toBeInTheDocument()
+  })
+
+  it("keeps v5 and legacy purchase gates closed while controlling catalog or snapshot data is unknown", () => {
+    // 1. Catalog query unresolved (pending/failed) + no v5 contract: hide v5 plans.
+    mocks.resourceBillingPlansQuery.data = undefined
+    mocks.billingResourcesQuery.data = undefined
+    mocks.userQuery.data = {
+      balance: 0,
+      planTier: 1,
+      subscriptionStatus: "active",
+    }
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        currencyCode: "USD",
+        description: "Plus monthly access",
+        id: "v5_default:plus:ditto_v5_plus_monthly",
+        packageIdentifier: "plus",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        planKey: "solo",
+        price: 19.99,
+        priceText: "$19.99",
+        productId: "ditto_v5_plus_monthly",
+        tierNumber: 0,
+        title: "Ditto Plus",
+      },
+      {
+        billingPeriod: "monthly",
+        catalog: "legacy",
+        currencyCode: "USD",
+        description: "Legacy spark",
+        id: "default:spark:ditto_spark_monthly",
+        packageIdentifier: "spark",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        price: 5.99,
+        priceText: "$5.99",
+        productId: "ditto_spark_monthly",
+        tierNumber: 1,
+        title: "Ditto Spark",
+      },
+    ]
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.queryByText("$19.99")).not.toBeInTheDocument()
+    expect(screen.queryByText("$5.99")).not.toBeInTheDocument()
+  })
+
+  it("does not label unavailable v5 snapshots as Payment needed and normalizes differently-cased plan keys", () => {
+    mocks.billingResourcesQuery.data = {
+      ...makeV5ResourceSnapshot("solo"),
+      status: "unavailable",
+    }
+    mocks.userQuery.data = {
+      balance: 0,
+      planTier: 0,
+      subscriptionStatus: "free",
+    }
+
+    const { unmount } = render(() => <NativeRevenueCatBillingCard embedded />)
+    expect(screen.queryByText(/Payment needed/i)).not.toBeInTheDocument()
+    expect(screen.getByText("Free")).toBeInTheDocument()
+    unmount()
+
+    mocks.userQuery.data = {
+      balance: 0,
+      billingProvider: "revenuecat",
+      planTier: 0,
+      subscriptionStatus: "active",
+    }
+    mocks.billingResourcesQuery.data = {
+      ...makeV5ResourceSnapshot("solo"),
+      planKey: "Solo",
+      planName: "Plus",
+      status: "active",
+    }
+    render(() => <NativeRevenueCatBillingCard embedded />)
+    expect(screen.getByText("Plus · Active")).toBeInTheDocument()
+  })
+
+  it("converts non-credit inference allowances using creditUnitsPerQuantity", () => {
+    mocks.resourceBillingPlansQuery.data = {
+      ...makeV5CatalogPlans(),
+      plans: makeV5CatalogPlans().plans.map((plan) =>
+        plan.planKey === "solo"
+          ? {
+              ...plan,
+              resources: [
+                {
+                  creditUnitsPerQuantity: 10_000_000,
+                  included: 1000,
+                  quantityUnit: "usd_cent",
+                  rateQuantity: 1,
+                  resource: "inference",
+                },
+              ],
+            }
+          : plan
+      ),
+    }
+    mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("free")
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        currencyCode: "USD",
+        description: "Plus monthly access",
+        id: "v5_default:plus:ditto_v5_plus_monthly",
+        packageIdentifier: "plus",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        planKey: "solo",
+        price: 19.99,
+        priceText: "$19.99",
+        productId: "ditto_v5_plus_monthly",
+        tierNumber: 0,
+        title: "Ditto Plus",
+      },
+    ]
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("10.000B credits")).toBeInTheDocument()
+  })
+
+  it("does not confirm a TestFlight purchase from a stale testPlanKey when testActive is false", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubEnv(
+        "VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP",
+        JSON.stringify({ v5_plus: "solo", v5_pro: "pro" })
+      )
+      mocks.storeEnvironment = "sandbox"
+      mocks.billingResourcesQuery.data = makeV5ResourceSnapshot("free")
+      mocks.userQuery.data = {
+        balance: 0,
+        planTier: 0,
+        subscriptionStatus: "free",
+        testSubscriptionStatus: "inactive",
+      }
+      mocks.purchases.getOfferings.mockResolvedValue({
+        all: {
+          v5_default: {
+            availablePackages: [
+              {
+                identifier: "plus_monthly",
+                offeringIdentifier: "v5_default",
+                packageType: "MONTHLY",
+                product: {
+                  currencyCode: "USD",
+                  description: "Plus monthly access",
+                  identifier: "ditto_v5_plus_monthly",
+                  introPrice: null,
+                  price: 19.99,
+                  priceString: "$19.99",
+                  subscriptionPeriod: "P1M",
+                  title: "Ditto Plus",
+                },
+              },
+            ],
+            identifier: "v5_default",
+          },
+        },
+        current: null,
+      })
+      mocks.purchases.purchasePackage.mockResolvedValue({
+        customerInfo: {
+          activeSubscriptions: ["ditto_v5_plus_monthly"],
+          allPurchasedProductIdentifiers: ["ditto_v5_plus_monthly"],
+          entitlements: {
+            active: {
+              v5_plus: { productIdentifier: "ditto_v5_plus_monthly" },
+            },
+            all: {},
+            verification: "NOT_REQUESTED",
+          },
+          managementURL: null,
+          nonSubscriptionTransactions: [],
+          subscriptionsByProductIdentifier: {},
+        },
+        productIdentifier: "ditto_v5_plus_monthly",
+      })
+      // Refresh explicitly says testActive: false despite stale testPlanKey.
+      mocks.refreshRevenueCatSubscription.mockResolvedValue({
+        active: false,
+        planTier: 0,
+        testActive: false,
+        testPlanKey: "solo",
+        testPlanTier: 0,
+        testSubscriptionStatus: "inactive",
+      })
+      mocks.userQuery.refetch.mockResolvedValue({ data: mocks.userQuery.data })
+      mocks.billingResourcesQuery.refetch.mockResolvedValue({
+        data: mocks.billingResourcesQuery.data,
+      })
+      mocks.plansQuery.data = [
+        {
+          billingPeriod: "monthly",
+          catalog: "v5",
+          currencyCode: "USD",
+          description: "Plus monthly access",
+          id: "v5_default:plus_monthly:ditto_v5_plus_monthly",
+          packageIdentifier: "plus_monthly",
+          packageType: "MONTHLY",
+          periodText: "Monthly",
+          planKey: "solo",
+          price: 19.99,
+          priceText: "$19.99",
+          productId: "ditto_v5_plus_monthly",
+          tierNumber: 0,
+          title: "Ditto Plus",
+        },
+      ]
+
+      render(() => <NativeRevenueCatBillingCard embedded />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Subscribe with Apple/i })
+      )
+      flush()
+      await vi.runAllTimersAsync()
+
+      expect(mocks.toast.success).not.toHaveBeenCalled()
+      expect(mocks.toast.info).toHaveBeenCalledWith(
+        "Purchase received. We are still confirming your account."
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

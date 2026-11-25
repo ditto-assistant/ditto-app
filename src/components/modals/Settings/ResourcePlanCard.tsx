@@ -319,8 +319,7 @@ const WebResourcePlanCard: Component<{
     !needsPaymentReconciliation() &&
     !resources.snapshot()?.wallet.paymentHold
   const isNativeManaged = () => subscription()?.status === "native"
-  const ready = () =>
-    purchaseReady() && !retainedCanceledPeriod() && !isNativeManaged()
+  const ready = () => purchaseReady() && !retainedCanceledPeriod()
   const retainedCanceledPeriod = () =>
     subscription()?.status === "canceled" &&
     Date.parse(subscription()!.periodEnd) > Date.now()

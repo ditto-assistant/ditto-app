@@ -2359,4 +2359,51 @@ describe("resource plans and voluntary migrations", () => {
       screen.queryByRole("button", { name: "Preview plan change" })
     ).toBeNull()
   })
+
+  it("allows Apple-managed Pro org owners to assign member seats while hiding Stripe purchase controls", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({
+        fundingOwnerUID: "me",
+        ownerFunded: true,
+        planKey: "pro",
+        planName: "Pro",
+      })
+    )
+    mocks.members = [
+      { name: "Owner", status: "active", userUid: "me" },
+      { name: "Teammate", status: "active", userUid: "teammate-1" },
+    ]
+    mocks.assign.mockResolvedValue({})
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        assignedMemberUIDs: ["me"],
+        assignedSeats: 1,
+        billingModel: "flexible_credits",
+        fundingOwnerUID: "me",
+        includedSeats: 4,
+        legacy: false,
+        paidSeats: 4,
+        planKey: "pro",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard("co-1")
+    await screen.findByText(/Managed through Apple/)
+    expect(
+      screen.queryByRole("button", { name: "Continue to Stripe" })
+    ).toBeNull()
+    const teammateCheckbox = await screen.findByLabelText("Teammate")
+    expect(teammateCheckbox).toBeEnabled()
+    fireEvent.click(teammateCheckbox)
+    flush()
+    await waitFor(() =>
+      expect(mocks.assign).toHaveBeenCalledWith("co-1", "teammate-1", true)
+    )
+  })
 })
