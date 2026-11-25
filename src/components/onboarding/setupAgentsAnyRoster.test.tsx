@@ -28,6 +28,7 @@ import {
   useShellChrome,
 } from "./conversationalOnboardingState"
 import { agentsStepFor } from "./inboxFirstSteps"
+import { resetSetupFollowUps } from "./setupFollowUp"
 import { decideOnboardingGate } from "./onboardingGateDecision"
 
 /**
@@ -61,6 +62,18 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ registerThreadMetadata: vi.fn() }),
+}))
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useConversationHistory: () => ({ invalidateConversation: vi.fn() }),
+}))
+vi.mock("@/api/onboardingNotifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/onboardingNotifications")>()),
+  postOnboardingNotification: vi.fn(async (kind: string) => ({
+    kind,
+    messageId: "m1",
+    threadId: "main",
+    created: true,
+  })),
 }))
 vi.mock("@/lib/toast", () => ({
   toast: Object.assign(vi.fn(), { dismiss: vi.fn(), error: vi.fn() }),
@@ -230,6 +243,7 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
     n += 1
     auth.uid = `u-prod-${n}`
     localStorage.clear()
+    resetSetupFollowUps()
     writes.bodies.length = 0
     errors.notifyError.mockReset()
     roster.switchTo = ""

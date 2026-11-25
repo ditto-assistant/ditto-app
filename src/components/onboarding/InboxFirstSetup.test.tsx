@@ -283,7 +283,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     )
   })
 
-  it("submits the connection answer only once during a burst of connected-app updates", async () => {
+  it("persists a second starter app connected after the first while keeping the follow-up one-shot", async () => {
     startSetup()
     let release!: () => void
     patch.mutate.mockImplementationOnce(
@@ -304,10 +304,19 @@ describe("inbox-first setup (DITTO-2777)", () => {
     setConnected([{ slug: "gmail" }])
     await waitFor(() => expect(patch.mutate).toHaveBeenCalledOnce())
     setConnected([{ slug: "gmail" }, { slug: "googlecalendar" }])
-    await Promise.resolve()
+    await waitFor(() => expect(patch.mutate).toHaveBeenCalledTimes(2))
     release()
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
-    expect(patch.mutate).toHaveBeenCalledOnce()
+    expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
+      {
+        steps: {
+          apps: "completed",
+          inbox: "completed",
+          "inbox-gmail": "completed",
+        },
+      },
+      { steps: { "inbox-calendar": "completed" } },
+    ])
     expect(mocks.post).toHaveBeenCalledExactlyOnceWith(ENCRYPTION_OFFER)
   })
 

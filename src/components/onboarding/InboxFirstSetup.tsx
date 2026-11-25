@@ -176,8 +176,11 @@ export default function InboxFirstSetup() {
                 title={t(msg("Email & calendar"))}
                 footer={(connected) => {
                   let answeredOnce = false
+                  const recordedApps = new Set<string>()
                   // Connecting either Gmail or Google Calendar answers this
-                  // step and moves setup on automatically.
+                  // step and moves setup on automatically; connecting the
+                  // second app later still records its step without sending a
+                  // duplicate follow-up.
                   createEffect(
                     () =>
                       connected().filter(
@@ -185,27 +188,43 @@ export default function InboxFirstSetup() {
                           app.slug === "gmail" || app.slug === "googlecalendar"
                       ),
                     (connectedApps) => {
-                      if (connectedApps.length === 0 || answeredOnce) return
-                      answeredOnce = true
+                      if (connectedApps.length === 0) return
                       const extraSteps: Record<
                         string,
                         OnboardingStepResolution
                       > = {}
-                      if (connectedApps.some((app) => app.slug === "gmail"))
+                      if (
+                        connectedApps.some((app) => app.slug === "gmail") &&
+                        !recordedApps.has("gmail")
+                      ) {
+                        recordedApps.add("gmail")
                         extraSteps["inbox-gmail"] = "completed"
+                      }
                       if (
                         connectedApps.some(
                           (app) => app.slug === "googlecalendar"
-                        )
-                      )
+                        ) &&
+                        !recordedApps.has("googlecalendar")
+                      ) {
+                        recordedApps.add("googlecalendar")
                         extraSteps["inbox-calendar"] = "completed"
-                      followUp({
-                        ...FOLLOW_UP.connected,
-                        steps: {
-                          ...FOLLOW_UP.connected.steps,
-                          ...extraSteps,
-                        },
-                      })
+                      }
+                      if (!answeredOnce) {
+                        answeredOnce = true
+                        followUp({
+                          ...FOLLOW_UP.connected,
+                          steps: {
+                            ...FOLLOW_UP.connected.steps,
+                            ...extraSteps,
+                          },
+                        })
+                        return
+                      }
+                      if (Object.keys(extraSteps).length > 0) {
+                        void patch
+                          .mutate({ steps: extraSteps })
+                          .catch(() => undefined)
+                      }
                     }
                   )
                   return (

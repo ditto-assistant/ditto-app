@@ -335,6 +335,7 @@ export default function EncryptionSetupCard() {
                 }}
                 onCreatedWithPassphrase={(pass) => {
                   const target = kgID()
+                  setPassphrase(pass)
                   setHoldRecovery(false)
                   setNeedsVaultOverride(false)
                   enableWithPassphrase(pass, target)

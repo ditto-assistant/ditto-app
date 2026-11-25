@@ -308,6 +308,23 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     )
   })
 
+  it("keeps the vault-created passphrase pre-filled for retry when enabling encryption rejects", async () => {
+    encState.enableMutate.mockRejectedValueOnce(new Error("Temporary error"))
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    await fireEvent.click(screen.getByTestId("setup-encryption-start"))
+    await fireEvent.click(screen.getByRole("button", { name: "Finish vault" }))
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("setup-encryption-enable-error")
+      ).toHaveTextContent("Temporary error")
+    )
+    const input = screen.getByPlaceholderText(
+      "Enter your passphrase"
+    ) as HTMLInputElement
+    expect(input.value).toBe("my-secret-passphrase-123")
+  })
+
   it("serializes a manual skip after an in-flight auto-settle so the explicit skip wins", async () => {
     let resolveAuto!: () => void
     patch.mutate.mockImplementationOnce(

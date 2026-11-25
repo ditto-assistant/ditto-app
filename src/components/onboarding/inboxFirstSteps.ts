@@ -28,6 +28,21 @@ export function inboxFirstSetupAnswered(
 }
 
 /**
+ * Whether inbox-first setup has finished the email/calendar (and conditional
+ * messaging) step(s) and is waiting on the optional memory encryption step.
+ * Used to deliver `onboarding.encryption_offer` (or settle it as skipped when
+ * unavailable) for accounts resuming mid-setup in Main where InboxFirstSetup is
+ * no longer mounted.
+ */
+export function needsEncryptionOffer(
+  steps: Readonly<Record<string, OnboardingStepResolution>>
+): boolean {
+  if (!resolved(steps, "inbox")) return false
+  if (steps.inbox === "skipped" && !resolved(steps, "messaging")) return false
+  return !resolved(steps, "encryption") && !resolved(steps, "agents")
+}
+
+/**
  * The `agents` step an answer on a suggested team records during setup, or
  * null when the record already says as much (DITTO-2985). An added agent
  * completes it; Not now skips it, unless an agent was already added. Any

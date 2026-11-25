@@ -112,6 +112,33 @@ describe("PersistedSetupTranscript", () => {
     expect(receipt.textContent).not.toContain("Google Calendar")
   })
 
+  it("hides the unanswered inbox prompt when onboarding is already finished or stale", () => {
+    const finishedProfile = makeProfile({ "chat-consent": "completed" })
+    finishedProfile.completedAt = new Date().toISOString()
+    profileState.profile = finishedProfile
+    const first = render(() => <PersistedSetupTranscript />)
+    expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
+      "Thanks! Ask me anything to get started."
+    )
+    expect(
+      screen.getByTestId("persisted-setup-transcript").textContent
+    ).not.toContain("Can I help with your email or calendar?")
+    first.unmount()
+
+    const staleProfile = makeProfile({ "chat-consent": "completed" })
+    staleProfile.startedAt = new Date(
+      Date.now() - 48 * 60 * 60 * 1000
+    ).toISOString()
+    profileState.profile = staleProfile
+    render(() => <PersistedSetupTranscript />)
+    expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
+      "Thanks! Ask me anything to get started."
+    )
+    expect(
+      screen.getByTestId("persisted-setup-transcript").textContent
+    ).not.toContain("Can I help with your email or calendar?")
+  })
+
   it("keeps the user's No, I'm good reply when email/calendar was declined", () => {
     profileState.profile = makeProfile({
       "chat-consent": "completed",

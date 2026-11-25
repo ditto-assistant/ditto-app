@@ -5,7 +5,10 @@ import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { T } from "@/i18n"
-import { CONVERSATIONAL_ONBOARDING_MARKER } from "@/lib/conversationalOnboarding"
+import {
+  CONVERSATIONAL_ONBOARDING_MARKER,
+  setupStale,
+} from "@/lib/conversationalOnboarding"
 import {
   effectiveOnboardingProfile,
   onboardingLocalRevision,
@@ -50,7 +53,16 @@ export default function PersistedSetupTranscript() {
     if (inbox === "skipped") return "declined"
     return null
   }
-  const showInboxAsk = () => setupChat() || inboxAnswer() !== null
+  const showInboxAsk = () => {
+    if (inboxAnswer() !== null) return true
+    const current = effective()
+    if (!setupChat() || current.finished) return false
+    return !setupStale({
+      startedAt: current.startedAt,
+      termsAcceptedAt: null,
+      now: Date.now(),
+    })
+  }
 
   return (
     <Show when={shouldShow()}>

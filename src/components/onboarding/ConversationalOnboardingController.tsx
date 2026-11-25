@@ -6,11 +6,13 @@ import {
   untrack,
 } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
 import {
   type OnboardingStepResolution,
   patchOnboardingProfile,
 } from "@/api/onboardingProfile"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -30,7 +32,11 @@ import {
   setConversationalOnboarding,
   useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
-import { inboxFirstSetupAnswered } from "./inboxFirstSteps"
+import {
+  inboxFirstSetupAnswered,
+  needsEncryptionOffer,
+} from "./inboxFirstSteps"
+import { answerSetupStep, setupFollowUpActive } from "./setupFollowUp"
 
 /** Waits between tries to send the landing context. */
 const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
@@ -66,6 +72,7 @@ export default function ConversationalOnboardingController(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
+  const conversation = useConversationHistory()
   const aiConsent = useAIDataConsent()
   // The setup chat (and its keys card) ships behind its flag.
   const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
@@ -213,6 +220,43 @@ export default function ConversationalOnboardingController(props: {
         void patch.mutate({ completed: true }).catch(() => undefined)
       })
       return stop
+    }
+  )
+
+  // Accounts resuming mid-setup in Main (for example, legacy accounts that
+  // answered inbox/messaging before encryption existed and were not offered
+  // agents) no longer have InboxFirstSetup mounted. Deliver the idempotent
+  // encryption offer once so they can either set up/skip encryption or settle
+  // immediately if the notification is unavailable on the server.
+  const askedEncryption = new Set<string>()
+  createEffect(
+    () =>
+      !reconsent &&
+      inboxFirst() &&
+      !props.setupFinished() &&
+      props.termsAccepted() &&
+      (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
+      needsEncryptionOffer(props.steps())
+        ? props.uid
+        : "",
+    (uid) => {
+      if (!uid || askedEncryption.has(uid)) return
+      if (setupFollowUpActive(uid, ENCRYPTION_OFFER)) return
+      askedEncryption.add(uid)
+      void answerSetupStep(
+        {
+          t,
+          uid: () => untrack(() => props.uid),
+          save: (body) => patch.mutate(body),
+          delivered: (delivery) =>
+            conversation.invalidateConversation(delivery.threadId || "main"),
+        },
+        {
+          then: ENCRYPTION_OFFER,
+          where: "Setup chat › Memory encryption",
+          ifUnavailable: { encryption: "skipped" },
+        }
+      )
     }
   )
 

@@ -61,6 +61,15 @@ export function setupFollowUpDelivered(
   return delivered.has(`${uid}|${kind}`)
 }
 
+/** Whether this follow-up is currently in flight or already delivered this session. */
+export function setupFollowUpActive(
+  uid: string,
+  kind: OnboardingNotificationKind
+): boolean {
+  const key = `${uid}|${kind}`
+  return inFlight.has(key) || delivered.has(key)
+}
+
 /** Tests only. */
 export function resetSetupFollowUps(): void {
   inFlight.clear()
@@ -89,8 +98,9 @@ export async function answerSetupStep(
   if (!uid) return false
   const key = `${uid}|${req.then}`
   const lock = `${uid}|${req.question ?? req.then}`
-  if (inFlight.has(lock)) return false
+  if (inFlight.has(lock) || inFlight.has(key)) return false
   inFlight.add(lock)
+  inFlight.add(key)
   const report = (error: unknown, operation: string, retry: SetupFollowUp) =>
     notifyError(error, ctx.t, {
       operation,
@@ -134,5 +144,6 @@ export async function answerSetupStep(
     return true
   } finally {
     inFlight.delete(lock)
+    inFlight.delete(key)
   }
 }

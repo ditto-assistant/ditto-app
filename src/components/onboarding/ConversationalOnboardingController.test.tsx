@@ -1,12 +1,14 @@
 import { render } from "@solidjs/testing-library"
 import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { readLanding, rememberLanding } from "@/lib/landingNote"
 import { notePromptSent } from "@/lib/promptSent"
 import { setupAside } from "@/lib/setupAside"
 import { setTestFlags } from "@/test/featureFlags"
+import { DittoHTTPError } from "@/types/errors"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import {
   claimSetupSteps,
@@ -15,6 +17,7 @@ import {
   publishSetupSteps,
   useSetupSteps,
 } from "./conversationalOnboardingState"
+import { resetSetupFollowUps } from "./setupFollowUp"
 
 const toast = vi.hoisted(() =>
   Object.assign(vi.fn(), { dismiss: vi.fn(), error: vi.fn() })
@@ -49,6 +52,24 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openNewChat: vi.fn(),
     openMainAgent: vi.fn(),
+  }),
+}))
+const notifMocks = vi.hoisted(() => ({
+  post: vi.fn(async (kind: string) => ({
+    kind,
+    messageId: "m1",
+    threadId: "main",
+    created: true,
+  })),
+  invalidateConversation: vi.fn(),
+}))
+vi.mock("@/api/onboardingNotifications", async (original) => ({
+  ...(await original<typeof import("@/api/onboardingNotifications")>()),
+  postOnboardingNotification: notifMocks.post,
+}))
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useConversationHistory: () => ({
+    invalidateConversation: notifMocks.invalidateConversation,
   }),
 }))
 
@@ -216,6 +237,15 @@ describe("ConversationalOnboardingController finishing setup", () => {
     ).length
   beforeEach(() => {
     patch.mutate.mockClear()
+    notifMocks.post.mockClear()
+    notifMocks.invalidateConversation.mockClear()
+    notifMocks.post.mockImplementation(async (kind: string) => ({
+      kind,
+      messageId: "m1",
+      threadId: "main",
+      created: true,
+    }))
+    resetSetupFollowUps()
     setSteps({ terms: "completed" })
     flush()
   })
@@ -305,6 +335,27 @@ describe("ConversationalOnboardingController finishing setup", () => {
     setSteps({ terms: "completed", inbox: "completed", agents: "completed" })
     flush()
     expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("delivers encryption offer (and settles if unavailable) for legacy accounts resuming mid-setup without encryption or agents", async () => {
+    setTestFlags({ inbox_first_setup: true })
+    notifMocks.post.mockRejectedValueOnce(new DittoHTTPError(404, "not found"))
+    patch.mutate.mockImplementationOnce(async (body) => {
+      const next = (body as { steps?: Steps }).steps
+      if (next) setSteps((prev) => ({ ...prev, ...next }))
+      return {}
+    })
+    setSteps({ terms: "completed", inbox: "completed" })
+    const view = mount()
+    flush()
+    await vi.waitFor(() =>
+      expect(notifMocks.post).toHaveBeenCalledExactlyOnceWith(ENCRYPTION_OFFER)
+    )
+    await vi.waitFor(() => expect(finished()).toBe(1))
+    expect(patch.mutate).toHaveBeenCalledWith({
+      steps: { encryption: "skipped" },
+    })
     view.unmount()
   })
 })
