@@ -314,6 +314,7 @@ describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () =
       sizeBytes: 10_000,
     })
     const artifact = audioArtifact()
+    const onVerdict = vi.fn()
 
     render(() => (
       <ArtifactBody
@@ -326,6 +327,7 @@ describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () =
         onSave={vi.fn()}
         canEdit={false}
         canDownloadAudio={false}
+        onAudioCanDownloadChange={onVerdict}
         editorRestoreToken={0}
         imageHydrationToken={0}
         editorFocusToken={0}
@@ -336,6 +338,7 @@ describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () =
     const downloadBtn = await screen.findByRole("button", {
       name: /download/i,
     })
+    expect(onVerdict).toHaveBeenLastCalledWith(true)
     await fireEvent.click(downloadBtn)
     expect(mocks.download).toHaveBeenCalledExactlyOnceWith(artifact)
   })
@@ -349,6 +352,7 @@ describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () =
       contentType: "audio/mpeg",
       sizeBytes: 10_000,
     })
+    const onVerdict = vi.fn()
 
     render(() => (
       <ArtifactBody
@@ -361,6 +365,7 @@ describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () =
         onSave={vi.fn()}
         canEdit={false}
         canDownloadAudio={true}
+        onAudioCanDownloadChange={onVerdict}
         editorRestoreToken={0}
         imageHydrationToken={0}
         editorFocusToken={0}
@@ -374,6 +379,7 @@ describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () =
         "https://api.example.test/api/v5/artifact-streams/viewer-modal-tok"
       )
     )
+    expect(onVerdict).toHaveBeenLastCalledWith(false)
     expect(screen.queryByRole("button", { name: /download/i })).toBeNull()
   })
 })

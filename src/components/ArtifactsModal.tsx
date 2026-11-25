@@ -2903,6 +2903,17 @@ const HippiusBucketArtifactViewer: Component<{
   const [loadedSignature, setLoadedSignature] = createSignal("")
   const [showBodyLoading, setShowBodyLoading] = createSignal(false)
   const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  createEffect(
+    () => props.artifact?.id,
+    () => {
+      setServerAudioCanDownload(null)
+    }
+  )
+  const effectiveCanDownloadAudio = () =>
+    serverAudioCanDownload() ?? props.canDownloadAudio === true
   const savedContent = () => props.read?.content ?? props.content
   const currentRevision = () =>
     props.read?.revision ??
@@ -3331,7 +3342,7 @@ const HippiusBucketArtifactViewer: Component<{
                     !artifact().id.startsWith("hippius:") &&
                     canDownloadArtifactFile(artifact(), draftContent()) &&
                     (!isAudioArtifact(artifact()) ||
-                      props.canDownloadAudio === true)
+                      effectiveCanDownloadAudio())
                   }
                 >
                   <ArtifactHeaderAction
@@ -3381,7 +3392,7 @@ const HippiusBucketArtifactViewer: Component<{
                     props.showOpenAction &&
                     openURL() &&
                     (!isAudioArtifact(artifact()) ||
-                      props.canDownloadAudio === true)
+                      effectiveCanDownloadAudio())
                   }
                 >
                   <Button
@@ -3488,7 +3499,8 @@ const HippiusBucketArtifactViewer: Component<{
                       canEdit={
                         canEdit() && activeViewMode(artifact()) === "edit"
                       }
-                      canDownloadAudio={props.canDownloadAudio === true}
+                      canDownloadAudio={effectiveCanDownloadAudio()}
+                      onAudioCanDownloadChange={setServerAudioCanDownload}
                       twoPane
                       readerMode={false}
                     />
@@ -4236,6 +4248,11 @@ export const ArtifactsWorkspace: Component<{
   const activeKgID = useActiveGraphKgID()
   const { user: authUser, accountScopedStateVersion } = useAuth()
   const activeGraph = useActiveGraphState()
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  const effectiveCanDownloadAudio = () =>
+    serverAudioCanDownload() ?? activeGraph().canAdminister === true
   const captureArtifactWriteTarget = (): ActiveGraphTarget | null => {
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) {
@@ -4338,6 +4355,12 @@ export const ArtifactsWorkspace: Component<{
     })
   }
   const selectedArtifactId = () => workspaceState().selectedArtifactId
+  createEffect(
+    () => [selectedArtifactId(), activeKgID()],
+    () => {
+      setServerAudioCanDownload(null)
+    }
+  )
   const selectedArtifactStoredAgentId = () =>
     workspaceState().selectedArtifactAgentId
   const setSelectedArtifactId = (
@@ -8538,7 +8561,7 @@ ${instruction}`
                           when={
                             canDownloadArtifactFile(artifact, draftContent()) &&
                             (!isAudioArtifact(artifact) ||
-                              activeGraph().canAdminister === true)
+                              effectiveCanDownloadAudio())
                           }
                         >
                           <Button
@@ -8557,7 +8580,8 @@ ${instruction}`
                         </Show>
                         <Show
                           when={
-                            !isAudioArtifact(artifact) &&
+                            (!isAudioArtifact(artifact) ||
+                              effectiveCanDownloadAudio()) &&
                             getArtifactOpenURL(artifact)
                           }
                         >
@@ -9616,7 +9640,8 @@ ${instruction}`
                       editorRestoreToken={editorRestoreToken()}
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
-                      canDownloadAudio={activeGraph().canAdminister === true}
+                      canDownloadAudio={effectiveCanDownloadAudio()}
+                      onAudioCanDownloadChange={setServerAudioCanDownload}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
                       imageVersions={selectedImageVersions()}
@@ -12068,6 +12093,7 @@ export const ArtifactBody: Component<{
   onSave: () => void | Promise<void>
   canEdit: boolean
   canDownloadAudio?: boolean
+  onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   editorRestoreToken: number
   imageHydrationToken: number
   editorFocusToken: number
@@ -12542,6 +12568,7 @@ export const ArtifactBody: Component<{
             props.attachment?.contentType || props.artifact.contentType
           }
           canDownload={canDownloadAudio()}
+          onCanDownloadChange={props.onAudioCanDownloadChange}
           downloading={downloading()}
           onDownload={() => void downloadFile()}
         />
