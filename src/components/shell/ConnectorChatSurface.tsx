@@ -42,7 +42,6 @@ import {
   untrack,
 } from "solid-js"
 import { createStore, reconcile, snapshot } from "solid-js"
-import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "@solidjs/web"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
@@ -479,12 +478,19 @@ export const ConnectorAttachmentView: Component<{
     track("media", { action: "view", context: "connector_attachment" })
     modal.createOpenHandler(ModalId.imageViewer)()
   }
-  let root: HTMLDivElement | undefined
+  const [root, setRoot] = createSignal<HTMLDivElement | undefined>()
   let objectURL = ""
   let localBlob: Blob | undefined
   let controller: AbortController | undefined
 
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
+  // Memoized primitive key: Solid 2 re-runs createEffect whenever its compute
+  // function's dependencies notify unless the tracked signal is memoized. A
+  // memo deduplicates identical (type, url) pairs so transcript reconciliation
+  // never aborts in-flight downloads or revokes playing video blob URLs.
+  const attachmentKey = createMemo(
+    () => `${props.attachment.type}\0${props.attachment.url}`
+  )
 
   const load = async (reset = false): Promise<string> => {
     if (!reset && localURL()) return localURL()
@@ -556,7 +562,7 @@ export const ConnectorAttachmentView: Component<{
   const openFile = async () => {
     if (!isPDF()) return download()
     const href = await load()
-    if (!href || !root?.isConnected || href !== localURL()) return
+    if (!href || !root()?.isConnected || href !== localURL()) return
     const viewerURL = localBlob ? URL.createObjectURL(localBlob) : href
     setMediaUrl(viewerURL, {
       ownedObjectURL: !!localBlob,
@@ -577,39 +583,52 @@ export const ConnectorAttachmentView: Component<{
     anchor.click()
   }
 
-  createEffect(
-    () => [props.attachment.url, props.attachment.type] as const,
-    () => {
-      controller?.abort()
-      controller = undefined
-      if (objectURL) URL.revokeObjectURL(objectURL)
-      objectURL = ""
-      localBlob = undefined
-      setLocalURL("")
-      setState("idle")
-      setError("")
-      if (props.attachment.type === "file") return
-      if (!isAuthenticated()) {
+  createEffect(attachmentKey, (key) => {
+    controller?.abort()
+    controller = undefined
+    if (objectURL) URL.revokeObjectURL(objectURL)
+    objectURL = ""
+    localBlob = undefined
+    setLocalURL("")
+    setState("idle")
+    setError("")
+    const separator = key.indexOf("\0")
+    const type = key.slice(0, separator)
+    const url = key.slice(separator + 1)
+    if (type === "file") return
+    if (
+      !url.startsWith("/api/") ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      untrack(() => {
         void load(true)
-        return
-      }
-      if (typeof IntersectionObserver === "undefined") {
-        void load(true)
-        return
-      }
-      const observer = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) {
-            observer.disconnect()
-            void load(true)
-          }
-        },
-        { rootMargin: "240px" }
-      )
-      if (root) observer.observe(root)
-      return () => observer.disconnect()
+      })
     }
+  })
+
+  const observeTarget = createMemo(() =>
+    props.attachment.type !== "file" &&
+    isAuthenticated() &&
+    state() === "idle" &&
+    typeof IntersectionObserver !== "undefined"
+      ? root()
+      : undefined
   )
+
+  createEffect(observeTarget, (element) => {
+    if (!element) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect()
+          void load(true)
+        }
+      },
+      { rootMargin: "240px" }
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  })
 
   onCleanup(() => {
     controller?.abort()
@@ -619,9 +638,7 @@ export const ConnectorAttachmentView: Component<{
   const label = () => connectorAttachmentLabel(props.attachment)
   return (
     <div
-      ref={(element) => {
-        root = element
-      }}
+      ref={setRoot}
       class={[
         "connector-attachment",
         {
@@ -630,6 +647,10 @@ export const ConnectorAttachmentView: Component<{
             props.attachment.type === "image" &&
             !!props.attachment.url &&
             state() !== "error",
+          "is-video-loading":
+            props.attachment.type === "video" &&
+            !!props.attachment.url &&
+            (state() === "idle" || state() === "loading"),
         },
       ]}
     >
@@ -674,6 +695,7 @@ export const ConnectorAttachmentView: Component<{
             class="connector-attachment-video"
             src={localURL()}
             controls
+            playsinline
             preload="metadata"
             aria-label={props.attachment.name || t(msg("Video attachment"))}
             onError={(event) => failed(event.currentTarget.src)}
@@ -845,9 +867,9 @@ const ConnectorImageCollage: Component<{
         />
       </div>
       <div class="image-collage-strip">
-        <Key
+        <For
           each={props.images.slice(1).map((_, index) => index + 1)}
-          by={(position) => position}
+          keyed={(position) => position}
         >
           {(position) => (
             <div class="image-collage-tile">
@@ -868,7 +890,7 @@ const ConnectorImageCollage: Component<{
               />
             </div>
           )}
-        </Key>
+        </For>
       </div>
     </div>
   )
@@ -2283,15 +2305,16 @@ const PlatformMessageRow: Component<{
     if (activeMenuDismiss === closeContext) activeMenuDismiss = null
     activePointerId = null
   })
+  // Keep attachment groups and their visibility observers live through transcript reconciliation.
   const renderAttachments = () => (
-    <Key
+    <For
       each={groupConnectorAttachments(
         connectorMessageAttachments(item().message).filter(
           (attachment) =>
             props.platform !== "groupme" || attachment.type !== "emoji"
         )
       )}
-      by={(group) =>
+      keyed={(group) =>
         `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
       }
     >
@@ -2336,7 +2359,7 @@ const PlatformMessageRow: Component<{
           />
         )
       }}
-    </Key>
+    </For>
   )
   return (
     <div
