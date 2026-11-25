@@ -60,6 +60,7 @@ import { setConversationalOnboarding } from "@/components/onboarding/conversatio
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
   clearPendingAgentThread,
+  newThreadDraftAgentID,
   pendingAgentThread,
   setPersonalMainIsEmpty,
   startNewAgentThread,
@@ -13887,6 +13888,123 @@ describe("local card submission", () => {
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
   })
 
+  const holdUpload = () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    mockUploadFile.mockImplementation(async (file: File) => {
+      await held
+      return {
+        downloadURL: `https://example.com/${file.name}`,
+        filename: file.name,
+        contentType: file.type,
+      }
+    })
+    mockDocuments[1]([createTestFile("notes.pdf", "application/pdf")])
+    return release
+  }
+
+  // DITTO-3043: Home reads "no target and no thread" as plain Home and moves
+  // to Main (or drops the composer), so the send lost its chat midway.
+  it("keeps the New Thread target until its created thread is open", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const finishUpload = holdUpload()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "hello research" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    expect(pendingAgentThread()?.agentId).toBe("research")
+    finishUpload()
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockSetActiveThreadId).toHaveBeenCalled()
+    expect(pendingAgentThread()).toBeNull()
+  })
+
+  it("opens the created thread even when the person types on during the send", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const finishUpload = holdUpload()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "hello research" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    mockMessage[1]("and another thing")
+    flush()
+    finishUpload()
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockSetActiveThreadId).toHaveBeenCalled()
+    expect(mockMessage[0]()).toBe("and another thing")
+  })
+
+  // Why its draft is not Main's: an explicit New Thread on Main is another
+  // chat, and only the `main` flag makes a target Main itself.
+  it.each(["main", "main:app_design_owner"])(
+    "sends an explicit New Thread on %s into a new thread, not Main",
+    async (agentId) => {
+      startNewAgentThread({ agentId, agentName: "Main Ditto" })
+      flush()
+      expect(newThreadDraftAgentID()).toBe(`__new_thread__:${agentId}`)
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "a separate chat" },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(agentThreads.create).toHaveBeenCalledWith(agentId, {}, "")
+      expect(mockPrompt.mock.calls[0]![0].sessionId).toBeTruthy()
+    }
+  )
+
+  it("leaves a newer New Thread for the same agent alone when an older send finishes", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const finishUpload = holdUpload()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "older" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    mockMessage[1]("newer")
+    flush()
+    finishUpload()
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+    expect(pendingAgentThread()?.agentId).toBe("research")
+    expect(mockMessage[0]()).toBe("newer")
+  })
+
+  it("sends again into the thread a failed first send already created", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    // Two files of one name: the send fails after its thread was created.
+    const notes = () => createTestFile("notes.pdf", "application/pdf")
+    mockDocuments[1]([notes(), notes()])
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "hello research" },
+    })
+    const submit = mockRegisterSubmitCallback.mock.calls.at(
+      -1
+    )![0] as () => Promise<{ status: string }>
+    await submit()
+    expect(agentThreads.create).toHaveBeenCalledOnce()
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(pendingAgentThread()?.agentId).toBe("research")
+    expect(mockMessage[0]()).toBe("hello research")
+    mockDocuments[1]([])
+    flush()
+    // The target outlives the composer (a layout swap), so its thread must too.
+    cleanup()
+    renderSendMessage()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.create).toHaveBeenCalledOnce()
+  })
+
   it("sends an unused personal Main's draft into Main itself, not a child", async () => {
     const previousSurface = mainSurface()
     try {
@@ -14090,7 +14208,7 @@ describe("local card submission", () => {
     })
 
     it.each([false, true])(
-      "keeps a cancelled Main draft without duplicating its owned copy (displaced: %s)",
+      "keeps a cancelled Main draft with Main when a New Thread opens (displaced: %s)",
       async (displaced) => {
         selectSpace()
         const resolution = createDeferred<{ ok: { id: string } }>()
@@ -14116,10 +14234,14 @@ describe("local card submission", () => {
         expect(mockMessage[0]()).toBe(
           displaced ? "Newer workflow draft" : "Original workflow draft"
         )
-        const recovery = document.querySelector("[data-failed-submission]")
-        if (displaced)
-          expect(recovery?.textContent).toContain("Original workflow draft")
-        else expect(recovery).toBeNull()
+        // Kept with Main, whose draft it was: New Thread is another chat's
+        // draft, so it must not be offered there.
+        expect(document.querySelector("[data-failed-submission]")).toBeNull()
+        clearPendingAgentThread()
+        flush()
+        expect(
+          document.querySelector("[data-failed-submission]")?.textContent
+        ).toContain("Original workflow draft")
       }
     )
 
