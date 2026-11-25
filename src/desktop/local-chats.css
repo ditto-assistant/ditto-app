@@ -9,7 +9,7 @@
   color: var(--ditto-muted);
   background: color-mix(in oklch, var(--primary) 8%, transparent);
 }
-.v2-studio-recent .ditto-local-badge {
+.studio-recent .ditto-local-badge {
   margin-left: auto;
 }
 .ditto-local-setup-bar {
