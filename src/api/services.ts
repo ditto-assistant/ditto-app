@@ -2,6 +2,7 @@ import { z } from "zod"
 import { LLMModelSchema, PageParamsSchema } from "@/api/schemas/model"
 import { ModelsV4ResponseSchema } from "@/api/v4/models"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { isTEEModel } from "@/lib/tee"
 import { Result } from "@/types/common"
 
 // Re-export types for backwards compatibility
@@ -125,11 +126,14 @@ export async function getPromptModels(
   const fallback = await fetchDittoAPI("/api/v4/models", ModelsV4ResponseSchema)
   if (fallback.err) return { err: result.err }
 
-  const items = params.includeLegacy
+  const fallbackModels = params.includeLegacy
     ? fallback.ok.families.flatMap((family) => family.flavors)
     : latestModelsByProvider(
         fallback.ok.families.flatMap((family) => family.flavors)
       )
+  const items = params.teeOnly
+    ? fallbackModels.filter((model) => isTEEModel(model))
+    : fallbackModels
   const offset = page <= 1 ? 0 : (page - 1) * pageSize
   const pageItems = items.slice(offset, offset + pageSize)
   const nextPage = offset + pageSize < items.length ? page + 1 : 0

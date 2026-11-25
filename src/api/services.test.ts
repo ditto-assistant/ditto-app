@@ -492,5 +492,35 @@ describe("API functions", () => {
       )
       expect(mockFetchDittoAPI.mock.calls[1][0]).toBe("/api/v4/models")
     })
+
+    it("filters non-TEE models before paginating on the v4 fallback when teeOnly is true", async () => {
+      const nonTee = makeLLMModel({
+        name: "openai/gpt-6-luna",
+        provider: "openai",
+        tee: false,
+      })
+      const teeModel = makeLLMModel({
+        name: "gm/glm-5.3-flash-tee",
+        provider: "gm",
+        tee: true,
+      })
+      mockFetchDittoAPI
+        .mockResolvedValueOnce({ err: "not deployed" })
+        .mockResolvedValueOnce({
+          ok: makeModelsV4Response([nonTee, teeModel]),
+        })
+
+      const result = await getPromptModels({
+        page: 1,
+        pageSize: 1,
+        teeOnly: true,
+      })
+
+      expect(result.ok?.items).toEqual([teeModel])
+      expect(result.ok?.nextPage).toBe(0)
+      expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+        "/api/v5/models/prompt-catalog?page=1&pageSize=1&includeLegacy=false&sort=release_desc&tee=true"
+      )
+    })
   })
 })

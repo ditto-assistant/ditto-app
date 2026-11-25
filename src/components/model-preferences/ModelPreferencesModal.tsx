@@ -29,7 +29,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useAutoModel } from "@/hooks/useAutoModel"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { autoModelId, DEFAULT_AUTO_LEVEL, isAutoModel } from "@/lib/autoModel"
-import { isTEECatalogProvider, isTEEModelId } from "@/lib/tee"
+import { isTEECatalogProvider, isTEEModel, isTEEModelId } from "@/lib/tee"
 import { ThemedSelect } from "@/components/ui/themed-select"
 import {
   Dialog,
@@ -320,8 +320,13 @@ const ManualModelPreferences: Component<{
     if (!props.canWrite()) return
     track("settings", { action: "update", context: "model" })
     const currentMain = modelPrefs.preferences.mainModel
-    const needsAutoFallback =
-      next && !isAutoModel(currentMain) && !isTEEModelId(currentMain)
+    const matchedModel = filteredPromptModels().find(
+      (model) => model.name === currentMain
+    )
+    const currentIsTEE = matchedModel
+      ? isTEEModel(matchedModel)
+      : isTEEModelId(currentMain)
+    const needsAutoFallback = next && !isAutoModel(currentMain) && !currentIsTEE
     modelPrefs.updatePreferences(
       needsAutoFallback
         ? {
@@ -747,14 +752,11 @@ const ManualModelPreferences: Component<{
             enabled={teeOnly()}
             disabled={!props.canWrite()}
             disabledReason={
-              teeOnly() ||
-              (filters().catalogProvider || "openrouter") !== "openrouter"
-                ? props.readOnly()
-                  ? t(msg("Read-only workspace"))
-                  : !props.canWrite()
-                    ? t(msg("Checking model access…"))
-                    : undefined
-                : undefined
+              props.readOnly()
+                ? t(msg("Read-only workspace"))
+                : !props.canWrite()
+                  ? t(msg("Checking model access…"))
+                  : undefined
             }
             onToggle={() => setTeeOnly(!teeOnly())}
             class="w-full"

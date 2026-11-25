@@ -677,8 +677,12 @@ describe("Models settings controls", () => {
         const fusion = screen.getByRole("switch", {
           name: "Toggle Fusion mode",
         })
+        const teeSwitch = screen.getByRole("switch", {
+          name: "TEE-only mode",
+        })
         expect(fusion).toHaveAttribute("aria-disabled", "true")
-        expect(screen.getByText("Read-only workspace")).toBeTruthy()
+        expect(teeSwitch).toHaveAttribute("aria-disabled", "true")
+        expect(screen.getAllByText("Read-only workspace")).toHaveLength(2)
         expect(screen.queryByText("Checking model access…")).toBeNull()
         fireEvent.click(fusion)
         flush()
@@ -1553,5 +1557,49 @@ describe("Models settings controls", () => {
       teeOnly: false,
     })
     expect(screen.queryByTestId("tee-only-active-banner")).toBeNull()
+  })
+
+  it("preserves a backend-flagged TEE model without a -tee suffix when enabling TEE-only mode", () => {
+    mocks.writeFilters!({
+      ...mocks.readFilters!(),
+      catalogProvider: "gm",
+    })
+    mocks.writeCatalog!({
+      ...mocks.readCatalog!(),
+      models: [
+        {
+          ...mocks.readCatalog!().models[0],
+          name: "gm/custom-confidential",
+          displayName: "Custom Confidential",
+          provider: "gm",
+          catalogProvider: "gm",
+          tee: true,
+        },
+      ],
+    })
+    const [prefs, setPrefs] = createSignal<ModelPreferences>({
+      mainModel: "gm/custom-confidential",
+      reasoningEffort: "high",
+      teeOnly: false,
+    })
+    mocks.readPreferences = prefs
+    mocks.updatePreferences.mockImplementation(
+      (patch: Partial<ModelPreferences>) => {
+        setPrefs((prev) => ({ ...prev, ...patch }))
+      }
+    )
+
+    render(() => <ModelPreferencesModal />)
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
+
+    fireEvent.click(screen.getByRole("switch", { name: "TEE-only mode" }))
+    flush()
+
+    expect(mocks.updatePreferences).toHaveBeenCalledWith({
+      teeOnly: true,
+    })
   })
 })
