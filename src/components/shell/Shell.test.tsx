@@ -1595,6 +1595,32 @@ describe("Shell desktop sidebar", () => {
         expect(height()).toBe(`${window.innerHeight - 12 - 49}px`)
       )
 
+      // With no composer mounted, unrelated churn (a streaming reply, say)
+      // is not a reason to search the whole document for one.
+      const query = vi.spyOn(document, "querySelector")
+      const churn = document.body.appendChild(document.createElement("div"))
+      // Observers are notified in creation order, so once one made now has
+      // seen a batch, the pane's observer (made when details opened) has too.
+      const delivered = () =>
+        new Promise<void>((resolve) => {
+          const after = new MutationObserver(() => {
+            after.disconnect()
+            resolve()
+          })
+          after.observe(churn, { childList: true })
+        })
+      for (let i = 0; i < 5; i += 1) {
+        const seen = delivered()
+        churn.appendChild(document.createElement("span")).textContent = "tok"
+        await seen
+      }
+      const composerQueries = query.mock.calls.filter(
+        ([selector]) => selector === ".composer-shell-root"
+      )
+      query.mockRestore()
+      churn.remove()
+      expect(composerQueries).toHaveLength(0)
+
       // A different composer mounts while details stay open; nothing resizes.
       composerTop = 600
       setComposerShown(true)

@@ -1159,15 +1159,22 @@ function ShellHeader(props: {
       }
       // The composer's own size changes and window resizes move its edge.
       // A composer replaced while the pane stays open (a remount, or one
-      // that mounts after the pane) is picked up from the DOM; other churn,
-      // such as a streaming reply, costs one check and no measurement.
-      const mutations = new MutationObserver(() => {
-        if (
-          observed
-            ? !observed.isConnected
-            : document.querySelector(".composer-shell-root")
-        )
-          schedule()
+      // that mounts after the pane) is picked up from the DOM. Other churn,
+      // such as a streaming reply, costs one check and no measurement, and
+      // while no composer is mounted only the added nodes are searched.
+      const addsComposer = (records: MutationRecord[]) => {
+        for (const record of records)
+          for (const node of record.addedNodes)
+            if (
+              node instanceof Element &&
+              (node.matches(".composer-shell-root") ||
+                node.querySelector(".composer-shell-root"))
+            )
+              return true
+        return false
+      }
+      const mutations = new MutationObserver((records) => {
+        if (observed ? !observed.isConnected : addsComposer(records)) schedule()
       })
       mutations.observe(document.body, { childList: true, subtree: true })
       window.addEventListener("resize", schedule)
