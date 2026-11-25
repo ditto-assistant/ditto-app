@@ -553,6 +553,7 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 
 vi.mock("./WorkspaceStrip", () => ({
   default: () => <div>Workspace switcher</div>,
+  SidebarSpaceSwitcher: () => <div>Workspace switcher</div>,
 }))
 
 vi.mock("./ActivityIsland", () => ({
@@ -1225,15 +1226,15 @@ describe("V2 desktop content ownership", () => {
     }
   )
 
-  it("keeps the mobile Files workspace selector in the header, not the app drawer", async () => {
+  it("keeps the mobile Files space selector in the app drawer, not the header", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
     const { container } = render(() => <Shell chatFeed={<FilesSurface />} />)
 
+    // A space holds its agents, so it is chosen in the drawer that lists them.
     const header = container.querySelector<HTMLElement>(".shell-header")!
-    const workspace = within(header).getByText("Workspace switcher")
+    expect(within(header).queryByText("Workspace switcher")).toBeNull()
     const main = screen.getByRole("main")
-    expect(workspace).toBeInTheDocument()
     // A phone gets the same Library as desktop: title, toolbar and tabs, with
     // no folder carousel in the Files surface.
     expect(
@@ -1296,9 +1297,8 @@ describe("V2 desktop content ownership", () => {
     expect(
       drawerQueries.getByRole("button", { name: "Settings" })
     ).toBeInTheDocument()
-    expect(drawerQueries.queryByText("Workspace switcher")).toBeNull()
+    expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
     expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
-    expect(header).toContainElement(workspace)
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
@@ -1310,7 +1310,7 @@ describe("V2 desktop content ownership", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
     )
-    expect(within(header).getByText("Workspace switcher")).toBe(workspace)
+    expect(within(header).queryByText("Workspace switcher")).toBeNull()
     expect(screen.getByRole("main")).toBe(main)
     expect(filterButton).toBeInTheDocument()
     await fireEvent.click(filterButton)

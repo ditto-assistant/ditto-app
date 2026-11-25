@@ -17,6 +17,7 @@ import { closeContextPane } from "./contextPaneNavigation"
 import { useActiveChatContact } from "./useActiveChatContact"
 import ChatSearchMedia from "./ChatSearchMedia"
 import ChatMemorySavingToggle from "./ChatMemorySavingToggle"
+import CloudComputerRow from "./CloudComputerRow"
 import { useThreads } from "@/hooks/useThreads"
 import "./ConversationContext.css"
 
@@ -173,6 +174,8 @@ export default function ContextRightPane(
             if (props.headerDrawer || props.narrow) closePane()
           }}
         />
+        {/* The computer opens in its own window; details step aside for it. */}
+        <CloudComputerRow onOpen={closePane} />
         <Loading
           fallback={
             <p role="status">

@@ -103,6 +103,7 @@ vi.mock("@/components/appearance-provider", () => ({
   }),
 }))
 const mocks = vi.hoisted(() => ({
+  activityIslandMounts: 0,
   createHotkey: vi.fn(),
   isDesktop: true,
   mainSurface: "new-chat",
@@ -203,15 +204,18 @@ vi.mock("@/components/QuickSearch", () => ({
 }))
 
 vi.mock("@/components/shell/ActivityIsland", () => ({
-  default: () => (
-    <button
-      type="button"
-      aria-label="No cards available"
-      data-testid="card-indicator"
-    >
-      Cards
-    </button>
-  ),
+  default: () => {
+    mocks.activityIslandMounts += 1
+    return (
+      <button
+        type="button"
+        aria-label="No cards available"
+        data-testid="card-indicator"
+      >
+        Cards
+      </button>
+    )
+  },
 }))
 
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
@@ -384,6 +388,13 @@ vi.mock("@/components/shell/WorkspaceStrip", () => ({
           Header memory drawer
         </div>
       ) : null}
+    </div>
+  ),
+  SidebarSpaceSwitcher: (props: { iconOnly?: boolean }) => (
+    <div class="workspace-context">
+      <button type="button" class="workspace-trigger">
+        {props.iconOnly ? "Space icon" : "Space selector"}
+      </button>
     </div>
   ),
 }))
@@ -1113,9 +1124,6 @@ describe("Shell desktop sidebar", () => {
       const search = within(header).getByRole("button", {
         name: "Search Ditto",
       })
-      const memory = within(header).getByRole("button", {
-        name: "Compact memory selector",
-      })
       const cards = within(header).getByTestId("card-indicator")
       if (desktop) {
         const sidebar = screen.getByRole("complementary", {
@@ -1146,7 +1154,7 @@ describe("Shell desktop sidebar", () => {
       expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
       expect(document.querySelector(".shell-header")).toBe(header)
       expect(screen.getByRole("main")).toBe(main)
-      for (const control of [search, memory, cards]) {
+      for (const control of [search, cards]) {
         expect(control.isConnected).toBe(true)
         const hiddenChrome = control.closest<HTMLElement>(
           '[aria-hidden="true"]'
@@ -1170,9 +1178,6 @@ describe("Shell desktop sidebar", () => {
         ).toHaveFocus()
       )
       expect(screen.queryByTestId("quick-search-palette")).toBeNull()
-      expect(
-        within(header).getByRole("button", { name: "Compact memory selector" })
-      ).toBe(memory)
       expect(within(header).getByTestId("card-indicator")).toBe(cards)
       expect(screen.getByRole("main")).toBe(main)
     }
@@ -1502,7 +1507,7 @@ describe("Shell desktop sidebar", () => {
       const columns = stage.style.gridTemplateColumns
       const composer = screen.getByRole("textbox", { name: "Message Ditto" })
       const trigger = within(header).getByRole("button", {
-        name: "Show chat details",
+        name: /, chat details$/,
       })
       await fireEvent.input(composer, { target: { value: "Keep this draft" } })
       await fireEvent.click(trigger)
@@ -1534,15 +1539,98 @@ describe("Shell desktop sidebar", () => {
       expect(screen.getByRole("main")).toBe(main)
       expect(stage.style.gridTemplateColumns).toBe(columns)
       expect(composer).toHaveValue("Keep this draft")
-      await waitFor(() =>
-        expect(
-          desktop
-            ? trigger
-            : screen.getByRole("button", { name: /^Chat actions/ })
-        ).toHaveFocus()
-      )
+      await waitFor(() => expect(trigger).toHaveFocus())
     }
   )
+
+  it("keeps desktop details above a composer replaced while details stay open", async () => {
+    setIsDesktop(true)
+    flush()
+    mocks.mainSurface = "chat"
+    const [composerShown, setComposerShown] = createSignal(true)
+    let composerTop = 700
+    const box = (x: number, y: number, width: number, height: number) =>
+      ({
+        x,
+        y,
+        left: x,
+        top: y,
+        width,
+        height,
+        right: x + width,
+        bottom: y + height,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const rects = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.classList.contains("header-context-drawer"))
+          return box(867, 49, 400, 600)
+        if (this.classList.contains("composer-shell-root"))
+          return box(300, composerTop, 900, 60)
+        return box(0, 0, 0, 0)
+      })
+    try {
+      render(() => (
+        <Shell
+          chatFeed={
+            <Show when={composerShown()}>
+              <div class="composer-shell-root" />
+            </Show>
+          }
+        />
+      ))
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      await fireEvent.click(
+        within(header).getByRole("button", { name: /, chat details$/ })
+      )
+      const pane = await screen.findByRole("region", { name: "Chat details" })
+      const height = () => pane.style.getPropertyValue("--app-details-height")
+      // 12px above the composer's top edge, measured from the pane's top.
+      await waitFor(() => expect(height()).toBe(`${700 - 12 - 49}px`))
+
+      setComposerShown(false)
+      flush()
+      await waitFor(() =>
+        expect(height()).toBe(`${window.innerHeight - 12 - 49}px`)
+      )
+
+      // With no composer mounted, unrelated churn (a streaming reply, say)
+      // is not a reason to search the whole document for one.
+      const query = vi.spyOn(document, "querySelector")
+      const churn = document.body.appendChild(document.createElement("div"))
+      // Observers are notified in creation order, so once one made now has
+      // seen a batch, the pane's observer (made when details opened) has too.
+      const delivered = () =>
+        new Promise<void>((resolve) => {
+          const after = new MutationObserver(() => {
+            after.disconnect()
+            resolve()
+          })
+          after.observe(churn, { childList: true })
+        })
+      for (let i = 0; i < 5; i += 1) {
+        const seen = delivered()
+        churn.appendChild(document.createElement("span")).textContent = "tok"
+        await seen
+      }
+      const composerQueries = query.mock.calls.filter(
+        ([selector]) => selector === ".composer-shell-root"
+      )
+      query.mockRestore()
+      churn.remove()
+      expect(composerQueries).toHaveLength(0)
+
+      // A different composer mounts while details stay open; nothing resizes.
+      composerTop = 600
+      setComposerShown(true)
+      flush()
+      await waitFor(() => expect(height()).toBe(`${600 - 12 - 49}px`))
+      expect(screen.getByRole("region", { name: "Chat details" })).toBe(pane)
+    } finally {
+      rects.mockRestore()
+    }
+  })
 
   it.each([true, false])(
     "gives only one header drawer ownership while switching chat details on desktop=%s",
@@ -1553,19 +1641,13 @@ describe("Shell desktop sidebar", () => {
       render(() => <Shell chatFeed={<textarea aria-label="Draft" />} />)
       const header = document.querySelector<HTMLElement>(".shell-header")!
       const main = screen.getByRole("main")
-      const memory = within(header).getByRole("button", {
-        name: "Compact memory selector",
-      })
-      await fireEvent.click(memory)
-      expect(
-        screen.getByRole("menu", { name: "Choose memory" })
-      ).toBeInTheDocument()
+      // The space switcher lives in the sidebar now, never in the bar.
+      expect(header.querySelector(".workspace-context")).toBeNull()
 
       await fireEvent.click(
-        within(header).getByRole("button", { name: "Show chat details" })
+        within(header).getByRole("button", { name: /, chat details$/ })
       )
       await screen.findByRole("region", { name: "Chat details" })
-      expect(screen.queryByRole("menu", { name: "Choose memory" })).toBeNull()
       expect(header).toHaveAttribute("data-header-drawer-layout", "context")
 
       toggleNotificationsPopover(true)
@@ -1582,17 +1664,6 @@ describe("Shell desktop sidebar", () => {
       flush()
       await screen.findByRole("region", { name: "Chat details" })
       expect(notificationsPopoverOpen()).toBe(false)
-      await fireEvent.click(memory)
-      expect(rightSidebarOpen()).toBe(false)
-      expect(header).toHaveAttribute("data-header-drawer-layout", "memory")
-      expect(
-        screen.getByRole("menu", { name: "Choose memory" })
-      ).toBeInTheDocument()
-
-      setRightSidebarOpen(true)
-      flush()
-      await screen.findByRole("region", { name: "Chat details" })
-      expect(screen.queryByRole("menu", { name: "Choose memory" })).toBeNull()
       await fireEvent.click(
         within(header).getByRole("button", { name: "Search Ditto" })
       )
@@ -1627,7 +1698,7 @@ describe("Shell desktop sidebar", () => {
       flush()
       mocks.mainSurface = "chat"
       render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
-      const trigger = screen.getByRole("button", { name: "Show chat details" })
+      const trigger = screen.getByRole("button", { name: /, chat details$/ })
       await fireEvent.click(trigger)
       const pane = await screen.findByRole("region", { name: "Chat details" })
       await waitFor(() => expect(pane).toHaveFocus())
@@ -1638,13 +1709,7 @@ describe("Shell desktop sidebar", () => {
       await fireEvent.keyDown(control, { key: "Escape" })
       expect(rightSidebarOpen()).toBe(false)
       expect(screen.queryByRole("region", { name: "Chat details" })).toBeNull()
-      await waitFor(() =>
-        expect(
-          desktop
-            ? trigger
-            : screen.getByRole("button", { name: /^Chat actions/ })
-        ).toHaveFocus()
-      )
+      await waitFor(() => expect(trigger).toHaveFocus())
       expect(screen.getByRole("textbox", { name: "Draft" })).toBeVisible()
     }
   )
@@ -1655,7 +1720,7 @@ describe("Shell desktop sidebar", () => {
     try {
       mocks.mainSurface = "chat"
       render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
-      const trigger = screen.getByRole("button", { name: "Show chat details" })
+      const trigger = screen.getByRole("button", { name: /, chat details$/ })
       await fireEvent.click(trigger)
       const pane = await screen.findByRole("region", { name: "Chat details" })
       const body = within(pane).getByText("Conversation context")
@@ -1685,7 +1750,7 @@ describe("Shell desktop sidebar", () => {
       mocks.mainSurface = "chat"
       render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
       await fireEvent.click(
-        screen.getByRole("button", { name: "Show chat details" })
+        screen.getByRole("button", { name: /, chat details$/ })
       )
       await screen.findByRole("region", { name: "Chat details" })
       const composer = screen.getByRole("textbox", { name: "Draft" })
@@ -1697,7 +1762,7 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
-  it.each(["Escape", "memory", "notifications", "search"] as const)(
+  it.each(["Escape", "notifications", "search"] as const)(
     "keeps a dirty details editor mounted until the leave guard permits %s",
     async (destination) => {
       const { registerSurfaceLeaveGuard } =
@@ -1705,7 +1770,7 @@ describe("Shell desktop sidebar", () => {
       mocks.mainSurface = "chat"
       render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
       await fireEvent.click(
-        screen.getByRole("button", { name: "Show chat details" })
+        screen.getByRole("button", { name: /, chat details$/ })
       )
       const pane = await screen.findByRole("region", { name: "Chat details" })
       const header = document.querySelector<HTMLElement>(".shell-header")!
@@ -1726,19 +1791,13 @@ describe("Shell desktop sidebar", () => {
           flush()
         } else
           await fireEvent.click(
-            within(header).getByRole("button", {
-              name:
-                destination === "memory"
-                  ? "Compact memory selector"
-                  : "Search Ditto",
-            })
+            within(header).getByRole("button", { name: "Search Ditto" })
           )
         expect(beforeLeave).toHaveBeenCalledOnce()
         expect(rightSidebarOpen()).toBe(true)
         expect(screen.getByRole("region", { name: "Chat details" })).toBe(pane)
         expect(header).toHaveAttribute("data-header-drawer-layout", "context")
         expect(notificationsPopoverOpen()).toBe(false)
-        expect(screen.queryByRole("menu", { name: "Choose memory" })).toBeNull()
         expect(
           screen.queryByRole("search", { name: "Quick search" })
         ).toBeNull()
@@ -1789,7 +1848,7 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toHaveTextContent("Full Tasks surface")
   })
 
-  it("uses the full header card as the Memory drawer on mobile", async () => {
+  it("opens chat details from the title and chooses the space in the menu on mobile", async () => {
     setIsDesktop(false)
     flush()
     mocks.mainSurface = "chat"
@@ -1799,19 +1858,24 @@ describe("Shell desktop sidebar", () => {
     const header = document.querySelector<HTMLElement>(".shell-header")
     expect(header).not.toBeNull()
     expect(header!).toHaveAttribute("data-device", "mobile")
-    expect(
-      header!.querySelector(".workspace-context.is-header-drawer")
-    ).not.toBeNull()
+    expect(header!.querySelector(".workspace-context")).toBeNull()
+
+    const title = within(header!).getByRole("button", {
+      name: /, chat details$/,
+    })
+    expect(within(header!).getByRole("heading", { level: 1 })).toContainElement(
+      title
+    )
+    await fireEvent.click(title)
+    expect(header!).toHaveAttribute("data-header-drawer-layout", "context")
+    expect(title).toHaveAttribute("aria-expanded", "true")
 
     await fireEvent.click(
-      within(header!).getByRole("button", {
-        name: "Compact memory selector",
-      })
+      within(header!).getByRole("button", { name: "Open app menu" })
     )
-
-    expect(header!).toHaveAttribute("data-header-drawer-layout", "memory")
+    const menu = await screen.findByRole("dialog", { name: "App menu" })
     expect(
-      within(header!).getByRole("menu", { name: "Choose memory" })
+      within(menu).getByRole("button", { name: "Space selector" })
     ).toBeVisible()
   })
 
@@ -1937,7 +2001,7 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
-  it("keeps desktop Files navigation global and workspace selection in the header", async () => {
+  it("keeps desktop Files navigation global and space selection out of the header", async () => {
     mocks.mainSurface = "files"
     render(() => <Shell chatFeed={<div>Files canvas</div>} />)
     const sidebar = screen.getByRole("complementary", {
@@ -1953,9 +2017,11 @@ describe("Shell desktop sidebar", () => {
       within(pane).getByRole("button", { name: "Back to agents" })
     ).toBeVisible()
     expect(within(sidebar).queryByText("Memory selector")).toBeNull()
-    expect(document.querySelector(".shell-header")).toContainElement(
-      screen.getByRole("button", { name: "Compact memory selector" })
-    )
+    // The Library panel is titled for itself; the space heads the agents.
+    expect(within(pane).queryByText("Space selector")).toBeNull()
+    expect(
+      document.querySelector(".shell-header .workspace-context")
+    ).toBeNull()
     expect(screen.getByRole("main")).toHaveTextContent("Files canvas")
     expectDesktopLauncher()
   })
@@ -2008,9 +2074,7 @@ describe("Shell desktop sidebar", () => {
       render(() => <Shell chatFeed={<div>Surface content</div>} />)
       const main = screen.getByRole("main")
       const header = screen.getByRole("banner")
-      const memory = within(header).getByRole("button", {
-        name: "Compact memory selector",
-      })
+      expect(header.querySelector(".workspace-context")).toBeNull()
       const opener = screen.getByRole("button", {
         name: "Open app menu",
       })
@@ -2020,8 +2084,9 @@ describe("Shell desktop sidebar", () => {
         within(menu).getByRole("button", { name: "Ditto home" })
       ).toBeVisible()
       expect(within(menu).queryByRole("region", { name: "Spaces" })).toBeNull()
-      expect(menu.querySelector(".workspace-context")).toBeNull()
-      expect(header).toContainElement(memory)
+      expect(
+        within(menu).getByRole("button", { name: "Space selector" })
+      ).toBeVisible()
       expect(
         within(menu).getByRole("button", {
           name: /Account menu for Alan/,
@@ -2067,13 +2132,7 @@ describe("Shell desktop sidebar", () => {
       )
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       expect(document.getElementById("main-content")).toBe(main)
-      expect(
-        within(header).getByRole("button", { name: "Compact memory selector" })
-      ).toBe(memory)
-      await fireEvent.click(memory)
-      expect(
-        within(header).getByRole("menu", { name: "Choose memory" })
-      ).toBeVisible()
+      expect(header.querySelector(".workspace-context")).toBeNull()
     }
   )
 
@@ -2235,11 +2294,7 @@ describe("Shell desktop sidebar", () => {
     expect(
       within(header).getByRole("button", { name: "Open app menu" })
     ).toBeInTheDocument()
-    expect(
-      within(header).getByRole("button", {
-        name: "Compact memory selector",
-      })
-    ).toBeInTheDocument()
+    expect(header.querySelector(".workspace-context")).toBeNull()
     expect(
       within(header).getByRole("button", { name: "No cards available" })
     ).toHaveAttribute("data-testid", "card-indicator")
@@ -2247,44 +2302,25 @@ describe("Shell desktop sidebar", () => {
     expect(screen.queryByText("@ditto")).toBeNull()
   })
 
-  it("keeps memory selection independent of the unified chat details panel", async () => {
-    setIsDesktop(false)
-    flush()
-    mocks.mainSurface = "chat"
-
-    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
-
-    const header = screen.getByRole("banner")
-    const memory = within(header).getByRole("button", {
-      name: "Compact memory selector",
-    })
-    expect(memory).toHaveTextContent("Compact memory selector")
-    expect(
-      within(header).getByRole("button", { name: "Show chat details" })
-    ).toBeInTheDocument()
-
-    fireEvent.click(memory)
-    flush()
-    expect(memory).toHaveAttribute("aria-expanded", "true")
-    expect(
-      within(header).getByRole("menu", { name: "Choose memory" })
-    ).toBeInTheDocument()
-    expect(
-      document.querySelector('[data-main-surface="chat-contact"]')
-    ).toBeNull()
-
-    fireEvent.click(memory)
-    flush()
-    expect(memory).toHaveAttribute("aria-expanded", "false")
-    fireEvent.click(
-      within(header).getByRole("button", { name: "Show chat details" })
-    )
-    flush()
-    expect(
-      await screen.findByRole("region", { name: "Chat details" })
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("dialog", { name: "Contact details" })).toBeNull()
-  })
+  it.each([false, true])(
+    "builds the bar's actions once, grouped only on desktop=%s",
+    (desktop) => {
+      setIsDesktop(desktop)
+      flush()
+      mocks.mainSurface = "chat"
+      mocks.activityIslandMounts = 0
+      render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      // Only the active width's branch is built: one notifications island,
+      // in the desktop capsule or directly in the phone bar.
+      expect(mocks.activityIslandMounts).toBe(1)
+      const cards = within(header).getByTestId("card-indicator")
+      expect(header.querySelectorAll(".header-actions")).toHaveLength(
+        desktop ? 1 : 0
+      )
+      expect(cards.closest(".header-actions") !== null).toBe(desktop)
+    }
+  )
 
   it.each([false, true])(
     "has one chat inspector control on desktop=%s",
@@ -2297,9 +2333,11 @@ describe("Shell desktop sidebar", () => {
       const draft = screen.getByRole("textbox", { name: "Chat draft" })
       const header = document.querySelector<HTMLElement>(".shell-header")!
       const trigger = within(header).getByRole("button", {
-        name: "Show chat details",
+        name: /, chat details$/,
       })
-      expect(header.querySelectorAll(".studio-context-toggle")).toHaveLength(1)
+      // The title is the inspector's control; there is no separate info icon.
+      expect(header.querySelectorAll(".header-title-pill")).toHaveLength(1)
+      expect(header.querySelector(".studio-context-toggle")).toBeNull()
       expect(header.querySelector(".v2-studio-contact")).toBeNull()
       expect(trigger).toHaveAttribute("aria-expanded", "false")
       expect(trigger).toHaveAttribute("aria-controls", "v2-context-right-pane")
@@ -2471,9 +2509,7 @@ describe("Shell desktop sidebar", () => {
         header.querySelector<HTMLElement>("[data-header-page-title]")!
       ).getByTestId("connector-logo")
     ).toHaveAttribute("data-provider", "slack")
-    expect(
-      within(header).getByRole("button", { name: "Compact memory selector" })
-    ).toHaveTextContent("Compact memory selector")
+    expect(header.querySelector(".workspace-context")).toBeNull()
     expect(
       within(header).getByRole("button", { name: "No cards available" })
     ).toBeInTheDocument()
@@ -2494,7 +2530,7 @@ describe("Shell desktop sidebar", () => {
     ]
     render(() => <Shell chatFeed={<div>Connector transcript</div>} />)
     expect(
-      screen.getByRole("button", { name: "Show chat details" })
+      screen.getByRole("button", { name: /, chat details$/ })
     ).toBeVisible()
     expect(screen.getByRole("button", { name: "Open app menu" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull()
@@ -2512,9 +2548,7 @@ describe("Shell desktop sidebar", () => {
     })
     expect(document.querySelector(".shell-brand-wave")).toBeNull()
     expect(document.querySelector(".mobile-sidebar-wave")).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Show chat details" })
-    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /, chat details$/ })).toBeNull()
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
     expect(profileTrigger).toHaveAttribute("aria-controls", "mobile-sidebar")
@@ -2545,7 +2579,10 @@ describe("Shell desktop sidebar", () => {
     expect(
       drawerQueries.getByRole("button", { name: "Settings" })
     ).toBeVisible()
-    expect(drawer.querySelector(".workspace-context")).toBeNull()
+    // The space heads the drawer's agents, as it heads the desktop pane.
+    expect(
+      drawerQueries.getByRole("button", { name: "Space selector" })
+    ).toBeVisible()
     expect(drawer).toHaveAttribute("data-sidebar-state", "app-menu")
     expect(drawer).toHaveAttribute("id", "mobile-sidebar")
     expect(
@@ -3250,7 +3287,9 @@ describe("Shell desktop sidebar", () => {
       expect(mocks.returnFromSettings).toHaveBeenCalledTimes(1)
       expect(screen.getByRole("main")).toHaveTextContent("Configuration canvas")
       expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
-      expect(screen.getByText("Compact memory selector")).toBeVisible()
+      expect(
+        document.querySelector(".shell-header .workspace-context")
+      ).toBeNull()
     }
   )
 
@@ -3482,11 +3521,7 @@ describe("Shell desktop sidebar", () => {
       ))
       const header = screen.getByRole("banner")
 
-      expect(
-        within(header).getByRole("button", {
-          name: "Compact memory selector",
-        })
-      ).toBeInTheDocument()
+      expect(header.querySelector(".workspace-context")).toBeNull()
       expect(
         within(header).getByRole("button", { name: "No cards available" })
       ).toHaveAttribute("data-testid", "card-indicator")

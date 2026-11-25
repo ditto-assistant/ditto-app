@@ -1446,8 +1446,15 @@ function BotThreads(props: {
                     }
                     streaming={props.isStreaming(session().id)}
                   />
-                  <Show when={when(session())}>
-                    <span class="bot-thread__when">{when(session())}</span>
+                  <Show when={session().pinned || when(session())}>
+                    <span class="bot-thread__meta">
+                      <Show when={session().pinned}>
+                        <BrandIcon name="pin" size={12} />
+                      </Show>
+                      <Show when={when(session())}>
+                        <span class="bot-thread__when">{when(session())}</span>
+                      </Show>
+                    </span>
                   </Show>
                 </button>
                 <ThreadRowMenu

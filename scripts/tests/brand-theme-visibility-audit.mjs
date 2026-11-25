@@ -353,15 +353,17 @@ async function inspect(page) {
         ),
         required:
           el.classList.contains("has-count") ||
-          el.getAttribute("role") === "menuitemradio"
+          el.getAttribute("role") === "menuitemradio" ||
+          !!el.closest(".workspace-menu")
             ? 4.5
             : 3,
         active: el.classList.contains("is-active"),
       }
     }
     const notificationControl = controlPair(".card-indicator-toggle")
+    // The space menu opens from the sidebar's head (it left the top bar).
     const memorySelection = controlPair(
-      '.shell-header:has([aria-controls="header-memory-drawer"][aria-expanded="true"]) .header-memory-drawer [role="menuitemradio"][aria-checked="true"]'
+      '.workspace-menu [role="menuitemradio"][aria-checked="true"]'
     )
     const modelDiagnostics = [
       ...document.querySelectorAll("button,span,strong,div"),
@@ -675,8 +677,9 @@ async function auditTheme(viewport, theme) {
     if (process.env.BRAND_AUDIT_STATES?.split(",").includes("memory-drawer")) {
       await page
         .getByRole("button", { name: /^Memory: Personal Space/ })
+        .first()
         .click()
-      await page.locator(".header-memory-drawer").waitFor({ state: "visible" })
+      await page.locator(".workspace-menu").waitFor({ state: "visible" })
       await snapshot(page, viewport.id, theme, "memory-drawer")
       await closeOverlays(page)
     }

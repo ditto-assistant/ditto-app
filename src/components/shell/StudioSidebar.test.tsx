@@ -28,6 +28,14 @@ vi.mock("./BotSidebar", () => ({
     </nav>
   ),
 }))
+// The switcher's own directory states are covered in WorkspaceStrip.test.
+vi.mock("./WorkspaceStrip", () => ({
+  SidebarSpaceSwitcher: () => (
+    <button type="button" class="workspace-trigger">
+      Personal Space
+    </button>
+  ),
+}))
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import {
@@ -380,6 +388,15 @@ describe("Studio sidebar: the agents pane", () => {
     expect(within(pane).queryByRole("button", { name: "New chat" })).toBeNull()
 
     const head = pane.querySelector(".studio-panel-head")!
+    // The space heads its agents; the pane keeps its name for assistive tech.
+    expect(
+      within(head as HTMLElement).getByRole("button", {
+        name: "Personal Space",
+      })
+    ).toBeVisible()
+    expect(
+      within(head as HTMLElement).getByRole("heading", { name: "Agents" })
+    ).toHaveClass("sr-only")
     await fireEvent.click(
       within(head as HTMLElement).getByRole("button", { name: "Search" })
     )
@@ -557,6 +574,22 @@ describe("Studio sidebar: the agents pane", () => {
     ).toBeVisible()
     expect(
       within(menu).queryByRole("menuitem", { name: "MCP Inbox" })
+    ).toBeNull()
+  })
+  it("heads the agents with the space, but keeps the Friends title on Friends", () => {
+    render(() => <StudioSidebar />)
+    let head = document.querySelector<HTMLElement>(".studio-panel-head")!
+    expect(
+      within(head).getByRole("button", { name: "Personal Space" })
+    ).toBeVisible()
+    cleanup()
+
+    mocks.surface = "friends"
+    render(() => <StudioSidebar />)
+    head = document.querySelector<HTMLElement>(".studio-panel-head")!
+    expect(within(head).getByRole("heading", { name: "Friends" })).toBeVisible()
+    expect(
+      within(head).queryByRole("button", { name: "Personal Space" })
     ).toBeNull()
   })
   it("gives Library, Code and Settings the panel, with a way back to the agents or chat", async () => {

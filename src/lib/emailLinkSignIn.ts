@@ -79,30 +79,35 @@ export type PendingEmailLink = {
 }
 
 /**
- * iOS home-screen web apps keep cookies, IndexedDB, and localStorage isolated
- * from Safari, where Apple Mail opens emailed sign-in links. Android WebAPKs
- * and desktop Chromium PWAs share storage with their host browser and route
- * links back into the installed app, so they support email-link sign-in.
+ * Apple installed web apps (iOS home-screen apps and macOS Safari "Add to
+ * Dock" apps) keep cookies, IndexedDB, and localStorage apart from Safari,
+ * where Mail opens emailed sign-in links. Chromium desktop and Android
+ * installed web apps share storage with the host browser and capture links
+ * directly.
  */
-function isIsolatedIOSPWA(): boolean {
-  const platform = getPlatformInfo()
-  return platform.isIOS && platform.isPWA
+function isIsolatedApplePWA(): boolean {
+  const { isPWA, isIOS, isSafari } = getPlatformInfo()
+  return isPWA && (isIOS || isSafari)
 }
 
 /**
- * Email links are offered in browser tabs and installed web apps that share
- * storage with their browser (Android WebAPKs and desktop Chromium PWAs).
- * iOS home-screen PWAs, native mobile shells, and the desktop Electron shell
- * cannot return a Mail-opened link into the app's own session storage (a
- * one-time email code covers those).
+ * Email links are offered where the browser receiving the link shares storage
+ * with the app. Native shells, the desktop app, and Apple installed web apps
+ * (iOS home-screen apps and macOS Safari "Add to Dock" apps) keep storage apart
+ * from the system browser where Mail opens links, so opening a link there would
+ * leave the app signed out. Chromium desktop and Android installed web apps
+ * share storage with the host browser and can capture links directly, so they
+ * offer email links. The one-time code (a later phase) covers isolated shells.
  */
 export function emailLinkSignInAvailable(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    !Capacitor.isNativePlatform() &&
-    !window.dittoDesktop &&
-    !isIsolatedIOSPWA()
-  )
+  if (
+    typeof window === "undefined" ||
+    Capacitor.isNativePlatform() ||
+    window.dittoDesktop
+  ) {
+    return false
+  }
+  return !isIsolatedApplePWA()
 }
 
 export const FIREBASE_PR_PREVIEW_HOST =
@@ -133,14 +138,15 @@ export function isNonProductionAuthHost(hostname?: string): boolean {
  * Password sign-in is retired on production web and Chromium/Android PWAs in
  * favor of passwordless email links. It remains available only in environments
  * where email-link sign-in cannot return to the app's session (iOS home-screen
- * PWAs, native mobile shells, desktop shell fallback) and on non-production
- * preview / staging / local hosts for minted QA test accounts.
+ * and macOS Safari installed web apps, native mobile shells, desktop shell
+ * fallback) and on non-production preview / staging / local hosts for minted QA
+ * test accounts.
  */
 export function passwordSignInAvailable(hostname?: string): boolean {
   if (typeof window === "undefined") return false
   if (Capacitor.isNativePlatform()) return true
   if (window.dittoDesktop) return true
-  if (isIsolatedIOSPWA()) return true
+  if (isIsolatedApplePWA()) return true
   if (import.meta.env.VITE_SIMULATOR === "true") return true
   return isNonProductionAuthHost(hostname)
 }
