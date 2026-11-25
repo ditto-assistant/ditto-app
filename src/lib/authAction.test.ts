@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
+import { redactAnalyticsPath } from "./analyticsPrivacy"
 import {
   mapAuthActionError,
   parseAuthActionParams,
   safeContinueDestination,
   signInLinkLoginDestination,
 } from "./authAction"
+import { isShellPath } from "./liveDestinations"
 
 describe("parseAuthActionParams", () => {
   it("parses supported Firebase action modes and codes", () => {
@@ -111,5 +113,12 @@ describe("mapAuthActionError", () => {
     expect(
       mapAuthActionError(new Error("SECRET_STACK"), "resetPassword")
     ).not.toContain("SECRET_STACK")
+  })
+})
+
+describe("/auth/action route classifiers", () => {
+  it("keeps /auth/action readable in analytics and outside shell routes", () => {
+    expect(redactAnalyticsPath("/auth/action")).toBe("/auth/action")
+    expect(isShellPath("/auth/action")).toBe(false)
   })
 })
