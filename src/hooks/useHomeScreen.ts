@@ -58,8 +58,7 @@ export interface FileSuggestionReviewRequest {
 
 export type FilesMemoryView = "closed" | "list" | "graph"
 
-const [mainSurface, setMainSurfaceSignal] =
-  createSignal<MainSurface>("new-chat")
+const [mainSurface, setMainSurfaceSignal] = createSignal<MainSurface>("chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
 const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
@@ -99,11 +98,11 @@ const [browserAutoOpenSuppressed, setBrowserAutoOpenSuppressed] =
 // one configuration surface (DITTO-2472), so a hop between its pages cannot
 // leave Back pointing at another configuration page.
 const [settingsReturnSurface, setSettingsReturnSurface] =
-  createSignal<SettingsReturnSurface>("new-chat")
+  createSignal<SettingsReturnSurface>("chat")
 const [filesReturnSurface, setFilesReturnSurface] =
-  createSignal<FilesReturnSurface>("new-chat")
+  createSignal<FilesReturnSurface>("chat")
 const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
-  createSignal<AgentTasksReturnSurface>("new-chat")
+  createSignal<AgentTasksReturnSurface>("chat")
 /**
  * Which page the `agent-tasks` surface shows. `"code"` is Ditto Code mode
  * (`/code`): repositories, the start-a-task composer and tasks grouped by
@@ -184,7 +183,7 @@ const requestFiles = (options: RequestFilesOptions = {}) => {
   if (deferSurfaceLeave(() => requestFiles(options))) return
   const currentSurface = mainSurface()
   if (options.navigation === "browse") {
-    setFilesReturnSurface("new-chat")
+    setFilesReturnSurface("chat")
   } else if (currentSurface !== "files") {
     setFilesReturnSurface(currentSurface)
   }
@@ -272,7 +271,6 @@ const requestMemories = () => {
   if (mainSurface() !== "memories") setActiveSubjectData(null)
   setMainSurface("memories")
 }
-const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
 /**
@@ -623,7 +621,6 @@ export {
   clearFileSuggestionReviewRequest,
   requestFriends,
   requestStudio,
-  requestHome,
   requestMainAgent,
   requestMemories,
   requestNewChat,

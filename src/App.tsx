@@ -15,8 +15,6 @@ import PinchTextScale from "@/components/PinchTextScale"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
-// Capture explicit preview entry before auth routing drops the landing query.
-import "@/lib/homeChatPreview"
 import {
   applyPlatformClasses,
   getPlatformInfo,
@@ -29,6 +27,7 @@ import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { installIOSViewportModel } from "@/lib/viewport/iosViewportModel"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
+import { clearLegacyHomeSessions } from "@/lib/mainFeedSnapshot"
 import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
 
@@ -77,12 +76,6 @@ const UpdateNotificationWrapper = () => {
 // Captured at module load: the tree is fixed for the session. Internal
 // navigation from the onboarding shell to the main app uses a hard reload
 // via OnboardingApp's `*` route fallback, so the right tree always mounts.
-const FullApp = lazy(() => import("./FullApp"))
-const OnboardingApp = lazy(() => import("./OnboardingApp"))
-const StudioPrototype = import.meta.env.VITE_SIMULATOR
-  ? lazy(() => import("./simulator/studio/StudioPrototype"))
-  : null
-
 const isOnboardingEntry =
   typeof window !== "undefined" &&
   (window.location.pathname.startsWith("/mcp") ||
@@ -93,6 +86,12 @@ const isStudioPrototypeEntry =
   import.meta.env.VITE_SIMULATOR &&
   typeof window !== "undefined" &&
   window.location.pathname === "/studio-prototype"
+
+const FullApp = lazy(() => import("./FullApp"))
+const OnboardingApp = lazy(() => import("./OnboardingApp"))
+const StudioPrototype = import.meta.env.VITE_SIMULATOR
+  ? lazy(() => import("./simulator/studio/StudioPrototype"))
+  : null
 
 function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
@@ -106,6 +105,7 @@ function App() {
   applySnapshotThemeOverride()
 
   onSettled(() => {
+    clearLegacyHomeSessions()
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 

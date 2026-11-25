@@ -6,6 +6,7 @@ import {
 } from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { clearAllMainFeedSnapshots } from "@/lib/mainFeedSnapshot"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
@@ -213,6 +214,15 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "recipe-run",
   "recipe-runs",
   "automation-tools",
+  // Large settings/catalog/memories/files caches not needed for first-paint
+  // main chat boot; keeping them out of IndexedDB makes startup cache restore
+  // fast and avoids multi-megabyte JSON.parse pauses before queries start.
+  "openRouterModels",
+  "modelsV5",
+  "agent-artifacts",
+  "memory-search",
+  "memory-graph",
+  "memory-facts",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {
@@ -253,6 +263,7 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
 export function clearQueryCaches() {
   queryClient.clear()
   persister.removeClient()
+  clearAllMainFeedSnapshots()
 }
 
 // Session guard so a genuine (non-cache) crash can't reload-loop the app.

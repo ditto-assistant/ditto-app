@@ -22,8 +22,6 @@ import { handleMockLibrary } from "./mockLibrary"
 import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
 import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 import type { User } from "firebase/auth"
-import { withLinkDismissed, withLinkOpened } from "@/lib/homeLinks"
-import type { HomeLinks } from "@/api/homeLinks"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
@@ -128,7 +126,6 @@ import {
   WIDE_CSV_PATH,
   wideCsvContent,
 } from "./scenarios/wideCsv"
-import { LONG_HOME_DOCUMENT, longHomeLinks } from "./scenarios/longHomeLinks"
 import {
   isSimulatorComposioConnected,
   recordSimulatorConnection,
@@ -528,21 +525,6 @@ let simulatorArtifacts = [
         ),
       ]
     : []),
-  // ?scenario=long-links: a document title too long for a phone (DITTO-2557).
-  ...(simulatorScenario() === "long-links"
-    ? [
-        makeArtifact(
-          LONG_HOME_DOCUMENT.id,
-          LONG_HOME_DOCUMENT.path,
-          LONG_HOME_DOCUMENT.title,
-          `# ${LONG_HOME_DOCUMENT.title}\n\nNotes from the offsite.`,
-          {
-            createdAt: LONG_HOME_DOCUMENT.updatedAt,
-            updatedAt: LONG_HOME_DOCUMENT.updatedAt,
-          }
-        ),
-      ]
-    : []),
   // One full keyset page of Main Agent docs. Without these every agent's files
   // fit on page one, and no simulator scenario can reach the state real
   // accounts are permanently in: a filter judging the whole corpus from the
@@ -566,156 +548,6 @@ export function updateSimulatorArtifacts(
   update: (artifacts: SimulatorArtifact[]) => SimulatorArtifact[]
 ) {
   simulatorArtifacts = update(simulatorArtifacts)
-}
-
-/** Links marked opened or dismissed in this simulator session (DITTO-2397). */
-const simulatorOpenedLinks = new Set<string>()
-const simulatorDismissedLinks = new Set<string>()
-
-export function resetSimulatorHomeLinks() {
-  simulatorOpenedLinks.clear()
-  simulatorDismissedLinks.clear()
-}
-
-/**
- * GET /api/v5/links/home: the fixtures with this session's opens and hides
- * applied, the same way the app applies them optimistically, so a refetch
- * after a write shows what the server would.
- */
-function simulatorHomeLinksState() {
-  let data = simulatorHomeLinks() as HomeLinks
-  for (const id of simulatorOpenedLinks) data = withLinkOpened(data, id)
-  for (const id of simulatorDismissedLinks) data = withLinkDismissed(data, id)
-  return data
-}
-
-/** Fixtures for GET /api/v5/links/home: one per card shape (DITTO-2397). */
-function simulatorHomeLinks() {
-  const ago = (hours: number) =>
-    new Date(Date.now() - hours * 3_600_000).toISOString()
-  const link = (
-    id: string,
-    url: string,
-    provider: string,
-    kind: string,
-    ref: string,
-    hours: number,
-    extra: Record<string, unknown> = {}
-  ) => ({
-    id: `00000000-0000-4000-8000-${id.padStart(12, "0")}`,
-    url,
-    provider,
-    kind,
-    ref,
-    firstSeenAt: ago(hours),
-    lastSeenAt: ago(hours),
-    mentionCount: 1,
-    source: "slack",
-    fromSelf: false,
-    unread: false,
-    senderName: "Omar",
-    previewPending: false,
-    ...extra,
-  })
-  // ?scenario=long-links: rows too long for a phone (DITTO-2557).
-  if (simulatorScenario() === "long-links") {
-    return { sealed: false, ...longHomeLinks(link) }
-  }
-  return {
-    sealed: false,
-    recent: [
-      link(
-        "1",
-        "https://github.com/ditto-assistant/backend/pull/4100",
-        "github",
-        "pull_request",
-        "ditto-assistant/backend #4100",
-        2,
-        {
-          preview: {
-            title: "feat(home): index mentioned links",
-            siteName: "GitHub",
-          },
-          mentionCount: 3,
-        }
-      ),
-      link(
-        "2",
-        "https://omniaura-team.atlassian.net/browse/DITTO-2397",
-        "jira",
-        "issue",
-        "DITTO-2397",
-        5,
-        { source: "chat", fromSelf: true, senderName: "" }
-      ),
-      link(
-        "3",
-        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-        "youtube",
-        "video",
-        "",
-        20,
-        {
-          source: "telegram",
-          preview: {
-            title: "Demo walkthrough",
-            author: "Ditto",
-          },
-        }
-      ),
-      link(
-        "4",
-        "https://www.figma.com/design/AbC123/Home-Links-v2",
-        "figma",
-        "file",
-        "Home Links v2",
-        30,
-        { previewPending: true }
-      ),
-    ],
-    missed: [
-      link(
-        "5",
-        "https://linear.app/ditto/issue/ENG-42/fix-sync",
-        "linear",
-        "issue",
-        "ENG-42",
-        72,
-        { unread: true, source: "telegram", senderName: "Sam" }
-      ),
-      link(
-        "6",
-        "https://x.com/heyditto/status/1234567890",
-        "x",
-        "post",
-        "@heyditto",
-        96,
-        {
-          preview: {
-            title: "Ditto on X",
-            description: "Links on Home are live.",
-          },
-          mentionCount: 2,
-        }
-      ),
-      link(
-        "7",
-        "https://example.com/a-long-article-about-memory",
-        "web",
-        "link",
-        "",
-        200,
-        {
-          source: "whatsapp",
-          senderName: "Alex",
-          preview: {
-            title: "A long article about memory",
-            siteName: "Example",
-          },
-        }
-      ),
-    ],
-  }
 }
 
 function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
@@ -7052,19 +6884,6 @@ const handleSimulatorRequest = (
       status: 200,
       body: { bookmarks: simulatorBookmarks },
     }
-  }
-
-  // Home links module (DITTO-2397). Served so Home never falls through to a
-  // real backend; the fixtures cover each card shape the module draws.
-  if (path.startsWith("/api/v5/links/home") && method === "GET") {
-    return { handled: true, status: 200, body: simulatorHomeLinksState() }
-  }
-  const linkWrite = /^\/api\/v5\/links\/([^/]+)\/(opened|dismiss)$/.exec(path)
-  if (linkWrite && method === "POST") {
-    const id = decodeURIComponent(linkWrite[1])
-    if (linkWrite[2] === "opened") simulatorOpenedLinks.add(id)
-    else simulatorDismissedLinks.add(id)
-    return { handled: true, status: 204 }
   }
 
   // Ditto speaks first (DITTO-2887). Off unless ?awayDigest is set; it must

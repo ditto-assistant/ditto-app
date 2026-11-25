@@ -903,28 +903,22 @@ describe("Studio sidebar: the agents pane", () => {
   })
 })
 
-describe("mobile pane Home row (DITTO-2665)", () => {
-  it("returns to Home from inside a chat and closes the pane", () => {
+describe("mobile pane omits deprecated Home row", () => {
+  it("does not render a standalone Home button in the mobile or desktop pane", () => {
     mocks.surface = "chat"
-    const onNavigate = vi.fn()
-    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
-    const home = screen.getByRole("button", { name: "Home" })
-    expect(home.getAttribute("aria-current")).toBeNull()
-    fireEvent.click(home)
-    expect(mocks.openChatDirectory).toHaveBeenCalledTimes(1)
-    expect(onNavigate).toHaveBeenCalledTimes(1)
-  })
-
-  it("marks itself current while Home is open", () => {
-    mocks.surface = "new-chat"
-    render(() => <StudioSidebar mobile />)
-    expect(
-      screen.getByRole("button", { name: "Home" }).getAttribute("aria-current")
-    ).toBe("page")
-  })
-
-  it("is not added to the desktop pane", () => {
+    const { unmount } = render(() => <StudioSidebar mobile />)
+    expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
+    unmount()
     render(() => <StudioSidebar />)
     expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
+  })
+
+  it("opens Main Ditto from the mobile brand header and closes the pane", () => {
+    mocks.surface = "files"
+    const onNavigate = vi.fn()
+    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
+    fireEvent.click(screen.getByRole("button", { name: "Ditto home" }))
+    expect(mocks.openMainAgent).toHaveBeenCalledTimes(1)
+    expect(onNavigate).toHaveBeenCalledTimes(1)
   })
 })
