@@ -257,6 +257,10 @@ vi.mock("@/lib/firebase", () => {
   }
 })
 
+vi.mock("@/lib/sharedSession", () => ({
+  remintActiveSession: vi.fn(async () => true),
+}))
+
 vi.mock("@/api/createUser", () => ({
   createUser: (...args: unknown[]) => mocks.createUser(...args),
 }))

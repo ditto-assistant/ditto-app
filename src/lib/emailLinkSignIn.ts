@@ -356,9 +356,15 @@ export async function completeEmailLinkSignIn(
     } else {
       await linkWithCredential(current, credential)
     }
-    // The ID token still says unverified until it is refreshed.
-    await current.reload()
-    await current.getIdToken(true)
+    // The ID token still says unverified until it is refreshed. After the link
+    // has been consumed, treat refresh failures as non-fatal so pending state
+    // is still cleared and the caller does not report a failed sign-in.
+    try {
+      await current.reload()
+      await current.getIdToken(true)
+    } catch (error) {
+      console.warn("[email-link] post-sign-in refresh failed", error)
+    }
     // Firebase mutates the same User in place without firing onAuthStateChanged,
     // so re-mint the shared cookie with the newly verified token directly.
     await remintActiveSession(current, { forceRefresh: false }).catch(

@@ -411,6 +411,24 @@ describe("completeEmailLinkSignIn", () => {
     })
   })
 
+  it("still completes and clears pending state when refresh fails after re-authenticating", async () => {
+    await sendEmailSignInLink(signedInAuth(null), "jane@example.com")
+    const user = fakeUser("jane@example.com", ["password"])
+    user.reload.mockRejectedValueOnce(new Error("transient network error"))
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    const result = await completeEmailLinkSignIn(
+      signedInAuth(user),
+      "jane@example.com",
+      LINK
+    )
+
+    expect(result.outcome).toBe("reauthenticated")
+    expect(readPendingEmailLink()).toBeNull()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
   it("reloads and refreshes the ID token if signInWithEmailLink returns an unrefreshed user", async () => {
     const reload = vi.fn(async () => {})
     const getIdToken = vi.fn(async () => "fresh-token")
