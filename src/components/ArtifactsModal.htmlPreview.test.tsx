@@ -1,12 +1,33 @@
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   CROSS_ORIGIN_HTML_FRAME_SANDBOX,
   legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import { ArtifactBody } from "./ArtifactsModal"
+
+const mocks = vi.hoisted(() => ({
+  download: vi.fn(),
+  mintStreamToken: vi.fn(),
+}))
+
+vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  mintAgentArtifactStreamToken: mocks.mintStreamToken,
+}))
+
+vi.mock("@/firebaseConfig", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/firebaseConfig")>()),
+  getAPIBaseURL: () => "https://api.example.test",
+}))
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ sessions: () => [], sidebarAgents: () => [] }),
@@ -20,7 +41,7 @@ vi.mock("@/hooks/useImageViewerHandler", () => ({
 
 vi.mock("@/hooks/useArtifactFileDownload", () => ({
   useArtifactFileDownload: () => ({
-    download: vi.fn(),
+    download: mocks.download,
     downloading: () => false,
   }),
 }))
@@ -29,6 +50,11 @@ vi.mock("@/hooks/useActiveGraph", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useActiveGraph")>()),
   useActiveGraphKgID: () => () => "",
 }))
+
+beforeEach(() => {
+  mocks.download.mockReset()
+  mocks.mintStreamToken.mockReset()
+})
 
 afterEach(cleanup)
 
@@ -276,5 +302,78 @@ describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () =
 
     expect(screen.getByText(/audio did not load/i)).toBeVisible()
     expect(document.querySelector("audio")).toBeNull()
+  })
+
+  it("lets the Download button work when stale client canDownloadAudio is false but the server returns canDownload true", async () => {
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "/api/v5/artifact-streams/admin-modal-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: true,
+      contentType: "audio/mpeg",
+      sizeBytes: 10_000,
+    })
+    const artifact = audioArtifact()
+
+    render(() => (
+      <ArtifactBody
+        artifact={artifact}
+        readLoading={false}
+        readError={null}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        canDownloadAudio={false}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane={false}
+      />
+    ))
+
+    const downloadBtn = await screen.findByRole("button", {
+      name: /download/i,
+    })
+    await fireEvent.click(downloadBtn)
+    expect(mocks.download).toHaveBeenCalledExactlyOnceWith(artifact)
+  })
+
+  it("hides Download when the server returns canDownload false even if client canDownloadAudio is true", async () => {
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "/api/v5/artifact-streams/viewer-modal-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: false,
+      contentType: "audio/mpeg",
+      sizeBytes: 10_000,
+    })
+
+    render(() => (
+      <ArtifactBody
+        artifact={audioArtifact()}
+        readLoading={false}
+        readError={null}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        canDownloadAudio={true}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane={false}
+      />
+    ))
+
+    await waitFor(() =>
+      expect(document.querySelector("audio")).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/viewer-modal-tok"
+      )
+    )
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull()
   })
 })

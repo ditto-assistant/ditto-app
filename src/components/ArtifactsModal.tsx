@@ -3376,7 +3376,14 @@ const HippiusBucketArtifactViewer: Component<{
                     />
                   </div>
                 </Show>
-                <Show when={props.showOpenAction && openURL()}>
+                <Show
+                  when={
+                    props.showOpenAction &&
+                    openURL() &&
+                    (!isAudioArtifact(artifact()) ||
+                      props.canDownloadAudio === true)
+                  }
+                >
                   <Button
                     size="sm"
                     variant="ghost"
@@ -12536,9 +12543,7 @@ export const ArtifactBody: Component<{
           }
           canDownload={canDownloadAudio()}
           downloading={downloading()}
-          onDownload={
-            canDownloadAudio() ? () => void downloadFile() : undefined
-          }
+          onDownload={() => void downloadFile()}
         />
       </Match>
       <Match when={displayKind() === "audio" && props.readLoading}>
