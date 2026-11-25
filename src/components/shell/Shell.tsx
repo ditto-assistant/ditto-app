@@ -1157,12 +1157,24 @@ function ShellHeader(props: {
       const schedule = () => {
         if (!frame) frame = requestAnimationFrame(measure)
       }
-      // The composer's own size changes and window resizes move its edge;
-      // the pane closes on any surface change that would replace it.
+      // The composer's own size changes and window resizes move its edge.
+      // A composer replaced while the pane stays open (a remount, or one
+      // that mounts after the pane) is picked up from the DOM; other churn,
+      // such as a streaming reply, costs one check and no measurement.
+      const mutations = new MutationObserver(() => {
+        if (
+          observed
+            ? !observed.isConnected
+            : document.querySelector(".composer-shell-root")
+        )
+          schedule()
+      })
+      mutations.observe(document.body, { childList: true, subtree: true })
       window.addEventListener("resize", schedule)
       measure()
       return () => {
         cancelAnimationFrame(frame)
+        mutations.disconnect()
         resize?.disconnect()
         window.removeEventListener("resize", schedule)
         pane.style.removeProperty("--app-details-height")

@@ -1543,6 +1543,69 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
+  it("keeps desktop details above a composer replaced while details stay open", async () => {
+    setIsDesktop(true)
+    flush()
+    mocks.mainSurface = "chat"
+    const [composerShown, setComposerShown] = createSignal(true)
+    let composerTop = 700
+    const box = (x: number, y: number, width: number, height: number) =>
+      ({
+        x,
+        y,
+        left: x,
+        top: y,
+        width,
+        height,
+        right: x + width,
+        bottom: y + height,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const rects = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.classList.contains("header-context-drawer"))
+          return box(867, 49, 400, 600)
+        if (this.classList.contains("composer-shell-root"))
+          return box(300, composerTop, 900, 60)
+        return box(0, 0, 0, 0)
+      })
+    try {
+      render(() => (
+        <Shell
+          chatFeed={
+            <Show when={composerShown()}>
+              <div class="composer-shell-root" />
+            </Show>
+          }
+        />
+      ))
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      await fireEvent.click(
+        within(header).getByRole("button", { name: /, chat details$/ })
+      )
+      const pane = await screen.findByRole("region", { name: "Chat details" })
+      const height = () => pane.style.getPropertyValue("--app-details-height")
+      // 12px above the composer's top edge, measured from the pane's top.
+      await waitFor(() => expect(height()).toBe(`${700 - 12 - 49}px`))
+
+      setComposerShown(false)
+      flush()
+      await waitFor(() =>
+        expect(height()).toBe(`${window.innerHeight - 12 - 49}px`)
+      )
+
+      // A different composer mounts while details stay open; nothing resizes.
+      composerTop = 600
+      setComposerShown(true)
+      flush()
+      await waitFor(() => expect(height()).toBe(`${600 - 12 - 49}px`))
+      expect(screen.getByRole("region", { name: "Chat details" })).toBe(pane)
+    } finally {
+      rects.mockRestore()
+    }
+  })
+
   it.each([true, false])(
     "gives only one header drawer ownership while switching chat details on desktop=%s",
     async (desktop) => {
