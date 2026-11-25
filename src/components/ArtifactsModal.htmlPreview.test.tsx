@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library"
+import { cleanup, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -213,5 +213,68 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     expect(inlineAgain).not.toBe(live)
     expect(live.isConnected).toBe(false)
     expectOpaqueInlineFrame(inlineAgain)
+  })
+})
+
+describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () => {
+  const audioArtifact = () =>
+    ({
+      id: "audio-1",
+      agentId: "main",
+      userId: "space-member",
+      path: "course/lecture-1.mp3",
+      title: "Lecture 1",
+      artifactType: "attachment",
+      fileType: "mp3",
+      contentType: "audio/mpeg",
+      revision: 1,
+      createdAt: "2026-10-15T00:00:00Z",
+      updatedAt: "2026-10-15T00:00:00Z",
+    }) as unknown as AgentArtifact
+
+  it("renders the audio loading state instead of shadowing it with ArtifactAudioPlayer", () => {
+    render(() => (
+      <ArtifactBody
+        artifact={audioArtifact()}
+        readLoading={true}
+        readError={null}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        canDownloadAudio={false}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane={false}
+      />
+    ))
+
+    expect(screen.getByText(/loading audio attachment/i)).toBeVisible()
+    expect(document.querySelector("audio")).toBeNull()
+  })
+
+  it("renders the audio read-error state instead of shadowing it with ArtifactAudioPlayer", () => {
+    render(() => (
+      <ArtifactBody
+        artifact={audioArtifact()}
+        readLoading={false}
+        readError={new Error("failed to load metadata")}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        canDownloadAudio={false}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane={false}
+      />
+    ))
+
+    expect(screen.getByText(/audio did not load/i)).toBeVisible()
+    expect(document.querySelector("audio")).toBeNull()
   })
 })

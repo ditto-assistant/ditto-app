@@ -238,9 +238,20 @@ export default function FilePreview(props: {
   const { sessions } = useThreads()
   const activeGraph = useActiveGraphState()
   const activeKgID = useActiveGraphKgID()
-  const canDownloadAudio = createMemo(
-    () => activeGraph().canAdminister === true
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  createEffect(
+    () => [props.target.agentId, props.target.artifactId, activeKgID()],
+    () => {
+      setServerAudioCanDownload(null)
+    }
   )
+  const canDownloadAudio = createMemo(() => {
+    const serverVerdict = serverAudioCanDownload()
+    if (serverVerdict !== null) return serverVerdict
+    return activeGraph().canAdminister === true
+  })
   const { user: authUser } = useAuth()
   const initialPrincipalScope = JSON.stringify([authUser()?.uid, activeKgID()])
   const { viewMemory } = useMemoryViewer()
@@ -1749,7 +1760,11 @@ export default function FilePreview(props: {
                 onSelect={() => void download()}
               />
             </Show>
-            <Show when={displayKind() !== "audio" && openURL()}>
+            <Show
+              when={
+                (displayKind() !== "audio" || canDownloadAudio()) && openURL()
+              }
+            >
               {(url) => (
                 <DrawerAction
                   icon={<ExternalLink size={16} aria-hidden="true" />}
@@ -2013,7 +2028,9 @@ export default function FilePreview(props: {
                 plainText={isPlainText()}
                 docxEnabled={docxEnabled()}
                 kg={activeKgID()}
+                kgReady={activeKgID() !== undefined}
                 canDownloadAudio={canDownloadAudio()}
+                onAudioCanDownloadChange={setServerAudioCanDownload}
                 downloadingAudio={fileDownload.downloading(file().id)}
                 onDownloadAudio={() => void download()}
                 onBack={props.onBack}
@@ -2148,7 +2165,9 @@ function ArtifactPreview(props: {
   plainText: boolean
   docxEnabled: boolean
   kg?: string
+  kgReady?: boolean
   canDownloadAudio?: boolean
+  onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   downloadingAudio?: boolean
   onDownloadAudio?: () => void
   onBack?: () => void
@@ -2310,6 +2329,7 @@ function ArtifactPreview(props: {
           agentId={props.artifact.agentId}
           artifactId={props.artifact.id}
           kg={props.kg}
+          kgReady={props.kgReady}
           filename={
             props.attachment?.filename ||
             props.artifact.originalFilename ||
@@ -2321,10 +2341,9 @@ function ArtifactPreview(props: {
             props.attachment?.contentType || props.artifact.contentType
           }
           canDownload={props.canDownloadAudio}
+          onCanDownloadChange={props.onAudioCanDownloadChange}
           downloading={props.downloadingAudio}
-          onDownload={
-            props.canDownloadAudio ? props.onDownloadAudio : undefined
-          }
+          onDownload={props.onDownloadAudio}
         />
       </Match>
       <Match when={props.displayKind === "document" && props.docxEnabled}>

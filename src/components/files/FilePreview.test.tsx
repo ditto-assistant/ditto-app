@@ -438,6 +438,91 @@ describe("FilePreview", () => {
     ).toBeNull()
   })
 
+  it("honors the authoritative server canDownload verdict even when client role data is stale", async () => {
+    mocks.activeKgIDAccessor.mockReturnValue("app_course_owner")
+    // Stale client cache says non-admin, but backend stream-token authorizes download.
+    mocks.canAdministerAccessor.mockReturnValue(false)
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "https://api.example.test/api/v5/artifact-streams/admin-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: true,
+      contentType: "audio/mpeg",
+      sizeBytes: 159_383_552,
+    })
+    const file = {
+      ...artifact,
+      title: "Lecture 1",
+      path: "course/lecture-1.mp3",
+      artifactType: "attachment",
+      fileType: "mp3",
+      contentType: "audio/mpeg",
+      editable: false,
+      downloadURL: "",
+      previewURL: "",
+      fileURL: "https://example.test/admin-audio-open.mp3",
+    }
+    mocks.read.data = { artifact: file, content: "", revision: 1 }
+    render(() => (
+      <FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: /^download$/i }).length
+      ).toBeGreaterThan(0)
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: /more file actions/i })
+    )
+    expect(screen.getByRole("menuitem", { name: /download/i })).toBeVisible()
+    expect(
+      screen.getByRole("menuitem", { name: /open in new tab/i })
+    ).toBeVisible()
+  })
+
+  it("hides Download when stale client role says admin but server canDownload is false", async () => {
+    mocks.activeKgIDAccessor.mockReturnValue("app_course_owner")
+    mocks.canAdministerAccessor.mockReturnValue(true)
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL:
+        "https://api.example.test/api/v5/artifact-streams/demoted-viewer-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: false,
+      contentType: "audio/mpeg",
+      sizeBytes: 159_383_552,
+    })
+    const file = {
+      ...artifact,
+      title: "Lecture 2",
+      path: "course/lecture-2.mp3",
+      artifactType: "attachment",
+      fileType: "mp3",
+      contentType: "audio/mpeg",
+      editable: false,
+      downloadURL: "",
+      previewURL: "",
+      fileURL: "",
+    }
+    mocks.read.data = { artifact: file, content: "", revision: 1 }
+    render(() => (
+      <FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() =>
+      expect(document.querySelector("audio")).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/demoted-viewer-tok"
+      )
+    )
+    expect(screen.queryByRole("button", { name: /^download$/i })).toBeNull()
+  })
+
   it("labels read-MIME-only generic video as Video in actual file details", async () => {
     const file = {
       ...artifact,

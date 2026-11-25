@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -211,5 +212,125 @@ describe("ArtifactAudioPlayer", () => {
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent(/no longer have access/i)
     expect(audio.getAttribute("src")).toBeNull()
+  })
+
+  it("fetches a fresh stream token when clicking Play to retry after a failed media error", async () => {
+    mocks.mintStreamToken
+      .mockResolvedValueOnce({
+        streamURL: "/api/v5/artifact-streams/tok-1",
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        ttlSeconds: 300,
+        canDownload: false,
+        contentType: "audio/mpeg",
+        sizeBytes: 10_000,
+      })
+      .mockResolvedValueOnce({
+        streamURL: "/api/v5/artifact-streams/tok-2",
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        ttlSeconds: 300,
+        canDownload: false,
+        contentType: "audio/mpeg",
+        sizeBytes: 10_000,
+      })
+      .mockResolvedValueOnce({
+        streamURL: "/api/v5/artifact-streams/tok-3",
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        ttlSeconds: 300,
+        canDownload: false,
+        contentType: "audio/mpeg",
+        sizeBytes: 10_000,
+      })
+
+    render(() => (
+      <ArtifactAudioPlayer
+        agentId="main"
+        artifactId="art-audio-retry"
+        kg="app_course_owner"
+        filename="lesson.mp3"
+      />
+    ))
+
+    await waitFor(() =>
+      expect(document.querySelector("audio")).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/tok-1"
+      )
+    )
+
+    const audio = document.querySelector("audio") as HTMLAudioElement
+    // First media error triggers silent refresh -> tok-2.
+    fireEvent(audio, new Event("error"))
+    await waitFor(() =>
+      expect(audio).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/tok-2"
+      )
+    )
+
+    // Second media error surfaces the retry message and leaves audio.error set.
+    Object.defineProperty(audio, "error", {
+      value: { code: 2 },
+      configurable: true,
+    })
+    fireEvent(audio, new Event("error"))
+    await screen.findByText(/could not be played inline/i)
+
+    // Clicking Play must mint a fresh stream token (tok-3) instead of calling play() on the failed resource.
+    const playSpy = vi.spyOn(audio, "play").mockResolvedValue(undefined)
+    await fireEvent.click(screen.getByRole("button", { name: /play audio/i }))
+
+    await waitFor(() =>
+      expect(audio).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/tok-3"
+      )
+    )
+    expect(mocks.mintStreamToken).toHaveBeenCalledTimes(3)
+    expect(playSpy).not.toHaveBeenCalled()
+  })
+
+  it("defers minting a token while kgReady is false and mints once the active graph resolves", async () => {
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "/api/v5/artifact-streams/resolved-space-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: false,
+      contentType: "audio/mpeg",
+      sizeBytes: 10_000,
+    })
+
+    const [kg, setKg] = createSignal<string | undefined>(undefined)
+
+    render(() => (
+      <ArtifactAudioPlayer
+        agentId="main"
+        artifactId="art-audio-pending-kg"
+        kg={kg()}
+        kgReady={kg() !== undefined}
+        filename="lesson.mp3"
+      />
+    ))
+
+    expect(mocks.mintStreamToken).not.toHaveBeenCalled()
+    expect(screen.getByText(/preparing audio stream/i)).toBeVisible()
+
+    setKg("app_course_owner")
+
+    await waitFor(() =>
+      expect(mocks.mintStreamToken).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        "art-audio-pending-kg",
+        {
+          kg: "app_course_owner",
+          signal: expect.any(AbortSignal),
+        }
+      )
+    )
+    await waitFor(() =>
+      expect(document.querySelector("audio")).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/resolved-space-tok"
+      )
+    )
   })
 })

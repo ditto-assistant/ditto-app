@@ -2883,6 +2883,7 @@ const HippiusBucketArtifactViewer: Component<{
   onRetry: () => void
   onEnsureArtifact: () => Promise<AgentArtifact | null>
   onSaved: (artifact: AgentArtifact, content: string) => void
+  canDownloadAudio?: boolean
 }> = (props) => {
   const t = useT()
   const updateContent = useUpdateAgentArtifactContent()
@@ -3328,7 +3329,9 @@ const HippiusBucketArtifactViewer: Component<{
                     // Loose bucket objects carry a synthetic `hippius:` id the
                     // content route cannot serve; adopted rows are real artifacts.
                     !artifact().id.startsWith("hippius:") &&
-                    canDownloadArtifactFile(artifact(), draftContent())
+                    canDownloadArtifactFile(artifact(), draftContent()) &&
+                    (!isAudioArtifact(artifact()) ||
+                      props.canDownloadAudio === true)
                   }
                 >
                   <ArtifactHeaderAction
@@ -3478,7 +3481,7 @@ const HippiusBucketArtifactViewer: Component<{
                       canEdit={
                         canEdit() && activeViewMode(artifact()) === "edit"
                       }
-                      canDownloadAudio={true}
+                      canDownloadAudio={props.canDownloadAudio === true}
                       twoPane
                       readerMode={false}
                     />
@@ -3499,6 +3502,7 @@ const HippiusBucketWorkspace: Component<{
   onSearchQueryChange: (value: string) => void
   hideSearchInput?: boolean
   browserPaneWidth?: string
+  canDownloadAudio?: boolean
 }> = (props) => {
   const t = useT()
   const [bucketPrefix, setBucketPrefix] = createSignal("")
@@ -4192,6 +4196,7 @@ const HippiusBucketWorkspace: Component<{
           onRetry={() => void loadSelectedObject()}
           onEnsureArtifact={ensureSelectedAdoptedArtifact}
           onSaved={handleObjectSaved}
+          canDownloadAudio={props.canDownloadAudio === true}
         />
       </div>
     </section>
@@ -10378,6 +10383,7 @@ ${instruction}`
             onSearchQueryChange={setSearchQuery}
             hideSearchInput={props.hideSearchInput}
             browserPaneWidth={props.browserPaneWidth}
+            canDownloadAudio={canDownloadAudio()}
           />
         </div>
       </Match>
@@ -12514,11 +12520,16 @@ export const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      <Match when={displayKind() === "audio"}>
+      <Match
+        when={
+          displayKind() === "audio" && !props.readLoading && !props.readError
+        }
+      >
         <ArtifactAudioPlayer
           agentId={props.artifact.agentId}
           artifactId={props.artifact.id}
           kg={activeKgID()}
+          kgReady={activeKgID() !== undefined}
           filename={audioFilename()}
           contentType={
             props.attachment?.contentType || props.artifact.contentType

@@ -53,10 +53,14 @@ export interface ArtifactAudioPlayerProps {
   agentId: string
   artifactId: string
   kg?: string
+  /** Set to false while a caller's active graph scope is still resolving so we do not mint a token in Main prematurely. Defaults to true. */
+  kgReady?: boolean
   filename: string
   contentType?: string
-  /** Client-side role hint (Personal Space or Space owner/admin). Combined with the backend's canDownload verdict. */
+  /** Optional client-side hint; download visibility is governed by the backend's authoritative canDownload verdict. */
   canDownload?: boolean
+  /** Notified whenever the authoritative server canDownload verdict resolves or resets. */
+  onCanDownloadChange?: (canDownload: boolean | null) => void
   downloading?: boolean
   onDownload?: () => void
   class?: string
@@ -100,7 +104,7 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
   }
 
   const canShowDownload = createMemo(
-    () => !!props.canDownload && serverCanDownload() && !!props.onDownload
+    () => serverCanDownload() && !!props.onDownload
   )
 
   const progressPercent = createMemo(() => {
@@ -151,6 +155,7 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
         Date.now() + Math.max(response.ttlSeconds, 60) * 1000
       setAccessDenied(false)
       setServerCanDownload(response.canDownload)
+      props.onCanDownloadChange?.(response.canDownload)
       setExpiresAtMs(
         Number.isFinite(parsedExpiry) ? parsedExpiry : fallbackExpiry
       )
@@ -174,6 +179,7 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
       if (hasErrorStatus(error, 403)) {
         setStreamURL("")
         setServerCanDownload(false)
+        props.onCanDownloadChange?.(false)
         setAccessDenied(true)
         setPlaybackError("")
         return false
@@ -194,21 +200,33 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
       agentId: props.agentId,
       artifactId: props.artifactId,
       kg: props.kg ?? "",
+      kgReady: props.kgReady !== false,
     }),
     (target) => {
-      currentTarget = target
+      currentTarget = {
+        agentId: target.agentId,
+        artifactId: target.artifactId,
+        kg: target.kg,
+      }
       pendingRestore = null
       refreshingForError = false
       setStreamURL("")
       setExpiresAtMs(0)
       setServerCanDownload(false)
+      props.onCanDownloadChange?.(null)
       setAccessDenied(false)
       setPlaybackError("")
       setIsPlaying(false)
       setCurrentTime(0)
       setDuration(0)
       setScrubbing(false)
-      void fetchToken(target)
+      if (!target.kgReady) {
+        requestSeq += 1
+        activeController?.abort()
+        setLoadingToken(true)
+        return
+      }
+      void fetchToken(currentTarget)
     }
   )
 
@@ -290,6 +308,17 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
 
     if (isPlaying()) {
       audio.pause()
+      return
+    }
+
+    if (audio.error || playbackError()) {
+      refreshingForError = false
+      await fetchToken(currentTarget, {
+        preservePlayback: true,
+        targetTime: currentTime(),
+        resumePlay: true,
+        rate: playbackRate(),
+      })
       return
     }
 

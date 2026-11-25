@@ -7,6 +7,8 @@ import {
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
 import { getArtifactKindLabel, isAudioArtifact } from "@/lib/artifactTypes"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { formatTimestamp } from "@/lib/time"
 import {
   DropdownMenu,
@@ -69,6 +71,8 @@ export default function FileRowMenu(props: {
   onToggleFavorite?: () => void
 }) {
   const t = useT()
+  const activeGraph = useActiveGraphState()
+  const fileDownload = useArtifactFileDownload({ entry: "file_row_menu" })
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
 
   const openDetails = (): void => {
@@ -76,10 +80,24 @@ export default function FileRowMenu(props: {
     track("files", { action: "details" })
   }
 
+  const isAudio = (): boolean => isAudioArtifact(props.artifact)
+  const canDownloadAudio = (): boolean =>
+    isAudio() && activeGraph().canAdminister === true
   const downloadURL = (): string =>
-    isAudioArtifact(props.artifact)
-      ? ""
-      : props.artifact.downloadURL || props.artifact.fileURL || ""
+    isAudio() ? "" : props.artifact.downloadURL || props.artifact.fileURL || ""
+  const canDownload = (): boolean =>
+    canDownloadAudio() || Boolean(downloadURL())
+
+  const handleDownload = (): void => {
+    if (canDownloadAudio()) {
+      void fileDownload.download(props.artifact)
+      return
+    }
+    const url = downloadURL()
+    if (!url) return
+    track("files", { action: "download" })
+    window.open(url, "_blank", "noopener,noreferrer")
+  }
 
   const copyPath = async (): Promise<void> => {
     const path = props.artifact.path || props.artifact.title || ""
@@ -128,21 +146,15 @@ export default function FileRowMenu(props: {
             <BrandIcon name="copy" />
             <span>Copy path</span>
           </DropdownMenuItem>
-          <Show when={downloadURL()}>
-            {(url) => (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => {
-                    track("files", { action: "download" })
-                    window.open(url(), "_blank", "noopener,noreferrer")
-                  }}
-                >
-                  <BrandIcon name="down" />
-                  <span>Download</span>
-                </DropdownMenuItem>
-              </>
-            )}
+          <Show when={canDownload()}>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={fileDownload.downloading(props.artifact.id)}
+              onClick={handleDownload}
+            >
+              <BrandIcon name="down" />
+              <span>Download</span>
+            </DropdownMenuItem>
           </Show>
         </DropdownMenuContent>
       </DropdownMenu>
