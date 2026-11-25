@@ -240,24 +240,27 @@ describe("ViewUrlSync", () => {
     flush()
     expect(pendingAgentThread()).toBeNull()
     flush()
-    expect(mainSurface()).toBe("chat")
+    expect(mainSurface()).toBe("new-chat")
   })
 
-  it("preserves an already chosen draft target and open notifications", () => {
-    setSearch("")
-    flush()
-    setPathname("/")
-    flush()
-    startNewAgentThread({ agentId: "research", agentName: "Research" })
-    flush()
-    showCards()
-    flush()
-    render(() => <ViewUrlSync />)
-    flush()
-    expect(pendingAgentThread()?.agentId).toBe("research")
-    flush()
-    expect(cardSurfaceView()).toBe("cards")
-  })
+  it.each(["/", "/chat"])(
+    "preserves an already chosen draft target and open notifications on %s",
+    (path) => {
+      setSearch("")
+      flush()
+      setPathname(path)
+      flush()
+      startNewAgentThread({ agentId: "research", agentName: "Research" })
+      flush()
+      showCards()
+      flush()
+      render(() => <ViewUrlSync />)
+      flush()
+      expect(pendingAgentThread()?.agentId).toBe("research")
+      flush()
+      expect(cardSurfaceView()).toBe("cards")
+    }
+  )
 
   it.each(["/"])("uses the same launch default for simulator %s", (path) => {
     vi.stubEnv("VITE_SIMULATOR", "true")
@@ -432,7 +435,7 @@ describe("ViewUrlSync", () => {
     expect(mainSurface()).toBe("chat")
     surfaces.openChatDirectory()
     flush()
-    expect(mainSurface()).toBe("chat")
+    expect(mainSurface()).toBe("new-chat")
     flush()
     expect(pendingAgentThread()).toBeNull()
     surfaces.openPrimary("chats")

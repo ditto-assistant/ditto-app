@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   requestAgentTask: vi.fn(),
   submitWhenComposerReady: vi.fn().mockResolvedValue({ status: "started" }),
   toastError: vi.fn(),
+  dismissAwayDigest: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -39,6 +40,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/lib/awayDigest", () => ({
   awayDigestMessage: () => mocks.digest,
+  dismissAwayDigest: (...args: unknown[]) => mocks.dismissAwayDigest(...args),
 }))
 
 vi.mock("@/hooks/useContinueHome", () => ({
@@ -108,6 +110,8 @@ describe("MainHomeOpeningTurn", () => {
     expect(
       screen.getByText("Two tasks finished while you were away.")
     ).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(mocks.dismissAwayDigest).toHaveBeenCalledWith("pair-digest-1")
     first.unmount()
 
     render(() => (

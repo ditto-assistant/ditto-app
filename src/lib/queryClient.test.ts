@@ -164,10 +164,11 @@ describe("persistOptions", () => {
       client.setQueryData(["memory-search", "uid"], { big: "search" })
       client.setQueryData(["memory-graph", "uid"], { big: "graph" })
       client.setQueryData(["memory-facts", "uid"], { big: "facts" })
-      client.setQueryData(["personality", "uid"], { big: "personality" })
+      client.setQueryData(["personality", "uid"], { kept: "personality" })
       client.setQueryData(["conversations", "uid", ""], { kept: true })
       const persisted = dehydrate(client, persistOptions.dehydrateOptions)
       expect(persisted.queries.map((q) => q.queryKey[0])).toEqual([
+        "personality",
         "conversations",
       ])
     } finally {

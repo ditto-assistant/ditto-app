@@ -64,7 +64,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     // snapshot before IndexedDB restore finishes, so the feed paints on frame 0.
     if (queryClient.getQueryData(mainFeedKey) === undefined) {
       const snapshot = readMainFeedSnapshot(immediateUid)
-      if (snapshot) {
+      if (snapshot && (snapshot.data.pages[0]?.items.length ?? 0) > 0) {
         queryClient.setQueryData(mainFeedKey, snapshot.data, {
           updatedAt: snapshot.savedAt,
         })

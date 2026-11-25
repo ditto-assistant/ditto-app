@@ -232,7 +232,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openChatDirectory = (): void => {
-    openMainAgent()
+    closeFriendSearch()
+    showChat()
+    setActiveThreadId(null)
+    clearPendingAgentThread()
+    requestNewChat()
   }
 
   const openThread = (threadId: string): void => {
@@ -338,10 +342,10 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     switch (destination) {
       case "chats":
         // A Ditto Code task's thread belongs to Code: leaving it for Chats
-        // goes to the chat directory rather than staying on the task.
+        // opens Main Ditto rather than staying on the task.
         if (activeThreadId() && activeThreadId() !== activeCodeThreadId()) {
           requestMainAgent()
-        } else openChatDirectory()
+        } else openMainAgent()
         break
       case "code":
         openCode()

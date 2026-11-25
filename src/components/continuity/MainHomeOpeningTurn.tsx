@@ -8,7 +8,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useContinueHome } from "@/hooks/useContinueHome"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useT } from "@/i18n"
-import { awayDigestMessage } from "@/lib/awayDigest"
+import { awayDigestMessage, dismissAwayDigest } from "@/lib/awayDigest"
 import { homeActivity, homeImageURL } from "@/lib/continueHome"
 import { submitWhenComposerReady } from "@/lib/livePromptEvents"
 import { toast } from "@/lib/toast"
@@ -44,9 +44,9 @@ export default function MainHomeOpeningTurn(props: {
   const digest = () => awayDigestMessage(auth.user()?.uid)
   // The backend writes the digest into Main as its own row. When that row is
   // here, it already said this; the turn only adds the cards under it.
-  const digestText = () => {
+  const activeDigest = () => {
     const d = digest()
-    return d && !props.digestInFeed(d.pairId) ? d.text : null
+    return d && !props.digestInFeed(d.pairId) ? d : null
   }
   const waiting = createMemo(() =>
     home.jobs().filter((job) => homeActivity(job.status) === "attention")
@@ -131,20 +131,32 @@ export default function MainHomeOpeningTurn(props: {
         </span>
         <div class="flex min-w-0 flex-1 flex-col gap-3">
           <Show
-            when={digestText()}
+            when={activeDigest()}
             fallback={
               <p class="text-[17px] leading-relaxed text-[var(--app-ink,var(--foreground))]">
                 {greeting()}
               </p>
             }
           >
-            {(text) => (
+            {(current) => (
               <div>
-                <p class="mb-1 text-[13px] font-semibold text-[var(--app-muted,var(--muted-foreground))]">
-                  {t(msg("While you were away"))}
-                </p>
+                <div class="mb-1 flex items-center justify-between gap-2">
+                  <p class="text-[13px] font-semibold text-[var(--app-muted,var(--muted-foreground))]">
+                    {t(msg("While you were away"))}
+                  </p>
+                  <button
+                    type="button"
+                    class={cn(
+                      "rounded-md px-2 py-0.5 text-xs font-medium text-[var(--app-muted,var(--muted-foreground))] transition-colors hover:bg-muted/60 hover:text-[var(--app-ink,var(--foreground))]",
+                      focus
+                    )}
+                    onClick={() => dismissAwayDigest(current().pairId)}
+                  >
+                    {t(msg("Dismiss"))}
+                  </button>
+                </div>
                 <p class="max-w-[62ch] whitespace-pre-wrap break-words text-[17px] leading-relaxed text-[var(--app-ink,var(--foreground))] [overflow-wrap:anywhere]">
-                  {text()}
+                  {current().text}
                 </p>
               </div>
             )}

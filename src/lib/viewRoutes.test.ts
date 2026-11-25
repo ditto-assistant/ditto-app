@@ -7,17 +7,17 @@ import {
 } from "./viewRoutes"
 
 describe("ordinary chat launch", () => {
-  it.each(["/", "/?shell=v2", "/?snapshotTheme=light"])(
-    "accepts %s",
-    (path) => {
-      expect(isDefaultHomeLaunch(new URL(path, "https://app.test"))).toBe(true)
-    }
-  )
   it.each([
-    // /chat is the Main chat's own path (DITTO-1771), not a fresh draft.
+    "/",
+    "/?shell=v2",
+    "/?snapshotTheme=light",
     "/chat",
     "/chat/",
     "/chat?snapshotTheme=light",
+  ])("accepts %s", (path) => {
+    expect(isDefaultHomeLaunch(new URL(path, "https://app.test"))).toBe(true)
+  })
+  it.each([
     "/?graph=space",
     "/chat?graph=main",
     "/?graph=",

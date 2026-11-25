@@ -67,19 +67,25 @@ export interface ParsedView {
   memoriesTab: MemoriesTab | null
 }
 
-/** Only an ordinary app entry selects the default personal Home.
+/** Only an ordinary app entry selects the default personal Main chat.
  * Graph, onboarding, notification, legacy modal and unknown query parameters
  * are intentional destinations. Presentation-only simulator flags are safe.
- * `/chat` is not an entry: it is the canonical path of the Main chat itself
- * (see `buildViewPath`), so a refresh or shared link reopens Main's history.
- * This is a launch policy, not the meaning of navigating back to the directory.
+ * Both `/` and its canonical no-thread path `/chat` count as default launches
+ * so remounting after URL canonicalization preserves pending drafts and open
+ * notifications identically.
  */
 export function isDefaultHomeLaunch(location: {
   pathname: string
   search: string
   hash: string
 }): boolean {
-  if (location.pathname !== "/" || location.hash) return false
+  const normalizedPath =
+    location.pathname.length > 1
+      ? location.pathname.replace(/\/+$/, "")
+      : location.pathname
+  if ((normalizedPath !== "/" && normalizedPath !== "/chat") || location.hash) {
+    return false
+  }
   const params = new URLSearchParams(location.search)
   return [...params.keys()].every((key) =>
     ["shell", "snapshotTheme"].includes(key)

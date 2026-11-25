@@ -223,7 +223,6 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "memory-search",
   "memory-graph",
   "memory-facts",
-  "personality",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {

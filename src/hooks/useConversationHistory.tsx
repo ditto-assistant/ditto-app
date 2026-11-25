@@ -1783,7 +1783,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         queryClient.getQueryData(initialKey) === undefined
       ) {
         const mainSnapshot = readMainFeedSnapshot(initialUid)
-        if (mainSnapshot) {
+        if (
+          mainSnapshot &&
+          (mainSnapshot.data.pages[0]?.items.length ?? 0) > 0
+        ) {
           queryClient.setQueryData(initialKey, mainSnapshot.data, {
             updatedAt: mainSnapshot.savedAt,
           })

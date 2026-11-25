@@ -27,6 +27,7 @@ import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { installIOSViewportModel } from "@/lib/viewport/iosViewportModel"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
+import { clearLegacyHomeSessions } from "@/lib/mainFeedSnapshot"
 import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
 
@@ -108,6 +109,7 @@ function App() {
   applySnapshotThemeOverride()
 
   onSettled(() => {
+    clearLegacyHomeSessions()
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 

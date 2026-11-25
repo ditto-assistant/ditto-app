@@ -20,16 +20,25 @@ interface StoredMainFeedSnapshot {
 }
 
 const SNAPSHOT_KEY_PREFIX = "ditto:main-feed:v1:"
+const LEGACY_HOME_SESSION_KEY_PREFIX = "ditto:home-session:v1:"
 const MAX_SNAPSHOT_ITEMS = 5
 const MAX_SNAPSHOT_BYTES = 64 * 1024
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000
-const TEMP_ID_PREFIXES = ["temp-", "sending-", "remote-"]
+const TEMP_ID_PREFIXES = ["temp-", "pending-", "sending-", "remote-"]
 
 const lastWrittenSignatures = new Map<string, string>()
 
 function storageKeyFor(uid: string): string {
   const apiScope = getAPIBaseURL().replace(/[^a-z0-9]+/gi, "-")
   return `${SNAPSHOT_KEY_PREFIX}${apiScope}:${uid}`
+}
+
+function uidFromSnapshotKey(key: string): string | null {
+  if (!key.startsWith(SNAPSHOT_KEY_PREFIX)) return null
+  const rest = key.slice(SNAPSHOT_KEY_PREFIX.length)
+  const sep = rest.indexOf(":")
+  if (sep === -1) return null
+  return rest.slice(sep + 1)
 }
 
 function isPersistedMemory(item: Memory): boolean {
@@ -52,6 +61,24 @@ function stripLargeInlineData(item: Memory): Memory {
     ...item,
     ...(item.input ? { input: cleanParts(item.input) } : {}),
     ...(item.output ? { output: cleanParts(item.output) } : {}),
+  }
+}
+
+/**
+ * Remove legacy `ditto:home-session:v1:*` keys written before the standalone
+ * Home screen was retired. Safe to call on startup and sign-out.
+ */
+export function clearLegacyHomeSessions(): void {
+  if (typeof localStorage === "undefined") return
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index)
+      if (key?.startsWith(LEGACY_HOME_SESSION_KEY_PREFIX)) keys.push(key)
+    }
+    for (const key of keys) localStorage.removeItem(key)
+  } catch {
+    // Storage may be unavailable.
   }
 }
 
@@ -90,6 +117,15 @@ export function readMainFeedSnapshot(
         items.push(result.data)
       }
     }
+    if (items.length === 0) {
+      localStorage.removeItem(key)
+      return null
+    }
+    // Only keep nextCursor when every stored item survived validation without
+    // truncation; otherwise pagination could skip omitted items before refresh.
+    const complete =
+      parsed.items.length <= MAX_SNAPSHOT_ITEMS &&
+      items.length === parsed.items.length
     return {
       savedAt: parsed.savedAt,
       data: {
@@ -97,7 +133,9 @@ export function readMainFeedSnapshot(
           {
             items,
             nextCursor:
-              typeof parsed.nextCursor === "string" ? parsed.nextCursor : "",
+              complete && typeof parsed.nextCursor === "string"
+                ? parsed.nextCursor
+                : "",
           },
         ],
         pageParams: [""],
@@ -124,42 +162,78 @@ export function writeMainFeedSnapshot(
 ): void {
   if (!uid || typeof localStorage === "undefined") return
   const key = storageKeyFor(uid)
-  const persisted = page.items
-    .filter(isPersistedMemory)
+  const allPersisted = page.items.filter(isPersistedMemory)
+  if (allPersisted.length === 0) {
+    // Never write an empty snapshot: an all-optimistic page leaves any earlier
+    // persisted snapshot untouched, while a confirmed-empty feed clears stale
+    // cached history instead of seeding an empty settled page.
+    if (page.items.length === 0 && !page.nextCursor) {
+      lastWrittenSignatures.delete(key)
+      try {
+        localStorage.removeItem(key)
+      } catch {
+        // Storage may be unavailable.
+      }
+    }
+    return
+  }
+
+  const persisted = allPersisted
     .slice(0, MAX_SNAPSHOT_ITEMS)
     .map(stripLargeInlineData)
-  const nextCursor = typeof page.nextCursor === "string" ? page.nextCursor : ""
-  const signature = `${persisted.length}:${persisted.map((item) => item.id).join(",")}:${nextCursor}`
+  const rawNextCursor =
+    typeof page.nextCursor === "string" ? page.nextCursor : ""
+  const signature = `${persisted.length}:${persisted.map((item) => item.id).join(",")}:${page.items.length}:${rawNextCursor}`
   if (lastWrittenSignatures.get(key) === signature) return
 
-  // Trim oldest items from the head snapshot if a turn is unusually large so
-  // the snapshot always fits within the fast-parse budget.
-  for (let count = persisted.length; count >= 0; count--) {
+  // Trim oldest items from the head snapshot if a turn is unusually large or
+  // storage quota is tight so the snapshot always fits within the fast-parse
+  // budget. Clear nextCursor whenever any item from `page.items` is omitted so
+  // pagination before live revalidation can never skip dropped history.
+  for (let count = persisted.length; count >= 1; count--) {
+    const complete = count === page.items.length
     const payload: StoredMainFeedSnapshot = {
       version: 1,
       savedAt,
-      nextCursor,
+      nextCursor: complete ? rawNextCursor : "",
       items: persisted.slice(0, count),
     }
+    let serialized: string
     try {
-      const serialized = JSON.stringify(payload)
-      if (serialized.length <= MAX_SNAPSHOT_BYTES) {
-        localStorage.setItem(key, serialized)
-        lastWrittenSignatures.set(key, signature)
-        return
-      }
+      serialized = JSON.stringify(payload)
     } catch {
       return
+    }
+    if (serialized.length > MAX_SNAPSHOT_BYTES) continue
+    try {
+      localStorage.setItem(key, serialized)
+      lastWrittenSignatures.set(key, signature)
+      return
+    } catch {
+      // Try a smaller snapshot if storage quota rejects this payload.
     }
   }
 }
 
+/**
+ * Remove Main feed snapshots for `uid` across every API-base scope (and any
+ * legacy Home session keys) without touching other signed-in accounts.
+ */
 export function clearMainFeedSnapshot(uid: string): void {
+  clearLegacyHomeSessions()
   if (!uid || typeof localStorage === "undefined") return
-  const key = storageKeyFor(uid)
-  lastWrittenSignatures.delete(key)
+  for (const cachedKey of [...lastWrittenSignatures.keys()]) {
+    if (uidFromSnapshotKey(cachedKey) === uid) {
+      lastWrittenSignatures.delete(cachedKey)
+    }
+  }
   try {
-    localStorage.removeItem(key)
+    const keys: string[] = []
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index)
+      if (key && uidFromSnapshotKey(key) === uid) keys.push(key)
+    }
+    for (const key of keys) localStorage.removeItem(key)
   } catch {
     // Storage may be unavailable.
   }
@@ -167,6 +241,7 @@ export function clearMainFeedSnapshot(uid: string): void {
 
 export function clearAllMainFeedSnapshots(): void {
   lastWrittenSignatures.clear()
+  clearLegacyHomeSessions()
   if (typeof localStorage === "undefined") return
   try {
     const keys: string[] = []

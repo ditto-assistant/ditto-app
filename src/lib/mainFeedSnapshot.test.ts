@@ -1,11 +1,20 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Memory } from "@/api/memories"
 import {
   clearAllMainFeedSnapshots,
+  clearLegacyHomeSessions,
   clearMainFeedSnapshot,
   readMainFeedSnapshot,
   writeMainFeedSnapshot,
 } from "./mainFeedSnapshot"
+
+const apiState = vi.hoisted(() => ({
+  baseUrl: "http://localhost:3400",
+}))
+
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => apiState.baseUrl,
+}))
 
 const makeMemory = (id: string, text = "Hello Ditto"): Memory => ({
   id,
@@ -16,8 +25,10 @@ const makeMemory = (id: string, text = "Hello Ditto"): Memory => ({
 
 describe("mainFeedSnapshot", () => {
   beforeEach(() => {
+    apiState.baseUrl = "http://localhost:3400"
     localStorage.clear()
     clearAllMainFeedSnapshots()
+    vi.restoreAllMocks()
   })
 
   it("round-trips a bounded Personal Main head page synchronously", () => {
@@ -43,34 +54,48 @@ describe("mainFeedSnapshot", () => {
     expect(snapshot!.data.pages[0].nextCursor).toBe("cursor-1")
   })
 
-  it("isolates snapshots by user id and clears on removal", () => {
+  it("isolates snapshots by user id and clears a user across all API scopes", () => {
     const now = 1_700_000_000_000
+    apiState.baseUrl = "https://staging-api.heyditto.ai"
     writeMainFeedSnapshot(
       "alice",
-      { items: [makeMemory("a-1")], nextCursor: "" },
+      { items: [makeMemory("a-staging")], nextCursor: "" },
       now
     )
     writeMainFeedSnapshot(
       "bob",
-      { items: [makeMemory("b-1")], nextCursor: "" },
+      { items: [makeMemory("b-staging")], nextCursor: "" },
       now
     )
 
-    expect(readMainFeedSnapshot("alice", now)?.data.pages[0].items[0].id).toBe(
-      "a-1"
+    // Switch API base before removing alice — both scopes for alice must clear
+    // while bob's snapshots remain untouched.
+    apiState.baseUrl = "https://api.heyditto.ai"
+    writeMainFeedSnapshot(
+      "alice",
+      { items: [makeMemory("a-prod")], nextCursor: "" },
+      now
     )
-    expect(readMainFeedSnapshot("bob", now)?.data.pages[0].items[0].id).toBe(
-      "b-1"
+    writeMainFeedSnapshot(
+      "bob",
+      { items: [makeMemory("b-prod")], nextCursor: "" },
+      now
     )
 
     clearMainFeedSnapshot("alice")
     expect(readMainFeedSnapshot("alice", now)).toBeNull()
     expect(readMainFeedSnapshot("bob", now)?.data.pages[0].items[0].id).toBe(
-      "b-1"
+      "b-prod"
+    )
+
+    apiState.baseUrl = "https://staging-api.heyditto.ai"
+    expect(readMainFeedSnapshot("alice", now)).toBeNull()
+    expect(readMainFeedSnapshot("bob", now)?.data.pages[0].items[0].id).toBe(
+      "b-staging"
     )
   })
 
-  it("excludes temporary optimistic ids and strips inline data URLs", () => {
+  it("excludes temporary/pending optimistic ids and strips inline data URLs", () => {
     const now = 1_700_000_000_000
     const withDataUrl: Memory = {
       id: "pair-1",
@@ -83,11 +108,12 @@ describe("mainFeedSnapshot", () => {
       {
         items: [
           makeMemory("temp-1"),
+          makeMemory("pending-1"),
           makeMemory("sending-2"),
           makeMemory("remote-3"),
           withDataUrl,
         ],
-        nextCursor: "",
+        nextCursor: "cursor-dropped",
       },
       now
     )
@@ -95,6 +121,105 @@ describe("mainFeedSnapshot", () => {
     const snapshot = readMainFeedSnapshot("user-1", now)
     expect(snapshot?.data.pages[0].items.map((m) => m.id)).toEqual(["pair-1"])
     expect(snapshot?.data.pages[0].items[0].input?.[0].content).toBe("")
+    expect(snapshot?.data.pages[0].nextCursor).toBe("")
+  })
+
+  it("does not return empty data for all-optimistic or empty pages", () => {
+    const now = 1_700_000_000_000
+    writeMainFeedSnapshot(
+      "user-1",
+      {
+        items: [makeMemory("temp-1"), makeMemory("pending-2")],
+        nextCursor: "cursor-1",
+      },
+      now
+    )
+    expect(readMainFeedSnapshot("user-1", now)).toBeNull()
+
+    // Even if a stored entry only contains optimistic items, read discards it.
+    localStorage.setItem(
+      "ditto:main-feed:v1:http-localhost-3400:user-1",
+      JSON.stringify({
+        version: 1,
+        savedAt: now,
+        nextCursor: "cursor-1",
+        items: [makeMemory("pending-9")],
+      })
+    )
+    expect(readMainFeedSnapshot("user-1", now)).toBeNull()
+    expect(
+      localStorage.getItem("ditto:main-feed:v1:http-localhost-3400:user-1")
+    ).toBeNull()
+  })
+
+  it("clears nextCursor when truncating pages with more than 5 items", () => {
+    const now = 1_700_000_000_000
+    const items = Array.from({ length: 7 }, (_, i) =>
+      makeMemory(`pair-${i + 1}`, `Message ${i + 1}`)
+    )
+    writeMainFeedSnapshot(
+      "user-1",
+      { items, nextCursor: "cursor-after-7" },
+      now
+    )
+
+    const snapshot = readMainFeedSnapshot("user-1", now)
+    expect(snapshot?.data.pages[0].items.map((m) => m.id)).toEqual([
+      "pair-1",
+      "pair-2",
+      "pair-3",
+      "pair-4",
+      "pair-5",
+    ])
+    // Omitted items 6-7 mean nextCursor must be empty so pagination cannot skip them.
+    expect(snapshot?.data.pages[0].nextCursor).toBe("")
+  })
+
+  it("retries smaller snapshots when localStorage.setItem hits quota", () => {
+    const now = 1_700_000_000_000
+    const originalSetItem = localStorage.setItem
+    let attempts = 0
+    localStorage.setItem = (k: string, v: string) => {
+      attempts++
+      if (attempts === 1) {
+        throw new DOMException("QuotaExceededError", "QuotaExceededError")
+      }
+      originalSetItem.call(localStorage, k, v)
+    }
+    try {
+      writeMainFeedSnapshot(
+        "user-1",
+        {
+          items: [
+            makeMemory("pair-2", "Second"),
+            makeMemory("pair-1", "First"),
+          ],
+          nextCursor: "cursor-1",
+        },
+        now
+      )
+    } finally {
+      localStorage.setItem = originalSetItem
+    }
+
+    expect(attempts).toBe(2)
+    const snapshot = readMainFeedSnapshot("user-1", now)
+    expect(snapshot?.data.pages[0].items.map((m) => m.id)).toEqual(["pair-2"])
+    // Because pair-1 was trimmed by the quota retry, nextCursor must be empty.
+    expect(snapshot?.data.pages[0].nextCursor).toBe("")
+  })
+
+  it("removes legacy Home session keys during cleanup", () => {
+    localStorage.setItem(
+      "ditto:home-session:v1:user-1:main",
+      JSON.stringify({ question: "private" })
+    )
+    localStorage.setItem("unrelated-key", "keep")
+
+    clearLegacyHomeSessions()
+
+    expect(localStorage.getItem("ditto:home-session:v1:user-1:main")).toBeNull()
+    expect(localStorage.getItem("unrelated-key")).toBe("keep")
   })
 
   it("discards expired snapshots", () => {
