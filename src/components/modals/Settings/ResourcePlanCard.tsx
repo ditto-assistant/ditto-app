@@ -318,7 +318,9 @@ const WebResourcePlanCard: Component<{
     !fundingUnavailable() &&
     !needsPaymentReconciliation() &&
     !resources.snapshot()?.wallet.paymentHold
-  const ready = () => purchaseReady() && !retainedCanceledPeriod()
+  const isNativeManaged = () => subscription()?.status === "native"
+  const ready = () =>
+    purchaseReady() && !retainedCanceledPeriod() && !isNativeManaged()
   const retainedCanceledPeriod = () =>
     subscription()?.status === "canceled" &&
     Date.parse(subscription()!.periodEnd) > Date.now()
@@ -936,7 +938,14 @@ const WebResourcePlanCard: Component<{
                     fallback={
                       <Show
                         when={current().price.available !== false}
-                        fallback={<T>Price unavailable</T>}
+                        fallback={
+                          <Show
+                            when={current().status === "native"}
+                            fallback={<T>Price unavailable</T>}
+                          >
+                            <T>Managed through Apple</T>
+                          </Show>
+                        }
                       >
                         {money(current().price.amountCents)} /{" "}
                         {current().price.interval === "year"
@@ -967,6 +976,14 @@ const WebResourcePlanCard: Component<{
                   </T>
                 </p>
               </Show>
+              <Show when={current().status === "native"}>
+                <p role="status" class="text-sm">
+                  <T>
+                    You chose to manage billing through Apple. Open Ditto on iOS
+                    or Apple Subscriptions to make changes to this plan.
+                  </T>
+                </p>
+              </Show>
               <Show when={current().pendingChange}>
                 {(pending) => (
                   <p role="status" class="text-sm">
@@ -992,7 +1009,7 @@ const WebResourcePlanCard: Component<{
                   </T>
                 </p>
               </Show>
-              <Show when={manager()}>
+              <Show when={manager() && !isNativeManaged()}>
                 <Show
                   when={props.companyId && !resources.snapshot()?.ownerFunded}
                 >

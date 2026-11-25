@@ -4,6 +4,18 @@ const PAID_PLAN_NAMES_BY_TIER: Readonly<Record<number, string>> = {
   3: "Pro",
 }
 
+const V5_PLAN_NAMES_BY_KEY: Readonly<Record<"solo" | "pro", string>> = {
+  solo: "Plus",
+  pro: "Pro",
+}
+
+/**
+ * Returns Ditto's display name for an explicit v5 subscription plan key.
+ */
+export function v5PlanDisplayName(planKey: "solo" | "pro"): string {
+  return V5_PLAN_NAMES_BY_KEY[planKey]
+}
+
 const LEGACY_PLAN_NAMES_BY_TIER: Readonly<Record<number, RegExp>> = {
   1: /^(?:(?:Spark Ditto|Ditto Spark)(?=$|\s)|Spark(?=\s+(?:plan|tier)\b))/,
   2: /^(?:(?:Strong Ditto|Ditto Strong)(?=$|\s)|Strong(?=\s+(?:plan|tier)\b))/,

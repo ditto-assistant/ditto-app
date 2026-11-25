@@ -2326,4 +2326,37 @@ describe("resource plans and voluntary migrations", () => {
       else expect(retry).toBeInTheDocument()
     }
   )
+
+  it("shows native Apple-managed v5 subscriptions without Stripe purchase actions", async () => {
+    mocks.plans.mockResolvedValue({
+      ...plansFixture(),
+      hostedSubscriptions: true,
+    })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        billingModel: "flexible_credits",
+        includedSeats: 1,
+        legacy: false,
+        paidSeats: 1,
+        planKey: "solo",
+        planVersion: "2026_10_actual_usage_v5",
+        price: { amountCents: 0, available: false, currency: "", interval: "" },
+        status: "native",
+      })
+    )
+    renderCard()
+    await screen.findByText(/Managed through Apple/)
+    expect(
+      screen.getByText(
+        /You chose to manage billing through Apple\. Open Ditto on iOS or Apple Subscriptions to make changes to this plan\./
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Price unavailable/)).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Continue to Stripe" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Preview plan change" })
+    ).toBeNull()
+  })
 })

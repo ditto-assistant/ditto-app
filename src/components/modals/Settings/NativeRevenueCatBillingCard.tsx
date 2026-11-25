@@ -20,6 +20,11 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
+  type BillingPlan,
+  type BillingResources,
+  getBillingPlans,
+} from "@/api/billingResources"
+import {
   refreshRevenueCatSubscription,
   type RevenueCatRefreshResponse,
 } from "@/api/subscriptions"
@@ -31,8 +36,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAppStorefront } from "@/hooks/useAppStorefront"
 import { useAuth } from "@/hooks/useAuth"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { useUser } from "@/hooks/useUser"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import {
   formatDollarBalance,
   formatSubscriptionStatus,
@@ -45,7 +51,7 @@ import {
   loadBillingStoreEnvironment,
 } from "@/lib/billingEnvironment"
 import { showNativeSubscriptionManagement } from "@/lib/nativeSubscriptionManagement"
-import { planTierDisplayName } from "@/lib/planTierNames"
+import { v5PlanDisplayName } from "@/lib/planTierNames"
 import {
   getRevenueCatEntitlementId,
   hasRevenueCatCancelledRenewal,
@@ -55,8 +61,11 @@ import {
   loadRevenueCatPlans,
   type NativeBillingPeriod,
   type NativePurchasePlan,
+  type NativeV5PlanKey,
   preflightRevenueCatSubscriptionPurchase,
   purchaseRevenueCatPlan,
+  resolveActiveNativeV5Plan,
+  resolveNativeV5PlanKeyForProduct,
   restoreRevenueCatPurchases,
   REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE,
   syncRevenueCatCustomerInfo,
@@ -187,6 +196,60 @@ function applyAccountPatch(
   }
 }
 
+function normalizeNativeV5PlanKey(
+  value: string | null | undefined
+): NativeV5PlanKey | undefined {
+  const normalized = value?.trim().toLowerCase()
+  if (normalized === "solo" || normalized === "pro") return normalized
+  return undefined
+}
+
+function isV5NativePlan(plan: NativePurchasePlan): boolean {
+  return (
+    plan.catalog === "v5" && (plan.planKey === "solo" || plan.planKey === "pro")
+  )
+}
+
+function nativePlanDisplayName(plan: NativePurchasePlan): string {
+  if (isV5NativePlan(plan) && plan.planKey) {
+    return v5PlanDisplayName(plan.planKey)
+  }
+  return plan.title
+}
+
+function nativePlanRank(plan: NativePurchasePlan): number {
+  if (isV5NativePlan(plan)) {
+    return plan.planKey === "pro" ? 2 : 1
+  }
+  return plan.tierNumber
+}
+
+function v5PlanIncludedCredits(
+  catalogPlans: BillingPlan[] | undefined,
+  planKey: NativeV5PlanKey | undefined
+): number | null {
+  if (!planKey || !catalogPlans?.length) return null
+  const plan = catalogPlans.find((candidate) => candidate.planKey === planKey)
+  const inference = plan?.resources.find(
+    (allowance) => allowance.resource === "inference"
+  )
+  if (!inference || inference.included <= 0) return null
+  return inference.included
+}
+
+function formatNativePlanTokenGrant(
+  plan: NativePurchasePlan,
+  catalogPlans: BillingPlan[] | undefined,
+  t: TranslateFn
+): string | null {
+  if (isV5NativePlan(plan)) {
+    const included = v5PlanIncludedCredits(catalogPlans, plan.planKey)
+    return included === null ? null : formatTokenBalance(included, t)
+  }
+  if (plan.tierNumber <= 0) return null
+  return formatSubscriptionTokenGrant(plan.tierNumber, plan.billingPeriod, t)
+}
+
 function refreshShowsActiveTestFlight(
   refresh: RevenueCatRefreshResponse | null
 ) {
@@ -194,11 +257,13 @@ function refreshShowsActiveTestFlight(
     refresh?.testActive === true ||
     refresh?.testSubscriptionStatus === "active" ||
     refresh?.testSubscriptionStatus === "trialing" ||
-    (refresh?.testPlanTier ?? 0) > 0
+    (refresh?.testPlanTier ?? 0) > 0 ||
+    !!normalizeNativeV5PlanKey(refresh?.testPlanKey)
   )
 }
 
 type ReconcileAccountOptions = {
+  expectedPlanKey?: NativeV5PlanKey
   expectedPlanTier?: number
   minimumBalance?: number
   minimumTestBalance?: number
@@ -293,8 +358,47 @@ function accountMatchesReconciliation(
   user: ReturnType<typeof useUser>["data"] | undefined,
   options: ReconcileAccountOptions,
   refresh: RevenueCatRefreshResponse | null,
-  environment: BillingStoreEnvironment | null | undefined
+  environment: BillingStoreEnvironment | null | undefined,
+  resourceSnapshot: BillingResources | undefined
 ): "production" | "testflight" | null {
+  if (options.expectedPlanKey) {
+    const refreshPlanKey = normalizeNativeV5PlanKey(refresh?.planKey)
+    const snapshotPlanKey =
+      resourceSnapshot?.status === "active"
+        ? normalizeNativeV5PlanKey(resourceSnapshot.planKey)
+        : undefined
+    if (
+      (refresh?.active === true &&
+        refreshPlanKey === options.expectedPlanKey) ||
+      snapshotPlanKey === options.expectedPlanKey
+    ) {
+      return "production"
+    }
+    const refreshTestPlanKey = normalizeNativeV5PlanKey(refresh?.testPlanKey)
+    if (
+      isTestBillingEnvironment(environment) &&
+      refreshShowsActiveTestFlight(refresh) &&
+      refreshTestPlanKey === options.expectedPlanKey
+    ) {
+      return "testflight"
+    }
+    return null
+  }
+
+  if (
+    refresh?.active === true &&
+    normalizeNativeV5PlanKey(refresh.planKey) !== undefined
+  ) {
+    return "production"
+  }
+  if (
+    isTestBillingEnvironment(environment) &&
+    refreshShowsActiveTestFlight(refresh) &&
+    normalizeNativeV5PlanKey(refresh?.testPlanKey) !== undefined
+  ) {
+    return "testflight"
+  }
+
   if (isSubscribed(user)) {
     if (
       typeof options.expectedPlanTier === "number" &&
@@ -328,9 +432,22 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const t = useT()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
+  const personalBilling = useResourceBilling()
+  const resourcePlansQuery = useQuery(() => ({
+    queryKey: ["resourceBillingPlans"],
+    queryFn: getBillingPlans,
+    enabled: !!authUser()?.uid,
+    retry: false,
+    staleTime: 60_000,
+  }))
   const appStorefront = useAppStorefront()
   const [refreshAccountPatch, setRefreshAccountPatch] =
     createSignal<AccountPatch | null>(null)
+  const [refreshV5State, setRefreshV5State] = createSignal<{
+    planKey?: NativeV5PlanKey
+    testPlanKey?: NativeV5PlanKey
+    testProductId?: string
+  }>({})
   const [billingEnvironment, setBillingEnvironment] = createSignal(
     getInitialBillingStoreEnvironment()
   )
@@ -340,12 +457,71 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       : applyAccountPatch(queryData(userQuery), refreshAccountPatch())
   const isUserReady = (): boolean =>
     !userQuery.isPending && !userQuery.isError && !!account()
-  const hasSubscription = () => isSubscribed(account())
+  const resourceSnapshot = () => personalBilling.snapshot()
+  const versionedPlan = () => {
+    const snapshot = resourceSnapshot()
+    return snapshot?.billingModel === "flexible_credits" &&
+      snapshot.status !== "legacy"
+      ? snapshot
+      : undefined
+  }
+  const hasV5Contract = () => {
+    const snapshot = resourceSnapshot()
+    return (
+      !!snapshot &&
+      snapshot.status !== "legacy" &&
+      snapshot.status !== "unavailable" &&
+      !!snapshot.planVersion &&
+      snapshot.planVersion !== "legacy"
+    )
+  }
+  const v5CatalogEnabled = () => queryData(resourcePlansQuery)?.enabled === true
+  const resourceCatalogPlans = () => queryData(resourcePlansQuery)?.plans
+  const activeV5PlanKey = (): NativeV5PlanKey | undefined => {
+    const fromRefresh = refreshV5State().planKey
+    if (fromRefresh) return fromRefresh
+    const versioned = versionedPlan()
+    if (versioned?.status === "active") {
+      return normalizeNativeV5PlanKey(versioned.planKey)
+    }
+    return undefined
+  }
+  const hasActiveV5NativeSubscription = () =>
+    !!activeV5PlanKey() &&
+    (account()?.billingProvider === "revenuecat" || !!refreshV5State().planKey)
+  const hasSubscription = () =>
+    isSubscribed(account()) || hasActiveV5NativeSubscription()
   const hasStripeCustomer = () => !!account()?.stripeCustomerID
   const hasActiveWebBilling = () =>
-    hasStripeCustomer() &&
-    account()?.billingProvider === "stripe" &&
-    account()?.subscriptionStatus === "active"
+    (hasStripeCustomer() &&
+      account()?.billingProvider === "stripe" &&
+      account()?.subscriptionStatus === "active") ||
+    (!!activeV5PlanKey() &&
+      account()?.billingProvider !== "revenuecat" &&
+      !refreshV5State().planKey)
+  const isLegacyNativeSubscriber = () =>
+    (account()?.planTier ?? 0) > 0 ||
+    resourceSnapshot()?.status === "legacy" ||
+    (hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
+      (account()?.testPlanTier ?? 0) > 0)
+  // Equivalent of web's DITTO-823 legacyAcquisition gate: never sell legacy
+  // Spark/Strong/Hero tiers to an account that already has a v5 contract, while
+  // still serving existing legacy subscribers and closed-catalog acquisition.
+  const legacyAcquisition = () => {
+    if (hasV5Contract()) return false
+    if (isLegacyNativeSubscriber()) return true
+    if (v5CatalogEnabled()) return false
+    const snapshot = resourceSnapshot()
+    if (!snapshot) return false
+    return (
+      snapshot.status === "legacy" ||
+      snapshot.status === "unavailable" ||
+      !snapshot.planVersion ||
+      snapshot.planVersion === "legacy"
+    )
+  }
+  const canSellV5Plans = () =>
+    queryData(resourcePlansQuery)?.enabled !== false || hasV5Contract()
   const isTestEnvironment = () => isTestBillingEnvironment(billingEnvironment())
   const canShowExternalWebBilling = () => appStorefront.isUSAppStorefront()
   const shouldShowTokenBalances = () => !hasActiveWebBilling()
@@ -357,6 +533,18 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     shouldShowTokenBalances()
       ? formatTokenBalance(balance, t)
       : formatDollarBalance(balance)
+  const statusDisplayLabel = () => {
+    const versioned = versionedPlan()
+    if (
+      versioned &&
+      (versioned.planKey === "solo" || versioned.planKey === "pro")
+    ) {
+      return versioned.status === "active"
+        ? t(msg("{{tier}} · Active"), { tier: versioned.planName })
+        : t(msg("{{tier}} · Payment needed"), { tier: versioned.planName })
+    }
+    return formatSubscriptionStatus(account()?.subscriptionStatus)
+  }
 
   onSettled(() => {
     void loadBillingStoreEnvironment().then(setBillingEnvironment)
@@ -426,8 +614,13 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     }))
   }
 
-  const plans = createMemo(() =>
+  const rawPlans = createMemo(() =>
     plansQuery.isPending ? [] : (queryData(plansQuery) ?? [])
+  )
+  const plans = createMemo(() =>
+    rawPlans().filter((plan) =>
+      isV5NativePlan(plan) ? canSellV5Plans() : legacyAcquisition()
+    )
   )
   const customerInfo = createMemo(() =>
     customerInfoQuery.isPending || customerInfoQuery.isError
@@ -437,6 +630,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const displayCustomerInfo = createMemo(() =>
     hasRevenueCatOwnershipConflict() ? null : customerInfo()
   )
+  const activeV5CustomerPlan = createMemo(() =>
+    resolveActiveNativeV5Plan(displayCustomerInfo())
+  )
   const activeProductIds = createMemo(() => {
     const info = displayCustomerInfo()
     if (!info) return new Set<string>()
@@ -445,12 +641,17 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const hasAppleManagedSubscription = () =>
     hasSubscription() ||
     hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
+    !!refreshV5State().testPlanKey ||
     activeProductIds().size > 0
   const shouldShowExternalSubscribeOption = () =>
     canShowExternalWebBilling() && !hasAppleManagedSubscription()
   const activePlan = createMemo<NativePurchasePlan | null>(() => {
     const activeProducts = activeProductIds()
-    return plans().find((plan) => activeProducts.has(plan.productId)) ?? null
+    return (
+      plans().find((plan) => activeProducts.has(plan.productId)) ??
+      rawPlans().find((plan) => activeProducts.has(plan.productId)) ??
+      null
+    )
   })
   const visibleBillingPeriod = createMemo<NativeBillingPeriod>(() => {
     const selected = selectedBillingPeriod()
@@ -476,17 +677,47 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const visiblePlans = createMemo(() =>
     plans().filter((plan) => plan.billingPeriod === visibleBillingPeriod())
   )
+  const testV5PlanKey = (): NativeV5PlanKey | undefined =>
+    refreshV5State().testPlanKey ??
+    resolveNativeV5PlanKeyForProduct(refreshV5State().testProductId) ??
+    (isTestEnvironment() ? activeV5CustomerPlan()?.planKey : undefined)
   const currentPlan = createMemo<NativePurchasePlan | null>(() => {
     const currentActivePlan = activePlan()
     if (currentActivePlan) return currentActivePlan
 
+    const currentTestV5Key = testV5PlanKey()
     if (
-      hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
+      (hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
+        !!currentTestV5Key) &&
       !hasSubscription()
     ) {
+      if (currentTestV5Key) {
+        return (
+          plans().find(
+            (plan) => isV5NativePlan(plan) && plan.planKey === currentTestV5Key
+          ) ?? null
+        )
+      }
       const testPlanTier = account()?.testPlanTier ?? 0
       if (testPlanTier <= 0) return null
-      return plans().find((plan) => plan.tierNumber === testPlanTier) ?? null
+      return (
+        plans().find(
+          (plan) => !isV5NativePlan(plan) && plan.tierNumber === testPlanTier
+        ) ?? null
+      )
+    }
+
+    const activeV5Key = activeV5PlanKey() ?? activeV5CustomerPlan()?.planKey
+    if (activeV5Key) {
+      return (
+        visiblePlans().find(
+          (plan) => isV5NativePlan(plan) && plan.planKey === activeV5Key
+        ) ??
+        plans().find(
+          (plan) => isV5NativePlan(plan) && plan.planKey === activeV5Key
+        ) ??
+        null
+      )
     }
 
     if (displayCustomerInfo() || !hasSubscription()) return null
@@ -494,8 +725,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const planTier = account()?.planTier ?? 0
     if (planTier <= 0) return null
     return (
-      visiblePlans().find((plan) => plan.tierNumber === planTier) ??
-      plans().find((plan) => plan.tierNumber === planTier) ??
+      visiblePlans().find(
+        (plan) => !isV5NativePlan(plan) && plan.tierNumber === planTier
+      ) ??
+      plans().find(
+        (plan) => !isV5NativePlan(plan) && plan.tierNumber === planTier
+      ) ??
       null
     )
   })
@@ -503,19 +738,23 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     currentPlan() !== null && !hasSubscription()
   const isPotentialScheduledPlanChange = (plan: NativePurchasePlan | null) => {
     const current = currentPlan()
-    const currentTier =
-      current?.tierNumber ??
-      (hasAppleManagedSubscription()
+    const planRank = plan ? nativePlanRank(plan) : 0
+    const currentRank = current
+      ? nativePlanRank(current)
+      : hasAppleManagedSubscription()
         ? (account()?.planTier ?? account()?.testPlanTier ?? 0)
-        : 0)
+        : 0
+    if (!plan || !hasAppleManagedSubscription() || currentRank <= 0) {
+      return false
+    }
+    if (current && isV5NativePlan(plan) !== isV5NativePlan(current)) {
+      return false
+    }
     return (
-      !!plan &&
-      hasAppleManagedSubscription() &&
-      currentTier > 0 &&
-      (plan.tierNumber < currentTier ||
-        (plan.tierNumber === currentTier &&
-          (!current?.billingPeriod ||
-            plan.billingPeriod !== current.billingPeriod)))
+      planRank < currentRank ||
+      (planRank === currentRank &&
+        (!current?.billingPeriod ||
+          plan.billingPeriod !== current.billingPeriod))
     )
   }
   const isSameTierBillingPeriodChange = (plan: NativePurchasePlan | null) => {
@@ -523,7 +762,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     return (
       !!plan &&
       !!current &&
-      plan.tierNumber === current.tierNumber &&
+      isV5NativePlan(plan) === isV5NativePlan(current) &&
+      nativePlanRank(plan) === nativePlanRank(current) &&
+      nativePlanRank(plan) > 0 &&
       plan.billingPeriod !== current.billingPeriod
     )
   }
@@ -537,14 +778,26 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const activeProducts = activeProductIds()
     if (activeProducts.has(plan.productId)) return true
     if (
-      hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
+      (hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
+        !!testV5PlanKey()) &&
       !hasSubscription()
     ) {
       return currentPlan()?.id === plan.id
     }
+    if (isV5NativePlan(plan) && plan.planKey) {
+      const currentV5Key = activeV5PlanKey() ?? activeV5CustomerPlan()?.planKey
+      if (currentV5Key && plan.planKey === currentV5Key) {
+        return currentPlan()?.id === plan.id
+      }
+      return false
+    }
     if (displayCustomerInfo()) return false
 
-    return hasSubscription() && plan.tierNumber === (account()?.planTier ?? 0)
+    return (
+      hasSubscription() &&
+      plan.tierNumber > 0 &&
+      plan.tierNumber === (account()?.planTier ?? 0)
+    )
   }
   const subscriptionInfoForPlan = (plan: NativePurchasePlan | null) => {
     if (!plan) return null
@@ -577,11 +830,20 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     if (plan) return isPlanEnding(plan)
     return hasAppleManagedSubscription() && backendSubscriptionIsEnding()
   }
-  const testFlightStatusLabel = () =>
-    formatTestFlightSubscriptionStatus(
-      currentPlan()?.title,
-      testFlightPlanTierNumber(account(), currentPlan()?.tierNumber)
+  const testFlightStatusLabel = () => {
+    const v5Key = testV5PlanKey()
+    if (v5Key) {
+      return `${v5PlanDisplayName(v5Key)} - TestFlight`
+    }
+    const plan = currentPlan()
+    if (plan && !isV5NativePlan(plan)) {
+      return `${plan.title} - TestFlight`
+    }
+    return formatTestFlightSubscriptionStatus(
+      plan?.title,
+      testFlightPlanTierNumber(account(), plan?.tierNumber)
     )
+  }
   const revenueCatCancellationSignature = createMemo(() => {
     const info = displayCustomerInfo()
     if (!info || !hasRevenueCatCancelledRenewal(info)) return ""
@@ -651,9 +913,13 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const current = currentPlan()
     if (!current) return t(msg("Switch plan"))
     if (isSameTierBillingPeriodChange(plan)) return t(msg("Schedule change"))
-    if (plan.tierNumber > current.tierNumber) return t(msg("Upgrade plan"))
-    if (plan.tierNumber < current.tierNumber) {
-      return t(msg("Schedule downgrade"))
+    if (isV5NativePlan(plan) === isV5NativePlan(current)) {
+      if (nativePlanRank(plan) > nativePlanRank(current)) {
+        return t(msg("Upgrade plan"))
+      }
+      if (nativePlanRank(plan) < nativePlanRank(current)) {
+        return t(msg("Schedule downgrade"))
+      }
     }
     return t(msg("Switch plan"))
   }
@@ -679,7 +945,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         (plan) =>
           plan.billingPeriod === period &&
           currentSelection &&
-          plan.tierNumber === currentSelection.tierNumber
+          isV5NativePlan(plan) === isV5NativePlan(currentSelection) &&
+          (isV5NativePlan(plan)
+            ? plan.planKey === currentSelection.planKey
+            : plan.tierNumber === currentSelection.tierNumber)
       ) ?? plans().find((plan) => plan.billingPeriod === period)
     setSelectedPlanId(nextPlan?.id ?? null)
   }
@@ -729,13 +998,29 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               ...patch,
             }))
           }
+          setRefreshV5State({
+            planKey: latestRefresh?.active
+              ? normalizeNativeV5PlanKey(latestRefresh.planKey)
+              : undefined,
+            testPlanKey: latestRefresh?.testActive
+              ? normalizeNativeV5PlanKey(latestRefresh.testPlanKey)
+              : undefined,
+            testProductId: latestRefresh?.testActive
+              ? latestRefresh.testProductId
+              : undefined,
+          })
           sawSuccessfulRefresh = true
         } catch (error) {
           if (isRevenueCatOwnershipConflict(error)) throw error
           lastError = error
         }
 
-        const result = await userQuery.refetch()
+        const [result, billingResult] = await Promise.all([
+          userQuery.refetch(),
+          personalBilling.query.refetch().catch(() => ({
+            data: resourceSnapshot(),
+          })),
+        ])
         const patchedAccount = applyAccountPatch(
           result.data,
           accountPatchFromRevenueCatRefresh(latestRefresh)
@@ -744,7 +1029,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           patchedAccount,
           options,
           latestRefresh,
-          billingEnvironment()
+          billingEnvironment(),
+          billingResult?.data ?? resourceSnapshot()
         )
         if (match && (!options.requireRefreshSuccess || sawSuccessfulRefresh)) {
           clearRevenueCatOwnershipConflict(appUserID)
@@ -782,12 +1068,26 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               ...patch,
             }))
           }
+          setRefreshV5State({
+            planKey: refresh?.active
+              ? normalizeNativeV5PlanKey(refresh.planKey)
+              : undefined,
+            testPlanKey: refresh?.testActive
+              ? normalizeNativeV5PlanKey(refresh.testPlanKey)
+              : undefined,
+            testProductId: refresh?.testActive
+              ? refresh.testProductId
+              : undefined,
+          })
         } catch (error) {
           if (isRevenueCatOwnershipConflict(error)) throw error
           lastError = error
         }
 
-        const result = await userQuery.refetch()
+        const [result] = await Promise.all([
+          userQuery.refetch(),
+          personalBilling.query.refetch().catch(() => undefined),
+        ])
         latestAccount = result.data
         if (
           !expectCancellation ||
@@ -893,19 +1193,32 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       if (scheduledPlanChange) setScheduledPlanId(plan.id)
       await customerInfoQuery.refetch()
       let confirmed: "production" | "testflight" | null = null
+      const v5Purchase = isV5NativePlan(plan)
       try {
-        confirmed = await reconcileAccount({
-          expectedPlanTier: scheduledPlanChange ? undefined : plan.tierNumber,
-          minimumBalance: scheduledPlanChange
-            ? undefined
-            : (startingAccount?.balance ?? 0) + 1,
-          minimumTestBalance: scheduledPlanChange
-            ? undefined
-            : (startingAccount?.testBalance ?? 0) + 1,
-          requireRefreshSuccess: wasSubscribed,
-          syncRevenueCatBeforeRefresh: true,
-          syncRevenueCatReason: "purchase confirmation",
-        })
+        confirmed = await reconcileAccount(
+          v5Purchase
+            ? {
+                expectedPlanKey: scheduledPlanChange ? undefined : plan.planKey,
+                requireRefreshSuccess: wasSubscribed,
+                syncRevenueCatBeforeRefresh: true,
+                syncRevenueCatReason: "purchase confirmation",
+              }
+            : {
+                expectedPlanTier:
+                  scheduledPlanChange || plan.tierNumber <= 0
+                    ? undefined
+                    : plan.tierNumber,
+                minimumBalance: scheduledPlanChange
+                  ? undefined
+                  : (startingAccount?.balance ?? 0) + 1,
+                minimumTestBalance: scheduledPlanChange
+                  ? undefined
+                  : (startingAccount?.testBalance ?? 0) + 1,
+                requireRefreshSuccess: wasSubscribed,
+                syncRevenueCatBeforeRefresh: true,
+                syncRevenueCatReason: "purchase confirmation",
+              }
+        )
       } catch (error) {
         if (!scheduledPlanChange) throw error
         console.warn(
@@ -1087,7 +1400,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                 <span class="text-sm font-medium">
                   {userQuery.isError
                     ? t(msg("Unavailable"))
-                    : formatSubscriptionStatus(account()?.subscriptionStatus)}
+                    : statusDisplayLabel()}
                 </span>
               </Show>
             }
@@ -1161,18 +1474,19 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                         <Show
                           when={currentPlan()}
                           fallback={
-                            <T>
-                              Plan tier: <Var>{account()?.planTier ?? 0}</Var>
-                            </T>
+                            activeV5PlanKey() ? (
+                              <>{v5PlanDisplayName(activeV5PlanKey()!)}</>
+                            ) : (
+                              <T>
+                                Plan tier: <Var>{account()?.planTier ?? 0}</Var>
+                              </T>
+                            )
                           }
                         >
                           {(plan) => (
                             <>
-                              {planTierDisplayName(
-                                plan().tierNumber,
-                                plan().title
-                              )}{" "}
-                              - {plan().periodText}
+                              {nativePlanDisplayName(plan())} -{" "}
+                              {plan().periodText}
                             </>
                           )}
                         </Show>
@@ -1186,6 +1500,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                       account(),
                       billingEnvironment()
                     ) ||
+                      !!testV5PlanKey() ||
                       hasRevenueCatOnlySubscription()) &&
                     !hasSubscription()
                   }
@@ -1206,19 +1521,20 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                         <Show
                           when={currentPlan()}
                           fallback={
-                            <T>
-                              Plan tier:{" "}
-                              <Var>{account()?.testPlanTier ?? 0}</Var>
-                            </T>
+                            testV5PlanKey() ? (
+                              <>{v5PlanDisplayName(testV5PlanKey()!)}</>
+                            ) : (
+                              <T>
+                                Plan tier:{" "}
+                                <Var>{account()?.testPlanTier ?? 0}</Var>
+                              </T>
+                            )
                           }
                         >
                           {(plan) => (
                             <>
-                              {planTierDisplayName(
-                                plan().tierNumber,
-                                plan().title
-                              )}{" "}
-                              - {plan().periodText}
+                              {nativePlanDisplayName(plan())} -{" "}
+                              {plan().periodText}
                             </>
                           )}
                         </Show>
@@ -1237,13 +1553,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                         <div class="mt-0.5 text-muted-foreground">
                           <T>
                             You'll switch to{" "}
-                            <Var>
-                              {planTierDisplayName(
-                                plan().tierNumber,
-                                plan().title
-                              )}
-                            </Var>{" "}
-                            - <Var>{plan().periodText}</Var> when your current
+                            <Var>{nativePlanDisplayName(plan())}</Var> -{" "}
+                            <Var>{plan().periodText}</Var> when your current
                             Apple subscription period ends.
                           </T>
                         </div>
@@ -1327,9 +1638,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                 const isCurrent = () => isCurrentPlan(plan)
                                 const statusLabel = () => planStatusLabel(plan)
                                 const tokenGrantLabel = () =>
-                                  formatSubscriptionTokenGrant(
-                                    plan.tierNumber,
-                                    plan.billingPeriod,
+                                  formatNativePlanTokenGrant(
+                                    plan,
+                                    resourceCatalogPlans(),
                                     t
                                   )
                                 return (
@@ -1349,16 +1660,21 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                   >
                                     <div class="flex items-start justify-between gap-3">
                                       <div>
-                                        <div class="text-xs font-medium uppercase text-muted-foreground">
-                                          <T>
-                                            Tier <Var>{plan.tierNumber}</Var>
-                                          </T>
-                                        </div>
+                                        <Show
+                                          when={
+                                            !isV5NativePlan(plan) &&
+                                            plan.tierNumber > 0
+                                          }
+                                        >
+                                          <div class="text-xs font-medium uppercase text-muted-foreground">
+                                            <T>
+                                              Legacy tier{" "}
+                                              <Var>{plan.tierNumber}</Var>
+                                            </T>
+                                          </div>
+                                        </Show>
                                         <div class="mt-1 text-sm font-semibold">
-                                          {planTierDisplayName(
-                                            plan.tierNumber,
-                                            plan.title
-                                          )}
+                                          {nativePlanDisplayName(plan)}
                                         </div>
                                         <div class="mt-2 text-2xl font-semibold tracking-tight">
                                           {formatPlanPriceText(
