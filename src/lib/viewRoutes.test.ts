@@ -357,4 +357,19 @@ describe("V2 primary destination routes", () => {
       memoriesTab: "map",
     })
   })
+
+  it("preserves new-chat on root while mapping legacy /chats and unknown paths to chat", () => {
+    expect(parsePathToView("/")).toMatchObject({
+      surface: "new-chat",
+      threadId: null,
+    })
+    expect(parsePathToView("/chats")).toMatchObject({
+      surface: "chat",
+      threadId: null,
+    })
+    expect(parsePathToView("/unknown-route")).toMatchObject({
+      surface: "chat",
+      threadId: null,
+    })
+  })
 })

@@ -27,9 +27,16 @@ const LEGACY_HOME_KEY_PREFIXES = [
 const MAX_SNAPSHOT_ITEMS = 5
 const MAX_SNAPSHOT_BYTES = 64 * 1024
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000
+const QUOTA_TRIM_RETRY_MS = 60 * 1000
 const TEMP_ID_PREFIXES = ["temp-", "pending-", "sending-", "remote-"]
 
-const lastWrittenSignatures = new Map<string, string>()
+interface LastWrittenState {
+  inputSignature: string
+  writtenSignature: string
+  quotaTrimmedAt: number | null
+}
+
+const lastWrittenStates = new Map<string, LastWrittenState>()
 
 function storageKeyFor(uid: string): string {
   const apiScope = getAPIBaseURL().replace(/[^a-z0-9]+/gi, "-")
@@ -177,7 +184,7 @@ export function writeMainFeedSnapshot(
     // persisted snapshot untouched, while a confirmed-empty feed clears stale
     // cached history instead of seeding an empty settled page.
     if (page.items.length === 0 && !page.nextCursor) {
-      lastWrittenSignatures.delete(key)
+      lastWrittenStates.delete(key)
       try {
         localStorage.removeItem(key)
       } catch {
@@ -194,19 +201,43 @@ export function writeMainFeedSnapshot(
     typeof page.nextCursor === "string" ? page.nextCursor : ""
   const effectiveCursor =
     persisted.length === page.items.length ? rawNextCursor : ""
-  const signature = `${persisted.length}:${persisted.map((item) => item.id).join(",")}:${page.items.length}:${effectiveCursor}`
-  if (lastWrittenSignatures.get(key) === signature) return
+  const inputSignature = `${persisted.length}:${persisted.map((item) => item.id).join(",")}:${page.items.length}:${effectiveCursor}`
+  const prev = lastWrittenStates.get(key)
+  if (prev && prev.inputSignature === inputSignature) {
+    if (
+      prev.quotaTrimmedAt === null ||
+      savedAt - prev.quotaTrimmedAt < QUOTA_TRIM_RETRY_MS
+    ) {
+      return
+    }
+  }
 
   // Trim oldest items from the head snapshot if a turn is unusually large or
   // storage quota is tight so the snapshot always fits within the fast-parse
   // budget. Clear nextCursor whenever any item from `page.items` is omitted so
   // pagination before live revalidation can never skip dropped history.
+  let hitQuota = false
   for (let count = persisted.length; count >= 1; count--) {
     const complete = count === page.items.length
+    const nextCursor = complete ? rawNextCursor : ""
+    const candidateSignature = `${count}:${persisted
+      .slice(0, count)
+      .map((item) => item.id)
+      .join(",")}:${page.items.length}:${nextCursor}`
+    if (hitQuota && prev?.writtenSignature === candidateSignature) {
+      // Quota still forced us back to the exact trimmed snapshot already on
+      // disk; extend the retry cooldown without rewriting the same payload.
+      lastWrittenStates.set(key, {
+        inputSignature,
+        writtenSignature: candidateSignature,
+        quotaTrimmedAt: savedAt,
+      })
+      return
+    }
     const payload: StoredMainFeedSnapshot = {
       version: 1,
       savedAt,
-      nextCursor: complete ? rawNextCursor : "",
+      nextCursor,
       items: persisted.slice(0, count),
     }
     let serialized: string
@@ -218,17 +249,23 @@ export function writeMainFeedSnapshot(
     if (serialized.length > MAX_SNAPSHOT_BYTES) continue
     try {
       localStorage.setItem(key, serialized)
-      lastWrittenSignatures.set(
-        key,
-        `${count}:${persisted
-          .slice(0, count)
-          .map((item) => item.id)
-          .join(",")}:${page.items.length}:${payload.nextCursor}`
-      )
+      lastWrittenStates.set(key, {
+        inputSignature,
+        writtenSignature: candidateSignature,
+        quotaTrimmedAt: hitQuota ? savedAt : null,
+      })
       return
     } catch {
       // Try a smaller snapshot if storage quota rejects this payload.
+      hitQuota = true
     }
+  }
+  if (hitQuota) {
+    lastWrittenStates.set(key, {
+      inputSignature,
+      writtenSignature: prev?.writtenSignature ?? "",
+      quotaTrimmedAt: savedAt,
+    })
   }
 }
 
@@ -239,9 +276,9 @@ export function writeMainFeedSnapshot(
 export function clearMainFeedSnapshot(uid: string): void {
   clearLegacyHomeSessions()
   if (!uid || typeof localStorage === "undefined") return
-  for (const cachedKey of [...lastWrittenSignatures.keys()]) {
+  for (const cachedKey of [...lastWrittenStates.keys()]) {
     if (uidFromSnapshotKey(cachedKey) === uid) {
-      lastWrittenSignatures.delete(cachedKey)
+      lastWrittenStates.delete(cachedKey)
     }
   }
   try {
@@ -257,7 +294,7 @@ export function clearMainFeedSnapshot(uid: string): void {
 }
 
 export function clearAllMainFeedSnapshots(): void {
-  lastWrittenSignatures.clear()
+  lastWrittenStates.clear()
   clearLegacyHomeSessions()
   if (typeof localStorage === "undefined") return
   try {

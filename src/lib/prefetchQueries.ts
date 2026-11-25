@@ -83,6 +83,9 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
           cursor,
           signal,
         })
+        if (getActiveAuth().currentUser?.uid !== uid) {
+          throw new Error("Active account changed during feed prefetch")
+        }
         if (!cursor) writeMainFeedSnapshot(uid, page)
         return page
       },
@@ -108,7 +111,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
       queryKey: ["tosStatus", uid],
       queryFn: () =>
         fetchDittoAPIOrThrow(
-          `/api/v2/users/${uid}/tos-status`,
+          `/api/v2/users/${encodeURIComponent(uid)}/tos-status`,
           TOSStatusPrefetchSchema
         ),
       staleTime: 0,

@@ -271,7 +271,6 @@ const requestMemories = () => {
   if (mainSurface() !== "memories") setActiveSubjectData(null)
   setMainSurface("memories")
 }
-const requestHome = requestMainAgent
 const requestThreadView = requestMainAgent
 
 /**
@@ -622,7 +621,6 @@ export {
   clearFileSuggestionReviewRequest,
   requestFriends,
   requestStudio,
-  requestHome,
   requestMainAgent,
   requestMemories,
   requestNewChat,

@@ -202,55 +202,85 @@ describe("mainFeedSnapshot", () => {
     expect(snapshot?.data.pages[0].nextCursor).toBe("")
   })
 
-  it("retries smaller snapshots when localStorage.setItem hits quota", () => {
+  it("retries smaller snapshots on quota, deduplicates during cooldown, and upgrades later", () => {
     const now = 1_700_000_000_000
+    const page = {
+      items: [makeMemory("pair-2", "Second"), makeMemory("pair-1", "First")],
+      nextCursor: "cursor-1",
+    }
     const originalSetItem = localStorage.setItem
     let attempts = 0
+    let rejectTwoItems = true
     localStorage.setItem = (k: string, v: string) => {
       attempts++
-      if (attempts === 1) {
+      if (rejectTwoItems && v.includes("pair-1")) {
         throw new DOMException("QuotaExceededError", "QuotaExceededError")
       }
       originalSetItem.call(localStorage, k, v)
     }
     try {
-      writeMainFeedSnapshot(
-        "user-1",
-        {
-          items: [
-            makeMemory("pair-2", "Second"),
-            makeMemory("pair-1", "First"),
-          ],
-          nextCursor: "cursor-1",
-        },
-        now
-      )
+      writeMainFeedSnapshot("user-1", page, now)
+      expect(attempts).toBe(2)
+
+      // Immediate repeated calls for the same page must not re-serialize or
+      // call localStorage.setItem while inside the quota retry cooldown.
+      writeMainFeedSnapshot("user-1", page, now + 1_000)
+      writeMainFeedSnapshot("user-1", page, now + 30_000)
+      expect(attempts).toBe(2)
+
+      // After the cooldown, if quota is still tight, only the full-size probe
+      // runs — the already-stored 1-item fallback is not written again.
+      writeMainFeedSnapshot("user-1", page, now + 60_000)
+      expect(attempts).toBe(3)
+
+      // Once quota pressure clears and cooldown elapses, the writer upgrades
+      // to the full snapshot.
+      rejectTwoItems = false
+      writeMainFeedSnapshot("user-1", page, now + 120_000)
+      expect(attempts).toBe(4)
+
+      // Once full snapshot is stored, subsequent identical calls are skipped.
+      writeMainFeedSnapshot("user-1", page, now + 240_000)
+      expect(attempts).toBe(4)
     } finally {
       localStorage.setItem = originalSetItem
     }
 
-    expect(attempts).toBe(2)
-    const snapshot = readMainFeedSnapshot("user-1", now)
-    expect(snapshot?.data.pages[0].items.map((m) => m.id)).toEqual(["pair-2"])
-    // Because pair-1 was trimmed by the quota retry, nextCursor must be empty.
-    expect(snapshot?.data.pages[0].nextCursor).toBe("")
-
-    // Once quota pressure clears, re-writing the same page must not be skipped
-    // by a stale full-page signature: it should upgrade to the full snapshot.
-    writeMainFeedSnapshot(
-      "user-1",
-      {
-        items: [makeMemory("pair-2", "Second"), makeMemory("pair-1", "First")],
-        nextCursor: "cursor-1",
-      },
-      now + 1000
-    )
-    const upgraded = readMainFeedSnapshot("user-1", now + 1000)
+    const upgraded = readMainFeedSnapshot("user-1", now + 120_000)
     expect(upgraded?.data.pages[0].items.map((m) => m.id)).toEqual([
       "pair-2",
       "pair-1",
     ])
     expect(upgraded?.data.pages[0].nextCursor).toBe("cursor-1")
+  })
+
+  it("deduplicates repeated oversized (>64 KiB) trimmed writes without retrying", () => {
+    const now = 1_700_000_000_000
+    const largePage = {
+      items: [
+        makeMemory("pair-2", "Recent"),
+        makeMemory("pair-1", "x".repeat(40 * 1024)),
+      ],
+      nextCursor: "cursor-1",
+    }
+    const originalSetItem = localStorage.setItem
+    let writes = 0
+    localStorage.setItem = (k: string, v: string) => {
+      writes++
+      originalSetItem.call(localStorage, k, v)
+    }
+    try {
+      writeMainFeedSnapshot("user-1", largePage, now)
+      expect(writes).toBe(1)
+      // Deterministic size-cap trim never changes for the same page.
+      writeMainFeedSnapshot("user-1", largePage, now + 120_000)
+      expect(writes).toBe(1)
+    } finally {
+      localStorage.setItem = originalSetItem
+    }
+    const snapshot = readMainFeedSnapshot("user-1", now)
+    expect(snapshot?.data.pages[0].items.map((m) => m.id)).toEqual(["pair-2"])
+    expect(snapshot?.data.pages[0].nextCursor).toBe("")
   })
 
   it("removes legacy Home session and layout keys during cleanup", () => {

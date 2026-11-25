@@ -330,9 +330,12 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
         memoriesTab: null,
       }
     default:
-      // "" (root) and any unrecognized path open Main Ditto's conversation.
+      // Root "/" preserves the new-chat / chat-directory surface on replay and
+      // browser navigation (initial app launch at "/" is routed to Main by
+      // ViewUrlSync via openMainLaunch). Legacy aliases such as "/chats" and
+      // unrecognized non-root paths open Main Ditto's conversation.
       return {
-        surface: "chat",
+        surface: pathname.replace(/\/+$/, "") === "" ? "new-chat" : "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,

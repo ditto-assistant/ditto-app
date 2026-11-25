@@ -62,7 +62,7 @@ vi.mock("@/hooks/useAuth", () => ({
         ? {
             uid: "user-1",
             emailVerified: emailVerified(),
-            providerData: [],
+            providerData: [{ providerId: "password" }],
             tokenRevision: tokenRevision(),
           }
         : null,
@@ -415,7 +415,7 @@ describe("ViewUrlSync", () => {
     expect(pendingAgentThread()).toBeNull()
     setPathname("/")
     flush()
-    await waitFor(() => expect(mainSurface()).toBe("chat"))
+    await waitFor(() => expect(mainSurface()).toBe("new-chat"))
     flush()
     expect(pendingAgentThread()).toBeNull()
   })
