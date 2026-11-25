@@ -1,10 +1,30 @@
-import { type HomeTurnRecord, parseHomeTurnRecord } from "@/lib/homeSession"
+import { z } from "zod"
+
+const homeTurnCardPanelSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  layout: z.string().default("brief"),
+  body: z.string().optional(),
+})
+
+const homeTurnCardPlanSchema = z.object({
+  message: z.string().default(""),
+  panels: z.array(homeTurnCardPanelSchema),
+})
+
+const homeTurnRecordSchema = z.object({
+  plan: homeTurnCardPlanSchema,
+})
+
+export type HomeTurnCardPanel = z.infer<typeof homeTurnCardPanelSchema>
+export type HomeTurnCardPlan = z.infer<typeof homeTurnCardPlanSchema>
+export type HomeTurnRecord = z.infer<typeof homeTurnRecordSchema>
 
 /**
- * The cards of a Home turn in Main's chat (DITTO-3053): a `ditto_card` part
- * whose content is `{kind: "home_panels", data}`, `data` being the turn as
- * Home stores it. Null for any other card or a malformed one, in which case
- * the turn's text part is drawn instead.
+ * Historical cards of a Home turn saved in Main's chat (DITTO-3053): a
+ * `ditto_card` part whose content is `{kind: "home_panels", data}`. Null for
+ * any other card or a malformed one, in which case the turn's text part is
+ * drawn instead.
  */
 export function homeTurnCardRecord(content: string): HomeTurnRecord | null {
   let card: unknown
@@ -19,5 +39,8 @@ export function homeTurnCardRecord(content: string): HomeTurnRecord | null {
     (card as { kind?: unknown }).kind !== "home_panels"
   )
     return null
-  return parseHomeTurnRecord((card as { data?: unknown }).data)
+  const parsed = homeTurnRecordSchema.safeParse(
+    (card as { data?: unknown }).data
+  )
+  return parsed.success ? parsed.data : null
 }

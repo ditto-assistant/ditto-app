@@ -204,7 +204,7 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
       }
     case "studio":
       return {
-        surface: studioPreviewEnabled ? "studio" : "new-chat",
+        surface: studioPreviewEnabled ? "studio" : "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -318,15 +318,15 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
         }
       }
       return {
-        surface: "new-chat",
+        surface: "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
       }
     default:
-      // "" (root) and any unrecognized path resolve to the home surface.
+      // "" (root) and any unrecognized path open Main Ditto's conversation.
       return {
-        surface: "new-chat",
+        surface: "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,

@@ -1,5 +1,3 @@
-import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
-import { homeMainConceptEnabled } from "@/lib/homeMainConcept"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -245,11 +243,6 @@ import {
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
-import {
-  homeSurfaceView,
-  useConversationalOnboarding,
-  useTermsSendState,
-} from "@/components/onboarding/conversationalOnboardingState"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ConnectorChatSkeleton } from "@/components/shell/ConnectorChatSkeleton"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
@@ -517,13 +510,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
-    !(
-      !homeMainConceptEnabled &&
-      homeChatPreviewEnabled &&
-      showHome() &&
-      !activeThreadId() &&
-      !pendingAgentThread()
-    ) &&
     !localSelection() &&
     shouldShowComposer(
       mainSurface(),
@@ -1504,69 +1490,45 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
-  // DITTO-3082: Home IS Main's conversation (opt out with ?homeConcept=0).
-  // Landing on Home (cold start, the Home button, a /home link) opens Main's
-  // real chat instead of the dashboard, and the dashboard becomes Ditto's
-  // opening turn at the latest end of that feed.
+  // DITTO-3082: Main's conversation carries Ditto's opening turn at the latest
+  // end of the feed once Main's feed has settled.
   const [homeOpening, setHomeOpening] = createSignal<{
     feed: string
     afterKey: string
   } | null>(null)
-  let landingOnMain: () => boolean = () => false
-  if (homeMainConceptEnabled) {
-    const onboardingPhase = useConversationalOnboarding()
-    const termsSendState = useTermsSendState()
-    landingOnMain = () =>
-      showHome() &&
-      !activeThreadId() &&
-      homeSurfaceView({
-        pendingThread: !!pendingAgentThread(),
-        phase: onboardingPhase(),
-        terms: termsSendState(),
-      }) === "dashboard"
-    createEffect(landingOnMain, (shouldLand) => {
-      if (!shouldLand) return
-      // Each arrival at Home is a fresh opening turn at the latest end.
-      setHomeOpening(null)
-      setReserveLatestTurn(false)
-      surfaceCoordinator.openMainAgent()
-    })
-    // Anchor the turn after the latest row once Main's feed has settled, so
-    // a refetch that adds newer rows cannot land them below it, and turns
-    // sent afterwards do. When Main is empty, leave the anchor unset so
-    // non-local history arriving later can still anchor, while a locally sent
-    // first message (reserveLatestTurn / streamingAssistant) never summons
-    // the opening turn underneath it.
-    createEffect(
-      () => {
-        if (activeThreadId() || mainSurface() !== "chat") return null
-        if (
-          isLoading() ||
-          conversationHistory.isFetching() ||
-          conversationHistory.isError() ||
-          !conversationHistory.hasCachedFeed()
-        )
-          return null
-        const key = feedKey()
-        if (homeOpening()?.feed === key) return null
-        const latest = displayMessages().at(-1)
-        if (!latest) return null
-        if (reserveLatestTurn() || !!streamingAssistant()) return null
-        return {
-          feed: key,
-          afterKey: turnRowKey(latest.id),
-        }
-      },
-      (next) => {
-        if (next) setHomeOpening(next)
+  // Anchor the turn after the latest row once Main's feed has settled, so
+  // a refetch that adds newer rows cannot land them below it, and turns
+  // sent afterwards do. When Main is empty, leave the anchor unset so
+  // non-local history arriving later can still anchor, while a locally sent
+  // first message (reserveLatestTurn / streamingAssistant) never summons
+  // the opening turn underneath it.
+  createEffect(
+    () => {
+      if (activeThreadId() || mainSurface() !== "chat") return null
+      if (
+        isLoading() ||
+        conversationHistory.isFetching() ||
+        conversationHistory.isError() ||
+        !conversationHistory.hasCachedFeed()
+      )
+        return null
+      const key = feedKey()
+      if (homeOpening()?.feed === key) return null
+      const latest = displayMessages().at(-1)
+      if (!latest) return null
+      if (reserveLatestTurn() || !!streamingAssistant()) return null
+      return {
+        feed: key,
+        afterKey: turnRowKey(latest.id),
       }
-    )
-  }
+    },
+    (next) => {
+      if (next) setHomeOpening(next)
+    }
+  )
   const homeOpeningAfterKey = (): string | null | undefined => {
     const opening = homeOpening()
-    return homeMainConceptEnabled &&
-      !activeThreadId() &&
-      opening?.feed === feedKey()
+    return !activeThreadId() && opening?.feed === feedKey()
       ? opening.afterKey
       : undefined
   }
@@ -2105,7 +2067,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               */}
                     <Loading fallback={<ConversationSkeleton />}>
                       <Switch>
-                        <Match when={showLoadingSkeleton() || landingOnMain()}>
+                        <Match when={showLoadingSkeleton()}>
                           <ConversationSkeleton />
                         </Match>
 

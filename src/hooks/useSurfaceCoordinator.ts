@@ -216,16 +216,6 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     return main.mainThreadId === "main" ? null : main.mainThreadId
   }
 
-  const openChatDirectory = (): void => {
-    {
-      closeFriendSearch()
-      showChat()
-      setActiveThreadId(null)
-      clearPendingAgentThread()
-      requestNewChat()
-    }
-  }
-
   const openMainAgent = (): void => {
     closeFriendSearch()
     const main = mainIdentity()
@@ -239,6 +229,10 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     if (main.mainThreadId === "main") setActiveThreadId(null)
     else setActiveThreadId(main.mainThreadId, { resolvedIn: main.resolvedIn })
     requestMainAgent()
+  }
+
+  const openChatDirectory = (): void => {
+    openMainAgent()
   }
 
   const openThread = (threadId: string): void => {

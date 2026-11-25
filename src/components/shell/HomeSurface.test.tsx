@@ -20,9 +20,6 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
-vi.mock("@/components/continuity/ContinueHome", () => ({
-  default: () => <section aria-label="Your home">Your ongoing work</section>,
-}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => threadState.activeThreadId,
@@ -124,26 +121,23 @@ describe("EmptyThread", () => {
 })
 
 describe("HomeSurface", () => {
-  it("renders continuity home without creating a draft", async () => {
+  it("renders the clean chat hero directly without creating a draft or showing the deprecated home dashboard", () => {
     render(() => <HomeSurface />)
-    expect(
-      await screen.findByRole("region", { name: "Your home" })
-    ).toBeVisible()
+    expect(screen.getByRole("region", { name: "Chats home" })).toBeVisible()
+    expect(screen.queryByRole("region", { name: "Your home" })).toBeNull()
+    expect(screen.getByTestId("chat-empty-hero")).toBeVisible()
     expect(pendingAgentThread()).toBeFalsy()
   })
 
   it.each([
     { agentId: "main", agentName: "Main Ditto" },
     { agentId: "research", agentName: "Research agent" },
-  ])(
-    "a pending draft for $agentId shows the clean chat hero",
-    (agent) => {
-      startNewAgentThread(agent)
-      flush()
-      render(() => <HomeSurface />)
-      expect(screen.getByRole("region", { name: "Chats home" })).toBeVisible()
-      expect(screen.queryByRole("region", { name: "Your home" })).toBeNull()
-      expect(screen.getByTestId("chat-empty-hero")).toBeVisible()
-    }
-  )
+  ])("a pending draft for $agentId shows the clean chat hero", (agent) => {
+    startNewAgentThread(agent)
+    flush()
+    render(() => <HomeSurface />)
+    expect(screen.getByRole("region", { name: "Chats home" })).toBeVisible()
+    expect(screen.queryByRole("region", { name: "Your home" })).toBeNull()
+    expect(screen.getByTestId("chat-empty-hero")).toBeVisible()
+  })
 })

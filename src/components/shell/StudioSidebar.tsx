@@ -44,7 +44,6 @@ import { useShellChrome } from "@/components/onboarding/conversationalOnboarding
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
 import { msg, T, useT } from "@/i18n"
@@ -99,9 +98,6 @@ export default function StudioSidebar(props: {
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const showChatHistory = () => shouldShowChatHistory(mainSurface())
-  // Home is the new-chat surface with no agent draft pending (Shell's
-  // isContinueHome).
-  const onHome = () => mainSurface() === "new-chat" && !pendingAgentThread()
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -113,7 +109,7 @@ export default function StudioSidebar(props: {
           class="studio-brand"
           type="button"
           aria-label={t(msg("Ditto home"))}
-          onClick={() => navigate(surfaces.openChatDirectory)}
+          onClick={() => navigate(surfaces.openMainAgent)}
         >
           <Wordmark label="Ditto" />
           <AppMark size={28} />
@@ -139,20 +135,6 @@ export default function StudioSidebar(props: {
           <BrandIcon name="sidebar" />
         </button>
       </header>
-      {/* Inside a chat on a phone the header has no Home control, so the
-          pane is the way back (DITTO-2665). Same action as the wordmark. */}
-      <button
-        type="button"
-        class="studio-create studio-home-entry"
-        aria-label={t(msg("Home"))}
-        aria-current={onHome() ? "page" : undefined}
-        onClick={() => navigate(surfaces.openChatDirectory)}
-      >
-        <BrandIcon name="home" />
-        <span>
-          <T>Home</T>
-        </span>
-      </button>
       {/* One chat per agent under fold_threads (DITTO-2110). */}
       <Show when={!threadsFolded()}>
         <button

@@ -131,9 +131,11 @@ describe("ViewUrlSync", () => {
     setTokenRevision(1)
     flush()
     expect(pendingAgentThread()).toBe(initial)
+    setMainSurface("new-chat")
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     flush()
     const chosen = pendingAgentThread()
+    navigate.mockClear()
     setTokenRevision(2)
     flush()
     setAuthPending(true)
@@ -148,22 +150,22 @@ describe("ViewUrlSync", () => {
   })
 
   it.each(["/"])(
-    "opens %s as Home without creating a draft on launch",
+    "opens %s directly in Main chat without creating a draft on launch",
     (path) => {
       setPathname(path)
       flush()
       setSearch("")
       flush()
       render(() => <ViewUrlSync />)
-      // Home has no pending agent target and does not create a server thread.
+      // Main launch has no pending agent target and does not create a server thread.
       flush()
       expect(pendingAgentThread()).toBeNull()
       flush()
       expect(threadId()).toBeNull()
       flush()
-      expect(mainSurface()).toBe("new-chat")
+      expect(mainSurface()).toBe("chat")
       flush()
-      expect(pathname()).toBe("/")
+      expect(pathname()).toBe("/chat")
     }
   )
 
@@ -210,7 +212,7 @@ describe("ViewUrlSync", () => {
     setEmailVerified(true)
     flush()
     expect(pendingAgentThread()).toBeNull()
-    expect(mainSurface()).toBe("new-chat")
+    expect(mainSurface()).toBe("chat")
     expect(window.__dittoInitialViewHydrated).toBe(true)
   })
 
@@ -238,7 +240,7 @@ describe("ViewUrlSync", () => {
     flush()
     expect(pendingAgentThread()).toBeNull()
     flush()
-    expect(mainSurface()).toBe("new-chat")
+    expect(mainSurface()).toBe("chat")
   })
 
   it("preserves an already chosen draft target and open notifications", () => {
@@ -266,7 +268,7 @@ describe("ViewUrlSync", () => {
     render(() => <ViewUrlSync />)
     flush()
     expect(pendingAgentThread()).toBeNull()
-    expect(mainSurface()).toBe("new-chat")
+    expect(mainSurface()).toBe("chat")
     flush()
     expect(navigate).not.toHaveBeenCalled()
     setMainSurface("files")
@@ -410,12 +412,12 @@ describe("ViewUrlSync", () => {
     expect(pendingAgentThread()).toBeNull()
     setPathname("/")
     flush()
-    await waitFor(() => expect(mainSurface()).toBe("new-chat"))
+    await waitFor(() => expect(mainSurface()).toBe("chat"))
     flush()
     expect(pendingAgentThread()).toBeNull()
   })
 
-  it("lets an empty-Main user return to the agent directory without a draft taking over", async () => {
+  it("lets an empty-Main user return to Main without a draft taking over", async () => {
     setPathname("/chat")
     flush()
     let surfaces!: ReturnType<typeof useSurfaceCoordinator>
@@ -429,14 +431,13 @@ describe("ViewUrlSync", () => {
     flush()
     expect(mainSurface()).toBe("chat")
     surfaces.openChatDirectory()
-    await waitFor(() => expect(pathname()).toBe("/"))
     flush()
-    expect(mainSurface()).toBe("new-chat")
+    expect(mainSurface()).toBe("chat")
     flush()
     expect(pendingAgentThread()).toBeNull()
     surfaces.openPrimary("chats")
     flush()
-    expect(mainSurface()).toBe("new-chat")
+    expect(mainSurface()).toBe("chat")
     flush()
     expect(pendingAgentThread()).toBeNull()
   })

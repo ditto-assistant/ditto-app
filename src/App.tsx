@@ -15,8 +15,6 @@ import PinchTextScale from "@/components/PinchTextScale"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
-// Capture explicit preview entry before auth routing drops the landing query.
-import "@/lib/homeChatPreview"
 import {
   applyPlatformClasses,
   getPlatformInfo,
@@ -77,12 +75,6 @@ const UpdateNotificationWrapper = () => {
 // Captured at module load: the tree is fixed for the session. Internal
 // navigation from the onboarding shell to the main app uses a hard reload
 // via OnboardingApp's `*` route fallback, so the right tree always mounts.
-const FullApp = lazy(() => import("./FullApp"))
-const OnboardingApp = lazy(() => import("./OnboardingApp"))
-const StudioPrototype = import.meta.env.VITE_SIMULATOR
-  ? lazy(() => import("./simulator/studio/StudioPrototype"))
-  : null
-
 const isOnboardingEntry =
   typeof window !== "undefined" &&
   (window.location.pathname.startsWith("/mcp") ||
@@ -93,6 +85,16 @@ const isStudioPrototypeEntry =
   import.meta.env.VITE_SIMULATOR &&
   typeof window !== "undefined" &&
   window.location.pathname === "/studio-prototype"
+
+// Start fetching the active shell chunk immediately at module evaluation so it
+// downloads in parallel with provider setup instead of waiting for first render.
+const preloadFullApp =
+  !isOnboardingEntry && !isStudioPrototypeEntry ? import("./FullApp") : null
+const FullApp = lazy(() => preloadFullApp ?? import("./FullApp"))
+const OnboardingApp = lazy(() => import("./OnboardingApp"))
+const StudioPrototype = import.meta.env.VITE_SIMULATOR
+  ? lazy(() => import("./simulator/studio/StudioPrototype"))
+  : null
 
 function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return

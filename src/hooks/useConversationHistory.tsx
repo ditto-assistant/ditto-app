@@ -82,6 +82,10 @@ import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setPersonalMainIsEmpty } from "@/hooks/usePendingAgentThread"
 import { type AutoDecision, parseAutoDecision } from "@/lib/autoDecision"
+import {
+  readMainFeedSnapshot,
+  writeMainFeedSnapshot,
+} from "@/lib/mainFeedSnapshot"
 import type { JSX } from "@solidjs/web"
 
 // Conversation feed cache lifetimes. See the query options for the rationale.
@@ -1744,9 +1748,47 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         reachesConversationBoundary(page, through)
       ) {
         attempt?.set(JSON.stringify(pageParam ?? ""), readSequence)
+        if (
+          graphID === "" &&
+          sessionID === "main" &&
+          !excludeConnectorBatches &&
+          !(typeof param === "object" && param
+            ? param.cursor
+            : String(param || ""))
+        ) {
+          writeMainFeedSnapshot(uid, result)
+        }
         return result
       }
       cursor = page.nextCursor
+    }
+  }
+
+  // Synchronously seed Personal Main's head page from the compact localStorage
+  // snapshot before the query observer attaches, if neither IndexedDB nor
+  // auth prefetch has populated it yet. That lets the main chat feed paint on
+  // frame 0 while the network fetch refreshes in the background.
+  {
+    const initialUid = untrack(() => user()?.uid ?? "")
+    const initialGraphID = untrack(() => activeConversationGraphID())
+    const initialSessionID = untrack(() => currentConversationSessionId())
+    if (initialUid && initialGraphID === "" && initialSessionID === "main") {
+      const initialKey = conversationKeys.list(
+        initialUid,
+        initialGraphID,
+        initialSessionID
+      )
+      if (
+        initialKey[4] !== "connector-private" &&
+        queryClient.getQueryData(initialKey) === undefined
+      ) {
+        const mainSnapshot = readMainFeedSnapshot(initialUid)
+        if (mainSnapshot) {
+          queryClient.setQueryData(initialKey, mainSnapshot.data, {
+            updatedAt: mainSnapshot.savedAt,
+          })
+        }
+      }
     }
   }
 

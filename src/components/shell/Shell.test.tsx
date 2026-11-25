@@ -2183,7 +2183,7 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByText("File actions")).toBeInTheDocument()
   })
 
-  it("opens the Ditto pane from Home's own header control on narrow screens", async () => {
+  it("opens the Ditto pane from the narrow header control without a deprecated Home menu", async () => {
     setIsDesktop(false)
     flush()
     mocks.mainSurface = "new-chat"
@@ -2192,8 +2192,8 @@ describe("Shell desktop sidebar", () => {
 
     const header = screen.getByRole("banner")
     expect(
-      within(header).getByRole("button", { name: "Home menu" })
-    ).toBeInTheDocument()
+      within(header).queryByRole("button", { name: "Home menu" })
+    ).toBeNull()
     const trigger = within(header).getByRole("button", {
       name: "Open app menu",
     })

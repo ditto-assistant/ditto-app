@@ -274,7 +274,13 @@ export default function HomeScreen() {
             <div class="flex h-full min-h-0 flex-col">
               {/* Each one links to /onboarding, out of the setup chat:
                   not while it holds (DITTO-2778). */}
-              <Show when={location.pathname === "/" && !settingsHeld()}>
+              <Show
+                when={
+                  (location.pathname === "/" ||
+                    location.pathname === "/chat") &&
+                  !settingsHeld()
+                }
+              >
                 <div class="shrink-0 px-4">
                   <PendingOnboardingSetups />
                 </div>
