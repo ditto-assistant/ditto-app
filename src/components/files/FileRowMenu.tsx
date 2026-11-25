@@ -6,7 +6,7 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
-import { getArtifactKindLabel } from "@/lib/artifactTypes"
+import { getArtifactKindLabel, isAudioArtifact } from "@/lib/artifactTypes"
 import { formatTimestamp } from "@/lib/time"
 import {
   DropdownMenu,
@@ -77,7 +77,9 @@ export default function FileRowMenu(props: {
   }
 
   const downloadURL = (): string =>
-    props.artifact.downloadURL || props.artifact.fileURL || ""
+    isAudioArtifact(props.artifact)
+      ? ""
+      : props.artifact.downloadURL || props.artifact.fileURL || ""
 
   const copyPath = async (): Promise<void> => {
     const path = props.artifact.path || props.artifact.title || ""

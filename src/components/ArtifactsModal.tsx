@@ -139,6 +139,7 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
+import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
 import {
   artifactImageLinksFromMarkdown,
   type ArtifactImageURLLoader,
@@ -3477,6 +3478,7 @@ const HippiusBucketArtifactViewer: Component<{
                       canEdit={
                         canEdit() && activeViewMode(artifact()) === "edit"
                       }
+                      canDownloadAudio={true}
                       twoPane
                       readerMode={false}
                     />
@@ -8521,10 +8523,11 @@ ${instruction}`
                           </Button>
                         </Show>
                         <Show
-                          when={canDownloadArtifactFile(
-                            artifact,
-                            draftContent()
-                          )}
+                          when={
+                            canDownloadArtifactFile(artifact, draftContent()) &&
+                            (!isAudioArtifact(artifact) ||
+                              activeGraph().canAdminister === true)
+                          }
                         >
                           <Button
                             size="sm"
@@ -8540,7 +8543,12 @@ ${instruction}`
                             </span>
                           </Button>
                         </Show>
-                        <Show when={getArtifactOpenURL(artifact)}>
+                        <Show
+                          when={
+                            !isAudioArtifact(artifact) &&
+                            getArtifactOpenURL(artifact)
+                          }
+                        >
                           <Button
                             size="sm"
                             variant="ghost"
@@ -9596,6 +9604,7 @@ ${instruction}`
                       editorRestoreToken={editorRestoreToken()}
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
+                      canDownloadAudio={activeGraph().canAdminister === true}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
                       imageVersions={selectedImageVersions()}
@@ -12045,6 +12054,7 @@ export const ArtifactBody: Component<{
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   canEdit: boolean
+  canDownloadAudio?: boolean
   editorRestoreToken: number
   imageHydrationToken: number
   editorFocusToken: number
@@ -12066,6 +12076,7 @@ export const ArtifactBody: Component<{
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const activeKgID = useActiveGraphKgID()
+  const canDownloadAudio = () => props.canDownloadAudio === true
   const fileDownload = useArtifactFileDownload({ entry: "artifact_body" })
   const downloadFile = () => fileDownload.download(props.artifact)
   const downloading = () => fileDownload.downloading(props.artifact.id)
@@ -12503,12 +12514,20 @@ export const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      <Match when={displayKind() === "audio" && audioURL()}>
-        <ArtifactAudioPreview
-          url={audioURL()}
-          openURL={audioOpenURL()}
-          onDownload={() => void downloadFile()}
+      <Match when={displayKind() === "audio"}>
+        <ArtifactAudioPlayer
+          agentId={props.artifact.agentId}
+          artifactId={props.artifact.id}
+          kg={activeKgID()}
           filename={audioFilename()}
+          contentType={
+            props.attachment?.contentType || props.artifact.contentType
+          }
+          canDownload={canDownloadAudio()}
+          downloading={downloading()}
+          onDownload={
+            canDownloadAudio() ? () => void downloadFile() : undefined
+          }
         />
       </Match>
       <Match when={displayKind() === "audio" && props.readLoading}>

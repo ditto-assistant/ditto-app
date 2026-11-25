@@ -48,11 +48,13 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
+  mintStreamToken: vi.fn(),
   releaseWorkbook: undefined as (() => void) | undefined,
   refetch: vi.fn(),
   openImage: vi.fn(),
   viewMemory: vi.fn(),
   activeKgIDAccessor: vi.fn<() => string | undefined>(),
+  canAdministerAccessor: vi.fn<() => boolean>(),
   userAccessor: vi.fn<() => { uid: string }>(),
   read: {
     data: undefined as unknown,
@@ -100,6 +102,7 @@ vi.mock("@/hooks/useArtifactFileDownload", () => ({
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
   readAgentArtifact: mocks.readArtifact,
+  mintAgentArtifactStreamToken: mocks.mintStreamToken,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -116,6 +119,15 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => mocks.activeKgIDAccessor,
+  useActiveGraphState: () => () => ({
+    alias: mocks.activeKgIDAccessor() ? "space" : "main",
+    kgID: mocks.activeKgIDAccessor() ?? "",
+    status: mocks.activeKgIDAccessor() ? "resolved" : "main",
+    label: mocks.activeKgIDAccessor() ? "Space" : "Personal Space",
+    canWrite: mocks.canAdministerAccessor(),
+    canAdminister: mocks.canAdministerAccessor(),
+    ready: mocks.activeKgIDAccessor() !== undefined,
+  }),
 }))
 
 vi.mock("@/hooks/useFriends", () => ({
@@ -309,8 +321,19 @@ describe("FilePreview", () => {
     mocks.update.mockReset()
     mocks.update.mockResolvedValue({ ...artifact, revision: 4 })
     mocks.readArtifact.mockReset()
+    mocks.mintStreamToken.mockReset()
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "https://api.example.test/api/v5/artifact-streams/test-token",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: true,
+      contentType: "audio/mp4",
+      sizeBytes: 4096,
+    })
     mocks.activeKgIDAccessor.mockReset()
     mocks.activeKgIDAccessor.mockReturnValue("")
+    mocks.canAdministerAccessor.mockReset()
+    mocks.canAdministerAccessor.mockReturnValue(true)
   })
   afterEach(() => {
     cleanup()
@@ -342,14 +365,77 @@ describe("FilePreview", () => {
     ))
     await waitFor(() => expect(document.querySelector(tag)).not.toBeNull())
     const media = document.querySelector(tag)!
-    expect(media).toHaveAttribute("src", file.downloadURL)
-    expect(media).toHaveAttribute("controls")
+    if (tag === "video") {
+      expect(media).toHaveAttribute("src", file.downloadURL)
+      expect(media).toHaveAttribute("controls")
+      expect(media).toHaveAttribute("playsinline")
+    } else {
+      await waitFor(() =>
+        expect(media).toHaveAttribute(
+          "src",
+          "https://api.example.test/api/v5/artifact-streams/test-token"
+        )
+      )
+      expect(media).not.toHaveAttribute("src", file.downloadURL)
+      expect(media).toHaveAttribute("controlslist", "nodownload noplaybackrate")
+      expect(
+        screen.getByRole("slider", { name: /audio progress/i })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("group", { name: /playback speed/i })
+      ).toBeInTheDocument()
+    }
     expect(media).toHaveAttribute("preload", "metadata")
     expect(media).not.toHaveAttribute("autoplay")
     expect(
       document.querySelector(tag === "video" ? "audio" : "video")
     ).toBeNull()
-    if (tag === "video") expect(media).toHaveAttribute("playsinline")
+  })
+
+  it("hides Download and Open in new tab actions for non-admin Space viewers on audio artifacts", async () => {
+    mocks.activeKgIDAccessor.mockReturnValue("app_course_owner")
+    mocks.canAdministerAccessor.mockReturnValue(false)
+    mocks.mintStreamToken.mockResolvedValue({
+      streamURL: "https://api.example.test/api/v5/artifact-streams/viewer-tok",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      ttlSeconds: 300,
+      canDownload: false,
+      contentType: "audio/mpeg",
+      sizeBytes: 159_383_552,
+    })
+    const file = {
+      ...artifact,
+      title: "Lecture 1",
+      path: "course/lecture-1.mp3",
+      artifactType: "attachment",
+      fileType: "mp3",
+      contentType: "audio/mpeg",
+      editable: false,
+      downloadURL: "",
+      previewURL: "",
+      fileURL: "",
+    }
+    mocks.read.data = { artifact: file, content: "", revision: 1 }
+    render(() => (
+      <FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() =>
+      expect(document.querySelector("audio")).toHaveAttribute(
+        "src",
+        "https://api.example.test/api/v5/artifact-streams/viewer-tok"
+      )
+    )
+    expect(screen.queryByRole("button", { name: /^download$/i })).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /more file actions/i })
+    )
+    expect(screen.queryByRole("menuitem", { name: /download/i })).toBeNull()
+    expect(
+      screen.queryByRole("menuitem", { name: /open in new tab/i })
+    ).toBeNull()
   })
 
   it("labels read-MIME-only generic video as Video in actual file details", async () => {

@@ -41,6 +41,7 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
+import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
 import {
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
@@ -88,7 +89,7 @@ import {
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -235,7 +236,11 @@ export default function FilePreview(props: {
     createSignal(0)
 
   const { sessions } = useThreads()
+  const activeGraph = useActiveGraphState()
   const activeKgID = useActiveGraphKgID()
+  const canDownloadAudio = createMemo(
+    () => activeGraph().canAdminister === true
+  )
   const { user: authUser } = useAuth()
   const initialPrincipalScope = JSON.stringify([authUser()?.uid, activeKgID()])
   const { viewMemory } = useMemoryViewer()
@@ -1537,19 +1542,21 @@ export default function FilePreview(props: {
                   </span>
                 </button>
               </Show>
-              <button
-                type="button"
-                class="preview-ribbon-action preview-download"
-                aria-label={t(msg("Download"))}
-                title={t(msg("Download"))}
-                onClick={() => void download()}
-                disabled={fileDownload.downloading(artifact()?.id ?? "")}
-              >
-                <BrandIcon name="down" />
-                <span>
-                  <T>Download</T>
-                </span>
-              </button>
+              <Show when={displayKind() !== "audio" || canDownloadAudio()}>
+                <button
+                  type="button"
+                  class="preview-ribbon-action preview-download"
+                  aria-label={t(msg("Download"))}
+                  title={t(msg("Download"))}
+                  onClick={() => void download()}
+                  disabled={fileDownload.downloading(artifact()?.id ?? "")}
+                >
+                  <BrandIcon name="down" />
+                  <span>
+                    <T>Download</T>
+                  </span>
+                </button>
+              </Show>
             </Show>
           </div>
           <Show when={!isDesktop()}>
@@ -1734,13 +1741,15 @@ export default function FilePreview(props: {
                 />
               )}
             </Show>
-            <DrawerAction
-              icon={<Download size={16} aria-hidden="true" />}
-              label="Download"
-              disabled={fileDownload.downloading(artifact()?.id ?? "")}
-              onSelect={() => void download()}
-            />
-            <Show when={openURL()}>
+            <Show when={displayKind() !== "audio" || canDownloadAudio()}>
+              <DrawerAction
+                icon={<Download size={16} aria-hidden="true" />}
+                label="Download"
+                disabled={fileDownload.downloading(artifact()?.id ?? "")}
+                onSelect={() => void download()}
+              />
+            </Show>
+            <Show when={displayKind() !== "audio" && openURL()}>
               {(url) => (
                 <DrawerAction
                   icon={<ExternalLink size={16} aria-hidden="true" />}
@@ -2003,6 +2012,10 @@ export default function FilePreview(props: {
                 displayKind={displayKind()}
                 plainText={isPlainText()}
                 docxEnabled={docxEnabled()}
+                kg={activeKgID()}
+                canDownloadAudio={canDownloadAudio()}
+                downloadingAudio={fileDownload.downloading(file().id)}
+                onDownloadAudio={() => void download()}
                 onBack={props.onBack}
                 onOpenImage={(src) =>
                   handleImageClick(src, {
@@ -2134,6 +2147,10 @@ function ArtifactPreview(props: {
   displayKind: ReturnType<typeof artifactDisplayKind> | "markdown"
   plainText: boolean
   docxEnabled: boolean
+  kg?: string
+  canDownloadAudio?: boolean
+  downloadingAudio?: boolean
+  onDownloadAudio?: () => void
   onBack?: () => void
   onOpenImage: (src: string) => void
 }) {
@@ -2288,14 +2305,27 @@ function ArtifactPreview(props: {
           />
         </div>
       </Match>
-      <Match when={props.displayKind === "audio" && !!openURL()}>
-        <div class="audio-preview">
-          <BrandIcon name="audio" />
-          <strong>
-            {props.artifact.title || props.artifact.originalFilename}
-          </strong>
-          <audio controls preload="metadata" src={openURL()} />
-        </div>
+      <Match when={props.displayKind === "audio"}>
+        <ArtifactAudioPlayer
+          agentId={props.artifact.agentId}
+          artifactId={props.artifact.id}
+          kg={props.kg}
+          filename={
+            props.attachment?.filename ||
+            props.artifact.originalFilename ||
+            props.artifact.title ||
+            props.artifact.path ||
+            "Audio"
+          }
+          contentType={
+            props.attachment?.contentType || props.artifact.contentType
+          }
+          canDownload={props.canDownloadAudio}
+          downloading={props.downloadingAudio}
+          onDownload={
+            props.canDownloadAudio ? props.onDownloadAudio : undefined
+          }
+        />
       </Match>
       <Match when={props.displayKind === "document" && props.docxEnabled}>
         <Loading
