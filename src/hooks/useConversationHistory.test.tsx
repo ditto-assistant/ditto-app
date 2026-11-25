@@ -3964,6 +3964,117 @@ describe("remote stream ingestion", () => {
     flush()
   })
 
+  it("auto-opens the live browser immediately from remote WebSocket browser_session progress events", () => {
+    const get = renderProvider()
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+
+    const identity = { streamID: "stream-browser-1", turnID: "turn-browser-1" }
+    const desktopSession = {
+      id: "ditto-c-live-1",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-live-1/view/?ticket=abc",
+      mode: "desktop" as const,
+      page: { title: "Wikipedia", url: "https://en.wikipedia.org" },
+    }
+
+    // Ignore events from another thread even when that thread is streaming.
+    get().startRemoteStream("other-thread", "open page", "", {
+      streamID: "stream-other",
+      turnID: "turn-other",
+    })
+    flush()
+    get().addRemoteToolCallProgress(
+      "other-thread",
+      {
+        id: "call-other",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      { streamID: "stream-other", turnID: "turn-other" }
+    )
+    flush()
+    expect(browserOpen()).toBe(false)
+
+    // Viewed thread's active remote stream opens the floating window immediately
+    // without appending a bogus tool_call part to output.
+    get().startRemoteStream("main", "click article 1", "", identity)
+    flush()
+    // Mismatched stream identity must not open the window.
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "call-stale",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      { streamID: "stream-stale", turnID: "turn-stale" }
+    )
+    flush()
+    expect(browserOpen()).toBe(false)
+
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "call-live",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      identity
+    )
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(
+      get()
+        .streamingAssistant()
+        ?.output.some((part) => part.type === "tool_call")
+    ).toBe(false)
+
+    // Closing mid-run suppresses further auto-opens until a new command is sent.
+    closeBrowser()
+    flush()
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "call-live-2",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      identity
+    )
+    flush()
+    expect(browserOpen()).toBe(false)
+
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "next turn" }],
+      "main",
+      "client-msg-rearm"
+    )
+    flush()
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "call-live-3",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      identity
+    )
+    flush()
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+  })
+
   it("isolates identical session IDs across graphs", () => {
     const get = renderProvider()
 
