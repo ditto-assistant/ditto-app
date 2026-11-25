@@ -11,6 +11,12 @@ import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { toast } from "@/lib/toast"
 import type { ThoughtTrainSeedItem } from "@/api/sessions"
 import { BrandIcon } from "@/components/shell/Brand"
+import { PixelAvatarPicker } from "@/components/agents/PixelAvatarPicker"
+import {
+  type PixelColor,
+  pixelLookFor,
+  type PixelShape,
+} from "@/components/shell/PixelAvatar"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useCreateChatAgent } from "@/hooks/useChatAgents"
@@ -52,6 +58,22 @@ export default function NewAgentSheet(props: {
   const [title, setTitle] = createSignal("")
   const [purpose, setPurpose] = createSignal("")
   const [instructions, setInstructions] = createSignal("")
+  const [avatarColor, setAvatarColor] = createSignal<PixelColor | undefined>(
+    undefined
+  )
+  const [avatarShape, setAvatarShape] = createSignal<PixelShape | undefined>(
+    undefined
+  )
+  const fallbackLook = createMemo(() =>
+    pixelLookFor({
+      id: "",
+      kind: "chat",
+      name: title().trim() || t(msg("New Ditto")),
+      description: purpose().trim(),
+    })
+  )
+  const effectiveColor = () => avatarColor() ?? fallbackLook().color
+  const effectiveShape = () => avatarShape() ?? fallbackLook().shape
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -140,26 +162,39 @@ export default function NewAgentSheet(props: {
     setIsSaving(true)
     try {
       const name = title().trim() || t(msg("New Ditto"))
-      const session =
-        hasSeeds() || purpose().trim()
-          ? await createThread({
-              title: name,
-              thoughtTrainItems: seedItems(),
-              ...(purpose().trim()
-                ? { metadata: { description: purpose().trim() } }
-                : {}),
-              welcome: true,
-            })
-          : await (async () => {
-              const agent = await createAgent.mutate({
-                name,
-                kg,
-                welcome: true,
-              })
-              const main = synthesizeAgentMainThread(agent)
-              if (stillCurrent()) registerThreadMetadata(main, [agent])
-              return main
-            })()
+      const pickedAvatar =
+        avatarColor() || avatarShape()
+          ? { color: effectiveColor(), shape: effectiveShape() }
+          : undefined
+      let session
+      if (hasSeeds() || purpose().trim()) {
+        // Backend POST /api/v3/sessions atomically persists metadata.avatar
+        // onto chat_agents.metadata->'avatar' in the same transaction.
+        session = await createThread({
+          title: name,
+          thoughtTrainItems: seedItems(),
+          ...(purpose().trim() || pickedAvatar
+            ? {
+                metadata: {
+                  ...(purpose().trim()
+                    ? { description: purpose().trim() }
+                    : {}),
+                  ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
+                },
+              }
+            : {}),
+          welcome: true,
+        })
+      } else {
+        const agent = await createAgent.mutate({
+          name,
+          kg,
+          ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
+          welcome: true,
+        })
+        session = synthesizeAgentMainThread(agent)
+        if (stillCurrent()) registerThreadMetadata(session, [agent])
+      }
       if (!stillCurrent()) return
       track("threads", {
         action: "create",
@@ -216,6 +251,17 @@ export default function NewAgentSheet(props: {
         </header>
 
         <div class="agent-body">
+          <div class="agent-field">
+            <PixelAvatarPicker
+              color={effectiveColor()}
+              shape={effectiveShape()}
+              previewSize={76}
+              disabled={isSaving()}
+              onColorChange={(nextColor) => setAvatarColor(nextColor)}
+              onShapeChange={(nextShape) => setAvatarShape(nextShape)}
+            />
+          </div>
+
           <label class="agent-field">
             <span>{t(msg("Ditto name"))}</span>
             <input

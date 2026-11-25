@@ -9,7 +9,9 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import type { ChatAgent } from "@/api/chatAgents"
 import { SessionSchema } from "@/api/sessions"
+import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
   DropdownMenu,
@@ -34,6 +36,7 @@ import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
 
 /** Actions for one Ditto, shared by the desktop and mobile Chats sidebar. */
 export default function AgentRowMenu(props: {
+  agent?: ChatAgent
   agentId: string
   agentName: string
   mainThreadId?: string
@@ -216,11 +219,48 @@ export default function AgentRowMenu(props: {
         </Show>
         {/* onSelect, not onClick: the menu selects on pointer up and closes,
             so a click event never reaches the item with a real mouse. */}
+        <Show when={props.agent}>
+          {(currentAgent) => {
+            const isPixel = () =>
+              !(
+                typeof currentAgent().metadata.logoKey === "string" &&
+                (currentAgent().metadata.logoKey as string).length > 0
+              )
+            return (
+              <>
+                <Show when={isPixel()}>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      openCustomizeAgentModal(currentAgent(), {
+                        focusField: "avatar",
+                      })
+                    }
+                    data-testid="agent-customize-menu-item"
+                  >
+                    <BrandIcon name="customize" aria-hidden="true" />
+                    <T>Customize appearance</T>
+                  </DropdownMenuItem>
+                </Show>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    openCustomizeAgentModal(currentAgent(), {
+                      focusField: "name",
+                    })
+                  }
+                  data-testid="agent-rename-menu-item"
+                >
+                  <BrandIcon name="edit" aria-hidden="true" />
+                  <T>Rename</T>
+                </DropdownMenuItem>
+              </>
+            )
+          }}
+        </Show>
         <DropdownMenuItem
           disabled={loading()}
           onSelect={() => void configure()}
         >
-          <BrandIcon name="edit" aria-hidden="true" />
+          <BrandIcon name="sliders" aria-hidden="true" />
           <Show when={loading()} fallback={<T>Edit agent</T>}>
             <T>Opening…</T>
           </Show>

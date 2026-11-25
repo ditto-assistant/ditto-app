@@ -4,6 +4,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { type Session, SessionSchema } from "@/api/sessions"
+import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import { BrandIcon } from "@/components/shell/Brand"
 import { APP_LABELS } from "@/components/shell/agentPane"
 import { isMainThread } from "@/components/threads/agentFolders"
@@ -24,7 +25,10 @@ import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
+import {
+  isCanonicalSpaceMainSession,
+  mainAgentVisibleName,
+} from "@/lib/mainAgentIdentity"
 import { isNativePlatform } from "@/lib/platform"
 import { toast } from "@/lib/toast"
 
@@ -359,7 +363,13 @@ export function useSidebarContextMenus() {
   ) => {
     const deps = getDeps()
     const isMain = agent.kind === "main"
-    const name = isMain ? t(msg("Ditto")) : agent.name || t(msg("Agent"))
+    const name = isMain
+      ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+      : agent.name || t(msg("Agent"))
+    const isPixelAgent = !(
+      typeof agent.metadata.logoKey === "string" &&
+      agent.metadata.logoKey.length > 0
+    )
     const unread = agent.unreadMessages ?? 0
     const unreadChats = agent.unreadChats ?? 0
     const hasUnread = unread > 0 || unreadChats > 0
@@ -434,11 +444,35 @@ export function useSidebarContextMenus() {
           ]
         : []),
       { kind: "separator" },
+      ...(isPixelAgent
+        ? [
+            {
+              kind: "item" as const,
+              id: "customize-agent",
+              label: t(msg("Customize appearance")),
+              icon: () => <BrandIcon name="customize" />,
+              onSelect: () =>
+                openCustomizeAgentModal(agent, { focusField: "avatar" }),
+            },
+          ]
+        : []),
+      ...(agent.kind === "main" || agent.kind === "chat"
+        ? [
+            {
+              kind: "item" as const,
+              id: "rename-agent",
+              label: t(msg("Rename")),
+              icon: () => <BrandIcon name="edit" />,
+              onSelect: () =>
+                openCustomizeAgentModal(agent, { focusField: "name" }),
+            },
+          ]
+        : []),
       {
         kind: "item",
         id: "edit-agent",
         label: t(msg("Edit agent")),
-        icon: () => <BrandIcon name="edit" />,
+        icon: () => <BrandIcon name="sliders" />,
         onSelect: () => editAgent(agent, name),
       },
       {

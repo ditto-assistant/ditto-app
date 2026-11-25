@@ -1,6 +1,7 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import {
   simulatorChatAgentRows,
   simulatorConversationsBySession,
@@ -449,7 +450,10 @@ function markAllRead(
       body: { error: "bad_request", message: "unsupported read-all scope" },
     }
   }
-  if (scope === "provider" && (!rawProvider || !BACKEND_PROVIDERS.has(rawProvider))) {
+  if (
+    scope === "provider" &&
+    (!rawProvider || !BACKEND_PROVIDERS.has(rawProvider))
+  ) {
     return {
       handled: true,
       status: 400,
@@ -549,6 +553,7 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     (row) => (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID)
   )
   const rowsById = new Map(rows.map((row) => [row.id, row]))
+  const savedCustomizations = readSimulatorAgentCustomizations()
   const registry = new Map<string, ChatAgent>()
   for (const id of new Set([...threadsByAgent.keys(), ...rowsById.keys()])) {
     const row = rowsById.get(id)
@@ -562,14 +567,18 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     const activity = threads[0]
       ? safeDate(threads[0].updatedAt)
       : safeDate(row?.lastActivityAt ?? simulatorTimestamp)
+    const savedCustom = savedCustomizations[id]
     registry.set(id, {
       id,
       kind: row?.kind ?? (profile ? agentKindFor(profile) : "chat"),
-      name: row?.name ?? (profile ? agentNameFor(profile) : id),
+      name:
+        row?.name ??
+        savedCustom?.name ??
+        (profile ? agentNameFor(profile) : id),
       mainThreadId: row?.mainThreadId ?? mainThread?.id ?? id,
       kgId: kgID,
       status: "active",
-      pinned: row?.pinned ?? !!mainThread?.pinned,
+      pinned: row?.pinned ?? savedCustom?.pinned ?? !!mainThread?.pinned,
       // A standalone agent still owns its (unloaded) main thread.
       threadCount: Math.max(threads.length, 1),
       lastActivityAt: activity,
@@ -582,6 +591,7 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
         ...(profile?.metadata ?? {}),
         provider: profile ? providerFor(profile) : "ditto",
         ...row?.metadata,
+        ...(savedCustom?.avatar ? { avatar: savedCustom.avatar } : {}),
       },
       connections:
         row?.connections ?? (profile ? connectionsFor(profile, id) : []),

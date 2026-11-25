@@ -1,0 +1,232 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
+import { AppTranslationProvider } from "@/i18n"
+import { PIXEL_COLORS, PIXEL_SHAPES } from "@/components/shell/PixelAvatar"
+import { CustomizeAgentModal } from "./CustomizeAgentModal"
+import {
+  closeCustomizeAgentModal,
+  openCustomizeAgentModal,
+} from "./customizeAgentModalState"
+
+const mocks = vi.hoisted(() => ({
+  activeKg: "",
+  updateChatAgent: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}))
+
+vi.mock("@/api/chatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/chatAgents")>()),
+  updateChatAgent: (...args: unknown[]) => mocks.updateChatAgent(...args),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.activeKg,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { success: mocks.toastSuccess, error: mocks.toastError },
+}))
+
+vi.mock("@/lib/interactive-overlay-root", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/interactive-overlay-root")>(
+    "@/lib/interactive-overlay-root"
+  )),
+  getInteractiveOverlayRoot: () => document.body,
+}))
+
+const mainAgent: ChatAgent = {
+  id: "main",
+  kind: "main",
+  name: "Main Ditto",
+  mainThreadId: "main",
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 1,
+  lastActivityAt: new Date("2026-11-25T00:00:00Z"),
+  metadata: {},
+  connections: [],
+}
+
+const customAgent: ChatAgent = {
+  id: "agent-research",
+  kind: "chat",
+  name: "Research Bot",
+  mainThreadId: "agent-research",
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 2,
+  lastActivityAt: new Date("2026-11-25T00:00:00Z"),
+  metadata: { avatar: { color: "sky", shape: "tall" } },
+  connections: [],
+}
+
+describe("CustomizeAgentModal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.activeKg = ""
+    closeCustomizeAgentModal()
+  })
+
+  afterEach(() => {
+    closeCustomizeAgentModal()
+    cleanup()
+  })
+
+  function mountModal() {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    return {
+      queryClient,
+      ...render(() => (
+        <QueryClientProvider client={queryClient}>
+          <AppTranslationProvider>
+            <CustomizeAgentModal />
+          </AppTranslationProvider>
+        </QueryClientProvider>
+      )),
+    }
+  }
+
+  it("renders all 7 Pixel shapes and 8 colors and lets the user rename and customize Main Ditto", async () => {
+    mocks.updateChatAgent.mockResolvedValue({
+      ok: {
+        ...mainAgent,
+        name: "Charles",
+        metadata: { avatar: { color: "coral", shape: "ears" } },
+      },
+      err: null,
+    })
+
+    mountModal()
+    openCustomizeAgentModal(mainAgent, { focusField: "avatar" })
+    flush()
+
+    expect(screen.getByTestId("customize-agent-modal")).toBeTruthy()
+    for (const shape of PIXEL_SHAPES) {
+      expect(screen.getByTestId(`pixel-shape-${shape}`)).toBeTruthy()
+    }
+    for (const color of PIXEL_COLORS) {
+      expect(screen.getByTestId(`pixel-color-${color}`)).toBeTruthy()
+    }
+
+    // Default Main Ditto name input opens empty with placeholder ready to type.
+    const nameInput = screen.getByTestId(
+      "customize-agent-name-input"
+    ) as HTMLInputElement
+    expect(nameInput.value).toBe("")
+
+    fireEvent.input(nameInput, { target: { value: "Charles" } })
+    fireEvent.click(screen.getByTestId("pixel-shape-ears"))
+    fireEvent.click(screen.getByTestId("pixel-color-coral"))
+    flush()
+
+    // Live preview reflects selected shape and color immediately.
+    const previewPixel = screen
+      .getByTestId("customize-agent-preview")
+      .querySelector(".pixel-avatar")!
+    expect(previewPixel.getAttribute("data-pixel-shape")).toBe("ears")
+    expect(previewPixel.getAttribute("data-pixel-color")).toBe("coral")
+
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+
+    await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+    expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+      "main",
+      {
+        name: "Charles",
+        avatar: { color: "coral", shape: "ears" },
+      },
+      undefined
+    )
+    await waitFor(() =>
+      expect(screen.queryByTestId("customize-agent-modal")).toBeNull()
+    )
+  })
+
+  it("resets Main Ditto back to default name when cleared, and requires a non-empty name for custom agents", async () => {
+    mocks.updateChatAgent.mockResolvedValue({
+      ok: {
+        ...mainAgent,
+        name: "Main Ditto",
+        metadata: { avatar: { color: "tide", shape: "round" } },
+      },
+      err: null,
+    })
+
+    mountModal()
+    openCustomizeAgentModal(
+      { ...mainAgent, name: "Jim" },
+      { focusField: "name" }
+    )
+    flush()
+
+    const nameInput = screen.getByTestId(
+      "customize-agent-name-input"
+    ) as HTMLInputElement
+    expect(nameInput.value).toBe("Jim")
+
+    fireEvent.input(nameInput, { target: { value: "   " } })
+    flush()
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+
+    await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+    expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+      "main",
+      {
+        name: "Main Ditto",
+      },
+      undefined
+    )
+
+    // Appearance-only edit on a custom agent sends only avatar (never overwrites name).
+    mocks.updateChatAgent.mockClear()
+    mocks.updateChatAgent.mockResolvedValue({
+      ok: {
+        ...customAgent,
+        metadata: { avatar: { color: "violet", shape: "drop" } },
+      },
+      err: null,
+    })
+    openCustomizeAgentModal(customAgent, { focusField: "avatar" })
+    flush()
+    fireEvent.click(screen.getByTestId("pixel-color-violet"))
+    fireEvent.click(screen.getByTestId("pixel-shape-drop"))
+    flush()
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+    await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+    expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+      "agent-research",
+      { avatar: { color: "violet", shape: "drop" } },
+      undefined
+    )
+
+    // Custom agent cannot be saved with an empty name.
+    openCustomizeAgentModal(customAgent, { focusField: "name" })
+    flush()
+    const customInput = screen.getByTestId(
+      "customize-agent-name-input"
+    ) as HTMLInputElement
+    expect(customInput.value).toBe("Research Bot")
+    fireEvent.input(customInput, { target: { value: "  " } })
+    flush()
+    expect(
+      (screen.getByTestId("customize-agent-save") as HTMLButtonElement).disabled
+    ).toBe(true)
+  })
+})

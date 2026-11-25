@@ -26,6 +26,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
 import { memoryOrbPulseCount } from "@/lib/chatEmote"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
   announceSidebarBurrowIfSwitching,
   pendingPixelStage,
@@ -179,7 +180,9 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     return pendingPixelStage()?.agentKey === key || stagedPixelAgentId() === key
   }
   const agentName = (agent: ChatAgent): string =>
-    agent.kind === "main" ? t(msg("Ditto")) : agent.name
+    agent.kind === "main"
+      ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+      : agent.name
 
   // An agent waiting on a decision outranks its unread replies, as in the pane.
   const status = (agent: ChatAgent): RailBadge | undefined => {
@@ -337,7 +340,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
         {(main) => (
           <RailItem
             class="studio-rail__agent studio-rail__ditto"
-            label={t(msg("Ditto"))}
+            label={agentName(main())}
             current={isActive(main())}
             badge={status(main())}
             onClick={() => openBot(main())}
