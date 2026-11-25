@@ -1011,16 +1011,22 @@ interface MarkdownRendererProps {
    * CommonMark documents "\(" is an escaped parenthesis.
    */
   math?: boolean
+  /**
+   * Disable signed-in Ditto cloud link viewers and mention queries (used by
+   * the signed-out desktop local-first shell).
+   */
+  disableDittoLinks?: boolean
 }
 
-const MarkdownRenderer = (props: MarkdownRendererProps) => {
+interface MarkdownRendererBodyProps extends MarkdownRendererProps {
+  viewArtifact?: (artifactID: string, agentID?: string) => void
+  viewMemory?: (pairID: string) => Promise<void> | void
+  viewSubjectById?: (subjectID: string) => Promise<void> | void
+}
+
+const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
   const t = useT()
   const cssClass = () => props.class || props.className || ""
-
-  // Use the shared viewer hooks for handling memory and subject links
-  const { viewArtifact } = useArtifactViewer()
-  const { viewMemory } = useMemoryViewer()
-  const { viewSubjectById } = useSubjectViewer()
 
   // Coalesce parses with a leading+trailing throttle. `marked.parse` runs over
   // the ENTIRE accumulated string and replaces innerHTML, so re-parsing on every
@@ -1102,7 +1108,11 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const artifactButton = target.closest(
       ".artifact-link-button"
     ) as HTMLButtonElement
-    if (artifactButton && artifactButton.dataset.artifactid) {
+    if (
+      artifactButton &&
+      artifactButton.dataset.artifactid &&
+      props.viewArtifact
+    ) {
       e.preventDefault()
       e.stopPropagation()
       blurButtonBeforePanelOpen(artifactButton)
@@ -1112,8 +1122,8 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
       try {
         const agentID = artifactButton.dataset.agentid
-        if (agentID) viewArtifact(artifactID, agentID)
-        else viewArtifact(artifactID)
+        if (agentID) props.viewArtifact(artifactID, agentID)
+        else props.viewArtifact(artifactID)
       } finally {
         artifactButton.classList.remove("loading")
       }
@@ -1124,7 +1134,11 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const subjectButton = target.closest(
       ".subject-link-button"
     ) as HTMLButtonElement
-    if (subjectButton && subjectButton.dataset.subjectid) {
+    if (
+      subjectButton &&
+      subjectButton.dataset.subjectid &&
+      props.viewSubjectById
+    ) {
       e.preventDefault()
       e.stopPropagation()
       blurButtonBeforePanelOpen(subjectButton)
@@ -1133,7 +1147,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       subjectButton.classList.add("loading")
 
       try {
-        await viewSubjectById(subjectID)
+        await props.viewSubjectById(subjectID)
       } finally {
         subjectButton.classList.remove("loading")
       }
@@ -1144,7 +1158,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const memoryButton = target.closest(
       ".memory-link-button"
     ) as HTMLButtonElement
-    if (memoryButton && memoryButton.dataset.pairid) {
+    if (memoryButton && memoryButton.dataset.pairid && props.viewMemory) {
       e.preventDefault()
       e.stopPropagation()
       blurButtonBeforePanelOpen(memoryButton)
@@ -1156,7 +1170,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
       try {
         // Use the shared viewMemory function from the hook
-        await viewMemory(pairID)
+        await props.viewMemory(pairID)
       } finally {
         memoryButton.classList.remove("loading")
       }
@@ -1222,30 +1236,57 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
           contentElement = element
         }}
       />
-      <For each={memoryMentionIds()}>
-        {(shareId) => (
-          <MarkdownMemoryMention
-            shareId={shareId}
-            container={() => contentElement}
-            blocks={blocks()}
-          />
-        )}
-      </For>
-      <Show when={fileMentionIds().length > 0}>
-        <div class="flex flex-wrap gap-2" aria-label="Attached images">
-          <For each={fileMentionIds()}>
-            {(id) => (
-              <MarkdownFileMention
-                id={id}
-                container={() => contentElement}
-                blocks={blocks()}
-              />
-            )}
-          </For>
-        </div>
+      <Show when={!props.disableDittoLinks}>
+        <For each={memoryMentionIds()}>
+          {(shareId) => (
+            <MarkdownMemoryMention
+              shareId={shareId}
+              container={() => contentElement}
+              blocks={blocks()}
+            />
+          )}
+        </For>
+        <Show when={fileMentionIds().length > 0}>
+          <div class="flex flex-wrap gap-2" aria-label="Attached images">
+            <For each={fileMentionIds()}>
+              {(id) => (
+                <MarkdownFileMention
+                  id={id}
+                  container={() => contentElement}
+                  blocks={blocks()}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
       </Show>
     </Show>
   )
 }
+
+const MarkdownRendererWithDittoLinks = (props: MarkdownRendererProps) => {
+  // Use the shared viewer hooks for handling artifact, memory, and subject links.
+  const { viewArtifact } = useArtifactViewer()
+  const { viewMemory } = useMemoryViewer()
+  const { viewSubjectById } = useSubjectViewer()
+
+  return (
+    <MarkdownRendererBody
+      {...props}
+      viewArtifact={viewArtifact}
+      viewMemory={viewMemory}
+      viewSubjectById={viewSubjectById}
+    />
+  )
+}
+
+const MarkdownRenderer = (props: MarkdownRendererProps) => (
+  <Show
+    when={!props.disableDittoLinks}
+    fallback={<MarkdownRendererBody {...props} />}
+  >
+    <MarkdownRendererWithDittoLinks {...props} />
+  </Show>
+)
 
 export default MarkdownRenderer
