@@ -51,6 +51,7 @@ export const UserPreferencesUpdateSchema = z
       .optional(),
     enterKeyBehavior: z.enum(["send", "newline"]).optional(),
     promptAutocomplete: z.boolean().optional(),
+    teeOnly: z.boolean().optional(),
     preferredModels: z
       .object({
         mainModel: z.string().optional(),
@@ -102,6 +103,7 @@ export type UserPreferencesUpdate = {
   enterKeyBehavior?: EnterKeyBehavior
   remoteControlDeliveryMode?: RemoteControlDeliveryMode
   promptAutocomplete?: boolean
+  teeOnly?: boolean
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences
   sidebar?: SidebarPreferences

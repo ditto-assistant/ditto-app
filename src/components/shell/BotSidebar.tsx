@@ -41,6 +41,7 @@ import {
   stagedPixelAgentId,
 } from "@/lib/pixelStage"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
@@ -521,7 +522,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       : active === mainThreadOf(agent)
   }
   const agentName = (agent: ChatAgent): string =>
-    agent.kind === "main" ? t(msg("Ditto")) : agent.name
+    agent.kind === "main"
+      ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+      : agent.name
 
   const isDeparted = (agent: ChatAgent): boolean => {
     if (
@@ -848,9 +851,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                       }
                     />
                     <span class="bot-primary__copy">
-                      <span class="bot-primary__name">
-                        <T>Ditto</T>
-                      </span>
+                      <span class="bot-primary__name">{agentName(main())}</span>
                     </span>
                     <NeedsYou agent={main()} />
                     <UnreadCount agent={main()} />
@@ -864,8 +865,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     </Show>
                   </button>
                   <AgentRowMenu
+                    agent={main()}
                     agentId="main"
-                    agentName={t(msg("Ditto"))}
+                    agentName={agentName(main())}
                     mainThreadId={main().mainThreadId || undefined}
                     onNavigate={props.onNavigate}
                     newThread={!threadsFolded()}
@@ -1116,6 +1118,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                             </button>
                             <span class="bot-row__threads bot-row__menu">
                               <AgentRowMenu
+                                agent={agent()}
                                 agentId={agent().id}
                                 agentName={agent().name}
                                 mainThreadId={agent().mainThreadId || undefined}
@@ -1264,7 +1267,10 @@ function BotThreads(props: {
     if (current && isOtherAppsContainer(current)) return t(msg("Other apps"))
     if (current && isRouterEndpointAgent(current))
       return routerEndpointName(current) || t(msg("Router"))
-    if (current) return current.name || t(msg("Ditto"))
+    if (current)
+      return current.kind === "main"
+        ? mainAgentVisibleName(current.name, t(msg("Ditto")))
+        : current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
   // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its
@@ -1346,6 +1352,12 @@ function BotThreads(props: {
                 </button>
               </Show>
               <AgentRowMenu
+                agent={
+                  !isOtherAppsContainer(current()) &&
+                  !isRouterEndpointAgent(current())
+                    ? current()
+                    : undefined
+                }
                 agentId={current().kind === "main" ? "main" : current().id}
                 agentName={title()}
                 mainThreadId={current().mainThreadId || undefined}

@@ -683,4 +683,63 @@ describe("BrowserSurface computer desktop mode", () => {
     const fbBadge = await screen.findByTestId("browser-egress-badge")
     expect(fbBadge.textContent).toBe("Cloud egress")
   })
+
+  it("shows Saving feedback and pauses tab polling while handing control back to Ditto", async () => {
+    vi.useFakeTimers()
+    try {
+      let resolveSuspend!: () => void
+      vi.mocked(suspendBrowserSession).mockImplementationOnce(
+        () =>
+          new Promise<undefined>((resolve) => {
+            resolveSuspend = () => resolve(undefined)
+          })
+      )
+      const desktopSession = {
+        id: "ditto-c-handback",
+        viewUrl: "/api/v5/browser/sessions/ditto-c-handback/view/?ticket=t6",
+        mode: "desktop" as const,
+        page: { title: "Wikipedia", url: "https://en.wikipedia.org" },
+      }
+      requestedSessionState.current = desktopSession
+      requestedSessionState.fresh = true
+
+      render(() => <BrowserSurface />)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      const handBackBtn = screen.getByRole("button", {
+        name: "Save session and hand control back to Ditto",
+      }) as HTMLButtonElement
+      expect(handBackBtn.textContent).toContain("Hand back")
+      expect(handBackBtn.disabled).toBe(false)
+
+      fireEvent.click(handBackBtn)
+      flush()
+
+      expect(handBackBtn.disabled).toBe(true)
+      expect(handBackBtn.getAttribute("aria-busy")).toBe("true")
+      expect(handBackBtn.textContent).toContain("Saving…")
+      expect(suspendBrowserSession).toHaveBeenCalledWith({
+        computerSessionId: "ditto-c-handback",
+      })
+
+      // Tab polling must pause while handing back so it does not compete on the sandbox.
+      await vi.advanceTimersByTimeAsync(6_500)
+      expect(listBrowserTabs).not.toHaveBeenCalled()
+
+      resolveSuspend()
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      expect(closeBrowser).toHaveBeenCalledTimes(1)
+      expect(feedback.success).toHaveBeenCalledWith(
+        "Session saved — Ditto can continue",
+        expect.anything()
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

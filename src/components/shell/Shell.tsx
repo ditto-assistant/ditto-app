@@ -1,16 +1,11 @@
-import { ChevronDown, Ghost, MessageCircle, Search } from "lucide-solid"
-import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
+import { storedPixelLook } from "./PixelAvatar"
+import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
+import { customizeAgentTarget } from "@/components/agents/customizeAgentModalState"
 import { localHeaderSession } from "@/desktop/local-chat-state"
 import {
   createEffect,
@@ -916,6 +911,9 @@ export default function Shell(props: ShellProps) {
         </Show>
       </div>
       <FileSuggestionsReviewDialog />
+      <Show when={customizeAgentTarget()}>
+        <CustomizeAgentModal />
+      </Show>
     </ShellNavigationContext>
   )
 }
@@ -999,10 +997,7 @@ function ShellHeader(props: {
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
-  const isContinueHome = () =>
-    mainSurface() === "new-chat" && !pendingAgentThread()
   let agentMenuTrigger: HTMLButtonElement | undefined
-  let homeMenuAction: (() => void) | undefined
   const isThread = () => mainSurface() === "chat"
   const chatComposerSurface = () =>
     ["chat", "new-chat", "temporary"].includes(mainSurface())
@@ -1184,10 +1179,25 @@ function ShellHeader(props: {
       ? activeBotFor(activeThreadId(), sessions(), sidebarAgents())
       : undefined
   )
+  // Show Main Ditto's custom Pixel avatar in the header when the user picked
+  // one; default Main Ditto keeps the sculptural AppMark.
+  const customizedMainBot = createMemo(() => {
+    if (!isThread() || connectorSession() || activeBot()) return undefined
+    const threadId = activeThreadId()
+    if (!threadId) return undefined
+    const scopeKg = activeKgID() || ""
+    const main = sidebarAgents().find(
+      (agent) => agent.kind === "main" && (agent.kgId || "") === scopeKg
+    )
+    return main &&
+      isBotMainThread(main, threadId) &&
+      storedPixelLook(main.metadata.avatar)
+      ? main
+      : undefined
+  })
   const headerTitle = createMemo(() => {
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
-    if (isContinueHome()) return t(msg("Home"))
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
     // The memory list and graph live under /files but are what the Launcher
     // calls Memory (DITTO-1789).
@@ -1358,7 +1368,10 @@ function ShellHeader(props: {
                 <Show
                   when={connectorSession()}
                   fallback={
-                    <Show when={activeBot()} fallback={<AppMark size={24} />}>
+                    <Show
+                      when={activeBot() ?? customizedMainBot()}
+                      fallback={<AppMark size={24} />}
+                    >
                       {(bot) => <AgentAvatar agent={bot()} size={24} active />}
                     </Show>
                   }
@@ -1390,67 +1403,7 @@ function ShellHeader(props: {
               when={props.isDesktop && configurationSpace()}
               fallback={
                 <>
-                  <Show
-                    when={isContinueHome()}
-                    fallback={
-                      <span class="studio-header-title">{headerTitle()}</span>
-                    }
-                  >
-                    <DropdownMenu placement="bottom-start">
-                      <DropdownMenuTrigger
-                        class="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-base font-semibold hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
-                        aria-label={t(msg("Home menu"))}
-                      >
-                        {t(msg("Home"))}{" "}
-                        <ChevronDown
-                          size={16}
-                          class="text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent
-                        class="w-56"
-                        onCloseAutoFocus={(event) => {
-                          const action = homeMenuAction
-                          homeMenuAction = undefined
-                          if (!action) return
-                          event.preventDefault()
-                          action()
-                        }}
-                      >
-                        <DropdownMenuItem
-                          class="min-h-11"
-                          onSelect={() => {
-                            homeMenuAction = () => surfaces.openNewChat()
-                          }}
-                        >
-                          <MessageCircle /> {t(msg("Chat with Ditto"))}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          class="min-h-11"
-                          onSelect={() => {
-                            homeMenuAction = props.onOpenQuickSearch
-                          }}
-                        >
-                          <Search /> {t(msg("Search Ditto"))}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          class="min-h-11"
-                          onSelect={() => {
-                            homeMenuAction = () => {
-                              track("temporary_chat", {
-                                action: "view",
-                                entry: "header",
-                              })
-                              surfaces.openTemporaryChats({ focus: true })
-                            }
-                          }}
-                        >
-                          <Ghost /> {t(msg("Temporary chat"))}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </Show>
+                  <span class="studio-header-title">{headerTitle()}</span>
                   <Show when={localHeaderSession()}>
                     <span class="ditto-local-badge">Local</span>
                   </Show>
@@ -1462,7 +1415,7 @@ function ShellHeader(props: {
           </h1>
         </div>
       </div>
-      <Show when={!isContinueHome() && chrome.shows("navigation")}>
+      <Show when={chrome.shows("navigation")}>
         <button
           type="button"
           class="studio-icon-button header-search-trigger"
@@ -1477,11 +1430,7 @@ function ShellHeader(props: {
       {/* Temporary chat is a header toggle (ChatGPT convention), so the
         composer's slot beside Send can hold Live mode. Pressed while the
         Temporary Chats surface is open; pressing it again returns to Chats. */}
-      <Show
-        when={
-          chatComposerSurface() && !isContinueHome() && chrome.shows("tools")
-        }
-      >
+      <Show when={chatComposerSurface() && chrome.shows("tools")}>
         <button
           type="button"
           class="studio-icon-button header-temporary-toggle"
@@ -1548,11 +1497,6 @@ function ShellHeader(props: {
           onDetails={
             chrome.shows("chat-tools")
               ? () => toggleContextPane(directory.showList)
-              : undefined
-          }
-          onHome={
-            chrome.shows("navigation")
-              ? () => switchFromContext(() => surfaces.openChatDirectory())
               : undefined
           }
           onTemporaryChat={

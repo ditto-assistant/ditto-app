@@ -75,6 +75,8 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
 import { isAutoModel } from "@/lib/autoModel"
+import { isTEEModel, isTEEModelId } from "@/lib/tee"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
 import { hasErrorStatus } from "@/types/errors"
@@ -1229,19 +1231,36 @@ export const RecipeForm: Component<{
   // Recipe authoring is actor-global/Personal Main (RecipeWriteSpec has no workspace binding).
   // Match allowRecipeManualModels, which resolves the personal payer via WithoutPayer.
   const modelBilling = useResourceBilling()
+  const modelPrefs = useModelPreferences()
+  const teeOnly = () => modelPrefs.preferences?.teeOnly === true
+  const models = useModelsSync()
+  const isAllowedStepModelInTee = (model: string | undefined) => {
+    const trimmed = (model ?? "").trim()
+    if (!trimmed || isAutoModel(trimmed)) return true
+    const matched = models.allModels().find((m) => m.name === trimmed)
+    return matched ? isTEEModel(matched) : isTEEModelId(trimmed)
+  }
   const currentSpec = () => {
     const spec = toSpec(f)
     // Pending billing must not erase manual step choices during autosave.
     const snapshot = modelBilling.snapshot()
-    return snapshot && flexiblePlanRestricts(snapshot, "manualModels")
-      ? {
-          ...spec,
-          steps: spec.steps.map((step) => ({
-            ...step,
-            model: step.model && !isAutoModel(step.model) ? "" : step.model,
-          })),
+    const planRestricts =
+      !!snapshot && flexiblePlanRestricts(snapshot, "manualModels")
+    const enforceTee = teeOnly()
+    if (!planRestricts && !enforceTee) return spec
+    return {
+      ...spec,
+      steps: spec.steps.map((step) => {
+        if (!step.model || isAutoModel(step.model)) return step
+        if (
+          planRestricts ||
+          (enforceTee && !isAllowedStepModelInTee(step.model))
+        ) {
+          return { ...step, model: "" }
         }
-      : spec
+        return step
+      }),
+    }
   }
   const queryClient = useQueryClient()
 
@@ -1341,7 +1360,6 @@ export const RecipeForm: Component<{
       setRetainedToolCatalog(reconcile(data.tools, (tool) => tool.name))
     }
   )
-  const models = useModelsSync()
   // Projected per-run cost across all agentic steps (scripts are free). unknown
   // is true when a step has no price to project: it is on Auto (the default for
   // a step with no model chosen) or the model catalog is still loading.
@@ -2920,12 +2938,24 @@ const StepModelField: Component<{
 }> = (props) => {
   const t = useT()
   const modelBilling = useResourceBilling()
+  const modelPrefs = useModelPreferences()
+  const teeOnly = () => modelPrefs.preferences?.teeOnly === true
+  const isAllowedInTee = (name: string) => {
+    const trimmed = name.trim()
+    if (!trimmed || isAutoModel(trimmed)) return true
+    const matched = props.models.find((m) => m.name === trimmed)
+    return matched ? isTEEModel(matched) : isTEEModelId(trimmed)
+  }
   const autoOnly = () =>
     flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
-  const value = () =>
-    modelBilling.snapshot() && autoOnly() && !isAutoModel(props.value)
+  const blockedByTeeOnly = () =>
+    teeOnly() && !!props.value.trim() && !isAllowedInTee(props.value)
+  const value = () => {
+    if (blockedByTeeOnly()) return ""
+    return modelBilling.snapshot() && autoOnly() && !isAutoModel(props.value)
       ? ""
       : props.value
+  }
   const [show, setShow] = createSignal(false)
   let ref: HTMLDivElement | undefined
   // A step runs on Auto unless a model is picked for it: its goal is judged
@@ -2952,6 +2982,14 @@ const StepModelField: Component<{
                 value() ||
                 t(msg("Auto (default)"))}
             </div>
+            <Show when={blockedByTeeOnly()}>
+              <p role="status" class="text-xs text-muted-foreground">
+                <T>
+                  Non-TEE model will switch to Auto on save because TEE-only
+                  mode is enabled.
+                </T>
+              </p>
+            </Show>
             <Show
               when={!autoLevel()}
               fallback={
@@ -2984,6 +3022,7 @@ const StepModelField: Component<{
             // No model chosen is Auto too, so the switch has no "off" to
             // write: a step leaves Auto when a model is picked below.
             offByPickingModel
+            teeOnly={teeOnly()}
             lockedToAuto={!!modelBilling.snapshot() && autoOnly()}
             disabled={!modelBilling.snapshot() && !modelBilling.query.isError}
             onChange={(level) => {
@@ -3022,7 +3061,9 @@ const StepModelField: Component<{
           >
             <ModelPicker
               value={autoLevel() ? "" : value()}
+              teeOnly={teeOnly()}
               onSelect={(m) => {
+                if (teeOnly() && !isAllowedInTee(m)) return
                 props.onSelect(m)
                 setShow(false)
               }}

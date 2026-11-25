@@ -13,6 +13,7 @@ import {
   purchaseRevenueCatCreditProduct,
   purchaseRevenueCatPlan,
   resetRevenueCatPurchasesForTests,
+  resolveActiveNativeV5Plan,
   revenueCatPurchaseErrorSummary,
   syncRevenueCatCustomerInfo,
 } from "./revenueCatPurchases"
@@ -217,7 +218,7 @@ describe("revenueCatPurchases", () => {
     })
   })
 
-  it("maps offerings into stable native purchase plans", async () => {
+  it("maps offerings into stable native purchase plans without inventing price-rank tiers", async () => {
     mocks.purchases.getOfferings.mockResolvedValue({
       all: {
         default: {
@@ -244,6 +245,7 @@ describe("revenueCatPurchases", () => {
     expect(plans).toEqual([
       expect.objectContaining({
         billingPeriod: "monthly",
+        catalog: "legacy",
         description: "Monthly Ditto access",
         introOfferText: "7 days free",
         periodText: "Monthly",
@@ -251,18 +253,42 @@ describe("revenueCatPurchases", () => {
         priceText: "$9.99",
         currencyCode: "USD",
         productId: "ditto_plus_monthly",
-        tierNumber: 1,
+        tierNumber: 0,
         title: "Ditto Plus",
       }),
     ])
   })
 
-  it("groups monthly and yearly offerings by price-ranked tiers", async () => {
-    const monthlyPlus = makePackage({
-      identifier: "$rc_monthly_plus",
+  it("maps v5 and legacy offerings explicitly by product ID rather than price rank", async () => {
+    vi.stubEnv(
+      "VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP",
+      JSON.stringify({
+        ditto_v5_plus_monthly: "solo",
+        ditto_v5_pro_monthly: "pro",
+      })
+    )
+    vi.stubEnv(
+      "VITE_REVENUECAT_LEGACY_PRODUCT_TIER_MAP",
+      JSON.stringify({
+        ditto_basic_monthly: 1,
+        ditto_basic_annual: 1,
+      })
+    )
+    const monthlyPro = makePackage({
+      identifier: "pro_monthly",
       product: {
         ...makePackage().product,
-        identifier: "ditto_plus_monthly",
+        identifier: "ditto_v5_pro_monthly",
+        price: 99.99,
+        priceString: "$99.99",
+        title: "Ditto Pro (Ditto)",
+      },
+    })
+    const monthlyPlus = makePackage({
+      identifier: "plus_monthly",
+      product: {
+        ...makePackage().product,
+        identifier: "ditto_v5_plus_monthly",
         price: 19.99,
         priceString: "$19.99",
         title: "Ditto Plus (Ditto)",
@@ -273,23 +299,9 @@ describe("revenueCatPurchases", () => {
       product: {
         ...makePackage().product,
         identifier: "ditto_basic_monthly",
-        price: 9.99,
-        priceString: "$9.99",
-        title: "Ditto Basic (Ditto)",
-      },
-    })
-    const annualPlus = makePackage({
-      identifier: "$rc_annual_plus",
-      packageType: "ANNUAL",
-      product: {
-        ...makePackage().product,
-        description: "Annual Ditto access",
-        identifier: "ditto_plus_annual",
-        price: 199.99,
-        priceString: "$199.99",
-        pricePerMonthString: "$16.67",
-        subscriptionPeriod: "P1Y",
-        title: "Ditto Plus Annual (Ditto)",
+        price: 4.99,
+        priceString: "$4.99",
+        title: "Ditto Spark (Ditto)",
       },
     })
     const annualBasic = makePackage({
@@ -299,21 +311,21 @@ describe("revenueCatPurchases", () => {
         ...makePackage().product,
         description: "Annual Ditto access",
         identifier: "ditto_basic_annual",
-        price: 99.99,
-        priceString: "$99.99",
-        pricePerMonthString: "$8.33",
+        price: 49.99,
+        priceString: "$49.99",
+        pricePerMonthString: "$4.17",
         subscriptionPeriod: "P1Y",
-        title: "Ditto Basic Annual (Ditto)",
+        title: "Ditto Spark Annual (Ditto)",
       },
     })
     mocks.purchases.getOfferings.mockResolvedValue({
       all: {
         default: {
           availablePackages: [
-            monthlyPlus,
-            annualPlus,
-            monthlyBasic,
+            monthlyPro,
             annualBasic,
+            monthlyBasic,
+            monthlyPlus,
           ],
         },
       },
@@ -325,32 +337,79 @@ describe("revenueCatPurchases", () => {
     expect(
       plans.map((plan) => ({
         billingPeriod: plan.billingPeriod,
+        catalog: plan.catalog,
+        planKey: plan.planKey,
         productId: plan.productId,
         tierNumber: plan.tierNumber,
       }))
     ).toEqual([
       {
         billingPeriod: "monthly",
+        catalog: "v5",
+        planKey: "solo",
+        productId: "ditto_v5_plus_monthly",
+        tierNumber: 0,
+      },
+      {
+        billingPeriod: "monthly",
+        catalog: "v5",
+        planKey: "pro",
+        productId: "ditto_v5_pro_monthly",
+        tierNumber: 0,
+      },
+      {
+        billingPeriod: "monthly",
+        catalog: "legacy",
+        planKey: undefined,
         productId: "ditto_basic_monthly",
         tierNumber: 1,
       },
       {
-        billingPeriod: "monthly",
-        productId: "ditto_plus_monthly",
-        tierNumber: 2,
-      },
-      {
         billingPeriod: "yearly",
+        catalog: "legacy",
+        planKey: undefined,
         productId: "ditto_basic_annual",
         tierNumber: 1,
       },
-      {
-        billingPeriod: "yearly",
-        productId: "ditto_plus_annual",
-        tierNumber: 2,
-      },
     ])
-    expect(plans[3]?.pricePerMonthText).toBe("$16.67")
+    expect(plans[3]?.pricePerMonthText).toBe("$4.17")
+  })
+
+  it("never confuses legacy entitlement 'pro' with v5 plan key 'pro'", () => {
+    vi.stubEnv(
+      "VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP",
+      JSON.stringify({
+        ditto_v5_plus_monthly: "solo",
+        ditto_v5_pro_monthly: "pro",
+      })
+    )
+
+    const legacyCustomer = makeCustomerInfo(
+      { pro: { productIdentifier: "ditto_spark_monthly" } },
+      { activeSubscriptions: ["ditto_spark_monthly"] }
+    )
+    expect(resolveActiveNativeV5Plan(legacyCustomer)).toBeNull()
+
+    const v5PlusCustomer = makeCustomerInfo(
+      { pro: { productIdentifier: "ditto_v5_plus_monthly" } },
+      { activeSubscriptions: ["ditto_v5_plus_monthly"] }
+    )
+    expect(resolveActiveNativeV5Plan(v5PlusCustomer)).toEqual({
+      planKey: "solo",
+      productId: "ditto_v5_plus_monthly",
+    })
+
+    vi.stubEnv(
+      "VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP",
+      JSON.stringify({ v5_pro: "pro" })
+    )
+    const v5EntitlementCustomer = makeCustomerInfo({
+      v5_pro: { productIdentifier: "ditto_v5_pro_custom" },
+    })
+    expect(resolveActiveNativeV5Plan(v5EntitlementCustomer)).toEqual({
+      planKey: "pro",
+      productId: "ditto_v5_pro_custom",
+    })
   })
 
   it("purchases the cached package and detects the active entitlement", async () => {

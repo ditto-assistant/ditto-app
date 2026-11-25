@@ -37,6 +37,8 @@ export function errorActionLabel(
       return t(msg("See plans"))
     case "update_settings":
       return t(msg("Open settings"))
+    case "update_app":
+      return t(msg("Update Ditto"))
     case "reconnect":
       return t(msg("Reconnect"))
     case "retry":

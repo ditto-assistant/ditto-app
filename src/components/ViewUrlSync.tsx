@@ -210,9 +210,9 @@ export default function ViewUrlSync() {
           return
         }
         if (initialLaunch && isDefaultHomeLaunch(location)) {
-          // Home resumes the current workspace without creating a draft or
-          // server thread. Existing pending targets are preserved above.
-          surfaces.openChatDirectory()
+          // Open Main Ditto's conversation immediately without creating a draft
+          // or showing any intermediate home screen.
+          surfaces.openMainLaunch()
           setHydrated(true)
           return
         }

@@ -6,6 +6,10 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { ContextMenuProvider } from "@/components/ui/context-menu"
 import { AppTranslationProvider } from "@/i18n"
+import {
+  closeCustomizeAgentModal,
+  customizeAgentTarget,
+} from "@/components/agents/customizeAgentModalState"
 import { useSidebarContextMenus } from "./useSidebarContextMenus"
 
 const markAllSidebarRead = vi.fn(async () => ({
@@ -103,6 +107,20 @@ vi.mock("@/lib/toast", () => ({
   },
 }))
 
+const sampleMainAgent: ChatAgent = {
+  id: "main",
+  kind: "main",
+  name: "Charles",
+  mainThreadId: "main",
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 1,
+  lastActivityAt: new Date("2026-11-24T10:00:00Z"),
+  metadata: { avatar: { color: "coral", shape: "ears" } },
+  connections: [],
+}
+
 const sampleAgent: ChatAgent = {
   id: "agent-alpha",
   kind: "chat",
@@ -173,6 +191,17 @@ describe("useSidebarContextMenus", () => {
             }
           >
             Slack
+          </button>
+          <button
+            type="button"
+            data-testid="main-agent-btn"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(e, sampleMainAgent, {
+                onOpen: onOpenAgent,
+              })
+            }
+          >
+            Main Agent
           </button>
           <button
             type="button"
@@ -272,7 +301,11 @@ describe("useSidebarContextMenus", () => {
     )
 
     const prevHref = window.location.href
-    window.history.replaceState({}, "", "/chat/thread-alpha-main?graph=space-42")
+    window.history.replaceState(
+      {},
+      "",
+      "/chat/thread-alpha-main?graph=space-42"
+    )
     try {
       fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
         clientX: 40,
@@ -325,5 +358,39 @@ describe("useSidebarContextMenus", () => {
       false,
       { uid: "u1" }
     )
+  })
+
+  it("offers Customize appearance and Rename in the right-click menu for both Main Ditto and custom agents", () => {
+    closeCustomizeAgentModal()
+    renderHarness()
+
+    fireEvent.contextMenu(screen.getByTestId("main-agent-btn"), {
+      clientX: 40,
+      clientY: 120,
+    })
+    flush()
+    expect(screen.getByText("Charles")).toBeTruthy()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Customize appearance" })
+    )
+    flush()
+    expect(customizeAgentTarget()).toEqual({
+      agent: sampleMainAgent,
+      focusField: "avatar",
+    })
+
+    closeCustomizeAgentModal()
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    flush()
+    expect(customizeAgentTarget()).toEqual({
+      agent: sampleAgent,
+      focusField: "name",
+    })
+    closeCustomizeAgentModal()
   })
 })

@@ -6,6 +6,7 @@ import PixelAvatar, {
   PIXEL_PROPS,
   PIXEL_SHAPES,
   pixelLookFor,
+  storedPixelLook,
 } from "./PixelAvatar"
 
 class InstantImage {
@@ -32,6 +33,51 @@ describe("PixelAvatar", () => {
       description: "Code writer music lawyer",
     })
     expect(look).toEqual({ color: "tide", shape: "round", prop: "none" })
+  })
+
+  it("honors explicit Pixel avatar customizations on Main Ditto and custom agents", () => {
+    expect(
+      pixelLookFor({
+        id: "main",
+        kind: "main",
+        name: "Charles",
+        pixelLook: { color: "coral", shape: "ears" },
+      })
+    ).toEqual({ color: "coral", shape: "ears", prop: "none" })
+
+    expect(
+      pixelLookFor({
+        id: "a1",
+        name: "Code",
+        paperLook: { body: 1, tint: 4, eyewear: 1 },
+        pixelLook: { color: "violet", shape: "drop" },
+      })
+    ).toMatchObject({ color: "violet", shape: "drop" })
+
+    expect(storedPixelLook({ color: "rose", shape: "bean" })).toEqual({
+      color: "rose",
+      shape: "bean",
+    })
+    expect(
+      storedPixelLook({ color: "neon", shape: "triangle" })
+    ).toBeUndefined()
+    expect(storedPixelLook({ body: 2, tint: 1 })).toBeUndefined()
+  })
+
+  it("suppresses role props when hideProp is true", () => {
+    const { container } = render(() => (
+      <PixelAvatar
+        id="a2"
+        name="Writer"
+        size={64}
+        pixelLook={{ color: "sky", shape: "squircle" }}
+        hideProp
+      />
+    ))
+    const root = container.querySelector(".pixel-avatar")!
+    expect(root.getAttribute("data-pixel-color")).toBe("sky")
+    expect(root.getAttribute("data-pixel-shape")).toBe("squircle")
+    expect(root.querySelector(".pixel-avatar__prop")).toBeNull()
   })
 
   it("assigns role-matched outfits and colours from agent name/description", () => {

@@ -197,7 +197,11 @@ import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
-import { PIXEL_PALETTES, pixelLookFor } from "@/components/shell/PixelAvatar"
+import {
+  PIXEL_PALETTES,
+  pixelLookFor,
+  storedPixelLook,
+} from "@/components/shell/PixelAvatar"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
   applyChatProgressEvent,
@@ -230,6 +234,8 @@ import {
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import {
   clearPendingAgentThread,
+  newThreadDraftAgentID,
+  type PendingAgentThread,
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
@@ -782,6 +788,18 @@ const STOP_TERMINAL_GRACE_MS = 10_000
  * Submitting without any frame for it (start, finish, error). After that the
  * composer stops claiming a turn it cannot see. */
 const SUBMIT_HANDOFF_GRACE_MS = 15_000
+
+/**
+ * Threads a send created from a target it could not finish sending to. Module
+ * level like the target itself, so a composer remount does not create another.
+ */
+const createdPendingThreads = new WeakMap<
+  PendingAgentThread,
+  {
+    kgID: string
+    thread: NonNullable<Awaited<ReturnType<typeof createChatAgentThread>>["ok"]>
+  }
+>()
 
 // Which mode the composer's attachments belong to, and the saved chat's
 // attachments set aside while Temporary mode borrows the composer. Module
@@ -1818,7 +1836,7 @@ export default function SendMessage(props: SendMessageProps) {
     kgID: activeKgID(),
     graphAlias: activeGraph().alias,
     graphReady: activeGraph().ready,
-    agentID: activeThreadId() ?? MAIN_SESSION_ID,
+    agentID: activeThreadId() ?? newThreadDraftAgentID() ?? MAIN_SESSION_ID,
     surface: temporaryComposerActive()
       ? "temporary"
       : codeComposerActive()
@@ -3203,9 +3221,11 @@ export default function SendMessage(props: SendMessageProps) {
       authUser()?.uid ?? "",
       accountScopedStateVersion(),
       activeKgID(),
-      activeAgentId(),
+      activeThreadId() ?? newThreadDraftAgentID() ?? activeAgentId(),
       mainSurface(),
     ])
+  /** New Thread's draft scope and the created thread's it became. */
+  let createdThreadDraftMove: { from: string; to: string } | null = null
   const composerRevisions = createComposerRevisionTracker()
   const observeComposerRevision = (): ComposerRevision =>
     composerRevisions.observe(composerScopeKey(), {
@@ -3705,12 +3725,26 @@ export default function SendMessage(props: SendMessageProps) {
       (typeof bot.metadata.logoKey === "string" &&
         bot.metadata.logoKey.length > 0)
     ) {
+      const scopeKg = resolvedActiveKgID() || ""
+      const mainAgent =
+        bot?.kind === "main"
+          ? bot
+          : (sidebarAgents?.() ?? []).find(
+              (agent) => agent.kind === "main" && (agent.kgId || "") === scopeKg
+            )
+      const mainLook = pixelLookFor({
+        id: mainAgent?.id ?? "main",
+        kind: "main",
+        name: mainAgent?.name,
+        pixelLook: storedPixelLook(mainAgent?.metadata.avatar),
+      })
+      const mainPalette = PIXEL_PALETTES[mainLook.color]
       return {
         agentKey: "main",
-        shape: "round" as const,
-        tint: PIXEL_PALETTES.tide.accent,
-        rimColor: "#B9F6F8",
-        coreColor: PIXEL_PALETTES.tide.core,
+        shape: mainLook.shape,
+        tint: mainPalette.accent,
+        rimColor: mainLook.color === "tide" ? "#B9F6F8" : mainPalette.rim,
+        coreColor: mainPalette.core,
       }
     }
     const look = pixelLookFor({
@@ -3722,6 +3756,7 @@ export default function SendMessage(props: SendMessageProps) {
           ? bot.metadata.description
           : "",
       paperLook: storedPaperLook(bot.metadata.avatar),
+      pixelLook: storedPixelLook(bot.metadata.avatar),
     })
     const palette = PIXEL_PALETTES[look.color]
     return {
@@ -3799,26 +3834,32 @@ export default function SendMessage(props: SendMessageProps) {
     )
   })
 
-  // The bot this composer talks to, by name, when it is not Main Ditto:
-  // "Message Ditto" in another bot's chat misdirects the reader.
+  // The bot this composer talks to, by name (including a custom name given to
+  // Main Ditto, e.g. "Charles"): "Message Ditto" misdirects when talking to
+  // another bot or a renamed Main Ditto.
   const activeBotName = createMemo((): string => {
+    const list = sidebarAgents?.() ?? []
+    const scopeKg = resolvedActiveKgID() || ""
+    const mainCustomName = (): string => {
+      const main = list.find(
+        (agent) => agent.kind === "main" && (agent.kgId || "") === scopeKg
+      )
+      const display = mainAgentDisplayName(main?.name)
+      return display !== "Main Ditto" ? display : ""
+    }
     // A new thread started from an agent's + has no thread yet: name the
     // agent it is addressed to, not Ditto.
     const pending = pendingAgentThread()
     const pendingIsMain =
       pending?.agentId === "main" ||
-      (sidebarAgents?.() ?? []).some(
+      list.some(
         (agent) => agent.id === pending?.agentId && agent.kind === "main"
       )
     if (pending && !pending.main && !pendingIsMain && !activeThreadId())
       return pending.agentName?.trim() ?? ""
-    return (
-      activeBotFor(
-        activeThreadId(),
-        threadSessions(),
-        sidebarAgents?.() ?? []
-      )?.name.trim() ?? ""
-    )
+    const activeBot = activeBotFor(activeThreadId(), threadSessions(), list)
+    if (activeBot) return activeBot.name.trim()
+    return mainCustomName()
   })
   const typingPlaceholder = (): string =>
     activeBotName()
@@ -5110,6 +5151,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
     activeSubmission = ownedSubmission
     submitInFlight = true
+    // A move belongs to the send that made it, never to a later one.
+    createdThreadDraftMove = null
     // This send's Submitting state, once it consumes the draft. Released in
     // `finally` unless the server took the turn into its queue.
     let submittingToken = 0
@@ -5228,6 +5271,9 @@ export default function SendMessage(props: SendMessageProps) {
       // A thread started from an agent's write icon is created only now, on
       // the first message, so abandoned composers never leave empty threads.
       const pendingAgent = pendingAgentThread()
+      // This send uses up that target. It stays set until the turn is on
+      // screen, so Home never sees a moment with neither target nor thread.
+      let consumesPendingAgent = false
       // A Main draft whose Main has nothing in it writes Main itself: one
       // conversation, not a child beside an empty Main.
       const draftWritesMain =
@@ -5289,7 +5335,7 @@ export default function SendMessage(props: SendMessageProps) {
           homePlacement = "thread"
           placedChatName = placement.title.trim()
           targetThreadId = placement.threadId
-          clearPendingAgentThread()
+          consumesPendingAgent = true
           queryClient.invalidateQueries({ queryKey: ["sessions"] })
         } else if (!draftWritesMain) {
           // Main already has a conversation. Its thread is known unless Main
@@ -5299,7 +5345,7 @@ export default function SendMessage(props: SendMessageProps) {
             homePlacement = "main"
             placedChatName = mainAgentDisplayName(pendingAgent.agentName)
             targetThreadId = mainThread
-            clearPendingAgentThread()
+            consumesPendingAgent = true
           }
         }
       }
@@ -5319,7 +5365,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (mainThread !== undefined || pendingAgent.continueMain) {
           continuesMain = true
           targetThreadId = mainThread ?? null
-          clearPendingAgentThread()
+          consumesPendingAgent = true
           // Through the alias the send may create Main's directory row.
           if (!mainThread) {
             queryClient.invalidateQueries({ queryKey: ["sessions"] })
@@ -5483,15 +5529,17 @@ export default function SendMessage(props: SendMessageProps) {
         // Placed: the target is an existing thread, so nothing is created.
       } else if (pendingAgent && draftWritesMain) {
         // Personal Main stays the `main` alias; that send creates its row.
-        clearPendingAgentThread()
+        consumesPendingAgent = true
         queryClient.invalidateQueries({ queryKey: ["sessions"] })
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
       } else if (pendingAgent && !targetThreadId) {
-        const created = await createChatAgentThread(
-          pendingAgent.agentId,
-          {},
-          target.kgID
-        )
+        // A send that failed after creating (an upload, say) left this target
+        // open with its text; sending again uses the thread it made.
+        const reused = createdPendingThreads.get(pendingAgent)
+        const created =
+          reused?.kgID === target.kgID
+            ? { ok: reused.thread, err: undefined }
+            : await createChatAgentThread(pendingAgent.agentId, {}, target.kgID)
         if (created.err || !created.ok) {
           toast.error(
             created.err?.message || t(msg("Couldn't start a new thread."))
@@ -5509,6 +5557,11 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
         targetThreadId = created.ok.id
+        consumesPendingAgent = true
+        createdPendingThreads.set(pendingAgent, {
+          kgID: target.kgID,
+          thread: created.ok,
+        })
         registerThreadMetadata(created.ok)
         // Name the thread from this first message, in parallel with sending it.
         // The post-turn title job only runs once the reply has streamed and
@@ -5523,7 +5576,6 @@ export default function SendMessage(props: SendMessageProps) {
           messageText,
           target.kgID
         )
-        clearPendingAgentThread()
         queryClient.invalidateQueries({ queryKey: ["sessions"] })
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
         queryClient.invalidateQueries({
@@ -5829,25 +5881,68 @@ export default function SendMessage(props: SendMessageProps) {
         }
 
         ownedSubmission.pairID = optimisticPairID
+        // A new thread opens even if the person has typed on since pressing
+        // Send: its first message must be seen. That text goes with them.
+        const opensCreatedThread =
+          consumesPendingAgent &&
+          pendingAgentThread() === pendingAgent &&
+          createdPendingThreads.get(pendingAgent!)?.thread.id === targetThreadId
         if (
           shouldActivateTargetThread &&
-          composerRevisions.owns(submissionRevision, observeComposerRevision())
+          (opensCreatedThread
+            ? sameSubmissionScope()
+            : composerRevisions.owns(
+                submissionRevision,
+                observeComposerRevision()
+              ))
         ) {
           const beforeActivation = observeComposerRevision()
           const mayTransferDraft = composerRevisions.owns(
             submissionRevision,
             beforeActivation
           )
+          const typedSince = opensCreatedThread ? message() : ""
+          const draftScopeBefore = actionDraftScope()
+          if (typedSince) setMessage("")
           setActiveThreadId(targetThreadId, { invalidateConversations: false })
           // Opened from Home (a placed message, a new agent thread): leave Home
           // in the same step, or ChatFeed does it on the next flush when it
           // sees this turn's row, after the lease was taken (DITTO-2159).
           if (mainSurface() === "new-chat") requestMainAgent()
           flush()
+          if (typedSince) {
+            setMessage(typedSince)
+            flush()
+          }
           if (mayTransferDraft) {
             submissionRevision = observeComposerRevision()
             ownedSubmission.revision = submissionRevision
+          } else if (opensCreatedThread) {
+            // The send follows its thread; the newer text stays the person's.
+            submissionRevision = {
+              ...observeComposerRevision(),
+              revision: submissionRevision.revision,
+              fields: submissionRevision.fields,
+            }
+            ownedSubmission.revision = submissionRevision
           }
+          if (opensCreatedThread)
+            createdThreadDraftMove = {
+              from: draftScopeBefore,
+              to: actionDraftScope(),
+            }
+        }
+        // The turn is on screen. Clearing the target any earlier left Home with
+        // neither a target nor a thread while the send awaited, and Home moved
+        // to Main or dropped the composer, aborting the send (DITTO-3043).
+        // Not for a composer gone mid-send: its retry needs the same target.
+        if (
+          consumesPendingAgent &&
+          pendingAgentThread() === pendingAgent &&
+          (sameSubmissionScope() || activeThreadId() === targetThreadId)
+        ) {
+          clearPendingAgentThread()
+          flush()
         }
         // Build input array per backend types.Content
         const input: PromptV2Content[] = []
@@ -6916,8 +7011,14 @@ export default function SendMessage(props: SendMessageProps) {
     registerAccountRestore: registerAccountDraftRestore,
     deferAccountRestore: deferAccountDraftRestore,
     accountScope: actionDraftScope,
+    // An aside that creates the thread it was sent from (Live's first message
+    // to a new agent) gives the draft back there, where the person now is.
     canRestoreAccountScope: (scope: string) =>
-      !composerDisposed && isCurrentPrincipal() && actionDraftScope() === scope,
+      !composerDisposed &&
+      isCurrentPrincipal() &&
+      (actionDraftScope() === scope ||
+        (createdThreadDraftMove?.from === scope &&
+          createdThreadDraftMove.to === actionDraftScope())),
     orphanAccountDraft: (
       scope: string,
       snapshot: {

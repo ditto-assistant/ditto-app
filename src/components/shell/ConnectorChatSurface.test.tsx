@@ -1018,6 +1018,165 @@ describe("ConnectorChatSurface attachments", () => {
     revokeObjectURL.mockRestore()
   })
 
+  it("loads authenticated Telegram videos with IntersectionObserver and keeps them playing through transcript updates", async () => {
+    const observers: Array<{
+      cb: IntersectionObserverCallback
+      elements: Set<Element>
+      disconnected: boolean
+    }> = []
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        private state: (typeof observers)[number]
+        constructor(cb: IntersectionObserverCallback) {
+          this.state = { cb, elements: new Set(), disconnected: false }
+          observers.push(this.state)
+        }
+        observe(el: Element) {
+          this.state.elements.add(el)
+        }
+        unobserve(el: Element) {
+          this.state.elements.delete(el)
+        }
+        disconnect() {
+          this.state.disconnected = true
+          this.state.elements.clear()
+        }
+      }
+    )
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:telegram-video")
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    let resolveFetch!: (value: { ok: Blob }) => void
+    mocks.attachmentFetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve
+        })
+    )
+
+    const videoURL =
+      "/api/v5/users/u/connector-threads/external:telegram-channel-1/messages/215060/attachments/0"
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+    ])
+    mocks.messagesSource = messages
+    const currentSession = session()
+    const view = render(() => <ConnectorChatSurface session={currentSession} />)
+
+    // A transcript refresh before intersection must not tear down the observer
+    // and leave the video stuck on "Loading attachment…" with zero fetches.
+    setMessages([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+      {
+        ...platformMessage,
+        id: "row-text-2",
+        messageId: "215061",
+        text: "it's from the live app",
+        sentAt: "2026-10-01T12:01:00Z",
+        attachments: [],
+      },
+    ])
+    flush()
+
+    const active = observers.filter(
+      (o) => !o.disconnected && o.elements.size > 0
+    )
+    expect(active.length).toBeGreaterThan(0)
+    const target = [...active[active.length - 1].elements][0]
+    expect(target.classList.contains("is-video-loading")).toBe(true)
+
+    active[active.length - 1].cb(
+      [{ isIntersecting: true, target } as IntersectionObserverEntry],
+      {} as IntersectionObserver
+    )
+    flush()
+
+    await waitFor(() => expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1))
+    const signal = mocks.attachmentFetch.mock.calls[0][1] as AbortSignal
+
+    // A reaction / new message arriving mid-download must not abort the video fetch.
+    setMessages([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        reactions: [{ emoji: "🔥", count: 1, reactedBySelf: false }],
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+      {
+        ...platformMessage,
+        id: "row-text-2",
+        messageId: "215061",
+        text: "it's from the live app",
+        sentAt: "2026-10-01T12:01:00Z",
+        attachments: [],
+      },
+    ])
+    flush()
+    expect(signal.aborted).toBe(false)
+    expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
+
+    resolveFetch({ ok: new Blob(["mp4"], { type: "video/mp4" }) })
+    const video = await screen.findByLabelText("nerds-demo.mp4")
+    expect(video.tagName).toBe("VIDEO")
+    expect(video.getAttribute("src")).toBe("blob:telegram-video")
+    expect(video.hasAttribute("playsinline")).toBe(true)
+    expect(target.classList.contains("is-video-loading")).toBe(false)
+
+    // Another transcript update after playback is ready must not revoke the
+    // playing video's blob URL or reset it back to "Loading attachment…".
+    setMessages([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        reactions: [{ emoji: "🔥", count: 2, reactedBySelf: true }],
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+      {
+        ...platformMessage,
+        id: "row-text-2",
+        messageId: "215061",
+        text: "it's from the live app",
+        sentAt: "2026-10-01T12:01:00Z",
+        attachments: [],
+      },
+    ])
+    flush()
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText("nerds-demo.mp4").getAttribute("src")).toBe(
+      "blob:telegram-video"
+    )
+
+    view.unmount()
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-video")
+    createObjectURL.mockRestore()
+    revokeObjectURL.mockRestore()
+  })
+
   /**
    * What the Slack bug looked like: a chat app handed out an image URL that
    * only a browser carrying that app's own session can open, so the thread

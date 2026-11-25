@@ -7,6 +7,7 @@ import { AgentModelField } from "@/components/threads/AgentModelField"
 const requests: { url: string; method: string; body: unknown }[] = []
 let stored = ""
 let unavailable = false
+let teeOnlyEnabled = false
 
 function view(): AgentModel {
   const agentModel = stored
@@ -49,11 +50,24 @@ vi.mock("@/lib/fetch", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
 }))
+vi.mock("@/hooks/useModelPreferences", () => ({
+  useModelPreferences: () => ({
+    preferences: { mainModel: "ditto/auto", teeOnly: teeOnlyEnabled },
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useModelsSync", () => ({
   useModelsSync: () => ({
     allModels: () => [
       { name: "anthropic/claude-opus-5.5", displayName: "Claude Opus 5.5" },
       { name: "openai/gpt-6", displayName: "GPT-6" },
+      {
+        name: "gm/deepseek-v3.2-tee",
+        displayName: "DeepSeek V3.2 TEE",
+        tee: true,
+      },
     ],
   }),
 }))
@@ -81,12 +95,22 @@ vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 vi.mock("@/components/model-preferences/ModelPicker", () => ({
   ModelPicker: (props: {
     defaultLabel?: string
+    teeOnly?: boolean
     onSelect: (name: string) => void
   }) => (
-    <div>
+    <div
+      data-testid="mock-model-picker"
+      data-tee-only={String(!!props.teeOnly)}
+    >
       <span>{props.defaultLabel}</span>
       <button type="button" onClick={() => props.onSelect("openai/gpt-6")}>
         Pick GPT-6
+      </button>
+      <button
+        type="button"
+        onClick={() => props.onSelect("gm/deepseek-v3.2-tee")}
+      >
+        Pick DeepSeek TEE
       </button>
     </div>
   ),
@@ -114,6 +138,7 @@ describe("AgentModelField", () => {
     requests.length = 0
     stored = ""
     unavailable = false
+    teeOnlyEnabled = false
   })
   afterEach(() => vi.clearAllMocks())
 
@@ -185,6 +210,33 @@ describe("AgentModelField", () => {
     )
     expect(screen.getByTestId("agent-model-effective")).toHaveTextContent(
       "Claude Opus 5.5"
+    )
+  })
+
+  it("warns on a saved non-TEE model and blocks non-TEE selection while TEE-only mode is enabled", async () => {
+    stored = "openai/gpt-6"
+    teeOnlyEnabled = true
+    renderField()
+    expect(
+      await screen.findByText(/cannot run while TEE-only mode is enabled/)
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Change" }))
+    expect(await screen.findByTestId("mock-model-picker")).toHaveAttribute(
+      "data-tee-only",
+      "true"
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Pick GPT-6" }))
+    expect(requests.some((r) => r.method === "PUT")).toBe(false)
+
+    fireEvent.click(screen.getByRole("button", { name: "Pick DeepSeek TEE" }))
+    await waitFor(() =>
+      expect(requests).toContainEqual({
+        url: expect.stringContaining("/api/v5/chat-agents/agent-1/model?kg="),
+        method: "PUT",
+        body: { model: "gm/deepseek-v3.2-tee" },
+      })
     )
   })
 })

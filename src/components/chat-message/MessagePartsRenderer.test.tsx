@@ -1240,10 +1240,12 @@ describe("MessagePartsRenderer activity grouping", () => {
     })
     expect(cards).toHaveTextContent("Two things need you today.")
     expect(cards).toHaveTextContent("Reply to Sam about the launch.")
-    // A live-data card keeps its recipe, not its rows: it opens Home.
+    // Historical live-data cards explain their missing live body without
+    // linking back to the removed Home dashboard.
     expect(
-      screen.getByRole("button", { name: "See it on Home" })
+      screen.getByText("This card showed live data on Home")
     ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "See it on Home" })).toBeNull()
     expect(document.querySelectorAll("[data-home-turn-card]").length).toBe(2)
     // The text part is the same answer for the agent; it is not drawn twice.
     expect(screen.getAllByText("Two things need you today.")).toHaveLength(1)

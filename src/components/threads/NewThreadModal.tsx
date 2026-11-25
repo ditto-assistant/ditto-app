@@ -43,6 +43,20 @@ import {
   AgentToolPicker,
 } from "@/components/threads/AgentToolPicker"
 import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
+import { PixelAvatarPicker } from "@/components/agents/PixelAvatarPicker"
+import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import {
+  type PixelColor,
+  pixelLookFor,
+  type PixelShape,
+  storedPixelLook,
+} from "@/components/shell/PixelAvatar"
+import { updateChatAgent } from "@/api/chatAgents"
+import {
+  applyUpdatedChatAgentToCache,
+  CHAT_AGENTS_QUERY_KEY,
+} from "@/hooks/useChatAgents"
+import { queryClient } from "@/lib/queryClient"
 import { AgentModelField } from "@/components/threads/AgentModelField"
 import {
   useAgentTools,
@@ -75,6 +89,7 @@ export function NewThreadModal() {
     editingSession,
     setEditingSession,
     setActiveThreadId,
+    sidebarAgents,
   } = useThreads()
   const isEditingChat = () => {
     const session = editingSession()
@@ -105,6 +120,10 @@ export function NewThreadModal() {
 
   const [title, setTitle] = createSignal("")
   const [details, setDetails] = createSignal("")
+  const [avatarColor, setAvatarColor] = createSignal<PixelColor>("sky")
+  const [avatarShape, setAvatarShape] = createSignal<PixelShape>("round")
+  const [avatarCustomized, setAvatarCustomized] = createSignal(false)
+  const [matchedAgentId, setMatchedAgentId] = createSignal<string | null>(null)
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -162,6 +181,12 @@ export function NewThreadModal() {
           ? session.metadata.description
           : ""
       )
+      // Always reset avatar editor state before any early return so a prior
+      // main-agent pick never leaks into a subsequent child-chat rename.
+      setAvatarColor("sky")
+      setAvatarShape("round")
+      setAvatarCustomized(false)
+      setMatchedAgentId(null)
       if (!session) {
         // Reset for new agent
         setTitle("")
@@ -183,6 +208,52 @@ export function NewThreadModal() {
       // Child chats share their agent's configuration. Renaming one must
       // neither load nor rewrite the agent's context or tool allowlist.
       if (!isMainThread(session)) return
+      const editingAgentId = sessionAgentId(session) || session.id
+      const scopeKg = activeKgID() || ""
+      const scopedAgents = (sidebarAgents?.() ?? []).filter(
+        (candidate) => (candidate.kgId || "") === scopeKg
+      )
+      const isMainAlias =
+        editingAgentId === "main" || editingAgentId.startsWith("main:")
+      const isSyntheticId =
+        editingAgentId === "other-apps" ||
+        editingAgentId.startsWith("external:inference-") ||
+        session.type === "external"
+      const editingAgent = isSyntheticId
+        ? undefined
+        : scopedAgents.find(
+            (candidate) =>
+              candidate.id === editingAgentId ||
+              candidate.mainThreadId === session.id ||
+              (editingAgentId === "main" && candidate.kind === "main")
+          )
+      const hasLogoKey =
+        typeof editingAgent?.metadata.logoKey === "string" &&
+        editingAgent.metadata.logoKey.trim().length > 0
+      const canCustomizeAvatar =
+        !isSyntheticId && !hasLogoKey && (!!editingAgent || isMainAlias)
+      setMatchedAgentId(
+        canCustomizeAvatar ? (editingAgent?.id ?? editingAgentId) : null
+      )
+      const existingAvatarMeta =
+        editingAgent?.metadata.avatar ?? session.metadata?.avatar
+      const initialLook = pixelLookFor({
+        id: editingAgent?.id ?? editingAgentId,
+        kind:
+          editingAgent?.kind ??
+          (editingAgentId === "main" || editingAgentId.startsWith("main:")
+            ? "main"
+            : "chat"),
+        name: editingAgent?.name ?? session.title,
+        description:
+          typeof session.metadata?.description === "string"
+            ? session.metadata.description
+            : "",
+        paperLook: storedPaperLook(existingAvatarMeta),
+        pixelLook: storedPixelLook(existingAvatarMeta),
+      })
+      setAvatarColor(initialLook.color)
+      setAvatarShape(initialLook.shape)
       const allowedTools = session.metadata?.allowed_tools ?? []
       setToolMode(allowedTools.length > 0 ? "custom" : "all")
       setSelectedTools(allowedTools)
@@ -262,6 +333,8 @@ export function NewThreadModal() {
   })
 
   const handleClose = () => {
+    setAvatarCustomized(false)
+    setMatchedAgentId(null)
     modal.createCloseHandler(ModalId.newThread)()
     setEditingSession(null)
   }
@@ -386,21 +459,66 @@ export function NewThreadModal() {
               }
             : {}),
         })
+        let avatarSaveFailed = false
+        const targetAgentId = matchedAgentId()
+        if (avatarCustomized() && targetAgentId) {
+          try {
+            // Backend PATCH /api/v5/chat-agents/{id} materializes virtual Main
+            // (personal and owned Spaces) idempotently, and updateThread above
+            // already touched the session row.
+            const avatarResult = await updateChatAgent(
+              targetAgentId,
+              { avatar: { color: avatarColor(), shape: avatarShape() } },
+              kgID || undefined
+            )
+            if (avatarResult.err) {
+              avatarSaveFailed = true
+            } else if (avatarResult.ok) {
+              applyUpdatedChatAgentToCache(queryClient, avatarResult.ok)
+              queryClient.invalidateQueries({
+                queryKey: [CHAT_AGENTS_QUERY_KEY, kgID || undefined],
+              })
+              queryClient.invalidateQueries({
+                queryKey: ["sessions"],
+              })
+            }
+          } catch {
+            avatarSaveFailed = true
+          }
+        }
         assertCurrent()
 
         track("threads", {
           action: "update",
           context: allItems().length > 0 ? "seeded" : "title_only",
         })
+        if (avatarSaveFailed) {
+          toast.error(
+            t(msg("Saved agent details, but couldn’t update the avatar"))
+          )
+          // Keep the modal open with the user's unsaved avatar pick so they
+          // can retry without re-picking.
+          return
+        }
         toast.success(
           t(isAgentEditor() ? msg("Agent updated") : msg("Ditto updated"))
         )
       } else {
+        const pickedAvatar = avatarCustomized()
+          ? { color: avatarColor(), shape: avatarShape() }
+          : undefined
         const newSession = await createThread({
           title: title() || undefined,
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
-          ...(details() ? { metadata: { description: details() } } : {}),
+          ...(details() || pickedAvatar
+            ? {
+                metadata: {
+                  ...(details() ? { description: details() } : {}),
+                  ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
+                },
+              }
+            : {}),
           welcome: true,
         })
         setActiveThreadId(newSession.id)
@@ -509,6 +627,27 @@ export function NewThreadModal() {
         class="agent-editor flex h-full min-h-0 min-w-0 flex-col border-0 p-0 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11"
       >
         <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6">
+          <Show when={!isEditingChat() && (!isEditing() || !!matchedAgentId())}>
+            <div class="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+              <PixelAvatarPicker
+                color={avatarColor()}
+                shape={avatarShape()}
+                previewSize={76}
+                disabled={isSaving()}
+                onColorChange={(nextColor) => {
+                  if (nextColor === avatarColor()) return
+                  setAvatarColor(nextColor)
+                  setAvatarCustomized(true)
+                }}
+                onShapeChange={(nextShape) => {
+                  if (nextShape === avatarShape()) return
+                  setAvatarShape(nextShape)
+                  setAvatarCustomized(true)
+                }}
+              />
+            </div>
+          </Show>
+
           {/* Title */}
           <div class="space-y-1.5">
             <label for="thread-editor-name" class="text-sm font-medium">

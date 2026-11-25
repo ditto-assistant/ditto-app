@@ -9,9 +9,24 @@ import {
   Switch,
 } from "solid-js"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
+import {
+  PIXEL_SHAPES,
+  type PixelAvatarCustomization,
+  type PixelColor,
+  type PixelShape,
+} from "@/lib/pixelAvatarCustomization"
 import { MemoryOrb, preloadMemoryOrbSprites } from "@/components/chat/MemoryOrb"
 import { createOnScreen, type PaperLook } from "./PaperAvatar"
 import "./PixelAvatar.css"
+
+export {
+  PIXEL_COLORS,
+  PIXEL_SHAPES,
+  storedPixelLook,
+  type PixelAvatarCustomization,
+  type PixelColor,
+  type PixelShape,
+} from "@/lib/pixelAvatarCustomization"
 
 /**
  * Pixel as many Dittos (Alex handoff, 17–19 Nov 2026):
@@ -29,31 +44,6 @@ import "./PixelAvatar.css"
  * - Larger sizes (`size > 44`) graduate to the fuller holographic treatment
  *   with subtle inner grid, eyebrows, and readable role props.
  */
-
-export const PIXEL_COLORS = [
-  "tide",
-  "signal",
-  "amber",
-  "coral",
-  "violet",
-  "sky",
-  "rose",
-  "silver",
-] as const
-
-export type PixelColor = (typeof PIXEL_COLORS)[number]
-
-export const PIXEL_SHAPES = [
-  "round",
-  "squircle",
-  "tall",
-  "wide",
-  "drop",
-  "ears",
-  "bean",
-] as const
-
-export type PixelShape = (typeof PIXEL_SHAPES)[number]
 
 export const PIXEL_PROPS = [
   "none",
@@ -75,6 +65,27 @@ export type PixelLook = {
   color: PixelColor
   shape: PixelShape
   prop: PixelProp
+}
+
+export const PIXEL_COLOR_LABELS: Record<PixelColor, string> = {
+  tide: "Tide",
+  signal: "Signal",
+  amber: "Amber",
+  coral: "Coral",
+  violet: "Violet",
+  sky: "Sky",
+  rose: "Rose",
+  silver: "Silver",
+}
+
+export const PIXEL_SHAPE_LABELS: Record<PixelShape, string> = {
+  round: "Round",
+  squircle: "Squircle",
+  tall: "Tall",
+  wide: "Wide",
+  drop: "Drop",
+  ears: "Ears",
+  bean: "Bean",
 }
 
 interface PaletteSpec {
@@ -310,16 +321,21 @@ function mapLegacyPaperProp(paper?: Partial<PaperLook>): PixelProp | undefined {
   return undefined
 }
 
-/** Deterministic Pixel identity for any agent (Main Ditto is always tide/round/none). */
+/** Deterministic Pixel identity for any agent (Main Ditto defaults to tide/round/none, with explicit overrides respected). */
 export function pixelLookFor(opts: {
   id: string
   kind?: string
   name?: string
   description?: string
   paperLook?: Partial<PaperLook>
+  pixelLook?: PixelAvatarCustomization
 }): PixelLook {
   if (opts.kind === "main") {
-    return { color: "tide", shape: "round", prop: "none" }
+    return {
+      color: opts.pixelLook?.color ?? "tide",
+      shape: opts.pixelLook?.shape ?? "round",
+      prop: "none",
+    }
   }
   const h = fnv1a(opts.id || "agent")
   const trimmedName = (opts.name ?? "").trim()
@@ -330,19 +346,19 @@ export function pixelLookFor(opts: {
     ? ROLE_HINTS.find((entry) => entry.pattern.test(text))
     : undefined
 
-  // Stored PaperLook takes precedence for body/tint if present; exact
-  // single-word canonical role names ("Code", "Writer", "Music", ...) take
-  // Alex's signature combo; multi-word agents inherit the matching prop while
-  // keeping per-id colour and shape variety so lists of similar agents stay
-  // distinct at a glance.
+  // Explicit Pixel customization takes top precedence; then stored PaperLook
+  // for body/tint; then exact single-word canonical role names ("Code",
+  // "Writer", "Music", ...); then deterministic id hash.
   const storedColor =
-    opts.paperLook?.tint !== undefined
+    opts.pixelLook?.color ??
+    (opts.paperLook?.tint !== undefined
       ? PAPER_TINT_TO_PIXEL[opts.paperLook.tint % PAPER_TINT_TO_PIXEL.length]
-      : undefined
+      : undefined)
   const storedShape =
-    opts.paperLook?.body !== undefined
+    opts.pixelLook?.shape ??
+    (opts.paperLook?.body !== undefined
       ? PIXEL_SHAPES[opts.paperLook.body % PIXEL_SHAPES.length]
-      : undefined
+      : undefined)
   const storedProp = mapLegacyPaperProp(opts.paperLook)
 
   // Non-main default hash picks from all 8 colours with a slight bias toward
@@ -1116,6 +1132,10 @@ export interface PixelAvatarProps {
   name?: string
   description?: string
   paperLook?: Partial<PaperLook>
+  /** Explicit user-selected Pixel color/shape override. */
+  pixelLook?: PixelAvatarCustomization
+  /** Suppress role props (used in the shape/color picker preview & swatches). */
+  hideProp?: boolean
   /** A reply is in flight: Pixel switches to working motion. */
   working?: boolean
   /** Selected/current agent. */
@@ -1218,6 +1238,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       name: props.name,
       description: props.description,
       paperLook: props.paperLook,
+      pixelLook: props.pixelLook,
     })
   )
 
@@ -1386,7 +1407,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           <g class="pixel-avatar__burrow-body">
             {/* Vector motion group — crisp on retina screens (DITTO-1901) */}
             <g data-sway="">
-              <Show when={!compact()}>
+              <Show when={!compact() && !props.hideProp}>
                 <PixelPropBehind prop={look().prop} palette={palette()} />
               </Show>
 
@@ -1433,7 +1454,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
                 <PixelFaceCompact face={face()} rimColor={palette().rim} />
               </Show>
 
-              <Show when={!compact()}>
+              <Show when={!compact() && !props.hideProp}>
                 <PixelPropFront prop={look().prop} palette={palette()} />
               </Show>
             </g>

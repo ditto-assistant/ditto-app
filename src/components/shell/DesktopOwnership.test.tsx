@@ -1,6 +1,3 @@
-vi.mock("@/components/continuity/ContinueHome", () => ({
-  default: () => <section aria-label="Your home">Personal Home</section>,
-}))
 vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
@@ -1559,24 +1556,24 @@ describe("V2 desktop content ownership", () => {
     expect(mocks.requestAgentTasks).toHaveBeenCalledTimes(1)
   })
 
-  it("shows Home without repeating the desktop workspace selector", async () => {
+  it("renders the clean chat hero without repeating the desktop workspace selector", async () => {
     render(() => (
       <TestRouter url="/" routes={[{ path: "*", component: HomeSurface }]} />
     ))
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
     expect(
-      await screen.findByRole("region", { name: "Your home" })
+      screen.getByRole("region", { name: "Chats home" })
     ).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Your home" })).toBeNull()
     expect(
       screen.queryByText("Start with the work, not setup")
     ).not.toBeInTheDocument()
   })
 
-  it("shows Home on mobile without opening a chat draft", async () => {
+  it("renders the clean chat hero on mobile without opening a chat draft", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
-    // The same Home is the default at every viewport.
     render(() => (
       <TestRouter url="/" routes={[{ path: "*", component: HomeSurface }]} />
     ))
@@ -1586,8 +1583,9 @@ describe("V2 desktop content ownership", () => {
       screen.queryByRole("region", { name: "Dittos and chats" })
     ).not.toBeInTheDocument()
     expect(
-      await screen.findByRole("region", { name: "Your home" })
+      screen.getByRole("region", { name: "Chats home" })
     ).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Your home" })).toBeNull()
     expect(mocks.requestNewChat).not.toHaveBeenCalled()
   })
 })
