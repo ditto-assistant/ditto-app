@@ -170,7 +170,9 @@ public class DittoShareTargetPlugin extends Plugin {
 
         if (files.length() == 0 && !payload.has("text") && !payload.has("title")) {
             deleteRecursively(dir);
-            return null;
+            // Still tell the app when files were shared but none could be
+            // read, so the person hears why nothing arrived.
+            if (skipped == 0) return null;
         }
         return payload;
     }

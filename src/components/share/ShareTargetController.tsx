@@ -17,6 +17,7 @@ import {
   dismissIncomingShare,
   enqueueIncomingShare,
   handOffSharedAttachments,
+  hasShareContent,
   type IncomingShare,
   incomingShares,
   incomingShareText,
@@ -66,6 +67,16 @@ export default function ShareTargetController() {
   const compose = useComposeContext()
   const signedIn = () => !!user()?.uid
 
+  // A share whose files could not be read, with no text either, has nothing
+  // to put in front of an agent; say so instead of doing nothing.
+  const receive = (share: IncomingShare) => {
+    if (hasShareContent(share)) enqueueIncomingShare(share)
+    else
+      toast.error(
+        t(msg("Couldn't receive what you shared. Try sharing it again."))
+      )
+  }
+
   onSettled(() => {
     let disposed = false
     let removeListener: (() => Promise<void>) | undefined
@@ -76,7 +87,7 @@ export default function ShareTargetController() {
       const next = (taking ?? Promise.resolve()).then(async () => {
         const shares = await takeNativeShares()
         if (disposed) return
-        for (const share of shares) enqueueIncomingShare(share)
+        for (const share of shares) receive(share)
       })
       taking = next.catch(() => {
         console.warn("Unable to read content shared to Ditto")
@@ -100,7 +111,7 @@ export default function ShareTargetController() {
             t(msg("Couldn't receive what you shared. Try sharing it again."))
           )
         } else if (share) {
-          enqueueIncomingShare(share)
+          receive(share)
         }
       })
       .catch(() => {
