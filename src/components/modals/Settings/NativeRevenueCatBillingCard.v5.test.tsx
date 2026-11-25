@@ -815,14 +815,15 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
         },
         productIdentifier: "ditto_v5_plus_monthly",
       })
-      // Refresh explicitly says testActive: false despite stale testPlanKey.
+      // Refresh explicitly says testActive: false despite stale testPlanKey,
+      // stale testSubscriptionStatus, and stale testPlanTier.
       mocks.refreshRevenueCatSubscription.mockResolvedValue({
         active: false,
         planTier: 0,
         testActive: false,
         testPlanKey: "solo",
-        testPlanTier: 0,
-        testSubscriptionStatus: "inactive",
+        testPlanTier: 1,
+        testSubscriptionStatus: "active",
       })
       mocks.userQuery.refetch.mockResolvedValue({ data: mocks.userQuery.data })
       mocks.billingResourcesQuery.refetch.mockResolvedValue({

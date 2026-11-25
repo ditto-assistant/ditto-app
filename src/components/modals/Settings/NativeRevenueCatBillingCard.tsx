@@ -172,13 +172,18 @@ function accountPatchFromRevenueCatRefresh(
   if (hasOwnField(refresh, "testCurrentPeriodEnd")) {
     patch.testCurrentPeriodEnd = refresh.testCurrentPeriodEnd
   }
-  if (hasOwnField(refresh, "testPlanTier")) {
-    patch.testPlanTier = refresh.testPlanTier
-  }
-  if (hasOwnField(refresh, "testSubscriptionStatus")) {
-    patch.testSubscriptionStatus = refresh.testSubscriptionStatus
-  } else if (refresh.testActive === true) {
-    patch.testSubscriptionStatus = "active"
+  if (refresh.testActive === false) {
+    patch.testPlanTier = 0
+    patch.testSubscriptionStatus = "none"
+  } else {
+    if (hasOwnField(refresh, "testPlanTier")) {
+      patch.testPlanTier = refresh.testPlanTier
+    }
+    if (hasOwnField(refresh, "testSubscriptionStatus")) {
+      patch.testSubscriptionStatus = refresh.testSubscriptionStatus
+    } else if (refresh.testActive === true) {
+      patch.testSubscriptionStatus = "active"
+    }
   }
   if (hasOwnField(refresh, "trialEnd")) patch.trialEnd = refresh.trialEnd
 
@@ -255,8 +260,9 @@ function formatNativePlanTokenGrant(
 function refreshShowsActiveTestFlight(
   refresh: RevenueCatRefreshResponse | null
 ) {
+  if (refresh?.testActive === true) return true
+  if (refresh?.testActive === false) return false
   return (
-    refresh?.testActive === true ||
     refresh?.testSubscriptionStatus === "active" ||
     refresh?.testSubscriptionStatus === "trialing" ||
     (refresh?.testPlanTier ?? 0) > 0
