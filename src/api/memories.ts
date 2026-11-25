@@ -105,6 +105,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       "workflow_authoring",
       "away_digest",
       "system_notification",
+      "background_task",
     ])
     .optional()
     .catch(undefined),

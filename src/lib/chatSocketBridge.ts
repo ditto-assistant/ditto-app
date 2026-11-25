@@ -736,6 +736,7 @@ export interface StreamEventIdentity {
     | "approval_outcome"
     | "workflow_authoring"
     | "system_notification"
+    | "background_task"
   streamID?: string
   turnID?: string
   sourceContext?: string

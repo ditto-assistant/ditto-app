@@ -161,6 +161,11 @@ import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
 import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import {
+  activeBackgroundTask,
+  BACKGROUND_TASK_ORIGIN,
+} from "@/lib/backgroundTaskStatus"
+import BackgroundTaskIndicator from "./chat/BackgroundTaskIndicator"
 import { systemNotificationMarker } from "@/lib/systemNotificationEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
@@ -2185,6 +2190,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   {t(msg("Private · thread included as context"))}
                 </span>
               </Show>
+              <Show
+                when={
+                  !connectorDittoSession() &&
+                  activeBackgroundTask(activeAgentID(), activeKgID())
+                }
+              >
+                {(task) => <BackgroundTaskIndicator label={task().label} />}
+              </Show>
               <Loading
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
@@ -2652,6 +2665,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       props.message.messageOrigin
     )
   )
+  // Server-originated report-back after a background task finishes (DITTO-3155):
+  // hide the internal marker so Ditto simply follows up naturally in the thread.
+  const backgroundTaskReport = createMemo(
+    () => props.message.messageOrigin === BACKGROUND_TASK_ORIGIN
+  )
   // A Discord exchange the agent's bot already answered: neither half is
   // something the viewer said, so the whole pair folds into one row. Only the
   // server-owned origin selects it (no text fallback).
@@ -2900,6 +2918,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           !awayDigest() &&
           !workflowAuthoring() &&
           systemNotification() === null &&
+          !backgroundTaskReport() &&
           props.message.input &&
           props.message.input.length > 0
         }
