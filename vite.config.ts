@@ -80,6 +80,35 @@ const pwaManifest = {
       purpose: "maskable",
     },
   ],
+  // The installed app appears in the OS share sheet (DITTO-3110). The POST is
+  // answered by public/share-target-sw.js; native apps register their own
+  // share targets.
+  share_target: {
+    action: "/share-target",
+    method: "POST",
+    enctype: "multipart/form-data",
+    params: {
+      title: "title",
+      text: "text",
+      url: "url",
+      files: [
+        {
+          name: "files",
+          accept: [
+            "image/*",
+            "audio/*",
+            "application/pdf",
+            "text/*",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".pdf",
+            ".md",
+            ".csv",
+            ".docx",
+          ],
+        },
+      ],
+    },
+  },
 }
 
 /**
@@ -251,7 +280,12 @@ export default defineConfig(({ mode }) => ({
               // back into the app (src/lib/webPush.ts).
               // update-sw.js lets a requested update abort this worker's
               // open fetches instead of waiting for them (see that file).
-              importScripts: ["push-sw.js", "update-sw.js"],
+              // share-target-sw.js receives the manifest's share_target POST.
+              importScripts: [
+                "push-sw.js",
+                "update-sw.js",
+                "share-target-sw.js",
+              ],
               // A freshly-installed worker WAITS instead of taking over. This
               // is what makes deferring an update safe: the running page keeps
               // the exact asset set it booted with, so a lazy import after

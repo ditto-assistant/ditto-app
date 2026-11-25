@@ -63,6 +63,13 @@
 	<string>Ditto uses your photo library only when you choose photos to attach to chats.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Ditto can save edited or captured photos to your library only when you choose to save them.</string>
+	<key>DittoAppGroup</key>
+	<string>$(DITTO_APP_GROUP)</string>
+	<!-- Lets the app donate agents as share-sheet contacts (DITTO-3110). -->
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INSendMessageIntent</string>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

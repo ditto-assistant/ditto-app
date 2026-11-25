@@ -12,6 +12,7 @@ import {
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
+import ShareTargetController from "@/components/share/ShareTargetController"
 import AwayDigestController from "@/components/AwayDigestController"
 import WebPushNotificationsController from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
@@ -776,6 +777,7 @@ const FullApp = () => {
                                 </Loading>
                               </Show>
                               <NativeNotificationsController />
+                              <ShareTargetController />
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
