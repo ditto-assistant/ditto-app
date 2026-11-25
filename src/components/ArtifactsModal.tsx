@@ -2903,11 +2903,12 @@ const HippiusBucketArtifactViewer: Component<{
   const [loadedSignature, setLoadedSignature] = createSignal("")
   const [showBodyLoading, setShowBodyLoading] = createSignal(false)
   const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
+  const audioKgID = useActiveGraphKgID()
   const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
     boolean | null
   >(null)
   createEffect(
-    () => [props.artifact?.id, props.artifact?.agentId],
+    () => [props.artifact?.id, props.artifact?.agentId, audioKgID()],
     () => {
       setServerAudioCanDownload(null)
     }
@@ -3500,7 +3501,13 @@ const HippiusBucketArtifactViewer: Component<{
                         canEdit() && activeViewMode(artifact()) === "edit"
                       }
                       canDownloadAudio={effectiveCanDownloadAudio()}
-                      onAudioCanDownloadChange={setServerAudioCanDownload}
+                      onAudioCanDownloadChange={(canDownload) =>
+                        setServerAudioCanDownload(
+                          artifact().id.startsWith("hippius:")
+                            ? null
+                            : canDownload
+                        )
+                      }
                       twoPane
                       readerMode={false}
                     />
