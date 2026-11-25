@@ -8,6 +8,7 @@ import {
   Show,
 } from "solid-js"
 import {
+  AGENT_EMAIL_POLICIES,
   type AgentEmailPolicy,
   agentEmailRefusalCode,
   agentEmailUrl,
@@ -32,6 +33,10 @@ export const AGENT_EMAIL_QUERY_KEY = "agentEmail"
 
 const inputClass =
   "w-full min-w-0 rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+
+function isKnownAgentEmailPolicy(value: string): value is AgentEmailPolicy {
+  return (AGENT_EMAIL_POLICIES as readonly string[]).includes(value)
+}
 
 function parseAllowlistText(raw: string): string[] {
   return raw
@@ -64,7 +69,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
   const quota = () => view()?.quota
 
   const [localPart, setLocalPart] = createSignal("")
-  const [policy, setPolicy] = createSignal<AgentEmailPolicy>("owner_only")
+  const [policy, setPolicy] = createSignal<string>("owner_only")
   const [allowlistText, setAllowlistText] = createSignal("")
   const [autoReply, setAutoReply] = createSignal(false)
   const [confirmDelete, setConfirmDelete] = createSignal(false)
@@ -104,12 +109,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
       seededKey = seed.key
       if (seed.rec) {
         setLocalPart(seed.rec.localPart)
-        setPolicy(
-          seed.rec.senderPolicy === "allowlist" ||
-            seed.rec.senderPolicy === "anyone"
-            ? seed.rec.senderPolicy
-            : "owner_only"
-        )
+        setPolicy(seed.rec.senderPolicy || "owner_only")
         setAllowlistText(seed.rec.allowlist.join("\n"))
         setAutoReply(seed.rec.autoReplyEnabled)
       } else {
@@ -145,13 +145,21 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
     mutationFn: async () => {
       const user = auth.user()
       if (!user) throw new Error("Not signed in")
+      const selectedPolicy = policy()
+      const createPolicy: AgentEmailPolicy = isKnownAgentEmailPolicy(
+        selectedPolicy
+      )
+        ? selectedPolicy
+        : "owner_only"
       return createAgentEmail(
         props.agentId,
         {
           localPart: localPart().trim().toLowerCase(),
-          senderPolicy: policy(),
+          senderPolicy: createPolicy,
           allowlist:
-            policy() === "allowlist" ? parseAllowlistText(allowlistText()) : [],
+            createPolicy === "allowlist"
+              ? parseAllowlistText(allowlistText())
+              : [],
           autoReplyEnabled: autoReply(),
         },
         user
@@ -186,11 +194,14 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
     mutationFn: async (statusOverride?: "active" | "paused") => {
       const user = auth.user()
       if (!user) throw new Error("Not signed in")
+      const currentPolicy = policy()
       const body = statusOverride
         ? { status: statusOverride }
         : {
-            senderPolicy: policy(),
-            ...(policy() === "allowlist"
+            ...(isKnownAgentEmailPolicy(currentPolicy)
+              ? { senderPolicy: currentPolicy }
+              : {}),
+            ...(currentPolicy === "allowlist"
               ? { allowlist: parseAllowlistText(allowlistText()) }
               : {}),
             autoReplyEnabled: autoReply(),
@@ -198,6 +209,9 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
       return updateAgentEmail(props.agentId, body, user)
     },
     onSuccess: (_res, statusOverride) => {
+      if (statusOverride === "paused") {
+        setShowSendTest(false)
+      }
       toast.success(
         statusOverride === "paused"
           ? t(msg("Agent email paused"))
@@ -480,14 +494,18 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                   <div class="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
                     <span
                       class={
-                        rec().status === "paused"
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-emerald-600 dark:text-emerald-400"
+                        rec().status === "active"
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : rec().status === "paused"
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-muted-foreground"
                       }
                     >
-                      {rec().status === "paused"
-                        ? t(msg("Paused"))
-                        : t(msg("Active"))}
+                      {rec().status === "active"
+                        ? t(msg("Active"))
+                        : rec().status === "paused"
+                          ? t(msg("Paused"))
+                          : rec().status}
                     </span>
                     <Show when={rec().pauseReason}>
                       <span>· {rec().pauseReason}</span>
@@ -544,6 +562,11 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                     {t(msg("Approved senders (allowlist)"))}
                   </option>
                   <option value="anyone">{t(msg("Anyone"))}</option>
+                  <Show when={!isKnownAgentEmailPolicy(policy())}>
+                    <option value={policy()} disabled>
+                      {policy()}
+                    </option>
+                  </Show>
                 </select>
               </div>
 
@@ -712,6 +735,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                       type="button"
                       size="sm"
                       disabled={
+                        rec().status !== "active" ||
                         sendMutation.isPending ||
                         !testTo().trim() ||
                         !testSubject().trim() ||
