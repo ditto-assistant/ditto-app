@@ -69,9 +69,22 @@ beforeEach(() => {
   mocks.stopLiveMode.mockClear()
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 describe("Live Mode camera controls", () => {
+  it("keeps Desktop call controls available without a camera action", () => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    render(() => <LiveMode />)
+    expect(screen.queryByRole("button", { name: "Turn on camera" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "End live mode" })
+    ).not.toBeDisabled()
+    expect(mocks.toggleCamera).not.toHaveBeenCalled()
+  })
+
   it("allows a connected call to enable the camera with an accessible large toggle", () => {
     render(() => <LiveMode />)
     const toggle = screen.getByRole("button", { name: "Turn on camera" })

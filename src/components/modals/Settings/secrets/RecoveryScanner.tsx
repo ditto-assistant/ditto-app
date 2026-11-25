@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
+import { isDesktopApp } from "@/lib/platform"
 import {
   decodeRecoveryPixels,
   recoveryFrame,
@@ -205,15 +206,17 @@ export default function RecoveryScanner(props: {
         >
           <T>Upload recovery PDF</T>
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          class="min-h-11"
-          disabled={props.disabled || loading() || scanning()}
-          onClick={() => void start()}
-        >
-          <T>Scan QR code</T>
-        </Button>
+        <Show when={!isDesktopApp()}>
+          <Button
+            type="button"
+            variant="outline"
+            class="min-h-11"
+            disabled={props.disabled || loading() || scanning()}
+            onClick={() => void start()}
+          >
+            <T>Scan QR code</T>
+          </Button>
+        </Show>
         <Button
           type="button"
           variant="outline"
