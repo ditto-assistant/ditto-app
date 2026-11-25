@@ -72,6 +72,7 @@ import {
   connectorMessageEventUpdates,
   connectorTypingEventNotices,
   createQueryInvalidationQueue,
+  eventGraphID,
   finalizedEventScope,
   invalidateConnectorQuery,
   isPairFinalizedEvent,
@@ -103,6 +104,7 @@ import {
   clearChatProgress,
   pauseChatProgressForContent,
 } from "@/lib/chatProgress"
+import { recordBackgroundTaskStatus } from "@/lib/backgroundTaskStatus"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 import type { JSX } from "@solidjs/web"
 
@@ -507,6 +509,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
         // Compaction is an internal backend detail; ignore status frames silently.
         if (event.type === "compaction.status") {
+          return
+        }
+        // Subtle thread-level indicator while Ditto has work running in the
+        // background for this conversation (DITTO-3155).
+        if (event.type === "background.task.status") {
+          const sessionID =
+            streamSessionIDForEvent(event) || event.threadID || event.agentID
+          if (sessionID) {
+            recordBackgroundTaskStatus(
+              sessionID,
+              eventGraphID(event),
+              event.data
+            )
+          }
           return
         }
 

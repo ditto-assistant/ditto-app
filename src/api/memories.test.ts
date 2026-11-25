@@ -111,6 +111,7 @@ describe("MemorySchema", () => {
       "workflow_authoring",
       "away_digest",
       "system_notification",
+      "background_task",
     ]) {
       expect(
         MemorySchema.parse({ ...makeMemory(), messageOrigin }).messageOrigin
