@@ -192,7 +192,9 @@ export function writeMainFeedSnapshot(
     .map(stripLargeInlineData)
   const rawNextCursor =
     typeof page.nextCursor === "string" ? page.nextCursor : ""
-  const signature = `${persisted.length}:${persisted.map((item) => item.id).join(",")}:${page.items.length}:${rawNextCursor}`
+  const effectiveCursor =
+    persisted.length === page.items.length ? rawNextCursor : ""
+  const signature = `${persisted.length}:${persisted.map((item) => item.id).join(",")}:${page.items.length}:${effectiveCursor}`
   if (lastWrittenSignatures.get(key) === signature) return
 
   // Trim oldest items from the head snapshot if a turn is unusually large or

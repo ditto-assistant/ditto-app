@@ -277,7 +277,9 @@ export default function HomeScreen() {
               <Show
                 when={
                   (location.pathname === "/" ||
-                    location.pathname === "/chat") &&
+                    location.pathname === "/chat" ||
+                    (location.pathname.startsWith("/chat/") &&
+                      location.pathname !== "/chat/archive")) &&
                   !settingsHeld()
                 }
               >

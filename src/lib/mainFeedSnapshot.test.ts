@@ -122,6 +122,33 @@ describe("mainFeedSnapshot", () => {
     expect(snapshot?.data.pages[0].items.map((m) => m.id)).toEqual(["pair-1"])
     expect(snapshot?.data.pages[0].items[0].input?.[0].content).toBe("")
     expect(snapshot?.data.pages[0].nextCursor).toBe("")
+
+    // Repeating the same mixed persisted+optimistic page deduplicates cleanly.
+    const originalSetItem = localStorage.setItem
+    let secondWrites = 0
+    localStorage.setItem = (k: string, v: string) => {
+      secondWrites++
+      originalSetItem.call(localStorage, k, v)
+    }
+    try {
+      writeMainFeedSnapshot(
+        "user-1",
+        {
+          items: [
+            makeMemory("temp-1"),
+            makeMemory("pending-1"),
+            makeMemory("sending-2"),
+            makeMemory("remote-3"),
+            withDataUrl,
+          ],
+          nextCursor: "cursor-dropped",
+        },
+        now + 1000
+      )
+    } finally {
+      localStorage.setItem = originalSetItem
+    }
+    expect(secondWrites).toBe(0)
   })
 
   it("does not return empty data for all-optimistic or empty pages", () => {

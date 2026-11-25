@@ -1764,36 +1764,46 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   }
 
-  // Synchronously seed Personal Main's head page from the compact localStorage
-  // snapshot before the query observer attaches, if neither IndexedDB nor
-  // auth prefetch has populated it yet. That lets the main chat feed paint on
-  // frame 0 while the network fetch refreshes in the background.
-  {
-    const initialUid = untrack(() => user()?.uid ?? "")
-    const initialGraphID = untrack(() => activeConversationGraphID())
-    const initialSessionID = untrack(() => currentConversationSessionId())
-    if (initialUid && initialGraphID === "" && initialSessionID === "main") {
-      const initialKey = conversationKeys.list(
-        initialUid,
-        initialGraphID,
-        initialSessionID
-      )
-      if (
-        initialKey[4] !== "connector-private" &&
-        queryClient.getQueryData(initialKey) === undefined
-      ) {
-        const mainSnapshot = readMainFeedSnapshot(initialUid)
-        if (
-          mainSnapshot &&
-          (mainSnapshot.data.pages[0]?.items.length ?? 0) > 0
-        ) {
-          queryClient.setQueryData(initialKey, mainSnapshot.data, {
-            updatedAt: mainSnapshot.savedAt,
-          })
-        }
+  // Seed Personal Main's head page from the compact localStorage snapshot
+  // before the query observer attaches AND reactively if auth or scope settles
+  // after ConversationProvider mounts, if neither IndexedDB nor auth prefetch
+  // has populated it yet. That lets the main chat feed paint immediately while
+  // the network fetch refreshes in the background.
+  const seedMainSnapshotForScope = (
+    uid: string,
+    graphID: string,
+    sessionID: string
+  ) => {
+    if (!uid || graphID !== "" || sessionID !== "main") return
+    const key = conversationKeys.list(uid, graphID, sessionID)
+    if (
+      key[4] !== "connector-private" &&
+      queryClient.getQueryData(key) === undefined
+    ) {
+      const mainSnapshot = readMainFeedSnapshot(uid)
+      if (mainSnapshot && (mainSnapshot.data.pages[0]?.items.length ?? 0) > 0) {
+        queryClient.setQueryData(key, mainSnapshot.data, {
+          updatedAt: mainSnapshot.savedAt,
+        })
       }
     }
   }
+  seedMainSnapshotForScope(
+    untrack(() => user()?.uid ?? ""),
+    untrack(() => activeConversationGraphID()),
+    untrack(() => currentConversationSessionId())
+  )
+  createEffect(
+    () =>
+      [
+        user()?.uid ?? "",
+        activeConversationGraphID(),
+        currentConversationSessionId(),
+      ] as const,
+    ([uid, graphID, sessionID]) => {
+      seedMainSnapshotForScope(uid, graphID, sessionID)
+    }
+  )
 
   // Don't destructure - keep as single object to maintain SolidJS store reactivity
   // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.

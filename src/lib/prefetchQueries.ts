@@ -55,15 +55,14 @@ const TOSStatusPrefetchSchema = z.object({
  *   for keying: see cross-account safety comment below.
  */
 export function prefetchQueries(_uidAtAuthEvent: string) {
-  // CROSS-ACCOUNT SAFETY: derive uid from getActiveAuth() at execution time so
-  // the cache key always matches the active account whose token the fetcher uses.
-  const immediateUid = getActiveAuth().currentUser?.uid
-  if (immediateUid) {
-    const mainFeedKey = ["conversations", immediateUid, "", "main"] as const
+  let criticalPrefetched = false
+  const prefetchCritical = (uid: string) => {
+    criticalPrefetched = true
+    const mainFeedKey = ["conversations", uid, "", "main"] as const
     // Seed Personal Main's head page synchronously from the compact localStorage
     // snapshot before IndexedDB restore finishes, so the feed paints on frame 0.
     if (queryClient.getQueryData(mainFeedKey) === undefined) {
-      const snapshot = readMainFeedSnapshot(immediateUid)
+      const snapshot = readMainFeedSnapshot(uid)
       if (snapshot && (snapshot.data.pages[0]?.items.length ?? 0) > 0) {
         queryClient.setQueryData(mainFeedKey, snapshot.data, {
           updatedAt: snapshot.savedAt,
@@ -78,13 +77,13 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
       queryFn: async ({ pageParam, signal }) => {
         const cursor = typeof pageParam === "string" ? pageParam : ""
         const page = await fetchConversationHistoryPage({
-          uid: immediateUid,
+          uid,
           graphID: "",
           sessionID: "main",
           cursor,
           signal,
         })
-        if (!cursor) writeMainFeedSnapshot(immediateUid, page)
+        if (!cursor) writeMainFeedSnapshot(uid, page)
         return page
       },
       initialPageParam: "",
@@ -106,10 +105,10 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
       gcTime: TWENTY_FOUR_HOURS_MS,
     })
     void queryClient.prefetchQuery({
-      queryKey: ["tosStatus", immediateUid],
+      queryKey: ["tosStatus", uid],
       queryFn: () =>
         fetchDittoAPIOrThrow(
-          `/api/v2/users/${immediateUid}/tos-status`,
+          `/api/v2/users/${uid}/tos-status`,
           TOSStatusPrefetchSchema
         ),
       staleTime: 0,
@@ -117,7 +116,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
 
     // User profile — used by avatar, header, and composer tier checks.
     void queryClient.prefetchQuery({
-      queryKey: ["user", immediateUid],
+      queryKey: ["user", uid],
       queryFn: async () => {
         const result = await getUser()
         if (result.err) throw result.err
@@ -127,9 +126,19 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     })
   }
 
+  // CROSS-ACCOUNT SAFETY: derive uid from getActiveAuth() at execution time so
+  // the cache key always matches the active account whose token the fetcher uses.
+  const immediateUid = getActiveAuth().currentUser?.uid
+  if (immediateUid) {
+    prefetchCritical(immediateUid)
+  }
+
   const prefetchIdle = () => {
     const uid = getActiveAuth().currentUser?.uid
     if (!uid) return
+    if (!criticalPrefetched) {
+      prefetchCritical(uid)
+    }
 
     // useMemoryCount - PersonalityAssessment
     void queryClient.prefetchQuery({
