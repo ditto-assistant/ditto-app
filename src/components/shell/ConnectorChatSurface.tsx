@@ -4872,6 +4872,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   const requestMentions = (): void => {
     if (
+      !composer().enabled ||
       editing() ||
       mentionsRequested() ||
       (platform() === "groupme" && !groupMeToolsAvailable())

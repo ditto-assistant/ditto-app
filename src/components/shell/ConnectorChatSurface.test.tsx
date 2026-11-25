@@ -3640,6 +3640,18 @@ describe("ConnectorChatSurface @mentions", () => {
     fireEvent.focus(field())
     flush()
     expect(mocks.participantsEnabled?.()).toBe(false)
+
+    // Read-only / disabled composers never warm the roster either.
+    mocks.connection.provider = "telegram"
+    mocks.connection.capabilities.canSend = false
+    setActive(
+      session({
+        id: "external:telegram-readonly-1",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
   })
 
   it("closes the mention picker synchronously and supports consecutive mentions", () => {
