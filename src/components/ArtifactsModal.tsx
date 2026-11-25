@@ -2907,7 +2907,7 @@ const HippiusBucketArtifactViewer: Component<{
     boolean | null
   >(null)
   createEffect(
-    () => props.artifact?.id,
+    () => [props.artifact?.id, props.artifact?.agentId],
     () => {
       setServerAudioCanDownload(null)
     }
@@ -4356,7 +4356,11 @@ export const ArtifactsWorkspace: Component<{
   }
   const selectedArtifactId = () => workspaceState().selectedArtifactId
   createEffect(
-    () => [selectedArtifactId(), activeKgID()],
+    () => [
+      selectedArtifactId(),
+      workspaceState().selectedArtifactAgentId,
+      activeKgID(),
+    ],
     () => {
       setServerAudioCanDownload(null)
     }
