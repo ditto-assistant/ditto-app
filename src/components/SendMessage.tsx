@@ -5099,6 +5099,24 @@ export default function SendMessage(props: SendMessageProps) {
             : "The active graph is unavailable.",
       }
     }
+    const effectiveTargetThreadID = pinnedTargetThreadID ?? activeThreadId()
+    const draftForMainCheck = pendingAgentThread()
+    if (
+      !graph.canWrite &&
+      (draftForMainCheck?.main ?? effectiveTargetThreadID === MAIN_SESSION_ID)
+    ) {
+      toast.error(
+        t(
+          msg(
+            "This workspace is chat-only: switch to your private thread to send."
+          )
+        )
+      )
+      return {
+        status: "blocked",
+        reason: "Chat-only workspace cannot write the Space Main thread.",
+      }
+    }
     if (messageEdit?.kgID !== undefined && messageEdit.kgID !== graph.kgID) {
       toast.error(
         t(
@@ -5386,6 +5404,19 @@ export default function SendMessage(props: SendMessageProps) {
               continuesMain ||
               homePlacement === "main")))
       ) {
+        if (!graph.canWrite) {
+          toast.error(
+            t(
+              msg(
+                "This workspace is chat-only: switch to your private thread to send."
+              )
+            )
+          )
+          return {
+            status: "blocked",
+            reason: "Chat-only workspace cannot write the Space Main thread.",
+          }
+        }
         const resolvingThread = activeThreadId()
         const resolvingDraft = pendingAgentThread()
         const ensured = await ensureSpaceMain(userID, target.kgID)

@@ -793,4 +793,38 @@ describe("simulator Space archive", () => {
     child.kind = "app"
     expect(await status("/api/v5/graphs/ditto/archive", "POST")).toBe("ok")
   })
+
+  it("reads and partially patches Space thread privacy settings", async () => {
+    const schema = z.object({
+      appId: z.string(),
+      adminCanViewPrivateThreads: z.boolean(),
+      privateMemberThreads: z.boolean(),
+    })
+    const initial = await ok("/api/v5/graphs/ditto/settings", schema)
+    expect(initial).toEqual({
+      appId: "ditto",
+      adminCanViewPrivateThreads: false,
+      privateMemberThreads: false,
+    })
+    const afterFirst = await ok("/api/v5/graphs/ditto/settings", schema, {
+      method: "PATCH",
+      body: { privateMemberThreads: true },
+    })
+    expect(afterFirst).toEqual({
+      appId: "ditto",
+      adminCanViewPrivateThreads: false,
+      privateMemberThreads: true,
+    })
+    const afterSecond = await ok("/api/v5/graphs/ditto/settings", schema, {
+      method: "PATCH",
+      body: { adminCanViewPrivateThreads: true },
+    })
+    expect(afterSecond).toEqual({
+      appId: "ditto",
+      adminCanViewPrivateThreads: true,
+      privateMemberThreads: true,
+    })
+    const readBack = await ok("/api/v5/graphs/ditto/settings", schema)
+    expect(readBack).toEqual(afterSecond)
+  })
 })

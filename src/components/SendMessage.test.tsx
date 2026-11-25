@@ -14084,6 +14084,51 @@ describe("local card submission", () => {
     expect(pendingAgentThread()).toBeNull()
   })
 
+  it("blocks a chat-only Space student from sending to Space Main while allowing a private thread", async () => {
+    const kgID = "app_course_owner-1"
+    agentThreads.kgID = kgID
+    Object.assign(mockActiveGraph.state, {
+      alias: "course",
+      kgID,
+      status: "resolved",
+      ready: true,
+      canRead: true,
+      canChat: true,
+      canWrite: false,
+      graph: {
+        alias: "course",
+        kgID,
+        role: "student",
+        canRead: true,
+        canChat: true,
+        canWrite: false,
+      },
+    })
+    // 1. Space Main is blocked before ensureSpaceMain or message dispatch.
+    mockActiveThreadId[1]("main")
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "Attempting write to Space Main" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "This workspace is chat-only: switch to your private thread to send."
+      )
+    )
+    expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
+    expect(mockPrompt).not.toHaveBeenCalled()
+
+    // 2. Switching to the student's private thread sends cleanly.
+    mockActiveThreadId[1]("private-thread-student-a")
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "Question in my private coach thread" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
+  })
+
   describe("Space Main alias sends", () => {
     const kgID = "app_design_test-user-123"
     const mainID = `main:${kgID}`

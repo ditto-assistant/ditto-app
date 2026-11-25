@@ -204,7 +204,10 @@ export function useUpdateSpacePrivacySettings(appId: Accessor<string>) {
       return result.ok
     },
     onSuccess: (next) => {
-      queryClient.setQueryData(["spacePrivacySettings", appId()], next)
+      const uid = user()?.uid
+      if (uid) {
+        queryClient.setQueryData(["spacePrivacySettings", appId(), uid], next)
+      }
       queryClient.invalidateQueries({
         queryKey: ["spacePrivacySettings", appId()],
       })
