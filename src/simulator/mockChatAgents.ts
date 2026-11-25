@@ -7,6 +7,16 @@ import {
 import { restoreSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import { restoreSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import {
+  persistSimulatorAgentCustomization,
+  restoreSimulatorAgentCustomizations,
+} from "./simulatorAgentCustomizations"
+import {
+  PIXEL_COLORS,
+  PIXEL_SHAPES,
+  type PixelAvatarCustomization,
+  storedPixelLook,
+} from "@/components/shell/PixelAvatar"
+import {
   createSimulatorSession,
   deleteSimulatorSession,
   type SimulatorChatAgentRow,
@@ -203,6 +213,34 @@ export function hydrateSimulatorChatEdits() {
     }
     restoreSimulatorSessionMetadata(simulatorSessions)
     restoreSimulatorSessionMemorySaving(simulatorSessions)
+    restoreSimulatorAgentCustomizations(simulatorChatAgentRows)
+  }
+}
+
+function parseSimulatorPixelAvatar(
+  raw: unknown
+): { ok: PixelAvatarCustomization | undefined } | { error: string } {
+  if (raw === undefined || raw === null) return { ok: undefined }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { error: "invalid avatar" }
+  }
+  const record = raw as Record<string, unknown>
+  const color =
+    typeof record.color === "string" ? record.color.trim().toLowerCase() : ""
+  const shape =
+    typeof record.shape === "string" ? record.shape.trim().toLowerCase() : ""
+  if (!color && !shape) return { error: "avatar must specify color or shape" }
+  if (color && !(PIXEL_COLORS as readonly string[]).includes(color)) {
+    return { error: `unsupported avatar color "${color}"` }
+  }
+  if (shape && !(PIXEL_SHAPES as readonly string[]).includes(shape)) {
+    return { error: `unsupported avatar shape "${shape}"` }
+  }
+  return {
+    ok: {
+      ...(color ? { color: color as PixelAvatarCustomization["color"] } : {}),
+      ...(shape ? { shape: shape as PixelAvatarCustomization["shape"] } : {}),
+    },
   }
 }
 
@@ -238,6 +276,14 @@ export function handleMockChatAgents(
           status: 400,
           body: { error: "name is required" },
         }
+      const parsedAvatar = parseSimulatorPixelAvatar(body.avatar)
+      if ("error" in parsedAvatar) {
+        return {
+          handled: true,
+          status: 400,
+          body: { error: parsedAvatar.error },
+        }
+      }
       const agent: SimulatorChatAgentRow = {
         id: `sim-created-agent-${crypto.randomUUID()}`,
         kind: "chat",
@@ -245,6 +291,7 @@ export function handleMockChatAgents(
         mainThreadId: "",
         kgId: kg,
         pinned: false,
+        ...(parsedAvatar.ok ? { metadata: { avatar: parsedAvatar.ok } } : {}),
       }
       simulatorChatAgentRows.push(agent)
       createdAgents.add(agent.id)
@@ -326,8 +373,8 @@ export function handleMockChatAgents(
   }
 
   if (
-    sub === "threads" &&
-    method === "POST" &&
+    ((sub === "threads" && method === "POST") ||
+      (!sub && method === "PATCH")) &&
     (id === "main" || id.startsWith("main:"))
   ) {
     const main = resolveSimulatorMainSession(id, kg, true)
@@ -341,12 +388,59 @@ export function handleMockChatAgents(
   if (!sub && method === "GET")
     return { handled: true, status: 200, body: agent }
   if (!sub && method === "PATCH") {
-    const row = simulatorChatAgentRows.find((candidate) => candidate.id === id)
-    if (row) {
-      if (typeof body.name === "string") row.name = body.name
-      if (typeof body.pinned === "boolean") row.pinned = body.pinned
-      persistCreatedChats()
+    const parsedAvatar = parseSimulatorPixelAvatar(body.avatar)
+    if ("error" in parsedAvatar) {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: parsedAvatar.error },
+      }
     }
+    let row = simulatorChatAgentRows.find((candidate) => candidate.id === id)
+    if (!row) {
+      row = {
+        id: agent.id,
+        kind: agent.kind,
+        name: agent.name,
+        mainThreadId: agent.mainThreadId,
+        kgId: agent.kgId,
+        pinned: agent.pinned,
+        metadata: { ...agent.metadata },
+      }
+      simulatorChatAgentRows.push(row)
+    }
+    const nextName =
+      typeof body.name === "string" && body.name.trim()
+        ? body.name.trim()
+        : undefined
+    if (nextName) {
+      row.name = nextName
+      const mainSession = simulatorSessions.find(
+        (session) => session.id === row!.mainThreadId || session.id === row!.id
+      )
+      if (mainSession) {
+        mainSession.title = nextName
+        persistSimulatorSessionTitle(mainSession.id, nextName)
+      }
+    }
+    if (typeof body.pinned === "boolean") row.pinned = body.pinned
+    let mergedAvatar: PixelAvatarCustomization | undefined
+    if (parsedAvatar.ok) {
+      const existing = storedPixelLook(row.metadata?.avatar)
+      mergedAvatar = {
+        ...(existing?.color ? { color: existing.color } : {}),
+        ...(existing?.shape ? { shape: existing.shape } : {}),
+        ...parsedAvatar.ok,
+      }
+      row.metadata = { ...(row.metadata ?? {}), avatar: mergedAvatar }
+    }
+    if (nextName || mergedAvatar) {
+      persistSimulatorAgentCustomization(row.id, {
+        ...(nextName ? { name: nextName } : {}),
+        ...(mergedAvatar ? { avatar: mergedAvatar } : {}),
+      })
+    }
+    persistCreatedChats()
     return {
       handled: true,
       status: 200,

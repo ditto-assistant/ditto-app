@@ -197,7 +197,11 @@ import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
-import { PIXEL_PALETTES, pixelLookFor } from "@/components/shell/PixelAvatar"
+import {
+  PIXEL_PALETTES,
+  pixelLookFor,
+  storedPixelLook,
+} from "@/components/shell/PixelAvatar"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
   applyChatProgressEvent,
@@ -239,7 +243,10 @@ import {
 } from "@/lib/conversationStart"
 import { isAutoModel } from "@/lib/autoModel"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
-import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
+import {
+  hasCustomMainAgentName,
+  mainAgentDisplayName,
+} from "@/lib/mainAgentIdentity"
 import {
   cancelQueuedConversationMoveIf,
   conversationMoveScope,
@@ -3705,12 +3712,23 @@ export default function SendMessage(props: SendMessageProps) {
       (typeof bot.metadata.logoKey === "string" &&
         bot.metadata.logoKey.length > 0)
     ) {
+      const mainAgent =
+        bot?.kind === "main"
+          ? bot
+          : (sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
+      const mainLook = pixelLookFor({
+        id: mainAgent?.id ?? "main",
+        kind: "main",
+        name: mainAgent?.name,
+        pixelLook: storedPixelLook(mainAgent?.metadata.avatar),
+      })
+      const mainPalette = PIXEL_PALETTES[mainLook.color]
       return {
         agentKey: "main",
-        shape: "round" as const,
-        tint: PIXEL_PALETTES.tide.accent,
-        rimColor: "#B9F6F8",
-        coreColor: PIXEL_PALETTES.tide.core,
+        shape: mainLook.shape,
+        tint: mainPalette.accent,
+        rimColor: mainLook.color === "tide" ? "#B9F6F8" : mainPalette.rim,
+        coreColor: mainPalette.core,
       }
     }
     const look = pixelLookFor({
@@ -3722,6 +3740,7 @@ export default function SendMessage(props: SendMessageProps) {
           ? bot.metadata.description
           : "",
       paperLook: storedPaperLook(bot.metadata.avatar),
+      pixelLook: storedPixelLook(bot.metadata.avatar),
     })
     const palette = PIXEL_PALETTES[look.color]
     return {
@@ -3799,26 +3818,30 @@ export default function SendMessage(props: SendMessageProps) {
     )
   })
 
-  // The bot this composer talks to, by name, when it is not Main Ditto:
-  // "Message Ditto" in another bot's chat misdirects the reader.
+  // The bot this composer talks to, by name (including a custom name given to
+  // Main Ditto, e.g. "Charles"): "Message Ditto" misdirects when talking to
+  // another bot or a renamed Main Ditto.
   const activeBotName = createMemo((): string => {
+    const list = sidebarAgents?.() ?? []
+    const mainCustomName = (): string => {
+      const main = list.find((agent) => agent.kind === "main")
+      return hasCustomMainAgentName(main?.name)
+        ? mainAgentDisplayName(main?.name)
+        : ""
+    }
     // A new thread started from an agent's + has no thread yet: name the
     // agent it is addressed to, not Ditto.
     const pending = pendingAgentThread()
     const pendingIsMain =
       pending?.agentId === "main" ||
-      (sidebarAgents?.() ?? []).some(
+      list.some(
         (agent) => agent.id === pending?.agentId && agent.kind === "main"
       )
     if (pending && !pending.main && !pendingIsMain && !activeThreadId())
       return pending.agentName?.trim() ?? ""
-    return (
-      activeBotFor(
-        activeThreadId(),
-        threadSessions(),
-        sidebarAgents?.() ?? []
-      )?.name.trim() ?? ""
-    )
+    const activeBot = activeBotFor(activeThreadId(), threadSessions(), list)
+    if (activeBot) return activeBot.name.trim()
+    return mainCustomName()
   })
   const typingPlaceholder = (): string =>
     activeBotName()

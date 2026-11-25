@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import {
+  type InfiniteData,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import { type Accessor } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
@@ -35,6 +41,7 @@ import {
   updateChatAgent,
   type UpdateChatAgentInput,
 } from "@/api/chatAgents"
+import { type Session } from "@/api/sessions"
 import {
   type OAuthGrant,
   OAuthGrantsResponseSchema,
@@ -44,6 +51,7 @@ import {
 } from "@/api/oauth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { isAgentDirectoryKey } from "@/hooks/useChatAgentDirectory"
 import {
   INFERENCE_ENDPOINTS_QUERY_KEY,
   INFERENCE_KEYS_QUERY_KEY,
@@ -51,6 +59,7 @@ import {
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
+  type ChatSidebarList,
   chatSidebarItemUrl,
   ChatSidebarSelectedItemSchema,
 } from "@/api/chatSidebar"
@@ -264,19 +273,142 @@ export function useCreateChatAgent() {
   }))
 }
 
+/**
+ * Patch cached agent directory, agent list, and main-thread session entries in
+ * place so renames and avatar edits reflect immediately across the sidebar,
+ * rail, header, composer, and live Pixel companion before background refetches
+ * settle.
+ */
+export function applyUpdatedChatAgentToCache(
+  queryClient: QueryClient,
+  updated: ChatAgent
+): void {
+  const matchesAgent = (candidate: ChatAgent): boolean =>
+    candidate.id === updated.id ||
+    (updated.kind === "main" &&
+      candidate.kind === "main" &&
+      (candidate.kgId || "") === (updated.kgId || ""))
+
+  const patchAgent = (candidate: ChatAgent): ChatAgent =>
+    matchesAgent(candidate)
+      ? {
+          ...candidate,
+          name: updated.name,
+          status: updated.status,
+          pinned: updated.pinned,
+          metadata: { ...candidate.metadata, ...updated.metadata },
+          updatedAt: updated.updatedAt ?? candidate.updatedAt,
+        }
+      : candidate
+
+  const patchSession = (session: Session): Session => {
+    const isMainMatch =
+      session.id === updated.mainThreadId ||
+      session.id === updated.id ||
+      (updated.kind === "main" &&
+        (session.id === "main" || session.id === `main:${updated.kgId}`))
+    if (!isMainMatch) return session
+    return { ...session, title: updated.name }
+  }
+
+  for (const query of queryClient.getQueryCache().findAll({
+    predicate: (q) => isAgentDirectoryKey(q.queryKey),
+  })) {
+    const data = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
+      query.queryKey
+    )
+    if (!data?.pages?.length) continue
+    let found = false
+    const pages = data.pages.map((page) => {
+      const agents = page.agents.map((agent) => {
+        if (matchesAgent(agent)) found = true
+        return patchAgent(agent)
+      })
+      return { ...page, agents }
+    })
+    if (!found && updated.kind === "main") {
+      // Fresh accounts where Main was virtual until its first customize write:
+      // insert the newly materialized Main into the first page immediately.
+      const keyKg =
+        typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
+      if (keyKg === (updated.kgId || "")) {
+        pages[0] = { ...pages[0]!, agents: [updated, ...pages[0]!.agents] }
+      }
+    }
+    queryClient.setQueryData<InfiniteData<ChatSidebarList>>(query.queryKey, {
+      ...data,
+      pages,
+    })
+  }
+
+  queryClient.setQueriesData<{ agents: ChatAgent[] }>(
+    { queryKey: [CHAT_AGENTS_QUERY_KEY] },
+    (old) => (old ? { ...old, agents: old.agents.map(patchAgent) } : old)
+  )
+
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: ["sessions"] })) {
+    if (isAgentDirectoryKey(query.queryKey)) continue
+    const data = queryClient.getQueryData<unknown>(query.queryKey)
+    if (!data || typeof data !== "object") continue
+    if (
+      "pages" in data &&
+      Array.isArray((data as { pages: unknown[] }).pages)
+    ) {
+      const infinite = data as InfiniteData<ChatSidebarList>
+      queryClient.setQueryData<InfiniteData<ChatSidebarList>>(query.queryKey, {
+        ...infinite,
+        pages: infinite.pages.map((page) => ({
+          ...page,
+          items: Array.isArray(page.items)
+            ? page.items.map(patchSession)
+            : page.items,
+          pinned:
+            page.pinned && Array.isArray(page.pinned.items)
+              ? {
+                  ...page.pinned,
+                  items: page.pinned.items.map(patchSession),
+                }
+              : page.pinned,
+          agents: Array.isArray(page.agents)
+            ? page.agents.map(patchAgent)
+            : page.agents,
+        })),
+      })
+    } else if (
+      "items" in data &&
+      Array.isArray((data as { items: unknown[] }).items)
+    ) {
+      const list = data as { items: Session[] }
+      queryClient.setQueryData(query.queryKey, {
+        ...list,
+        items: list.items.map(patchSession),
+      })
+    }
+  }
+}
+
 export function useUpdateChatAgent() {
   const t = useT()
   const queryClient = useQueryClient()
+  const activeKgID = useActiveGraphKgID()
   return useMutation(() => ({
     mutationFn: async (vars: {
       agentId: string
       input: UpdateChatAgentInput
+      kg?: string
     }) =>
       unwrap(
-        await updateChatAgent(vars.agentId, vars.input),
+        await updateChatAgent(
+          vars.agentId,
+          vars.input,
+          (vars.kg !== undefined ? vars.kg : activeKgID()) || undefined
+        ),
         "Failed to update agent"
       ),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      applyUpdatedChatAgentToCache(queryClient, updated)
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },

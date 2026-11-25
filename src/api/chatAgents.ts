@@ -172,9 +172,13 @@ export type {
 } from "@/lib/connectionDuration"
 import type { ConnectionDuration } from "@/lib/connectionDuration"
 
+import type { PixelAvatarCustomization } from "@/components/shell/PixelAvatar"
+
 export interface CreateChatAgentInput {
   name: string
   kg?: string
+  /** Optional explicit Ditto Pixel color/shape override. */
+  avatar?: PixelAvatarCustomization
   /** Ask the new agent to speak first (backend flag `agent_welcome`). */
   welcome?: boolean
 }
@@ -183,6 +187,8 @@ export interface UpdateChatAgentInput {
   name?: string
   status?: string
   pinned?: boolean
+  /** Optional explicit Ditto Pixel color/shape override. */
+  avatar?: PixelAvatarCustomization
 }
 
 export interface CreateAgentThreadInput {
@@ -245,9 +251,10 @@ export function createChatAgent(
 
 export function updateChatAgent(
   agentId: string,
-  input: UpdateChatAgentInput
+  input: UpdateChatAgentInput,
+  kg?: string
 ): Promise<Result<ChatAgent>> {
-  return fetchDittoAPI(`${base}/${seg(agentId)}`, ChatAgentSchema, {
+  return fetchDittoAPI(withKg(`${base}/${seg(agentId)}`, kg), ChatAgentSchema, {
     method: "PATCH",
     body: input,
   })

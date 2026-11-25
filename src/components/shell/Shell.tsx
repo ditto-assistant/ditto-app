@@ -11,6 +11,9 @@ import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
+import { storedPixelLook } from "./PixelAvatar"
+import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
+import { customizeAgentTarget } from "@/components/agents/customizeAgentModalState"
 import { localHeaderSession } from "@/desktop/local-chat-state"
 import {
   createEffect,
@@ -916,6 +919,9 @@ export default function Shell(props: ShellProps) {
         </Show>
       </div>
       <FileSuggestionsReviewDialog />
+      <Show when={customizeAgentTarget()}>
+        <CustomizeAgentModal />
+      </Show>
     </ShellNavigationContext>
   )
 }
@@ -1184,6 +1190,13 @@ function ShellHeader(props: {
       ? activeBotFor(activeThreadId(), sessions(), sidebarAgents())
       : undefined
   )
+  // Show Main Ditto's custom Pixel avatar in the header when the user picked
+  // one; default Main Ditto keeps the sculptural AppMark.
+  const customizedMainBot = createMemo(() => {
+    if (!isThread() || connectorSession() || activeBot()) return undefined
+    const main = sidebarAgents().find((agent) => agent.kind === "main")
+    return main && storedPixelLook(main.metadata.avatar) ? main : undefined
+  })
   const headerTitle = createMemo(() => {
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
@@ -1358,7 +1371,10 @@ function ShellHeader(props: {
                 <Show
                   when={connectorSession()}
                   fallback={
-                    <Show when={activeBot()} fallback={<AppMark size={24} />}>
+                    <Show
+                      when={activeBot() ?? customizedMainBot()}
+                      fallback={<AppMark size={24} />}
+                    >
                       {(bot) => <AgentAvatar agent={bot()} size={24} active />}
                     </Show>
                   }

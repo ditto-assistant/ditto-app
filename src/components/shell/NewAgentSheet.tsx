@@ -11,6 +11,11 @@ import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { toast } from "@/lib/toast"
 import type { ThoughtTrainSeedItem } from "@/api/sessions"
 import { BrandIcon } from "@/components/shell/Brand"
+import { PixelAvatarPicker } from "@/components/agents/PixelAvatarPicker"
+import {
+  type PixelColor,
+  type PixelShape,
+} from "@/components/shell/PixelAvatar"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useCreateChatAgent } from "@/hooks/useChatAgents"
@@ -52,6 +57,9 @@ export default function NewAgentSheet(props: {
   const [title, setTitle] = createSignal("")
   const [purpose, setPurpose] = createSignal("")
   const [instructions, setInstructions] = createSignal("")
+  const [avatarColor, setAvatarColor] = createSignal<PixelColor>("sky")
+  const [avatarShape, setAvatarShape] = createSignal<PixelShape>("round")
+  const [avatarCustomized, setAvatarCustomized] = createSignal(false)
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -140,13 +148,23 @@ export default function NewAgentSheet(props: {
     setIsSaving(true)
     try {
       const name = title().trim() || t(msg("New Ditto"))
+      const pickedAvatar = avatarCustomized()
+        ? { color: avatarColor(), shape: avatarShape() }
+        : undefined
       const session =
         hasSeeds() || purpose().trim()
           ? await createThread({
               title: name,
               thoughtTrainItems: seedItems(),
-              ...(purpose().trim()
-                ? { metadata: { description: purpose().trim() } }
+              ...(purpose().trim() || pickedAvatar
+                ? {
+                    metadata: {
+                      ...(purpose().trim()
+                        ? { description: purpose().trim() }
+                        : {}),
+                      ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
+                    },
+                  }
                 : {}),
               welcome: true,
             })
@@ -154,6 +172,7 @@ export default function NewAgentSheet(props: {
               const agent = await createAgent.mutate({
                 name,
                 kg,
+                ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
                 welcome: true,
               })
               const main = synthesizeAgentMainThread(agent)
@@ -216,6 +235,23 @@ export default function NewAgentSheet(props: {
         </header>
 
         <div class="agent-body">
+          <div class="agent-field">
+            <PixelAvatarPicker
+              color={avatarColor()}
+              shape={avatarShape()}
+              previewSize={76}
+              disabled={isSaving()}
+              onColorChange={(nextColor) => {
+                setAvatarColor(nextColor)
+                setAvatarCustomized(true)
+              }}
+              onShapeChange={(nextShape) => {
+                setAvatarShape(nextShape)
+                setAvatarCustomized(true)
+              }}
+            />
+          </div>
+
           <label class="agent-field">
             <span>{t(msg("Ditto name"))}</span>
             <input

@@ -7,7 +7,11 @@ import {
   createOnScreen,
   storedPaperLook,
 } from "./PaperAvatar"
-import PixelAvatar, { PIXEL_PALETTES, pixelLookFor } from "./PixelAvatar"
+import PixelAvatar, {
+  PIXEL_PALETTES,
+  pixelLookFor,
+  storedPixelLook,
+} from "./PixelAvatar"
 
 /** A stable 0–359 hue per agent id, so a bot keeps its colour everywhere. */
 export function agentHue(id: string): number {
@@ -55,6 +59,7 @@ export default function AgentAvatar(props: {
       name: props.agent.name,
       description: description(),
       paperLook: storedPaperLook(props.agent.metadata.avatar),
+      pixelLook: storedPixelLook(props.agent.metadata.avatar),
     })
   const accentColor = () => PIXEL_PALETTES[pixelLook().color].accent
 
@@ -97,6 +102,7 @@ export default function AgentAvatar(props: {
             description={description()}
             size={props.size}
             paperLook={storedPaperLook(props.agent.metadata.avatar)}
+            pixelLook={storedPixelLook(props.agent.metadata.avatar)}
             working={props.working}
             active={props.active}
             departed={props.departed}
