@@ -11,6 +11,7 @@ import {
   Check,
   Clipboard,
   ClipboardPaste,
+  Loader2,
   Maximize2,
   Minimize2,
   Minus,
@@ -177,7 +178,7 @@ export default function BrowserSurface() {
   }
 
   const refreshTabs = async () => {
-    if (!viewSession() || refreshingTabs || disposed) return
+    if (!viewSession() || refreshingTabs || handingBack() || disposed) return
     const seq = sessionRequestSeq
     refreshingTabs = true
     try {
@@ -588,13 +589,24 @@ export default function BrowserSurface() {
               variant="ghost"
               size="sm"
               class="h-7 gap-1 px-2 text-xs text-current"
-              aria-label="Save session and hand control back to Ditto"
-              title="Save session and hand control back to Ditto"
+              aria-label={
+                handingBack()
+                  ? "Saving session and handing control back to Ditto"
+                  : "Save session and hand control back to Ditto"
+              }
+              aria-busy={handingBack() ? "true" : undefined}
+              title={
+                handingBack()
+                  ? "Saving session…"
+                  : "Save session and hand control back to Ditto"
+              }
               disabled={handingBack()}
               onClick={handBackToDitto}
             >
-              <Check size={14} />
-              Hand back
+              <Show when={handingBack()} fallback={<Check size={14} />}>
+                <Loader2 size={14} class="animate-spin" />
+              </Show>
+              {handingBack() ? "Saving…" : "Hand back"}
             </Button>
           </Show>
           <Show when={!minimized() && viewSession()}>
