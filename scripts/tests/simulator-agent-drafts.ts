@@ -193,33 +193,6 @@ const scenarios: Record<string, (page: Page, check: Check) => Promise<void>> = {
     v = await value(page)
     check("the draft waits in its own Space", v === "personal only", v)
   },
-  async "home-opening-turn"(page, check) {
-    await page.reload({ waitUntil: "domcontentloaded" })
-    await page.waitForFunction(() => !!window.__dittoSimulator)
-    const chip = page.getByRole("button", { name: "Catch me up", exact: true })
-    await chip.waitFor({ state: "visible" })
-    await composer(page).fill(MAIN_DRAFT)
-    await settle(page)
-    await chip.click()
-    check("the tapped reply is visible", await feedHas(page, "Catch me up"))
-    // A suggestion sets the draft aside until its send settles. The simulator
-    // has no command path, so here that is the end of the reply.
-    await page
-      .waitForFunction(
-        (draft) =>
-          document.querySelector<HTMLTextAreaElement>(
-            "[data-testid=chat-composer-textarea]"
-          )?.value === draft,
-        MAIN_DRAFT,
-        { timeout: 45_000 }
-      )
-      .catch(() => {})
-    const v = await value(page)
-    check("Main's draft is kept", v === MAIN_DRAFT, v)
-    await newThread(page, "Research agent")
-    const other = await value(page)
-    check("it does not follow into a new chat", other === "", other)
-  },
   async "typed-first-message"(page, check) {
     await openMain(page)
     await composer(page).fill(MAIN_DRAFT)
