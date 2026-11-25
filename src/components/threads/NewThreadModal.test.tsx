@@ -154,6 +154,12 @@ vi.mock("@/components/agents/AgentPublishSection", () => ({
   ),
 }))
 
+vi.mock("@/components/agents/AgentEmailSection", () => ({
+  AgentEmailSection: (props: { agentId: string }) => (
+    <div data-testid="agent-email-section">{props.agentId}</div>
+  ),
+}))
+
 vi.mock("@/hooks/useAgentTools", () => ({
   useRequestCompanyMCPConnectionAccess: () => ({
     isPending: false,

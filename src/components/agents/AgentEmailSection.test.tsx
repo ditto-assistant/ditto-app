@@ -1,0 +1,192 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
+import { toast } from "@/lib/toast"
+
+type EmailState = {
+  available: boolean
+  needsUsername: boolean
+  used: number
+  limit: number
+  email: {
+    id: string
+    agentId: string
+    subdomain: string
+    localPart: string
+    domain: string
+    address: string
+    displayName: string
+    senderPolicy: string
+    allowlist: string[]
+    autoReplyEnabled: boolean
+    status: string
+    pauseReason: string
+    dailySendLimit: number
+    bounceCount: number
+    complaintCount: number
+    createdAt: string
+    updatedAt: string
+  } | null
+}
+
+let state: EmailState
+const requests: { url: string; method: string; body: unknown }[] = []
+
+function respond(url: string, init: RequestInit = {}) {
+  const method = init.method ?? "GET"
+  const body = init.body ? JSON.parse(String(init.body)) : undefined
+  requests.push({ url, method, body })
+
+  if (method === "POST" && !url.endsWith("/send")) {
+    const localPart = String(body.localPart || "research")
+    state.email = {
+      id: "em-1",
+      agentId: "main",
+      subdomain: "peyton",
+      localPart,
+      domain: "agents.heyditto.ai",
+      address: `${localPart}@peyton.agents.heyditto.ai`,
+      displayName: "Main Ditto",
+      senderPolicy: body.senderPolicy ?? "owner_only",
+      allowlist: body.allowlist ?? [],
+      autoReplyEnabled: !!body.autoReplyEnabled,
+      status: "active",
+      pauseReason: "",
+      dailySendLimit: 50,
+      bounceCount: 0,
+      complaintCount: 0,
+      createdAt: "2026-11-25T08:00:00Z",
+      updatedAt: "2026-11-25T08:00:00Z",
+    }
+    state.used = 1
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          email: state.email,
+          quota: { used: state.used, limit: state.limit, planKey: "solo" },
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } }
+      )
+    )
+  }
+
+  if (method === "DELETE") {
+    state.email = null
+    state.used = 0
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          deleted: true,
+          quota: { used: 0, limit: state.limit, planKey: "solo" },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    )
+  }
+
+  return Promise.resolve(
+    new Response(
+      JSON.stringify({
+        available: state.available,
+        domain: "agents.heyditto.ai",
+        handleSubdomain: state.needsUsername ? "" : "peyton",
+        subdomainBound: false,
+        needsUsername: state.needsUsername,
+        suggestedLocalPart: "research",
+        quota: { used: state.used, limit: state.limit, planKey: "solo" },
+        email: state.email,
+        recentMessages: [],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    )
+  )
+}
+
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: (url: string, init?: RequestInit) =>
+    respond(url, init),
+  fetchWithDittoHeadersForUser: (
+    _user: unknown,
+    url: string,
+    init?: RequestInit
+  ) => respond(url, init),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-1", email: "peyton@omniaura.ai" }),
+  }),
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({ requestSettings: vi.fn() }))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: vi.fn(async () => true),
+}))
+
+function renderSection() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <AgentEmailSection agentId="main" />
+    </QueryClientProvider>
+  ))
+}
+
+beforeEach(() => {
+  requests.length = 0
+  state = {
+    available: true,
+    needsUsername: false,
+    used: 0,
+    limit: 1,
+    email: null,
+  }
+})
+afterEach(() => vi.clearAllMocks())
+
+describe("AgentEmailSection", () => {
+  it("renders nothing when agent_email feature flag is unavailable", async () => {
+    state.available = false
+    renderSection()
+    await waitFor(() => expect(requests.length).toBeGreaterThan(0))
+    expect(screen.queryByTestId("agent-email-section")).toBeNull()
+  })
+
+  it("shows Plus quota and creates a handle-subdomained email address", async () => {
+    renderSection()
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-email-preview").textContent).toBe(
+        "research@peyton.agents.heyditto.ai"
+      )
+    )
+    expect(screen.getByTestId("agent-email-quota").textContent).toContain(
+      "0 of 1 used"
+    )
+
+    fireEvent.click(screen.getByTestId("agent-email-create-btn"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-email-address").textContent).toBe(
+        "research@peyton.agents.heyditto.ai"
+      )
+    )
+    expect(toast.success).toHaveBeenCalled()
+  })
+
+  it("disables creation when the plan limit is reached", async () => {
+    state.used = 1
+    state.limit = 1
+    renderSection()
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("agent-email-create-btn") as HTMLButtonElement)
+          .disabled
+      ).toBe(true)
+    )
+  })
+})

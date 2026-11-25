@@ -42,6 +42,7 @@ import {
   type AgentToolMode,
   AgentToolPicker,
 } from "@/components/threads/AgentToolPicker"
+import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
 import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
 import { AgentModelField } from "@/components/threads/AgentModelField"
 import {
@@ -575,6 +576,9 @@ export function NewThreadModal() {
                     (DITTO-2182). Renders nothing unless the backend says
                     it is available for this account. */}
                 <AgentPublishSection agentId={sessionAgentId(session())} />
+                {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
+                    Renders nothing unless the backend agent_email flag is on. */}
+                <AgentEmailSection agentId={sessionAgentId(session())} />
               </>
             )}
           </Show>
