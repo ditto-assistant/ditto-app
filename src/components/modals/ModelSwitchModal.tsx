@@ -67,7 +67,7 @@ import {
 } from "@/lib/model-families"
 import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
-import { isTEEModel } from "@/lib/tee"
+import { defaultTEEManualModel, isTEEModel } from "@/lib/tee"
 import { getPlatformInfo } from "@/lib/platform"
 import {
   PROVIDER_CATALOG_ORDER,
@@ -153,6 +153,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     autoOnly
   )
   const teeOnly = () => modelPrefs.preferences?.teeOnly === true
+  const teeLockedToAuto = () => teeOnly() && !defaultTEEManualModel(savedKeys())
   const {
     promptModels,
     isLoadingPromptModels,
@@ -161,7 +162,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     hasNextPromptModels,
     isFetchingNextPromptModels,
     fetchNextPromptModels,
-  } = useAllServices({ teeOnly })
+  } = useAllServices({
+    teeOnly,
+    enabled: () => !modelPrefs.isLoading,
+  })
   const storedFusion = useFusionModels(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
     () => canWriteScope() && modelAccess() === "all" && !teeOnly()
@@ -709,11 +713,19 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   ? (autoModel.level() ?? DEFAULT_AUTO_LEVEL)
                   : autoModel.level()
               }
-              lockedToAuto={!!resourceBilling.snapshot() && autoOnly()}
+              lockedToAuto={
+                !!resourceBilling.snapshot() &&
+                (autoOnly() || teeLockedToAuto())
+              }
               teeOnly={teeOnly()}
               disabled={!canWriteScope()}
               onChange={(level) => {
-                if (!canWriteScope() || (autoOnly() && !level)) return
+                if (
+                  !canWriteScope() ||
+                  ((autoOnly() || teeLockedToAuto()) && !level)
+                ) {
+                  return
+                }
                 track("settings", { action: "update", context: "model" })
                 autoModel.setLevel(level)
               }}

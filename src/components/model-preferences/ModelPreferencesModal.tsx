@@ -333,15 +333,10 @@ const ManualModelPreferences: Component<{
     const matchedModel = promptModels().find(
       (model) => model.name === currentMain
     )
-    const providerPrefix = currentMain?.split("/")[0]?.toLowerCase()
-    // When a GM/Chutes model's catalog is not loaded yet, defer to the backend
-    // rather than clobbering a backend-flagged TEE model that lacks a -tee suffix.
     const preserveCurrent =
       !next ||
       isAutoModel(currentMain) ||
-      (matchedModel
-        ? isTEEModel(matchedModel)
-        : isTEEModelId(currentMain) || isTEECatalogProvider(providerPrefix))
+      (matchedModel ? isTEEModel(matchedModel) : isTEEModelId(currentMain))
     modelPrefs.updatePreferences(
       preserveCurrent
         ? { teeOnly: next }
