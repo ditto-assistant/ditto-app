@@ -64,12 +64,13 @@ const FOLLOW_UP = {
 
 export function connectedStarterCopy(
   steps: Readonly<Record<string, OnboardingStepResolution>>
-): "both" | "calendar" | "gmail" {
+): "both" | "calendar" | "gmail" | "unknown" {
   const hasGmail = steps["inbox-gmail"] === "completed"
   const hasCalendar = steps["inbox-calendar"] === "completed"
   if (hasGmail && hasCalendar) return "both"
-  if (hasCalendar && !hasGmail) return "calendar"
-  return "gmail"
+  if (hasCalendar) return "calendar"
+  if (hasGmail) return "gmail"
+  return "unknown"
 }
 
 /**
@@ -174,6 +175,7 @@ export default function InboxFirstSetup() {
                 flag={FLAG_INBOX_FIRST_SETUP}
                 title={t(msg("Email & calendar"))}
                 footer={(connected) => {
+                  let answeredOnce = false
                   // Connecting either Gmail or Google Calendar answers this
                   // step and moves setup on automatically.
                   createEffect(
@@ -183,7 +185,8 @@ export default function InboxFirstSetup() {
                           app.slug === "gmail" || app.slug === "googlecalendar"
                       ),
                     (connectedApps) => {
-                      if (connectedApps.length === 0) return
+                      if (connectedApps.length === 0 || answeredOnce) return
+                      answeredOnce = true
                       const extraSteps: Record<
                         string,
                         OnboardingStepResolution
@@ -246,9 +249,20 @@ export default function InboxFirstSetup() {
                   <Show
                     when={connectedStarterCopy(steps()) === "both"}
                     fallback={
-                      <T>
-                        Gmail is connected. Give me a moment to look through it.
-                      </T>
+                      <Show
+                        when={connectedStarterCopy(steps()) === "gmail"}
+                        fallback={
+                          <T>
+                            Your account is connected. Give me a moment to look
+                            through it.
+                          </T>
+                        }
+                      >
+                        <T>
+                          Gmail is connected. Give me a moment to look through
+                          it.
+                        </T>
+                      </Show>
                     }
                   >
                     <T>

@@ -48,6 +48,7 @@ export default function EncryptionSetupCard() {
   const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
   const [started, setStarted] = createSignal(false)
   const [passphrase, setPassphrase] = createSignal("")
+  const [enableError, setEnableError] = createSignal<string | null>(null)
   const [holdRecovery, setHoldRecovery] = createSignal(false)
   const [needsVaultOverride, setNeedsVaultOverride] = createSignal<
     boolean | null
@@ -55,6 +56,8 @@ export default function EncryptionSetupCard() {
   const passphraseId = createUniqueId()
   const headingId = createUniqueId()
   let disposed = false
+  let manualAnswer: "completed" | "skipped" | null = null
+  let autoSettlePromise: Promise<unknown> | null = null
   onCleanup(() => {
     disposed = true
     setPassphrase("")
@@ -84,12 +87,13 @@ export default function EncryptionSetupCard() {
     s.unifiedEncryptionAvailable === true &&
     (s.canEnableEncryption === true || needsVault(s))
 
-  const recordStep = (resolution: "completed" | "skipped") => {
+  const sendStep = (resolution: "completed" | "skipped") => {
     const uid = user()?.uid
-    if (!uid) return
+    if (!uid) return Promise.resolve()
     const body = { steps: { encryption: resolution } }
+    const promise = patch.mutate(body)
     reportSetupWrite(
-      patch.mutate(body),
+      promise,
       body,
       t,
       {
@@ -98,6 +102,35 @@ export default function EncryptionSetupCard() {
       },
       { uid, current: () => user()?.uid }
     )
+    return promise
+  }
+
+  const recordStep = (
+    resolution: "completed" | "skipped",
+    source: "manual" | "auto" = "manual"
+  ) => {
+    if (source === "auto") {
+      if (manualAnswer !== null) return
+      const pending = sendStep(resolution)
+      autoSettlePromise = pending
+      void pending.finally(() => {
+        if (autoSettlePromise === pending) autoSettlePromise = null
+      })
+      return
+    }
+    manualAnswer = resolution
+    if (autoSettlePromise) {
+      const waitFor = autoSettlePromise
+      void waitFor
+        .catch(() => undefined)
+        .finally(() => {
+          if (!disposed && manualAnswer === resolution) {
+            void sendStep(resolution)
+          }
+        })
+      return
+    }
+    void sendStep(resolution)
   }
 
   // If encryption is already on or unavailable for this account, settle the
@@ -111,6 +144,7 @@ export default function EncryptionSetupCard() {
         started() ||
         enable.isPending ||
         autoSettled ||
+        manualAnswer !== null ||
         !query.isSuccess
       )
         return null
@@ -122,28 +156,39 @@ export default function EncryptionSetupCard() {
       return null
     },
     (resolution) => {
-      if (!resolution || autoSettled) return
+      if (!resolution || autoSettled || manualAnswer !== null) return
       autoSettled = true
-      recordStep(resolution)
+      recordStep(resolution, "auto")
     }
   )
 
   const enableWithPassphrase = (pass: string, targetKgID: string) => {
     if (disposed || !pass || !targetKgID || enable.isPending) return
+    setEnableError(null)
     enable
       .mutate({ kgID: targetKgID, passphrase: pass })
       .then(() => {
         if (disposed) return
+        setPassphrase("")
+        setEnableError(null)
         setHoldRecovery(false)
         setStarted(false)
-        recordStep("completed")
+        recordStep("completed", "manual")
       })
-      .catch(() => {
-        // Vault is now created; keep the form open for a passphrase retry.
-        if (!disposed) setNeedsVaultOverride(false)
-      })
-      .finally(() => {
-        if (!disposed) setPassphrase("")
+      .catch((err) => {
+        // Keep the form and entered passphrase available for retry, and show
+        // visible feedback explaining why enabling failed.
+        if (disposed) return
+        setNeedsVaultOverride(false)
+        const detail =
+          err instanceof Error && err.message
+            ? err.message
+            : t(
+                msg(
+                  "Couldn't enable memory encryption. Check your passphrase and try again."
+                )
+              )
+        setEnableError(detail)
       })
   }
 
@@ -251,9 +296,23 @@ export default function EncryptionSetupCard() {
                     autocomplete="current-password"
                     placeholder={t(msg("Enter your passphrase"))}
                     value={passphrase()}
-                    onInput={(e) => setPassphrase(e.currentTarget.value)}
+                    onInput={(e) => {
+                      setPassphrase(e.currentTarget.value)
+                      if (enableError()) setEnableError(null)
+                    }}
                     disabled={enable.isPending}
                   />
+                  <Show when={enableError()}>
+                    {(message) => (
+                      <p
+                        role="alert"
+                        data-testid="setup-encryption-enable-error"
+                        class="text-xs text-destructive"
+                      >
+                        {message()}
+                      </p>
+                    )}
+                  </Show>
                   <Button
                     type="submit"
                     class="min-h-11 w-full sm:w-auto"
@@ -291,6 +350,7 @@ export default function EncryptionSetupCard() {
                   disabled={enable.isPending}
                   onClick={() => {
                     setPassphrase("")
+                    setEnableError(null)
                     setStarted(false)
                   }}
                 >
@@ -303,8 +363,9 @@ export default function EncryptionSetupCard() {
                   disabled={enable.isPending}
                   onClick={() => {
                     setPassphrase("")
+                    setEnableError(null)
                     setStarted(false)
-                    recordStep("skipped")
+                    recordStep("skipped", "manual")
                   }}
                 >
                   <T>Skip for now</T>

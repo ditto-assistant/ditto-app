@@ -269,4 +269,78 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
       })
     )
   })
+
+  it("shows feedback and preserves the entered passphrase when enabling encryption fails, then succeeds on retry", async () => {
+    encState.data = baseEncryption({
+      vaultConfigured: true,
+      canEnableEncryption: true,
+      enableBlockedReason: undefined,
+    })
+    encState.enableMutate.mockRejectedValueOnce(
+      new Error("Incorrect passphrase")
+    )
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    await fireEvent.click(screen.getByTestId("setup-encryption-start"))
+    const input = screen.getByPlaceholderText(
+      "Enter your passphrase"
+    ) as HTMLInputElement
+    await fireEvent.input(input, { target: { value: "my-secret-passphrase" } })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Encrypt my memories" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("setup-encryption-enable-error")
+      ).toHaveTextContent("Incorrect passphrase")
+    )
+    expect(input.value).toBe("my-secret-passphrase")
+
+    // Retrying with the preserved passphrase succeeds and records completed.
+    encState.enableMutate.mockResolvedValueOnce({})
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Encrypt my memories" })
+    )
+    await waitFor(() =>
+      expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+        steps: { encryption: "completed" },
+      })
+    )
+  })
+
+  it("serializes a manual skip after an in-flight auto-settle so the explicit skip wins", async () => {
+    let resolveAuto!: () => void
+    patch.mutate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAuto = () => resolve({})
+        })
+    )
+    encState.data = baseEncryption({
+      enrolled: true,
+      tier: "standard",
+      subjectTextMode: "encrypted",
+      embeddingMode: "encrypted",
+      backfillState: "done",
+      unencryptedMemories: 0,
+    })
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    await waitFor(() =>
+      expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+        steps: { encryption: "completed" },
+      })
+    )
+    // User clicks Skip while the auto-settle write is still in flight.
+    await fireEvent.click(screen.getByTestId("setup-encryption-skip"))
+    expect(patch.mutate).toHaveBeenCalledTimes(1)
+
+    resolveAuto()
+    await waitFor(() => expect(patch.mutate).toHaveBeenCalledTimes(2))
+    expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
+      { steps: { encryption: "completed" } },
+      { steps: { encryption: "skipped" } },
+    ])
+    expect(setup.steps.encryption).toBe("skipped")
+  })
 })

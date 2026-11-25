@@ -283,6 +283,34 @@ describe("inbox-first setup (DITTO-2777)", () => {
     )
   })
 
+  it("submits the connection answer only once during a burst of connected-app updates", async () => {
+    startSetup()
+    let release!: () => void
+    patch.mutate.mockImplementationOnce(
+      (body) =>
+        new Promise((resolve) => {
+          release = () => {
+            setup.publish({
+              ...setup.steps,
+              ...(body.steps as Record<string, "completed" | "skipped">),
+            })
+            resolve({})
+          }
+        })
+    )
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    setConnected([{ slug: "gmail" }])
+    await waitFor(() => expect(patch.mutate).toHaveBeenCalledOnce())
+    setConnected([{ slug: "gmail" }, { slug: "googlecalendar" }])
+    await Promise.resolve()
+    release()
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate).toHaveBeenCalledOnce()
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(ENCRYPTION_OFFER)
+  })
+
   it("answers the inbox question once when Gmail connects during a no", async () => {
     startSetup()
     // The no is still saving when Gmail reports connected.

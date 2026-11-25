@@ -98,6 +98,20 @@ describe("PersistedSetupTranscript", () => {
     )
   })
 
+  it("uses neutral copy when inbox is completed without an app-specific step", () => {
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      inbox: "completed",
+    })
+    render(() => <PersistedSetupTranscript />)
+    const receipt = screen.getByTestId("persisted-inbox-connected")
+    expect(receipt).toHaveTextContent(
+      "Your account is connected. Give me a moment to look through it."
+    )
+    expect(receipt.textContent).not.toContain("Gmail")
+    expect(receipt.textContent).not.toContain("Google Calendar")
+  })
+
   it("keeps the user's No, I'm good reply when email/calendar was declined", () => {
     profileState.profile = makeProfile({
       "chat-consent": "completed",

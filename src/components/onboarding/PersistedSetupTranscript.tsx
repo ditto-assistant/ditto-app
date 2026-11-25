@@ -144,10 +144,20 @@ export default function PersistedSetupTranscript() {
                       <Show
                         when={connectedStarterCopy(steps()) === "both"}
                         fallback={
-                          <T>
-                            Gmail is connected. Give me a moment to look through
-                            it.
-                          </T>
+                          <Show
+                            when={connectedStarterCopy(steps()) === "gmail"}
+                            fallback={
+                              <T>
+                                Your account is connected. Give me a moment to
+                                look through it.
+                              </T>
+                            }
+                          >
+                            <T>
+                              Gmail is connected. Give me a moment to look
+                              through it.
+                            </T>
+                          </Show>
                         }
                       >
                         <T>
