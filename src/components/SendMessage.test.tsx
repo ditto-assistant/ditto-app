@@ -60,6 +60,7 @@ import { setConversationalOnboarding } from "@/components/onboarding/conversatio
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
   clearPendingAgentThread,
+  newThreadDraftAgentID,
   pendingAgentThread,
   setPersonalMainIsEmpty,
   startNewAgentThread,
@@ -13938,6 +13939,25 @@ describe("local card submission", () => {
     expect(mockSetActiveThreadId).toHaveBeenCalled()
     expect(mockMessage[0]()).toBe("and another thing")
   })
+
+  // Why its draft is not Main's: an explicit New Thread on Main is another
+  // chat, and only the `main` flag makes a target Main itself.
+  it.each(["main", "main:app_design_owner"])(
+    "sends an explicit New Thread on %s into a new thread, not Main",
+    async (agentId) => {
+      startNewAgentThread({ agentId, agentName: "Main Ditto" })
+      flush()
+      expect(newThreadDraftAgentID()).toBe(`__new_thread__:${agentId}`)
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "a separate chat" },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(agentThreads.create).toHaveBeenCalledWith(agentId, {}, "")
+      expect(mockPrompt.mock.calls[0]![0].sessionId).toBeTruthy()
+    }
+  )
 
   it("leaves a newer New Thread for the same agent alone when an older send finishes", async () => {
     startNewAgentThread({ agentId: "research", agentName: "Research" })
