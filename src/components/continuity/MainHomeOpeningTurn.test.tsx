@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   digest: null as {
     pairId: string
     text: string
+    createdAt?: string
     counts?: { needsYou?: number; waitingChats?: number }
   } | null,
   jobs: [] as Array<{
@@ -121,6 +122,33 @@ describe("MainHomeOpeningTurn", () => {
     expect(
       screen.getByText("Hi Maya, here's where things stand.")
     ).toBeVisible()
+  })
+
+  it("dates the snapshot and keeps the live cards from restating its counts", () => {
+    const at = new Date(2026, 10, 22, 9, 5)
+    mocks.digest = {
+      pairId: "pair-digest-2",
+      text: "Since you left, 2 conversations were waiting on you, 1 action needed your OK.",
+      createdAt: at.toISOString(),
+      counts: { needsYou: 1, waitingChats: 2 },
+    }
+    mocks.jobs = [
+      { id: "j1", status: "awaiting_approval", title: "Deploy" },
+      { id: "j2", status: "failed", title: "Report" },
+    ]
+    const { container } = render(() => (
+      <MainHomeOpeningTurn digestInFeed={() => false} />
+    ))
+    const label = container.querySelector("[data-away-digest-as-of]")
+    expect(label?.textContent).toContain("as of")
+    expect(label?.textContent).toContain("22")
+    expect(label?.textContent).toContain("05")
+    const card = container.querySelector('[data-home-opening-card="waiting"]')
+    expect(card?.textContent).toContain("Tasks needing you · 2")
+    const replies = [
+      ...container.querySelectorAll("[data-home-opening-reply]"),
+    ].map((el) => el.textContent)
+    expect(replies).toContain("Check who's waiting on a reply now")
   })
 
   it("renders cards, opens chats and photos, and sends tapped suggested replies", async () => {

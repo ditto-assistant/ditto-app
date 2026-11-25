@@ -162,6 +162,7 @@ import {
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
 import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
+import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
 import { systemNotificationMarker } from "@/lib/systemNotificationEvent"
@@ -2924,7 +2925,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       <Show when={awayDigest()}>
         <p class="app-connected-marker" data-away-digest-marker>
           <BotIcon size={14} aria-hidden="true" />
-          <span>{t(msg("While you were away"))}</span>
+          <span>
+            <AwayDigestLabel at={props.message.timestamp} />
+          </span>
         </p>
       </Show>
       <Show when={workflowAuthoring()}>

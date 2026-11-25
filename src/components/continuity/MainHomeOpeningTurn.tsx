@@ -13,6 +13,7 @@ import { homeActivity, homeImageURL } from "@/lib/continueHome"
 import { submitWhenComposerReady } from "@/lib/livePromptEvents"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
+import { AwayDigestLabel } from "./AwayDigestLabel"
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -74,7 +75,8 @@ export default function MainHomeOpeningTurn(props: {
     if (waiting().length || (d?.counts?.needsYou ?? 0) > 0)
       out.push(t(msg("What needs my OK?")))
     if ((d?.counts?.waitingChats ?? 0) > 0)
-      out.push(t(msg("Help me reply to whoever's waiting")))
+      // Asks for a live check: the digest's count is only a snapshot.
+      out.push(t(msg("Check who's waiting on a reply now")))
     if (finished().length) out.push(t(msg("Walk me through what you finished")))
     const thread = threads()[0]
     if (thread?.title)
@@ -142,7 +144,7 @@ export default function MainHomeOpeningTurn(props: {
               <div>
                 <div class="mb-1 flex items-center justify-between gap-2">
                   <p class="text-[13px] font-semibold text-[var(--app-muted,var(--muted-foreground))]">
-                    {t(msg("While you were away"))}
+                    <AwayDigestLabel at={current().createdAt} />
                   </p>
                   <button
                     type="button"
@@ -174,8 +176,11 @@ export default function MainHomeOpeningTurn(props: {
                   >
                     <span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                       <Sparkles size={14} aria-hidden="true" />
+                      {/* Live job state. Named "tasks" because the digest
+                          counts a different thing (approvals, as of its own
+                          time), so the two never read as one total. */}
                       {waiting().length
-                        ? t(msg("Needs you · {{count}}"), {
+                        ? t(msg("Tasks needing you · {{count}}"), {
                             count: waiting().length,
                           })
                         : t(msg("Finished"))}

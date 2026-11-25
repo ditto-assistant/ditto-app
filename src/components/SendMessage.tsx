@@ -187,7 +187,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { liveDockObstacleRef } from "@/lib/liveDockObstacles"
-import { LiveModeButton } from "@/components/live/LiveModeDock"
+import { LiveModeButton, useLiveDockView } from "@/components/live/LiveModeDock"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
@@ -3656,10 +3656,18 @@ export default function SendMessage(props: SendMessageProps) {
   let compactAttachAction: (() => void) | undefined
   const compactMobileComposer = () =>
     !isDesktopViewport() && !codeChromeActive()
+  // A minimized call's dock already mutes, reopens and ends it, so on the
+  // compact composer the dictation mic (unusable mid-call) and the Live
+  // button would be a second set of voice controls beside it (DITTO-3042).
+  // Send takes the slot: texting during a call stays possible.
+  const liveDockView = useLiveDockView()
+  const liveDockOwnsVoice = () =>
+    compactMobileComposer() && liveDockView() === "orb"
   // A draft (including attachments or edits) always owns Send. While busy,
   // keep the existing Stop/queue machine in charge rather than offering Live.
   const showCompactLiveAction = () =>
     compactMobileComposer() &&
+    !liveDockOwnsVoice() &&
     hasAudioInput() &&
     composerDraftState() === "empty" &&
     composerTurnState() === "idle" &&
@@ -9786,7 +9794,13 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      <Show when={compactMobileComposer() && hasAudioInput()}>
+                      <Show
+                        when={
+                          compactMobileComposer() &&
+                          hasAudioInput() &&
+                          !liveDockOwnsVoice()
+                        }
+                      >
                         <Tooltip>
                           <TooltipTrigger
                             type="button"

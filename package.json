@@ -58,6 +58,7 @@
     "test:simulator-custom-palette": "bun scripts/tests/simulator-custom-palette.ts",
     "test:simulator-wide-csv-layout": "bun scripts/tests/simulator-wide-csv-layout.ts",
     "test:simulator-settings-focus-clip": "bun scripts/tests/simulator-settings-focus-clip.ts",
+    "test:simulator-live-mobile-controls": "bun scripts/tests/simulator-live-mobile-controls.ts",
     "test:simulator-touch-focus": "bun scripts/tests/simulator-touch-focus.ts",
     "test:simulator-touch-focus:ci": "bash scripts/tests/run-simulator-touch-focus-ci.sh",
     "test:simulator-empty-account": "bun scripts/tests/simulator-empty-account.ts",
