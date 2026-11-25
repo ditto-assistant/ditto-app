@@ -1017,6 +1017,19 @@ export function confirmedPreviewFixture(
 }
 
 export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
+
+/**
+ * ditto-app is a public repository, so the per-preview password is never
+ * written to a PR, a job summary or an artifact. Staff read it in Backroom
+ * (Preview logins) or through the Backroom MCP tool `get_preview_login`,
+ * which derive it from the same secret.
+ */
+export const BACKROOM_PREVIEW_LOGINS_URL =
+  "https://backroom.heyditto.ai/preview-logins"
+
+export function backroomPreviewLoginsLink(scope: string): string {
+  return BACKROOM_PREVIEW_LOGINS_URL + "?scope=" + encodeURIComponent(scope)
+}
 const STATE_PREFIX = "<!-- preview-test-accounts-state "
 
 export interface CommentState {
@@ -1253,7 +1266,6 @@ export interface CommentInput {
   previewURL: string
   backendBranch: string
   backendSHA?: string
-  password: string
   outcomes: ProvisionOutcome[]
   /**
    * Exact sign-in link when it is not simply `<previewURL>/login`: backend-only
@@ -1420,7 +1432,13 @@ export function renderComment(input: CommentInput): string {
     "",
     "Sign in at " +
       (input.loginURL ?? (input.previewURL || "the frontend") + "/login") +
-      " with any email below and this password:",
+      " with any email below. Every account shares one password.",
+    "",
+    "**Password:** staff only, from Backroom → [Preview logins](" +
+      backroomPreviewLoginsLink(input.scope) +
+      ") or the Backroom MCP tool `get_preview_login` with `" +
+      input.scope +
+      "`. It is never posted on GitHub.",
     "",
     ...(input.loginURL && /[?&]apiBase=/.test(input.loginURL)
       ? [
@@ -1431,10 +1449,6 @@ export function renderComment(input: CommentInput): string {
           "",
         ]
       : []),
-    "```",
-    input.password,
-    "```",
-    "",
     "| Handle | Email | Plan | Balance | Memories | Consent / onboarding |" +
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +

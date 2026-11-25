@@ -2,15 +2,22 @@
 /**
  * Resolve Maestro login credentials from a PR's preview test-accounts comment.
  *
- *   bun scripts/tests/maestro-pr-credentials.ts <pr-number|pr-url> [--handle hero]
+ *   DITTO_TEST_PASSWORD=<from Backroom> \
+ *     bun scripts/tests/maestro-pr-credentials.ts <pr-number|pr-url> [--handle hero]
  *
- * Prints shell assignments for APP_URL, DITTO_TEST_EMAIL and DITTO_TEST_PASSWORD,
- * read from the sticky `<!-- preview-test-accounts -->` comment the preview
- * workflow posts. maestro-runner.sh evals the output with `--pr`. Uses the
- * caller's `gh` login; nothing is written to disk.
+ * Prints shell assignments for APP_URL, DITTO_TEST_EMAIL and DITTO_TEST_PASSWORD.
+ * The URL and the handle's email come from the sticky
+ * `<!-- preview-test-accounts -->` comment the preview workflow posts. The
+ * repository is public, so the comment carries no password: staff read it in
+ * Backroom → Preview logins or with the Backroom MCP tool `get_preview_login`
+ * and pass it in DITTO_TEST_PASSWORD. maestro-runner.sh evals the output with
+ * `--pr`. Uses the caller's `gh` login; nothing is written to disk.
  */
 import { spawnSync } from "node:child_process"
-import { COMMENT_MARKER } from "../preview-test-accounts"
+import {
+  backroomPreviewLoginsLink,
+  COMMENT_MARKER,
+} from "../preview-test-accounts"
 
 export const DEFAULT_REPO = "ditto-assistant/ditto-app"
 export const DEFAULT_HANDLE = "hero"
@@ -50,13 +57,28 @@ interface StateOutcome {
 
 export function parseCredentials(
   body: string,
-  handle: string
+  handle: string,
+  suppliedPassword?: string
 ): PreviewCredentials {
   if (!body.startsWith(COMMENT_MARKER)) {
     throw new Error("Not a preview test-accounts comment")
   }
-  const password = body.match(/\n```\n([^\n`]+)\n```\n/)?.[1]?.trim()
-  if (!password) throw new Error("Comment has no password block")
+  // Comments posted before the repository went public still carry the
+  // password in a fenced block; newer ones never do.
+  const password =
+    suppliedPassword?.trim() ||
+    body.match(/\n```\n([^\n`]+)\n```\n/)?.[1]?.trim()
+  if (!password) {
+    const scope =
+      body.match(/<!-- preview-test-accounts-state \{"pr":(\d+)/)?.[1] ??
+      "<N>"
+    throw new Error(
+      "The preview comment carries no password (ditto-app is public). " +
+        "Get it from " +
+        backroomPreviewLoginsLink("pr" + scope) +
+        " or the Backroom MCP tool get_preview_login, then set DITTO_TEST_PASSWORD."
+    )
+  }
 
   const loginURL = body.match(
     /^Sign in at (https:\/\/\S+) with any email/m
@@ -136,7 +158,8 @@ if (import.meta.main) {
     }
     const creds = parseCredentials(
       fetchStickyComment(parsePrRef(target)),
-      handle
+      handle,
+      process.env.DITTO_TEST_PASSWORD
     )
     console.log(`APP_URL=${shellQuote(creds.appURL)}`)
     console.log(`DITTO_TEST_EMAIL=${shellQuote(creds.email)}`)
