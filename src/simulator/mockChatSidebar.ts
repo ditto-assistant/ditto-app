@@ -1,7 +1,7 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
-import { getSimulatorAgentCustomization } from "./simulatorAgentCustomizations"
+import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import {
   simulatorChatAgentRows,
   simulatorConversationsBySession,
@@ -553,6 +553,7 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     (row) => (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID)
   )
   const rowsById = new Map(rows.map((row) => [row.id, row]))
+  const savedCustomizations = readSimulatorAgentCustomizations()
   const registry = new Map<string, ChatAgent>()
   for (const id of new Set([...threadsByAgent.keys(), ...rowsById.keys()])) {
     const row = rowsById.get(id)
@@ -566,7 +567,7 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     const activity = threads[0]
       ? safeDate(threads[0].updatedAt)
       : safeDate(row?.lastActivityAt ?? simulatorTimestamp)
-    const savedCustom = getSimulatorAgentCustomization(id)
+    const savedCustom = savedCustomizations[id]
     registry.set(id, {
       id,
       kind: row?.kind ?? (profile ? agentKindFor(profile) : "chat"),

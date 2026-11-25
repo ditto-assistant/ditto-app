@@ -472,12 +472,11 @@ export function NewThreadModal() {
               avatarSaveFailed = true
             } else if (avatarResult.ok) {
               applyUpdatedChatAgentToCache(queryClient, avatarResult.ok)
-              const scopeKey = kgID || ""
               queryClient.invalidateQueries({
-                queryKey: [CHAT_AGENTS_QUERY_KEY, scopeKey],
+                queryKey: [CHAT_AGENTS_QUERY_KEY, kgID || undefined],
               })
               queryClient.invalidateQueries({
-                queryKey: ["sessions", scopeKey],
+                queryKey: ["sessions"],
               })
             }
           } catch {

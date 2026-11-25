@@ -14,6 +14,7 @@ import { BrandIcon } from "@/components/shell/Brand"
 import { PixelAvatarPicker } from "@/components/agents/PixelAvatarPicker"
 import {
   type PixelColor,
+  pixelLookFor,
   type PixelShape,
 } from "@/components/shell/PixelAvatar"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -57,9 +58,22 @@ export default function NewAgentSheet(props: {
   const [title, setTitle] = createSignal("")
   const [purpose, setPurpose] = createSignal("")
   const [instructions, setInstructions] = createSignal("")
-  const [avatarColor, setAvatarColor] = createSignal<PixelColor>("sky")
-  const [avatarShape, setAvatarShape] = createSignal<PixelShape>("round")
-  const [avatarCustomized, setAvatarCustomized] = createSignal(false)
+  const [avatarColor, setAvatarColor] = createSignal<PixelColor | undefined>(
+    undefined
+  )
+  const [avatarShape, setAvatarShape] = createSignal<PixelShape | undefined>(
+    undefined
+  )
+  const fallbackLook = createMemo(() =>
+    pixelLookFor({
+      id: "",
+      kind: "chat",
+      name: title().trim() || t(msg("New Ditto")),
+      description: purpose().trim(),
+    })
+  )
+  const effectiveColor = () => avatarColor() ?? fallbackLook().color
+  const effectiveShape = () => avatarShape() ?? fallbackLook().shape
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -148,9 +162,13 @@ export default function NewAgentSheet(props: {
     setIsSaving(true)
     try {
       const name = title().trim() || t(msg("New Ditto"))
-      const pickedAvatar = avatarCustomized()
-        ? { color: avatarColor(), shape: avatarShape() }
-        : undefined
+      const pickedAvatar =
+        avatarColor() || avatarShape()
+          ? {
+              ...(avatarColor() ? { color: avatarColor() } : {}),
+              ...(avatarShape() ? { shape: avatarShape() } : {}),
+            }
+          : undefined
       let session
       if (hasSeeds() || purpose().trim()) {
         // Backend POST /api/v3/sessions atomically persists metadata.avatar
@@ -238,18 +256,12 @@ export default function NewAgentSheet(props: {
         <div class="agent-body">
           <div class="agent-field">
             <PixelAvatarPicker
-              color={avatarColor()}
-              shape={avatarShape()}
+              color={effectiveColor()}
+              shape={effectiveShape()}
               previewSize={76}
               disabled={isSaving()}
-              onColorChange={(nextColor) => {
-                setAvatarColor(nextColor)
-                setAvatarCustomized(true)
-              }}
-              onShapeChange={(nextShape) => {
-                setAvatarShape(nextShape)
-                setAvatarCustomized(true)
-              }}
+              onColorChange={(nextColor) => setAvatarColor(nextColor)}
+              onShapeChange={(nextShape) => setAvatarShape(nextShape)}
             />
           </div>
 

@@ -300,7 +300,7 @@ export function applyUpdatedChatAgentToCache(
           name: updated.name,
           status: updated.status,
           pinned: updated.pinned,
-          metadata: { ...candidate.metadata, ...updated.metadata },
+          metadata: updated.metadata,
           updatedAt: updated.updatedAt ?? candidate.updatedAt,
         }
       : candidate
@@ -376,26 +376,40 @@ export function applyUpdatedChatAgentToCache(
       Array.isArray((data as { pages: unknown[] }).pages)
     ) {
       const infinite = data as InfiniteData<ChatSidebarList>
+      const hasMain = infinite.pages.some(
+        (page) => Array.isArray(page.agents) && page.agents.some(matchesAgent)
+      )
       queryClient.setQueryData<InfiniteData<ChatSidebarList>>(query.queryKey, {
         ...infinite,
-        pages: infinite.pages.map((page) => ({
-          ...page,
-          items: Array.isArray(page.items)
-            ? page.items.map((session) => patchSession(session, keyKg))
-            : page.items,
-          pinned:
-            page.pinned && Array.isArray(page.pinned.items)
-              ? {
-                  ...page.pinned,
-                  items: page.pinned.items.map((session) =>
-                    patchSession(session, keyKg)
-                  ),
-                }
-              : page.pinned,
-          agents: Array.isArray(page.agents)
+        pages: infinite.pages.map((page, index) => {
+          const agents = Array.isArray(page.agents)
             ? page.agents.map(patchAgent)
-            : page.agents,
-        })),
+            : page.agents
+          const insertMain =
+            index === 0 &&
+            !hasMain &&
+            updated.kind === "main" &&
+            Array.isArray(agents)
+          return {
+            ...page,
+            items: Array.isArray(page.items)
+              ? page.items.map((session) => patchSession(session, keyKg))
+              : page.items,
+            pinned:
+              page.pinned && Array.isArray(page.pinned.items)
+                ? {
+                    ...page.pinned,
+                    items: page.pinned.items.map((session) =>
+                      patchSession(session, keyKg)
+                    ),
+                  }
+                : page.pinned,
+            agents: insertMain ? [updated, ...agents] : agents,
+            ...(insertMain && typeof page.agentsTotal === "number"
+              ? { agentsTotal: page.agentsTotal + 1 }
+              : {}),
+          }
+        }),
       })
     } else if (
       "items" in data &&

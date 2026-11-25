@@ -439,7 +439,10 @@ export function handleMockChatAgents(
     if (!row) {
       row = {
         id: agent.id,
-        kind: agent.kind,
+        kind:
+          agent.id === "main" || agent.id.startsWith("main:")
+            ? "main"
+            : agent.kind,
         name: agent.name,
         mainThreadId: agent.mainThreadId,
         kgId: agent.kgId,

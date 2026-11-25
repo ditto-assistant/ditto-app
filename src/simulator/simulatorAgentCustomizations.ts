@@ -73,6 +73,13 @@ function readCustomizations(): Record<string, SavedAgentCustomization> {
   }
 }
 
+export function readSimulatorAgentCustomizations(): Record<
+  string,
+  SavedAgentCustomization
+> {
+  return readCustomizations()
+}
+
 export function getSimulatorAgentCustomization(
   agentId: string
 ): SavedAgentCustomization | undefined {
