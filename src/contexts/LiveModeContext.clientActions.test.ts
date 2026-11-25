@@ -73,7 +73,10 @@ vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ data: undefined, isLoading: false, isPending: false }),
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => false,
+  getPlatformString: () => "web",
+}))
 vi.mock("@/lib/nativeAppSettings", () => ({
   openNativeAppSettings: vi.fn(),
 }))

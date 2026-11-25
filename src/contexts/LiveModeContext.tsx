@@ -29,7 +29,8 @@ import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
-import { isNativePlatform } from "@/lib/platform"
+import { getPlatformString, isNativePlatform } from "@/lib/platform"
+import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import {
   createLiveClientActions,
   liveActionDriver,
@@ -1001,6 +1002,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       const wsParams = new URLSearchParams({
         token,
         session_id: config.threadId,
+        // A WebSocket upgrade cannot carry the X-Device-ID / X-App-Version /
+        // X-Platform headers every other request sends, so Live Mode feedback
+        // reached the team without them.
+        device_id: getDeviceID(),
+        app_version: APP_VERSION,
+        platform: getPlatformString(),
       })
       if (config.mode === "meeting") {
         wsParams.set("mode", "meeting")
