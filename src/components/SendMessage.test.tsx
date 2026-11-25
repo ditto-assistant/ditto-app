@@ -14119,6 +14119,23 @@ describe("local card submission", () => {
     expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
     expect(mockPrompt).not.toHaveBeenCalled()
 
+    // 1b. A pending draft with continueMain: true is also blocked before dispatch.
+    mockActiveThreadId[1]("private-thread-student-a")
+    startNewAgentThread({
+      agentId: "main",
+      agentName: "Main Ditto",
+      main: false,
+      continueMain: true,
+    })
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "Attempting continueMain write to Space Main" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
+    expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
+    expect(mockPrompt).not.toHaveBeenCalled()
+    clearPendingAgentThread()
+
     // 2. Switching to the student's private thread sends cleanly.
     mockActiveThreadId[1]("private-thread-student-a")
     fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {

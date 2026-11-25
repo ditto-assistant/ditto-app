@@ -5103,7 +5103,9 @@ export default function SendMessage(props: SendMessageProps) {
     const draftForMainCheck = pendingAgentThread()
     if (
       !graph.canWrite &&
-      (draftForMainCheck?.main ?? effectiveTargetThreadID === MAIN_SESSION_ID)
+      ((draftForMainCheck?.main ??
+        effectiveTargetThreadID === MAIN_SESSION_ID) ||
+        draftForMainCheck?.continueMain)
     ) {
       toast.error(
         t(
