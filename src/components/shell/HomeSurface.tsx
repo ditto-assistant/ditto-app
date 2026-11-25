@@ -12,8 +12,13 @@ import { isMainAgentID } from "@/lib/mainAgentIdentity"
 import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./activeBot"
 import type { JSX } from "@solidjs/web"
+import { homeConstellationEnabled } from "@/lib/homeConcept"
 
 const ContinueHome = lazy(() => import("@/components/continuity/ContinueHome"))
+// Review-only concept (DITTO-2926), loaded only behind ?homeConcept=constellation.
+const HomeConstellation = lazy(
+  () => import("@/components/home/HomeConstellation")
+)
 // Only an account in its first run ever sees it.
 const ConversationalWelcome = lazy(
   () => import("@/components/onboarding/ConversationalWelcome")
@@ -65,7 +70,9 @@ export default function HomeSurface() {
             dashboard and its composer (DITTO-2776). */}
         <Show when={view() === "dashboard"} fallback={loadingHome()}>
           <Loading fallback={loadingHome()}>
-            <ContinueHome />
+            <Show when={homeConstellationEnabled} fallback={<ContinueHome />}>
+              <HomeConstellation />
+            </Show>
           </Loading>
         </Show>
       </div>

@@ -13,6 +13,13 @@
 @import "./brand-kit-fonts.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* The constellation Home concept (DITTO-2926) lays out spatially only when its
+   own field is big enough, whatever the viewport or sidebar. */
+@custom-variant spatial {
+  @container home-field (min-width: 1100px) and (min-height: 600px) {
+    @slot;
+  }
+}
 
 * {
   box-sizing: border-box;
