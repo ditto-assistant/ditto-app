@@ -123,6 +123,7 @@ vi.mock("@/lib/analytics", () => ({
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
+  getPlatformString: () => "web",
 }))
 
 vi.mock("@/lib/nativeAppSettings", () => ({
@@ -1430,6 +1431,21 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(url.searchParams.get("activity_detection")).toBe("client_vad")
+  })
+
+  it("sends device, app version and platform on the websocket URL", async () => {
+    // A WebSocket upgrade cannot carry the X-Device-ID / X-App-Version /
+    // X-Platform headers, so Live Mode feedback reached the team without them.
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+
+    flush()
+    expect(webSockets).toHaveLength(1)
+    const url = new URL(webSockets[0].url)
+    expect(url.searchParams.get("device_id")).toBeTruthy()
+    expect(url.searchParams.get("app_version")).toBeTruthy()
+    expect(url.searchParams.get("platform")).toBe("web")
   })
 
   it("omits activity_detection query param for continuous capture", async () => {
