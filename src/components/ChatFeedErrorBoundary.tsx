@@ -32,6 +32,36 @@ interface ChatFeedErrorBoundaryProps {
   resetKey?: string
 }
 
+function OptionalLazyFallback(props: {
+  name: string
+  error: Error
+  fallback?: JSX.Element
+}) {
+  const error = untrack(() => props.error)
+  const name = untrack(() => props.name)
+  const outdated = isOutdatedChunkError(error)
+
+  onSettled(() => {
+    if (outdated) {
+      // The surrounding conversation and composer remain mounted and usable, so
+      // avoid an unconsented reload (recoverFromBrokenBuild skips draft flush
+      // and is reserved for unrendered views). Marking the build outdated
+      // surfaces UpdateNotification's non-dismissible "Update required" prompt.
+      handleLazyLoadError(error)
+    } else {
+      console.warn(`[${name}] unavailable`, error)
+    }
+    track("error", {
+      component: "ChatFeed",
+      context: name,
+      error_type: analyticsErrorType(error),
+      outdated,
+    })
+  })
+
+  return props.fallback ?? null
+}
+
 /**
  * Isolates an optional lazy widget inside the chat feed so a missing chunk or
  * render failure drops only that widget instead of tearing down the whole chat.
@@ -44,15 +74,13 @@ export function OptionalLazyBoundary(props: {
 }) {
   return (
     <Errored
-      fallback={(error) => {
-        const caught = error()
-        if (isOutdatedChunkError(caught)) {
-          handleLazyLoadError(caught)
-        } else {
-          console.warn(`[${props.name}] unavailable`, caught)
-        }
-        return props.fallback ?? null
-      }}
+      fallback={(error) => (
+        <OptionalLazyFallback
+          name={props.name}
+          error={normalizeError(error())}
+          fallback={props.fallback}
+        />
+      )}
     >
       {props.children}
     </Errored>

@@ -237,9 +237,15 @@ describe("OptionalLazyBoundary", () => {
     expect(screen.queryByText("Something went wrong")).toBeNull()
     expect(screen.queryByTestId("app-updating-screen")).toBeNull()
     expect(mocks.recoverFromBrokenBuild).not.toHaveBeenCalled()
+    expect(events()).toContainEqual({
+      component: "ChatFeed",
+      context: "MainHomeOpeningTurn",
+      error_type: "TypeError",
+      outdated: true,
+    })
   })
 
-  it("renders a custom fallback and logs a warning for non-chunk failures", async () => {
+  it("renders a custom fallback, warns, and tracks analytics for non-chunk failures", async () => {
     const BrokenOptional = (): never => {
       throw new Error("widget bug")
     }
@@ -257,6 +263,15 @@ describe("OptionalLazyBoundary", () => {
 
     await screen.findByTestId("card-fallback")
     expect(mocks.handleLazyLoadError).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(events()).toContainEqual({
+        component: "ChatFeed",
+        context: "ChatAppSetupProvider",
+        error_type: "Error",
+        outdated: false,
+      })
+    )
+    expect(JSON.stringify(mocks.track.mock.calls)).not.toContain("widget bug")
     expect(console.warn).toHaveBeenCalledWith(
       "[ChatAppSetupProvider] unavailable",
       expect.any(Error)
