@@ -9,6 +9,7 @@ import {
 } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import type { GraphEncryption } from "@/api/memoryEncryption"
+import { memoryEncryptionErrorMessage } from "@/api/memoryEncryptionErrors"
 import { memoryEncryptionStatus } from "@/components/modals/Settings/GraphEncryptionPanel"
 import VaultSetupCard from "@/components/modals/Settings/secrets/VaultSetupCard"
 import { Button } from "@/components/ui/button"
@@ -199,18 +200,11 @@ export default function EncryptionSetupCard() {
       })
       .catch((err) => {
         // Keep the form and entered passphrase available for retry, and show
-        // visible feedback explaining why enabling failed.
+        // safe contract-mapped feedback explaining why enabling failed without
+        // exposing raw transport or backend error messages.
         if (disposed) return
         setNeedsVaultOverride(false)
-        const detail =
-          err instanceof Error && err.message
-            ? err.message
-            : t(
-                msg(
-                  "Couldn't enable memory encryption. Check your passphrase and try again."
-                )
-              )
-        setEnableError(detail)
+        setEnableError(memoryEncryptionErrorMessage(err, t))
       })
   }
 

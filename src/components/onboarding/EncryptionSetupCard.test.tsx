@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GraphEncryption } from "@/api/memoryEncryption"
+import { ProblemDetailError } from "@/types/errors"
 import { setTestFlags } from "@/test/featureFlags"
 import {
   claimSetupSteps,
@@ -284,14 +285,19 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     )
   })
 
-  it("shows feedback and preserves the entered passphrase when enabling encryption fails, then succeeds on retry", async () => {
+  it("shows contract-mapped feedback and preserves the entered passphrase when enabling encryption fails, then succeeds on retry", async () => {
     encState.data = baseEncryption({
       vaultConfigured: true,
       canEnableEncryption: true,
       enableBlockedReason: undefined,
     })
     encState.enableMutate.mockRejectedValueOnce(
-      new Error("Incorrect passphrase")
+      new ProblemDetailError({
+        status: 400,
+        code: "bad_passphrase",
+        title: "Bad passphrase",
+        detail: "passphrase mismatch",
+      })
     )
     inSetup()
     render(() => <EncryptionSetupCard />)
@@ -306,7 +312,7 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     await waitFor(() =>
       expect(
         screen.getByTestId("setup-encryption-enable-error")
-      ).toHaveTextContent("Incorrect passphrase")
+      ).toHaveTextContent("That isn't your passphrase. Check it and try again.")
     )
     expect(input.value).toBe("my-secret-passphrase")
 
@@ -324,8 +330,10 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     expect(encState.invalidate).toHaveBeenCalledWith("user_memories_u1")
   })
 
-  it("keeps the vault-created passphrase pre-filled for retry when enabling encryption rejects", async () => {
-    encState.enableMutate.mockRejectedValueOnce(new Error("Temporary error"))
+  it("hides raw non-problem error messages and keeps the vault-created passphrase pre-filled for retry", async () => {
+    encState.enableMutate.mockRejectedValueOnce(
+      new Error("HTTP 500: internal sql connection detail")
+    )
     inSetup()
     render(() => <EncryptionSetupCard />)
     await fireEvent.click(screen.getByTestId("setup-encryption-start"))
@@ -333,8 +341,13 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     await waitFor(() =>
       expect(
         screen.getByTestId("setup-encryption-enable-error")
-      ).toHaveTextContent("Temporary error")
+      ).toHaveTextContent(
+        "Ditto couldn't change this Memory's encryption. Try again in a moment."
+      )
     )
+    expect(
+      screen.getByTestId("setup-encryption-enable-error")
+    ).not.toHaveTextContent("internal sql connection detail")
     const input = screen.getByPlaceholderText(
       "Enter your passphrase"
     ) as HTMLInputElement
