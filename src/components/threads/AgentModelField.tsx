@@ -17,11 +17,18 @@ import { Button } from "@/components/ui/button"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { msg, T, useT, Var } from "@/i18n"
-import { autoLevelOf, autoModelId, autoModelLabel } from "@/lib/autoModel"
+import {
+  autoLevelOf,
+  autoModelId,
+  autoModelLabel,
+  isAutoModel,
+} from "@/lib/autoModel"
 import { notifyError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
+import { isTEEModel, isTEEModelId } from "@/lib/tee"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -44,11 +51,20 @@ export const AgentModelField: Component<{
   const t = useT()
   const auth = useAuth()
   const queryClient = useQueryClient()
+  const modelPrefs = useModelPreferences()
+  const teeOnly = () => modelPrefs.preferences?.teeOnly === true
   const models = useModelsSync()
   const graphs = useAccessibleKnowledgeGraphs()
   const agents = useChatAgents()
   const [picking, setPicking] = createSignal(false)
   const [moving, setMoving] = createSignal(false)
+
+  const isAllowedInTee = (id: string) => {
+    const trimmed = id.trim()
+    if (!trimmed || isAutoModel(trimmed)) return true
+    const matched = models.allModels().find((m) => m.name === trimmed)
+    return matched ? isTEEModel(matched) : isTEEModelId(trimmed)
+  }
 
   const queryKey = () => [AGENT_MODEL_QUERY_KEY, props.threadId, props.kgId]
   const query = useDittoQuery({
@@ -102,6 +118,7 @@ export const AgentModelField: Component<{
   }))
   const choose = (model: string) => {
     if (save.isPending) return
+    if (teeOnly() && !isAllowedInTee(model)) return
     if (model === (view()?.agentModel ?? "")) {
       setPicking(false)
       return
@@ -187,6 +204,22 @@ export const AgentModelField: Component<{
                     </T>
                   </Show>
                 </div>
+                <Show
+                  when={
+                    teeOnly() &&
+                    !!current().agentModel &&
+                    !isAllowedInTee(current().agentModel)
+                  }
+                >
+                  <p role="status" class="text-xs text-muted-foreground">
+                    <T>
+                      This agent is set to{" "}
+                      <Var name="model">{modelLabel(current().agentModel)}</Var>
+                      , which cannot run while TEE-only mode is enabled. Switch
+                      to a TEE model or use your account default.
+                    </T>
+                  </p>
+                </Show>
                 <Show when={current().agentModelUnavailable}>
                   <p role="status" class="text-xs text-muted-foreground">
                     <T>
@@ -226,6 +259,7 @@ export const AgentModelField: Component<{
                 <AutoModelControl
                   level={autoLevelOf(current().agentModel)}
                   offByPickingModel
+                  teeOnly={teeOnly()}
                   disabled={save.isPending}
                   onChange={(level) => {
                     if (level) choose(autoModelId(level))
@@ -236,10 +270,12 @@ export const AgentModelField: Component<{
                 />
                 <ModelPicker
                   value={
-                    autoLevelOf(current().agentModel)
+                    autoLevelOf(current().agentModel) ||
+                    (teeOnly() && !isAllowedInTee(current().agentModel))
                       ? ""
                       : current().agentModel
                   }
+                  teeOnly={teeOnly()}
                   onSelect={choose}
                   hideSelectedSummary
                   defaultLabel={t(msg("Account default ({{model}})"), {

@@ -27,6 +27,7 @@ export type UserErrorAction =
   | "add_credits"
   | "reconnect"
   | "update_settings"
+  | "update_app"
   | "request_access"
   | "contact_support"
 
@@ -79,6 +80,7 @@ const ACTIONS: ReadonlySet<string> = new Set<UserErrorAction>([
   "add_credits",
   "reconnect",
   "update_settings",
+  "update_app",
   "request_access",
   "contact_support",
 ])
@@ -441,6 +443,45 @@ function classify(
       message: t(
         msg(
           "No provider for it meets Ditto's privacy protections at the moment. Choose a different model in Settings."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "tee_inference_unavailable") {
+    return {
+      title: t(msg("TEE inference is unavailable right now")),
+      message: t(
+        msg(
+          "No confidential TEE provider could handle this turn. Try again in a moment, or turn off TEE-only mode in Settings → Models."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "tee_inference_client_update") {
+    return {
+      title: t(msg("Update Ditto for TEE-only mode")),
+      message: t(
+        msg(
+          "Update to the latest version of Ditto to keep chatting with TEE-only mode enabled."
+        )
+      ),
+      action: "update_app",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "tee_only_model_required") {
+    return {
+      title: t(msg("Only TEE models can be used right now")),
+      message: t(
+        msg(
+          "TEE-only mode is enabled. Choose Auto or a TEE model, or turn off TEE-only mode in Settings → Models."
         )
       ),
       action: "update_settings",

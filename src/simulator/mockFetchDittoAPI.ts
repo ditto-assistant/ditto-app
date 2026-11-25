@@ -1149,6 +1149,7 @@ export const simulatorUser = {
       realtimeModel: "smart",
     },
     reasoningEffort: "medium",
+    teeOnly: false,
   },
 }
 
@@ -1671,6 +1672,7 @@ const simulatorGMModels = [
     free: false,
     recommended: false,
     zeroDataRetentionSupported: false,
+    tee: false,
   },
   {
     id: "gm/moonshotai/Kimi-K2.6-TEE",
@@ -1687,6 +1689,7 @@ const simulatorGMModels = [
     free: false,
     recommended: false,
     zeroDataRetentionSupported: true,
+    tee: true,
   },
 ]
 
@@ -3556,6 +3559,8 @@ const handleSimulatorRequest = (
     const page = Number(params.get("page") || "1")
     const pageSize = Number(params.get("pageSize") || "50")
     const zdrOnly = params.get("zdr") === "true"
+    const teeOnly =
+      params.get("tee") === "true" || params.get("teeOnly") === "true"
     const filteredModels = simulatorGMModels.filter((model) => {
       if (
         query &&
@@ -3568,6 +3573,7 @@ const handleSimulatorRequest = (
         return false
       }
       if (zdrOnly && !model.zeroDataRetentionSupported) return false
+      if (teeOnly && !model.tee) return false
       return true
     })
     const offset = (page - 1) * pageSize
@@ -5787,6 +5793,10 @@ const handleSimulatorRequest = (
           realtimeModel?: "fast" | "smart"
         }
         reasoningEffort?: string
+        teeOnly?: boolean
+      }
+      if (body.teeOnly !== undefined) {
+        simulatorUser.preferences.teeOnly = body.teeOnly
       }
       if (body.preferredModels) {
         simulatorUser.preferences.preferredModels = {
