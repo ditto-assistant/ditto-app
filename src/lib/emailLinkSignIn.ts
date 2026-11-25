@@ -60,19 +60,24 @@ export type PendingEmailLink = {
 }
 
 /**
- * Email links are offered in a browser tab only. A native shell, the desktop
- * app or an installed web app would receive the link in the system browser,
- * which would then hold the session instead of the app: an iOS home-screen
- * app keeps storage apart from Safari, where Mail opens links. The one-time
- * code (a later phase) covers those.
+ * Email links are offered where the browser receiving the link shares storage
+ * with the app. Native shells, the desktop app, and Apple installed web apps
+ * (iOS home-screen apps and macOS Safari "Add to Dock" apps) keep storage apart
+ * from the system browser where Mail opens links, so opening a link there would
+ * leave the app signed out. Chromium desktop and Android installed web apps
+ * share storage with the host browser and can capture links directly, so they
+ * offer email links. The one-time code (a later phase) covers isolated shells.
  */
 export function emailLinkSignInAvailable(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    !Capacitor.isNativePlatform() &&
-    !window.dittoDesktop &&
-    !getPlatformInfo().isPWA
-  )
+  if (
+    typeof window === "undefined" ||
+    Capacitor.isNativePlatform() ||
+    window.dittoDesktop
+  ) {
+    return false
+  }
+  const { isPWA, isIOS, isSafari } = getPlatformInfo()
+  return !(isPWA && (isIOS || isSafari))
 }
 
 /**
