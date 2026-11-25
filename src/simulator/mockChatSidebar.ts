@@ -571,13 +571,13 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
       id,
       kind: row?.kind ?? (profile ? agentKindFor(profile) : "chat"),
       name:
-        savedCustom?.name ??
         row?.name ??
+        savedCustom?.name ??
         (profile ? agentNameFor(profile) : id),
       mainThreadId: row?.mainThreadId ?? mainThread?.id ?? id,
       kgId: kgID,
       status: "active",
-      pinned: row?.pinned ?? !!mainThread?.pinned,
+      pinned: row?.pinned ?? savedCustom?.pinned ?? !!mainThread?.pinned,
       // A standalone agent still owns its (unloaded) main thread.
       threadCount: Math.max(threads.length, 1),
       lastActivityAt: activity,

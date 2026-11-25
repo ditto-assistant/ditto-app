@@ -16,7 +16,13 @@ export function mainAgentDisplayName(name?: string): string {
     : "Main Ditto"
 }
 
-/** True when Main Ditto has been given a custom name (e.g. "Charles", "Jim"). */
+/**
+ * True when Main Ditto has been given a custom name (e.g. "Charles", "Jim").
+ * Note: Postgres stores Main's default title in `chat_threads.title` as
+ * "Main Ditto" (with legacy placeholders "Main Agent" / "New Chat") without a
+ * separate `is_custom_name` column, so those sentinel values represent the
+ * default uncustomized state.
+ */
 export function hasCustomMainAgentName(name?: string): boolean {
   return mainAgentDisplayName(name) !== "Main Ditto"
 }

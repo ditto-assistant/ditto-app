@@ -379,10 +379,41 @@ export function handleMockChatAgents(
   if (!sub && method === "PATCH") {
     parsedAvatar = parseSimulatorPixelAvatar(body.avatar)
     if ("error" in parsedAvatar) {
+      const exists =
+        simulatorChatAgentsForGraph(kg).some(
+          (candidate) => candidate.id === id
+        ) ||
+        ((id === "main" || id.startsWith("main:")) &&
+          Boolean(resolveSimulatorMainSession(id, kg, false)))
+      if (!exists)
+        return {
+          handled: true,
+          status: 404,
+          body: { error: "agent not found" },
+        }
       return {
         handled: true,
         status: 400,
         body: { error: parsedAvatar.error },
+      }
+    }
+    if (typeof body.name === "string" && !body.name.trim()) {
+      const exists =
+        simulatorChatAgentsForGraph(kg).some(
+          (candidate) => candidate.id === id
+        ) ||
+        ((id === "main" || id.startsWith("main:")) &&
+          Boolean(resolveSimulatorMainSession(id, kg, false)))
+      if (!exists)
+        return {
+          handled: true,
+          status: 404,
+          body: { error: "agent not found" },
+        }
+      return {
+        handled: true,
+        status: 400,
+        body: { error: "name cannot be empty" },
       }
     }
   }
@@ -416,7 +447,6 @@ export function handleMockChatAgents(
         metadata: { ...agent.metadata },
       }
       simulatorChatAgentRows.push(row)
-      createdAgents.add(row.id)
     }
     const nextName =
       typeof body.name === "string" && body.name.trim()
@@ -432,7 +462,9 @@ export function handleMockChatAgents(
         persistSimulatorSessionTitle(mainSession.id, nextName)
       }
     }
-    if (typeof body.pinned === "boolean") row.pinned = body.pinned
+    const nextPinned =
+      typeof body.pinned === "boolean" ? body.pinned : undefined
+    if (nextPinned !== undefined) row.pinned = nextPinned
     let mergedAvatar: PixelAvatarCustomization | undefined
     if (validAvatar) {
       const existing = storedPixelLook(row.metadata?.avatar)
@@ -443,10 +475,11 @@ export function handleMockChatAgents(
       }
       row.metadata = { ...(row.metadata ?? {}), avatar: mergedAvatar }
     }
-    if (nextName || mergedAvatar) {
+    if (nextName || mergedAvatar || nextPinned !== undefined) {
       persistSimulatorAgentCustomization(row.id, {
         ...(nextName ? { name: nextName } : {}),
         ...(mergedAvatar ? { avatar: mergedAvatar } : {}),
+        ...(nextPinned !== undefined ? { pinned: nextPinned } : {}),
       })
     }
     persistCreatedChats()

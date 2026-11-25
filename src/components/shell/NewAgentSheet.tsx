@@ -18,12 +18,7 @@ import {
 } from "@/components/shell/PixelAvatar"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
-import { updateChatAgent } from "@/api/chatAgents"
-import {
-  applyUpdatedChatAgentToCache,
-  useCreateChatAgent,
-} from "@/hooks/useChatAgents"
-import { queryClient } from "@/lib/queryClient"
+import { useCreateChatAgent } from "@/hooks/useChatAgents"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
@@ -156,9 +151,10 @@ export default function NewAgentSheet(props: {
       const pickedAvatar = avatarCustomized()
         ? { color: avatarColor(), shape: avatarShape() }
         : undefined
-      let avatarPersistFailed = false
       let session
       if (hasSeeds() || purpose().trim()) {
+        // Backend POST /api/v3/sessions atomically persists metadata.avatar
+        // onto chat_agents.metadata->'avatar' in the same transaction.
         session = await createThread({
           title: name,
           thoughtTrainItems: seedItems(),
@@ -174,23 +170,6 @@ export default function NewAgentSheet(props: {
             : {}),
           welcome: true,
         })
-        if (pickedAvatar) {
-          const targetAgentId = session.agentId || session.id
-          try {
-            const avatarRes = await updateChatAgent(
-              targetAgentId,
-              { avatar: pickedAvatar },
-              kg || undefined
-            )
-            if (avatarRes.err) {
-              avatarPersistFailed = true
-            } else if (avatarRes.ok) {
-              applyUpdatedChatAgentToCache(queryClient, avatarRes.ok)
-            }
-          } catch {
-            avatarPersistFailed = true
-          }
-        }
       } else {
         const agent = await createAgent.mutate({
           name,
@@ -206,13 +185,7 @@ export default function NewAgentSheet(props: {
         action: "create",
         context: hasSeeds() ? "seeded" : "empty",
       })
-      if (avatarPersistFailed) {
-        toast.error(
-          t(msg("Ditto created, but couldn’t save the picked avatar"))
-        )
-      } else {
-        toast.success(t(msg("Ditto created")))
-      }
+      toast.success(t(msg("Ditto created")))
       // Land the user in the agent they just made, same as main.
       surfaces.openThread(session.id)
       props.onClose()

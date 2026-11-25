@@ -228,8 +228,7 @@ export function NewThreadModal() {
               (editingAgentId === "main" && candidate.kind === "main")
           )
       const canCustomizeAvatar =
-        !isSyntheticId &&
-        (!!editingAgent || isMainAlias || scopedAgents.length === 0)
+        !isSyntheticId && (!!editingAgent || isMainAlias)
       setMatchedAgentId(
         canCustomizeAvatar ? (editingAgent?.id ?? editingAgentId) : null
       )
@@ -520,39 +519,15 @@ export function NewThreadModal() {
             : {}),
           welcome: true,
         })
-        let avatarPersistFailed = false
-        if (pickedAvatar) {
-          const createdAgentId = sessionAgentId(newSession) || newSession.id
-          try {
-            const avatarResult = await updateChatAgent(
-              createdAgentId,
-              { avatar: pickedAvatar },
-              activeKgID() || undefined
-            )
-            if (avatarResult.err) {
-              avatarPersistFailed = true
-            } else if (avatarResult.ok) {
-              applyUpdatedChatAgentToCache(queryClient, avatarResult.ok)
-            }
-          } catch {
-            avatarPersistFailed = true
-          }
-        }
         setActiveThreadId(newSession.id)
         if (isAgentEditor()) requestMainAgent()
         track("threads", {
           action: "create",
           context: allItems().length > 0 ? "seeded" : "empty",
         })
-        if (avatarPersistFailed) {
-          toast.error(
-            t(msg("Created agent, but couldn’t save the picked avatar"))
-          )
-        } else {
-          toast.success(
-            t(isAgentEditor() ? msg("Agent created") : msg("Ditto created"))
-          )
-        }
+        toast.success(
+          t(isAgentEditor() ? msg("Agent created") : msg("Ditto created"))
+        )
       }
       handleClose()
       setTitle("")

@@ -193,10 +193,15 @@ export function CustomizeAgentModal() {
               >
                 <PixelAvatar
                   id={current().agent.id}
-                  kind="main"
+                  kind={current().agent.kind}
+                  name={name()}
+                  description={
+                    typeof current().agent.metadata.description === "string"
+                      ? String(current().agent.metadata.description)
+                      : ""
+                  }
                   size={88}
                   pixelLook={{ color: color(), shape: shape() }}
-                  hideProp
                 />
               </div>
             )}

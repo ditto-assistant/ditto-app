@@ -1,5 +1,9 @@
 import {
+  PIXEL_COLORS,
+  PIXEL_SHAPES,
   type PixelAvatarCustomization,
+  type PixelColor,
+  type PixelShape,
   storedPixelLook,
 } from "@/components/shell/PixelAvatar"
 import type { SimulatorChatAgentRow } from "./mockChatState"
@@ -9,6 +13,32 @@ const STORAGE_KEY = "ditto-simulator-agent-customizations"
 type SavedAgentCustomization = {
   name?: string
   avatar?: PixelAvatarCustomization
+  pinned?: boolean
+}
+
+export function normalizeSimulatorPixelAvatar(
+  raw: unknown
+): PixelAvatarCustomization | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const record = raw as Record<string, unknown>
+  const colorRaw =
+    typeof record.color === "string"
+      ? record.color.trim().toLowerCase()
+      : undefined
+  const shapeRaw =
+    typeof record.shape === "string"
+      ? record.shape.trim().toLowerCase()
+      : undefined
+  const color =
+    colorRaw && (PIXEL_COLORS as readonly string[]).includes(colorRaw)
+      ? (colorRaw as PixelColor)
+      : undefined
+  const shape =
+    shapeRaw && (PIXEL_SHAPES as readonly string[]).includes(shapeRaw)
+      ? (shapeRaw as PixelShape)
+      : undefined
+  if (!color && !shape) return undefined
+  return { ...(color ? { color } : {}), ...(shape ? { shape } : {}) }
 }
 
 function readCustomizations(): Record<string, SavedAgentCustomization> {
@@ -27,8 +57,14 @@ function readCustomizations(): Record<string, SavedAgentCustomization> {
           ? record.name.trim()
           : undefined
       const avatar = storedPixelLook(record.avatar)
-      if (name || avatar) {
-        out[id] = { ...(name ? { name } : {}), ...(avatar ? { avatar } : {}) }
+      const pinned =
+        typeof record.pinned === "boolean" ? record.pinned : undefined
+      if (name || avatar || pinned !== undefined) {
+        out[id] = {
+          ...(name ? { name } : {}),
+          ...(avatar ? { avatar } : {}),
+          ...(pinned !== undefined ? { pinned } : {}),
+        }
       }
     }
     return out
@@ -51,6 +87,7 @@ export function restoreSimulatorAgentCustomizations(
     const entry = saved[row.id]
     if (!entry) continue
     if (entry.name) row.name = entry.name
+    if (entry.pinned !== undefined) row.pinned = entry.pinned
     if (entry.avatar) {
       row.metadata = { ...(row.metadata ?? {}), avatar: entry.avatar }
     }
@@ -68,6 +105,7 @@ export function persistSimulatorAgentCustomization(
       ...previous,
       ...(update.name !== undefined ? { name: update.name } : {}),
       ...(update.avatar !== undefined ? { avatar: update.avatar } : {}),
+      ...(update.pinned !== undefined ? { pinned: update.pinned } : {}),
     }
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(saved))
   } catch {
