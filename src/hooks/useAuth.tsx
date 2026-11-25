@@ -164,10 +164,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
   let publishedEmail = initialUser?.email ?? null
   // Desktop instant start never runs by itself where anyone signed in.
   if (initialUser) markDeviceSignedIn()
-  const setUser = (next: User | null) => {
+  const setUser = (next: User | null, options?: { force?: boolean }) => {
     const nextEmailVerified = next?.emailVerified ?? false
     const nextEmail = next?.email ?? null
     if (
+      !options?.force &&
       next === publishedUser &&
       nextEmailVerified === publishedEmailVerified &&
       nextEmail === publishedEmail
@@ -781,17 +782,21 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const refreshUser = () => {
     const current = getActiveAuth().currentUser
     if ((current?.uid ?? null) !== publishedUID) return
-    setUser(current)
     if (current) {
       const accountID = getActiveAccountID()
-      const storedEmail =
-        listAccountSessions().find((account) => account.id === accountID)
-          ?.email ?? null
+      const account = listAccountSessions().find(
+        (session) => session.id === accountID
+      )
+      if (account?.uid && account.uid !== current.uid) return
+      setUser(current, { force: true })
+      const storedEmail = account?.email ?? null
       syncActiveAccountSession(current, accountID)
       if (storedEmail && current.email !== storedEmail) {
         void reconcileChangedEmail(current)
       }
+      return
     }
+    setUser(current, { force: true })
   }
 
   const value: AuthContextType = {

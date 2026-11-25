@@ -1713,4 +1713,91 @@ describe("refreshUser", () => {
       })
     )
   })
+
+  it("re-publishes in-place displayName and photoURL profile changes on refreshUser", async () => {
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "pat@example.com",
+      emailVerified: true,
+      displayName: "Pat Old",
+      photoURL: "https://example.com/old.png",
+    }
+
+    let auth!: ReturnType<typeof useAuth>
+    function ProfileProbe() {
+      auth = useAuth()
+      return (
+        <div>
+          <span data-testid="name">{auth.user()?.displayName ?? ""}</span>
+          <span data-testid="photo">{auth.user()?.photoURL ?? ""}</span>
+        </div>
+      )
+    }
+
+    render(() => (
+      <AuthProvider>
+        <ProfileProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("name")).toHaveTextContent("Pat Old")
+    )
+
+    firebaseMocks.auth.currentUser!.displayName = "Pat New"
+    firebaseMocks.auth.currentUser!.photoURL = "https://example.com/new.png"
+    auth.refreshUser()
+
+    await waitFor(() =>
+      expect(screen.getByTestId("name")).toHaveTextContent("Pat New")
+    )
+    expect(screen.getByTestId("photo")).toHaveTextContent(
+      "https://example.com/new.png"
+    )
+  })
+
+  it("does not overwrite a newly active slot or reconcile its email when slot UID disagrees", async () => {
+    const getIdToken = vi.fn(async () => "fresh-token")
+    firebaseMocks.state.activeAccountID = "slot-1"
+    firebaseMocks.state.sessions = [
+      { id: "slot-1", uid: "user-1", email: "user1@example.com" },
+      { id: "slot-2", uid: "user-2", email: "user2@example.com" },
+    ]
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "user1@example.com",
+      emailVerified: true,
+      getIdToken,
+    }
+
+    let auth!: ReturnType<typeof useAuth>
+    function SlotProbe() {
+      auth = useAuth()
+      return <span data-testid="uid">{auth.user()?.uid ?? ""}</span>
+    }
+
+    render(() => (
+      <AuthProvider>
+        <SlotProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+    )
+    firebaseMocks.syncActiveAccountSession.mockClear()
+    getIdToken.mockClear()
+    queryClientMocks.invalidateQueries.mockClear()
+
+    // Active slot switched to slot-2 (owned by user-2) before auth publication
+    // caught up; refreshUser must not write user-1 into slot-2 or reconcile
+    // against user2@example.com.
+    firebaseMocks.state.activeAccountID = "slot-2"
+    auth.refreshUser()
+    await Promise.resolve()
+
+    expect(firebaseMocks.syncActiveAccountSession).not.toHaveBeenCalled()
+    expect(getIdToken).not.toHaveBeenCalledWith(true)
+    expect(queryClientMocks.invalidateQueries).not.toHaveBeenCalled()
+  })
 })

@@ -342,9 +342,10 @@ describe("completeEmailLinkSignIn", () => {
     expect(readPendingEmailLink()).toBeNull()
   })
 
-  it("does not attach names typed for a different address", async () => {
+  it("does not attach names or link intent typed for a different address", async () => {
     await sendEmailSignInLink(signedInAuth(null), "someone@example.com", {
       firstName: "Someone",
+      linkMethod: "microsoft",
     })
     mocks.getAdditionalUserInfo.mockReturnValueOnce({ isNewUser: false })
 
@@ -355,7 +356,27 @@ describe("completeEmailLinkSignIn", () => {
     )
 
     expect(result.firstName).toBeUndefined()
+    expect(result.linkMethod).toBeUndefined()
     expect(result.isNewUser).toBe(false)
+  })
+
+  it("persists and returns non-secret provider link intent for the matching email and clears it after completion", async () => {
+    await sendEmailSignInLink(signedInAuth(null), "jane@example.com", {
+      linkMethod: "microsoft",
+    })
+    expect(readPendingEmailLink()).toMatchObject({
+      email: "jane@example.com",
+      linkMethod: "microsoft",
+    })
+
+    const result = await completeEmailLinkSignIn(
+      signedInAuth(null),
+      "JANE@example.com",
+      LINK
+    )
+
+    expect(result.linkMethod).toBe("microsoft")
+    expect(readPendingEmailLink()).toBeNull()
   })
 
   it("re-authenticates an existing password account instead of replacing its session", async () => {

@@ -710,15 +710,20 @@ const LoginForm = (props: LoginFormProps) => {
     user: User,
     method: string,
     names?: { firstName?: string; lastName?: string },
-    options?: { newAccount?: boolean; signal?: AbortSignal }
+    options?: {
+      newAccount?: boolean
+      signal?: AbortSignal
+      pendingLink?: PendingLink | null
+    }
   ) => {
     if (options?.signal?.aborted) {
       await signOutIfActiveUser(user.uid)
       return
     }
+    const pending = options?.pendingLink ?? pendingLink()
     // Link any pending credential from a previous account-exists error. An
     // email link never consumes one: that sign-in did not start the link.
-    const cred = pendingLink() || method === "email_link" ? null : pendingCred()
+    const cred = pending || method === "email_link" ? null : pendingCred()
     if (cred) {
       try {
         await linkWithCredential(user, cred)
@@ -732,15 +737,14 @@ const LoginForm = (props: LoginFormProps) => {
       }
       setPendingCred(null)
     }
-    const pending = pendingLink()
     if (pending && !matchesPendingLink(user, pending)) {
-      await prepareProviderLink(user)
+      await prepareProviderLink(user, pending)
       return
     }
 
     const userResult = await getUser()
     if (pending && !matchesPendingLink(user, pending)) {
-      await prepareProviderLink(user)
+      await prepareProviderLink(user, pending)
       return
     }
     const isNewUser =
@@ -768,7 +772,7 @@ const LoginForm = (props: LoginFormProps) => {
       await signOutIfActiveUser(user.uid)
       return
     }
-    const linkInProgress = await prepareProviderLink(user)
+    const linkInProgress = await prepareProviderLink(user, pending)
     if (options?.signal?.aborted) {
       await signOutIfActiveUser(user.uid)
       return
@@ -916,8 +920,11 @@ const LoginForm = (props: LoginFormProps) => {
   // A successful original sign-in is not enough if the person picked another
   // account. Bind the link offer to the email from the conflict and the UID
   // actually authenticated in this tab; never link on email alone.
-  const prepareProviderLink = async (user: User): Promise<boolean> => {
-    const pending = pendingLink()
+  const prepareProviderLink = async (
+    user: User,
+    pendingOverride?: PendingLink | null
+  ): Promise<boolean> => {
+    const pending = pendingOverride ?? pendingLink()
     if (!pending) return false
     if (!matchesPendingLink(user, pending)) {
       setLinkAccountMismatch(true)
@@ -1172,11 +1179,17 @@ const LoginForm = (props: LoginFormProps) => {
     }
     setIsSubmitting(true)
     try {
+      const activePendingLink = pendingLink()
+      const linkMethod =
+        activePendingLink && isSameEmail(activePendingLink.email, trimmed)
+          ? activePendingLink.method
+          : undefined
       await sendEmailSignInLink(auth, trimmed, {
         returnTo:
           postLoginDestination === "/" ? undefined : postLoginDestination,
         firstName: firstName(),
         lastName: lastName(),
+        linkMethod,
       })
       track("email_link_sent", { via })
       if (via !== "resend") {
@@ -1276,6 +1289,7 @@ const LoginForm = (props: LoginFormProps) => {
         setEmailLinkNeedsEmail(true)
       } else {
         // An expired or used link cannot be retried; send a new one from here.
+        clearPendingEmailLink()
         leaveEmailLink()
         setEmail(address)
       }
@@ -1289,6 +1303,13 @@ const LoginForm = (props: LoginFormProps) => {
     // Re-publish the refreshed user so route gates see emailVerified: true
     // immediately even when the link verified an already-signed-in account
     // in place (where Firebase does not re-fire onAuthStateChanged).
+    const restoredPendingLink: PendingLink | undefined =
+      result.linkMethod && !pendingLink()
+        ? { email: address, method: result.linkMethod }
+        : undefined
+    if (restoredPendingLink) {
+      setPendingLink(restoredPendingLink)
+    }
     refreshUser?.()
     setVerificationMessage("")
     leaveEmailLink()
@@ -1296,10 +1317,15 @@ const LoginForm = (props: LoginFormProps) => {
       if (result.outcome === "linked") {
         toast.success(t(msg("You can now sign in with links sent to email.")))
       }
-      await handlePostSocialSignIn(result.user, "email_link", {
-        firstName: result.firstName,
-        lastName: result.lastName,
-      })
+      await handlePostSocialSignIn(
+        result.user,
+        "email_link",
+        {
+          firstName: result.firstName,
+          lastName: result.lastName,
+        },
+        { pendingLink: restoredPendingLink }
+      )
     } catch (error) {
       console.error("Error finishing sign-in after an email link:", error)
     } finally {
@@ -2514,6 +2540,9 @@ const LoginForm = (props: LoginFormProps) => {
                     class="w-full"
                     disabled={isAuthBusy()}
                     onClick={() => {
+                      if (readPendingEmailLink()?.linkMethod) {
+                        clearPendingEmailLink()
+                      }
                       setPendingLink(null)
                       setPendingCred(null)
                       setLinkEmailMode(false)

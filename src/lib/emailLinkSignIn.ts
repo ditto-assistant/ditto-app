@@ -54,10 +54,27 @@ const EMAIL_LINK_PARAMS = [
   "tenantId",
 ] as const
 
+export type EmailLinkProvider =
+  | "google"
+  | "github"
+  | "twitter"
+  | "apple"
+  | "microsoft"
+
+const EMAIL_LINK_PROVIDERS = new Set<string>([
+  "google",
+  "github",
+  "twitter",
+  "apple",
+  "microsoft",
+])
+
 export type PendingEmailLink = {
   email: string
   firstName?: string
   lastName?: string
+  /** Non-secret social provider link intent awaiting email verification. */
+  linkMethod?: EmailLinkProvider
   at: number
 }
 
@@ -187,6 +204,11 @@ export function readPendingEmailLink(): PendingEmailLink | null {
       firstName:
         typeof value.firstName === "string" ? value.firstName : undefined,
       lastName: typeof value.lastName === "string" ? value.lastName : undefined,
+      linkMethod:
+        typeof value.linkMethod === "string" &&
+        EMAIL_LINK_PROVIDERS.has(value.linkMethod)
+          ? (value.linkMethod as EmailLinkProvider)
+          : undefined,
       at: value.at,
     }
   } catch {
@@ -227,7 +249,12 @@ function rememberPendingEmailLink(pending: PendingEmailLink): void {
 export async function sendEmailSignInLink(
   auth: Auth,
   email: string,
-  options: { returnTo?: string; firstName?: string; lastName?: string } = {}
+  options: {
+    returnTo?: string
+    firstName?: string
+    lastName?: string
+    linkMethod?: EmailLinkProvider
+  } = {}
 ): Promise<{ email: string }> {
   const address = email.trim()
   const settings = emailLinkActionCodeSettings(options.returnTo)
@@ -247,6 +274,7 @@ export async function sendEmailSignInLink(
     email: address,
     firstName: options.firstName?.trim() || undefined,
     lastName: options.lastName?.trim() || undefined,
+    linkMethod: options.linkMethod,
     at: Date.now(),
   })
   return { email: address }
@@ -283,6 +311,8 @@ export type EmailLinkCompletion = {
   /** Names typed at sign-up on this device, if any. */
   firstName?: string
   lastName?: string
+  /** Non-secret social provider link intent persisted before sending the link. */
+  linkMethod?: EmailLinkProvider
 }
 
 /**
@@ -306,9 +336,13 @@ export async function completeEmailLinkSignIn(
 ): Promise<EmailLinkCompletion> {
   const address = email.trim()
   const pending = readPendingEmailLink()
-  const names =
+  const pendingMeta =
     pending && isSameEmail(pending.email, address)
-      ? { firstName: pending.firstName, lastName: pending.lastName }
+      ? {
+          firstName: pending.firstName,
+          lastName: pending.lastName,
+          linkMethod: pending.linkMethod,
+        }
       : {}
 
   const current = auth.currentUser
@@ -335,7 +369,7 @@ export async function completeEmailLinkSignIn(
       user: current,
       isNewUser: false,
       outcome: hasEmailSignIn ? "reauthenticated" : "linked",
-      ...names,
+      ...pendingMeta,
     }
   }
 
@@ -352,7 +386,7 @@ export async function completeEmailLinkSignIn(
     user: result.user,
     isNewUser: getAdditionalUserInfo(result)?.isNewUser ?? false,
     outcome: "signed-in",
-    ...names,
+    ...pendingMeta,
   }
 }
 

@@ -2132,6 +2132,88 @@ describe("Login", () => {
       })
     })
 
+    it("resumes provider linking after an email-link round-trip across a process restart", async () => {
+      const originalLocation = window.location
+      const setProdLocation = (href: string) => {
+        const url = new URL(href)
+        Object.defineProperty(window, "location", {
+          value: {
+            hostname: url.hostname,
+            origin: url.origin,
+            href: url.href,
+            pathname: url.pathname,
+            search: url.search,
+          },
+          writable: true,
+          configurable: true,
+        })
+      }
+
+      setProdLocation("https://app.heyditto.ai/login")
+      try {
+        mocks.platform.isPWA = true
+        mocks.platform.isMobile = true
+        mocks.signInWithPopup.mockRejectedValueOnce(conflict())
+        render(() => <Login />)
+
+        fireEvent.click(microsoftButton()!)
+        await screen.findByRole("heading", { name: "Sign in and link" })
+
+        fireEvent.click(
+          screen.getByRole("button", { name: "Continue with email" })
+        )
+        expect(
+          await screen.findByRole("heading", { name: "Check your email" })
+        ).toBeInTheDocument()
+
+        const persisted = JSON.parse(
+          localStorage.getItem("ditto.emailLinkSignIn.v1")!
+        ) as Record<string, unknown>
+        expect(persisted).toMatchObject({
+          email: "person@example.com",
+          linkMethod: "microsoft",
+        })
+        expect(persisted).not.toHaveProperty("credential")
+        expect(persisted).not.toHaveProperty("accessToken")
+
+        // Simulate a full PWA process restart before opening the email link.
+        cleanup()
+        mocks.navigate.mockReset()
+        setProdLocation(
+          "https://app.heyditto.ai/login?apiKey=key&oobCode=code&mode=signIn&lang=en"
+        )
+        mocks.signInWithEmailLink.mockImplementation(async () => {
+          mocks.authUser = {
+            uid: "existing",
+            email: "person@example.com",
+            emailVerified: true,
+            providerData: [{ providerId: "password" }],
+          }
+          return { user: mocks.authUser }
+        })
+
+        render(() => <Login />)
+
+        const linkButton = await screen.findByRole("button", {
+          name: "Link Microsoft",
+        })
+        expect(linkButton).toBeInTheDocument()
+        await waitFor(() => expect(linkButton).toBeEnabled())
+        expect(localStorage.getItem("ditto.emailLinkSignIn.v1")).toBeNull()
+        expect(mocks.navigate).not.toHaveBeenCalledWith("/")
+
+        fireEvent.click(linkButton)
+        await waitFor(() => expect(mocks.linkWithPopup).toHaveBeenCalledOnce())
+        await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      } finally {
+        Object.defineProperty(window, "location", {
+          value: originalLocation,
+          writable: true,
+          configurable: true,
+        })
+      }
+    })
+
     it("bridges a native Microsoft sign-in through a custom token", async () => {
       mocks.native = true
       const fetchMock = stubHandoffFetch()
