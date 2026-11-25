@@ -393,17 +393,14 @@ export function ContinueHomeContent() {
   const recent = () => home.threads()[0]
   const openFile = (file: RecentArtifact) =>
     viewer.viewArtifact(file.id, file.agentId)
-  // Links an answer can cite and filter to. Opening one behaves like the
-  // row's anchor: a new tab, no referrer, and the open is recorded. They are
-  // the lowest-priority sources: a Home snapshot holds at most
-  // HOME_SOURCE_LIMIT, so links only fill the room the others leave.
+  // Home answer citations open links the same way as link rows. Links take
+  // any room left in the snapshot after the other sources are included.
   const linkSources = (budget: number): HomeVisualSource[] =>
     budget <= 0
       ? []
       : allLinks()
           .flatMap((item): HomeVisualSource[] => {
-            const href = homeLinkHref(item)
-            if (!href) return []
+            if (!homeLinkHref(item)) return []
             const who =
               !item.fromSelf && item.senderName
                 ? ` · from ${item.senderName} in ${homeLinkSourceName(item.source)}`
@@ -418,10 +415,7 @@ export function ContinueHomeContent() {
                   1000
                 ),
                 imageURL: homeLinkImage(item),
-                open: () => {
-                  window.open(href, "_blank", "noopener,noreferrer")
-                  homeLinks.opened(item.id)
-                },
+                open: () => void homeLinks.open(item),
               },
             ]
           })

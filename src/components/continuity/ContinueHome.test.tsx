@@ -93,7 +93,7 @@ vi.mock("@/hooks/useHomeLinks", () => ({
       isSuccess: true,
       isRefetchError: false,
     },
-    opened: vi.fn(),
+    open: vi.fn(),
     dismiss: vi.fn(),
   }),
 }))
