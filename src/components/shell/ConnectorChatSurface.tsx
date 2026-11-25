@@ -2936,36 +2936,42 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * this: without it a private "ask Ditto" question could come back in the box
    * that posts to the real conversation.
    */
-  const draftMeta = (): DraftMeta => ({
-    composerMode: "thread",
-    ...(sendIntent() ? { connectorSend: sendIntent() } : {}),
-    ...(retryIntent() ? { connectorRetry: retryIntent() } : {}),
-    ...(files().length > 0 || pendingReattach().length > 0
-      ? {
-          attachments: [
-            ...files().map((file) => ({
-              name: file.name,
-              size: file.size,
-              type: file.type,
-              ...(completedFileDigests.get(file)
-                ? { sha256: completedFileDigests.get(file) }
-                : {}),
-            })),
-            ...pendingReattach(),
-          ],
-        }
-      : {}),
-    ...(replyTo()
-      ? {
-          replyTo: {
-            messageId: replyTo()!.messageId,
-            preview: replyTo()!.text.slice(0, 160),
-            author: replyTo()!.senderName,
-          },
-        }
-      : {}),
-    ...(mentions().length > 0 ? { mentions: [...mentions()] } : {}),
-  })
+  const draftMeta = (
+    text = draft(),
+    currentMentions = mentions()
+  ): DraftMeta => {
+    const liveMentions = activeConnectorMentions(text, currentMentions)
+    return {
+      composerMode: "thread",
+      ...(sendIntent() ? { connectorSend: sendIntent() } : {}),
+      ...(retryIntent() ? { connectorRetry: retryIntent() } : {}),
+      ...(files().length > 0 || pendingReattach().length > 0
+        ? {
+            attachments: [
+              ...files().map((file) => ({
+                name: file.name,
+                size: file.size,
+                type: file.type,
+                ...(completedFileDigests.get(file)
+                  ? { sha256: completedFileDigests.get(file) }
+                  : {}),
+              })),
+              ...pendingReattach(),
+            ],
+          }
+        : {}),
+      ...(replyTo()
+        ? {
+            replyTo: {
+              messageId: replyTo()!.messageId,
+              preview: replyTo()!.text.slice(0, 160),
+              author: replyTo()!.senderName,
+            },
+          }
+        : {}),
+      ...(liveMentions.length > 0 ? { mentions: liveMentions } : {}),
+    }
+  }
 
   /**
    * Mirrors the composer into the draft store.
@@ -2974,9 +2980,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * composer DISCARDS, which also cancels any keystroke still waiting on the
    * debounce so it cannot re-create the row just after a send cleared it.
    */
-  const persistDraft = (text: string): void => {
+  const persistDraft = (text: string, currentMentions = mentions()): void => {
     if (props.privateMode) return
-    const meta = draftMeta()
+    const meta = draftMeta(text, currentMentions)
     // An empty composer is only truly empty if there is nothing to come back
     // to. A chosen reply target is content the user selected, and losing that
     // banner is a visible loss on its own — so discard only when the text AND
@@ -3036,6 +3042,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       lastAppliedEditDraft = null
     }
     setMentions([])
+    setMentionsRequested(false)
+    setMentionCaret(0)
+    setMentionHighlight(0)
     setSendIntent(undefined)
     setRetryIntent(undefined)
     setFailedSendActionId(undefined)
@@ -3418,12 +3427,23 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           !hasRestorableMeta(meta)
         )
           return
+        const draftWasEmpty = draft() === ""
         setDraftSignal(resolved.prompt)
+        const restoredMentions = meta?.mentions?.length
+          ? activeConnectorMentions(resolved.prompt, meta.mentions)
+          : []
+        // Only hydrate mentions on initial load, thread switch, or when an
+        // empty composer receives a persisted draft. Re-applying mentions from
+        // our own save echo creates a synchronous ping-pong loop between the
+        // metadata-save effect and this hydration effect when mentions change.
         if (
-          meta?.mentions?.length &&
-          JSON.stringify(mentions()) !== JSON.stringify(meta.mentions)
+          restoredMentions.length > 0 &&
+          (firstHydration ||
+            switching ||
+            (draftWasEmpty && mentions().length === 0)) &&
+          JSON.stringify(mentions()) !== JSON.stringify(restoredMentions)
         )
-          setMentions([...meta.mentions])
+          setMentions(restoredMentions)
         // Only NEW attachment refs earn the re-attach banner. Every ordinary
         // save mirrors the attachment the user just staged, and its echo arrives
         // here with the same name/size/type — re-listing it claimed the file the
@@ -4850,19 +4870,48 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     return filterConnectorParticipants(people, active.query)
   })
 
+  const requestMentions = (): void => {
+    if (
+      editing() ||
+      mentionsRequested() ||
+      (platform() === "groupme" && !groupMeToolsAvailable())
+    )
+      return
+    setMentionsRequested(true)
+  }
+
+  const mentionLoading = createMemo(
+    () =>
+      !local() &&
+      activeMention() !== null &&
+      mentionsRequested() &&
+      participants.isPending &&
+      participants.isFetching
+  )
+
   const completeMention = (participant: ConnectorParticipant): void => {
     const active = activeMention()
     if (!active) return
     bumpComposerRevision()
-    const inserted = applyConnectorMention(draft(), active, participant)
-    setDraft(inserted.draft)
-    setMentions((current) => [...current, inserted.mention])
+    const revision = composerRevision()
+    const currentDraft = draft()
+    const inserted = applyConnectorMention(currentDraft, active, participant)
+    const nextMentions = [
+      ...activeConnectorMentions(currentDraft, mentions()),
+      inserted.mention,
+    ]
+    // Update mentions, caret, and draft together before persisting once so the
+    // picker closes synchronously (blocking double-click/Enter re-entry) and
+    // draft storage never sees a half-updated save carrying stale mentions.
+    setMentions(nextMentions)
+    setMentionCaret(inserted.caret)
     setMentionHighlight(0)
+    setDraftSignal(inserted.draft)
+    persistDraft(inserted.draft, nextMentions)
     requestAnimationFrame(() => {
-      if (!fieldRef) return
+      if (!fieldRef || composerRevision() !== revision) return
       fieldRef.focus()
       fieldRef.setSelectionRange(inserted.caret, inserted.caret)
-      setMentionCaret(inserted.caret)
       autoGrow(fieldRef)
     })
   }
@@ -5666,6 +5715,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
               </For>
             </ul>
           </Show>
+          <Show when={mentionMatches().length === 0 && mentionLoading()}>
+            <div
+              class="connector-mention-picker connector-mention-loading"
+              role="status"
+              aria-live="polite"
+              data-testid="mention-picker-loading"
+            >
+              {t(msg("Loading…"))}
+            </div>
+          </Show>
           <Show when={mentionMatches().length > 0}>
             <ul
               class="connector-mention-picker"
@@ -5784,6 +5843,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                     groupMeFeedback() ? groupMeFeedbackID : undefined
                   }
                   value={editing() ? editText() : draft()}
+                  onFocus={() => requestMentions()}
                   onInput={(event) => {
                     // The ONLY signal of user intent for the text. Bumped here
                     // rather than in setDraft, because the surface itself calls
@@ -5808,16 +5868,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                       event.currentTarget.selectionStart ?? next.length
                     )
                     setMentionHighlight(0)
-                    // The roster is only worth fetching once the user reaches for
-                    // a mention; before that this thread costs nothing extra.
-                    if (
-                      !editing() &&
-                      !mentionsRequested() &&
-                      next.includes("@") &&
-                      (platform() !== "groupme" || groupMeToolsAvailable())
-                    ) {
-                      setMentionsRequested(true)
-                    }
+                    // Warm on focus (above) or on "@" if input lands without
+                    // a focus event (e.g. thread switch while focused).
+                    if (next.includes("@")) requestMentions()
                     autoGrow(event.currentTarget)
                   }}
                   onClick={(event) =>
