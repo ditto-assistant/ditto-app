@@ -1,15 +1,15 @@
 import { z } from "zod"
 
 const homeTurnCardPanelSchema = z.object({
-  id: z.string().min(1),
-  title: z.string(),
-  layout: z.string().default("brief"),
-  body: z.string().optional(),
+  id: z.string().min(1).max(80),
+  title: z.string().max(160),
+  layout: z.string().max(32).default("brief"),
+  body: z.string().max(2000).optional(),
 })
 
 const homeTurnCardPlanSchema = z.object({
-  message: z.string().default(""),
-  panels: z.array(homeTurnCardPanelSchema),
+  message: z.string().max(2000).default(""),
+  panels: z.array(homeTurnCardPanelSchema).max(6),
 })
 
 const homeTurnRecordSchema = z.object({

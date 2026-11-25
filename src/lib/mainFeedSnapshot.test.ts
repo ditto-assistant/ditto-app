@@ -207,18 +207,40 @@ describe("mainFeedSnapshot", () => {
     expect(snapshot?.data.pages[0].items.map((m) => m.id)).toEqual(["pair-2"])
     // Because pair-1 was trimmed by the quota retry, nextCursor must be empty.
     expect(snapshot?.data.pages[0].nextCursor).toBe("")
+
+    // Once quota pressure clears, re-writing the same page must not be skipped
+    // by a stale full-page signature: it should upgrade to the full snapshot.
+    writeMainFeedSnapshot(
+      "user-1",
+      {
+        items: [makeMemory("pair-2", "Second"), makeMemory("pair-1", "First")],
+        nextCursor: "cursor-1",
+      },
+      now + 1000
+    )
+    const upgraded = readMainFeedSnapshot("user-1", now + 1000)
+    expect(upgraded?.data.pages[0].items.map((m) => m.id)).toEqual([
+      "pair-2",
+      "pair-1",
+    ])
+    expect(upgraded?.data.pages[0].nextCursor).toBe("cursor-1")
   })
 
-  it("removes legacy Home session keys during cleanup", () => {
+  it("removes legacy Home session and layout keys during cleanup", () => {
     localStorage.setItem(
       "ditto:home-session:v1:user-1:main",
       JSON.stringify({ question: "private" })
+    )
+    localStorage.setItem(
+      "ditto:home-layout:v1:user-1:main",
+      JSON.stringify({ pinned: [{ query: "secret" }] })
     )
     localStorage.setItem("unrelated-key", "keep")
 
     clearLegacyHomeSessions()
 
     expect(localStorage.getItem("ditto:home-session:v1:user-1:main")).toBeNull()
+    expect(localStorage.getItem("ditto:home-layout:v1:user-1:main")).toBeNull()
     expect(localStorage.getItem("unrelated-key")).toBe("keep")
   })
 

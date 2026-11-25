@@ -87,11 +87,7 @@ const isStudioPrototypeEntry =
   typeof window !== "undefined" &&
   window.location.pathname === "/studio-prototype"
 
-// Start fetching the active shell chunk immediately at module evaluation so it
-// downloads in parallel with provider setup instead of waiting for first render.
-const preloadFullApp =
-  !isOnboardingEntry && !isStudioPrototypeEntry ? import("./FullApp") : null
-const FullApp = lazy(() => preloadFullApp ?? import("./FullApp"))
+const FullApp = lazy(() => import("./FullApp"))
 const OnboardingApp = lazy(() => import("./OnboardingApp"))
 const StudioPrototype = import.meta.env.VITE_SIMULATOR
   ? lazy(() => import("./simulator/studio/StudioPrototype"))

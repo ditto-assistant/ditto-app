@@ -532,6 +532,22 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
+  it("stays draft-free for a virtual Main on default launch", () => {
+    mocks.kgID = "app_design_owner"
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => {
+        surfaces.openMainLaunch()
+      })
+      flush()
+      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(null)
+      expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(pendingAgentThread()).toBeNull()
+      dispose()
+    })
+  })
+
   it("opens a historical Search-card session as a regular conversation", () => {
     mocks.activeThreadID = "regular-1"
     mocks.sessions = [

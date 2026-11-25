@@ -212,7 +212,7 @@ export default function ViewUrlSync() {
         if (initialLaunch && isDefaultHomeLaunch(location)) {
           // Open Main Ditto's conversation immediately without creating a draft
           // or showing any intermediate home screen.
-          surfaces.openMainAgent()
+          surfaces.openMainLaunch()
           setHydrated(true)
           return
         }

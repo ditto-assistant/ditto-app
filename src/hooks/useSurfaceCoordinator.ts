@@ -107,6 +107,8 @@ export interface SurfaceCoordinator {
   mainDraftMainThread: () => string | null | undefined
   openChatDirectory: () => void
   openMainAgent: () => void
+  /** Default launch into Main: opens Main if it exists, otherwise stays draft-free. */
+  openMainLaunch: () => void
   openThread: (threadId: string) => void
   openFiles: (options?: RequestFilesOptions) => void
   openStudio: () => void
@@ -216,12 +218,16 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     return main.mainThreadId === "main" ? null : main.mainThreadId
   }
 
-  const openMainAgent = (): void => {
+  const openMainAgentWithVirtualFallback = (
+    createDraftIfVirtual: boolean
+  ): void => {
     closeFriendSearch()
     const main = mainIdentity()
     if (main.virtual) {
-      // No Main row exists to open yet: its draft writes Main on first send.
-      openNewChat()
+      // No Main row exists to open yet: interactive navigation opens a draft
+      // that writes Main on first send, while default launch stays draft-free.
+      if (createDraftIfVirtual) openNewChat()
+      else openChatDirectory()
       return
     }
     clearPendingAgentThread()
@@ -229,6 +235,14 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     if (main.mainThreadId === "main") setActiveThreadId(null)
     else setActiveThreadId(main.mainThreadId, { resolvedIn: main.resolvedIn })
     requestMainAgent()
+  }
+
+  const openMainAgent = (): void => {
+    openMainAgentWithVirtualFallback(true)
+  }
+
+  const openMainLaunch = (): void => {
+    openMainAgentWithVirtualFallback(false)
   }
 
   const openChatDirectory = (): void => {
@@ -446,6 +460,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     mainDraftMainThread,
     openChatDirectory: guarded(openChatDirectory),
     openMainAgent: guarded(openMainAgent),
+    openMainLaunch: guarded(openMainLaunch),
     openThread: guarded(openThread),
     openFiles: guarded(openFiles),
     openStudio: guarded(openStudio),

@@ -38,7 +38,14 @@ export default function HomeTurnCards(props: { record: HomeTurnRecord }) {
               <h3 class="text-sm font-semibold leading-snug">
                 {panel().title}
               </h3>
-              <Show when={panel().body}>
+              <Show
+                when={panel().body}
+                fallback={
+                  <p class="text-sm text-muted-foreground">
+                    {t(msg("This card showed live data on Home"))}
+                  </p>
+                }
+              >
                 {(body) => (
                   <div class="text-sm text-muted-foreground">
                     <MarkdownRenderer>{body()}</MarkdownRenderer>

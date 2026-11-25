@@ -20,7 +20,10 @@ interface StoredMainFeedSnapshot {
 }
 
 const SNAPSHOT_KEY_PREFIX = "ditto:main-feed:v1:"
-const LEGACY_HOME_SESSION_KEY_PREFIX = "ditto:home-session:v1:"
+const LEGACY_HOME_KEY_PREFIXES = [
+  "ditto:home-session:v1:",
+  "ditto:home-layout:v1:",
+]
 const MAX_SNAPSHOT_ITEMS = 5
 const MAX_SNAPSHOT_BYTES = 64 * 1024
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000
@@ -65,8 +68,9 @@ function stripLargeInlineData(item: Memory): Memory {
 }
 
 /**
- * Remove legacy `ditto:home-session:v1:*` keys written before the standalone
- * Home screen was retired. Safe to call on startup and sign-out.
+ * Remove legacy `ditto:home-session:v1:*` and `ditto:home-layout:v1:*` keys
+ * written before the standalone Home screen was retired. Safe to call on
+ * startup, cache reset, and sign-out.
  */
 export function clearLegacyHomeSessions(): void {
   if (typeof localStorage === "undefined") return
@@ -74,7 +78,12 @@ export function clearLegacyHomeSessions(): void {
     const keys: string[] = []
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index)
-      if (key?.startsWith(LEGACY_HOME_SESSION_KEY_PREFIX)) keys.push(key)
+      if (
+        key &&
+        LEGACY_HOME_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))
+      ) {
+        keys.push(key)
+      }
     }
     for (const key of keys) localStorage.removeItem(key)
   } catch {
@@ -207,7 +216,13 @@ export function writeMainFeedSnapshot(
     if (serialized.length > MAX_SNAPSHOT_BYTES) continue
     try {
       localStorage.setItem(key, serialized)
-      lastWrittenSignatures.set(key, signature)
+      lastWrittenSignatures.set(
+        key,
+        `${count}:${persisted
+          .slice(0, count)
+          .map((item) => item.id)
+          .join(",")}:${page.items.length}:${payload.nextCursor}`
+      )
       return
     } catch {
       // Try a smaller snapshot if storage quota rejects this payload.

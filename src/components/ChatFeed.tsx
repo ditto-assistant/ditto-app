@@ -24,10 +24,6 @@ import { Portal } from "@solidjs/web"
 // stay out of the boot bundle (Files alone pulls in the TipTap document
 // editor). Each renders inside its own <Loading> in the surface <Switch>.
 const FilesSurface = lazy(() => import("@/components/files/FilesSurface"))
-// DITTO-3082: Ditto's opening turn in Main's feed when Home is Main.
-const MainHomeOpeningTurn = lazy(
-  () => import("@/components/continuity/MainHomeOpeningTurn")
-)
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
 const FriendsSurface = lazy(() => import("@/components/shell/FriendsSurface"))
 const StudioEntrySurface = lazy(
@@ -1491,49 +1487,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
-  // DITTO-3082: Main's conversation carries Ditto's opening turn at the latest
-  // end of the feed once Main's feed has settled.
-  const [homeOpening, setHomeOpening] = createSignal<{
-    feed: string
-    afterKey: string
-  } | null>(null)
-  // Anchor the turn after the latest row once Main's feed has settled, so
-  // a refetch that adds newer rows cannot land them below it, and turns
-  // sent afterwards do. When Main is empty, leave the anchor unset so
-  // non-local history arriving later can still anchor, while a locally sent
-  // first message (reserveLatestTurn / streamingAssistant) never summons
-  // the opening turn underneath it.
-  createEffect(
-    () => {
-      if (activeThreadId() || mainSurface() !== "chat") return null
-      if (
-        isLoading() ||
-        conversationHistory.isFetching() ||
-        conversationHistory.isError() ||
-        !conversationHistory.hasCachedFeed()
-      )
-        return null
-      const key = feedKey()
-      if (homeOpening()?.feed === key) return null
-      const latest = displayMessages().at(-1)
-      if (!latest) return null
-      if (reserveLatestTurn() || !!streamingAssistant()) return null
-      return {
-        feed: key,
-        afterKey: turnRowKey(latest.id),
-      }
-    },
-    (next) => {
-      if (next) setHomeOpening(next)
-    }
-  )
-  const homeOpeningAfterKey = (): string | null | undefined => {
-    const opening = homeOpening()
-    return !activeThreadId() && opening?.feed === feedKey()
-      ? opening.afterKey
-      : undefined
-  }
-
   // DITTO-2802: "If it is not visible, don't load it." Older history is paged
   // only into a transcript the reader can see. Memories, Files, Settings and
   // the other surfaces unmount the scroller; the notification cards keep it
@@ -2136,7 +2089,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                           >
                             <MessagesList
                               reserveLatestTurn={reserveLatestTurn()}
-                              homeOpeningAfterKey={homeOpeningAfterKey()}
                               messages={chatDisplayMessages()}
                               failedPrompts={visibleFailedPrompts()}
                               streamingAssistant={streamingAssistant()}
@@ -2434,11 +2386,6 @@ interface MessagesListProps {
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
   /** The latest turn was sent from here: it reserves the viewport (CSS). */
   reserveLatestTurn: boolean
-  /**
-   * Home is Main (DITTO-3082): draw Ditto's opening turn after this row key
-   * (null: at the end). Undefined draws none.
-   */
-  homeOpeningAfterKey?: string | null
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -2487,7 +2434,6 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       </Show>
       <ServerMessages
         messages={props.messages}
-        homeOpeningAfterKey={props.homeOpeningAfterKey}
         foldedThreads={props.foldedThreads}
         onOpenFoldedThread={props.onOpenFoldedThread}
         hasEarlierMessages={props.hasEarlierMessages}
@@ -2562,7 +2508,6 @@ const SummarizingIndicator: Component = () => {
 
 interface ServerMessagesProps {
   messages: Memory[]
-  homeOpeningAfterKey?: string | null
   foldedThreads?: readonly FoldedThreadMarker[]
   onOpenFoldedThread?: (threadId: string) => void
   failedPrompts: ChatSocketEvent[]
@@ -3171,14 +3116,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
       hasEarlierMessages: props.hasEarlierMessages,
       dayDividers: true,
       foldedThreads: props.foldedThreads,
-      homeOpening:
-        props.homeOpeningAfterKey === undefined
-          ? undefined
-          : { afterKey: props.homeOpeningAfterKey },
     })
-  )
-  const feedPairIds = createMemo(
-    () => new Set(props.messages.map((message) => message.id))
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
   const inferencePresentation = createMemo(() =>
@@ -3280,13 +3218,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         }
         const entryBody = () => (
           <>
-            <Show when={entry()?.kind === "home-opening"}>
-              <Loading fallback={null}>
-                <MainHomeOpeningTurn
-                  digestInFeed={(pairId) => feedPairIds().has(pairId)}
-                />
-              </Loading>
-            </Show>
             <Show when={foldedThread()}>
               {(thread) => (
                 <FoldedThreadPill
