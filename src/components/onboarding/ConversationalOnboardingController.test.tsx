@@ -3,6 +3,7 @@ import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { requestSettings } from "@/hooks/useHomeScreen"
+import { readLanding, rememberLanding } from "@/lib/landingNote"
 import { notePromptSent } from "@/lib/promptSent"
 import { setupAside } from "@/lib/setupAside"
 import { setTestFlags } from "@/test/featureFlags"
@@ -27,6 +28,13 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 }))
 const patch = vi.hoisted(() => ({
   mutate: vi.fn(async (_body: unknown) => ({})),
+}))
+const sendLanding = vi.hoisted(() =>
+  vi.fn(async (_body: unknown, _uid?: string) => ({}))
+)
+vi.mock("@/api/onboardingProfile", async (original) => ({
+  ...(await original<typeof import("@/api/onboardingProfile")>()),
+  patchOnboardingProfile: sendLanding,
 }))
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   usePatchOnboardingProfile: () => patch,
@@ -297,6 +305,67 @@ describe("ConversationalOnboardingController finishing setup", () => {
     setSteps({ terms: "completed", inbox: "completed" })
     flush()
     expect(finished()).toBe(1)
+    view.unmount()
+  })
+})
+
+describe("the landing context a website sign-up brings (DITTO-3132)", () => {
+  const [agreed, setAgreed] = createSignal(false)
+  const mount = () => {
+    const view = render(() => (
+      <ConversationalOnboardingController
+        uid="u1"
+        mode="onboarding"
+        termsAccepted={agreed}
+        setupFinished={() => false}
+        steps={() => ({})}
+      />
+    ))
+    flush()
+    return view
+  }
+  beforeEach(() => {
+    localStorage.clear()
+    sendLanding.mockReset()
+    sendLanding.mockResolvedValue({})
+    setAgreed(false)
+    flush()
+  })
+
+  it("is sent once, after consent, for its own account", async () => {
+    rememberLanding("u1", { landing: "home", referrer: "heyditto.ai" })
+    const view = mount()
+    expect(sendLanding).not.toHaveBeenCalled()
+    setAgreed(true)
+    flush()
+    expect(sendLanding).toHaveBeenCalledExactlyOnceWith(
+      { acquisition: { landing: "home", referrer: "heyditto.ai" } },
+      "u1"
+    )
+    await vi.waitFor(() => expect(readLanding("u1")).toBeNull())
+    view.unmount()
+  })
+
+  it("is kept for the next visit when the send fails", async () => {
+    sendLanding.mockRejectedValueOnce(new Error("offline"))
+    rememberLanding("u1", { landing: "home" })
+    setAgreed(true)
+    flush()
+    mount().unmount()
+    await Promise.resolve()
+    expect(readLanding("u1")).toEqual({ landing: "home" })
+    const view = mount()
+    expect(sendLanding).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(readLanding("u1")).toBeNull())
+    view.unmount()
+  })
+
+  it("never sends another account's landing", () => {
+    rememberLanding("u2", { landing: "home" })
+    setAgreed(true)
+    flush()
+    const view = mount()
+    expect(sendLanding).not.toHaveBeenCalled()
     view.unmount()
   })
 })

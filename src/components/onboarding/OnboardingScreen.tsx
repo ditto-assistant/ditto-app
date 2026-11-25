@@ -46,7 +46,10 @@ import {
   stepProgress,
   wantsCodingAgentStep,
 } from "@/components/onboarding/onboardingModel"
-import { FLAG_CHAT_ONBOARDING } from "@/api/features"
+import {
+  FLAG_CHAT_ONBOARDING,
+  FLAG_CONVERSATIONAL_ONBOARDING,
+} from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 import { reportCrossToolEvent, useCrossTool } from "@/hooks/useCrossTool"
 import { useFeature, useFeaturesAnswer } from "@/hooks/useFeatures"
@@ -65,6 +68,8 @@ import {
   effectiveOnboardingProfile,
   onboardingLocalRevision,
 } from "@/lib/onboardingLocalState"
+import { inConversationalOnboarding } from "@/lib/conversationalOnboarding"
+import { rememberLanding } from "@/lib/landingNote"
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
 import {
   forgetCrossToolIntent,
@@ -111,7 +116,9 @@ function referrerHost(): string {
  * Entry points: the HomeScreen gate (new or not-yet-consented accounts),
  * landing-page links (`?template=…&utm_…`), saved journeys (`?journey=…`),
  * "Finish setting up" (`?resume=1`), and a Terms re-acceptance for an
- * established account (`?return=<path>`, terms only).
+ * established account (`?return=<path>`, terms only). With conversational
+ * onboarding on, a new account that arrives for none of these in particular is
+ * handed to Ditto's chat (see belongsInChat).
  */
 export default function OnboardingScreen() {
   const t = useT()
@@ -189,6 +196,7 @@ export default function OnboardingScreen() {
   // Ditto did next, and connecting apps does.
   const flagsAnswer = useFeaturesAnswer()
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  const conversational = useFeature(FLAG_CONVERSATIONAL_ONBOARDING)
   // The step list depends on chat_onboarding, so the flow waits for a current
   // answer (not one restored from last session's cache, nor a failed
   // request's empty map while it is re-read) and then decides once whether
@@ -356,12 +364,45 @@ export default function OnboardingScreen() {
 
   const resuming = () => params.resume === "1"
 
+  // A plain visit (a sign-up button on heyditto.ai) by an account that belongs
+  // in conversational onboarding is set up in Ditto's chat, like any other
+  // sign-up, not in these steps (DITTO-3132). Anything this page alone does
+  // stays here: a template, a saved journey, a paid ad's setup, a coding-agent
+  // visit, resuming, and a Terms re-acceptance. Same membership rule as
+  // OnboardingGate, so the gate never sends the account back. Needs a real
+  // flags answer; unreadable flags keep the steps, which carry the Terms.
+  const belongsInChat = () =>
+    mode() === "full" &&
+    !templateMode() &&
+    !savedView() &&
+    !resuming() &&
+    !crossTool() &&
+    !codingAgent() &&
+    flagsAnswer() === "current" &&
+    conversational() &&
+    inConversationalOnboarding({
+      everAcceptedTerms: tos.status?.ever_accepted,
+      profile: effective(),
+      finished: effective().finished,
+    })
+  let sentToChat: string | null = null
+  createEffect(
+    () => (current() === null && ready() && belongsInChat() ? uid() : null),
+    (owner) => {
+      if (!owner || sentToChat === owner) return
+      sentToChat = owner
+      // Sent once the account has consented, by the chat's controller.
+      rememberLanding(owner, urlAcquisition)
+      leave("/")
+    }
+  )
+
   // Start on the first step the account has not answered — or, when resuming
   // from "Finish setting up", the first one it has not actually done. After
   // that the person drives: answering a step never yanks them elsewhere.
   createEffect(
     () => {
-      if (current() !== null || !ready()) return null
+      if (current() !== null || !ready() || belongsInChat()) return null
       const pending = (id: OnboardingStepID) =>
         resuming() ? !isDone(id) : !isResolved(id)
       const first = steps().find(
@@ -394,7 +435,7 @@ export default function OnboardingScreen() {
   // cross-tool plan is checked against it.
   let touchWrite: Promise<unknown> = Promise.resolve()
   createEffect(
-    () => ready() && tosAccepted(),
+    () => ready() && tosAccepted() && !(current() === null && belongsInChat()),
     (accepted) => {
       if (acquisitionSent || !accepted) return
       const landing = landingContext()
