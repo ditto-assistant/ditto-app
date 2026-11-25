@@ -62,9 +62,11 @@ function OptionalLazyFallback(props: {
       outdated,
     })
 
-    // Recover automatically from transient offline/network chunk failures once
+    // Recover automatically from transient non-chunk network failures once
     // connectivity returns (Solid 2's lazy() clears its rejected promise so
-    // reset() re-runs the dynamic import).
+    // reset() re-runs the dynamic import). Skip stale chunks, whose hashed URL
+    // is gone and needs the build update surfaced above.
+    if (outdated) return
     const retryOnOnline = () => props.reset()
     window.addEventListener("online", retryOnOnline, { once: true })
     return () => window.removeEventListener("online", retryOnOnline)

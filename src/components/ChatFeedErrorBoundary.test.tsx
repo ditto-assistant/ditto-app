@@ -208,14 +208,16 @@ describe("OptionalLazyBoundary", () => {
     vi.restoreAllMocks()
   })
 
-  it("drops a stale optional widget chunk without crashing the surrounding ChatFeed", async () => {
-    const StaleOpeningTurn = lazy(() =>
-      Promise.reject(
+  it("drops a stale optional widget chunk without crashing the surrounding ChatFeed or retrying on reconnect", async () => {
+    let attempts = 0
+    const StaleOpeningTurn = lazy(() => {
+      attempts += 1
+      return Promise.reject(
         new TypeError(
           "Failed to fetch dynamically imported module: https://app.heyditto.ai/assets/MainHomeOpeningTurn-old.js"
         )
       )
-    )
+    })
 
     render(() => (
       <ChatFeedErrorBoundary resetKey="personal:main:chat">
@@ -229,20 +231,24 @@ describe("OptionalLazyBoundary", () => {
     ))
 
     await waitFor(() =>
-      expect(mocks.handleLazyLoadError).toHaveBeenCalledOnce()
+      expect(events()).toContainEqual({
+        component: "ChatFeed",
+        context: "MainHomeOpeningTurn",
+        error_type: "TypeError",
+        outdated: true,
+      })
     )
+    expect(mocks.handleLazyLoadError).toHaveBeenCalledOnce()
     expect(screen.getByTestId("conversation-feed").textContent).toBe(
       "Main Ditto messages"
     )
     expect(screen.queryByText("Something went wrong")).toBeNull()
     expect(screen.queryByTestId("app-updating-screen")).toBeNull()
     expect(mocks.recoverFromBrokenBuild).not.toHaveBeenCalled()
-    expect(events()).toContainEqual({
-      component: "ChatFeed",
-      context: "MainHomeOpeningTurn",
-      error_type: "TypeError",
-      outdated: true,
-    })
+
+    // Reconnecting must not retry a deleted content-hashed chunk URL.
+    window.dispatchEvent(new Event("online"))
+    expect(attempts).toBe(1)
   })
 
   it("renders a custom fallback, warns, and tracks analytics for non-chunk failures", async () => {
@@ -284,11 +290,7 @@ describe("OptionalLazyBoundary", () => {
     const FlakyCard = lazy(() => {
       attempts += 1
       if (attempts === 1) {
-        return Promise.reject(
-          new TypeError(
-            "Failed to fetch dynamically imported module: https://app.heyditto.ai/assets/HomeTurnCards-abc.js"
-          )
-        )
+        return Promise.reject(new TypeError("Failed to fetch"))
       }
       return Promise.resolve({
         default: () => <div data-testid="recovered-card">Home card</div>,
@@ -311,7 +313,7 @@ describe("OptionalLazyBoundary", () => {
         component: "ChatFeed",
         context: "HomeTurnCards",
         error_type: "TypeError",
-        outdated: true,
+        outdated: false,
       })
     )
     expect(attempts).toBe(1)
