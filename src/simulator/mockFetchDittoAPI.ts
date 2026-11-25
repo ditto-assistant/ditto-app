@@ -102,7 +102,6 @@ import {
   recordSimulatorTypingPing,
   setSimulatorCardFields,
   setSimulatorSessionMemorySaving,
-  simulatorAgentActivityCompactions,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
@@ -2994,48 +2993,6 @@ const handleSimulatorRequest = (
     /\/api\/v5\/agents\/chat\/queue-summary(?:\?|$)/.test(path)
   ) {
     return { handled: true, status: 200, body: { items: [] } }
-  }
-  // Thread compaction history (useThreadCompactions). Empty by default so the
-  // scroll and stability harnesses see the same feed as before; inject a frame
-  // with window.__dittoSimulator.emitChatFrame({type:"compaction.status", ...})
-  // to exercise the live indicator, marker and dialog.
-  {
-    const historyMatch = path.match(
-      /\/api\/v5\/threads\/([^/?]+)\/compactions(?:\?|$)/
-    )
-    if (method === "GET" && historyMatch) {
-      const threadID = decodeURIComponent(historyMatch[1])
-      return {
-        handled: true,
-        status: 200,
-        body: {
-          threadID,
-          // DITTO-2489: the agent-activity run interleaves three markers.
-          items:
-            threadID === "sim-agent-activity-run"
-              ? simulatorAgentActivityCompactions
-              : [],
-        },
-      }
-    }
-    const compactionMatch = path.match(
-      /\/api\/v5\/threads\/([^/?]+)\/compaction(?:\?|$)/
-    )
-    if (method === "GET" && compactionMatch) {
-      return {
-        handled: true,
-        status: 200,
-        body: {
-          threadID: decodeURIComponent(compactionMatch[1]),
-          status: "idle",
-          rawBufferCount: 0,
-          triggerThreshold: 12,
-          keepCount: 5,
-          lastCompactedAt: null,
-          compactedState: null,
-        },
-      }
-    }
   }
   if (/\/api\/v5\/artifact-folder-suggestions(?:\/|\?|$)/.test(path)) {
     const url = new URL(path, "http://simulator.local")

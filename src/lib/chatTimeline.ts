@@ -1,11 +1,6 @@
 import { messageRenderKey } from "./messageRenderKeys"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
-  compactionEntryKey,
-  compactionEntryTimestamp,
-  type ThreadCompactionEntry,
-} from "@/api/threadCompaction"
-import {
   type ConversationStart,
   conversationStartOf,
 } from "@/lib/conversationStart"
@@ -23,11 +18,6 @@ export type ChatTimelineEntry =
       key: string
       kind: "failed"
       message: ChatSocketEvent
-    }
-  | {
-      key: string
-      kind: "compaction"
-      entry: ThreadCompactionEntry
     }
   | {
       key: string
@@ -124,13 +114,10 @@ const failedMessageKey = (message: ChatSocketEvent, index: number) => {
 }
 
 /**
- * Merge completed conversation pairs, durable failures and compaction markers
- * into one oldest-first timeline. Failed rows use createdAt deliberately:
- * updatedAt changes when a row is retried or otherwise touched and must never
- * make an old prompt look newly sent. A compaction marker sorts just after the
- * newest pair it folded (its anchor). Only the nearest boundary before the
- * loaded window belongs at the top; older passes remain in summary history
- * and regain their timeline positions when older messages are loaded.
+ * Merge completed conversation pairs and durable failures into one oldest-first
+ * timeline. Failed rows use createdAt deliberately: updatedAt changes when a
+ * row is retried or otherwise touched and must never make an old prompt look
+ * newly sent.
  *
  * A pair that began a new conversation in this thread (see
  * `@/lib/conversationStart`) gets a divider entry directly above it.
@@ -138,7 +125,6 @@ const failedMessageKey = (message: ChatSocketEvent, index: number) => {
 export function buildChatTimeline(
   messages: Memory[],
   failedMessages: ChatSocketEvent[],
-  compactions: ThreadCompactionEntry[] = [],
   options: ChatTimelineOptions = {}
 ): ChatTimelineEntry[] {
   // A failed command turn has two representations: the live `remote-<turnID>`
@@ -179,16 +165,6 @@ export function buildChatTimeline(
       kindOrder: 1,
       stableOrder: message.sequence || index,
     })),
-    ...compactions.map((entry, index) => ({
-      entry: {
-        key: compactionEntryKey(entry),
-        kind: "compaction" as const,
-        entry,
-      },
-      timestamp: compactionEntryTimestamp(entry),
-      kindOrder: 2,
-      stableOrder: entry.id || index,
-    })),
   ]
 
   // One row per key. Two representations of one turn (a synthetic
@@ -220,15 +196,8 @@ export function buildChatTimeline(
       timeline[slot] = { ...kept, message: entry.message }
   }
 
-  // The history endpoint returns all passes, independently of message paging.
-  // Keep one leading boundary, not a pile of markers for unloaded messages.
-  // Failed prompts are real timeline rows too. With no rows, retain one summary.
-  const firstMessage = timeline.findIndex(
-    (entry) => entry.kind !== "compaction"
-  )
-  const boundary = firstMessage < 0 ? timeline.length - 1 : firstMessage - 1
   const withStarts = withConversationStarts(
-    timeline.slice(Math.max(0, boundary)),
+    timeline,
     options.hasEarlierMessages === true
   )
   const withFolded = options.foldedThreads?.length
@@ -276,9 +245,8 @@ const rowTimestamp = (entry: ChatTimelineEntry) =>
         : Number.NaN
 
 /**
- * Place each pill directly above the first row that came after it. Rows that
- * carry no time of their own (compaction markers) and conversation dividers
- * keep their place relative to the row they belong to.
+ * Place each pill directly above the first row that came after it. Conversation
+ * dividers keep their place relative to the row they belong to.
  */
 function withFoldedThreads(
   timeline: ChatTimelineEntry[],
