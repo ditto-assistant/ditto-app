@@ -1,6 +1,7 @@
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { ActiveGraphState } from "@/hooks/useActiveGraph"
 import { isAutoModel } from "@/lib/autoModel"
+import { isTEEModelId } from "@/lib/tee"
 
 export type SavedAutomationModelScope = Pick<
   AccessibleKnowledgeGraph,
@@ -27,7 +28,11 @@ export function automationModelScope(
 export function automationModelForSpec(
   model: string,
   scopeReady: boolean,
-  autoOnly: boolean
+  autoOnly: boolean,
+  teeOnly = false,
+  modelAllowedInTee?: boolean
 ): string {
-  return scopeReady && autoOnly && model && !isAutoModel(model) ? "" : model
+  if (!model || isAutoModel(model)) return model
+  if (teeOnly && !(modelAllowedInTee ?? isTEEModelId(model))) return ""
+  return scopeReady && autoOnly ? "" : model
 }

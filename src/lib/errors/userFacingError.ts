@@ -27,6 +27,7 @@ export type UserErrorAction =
   | "add_credits"
   | "reconnect"
   | "update_settings"
+  | "update_app"
   | "request_access"
   | "contact_support"
 
@@ -79,6 +80,7 @@ const ACTIONS: ReadonlySet<string> = new Set<UserErrorAction>([
   "add_credits",
   "reconnect",
   "update_settings",
+  "update_app",
   "request_access",
   "contact_support",
 ])
@@ -469,7 +471,7 @@ function classify(
           "Update to the latest version of Ditto to keep chatting with TEE-only mode enabled."
         )
       ),
-      action: "update_settings",
+      action: "update_app",
       retryable: false,
       reportable: false,
     }

@@ -376,9 +376,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     if (!isServiceEnabled()) return false
     if (isTeeOnly()) {
       return (
-        (isCatalogEnabled("gm") &&
+        (shouldLoadCatalog("gm") &&
           hasPageModels(settledQueryData(gmModelsQuery))) ||
-        (isCatalogEnabled("chutes") &&
+        (shouldLoadCatalog("chutes") &&
           hasPageModels(settledQueryData(chutesModelsQuery)))
       )
     }
@@ -412,10 +412,10 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     if (hasLoadedAnyPromptModels()) return false
     if (isTeeOnly()) {
       return (
-        (isCatalogEnabled("gm") &&
+        (shouldLoadCatalog("gm") &&
           gmModelsQuery.isLoading &&
           !settledQueryData(gmModelsQuery)) ||
-        (isCatalogEnabled("chutes") &&
+        (shouldLoadCatalog("chutes") &&
           chutesModelsQuery.isLoading &&
           !settledQueryData(chutesModelsQuery))
       )
@@ -436,17 +436,22 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const isErrorPromptModels = createMemo(() => {
     if (!isServiceEnabled()) return false
     if (isTeeOnly() && keyStorageLoading()) return false
-    if (isTeeOnly() && !isCatalogEnabled("gm") && !isCatalogEnabled("chutes")) {
+    // In openRouterOnly mode, the active catalog also gates whether a TEE query loads.
+    if (
+      isTeeOnly() &&
+      !shouldLoadCatalog("gm") &&
+      !shouldLoadCatalog("chutes")
+    ) {
       return true
     }
     if (hasLoadedAnyPromptModels()) return false
     if (isTeeOnly()) {
       return (
         !isLoadingPromptModels() &&
-        ((isCatalogEnabled("gm") &&
+        ((shouldLoadCatalog("gm") &&
           gmModelsQuery.isError &&
           !settledQueryData(gmModelsQuery)) ||
-          (isCatalogEnabled("chutes") &&
+          (shouldLoadCatalog("chutes") &&
             chutesModelsQuery.isError &&
             !settledQueryData(chutesModelsQuery)))
       )

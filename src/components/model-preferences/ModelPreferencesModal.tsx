@@ -379,6 +379,7 @@ const ManualModelPreferences: Component<{
     openRouterOnly: true,
     fallbackPromptCatalog: true,
     teeOnly,
+    enabled: () => !modelPrefs.isLoading && !modelPrefs.isError,
   })
   const keyStorageQuery = useUserKeyStorage()
 

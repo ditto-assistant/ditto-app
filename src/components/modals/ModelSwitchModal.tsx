@@ -164,7 +164,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     fetchNextPromptModels,
   } = useAllServices({
     teeOnly,
-    enabled: () => !modelPrefs.isLoading,
+    enabled: () => !modelPrefs.isLoading && !modelPrefs.isError,
   })
   const storedFusion = useFusionModels(
     () => (activeGraph().companyID ? activeGraph().kgID : undefined),
