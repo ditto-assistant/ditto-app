@@ -22,5 +22,10 @@ if (!file || !secret || !Number.isSafeInteger(pr) || pr <= 0) {
   )
   process.exit(2)
 }
-writeFileSync(file, derivePassword(secret, prScope(pr)) + "\n", { mode: 0o600 })
+// Exclusive create: refuse an existing file or symlink rather than write the
+// password through it (mode only applies to a newly created file).
+writeFileSync(file, derivePassword(secret, prScope(pr)) + "\n", {
+  mode: 0o600,
+  flag: "wx",
+})
 console.log("preview-qa-password: wrote pr" + pr + "'s password to " + file)
