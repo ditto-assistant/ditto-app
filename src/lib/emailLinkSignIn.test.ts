@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Auth } from "firebase/auth"
 
 const mocks = vi.hoisted(() => ({
-  state: { isNativePlatform: false, isPWA: false },
+  state: { isNativePlatform: false, isPWA: false, isIOS: false },
   remintActiveSession: vi.fn(async () => true),
   sendSignInLinkToEmail: vi.fn(
     async (_auth: unknown, _email: string, _settings: unknown) => {}
@@ -32,6 +32,13 @@ vi.mock("@/lib/sharedSession", () => ({
 
 vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => mocks.state.isNativePlatform },
+}))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => ({
+    isPWA: mocks.state.isPWA,
+    isIOS: mocks.state.isIOS,
+  }),
 }))
 
 vi.mock("firebase/auth", () => ({
@@ -90,6 +97,7 @@ function fakeUser(email: string, providerIds: string[]) {
 beforeEach(() => {
   mocks.state.isNativePlatform = false
   mocks.state.isPWA = false
+  mocks.state.isIOS = false
   vi.clearAllMocks()
   localStorage.clear()
   setOrigin("https://app.heyditto.ai")
@@ -116,8 +124,21 @@ describe("emailLinkSignInAvailable", () => {
     expect(emailLinkSignInAvailable()).toBe(false)
   })
 
-  it("is offered in an installed web app (PWA)", () => {
+  it("is offered in Android and desktop installed web apps (PWAs)", () => {
     mocks.state.isPWA = true
+    mocks.state.isIOS = false
+    expect(emailLinkSignInAvailable()).toBe(true)
+  })
+
+  it("is not offered in iOS home-screen PWAs, where Mail opens links in Safari's isolated storage", () => {
+    mocks.state.isPWA = true
+    mocks.state.isIOS = true
+    expect(emailLinkSignInAvailable()).toBe(false)
+  })
+
+  it("is offered in iOS Safari browser tabs", () => {
+    mocks.state.isPWA = false
+    mocks.state.isIOS = true
     expect(emailLinkSignInAvailable()).toBe(true)
   })
 
@@ -128,16 +149,28 @@ describe("emailLinkSignInAvailable", () => {
 })
 
 describe("passwordSignInAvailable", () => {
-  it("is disabled on production web and PWA origins", () => {
+  it("is disabled on production web and Android/desktop PWA origins", () => {
     for (const host of [
       "app.heyditto.ai",
       "assistant.heyditto.ai",
       "v2.heyditto.ai",
     ]) {
       setOrigin(`https://${host}`)
+      mocks.state.isPWA = false
+      mocks.state.isIOS = false
       expect(isNonProductionAuthHost(host)).toBe(false)
       expect(passwordSignInAvailable()).toBe(false)
+
+      mocks.state.isPWA = true
+      expect(passwordSignInAvailable()).toBe(false)
     }
+  })
+
+  it("stays enabled in iOS home-screen PWAs where email links open in Safari's separate storage", () => {
+    setOrigin("https://app.heyditto.ai")
+    mocks.state.isPWA = true
+    mocks.state.isIOS = true
+    expect(passwordSignInAvailable()).toBe(true)
   })
 
   it("stays enabled on preview, staging, and local hosts for minted QA accounts", () => {

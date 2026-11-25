@@ -780,6 +780,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const refreshUser = () => {
     const current = getActiveAuth().currentUser
+    if ((current?.uid ?? null) !== publishedUID) return
     setUser(current)
     if (current) {
       syncActiveAccountSession(current, getActiveAccountID())

@@ -57,6 +57,7 @@ const firebaseMocks = vi.hoisted(() => {
       async (_accountID: string): Promise<unknown> => null
     ),
     setActiveAccountSession: vi.fn(),
+    syncActiveAccountSession: vi.fn(),
   }
 })
 
@@ -139,7 +140,7 @@ vi.mock("@/lib/firebase", () => ({
   removeAllAccountSessions: firebaseMocks.removeAllAccountSessions,
   restoreAccountSessionUser: firebaseMocks.restoreAccountSessionUser,
   setActiveAccountSession: firebaseMocks.setActiveAccountSession,
-  syncActiveAccountSession: vi.fn(),
+  syncActiveAccountSession: firebaseMocks.syncActiveAccountSession,
 }))
 
 vi.mock("../lib/sharedSession", () => ({
@@ -1593,5 +1594,74 @@ describe("refreshUser", () => {
     await waitFor(() =>
       expect(screen.getByTestId("verified")).toHaveTextContent("true")
     )
+  })
+
+  it("does not bypass a held cross-account transition when currentUser switches UIDs", async () => {
+    let composing = true
+    let finish!: () => void
+    let remove = () => {}
+    let auth!: ReturnType<typeof useAuth>
+
+    function PrincipalProbe() {
+      auth = useAuth()
+      return <span data-testid="uid">{auth.user()?.uid ?? "none"}</span>
+    }
+
+    try {
+      render(() => (
+        <AuthProvider>
+          <PrincipalProbe />
+        </AuthProvider>
+      ))
+
+      await waitFor(() =>
+        expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+      )
+
+      remove = registerAccountTransitionParticipant({
+        waitUntilReady: () =>
+          composing
+            ? new Promise<void>((resolve) => (finish = resolve))
+            : Promise.resolve(),
+        ready: () => !composing,
+        isolate: () => () => {},
+      })
+
+      const nextUser = {
+        uid: "user-2",
+        email: "other@example.com",
+        emailVerified: true,
+      }
+      firebaseMocks.auth.currentUser = nextUser
+      firebaseMocks.state.observer!(nextUser)
+
+      await waitFor(() => expect(auth.isCurrentPrincipal()).toBe(false))
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+
+      // Calling refreshUser while the transition is held must not publish user-2
+      // or overwrite the active session before the observer's guarded path runs.
+      firebaseMocks.syncActiveAccountSession.mockClear()
+      auth.refreshUser()
+      await Promise.resolve()
+
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+      expect(firebaseMocks.syncActiveAccountSession).not.toHaveBeenCalled()
+
+      // Sign-out (null) is also left to the observer's guarded path.
+      firebaseMocks.auth.currentUser = null
+      auth.refreshUser()
+      await Promise.resolve()
+
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+
+      firebaseMocks.auth.currentUser = nextUser
+      composing = false
+      finish()
+      await waitFor(() =>
+        expect(screen.getByTestId("uid")).toHaveTextContent("user-2")
+      )
+    } finally {
+      remove()
+    }
   })
 })

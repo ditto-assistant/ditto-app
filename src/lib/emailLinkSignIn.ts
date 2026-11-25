@@ -14,6 +14,7 @@ import {
 import { msg } from "@/i18n"
 import { PASSWORD_PROVIDER_ID } from "@/lib/authAccess"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
+import { getPlatformInfo } from "@/lib/platform"
 import { previewEnvironmentID } from "@/lib/previewEnvironment"
 import { remintActiveSession } from "@/lib/sharedSession"
 
@@ -61,16 +62,29 @@ export type PendingEmailLink = {
 }
 
 /**
- * Email links are offered in browser tabs and installed web apps (PWAs).
- * Native mobile shells and the desktop Electron shell do not intercept the
- * link directly into their session (desktop uses auth.heyditto.ai in the
- * system browser; native shells need universal links or a one-time code).
+ * iOS home-screen web apps keep cookies, IndexedDB, and localStorage isolated
+ * from Safari, where Apple Mail opens emailed sign-in links. Android WebAPKs
+ * and desktop Chromium PWAs share storage with their host browser and route
+ * links back into the installed app, so they support email-link sign-in.
+ */
+function isIsolatedIOSPWA(): boolean {
+  const platform = getPlatformInfo()
+  return platform.isIOS && platform.isPWA
+}
+
+/**
+ * Email links are offered in browser tabs and installed web apps that share
+ * storage with their browser (Android WebAPKs and desktop Chromium PWAs).
+ * iOS home-screen PWAs, native mobile shells, and the desktop Electron shell
+ * cannot return a Mail-opened link into the app's own session storage (a
+ * one-time email code covers those).
  */
 export function emailLinkSignInAvailable(): boolean {
   return (
     typeof window !== "undefined" &&
     !Capacitor.isNativePlatform() &&
-    !window.dittoDesktop
+    !window.dittoDesktop &&
+    !isIsolatedIOSPWA()
   )
 }
 
@@ -98,15 +112,17 @@ export function isNonProductionAuthHost(hostname?: string): boolean {
 }
 
 /**
- * Password sign-in is retired on production web and installed web apps in
- * favor of passwordless email links. It remains available only in native
- * mobile shells, the desktop shell fallback, and non-production preview /
- * staging / local hosts for minted QA test accounts.
+ * Password sign-in is retired on production web and Chromium/Android PWAs in
+ * favor of passwordless email links. It remains available only in environments
+ * where email-link sign-in cannot return to the app's session (iOS home-screen
+ * PWAs, native mobile shells, desktop shell fallback) and on non-production
+ * preview / staging / local hosts for minted QA test accounts.
  */
 export function passwordSignInAvailable(hostname?: string): boolean {
   if (typeof window === "undefined") return false
   if (Capacitor.isNativePlatform()) return true
   if (window.dittoDesktop) return true
+  if (isIsolatedIOSPWA()) return true
   if (import.meta.env.VITE_SIMULATOR === "true") return true
   return isNonProductionAuthHost(hostname)
 }

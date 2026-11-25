@@ -1505,6 +1505,41 @@ describe("Login", () => {
       }
     })
 
+    it("keeps password sign-in in an iOS home-screen PWA where Mail opens links in Safari", () => {
+      const originalLocation = window.location
+      Object.defineProperty(window, "location", {
+        value: {
+          hostname: "app.heyditto.ai",
+          origin: "https://app.heyditto.ai",
+          href: "https://app.heyditto.ai/login",
+          pathname: "/login",
+          search: "",
+        },
+        writable: true,
+        configurable: true,
+      })
+      try {
+        mocks.platform.isPWA = true
+        mocks.platform.isIOS = true
+        mocks.platform.isMobile = true
+        render(() => <Login />)
+
+        expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument()
+        expect(
+          screen.getByRole("button", { name: /^Sign in$/i })
+        ).toBeInTheDocument()
+        expect(
+          screen.queryByRole("button", { name: "Email me a sign-in link" })
+        ).not.toBeInTheDocument()
+      } finally {
+        Object.defineProperty(window, "location", {
+          value: originalLocation,
+          writable: true,
+          configurable: true,
+        })
+      }
+    })
+
     it("does not leave the form busy when an opened link cannot be processed", async () => {
       const toastError = vi.spyOn(toast, "error")
       const consoleError = vi
