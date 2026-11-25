@@ -977,9 +977,6 @@ function ShellHeader(props: {
   const headerSearchOpen = () => props.quickSearchOpen
   let agentMenuTrigger: HTMLButtonElement | undefined
   const isThread = () => mainSurface() === "chat"
-  const chatComposerSurface = () =>
-    ["chat", "new-chat", "temporary"].includes(mainSurface())
-  const temporaryActive = () => mainSurface() === "temporary"
   const contextDrawerOpen = () =>
     ["chat", "new-chat", "temporary"].includes(mainSurface()) &&
     rightSidebarOpen()
@@ -1395,31 +1392,6 @@ function ShellHeader(props: {
           <BrandIcon name="search" />
         </button>
       </Show>
-      {/* Temporary chat is a header toggle (ChatGPT convention), so the
-        composer's slot beside Send can hold Live mode. Pressed while the
-        Temporary Chats surface is open; pressing it again returns to Chats. */}
-      <Show when={chatComposerSurface() && chrome.shows("tools")}>
-        <button
-          type="button"
-          class="studio-icon-button header-temporary-toggle"
-          data-testid="header-temporary-chat"
-          aria-label={t(msg("Temporary chat"))}
-          title={t(msg("Temporary chat. Not saved to memory."))}
-          aria-pressed={temporaryActive() ? "true" : "false"}
-          data-active={temporaryActive() ? "true" : undefined}
-          onClick={() => {
-            if (temporaryActive()) {
-              track("temporary_chat", { action: "close", entry: "header" })
-              surfaces.openNewChat()
-              return
-            }
-            track("temporary_chat", { action: "view", entry: "header" })
-            surfaces.openTemporaryChats({ focus: true })
-          }}
-        >
-          <BrandIcon name="temporary-chat" />
-        </button>
-      </Show>
       {/* Surfaces without a composer start live mode from here. */}
       <Show when={chrome.shows("tools")}>
         <LiveModeHeaderButton class="studio-icon-button header-live-mode" />
@@ -1466,22 +1438,6 @@ function ShellHeader(props: {
               : undefined
           }
         />
-      </Show>
-      <Show when={isThread() && chrome.shows("chat-tools")}>
-        <button
-          type="button"
-          class="studio-icon-button studio-chat-search-toggle"
-          aria-label={t(msg("Search this chat"))}
-          title={t(msg("Search this chat"))}
-          aria-controls="v2-context-right-pane"
-          aria-expanded={rightSidebarOpen() ? "true" : "false"}
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true })
-            openChatSearch()
-          }}
-        >
-          <BrandIcon name="search" />
-        </button>
       </Show>
     </>
   )
