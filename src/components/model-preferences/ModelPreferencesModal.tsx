@@ -172,6 +172,7 @@ export const ModelPreferencesModal: Component = () => {
             fallback={
               <AutoOnlyModelPreferences
                 billingKGID={billingKGID()}
+                readOnly={() => activeGraph().ready && !activeGraph().canWrite}
                 canWrite={() => activeGraph().canWrite}
               />
             }
@@ -196,8 +197,10 @@ export const ModelPreferencesModal: Component = () => {
 
 const AutoOnlyModelPreferences: Component<{
   billingKGID?: string
+  readOnly: () => boolean
   canWrite: () => boolean
 }> = (props) => {
+  const t = useT()
   const auto = useAutoModel(
     () => props.billingKGID,
     () => true
@@ -258,6 +261,13 @@ const AutoOnlyModelPreferences: Component<{
           <TeeOnlyModeControl
             enabled={teeOnly()}
             disabled={!props.canWrite()}
+            disabledReason={
+              props.readOnly()
+                ? t(msg("Read-only workspace"))
+                : !props.canWrite()
+                  ? t(msg("Checking model access…"))
+                  : undefined
+            }
             onToggle={toggleTeeOnly}
           />
         </div>
@@ -320,7 +330,7 @@ const ManualModelPreferences: Component<{
     if (!props.canWrite()) return
     track("settings", { action: "update", context: "model" })
     const currentMain = modelPrefs.preferences.mainModel
-    const matchedModel = filteredPromptModels().find(
+    const matchedModel = promptModels().find(
       (model) => model.name === currentMain
     )
     const currentIsTEE = matchedModel
@@ -354,6 +364,7 @@ const ManualModelPreferences: Component<{
   const curation = useModelCuration({ fallbackOnError: false })
 
   const {
+    promptModels,
     filteredPromptModels,
     isLoadingPromptModels,
     isErrorPromptModels,

@@ -409,6 +409,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   })
 
   const isErrorPromptModels = createMemo(() => {
+    if (isTeeOnly() && !isCatalogEnabled("gm") && !isCatalogEnabled("chutes")) {
+      return true
+    }
     if (hasLoadedAnyPromptModels()) return false
     if (onlyOpenRouter) {
       return (

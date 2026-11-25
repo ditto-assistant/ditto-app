@@ -170,6 +170,7 @@ vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
 
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
+    promptModels: () => mocks.readCatalog!().models,
     filteredPromptModels: () =>
       mocks.readCatalog!().models.filter(
         (model) =>
@@ -1559,10 +1560,10 @@ describe("Models settings controls", () => {
     expect(screen.queryByTestId("tee-only-active-banner")).toBeNull()
   })
 
-  it("preserves a backend-flagged TEE model without a -tee suffix when enabling TEE-only mode", () => {
+  it("preserves a backend-flagged TEE model from another catalog tab without a -tee suffix when enabling TEE-only mode", () => {
     mocks.writeFilters!({
       ...mocks.readFilters!(),
-      catalogProvider: "gm",
+      catalogProvider: "openrouter",
     })
     mocks.writeCatalog!({
       ...mocks.readCatalog!(),

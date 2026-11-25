@@ -1,11 +1,26 @@
+import type { KeyStorageStatus } from "@/api/keyStorage"
 import type { LLMModel } from "@/api/services"
-import type { ProviderCatalogID } from "@/lib/provider-catalogs"
+import {
+  providerCatalogEnabled,
+  type ProviderCatalogID,
+} from "@/lib/provider-catalogs"
 
 /** Provider catalogs that offer confidential TEE models. */
 export const TEE_PROVIDER_CATALOGS = ["gm", "chutes"] as const
 
 /** Default manual model chosen when leaving Auto while TEE-only mode is on. */
 export const DEFAULT_TEE_MANUAL_MODEL = "gm/glm-5.3-flash-tee"
+
+/** Chutes fallback when leaving Auto in TEE-only mode with GM disabled. */
+export const DEFAULT_CHUTES_TEE_MANUAL_MODEL = "chutes/zai-org/GLM-5.2-TEE"
+
+export function defaultTEEManualModel(keys?: KeyStorageStatus[]): string {
+  if (providerCatalogEnabled(keys, "gm")) return DEFAULT_TEE_MANUAL_MODEL
+  if (providerCatalogEnabled(keys, "chutes")) {
+    return DEFAULT_CHUTES_TEE_MANUAL_MODEL
+  }
+  return DEFAULT_TEE_MANUAL_MODEL
+}
 
 export function isTEECatalogProvider(
   provider: ProviderCatalogID | string | undefined

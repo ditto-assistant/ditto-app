@@ -66,7 +66,9 @@ export function providerModelToLLMModel(
         ? true
         : model.zeroDataRetentionSupported,
     tee:
-      model.tee === true || (provider === "chutes" && isTEEModelId(model.id)),
+      typeof model.tee === "boolean"
+        ? model.tee
+        : provider === "chutes" && isTEEModelId(model.id),
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,

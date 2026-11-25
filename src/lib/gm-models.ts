@@ -51,7 +51,7 @@ export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
     hasCatalogPricing: hasGMPricing(model.pricing),
     maxReasoningLevel: 0,
     zeroDataRetentionSupported: model.zeroDataRetentionSupported,
-    tee: model.tee === true || isTEEModelId(model.id),
+    tee: typeof model.tee === "boolean" ? model.tee : isTEEModelId(model.id),
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,

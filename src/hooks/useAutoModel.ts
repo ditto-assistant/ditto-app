@@ -1,5 +1,6 @@
 import { type Accessor, createMemo } from "solid-js"
 import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import {
   type AutoLevel,
@@ -7,7 +8,7 @@ import {
   autoModelId,
   DEFAULT_AUTO_LEVEL,
 } from "@/lib/autoModel"
-import { DEFAULT_TEE_MANUAL_MODEL } from "@/lib/tee"
+import { defaultTEEManualModel } from "@/lib/tee"
 
 /**
  * The Auto model choice as the model-selection surfaces need it: the level it
@@ -22,6 +23,7 @@ export function useAutoModel(
   autoOnly?: Accessor<boolean>
 ) {
   const preferences = useModelPreferences(kgId)
+  const savedKeys = useSavedKeys()
   const level = createMemo(
     () =>
       // Project known Auto-only access without rewriting the saved manual preference.
@@ -48,7 +50,7 @@ export function useAutoModel(
           ? { mainModel: autoModelId(next), reasoningEffort: "" }
           : preferences.preferences?.teeOnly
             ? {
-                mainModel: DEFAULT_TEE_MANUAL_MODEL,
+                mainModel: defaultTEEManualModel(savedKeys()),
                 reasoningEffort: "",
               }
             : {

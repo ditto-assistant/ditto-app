@@ -126,14 +126,15 @@ export async function getPromptModels(
   const fallback = await fetchDittoAPI("/api/v4/models", ModelsV4ResponseSchema)
   if (fallback.err) return { err: result.err }
 
-  const fallbackModels = params.includeLegacy
-    ? fallback.ok.families.flatMap((family) => family.flavors)
-    : latestModelsByProvider(
-        fallback.ok.families.flatMap((family) => family.flavors)
-      )
-  const items = params.teeOnly
-    ? fallbackModels.filter((model) => isTEEModel(model))
-    : fallbackModels
+  const allFallbackModels = fallback.ok.families.flatMap(
+    (family) => family.flavors
+  )
+  const eligibleFallbackModels = params.teeOnly
+    ? allFallbackModels.filter((model) => isTEEModel(model))
+    : allFallbackModels
+  const items = params.includeLegacy
+    ? eligibleFallbackModels
+    : latestModelsByProvider(eligibleFallbackModels)
   const offset = page <= 1 ? 0 : (page - 1) * pageSize
   const pageItems = items.slice(offset, offset + pageSize)
   const nextPage = offset + pageSize < items.length ? page + 1 : 0
