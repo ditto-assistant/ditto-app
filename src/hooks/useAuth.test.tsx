@@ -1664,4 +1664,53 @@ describe("refreshUser", () => {
       remove()
     }
   })
+
+  it("reconciles an in-place email change during refreshUser", async () => {
+    const getIdToken = vi.fn(async () => "fresh-token")
+    firebaseMocks.state.sessions = [{ id: "default", email: "old@example.com" }]
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "old@example.com",
+      emailVerified: true,
+      getIdToken,
+    }
+
+    let auth!: ReturnType<typeof useAuth>
+    function EmailProbe() {
+      auth = useAuth()
+      return <span data-testid="email">{auth.user()?.email ?? ""}</span>
+    }
+
+    render(() => (
+      <AuthProvider>
+        <EmailProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("email")).toHaveTextContent("old@example.com")
+    )
+    getIdToken.mockClear()
+    queryClientMocks.invalidateQueries.mockClear()
+
+    // Unchanged email does not trigger reconciliation.
+    auth.refreshUser()
+    await Promise.resolve()
+    expect(getIdToken).not.toHaveBeenCalledWith(true)
+    expect(queryClientMocks.invalidateQueries).not.toHaveBeenCalled()
+
+    // In-place reload updating email triggers forced token refresh & profile invalidation.
+    firebaseMocks.auth.currentUser!.email = "new@example.com"
+    auth.refreshUser()
+
+    await waitFor(() =>
+      expect(screen.getByTestId("email")).toHaveTextContent("new@example.com")
+    )
+    await waitFor(() => expect(getIdToken).toHaveBeenCalledWith(true))
+    await waitFor(() =>
+      expect(queryClientMocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["user", "user-1"],
+      })
+    )
+  })
 })

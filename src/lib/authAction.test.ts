@@ -75,6 +75,17 @@ describe("signInLinkLoginDestination", () => {
     expect(parsed.searchParams.get("redirect")).toBe("/settings")
   })
 
+  it("preserves signup invite parameters when continueUrl targets /signup", () => {
+    const dest = signInLinkLoginDestination(
+      "?oobCode=code123&mode=signIn&continueUrl=https%3A%2F%2Fapp.heyditto.ai%2Fsignup%3Finvite%3Dabc",
+      "https://app.heyditto.ai"
+    )
+    const parsed = new URL(dest, "https://app.heyditto.ai")
+    expect(parsed.pathname).toBe("/login")
+    expect(parsed.searchParams.get("oobCode")).toBe("code123")
+    expect(parsed.searchParams.get("redirect")).toBe("/signup?invite=abc")
+  })
+
   it("drops unsafe external continueUrl redirects", () => {
     const dest = signInLinkLoginDestination(
       "?oobCode=code123&mode=signIn&continueUrl=https%3A%2F%2Fevil.example%2Fpwn",

@@ -88,7 +88,8 @@ export function emailLinkSignInAvailable(): boolean {
   )
 }
 
-const PASSWORD_SIGNIN_HOST_SUFFIXES = [".web.app", ".firebaseapp.com"] as const
+const PASSWORD_SIGNIN_PREVIEW_HOST =
+  /^(?:[a-z0-9-]+)--pr[1-9]\d*-[a-z0-9-]+\.web\.app$/
 const PASSWORD_SIGNIN_EXACT_HOSTS = new Set([
   "localhost",
   "127.0.0.1",
@@ -108,7 +109,7 @@ export function isNonProductionAuthHost(hostname?: string): boolean {
   if (!host) return false
   if (previewEnvironmentID(host)) return true
   if (PASSWORD_SIGNIN_EXACT_HOSTS.has(host)) return true
-  return PASSWORD_SIGNIN_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))
+  return PASSWORD_SIGNIN_PREVIEW_HOST.test(host)
 }
 
 /**

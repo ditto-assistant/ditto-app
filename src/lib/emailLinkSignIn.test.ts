@@ -154,6 +154,8 @@ describe("passwordSignInAvailable", () => {
       "app.heyditto.ai",
       "assistant.heyditto.ai",
       "v2.heyditto.ai",
+      "ditto-app-dev.firebaseapp.com",
+      "ditto-app-dev.web.app",
     ]) {
       setOrigin(`https://${host}`)
       mocks.state.isPWA = false

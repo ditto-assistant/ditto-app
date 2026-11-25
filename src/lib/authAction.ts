@@ -127,7 +127,6 @@ export function signInLinkLoginDestination(
           }
         } else if (
           parsed.pathname !== "/login" &&
-          parsed.pathname !== "/signup" &&
           parsed.pathname !== "/auth/action"
         ) {
           forwarded.set("redirect", dest.path)

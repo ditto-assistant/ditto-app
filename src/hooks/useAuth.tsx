@@ -783,7 +783,14 @@ export const AuthProvider = (props: AuthProviderProps) => {
     if ((current?.uid ?? null) !== publishedUID) return
     setUser(current)
     if (current) {
-      syncActiveAccountSession(current, getActiveAccountID())
+      const accountID = getActiveAccountID()
+      const storedEmail =
+        listAccountSessions().find((account) => account.id === accountID)
+          ?.email ?? null
+      syncActiveAccountSession(current, accountID)
+      if (storedEmail && current.email !== storedEmail) {
+        void reconcileChangedEmail(current)
+      }
     }
   }
 
