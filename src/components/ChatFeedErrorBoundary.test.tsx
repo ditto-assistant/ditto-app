@@ -278,4 +278,50 @@ describe("OptionalLazyBoundary", () => {
     )
     expect(screen.queryByText("Something went wrong")).toBeNull()
   })
+
+  it("retries a transiently failed optional lazy card when connectivity returns", async () => {
+    let attempts = 0
+    const FlakyCard = lazy(() => {
+      attempts += 1
+      if (attempts === 1) {
+        return Promise.reject(
+          new TypeError(
+            "Failed to fetch dynamically imported module: https://app.heyditto.ai/assets/HomeTurnCards-abc.js"
+          )
+        )
+      }
+      return Promise.resolve({
+        default: () => <div data-testid="recovered-card">Home card</div>,
+      })
+    })
+
+    render(() => (
+      <ChatFeedErrorBoundary resetKey="personal:main:chat">
+        <div data-testid="conversation-feed">Main Ditto messages</div>
+        <OptionalLazyBoundary name="HomeTurnCards">
+          <Loading fallback={null}>
+            <FlakyCard />
+          </Loading>
+        </OptionalLazyBoundary>
+      </ChatFeedErrorBoundary>
+    ))
+
+    await waitFor(() =>
+      expect(events()).toContainEqual({
+        component: "ChatFeed",
+        context: "HomeTurnCards",
+        error_type: "TypeError",
+        outdated: true,
+      })
+    )
+    expect(attempts).toBe(1)
+    expect(screen.getByTestId("conversation-feed")).toBeTruthy()
+    expect(screen.queryByTestId("recovered-card")).toBeNull()
+
+    window.dispatchEvent(new Event("online"))
+    expect((await screen.findByTestId("recovered-card")).textContent).toBe(
+      "Home card"
+    )
+    expect(attempts).toBe(2)
+  })
 })

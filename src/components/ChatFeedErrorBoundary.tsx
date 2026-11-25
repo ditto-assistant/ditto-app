@@ -35,20 +35,24 @@ interface ChatFeedErrorBoundaryProps {
 function OptionalLazyFallback(props: {
   name: string
   error: Error
+  reset: () => void
   fallback?: JSX.Element
 }) {
   const error = untrack(() => props.error)
   const name = untrack(() => props.name)
   const outdated = isOutdatedChunkError(error)
 
+  // Mark stale chunks synchronously so the update prompt still surfaces even
+  // if a parent <Show> unmounts this fallback before onSettled runs.
+  // The surrounding conversation and composer remain mounted and usable, so
+  // avoid an unconsented reload (recoverFromBrokenBuild skips draft flush and
+  // is reserved for unrendered views).
+  if (outdated) {
+    handleLazyLoadError(error)
+  }
+
   onSettled(() => {
-    if (outdated) {
-      // The surrounding conversation and composer remain mounted and usable, so
-      // avoid an unconsented reload (recoverFromBrokenBuild skips draft flush
-      // and is reserved for unrendered views). Marking the build outdated
-      // surfaces UpdateNotification's non-dismissible "Update required" prompt.
-      handleLazyLoadError(error)
-    } else {
+    if (!outdated) {
       console.warn(`[${name}] unavailable`, error)
     }
     track("error", {
@@ -57,6 +61,13 @@ function OptionalLazyFallback(props: {
       error_type: analyticsErrorType(error),
       outdated,
     })
+
+    // Recover automatically from transient offline/network chunk failures once
+    // connectivity returns (Solid 2's lazy() clears its rejected promise so
+    // reset() re-runs the dynamic import).
+    const retryOnOnline = () => props.reset()
+    window.addEventListener("online", retryOnOnline, { once: true })
+    return () => window.removeEventListener("online", retryOnOnline)
   })
 
   return props.fallback ?? null
@@ -74,10 +85,11 @@ export function OptionalLazyBoundary(props: {
 }) {
   return (
     <Errored
-      fallback={(error) => (
+      fallback={(error, reset) => (
         <OptionalLazyFallback
           name={props.name}
           error={normalizeError(error())}
+          reset={reset}
           fallback={props.fallback}
         />
       )}
