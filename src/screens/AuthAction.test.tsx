@@ -245,4 +245,17 @@ describe("AuthAction", () => {
     ).toBeInTheDocument()
     expect(screen.getByText(/This link has expired/i)).toBeInTheDocument()
   })
+
+  it("scrubs oobCode from the URL when the action mode is unsupported", async () => {
+    mocks.search = "?mode=unknown&oobCode=secret-code"
+
+    render(() => <AuthAction />)
+
+    expect(
+      await screen.findByRole("heading", { name: "Link expired or invalid" })
+    ).toBeInTheDocument()
+    expect(mocks.navigate).toHaveBeenCalledWith("/auth/action", {
+      replace: true,
+    })
+  })
 })

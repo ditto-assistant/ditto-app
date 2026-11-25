@@ -109,6 +109,7 @@ const AuthAction = () => {
   onSettled(() => {
     const { mode, oobCode } = initialParams
     if (!mode || !oobCode) {
+      if (initialSearch) scrubCodeFromURL()
       setErrorMessage(
         t(
           msg(
