@@ -7,6 +7,7 @@ import { toast } from "@/lib/toast"
 type EmailState = {
   available: boolean
   needsUsername: boolean
+  planKey: string
   used: number
   limit: number
   email: {
@@ -64,9 +65,34 @@ function respond(url: string, init: RequestInit = {}) {
       new Response(
         JSON.stringify({
           email: state.email,
-          quota: { used: state.used, limit: state.limit, planKey: "solo" },
+          quota: {
+            used: state.used,
+            limit: state.limit,
+            planKey: state.planKey,
+          },
         }),
         { status: 201, headers: { "Content-Type": "application/json" } }
+      )
+    )
+  }
+
+  if (method === "PATCH") {
+    if (state.email && body && typeof body === "object") {
+      if (body.status) state.email.status = body.status
+      if (body.senderPolicy) state.email.senderPolicy = body.senderPolicy
+      if (body.allowlist) state.email.allowlist = body.allowlist
+    }
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          email: state.email,
+          quota: {
+            used: state.used,
+            limit: state.limit,
+            planKey: state.planKey,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
       )
     )
   }
@@ -94,7 +120,11 @@ function respond(url: string, init: RequestInit = {}) {
         subdomainBound: false,
         needsUsername: state.needsUsername,
         suggestedLocalPart: "research",
-        quota: { used: state.used, limit: state.limit, planKey: "solo" },
+        quota: {
+          used: state.used,
+          limit: state.limit,
+          planKey: state.planKey,
+        },
         email: state.email,
         recentMessages: [],
       }),
@@ -142,6 +172,7 @@ beforeEach(() => {
   state = {
     available: true,
     needsUsername: false,
+    planKey: "solo",
     used: 0,
     limit: 1,
     email: null,
@@ -178,9 +209,10 @@ describe("AgentEmailSection", () => {
     expect(toast.success).toHaveBeenCalled()
   })
 
-  it("disables creation when the plan limit is reached", async () => {
-    state.used = 1
-    state.limit = 1
+  it("disables creation when the plan limit is reached and avoids upgrade-to-Pro copy on Pro", async () => {
+    state.planKey = "pro"
+    state.used = 10
+    state.limit = 10
     renderSection()
     await waitFor(() =>
       expect(
@@ -188,5 +220,49 @@ describe("AgentEmailSection", () => {
           .disabled
       ).toBe(true)
     )
+    expect(
+      screen.getByTestId("agent-email-limit-banner").textContent
+    ).not.toContain("Upgrade to Pro")
+  })
+
+  it("supports allowlist entry during creation and sends status-only PATCH on pause", async () => {
+    renderSection()
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-email-create-btn")).toBeTruthy()
+    )
+
+    fireEvent.change(screen.getByLabelText("Who can email this agent"), {
+      target: { value: "allowlist" },
+    })
+    const allowlistInput = await waitFor(() =>
+      screen.getByLabelText("Approved addresses or @domains (one per line)")
+    )
+    fireEvent.input(allowlistInput, {
+      target: { value: "teammate@omniaura.ai" },
+    })
+    fireEvent.click(screen.getByTestId("agent-email-create-btn"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-email-address").textContent).toBe(
+        "research@peyton.agents.heyditto.ai"
+      )
+    )
+    const createReq = requests.find((r) => r.method === "POST")
+    expect(createReq?.body).toMatchObject({
+      senderPolicy: "allowlist",
+      allowlist: ["teammate@omniaura.ai"],
+    })
+
+    // Change policy unsaved to "anyone", then click Pause — PATCH must send ONLY { status: "paused" }.
+    fireEvent.change(screen.getByLabelText("Who can email this agent"), {
+      target: { value: "anyone" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }))
+
+    await waitFor(() =>
+      expect(requests.some((r) => r.method === "PATCH")).toBe(true)
+    )
+    const patchReq = requests.find((r) => r.method === "PATCH")
+    expect(patchReq?.body).toEqual({ status: "paused" })
   })
 })

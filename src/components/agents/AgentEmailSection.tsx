@@ -84,7 +84,7 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
       if (!v || !v.available) return null
       const rec = v.email
       return {
-        key: `${uid}:${id}:${rec?.id ?? "none"}:${rec?.updatedAt?.toISOString() ?? ""}`,
+        key: `${uid}:${id}:${rec?.id ?? "none"}`,
         email,
         suggestedLocalPart: v.suggestedLocalPart || "agent",
         rec: rec
@@ -184,20 +184,26 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
     mutationFn: async (statusOverride?: "active" | "paused") => {
       const user = auth.user()
       if (!user) throw new Error("Not signed in")
-      return updateAgentEmail(
-        props.agentId,
-        {
-          senderPolicy: policy(),
-          allowlist:
-            policy() === "allowlist" ? parseAllowlistText(allowlistText()) : [],
-          autoReplyEnabled: autoReply(),
-          ...(statusOverride ? { status: statusOverride } : {}),
-        },
-        user
-      )
+      const body = statusOverride
+        ? { status: statusOverride }
+        : {
+            senderPolicy: policy(),
+            allowlist:
+              policy() === "allowlist"
+                ? parseAllowlistText(allowlistText())
+                : [],
+            autoReplyEnabled: autoReply(),
+          }
+      return updateAgentEmail(props.agentId, body, user)
     },
-    onSuccess: () => {
-      toast.success(t(msg("Email settings saved")))
+    onSuccess: (_res, statusOverride) => {
+      toast.success(
+        statusOverride === "paused"
+          ? t(msg("Agent email paused"))
+          : statusOverride === "active"
+            ? t(msg("Agent email resumed"))
+            : t(msg("Email settings saved"))
+      )
       void invalidate()
     },
     onError: (err) => {
@@ -327,14 +333,33 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
             >
               <div class="space-y-3">
                 <Show when={atLimit()}>
-                  <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-foreground">
+                  <div
+                    class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-foreground"
+                    data-testid="agent-email-limit-banner"
+                  >
                     <Show
                       when={(quota()?.limit ?? 0) === 0}
                       fallback={
-                        <T>
-                          You've reached your plan's agent email limit. Upgrade
-                          to Pro for up to 10 agent email addresses.
-                        </T>
+                        <Show
+                          when={
+                            quota()?.planKey === "pro" ||
+                            (quota()?.limit ?? 0) >= 10
+                          }
+                          fallback={
+                            <T>
+                              You've reached your plan's agent email limit.
+                              Upgrade to Pro for up to 10 agent email addresses,
+                              or remove an existing address.
+                            </T>
+                          }
+                        >
+                          {t(
+                            msg(
+                              "You've reached your plan's limit of {{limit}} agent email addresses. Remove an existing address to create a new one."
+                            ),
+                            { limit: quota()?.limit ?? 0 }
+                          )}
+                        </Show>
                       }
                     >
                       <T>
@@ -398,6 +423,26 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
                     <option value="anyone">{t(msg("Anyone"))}</option>
                   </select>
                 </div>
+
+                <Show when={policy() === "allowlist"}>
+                  <div class="space-y-1.5">
+                    <label
+                      for="agent-email-allowlist-create"
+                      class="block text-xs font-medium text-muted-foreground"
+                    >
+                      <T>Approved addresses or @domains (one per line)</T>
+                    </label>
+                    <textarea
+                      id="agent-email-allowlist-create"
+                      rows={3}
+                      value={allowlistText()}
+                      onInput={(e) => setAllowlistText(e.currentTarget.value)}
+                      placeholder={"teammate@omniaura.ai\n@omniaura.ai"}
+                      disabled={atLimit() || createMutation.isPending}
+                      class={inputClass}
+                    />
+                  </div>
+                </Show>
 
                 <Button
                   type="button"
@@ -603,27 +648,54 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
 
               <Show when={showSendTest()}>
                 <div class="space-y-2 rounded-xl border border-border bg-background p-3">
-                  <input
-                    type="email"
-                    value={testTo()}
-                    onInput={(e) => setTestTo(e.currentTarget.value)}
-                    placeholder="recipient@omniaura.ai"
-                    class={inputClass}
-                  />
-                  <input
-                    type="text"
-                    value={testSubject()}
-                    onInput={(e) => setTestSubject(e.currentTarget.value)}
-                    placeholder={t(msg("Subject"))}
-                    class={inputClass}
-                  />
-                  <textarea
-                    rows={3}
-                    value={testBody()}
-                    onInput={(e) => setTestBody(e.currentTarget.value)}
-                    placeholder={t(msg("Message body"))}
-                    class={inputClass}
-                  />
+                  <div class="space-y-1">
+                    <label
+                      for="agent-email-test-to"
+                      class="block text-xs font-medium text-muted-foreground"
+                    >
+                      <T>Recipient</T>
+                    </label>
+                    <input
+                      id="agent-email-test-to"
+                      type="email"
+                      value={testTo()}
+                      onInput={(e) => setTestTo(e.currentTarget.value)}
+                      placeholder="recipient@omniaura.ai"
+                      class={inputClass}
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label
+                      for="agent-email-test-subject"
+                      class="block text-xs font-medium text-muted-foreground"
+                    >
+                      <T>Subject</T>
+                    </label>
+                    <input
+                      id="agent-email-test-subject"
+                      type="text"
+                      value={testSubject()}
+                      onInput={(e) => setTestSubject(e.currentTarget.value)}
+                      placeholder={t(msg("Subject"))}
+                      class={inputClass}
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label
+                      for="agent-email-test-body"
+                      class="block text-xs font-medium text-muted-foreground"
+                    >
+                      <T>Message body</T>
+                    </label>
+                    <textarea
+                      id="agent-email-test-body"
+                      rows={3}
+                      value={testBody()}
+                      onInput={(e) => setTestBody(e.currentTarget.value)}
+                      placeholder={t(msg("Message body"))}
+                      class={inputClass}
+                    />
+                  </div>
                   <div class="flex justify-end gap-2">
                     <Button
                       type="button"
