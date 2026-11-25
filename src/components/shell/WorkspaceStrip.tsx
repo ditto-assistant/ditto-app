@@ -10,7 +10,8 @@ import { BrandIcon } from "@/components/shell/Brand"
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -189,49 +190,57 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
               </Show>
             </div>
           </Show>
-          <For each={groups()} keyed={(item) => item.key}>
-            {(group) => (
-              <div class="workspace-menu-group">
-                <Show when={group().label}>
-                  <div class="workspace-menu-label">{group().label}</div>
-                </Show>
-                <For each={group().items} keyed={(item) => item.alias}>
-                  {(graph) => (
-                    <DropdownMenuItem
-                      class="workspace-menu-item"
-                      aria-current={isCurrent(graph()) ? "true" : undefined}
-                      // Nested company graphs indent, matching the prod
-                      // switcher's hierarchy.
-                      style={{
-                        "padding-left": `${10 + Math.min(companyGraphDepth(graph()), 6) * 14}px`,
-                      }}
-                      onSelect={() => choose(graph())}
-                    >
-                      <BrandIcon name={workspaceIcon(graph())} />
-                      <span class="workspace-menu-text">
-                        <span class="workspace-menu-name">
-                          {workspaceLabel(graph())}
+          {/* The spaces are one set of mutually exclusive choices: radio
+              items, checked on the space you are in. */}
+          <DropdownMenuRadioGroup
+            value={directory.activeWorkspace()?.alias ?? ""}
+          >
+            <For each={groups()} keyed={(item) => item.key}>
+              {(group) => (
+                <div class="workspace-menu-group">
+                  <Show when={group().label}>
+                    <div class="workspace-menu-label">{group().label}</div>
+                  </Show>
+                  <For each={group().items} keyed={(item) => item.alias}>
+                    {(graph) => (
+                      <DropdownMenuRadioItem
+                        value={graph().alias}
+                        indicator="none"
+                        closeOnSelect
+                        class="workspace-menu-item"
+                        // Nested company graphs indent, matching the prod
+                        // switcher's hierarchy.
+                        style={{
+                          "padding-left": `${10 + Math.min(companyGraphDepth(graph()), 6) * 14}px`,
+                        }}
+                        onSelect={() => choose(graph())}
+                      >
+                        <BrandIcon name={workspaceIcon(graph())} />
+                        <span class="workspace-menu-text">
+                          <span class="workspace-menu-name">
+                            {workspaceLabel(graph())}
+                          </span>
+                          <Show when={workspaceDetail(graph())}>
+                            <small>{workspaceDetail(graph())}</small>
+                          </Show>
                         </span>
-                        <Show when={workspaceDetail(graph())}>
-                          <small>{workspaceDetail(graph())}</small>
+                        <Show when={!graph().isMain && !graph().canWrite}>
+                          <span class="workspace-menu-badge">Read-only</span>
                         </Show>
-                      </span>
-                      <Show when={!graph().isMain && !graph().canWrite}>
-                        <span class="workspace-menu-badge">Read-only</span>
-                      </Show>
-                      <Show when={isCurrent(graph())}>
-                        <BrandIcon
-                          name="check"
-                          class="workspace-menu-check"
-                          label="Current memory"
-                        />
-                      </Show>
-                    </DropdownMenuItem>
-                  )}
-                </For>
-              </div>
-            )}
-          </For>
+                        <Show when={isCurrent(graph())}>
+                          <BrandIcon
+                            name="check"
+                            class="workspace-menu-check"
+                            label="Current memory"
+                          />
+                        </Show>
+                      </DropdownMenuRadioItem>
+                    )}
+                  </For>
+                </div>
+              )}
+            </For>
+          </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
     </section>

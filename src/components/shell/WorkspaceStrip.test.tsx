@@ -147,10 +147,19 @@ describe("WorkspaceStrip", () => {
     expect(menu.getByText("Ada's notes")).toBeVisible()
     expect(menu.getByText("Read-only")).toBeVisible()
 
+    // One radio set: exactly the current space is checked.
+    expect(
+      menu.getByRole("menuitemradio", { name: /Personal Space/ })
+    ).toHaveAttribute("aria-checked", "true")
+    expect(
+      menu.getByRole("menuitemradio", { name: /Acme Ops/ })
+    ).toHaveAttribute("aria-checked", "false")
+    expect(menu.getAllByRole("menuitemradio")).toHaveLength(4)
+
     const iconFor = (label: string) =>
       menu
         .getByText(label)
-        .closest('[role="menuitem"]')
+        .closest('[role="menuitemradio"]')
         ?.querySelector("[data-v2-provided-icon]")
 
     expect(iconFor("Personal Space")).toHaveAttribute(

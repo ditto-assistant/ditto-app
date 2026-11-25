@@ -363,7 +363,7 @@ async function inspect(page) {
     const notificationControl = controlPair(".card-indicator-toggle")
     // The space menu opens from the sidebar's head (it left the top bar).
     const memorySelection = controlPair(
-      '.workspace-menu [role="menuitem"][aria-current="true"]'
+      '.workspace-menu [role="menuitemradio"][aria-checked="true"]'
     )
     const modelDiagnostics = [
       ...document.querySelectorAll("button,span,strong,div"),
