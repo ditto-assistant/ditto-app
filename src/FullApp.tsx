@@ -86,6 +86,7 @@ const DesktopEgressController = lazy(
 )
 
 const Login = lazy(() => import("@/components/Login"))
+const AuthAction = lazy(() => import("@/screens/AuthAction"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
@@ -298,6 +299,17 @@ const FullAppRouter = createRouter({
             <Layout class="login-layout">
               <Loading fallback={<PageLoader />}>
                 <Login />
+              </Loading>
+            </Layout>
+          ),
+        },
+
+        {
+          path: "/auth/action",
+          component: () => (
+            <Layout class="login-layout">
+              <Loading fallback={<PageLoader />}>
+                <AuthAction />
               </Loading>
             </Layout>
           ),

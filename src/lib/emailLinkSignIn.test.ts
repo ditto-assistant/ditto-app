@@ -3,12 +3,13 @@ import type { Auth } from "firebase/auth"
 
 const mocks = vi.hoisted(() => ({
   state: { isNativePlatform: false, isPWA: false },
+  remintActiveSession: vi.fn(async () => true),
   sendSignInLinkToEmail: vi.fn(
     async (_auth: unknown, _email: string, _settings: unknown) => {}
   ),
   signInWithEmailLink: vi.fn(
     async (_auth: unknown, _email: string, _href?: string) =>
-      ({ user: { uid: "new-uid" } }) as unknown
+      ({ user: { uid: "new-uid", emailVerified: true } }) as unknown
   ),
   getAdditionalUserInfo: vi.fn(
     (_result: unknown): { isNewUser: boolean } | null => ({ isNewUser: true })
@@ -25,8 +26,8 @@ const mocks = vi.hoisted(() => ({
   })),
 }))
 
-vi.mock("@/lib/platform", () => ({
-  getPlatformInfo: () => ({ isPWA: mocks.state.isPWA }),
+vi.mock("@/lib/sharedSession", () => ({
+  remintActiveSession: mocks.remintActiveSession,
 }))
 
 vi.mock("@capacitor/core", () => ({
@@ -49,8 +50,10 @@ import {
   EMAIL_LINK_DOMAIN,
   emailLinkActionCodeSettings,
   emailLinkSignInAvailable,
+  isNonProductionAuthHost,
   mapEmailLinkError,
   mapEmailLinkSendError,
+  passwordSignInAvailable,
   readPendingEmailLink,
   sendEmailSignInLink,
   stripEmailLinkParams,
@@ -113,14 +116,51 @@ describe("emailLinkSignInAvailable", () => {
     expect(emailLinkSignInAvailable()).toBe(false)
   })
 
-  it("is not offered in an installed web app, whose storage Mail's links never reach on iOS", () => {
+  it("is offered in an installed web app (PWA)", () => {
     mocks.state.isPWA = true
-    expect(emailLinkSignInAvailable()).toBe(false)
+    expect(emailLinkSignInAvailable()).toBe(true)
   })
 
   it("is not offered in the desktop app", () => {
     ;(window as { dittoDesktop?: unknown }).dittoDesktop = {}
     expect(emailLinkSignInAvailable()).toBe(false)
+  })
+})
+
+describe("passwordSignInAvailable", () => {
+  it("is disabled on production web and PWA origins", () => {
+    for (const host of [
+      "app.heyditto.ai",
+      "assistant.heyditto.ai",
+      "v2.heyditto.ai",
+    ]) {
+      setOrigin(`https://${host}`)
+      expect(isNonProductionAuthHost(host)).toBe(false)
+      expect(passwordSignInAvailable()).toBe(false)
+    }
+  })
+
+  it("stays enabled on preview, staging, and local hosts for minted QA accounts", () => {
+    for (const host of [
+      "pr-4104-app.heyditto.ai",
+      "staging-app.heyditto.ai",
+      "ditto-app-dev--pr4104-abc.web.app",
+      "localhost",
+      "127.0.0.1",
+    ]) {
+      expect(isNonProductionAuthHost(host)).toBe(true)
+      expect(passwordSignInAvailable(host)).toBe(true)
+    }
+  })
+
+  it("stays enabled in native shells and the desktop shell", () => {
+    setOrigin("https://app.heyditto.ai")
+    mocks.state.isNativePlatform = true
+    expect(passwordSignInAvailable()).toBe(true)
+
+    mocks.state.isNativePlatform = false
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {}
+    expect(passwordSignInAvailable()).toBe(true)
   })
 })
 
@@ -306,10 +346,26 @@ describe("completeEmailLinkSignIn", () => {
     // The refreshed token is what carries email_verified to the backend.
     expect(user.reload).toHaveBeenCalled()
     expect(user.getIdToken).toHaveBeenCalledWith(true)
+    expect(mocks.remintActiveSession).toHaveBeenCalledWith(user, {
+      forceRefresh: false,
+    })
     expect(result).toMatchObject({
       outcome: "reauthenticated",
       isNewUser: false,
     })
+  })
+
+  it("reloads and refreshes the ID token if signInWithEmailLink returns an unrefreshed user", async () => {
+    const reload = vi.fn(async () => {})
+    const getIdToken = vi.fn(async () => "fresh-token")
+    mocks.signInWithEmailLink.mockResolvedValueOnce({
+      user: { uid: "new-uid", emailVerified: false, reload, getIdToken },
+    })
+
+    await completeEmailLinkSignIn(signedInAuth(null), "jane@example.com", LINK)
+
+    expect(reload).toHaveBeenCalledOnce()
+    expect(getIdToken).toHaveBeenCalledWith(true)
   })
 
   it("links email sign-in to a signed-in account that only has a social provider", async () => {

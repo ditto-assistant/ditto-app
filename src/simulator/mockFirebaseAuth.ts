@@ -186,7 +186,12 @@ export const sendEmailVerification = async () => {}
 export const sendPasswordResetEmail = async () => {}
 export const sendSignInLinkToEmail = async () => {}
 export const applyActionCode = async () => {}
+export const checkActionCode = async () => ({
+  operation: "RECOVER_EMAIL",
+  data: { email: SIMULATOR_EMAIL },
+})
 export const confirmPasswordReset = async () => {}
+export const verifyPasswordResetCode = async () => SIMULATOR_EMAIL
 export const connectAuthEmulator = () => {}
 export const fetchSignInMethodsForEmail = async () => []
 export const getAdditionalUserInfo = () => null

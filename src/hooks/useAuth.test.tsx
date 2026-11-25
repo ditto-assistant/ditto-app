@@ -1548,3 +1548,50 @@ describe("AuthProvider shared roster enrollment", () => {
     expect(enrolledUIDs()).toEqual([])
   })
 })
+
+describe("refreshUser", () => {
+  beforeEach(() => {
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "pat@example.com",
+      emailVerified: false,
+    }
+    firebaseMocks.state.sessions = []
+    vi.clearAllMocks()
+  })
+
+  it("re-publishes the same Firebase User reference when emailVerified flips to true in place", async () => {
+    function VerificationProbe() {
+      const auth = useAuth()
+      return (
+        <div>
+          <span data-testid="verified">
+            {String(auth.user()?.emailVerified ?? false)}
+          </span>
+          <button type="button" onClick={() => auth.refreshUser()}>
+            Refresh
+          </button>
+        </div>
+      )
+    }
+
+    render(() => (
+      <AuthProvider>
+        <VerificationProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("verified")).toHaveTextContent("false")
+    )
+
+    // Firebase mutates the same User object during reload() without firing
+    // onAuthStateChanged.
+    firebaseMocks.auth.currentUser!.emailVerified = true
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("verified")).toHaveTextContent("true")
+    )
+  })
+})

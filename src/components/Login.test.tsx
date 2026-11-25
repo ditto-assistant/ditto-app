@@ -81,6 +81,7 @@ const mocks = vi.hoisted(() => ({
   nativeSignOut: vi.fn(),
   fetchRegionStatus: vi.fn(),
   addAccount: vi.fn(),
+  refreshUser: vi.fn(),
   sendSignInLinkToEmail: vi.fn(),
   signInWithEmailLink: vi.fn(),
   getAdditionalUserInfo: vi.fn(),
@@ -237,6 +238,7 @@ vi.mock("@/hooks/useAuth", () => ({
     activeAccountID: () => mocks.activeAccountID,
     switchAccount: mocks.switchAccount,
     addAccount: mocks.addAccount,
+    refreshUser: mocks.refreshUser,
   }),
 }))
 
@@ -371,6 +373,7 @@ describe("Login", () => {
       mocks.authUser = null
       return Promise.resolve()
     })
+    mocks.refreshUser.mockReset()
     mocks.sendSignInLinkToEmail.mockReset().mockResolvedValue(undefined)
     mocks.signInWithEmailLink.mockReset()
     mocks.getAdditionalUserInfo.mockReset().mockReturnValue({ isNewUser: true })
@@ -876,16 +879,13 @@ describe("Login", () => {
     ).toBeInTheDocument()
   })
 
-  it("shows a verification screen after email signup instead of opening terms", async () => {
+  it("shows a verification screen after native password signup instead of opening terms", async () => {
+    mocks.native = true
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
-    flush()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Use a password instead" })
-    )
     flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
@@ -932,7 +932,7 @@ describe("Login", () => {
     ).not.toBeInTheDocument()
     expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
     expect(mocks.sendEmailVerification).toHaveBeenCalledWith(mocks.authUser, {
-      url: `${window.location.origin}/login`,
+      url: "https://assistant.heyditto.ai/login",
       handleCodeInApp: false,
     })
     expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith(
@@ -990,16 +990,13 @@ describe("Login", () => {
     )
   })
 
-  it("signs out the unverified signup session when returning to login", async () => {
+  it("signs out the unverified native signup session when returning to login", async () => {
+    mocks.native = true
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
-    flush()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Use a password instead" })
-    )
     flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
@@ -1023,16 +1020,13 @@ describe("Login", () => {
     )
   })
 
-  it("keeps the unverified-login resend button on cooldown after signup", async () => {
+  it("keeps the unverified-login resend button on cooldown after native signup", async () => {
+    mocks.native = true
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
-    flush()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Use a password instead" })
-    )
     flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
@@ -1329,6 +1323,8 @@ describe("Login", () => {
       expect(mocks.signInWithEmailLink).not.toHaveBeenCalled()
       expect(mocks.addAccount).not.toHaveBeenCalled()
       expect(getIdToken).toHaveBeenCalledWith(true)
+      expect(mocks.refreshUser).toHaveBeenCalledOnce()
+      expect(mocks.sendEmailVerification).not.toHaveBeenCalled()
     })
 
     it("explains an expired link and returns to sign-in with the address filled in", async () => {
@@ -1400,8 +1396,9 @@ describe("Login", () => {
       toastError.mockRestore()
     })
 
-    it("keeps the password form in an installed web app", () => {
+    it("uses passwordless sign-up without password fields in an installed mobile PWA", async () => {
       mocks.platform.isPWA = true
+      mocks.platform.isMobile = true
       mocks.pathname = "/signup"
       render(() => <Login />)
 
@@ -1410,10 +1407,102 @@ describe("Login", () => {
       )
       flush()
 
-      expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument()
+      expect(screen.queryByLabelText(/^Password$/i)).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText(/Confirm password/i)
+      ).not.toBeInTheDocument()
       expect(
         screen.queryByRole("button", { name: "Use a password instead" })
       ).not.toBeInTheDocument()
+
+      fillInput("First Name", "Mobile")
+      fillInput("Last Name", "User")
+      fillInput("Email", "mobile@example.com")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with email" })
+      )
+      flush()
+
+      expect(
+        await screen.findByRole("heading", { name: "Check your email" })
+      ).toBeInTheDocument()
+      expect(mocks.sendSignInLinkToEmail).toHaveBeenCalledOnce()
+      expect(mocks.sendEmailVerification).not.toHaveBeenCalled()
+      expect(mocks.createUserWithEmailAndPassword).not.toHaveBeenCalled()
+    })
+
+    it("completes an opened sign-in link in an installed mobile PWA without sending a second verification email", async () => {
+      mocks.platform.isPWA = true
+      mocks.platform.isMobile = true
+      mocks.getUser.mockResolvedValue({ err: new Error("not found") })
+      rememberSentLink("pwa@example.com", {
+        firstName: "PWA",
+        lastName: "User",
+      })
+      signInFromLink("pwa@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.signInWithEmailLink).toHaveBeenCalledOnce()
+      expect(mocks.sendEmailVerification).not.toHaveBeenCalled()
+      expect(mocks.refreshUser).toHaveBeenCalledOnce()
+    })
+
+    it("removes password sign-in on production web and mobile PWA hosts", async () => {
+      const originalLocation = window.location
+      Object.defineProperty(window, "location", {
+        value: {
+          ...originalLocation,
+          hostname: "app.heyditto.ai",
+          origin: "https://app.heyditto.ai",
+          href: "https://app.heyditto.ai/login",
+          pathname: "/login",
+          search: "",
+        },
+        writable: true,
+        configurable: true,
+      })
+      try {
+        mocks.platform.isPWA = true
+        mocks.platform.isMobile = true
+        render(() => <Login />)
+
+        expect(screen.queryByLabelText(/^Password$/i)).not.toBeInTheDocument()
+        expect(
+          screen.queryByRole("button", { name: "Forgot your password?" })
+        ).not.toBeInTheDocument()
+        expect(
+          screen.queryByRole("button", { name: /^Sign in$/i })
+        ).not.toBeInTheDocument()
+
+        fillInput("Email", "prod@example.com")
+        fireEvent.click(
+          screen.getByRole("button", { name: "Email me a sign-in link" })
+        )
+        flush()
+
+        expect(
+          await screen.findByRole("heading", { name: "Check your email" })
+        ).toBeInTheDocument()
+        expect(mocks.sendSignInLinkToEmail).toHaveBeenCalledWith(
+          expect.anything(),
+          "prod@example.com",
+          expect.objectContaining({ handleCodeInApp: true })
+        )
+        expect(mocks.signInWithEmailAndPassword).not.toHaveBeenCalled()
+        expect(mocks.sendEmailVerification).not.toHaveBeenCalled()
+        expect(
+          screen.queryByText(/Forgot your password/i)
+        ).not.toBeInTheDocument()
+      } finally {
+        Object.defineProperty(window, "location", {
+          value: originalLocation,
+          writable: true,
+          configurable: true,
+        })
+      }
     })
 
     it("does not leave the form busy when an opened link cannot be processed", async () => {

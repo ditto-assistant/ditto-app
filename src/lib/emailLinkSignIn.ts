@@ -14,7 +14,8 @@ import {
 import { msg } from "@/i18n"
 import { PASSWORD_PROVIDER_ID } from "@/lib/authAccess"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
-import { getPlatformInfo } from "@/lib/platform"
+import { previewEnvironmentID } from "@/lib/previewEnvironment"
+import { remintActiveSession } from "@/lib/sharedSession"
 
 /**
  * Passwordless sign-in by emailed link (DITTO-2680).
@@ -60,19 +61,54 @@ export type PendingEmailLink = {
 }
 
 /**
- * Email links are offered in a browser tab only. A native shell, the desktop
- * app or an installed web app would receive the link in the system browser,
- * which would then hold the session instead of the app: an iOS home-screen
- * app keeps storage apart from Safari, where Mail opens links. The one-time
- * code (a later phase) covers those.
+ * Email links are offered in browser tabs and installed web apps (PWAs).
+ * Native mobile shells and the desktop Electron shell do not intercept the
+ * link directly into their session (desktop uses auth.heyditto.ai in the
+ * system browser; native shells need universal links or a one-time code).
  */
 export function emailLinkSignInAvailable(): boolean {
   return (
     typeof window !== "undefined" &&
     !Capacitor.isNativePlatform() &&
-    !window.dittoDesktop &&
-    !getPlatformInfo().isPWA
+    !window.dittoDesktop
   )
+}
+
+const PASSWORD_SIGNIN_HOST_SUFFIXES = [".web.app", ".firebaseapp.com"] as const
+const PASSWORD_SIGNIN_EXACT_HOSTS = new Set([
+  "localhost",
+  "127.0.0.1",
+  "[::1]",
+  "staging-app.heyditto.ai",
+])
+
+/**
+ * True for preview, staging, and local development origins where deterministic
+ * `@preview-test.heyditto.ai` QA accounts (which have no real email inbox)
+ * sign in with email and password.
+ */
+export function isNonProductionAuthHost(hostname?: string): boolean {
+  const raw =
+    hostname ?? (typeof window !== "undefined" ? window.location.hostname : "")
+  const host = raw.trim().toLowerCase()
+  if (!host) return false
+  if (previewEnvironmentID(host)) return true
+  if (PASSWORD_SIGNIN_EXACT_HOSTS.has(host)) return true
+  return PASSWORD_SIGNIN_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))
+}
+
+/**
+ * Password sign-in is retired on production web and installed web apps in
+ * favor of passwordless email links. It remains available only in native
+ * mobile shells, the desktop shell fallback, and non-production preview /
+ * staging / local hosts for minted QA test accounts.
+ */
+export function passwordSignInAvailable(hostname?: string): boolean {
+  if (typeof window === "undefined") return false
+  if (Capacitor.isNativePlatform()) return true
+  if (window.dittoDesktop) return true
+  if (import.meta.env.VITE_SIMULATOR === "true") return true
+  return isNonProductionAuthHost(hostname)
 }
 
 /**
@@ -272,6 +308,11 @@ export async function completeEmailLinkSignIn(
     // The ID token still says unverified until it is refreshed.
     await current.reload()
     await current.getIdToken(true)
+    // Firebase mutates the same User in place without firing onAuthStateChanged,
+    // so re-mint the shared cookie with the newly verified token directly.
+    await remintActiveSession(current, { forceRefresh: false }).catch(
+      () => undefined
+    )
     clearPendingEmailLink()
     return {
       user: current,
@@ -282,6 +323,13 @@ export async function completeEmailLinkSignIn(
   }
 
   const result = await signInWithEmailLink(auth, address, href)
+  // Opening a sign-in link proves ownership of the address. Ensure the user
+  // record and ID token carry `emailVerified: true` before any route gate or
+  // backend request runs so no secondary verification prompt can appear.
+  if (!result.user.emailVerified) {
+    await result.user.reload?.()
+    await result.user.getIdToken?.(true)
+  }
   clearPendingEmailLink()
   return {
     user: result.user,

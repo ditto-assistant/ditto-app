@@ -89,6 +89,7 @@ import {
   isSameEmail,
   mapEmailLinkError,
   mapEmailLinkSendError,
+  passwordSignInAvailable,
   readPendingEmailLink,
   sendEmailSignInLink,
   stripEmailLinkParams,
@@ -246,14 +247,21 @@ const LoginForm = (props: LoginFormProps) => {
   const t = useT()
   const navigate = useNavigate()
   const location = useLocation()
-  const { user: authUser, signOut, addAccount, switchAccount } = useAuth()
+  const {
+    user: authUser,
+    signOut,
+    addAccount,
+    switchAccount,
+    refreshUser,
+  } = useAuth()
   const pendingGoogleRedirect = hasPendingGoogleRedirect()
   const emailLinkEnabled = emailLinkSignInAvailable()
-  // An opened sign-in link, captured before anything rewrites the URL.
-  const incomingEmailLink =
-    emailLinkEnabled && isEmailSignInLink(auth, window.location.href)
-      ? window.location.href
-      : null
+  const passwordSignInEnabled = passwordSignInAvailable()
+  // An opened sign-in link, captured before anything rewrites the URL. Always
+  // honor a link that actually arrived here, even in an installed PWA.
+  const incomingEmailLink = isEmailSignInLink(auth, window.location.href)
+    ? window.location.href
+    : null
   const linkFromRedirect = takeLinkRedirect()
   const [email, setEmail] = createSignal("")
   const previewID = previewEnvironmentID(window.location.hostname)
@@ -293,9 +301,9 @@ const LoginForm = (props: LoginFormProps) => {
   const [emailLinkSentFor, setEmailLinkSentFor] = createSignal<
     "signup" | "signin"
   >("signin")
-  // Email sign-up sends a link by default; a password is the opt-in path.
-  const [usePasswordSignup, setUsePasswordSignup] =
-    createSignal(!emailLinkEnabled)
+  // Web and installed PWAs use passwordless sign-up exclusively; only shells
+  // that cannot receive email links fall back to password sign-up.
+  const usePasswordSignup = () => !emailLinkEnabled
   const emailLinkScreen = () =>
     emailLinkHref() !== null || emailLinkSentTo() !== ""
   // Desktop instant start between pressing it and its session arriving.
@@ -1202,6 +1210,12 @@ const LoginForm = (props: LoginFormProps) => {
     await sendEmailLink(email(), "signup")
   }
 
+  const handleEmailLinkSignIn = async (e?: Event) => {
+    if (e) e.preventDefault()
+    if (isAuthBusy()) return
+    await sendEmailLink(email(), "signin")
+  }
+
   const resendEmailLink = async (): Promise<number | null> => {
     const result = await sendEmailLink(emailLinkSentTo(), "resend")
     if (result === "sent") return EMAIL_LINK_RESEND_COOLDOWN_S
@@ -1272,6 +1286,11 @@ const LoginForm = (props: LoginFormProps) => {
     // The link has signed in. A failure from here on is in the profile step,
     // not the link, so it is not reported as a failed sign-in; once this
     // settles the redirect effect still takes the person into the app.
+    // Re-publish the refreshed user so route gates see emailVerified: true
+    // immediately even when the link verified an already-signed-in account
+    // in place (where Firebase does not re-fire onAuthStateChanged).
+    refreshUser?.()
+    setVerificationMessage("")
     leaveEmailLink()
     try {
       if (result.outcome === "linked") {
@@ -2172,7 +2191,9 @@ const LoginForm = (props: LoginFormProps) => {
                 >
                   <div class="space-y-2 rounded-md border border-border bg-muted/40 p-4">
                     <p class="text-sm text-muted-foreground">
-                      <T>Confirm this code on auth.heyditto.ai in your browser:</T>
+                      <T>
+                        Confirm this code on auth.heyditto.ai in your browser:
+                      </T>
                     </p>
                     <p
                       class="font-mono text-3xl font-semibold tracking-[0.3em]"
@@ -2218,769 +2239,794 @@ const LoginForm = (props: LoginFormProps) => {
               </div>
             }
           >
-          <Show
-            when={
-              previewID &&
-              !createdAccountEmail() &&
-              !isPasswordReset() &&
-              !emailLinkScreen()
-            }
-          >
-            <aside
-              class="rounded-md border border-border bg-muted/35 p-3 text-sm"
-              aria-label={t(msg("Preview test account"))}
-            >
-              <p>
-                <T>
-                  Test this preview with synthetic encrypted memories and
-                  agents. Your production-encrypted memories cannot open here.
-                </T>
-              </p>
-              <button
-                type="button"
-                class="mt-2 underline"
-                onClick={() => {
-                  setEmail(`pr${previewID}-encrypted@preview-test.heyditto.ai`)
-                  if (isCreatingAccount()) switchMode("signin")
-                  setEmailSignupMode(true)
-                }}
-              >
-                <T>Use encrypted test account</T>
-              </button>
-              <p class="mt-1 text-xs text-muted-foreground">
-                <T>
-                  Get the shared test password and account readiness from{" "}
-                  <a
-                    class="underline"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    href={`https://github.com/ditto-assistant/ditto-app/pull/${previewID}#discussion_bucket`}
-                  >
-                    this preview's PR comments
-                  </a>
-                  .
-                </T>
-              </p>
-            </aside>
-          </Show>
-          <Show
-            when={
-              !createdAccountEmail() &&
-              !isPasswordReset() &&
-              pendingLink() === null &&
-              !microsoftLinkUser() &&
-              !emailLinkScreen()
-            }
-          >
-            <SignedInAccountsList
-              disabled={isSubmitting() || socialProviderLoading() !== null}
-              onSessionEnded={(account) => {
-                if (account.email) setEmail(account.email)
-              }}
-            />
-            {/* Desktop instant start (DITTO-3077) leads; the usual card
-                follows for anyone with an account. Nothing renders outside
-                the desktop app or while the backend flag is off. */}
-            <DesktopInstantStart
-              disabled={isAuthBusy()}
-              creatingAccount={isCreatingAccount()}
-              onRunningChange={setInstantStartRunning}
-              onSession={(session, signal) =>
-                handleBittensorSession(
-                  session,
-                  "bittensor_instant_start",
-                  signal
-                )
+            <Show
+              when={
+                previewID &&
+                !createdAccountEmail() &&
+                !isPasswordReset() &&
+                !emailLinkScreen()
               }
-            />
-          </Show>
-          <Switch>
-            <Match when={emailLinkHref() !== null && !emailLinkNeedsEmail()}>
-              <p
-                role="status"
-                class="text-center text-sm text-muted-foreground"
+            >
+              <aside
+                class="rounded-md border border-border bg-muted/35 p-3 text-sm"
+                aria-label={t(msg("Preview test account"))}
               >
-                <T>Signing in...</T>
-              </p>
-            </Match>
-            <Match when={emailLinkHref() !== null}>
-              <EmailLinkConfirm
-                initialEmail={email()}
-                busy={isCompletingEmailLink()}
-                onConfirm={(address) => void finishEmailLink(address)}
-                onCancel={leaveEmailLink}
-              />
-            </Match>
-            <Match when={emailLinkSentTo()}>
-              <EmailLinkSent
-                email={emailLinkSentTo()}
-                busy={isAuthBusy()}
-                onResend={resendEmailLink}
-                inboxEvent={
-                  emailLinkSentFor() === "signup"
-                    ? "signup_open_inbox"
-                    : "login_open_inbox"
-                }
-                onUseDifferentEmail={() => {
-                  // The address and names typed for the old one stay behind
-                  // otherwise, on a computer that may be shared.
-                  clearPendingEmailLink()
-                  setEmailLinkSentTo("")
-                }}
-              />
-            </Match>
-            <Match when={microsoftLinkUser()}>
-              <div class="space-y-4" role="status">
-                <p class="text-sm text-muted-foreground">
+                <p>
                   <T>
-                    Confirm the connection so you can use this method next time.
+                    Test this preview with synthetic encrypted memories and
+                    agents. Your production-encrypted memories cannot open here.
                   </T>
                 </p>
-                <Button
+                <button
                   type="button"
-                  class="h-11 w-full font-semibold"
-                  disabled={isLinkingMicrosoft() || isAuthBusy()}
-                  onClick={() => void finishMicrosoftLink()}
-                >
-                  {isLinkingMicrosoft() ? (
-                    <T>Connecting...</T>
-                  ) : (
-                    <T>
-                      Link <Var>{linkProviderLabel()}</Var>
-                    </T>
-                  )}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  class="w-full"
-                  disabled={isLinkingMicrosoft() || isAuthBusy()}
+                  class="mt-2 underline"
                   onClick={() => {
-                    setMicrosoftLinkUser(null)
-                    setPendingLink(null)
-                    navigate(redirectTo())
+                    setEmail(
+                      `pr${previewID}-encrypted@preview-test.heyditto.ai`
+                    )
+                    if (isCreatingAccount()) switchMode("signin")
+                    setEmailSignupMode(true)
                   }}
                 >
-                  <T>Continue without linking</T>
-                </Button>
-              </div>
-            </Match>
-            <Match when={pendingLink()}>
-              <div class="space-y-4">
-                <p class="break-all text-center text-sm font-medium text-foreground">
-                  {pendingLink()?.email}
-                </p>
-                <p class="text-center text-sm text-muted-foreground">
+                  <T>Use encrypted test account</T>
+                </button>
+                <p class="mt-1 text-xs text-muted-foreground">
                   <T>
-                    Sign in to your existing account to add{" "}
-                    <Var>{linkProviderLabel()}</Var>.
+                    Get the shared test password and account readiness from{" "}
+                    <a
+                      class="underline"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      href={`https://github.com/ditto-assistant/ditto-app/pull/${previewID}#discussion_bucket`}
+                    >
+                      this preview's PR comments
+                    </a>
+                    .
                   </T>
                 </p>
-                <Show when={linkAccountMismatch()}>
-                  <p role="alert" class="text-center text-sm text-destructive">
+              </aside>
+            </Show>
+            <Show
+              when={
+                !createdAccountEmail() &&
+                !isPasswordReset() &&
+                pendingLink() === null &&
+                !microsoftLinkUser() &&
+                !emailLinkScreen()
+              }
+            >
+              <SignedInAccountsList
+                disabled={isSubmitting() || socialProviderLoading() !== null}
+                onSessionEnded={(account) => {
+                  if (account.email) setEmail(account.email)
+                }}
+              />
+              {/* Desktop instant start (DITTO-3077) leads; the usual card
+                follows for anyone with an account. Nothing renders outside
+                the desktop app or while the backend flag is off. */}
+              <DesktopInstantStart
+                disabled={isAuthBusy()}
+                creatingAccount={isCreatingAccount()}
+                onRunningChange={setInstantStartRunning}
+                onSession={(session, signal) =>
+                  handleBittensorSession(
+                    session,
+                    "bittensor_instant_start",
+                    signal
+                  )
+                }
+              />
+            </Show>
+            <Switch>
+              <Match when={emailLinkHref() !== null && !emailLinkNeedsEmail()}>
+                <p
+                  role="status"
+                  class="text-center text-sm text-muted-foreground"
+                >
+                  <T>Signing in...</T>
+                </p>
+              </Match>
+              <Match when={emailLinkHref() !== null}>
+                <EmailLinkConfirm
+                  initialEmail={email()}
+                  busy={isCompletingEmailLink()}
+                  onConfirm={(address) => void finishEmailLink(address)}
+                  onCancel={leaveEmailLink}
+                />
+              </Match>
+              <Match when={emailLinkSentTo()}>
+                <EmailLinkSent
+                  email={emailLinkSentTo()}
+                  busy={isAuthBusy()}
+                  onResend={resendEmailLink}
+                  showPasswordResetHint={passwordSignInEnabled}
+                  inboxEvent={
+                    emailLinkSentFor() === "signup"
+                      ? "signup_open_inbox"
+                      : "login_open_inbox"
+                  }
+                  onUseDifferentEmail={() => {
+                    // The address and names typed for the old one stay behind
+                    // otherwise, on a computer that may be shared.
+                    clearPendingEmailLink()
+                    setEmailLinkSentTo("")
+                  }}
+                />
+              </Match>
+              <Match when={microsoftLinkUser()}>
+                <div class="space-y-4" role="status">
+                  <p class="text-sm text-muted-foreground">
                     <T>
-                      That sign-in didn't match the verified account. Try again
-                      with the email above.
+                      Confirm the connection so you can use this method next
+                      time.
                     </T>
                   </p>
-                </Show>
-                <Show when={!linkEmailMode() && linkMethods().length === 0}>
-                  <p class="text-center text-xs leading-5 text-muted-foreground">
+                  <Button
+                    type="button"
+                    class="h-11 w-full font-semibold"
+                    disabled={isLinkingMicrosoft() || isAuthBusy()}
+                    onClick={() => void finishMicrosoftLink()}
+                  >
+                    {isLinkingMicrosoft() ? (
+                      <T>Connecting...</T>
+                    ) : (
+                      <T>
+                        Link <Var>{linkProviderLabel()}</Var>
+                      </T>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    class="w-full"
+                    disabled={isLinkingMicrosoft() || isAuthBusy()}
+                    onClick={() => {
+                      setMicrosoftLinkUser(null)
+                      setPendingLink(null)
+                      navigate(redirectTo())
+                    }}
+                  >
+                    <T>Continue without linking</T>
+                  </Button>
+                </div>
+              </Match>
+              <Match when={pendingLink()}>
+                <div class="space-y-4">
+                  <p class="break-all text-center text-sm font-medium text-foreground">
+                    {pendingLink()?.email}
+                  </p>
+                  <p class="text-center text-sm text-muted-foreground">
                     <T>
-                      We can't tell which methods are linked. Choose one you've
-                      used before.
+                      Sign in to your existing account to add{" "}
+                      <Var>{linkProviderLabel()}</Var>.
                     </T>
                   </p>
-                </Show>
-                <Show
-                  when={linkEmailMode()}
-                  fallback={
-                    <div class="flex flex-col gap-2 sm:gap-3">
-                      <For each={linkChoices()}>
-                        {(option) => (
+                  <Show when={linkAccountMismatch()}>
+                    <p
+                      role="alert"
+                      class="text-center text-sm text-destructive"
+                    >
+                      <T>
+                        That sign-in didn't match the verified account. Try
+                        again with the email above.
+                      </T>
+                    </p>
+                  </Show>
+                  <Show when={!linkEmailMode() && linkMethods().length === 0}>
+                    <p class="text-center text-xs leading-5 text-muted-foreground">
+                      <T>
+                        We can't tell which methods are linked. Choose one
+                        you've used before.
+                      </T>
+                    </p>
+                  </Show>
+                  <Show
+                    when={linkEmailMode()}
+                    fallback={
+                      <div class="flex flex-col gap-2 sm:gap-3">
+                        <For each={linkChoices()}>
+                          {(option) => (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+                              onClick={option.onClick}
+                              aria-label={option.ariaLabel}
+                              disabled={isAuthBusy()}
+                            >
+                              <Dynamic
+                                component={option.icon}
+                                class="h-4 w-4"
+                              />
+                              {socialProviderLoading() === option.loadingKey
+                                ? t(msg("Opening {{label}}..."), {
+                                    label: option.label,
+                                  })
+                                : t(msg("Continue with {{label}}"), {
+                                    label: option.label,
+                                  })}
+                            </Button>
+                          )}
+                        </For>
+                        <Show
+                          when={
+                            linkMethods().length === 0 ||
+                            linkMethods().includes("password")
+                          }
+                        >
                           <Button
                             type="button"
                             variant="outline"
                             class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-                            onClick={option.onClick}
-                            aria-label={option.ariaLabel}
+                            onClick={() => {
+                              if (!passwordSignInEnabled && emailLinkEnabled) {
+                                const pendingEmail = pendingLink()?.email ?? ""
+                                if (pendingEmail) {
+                                  void sendEmailLink(pendingEmail, "signin")
+                                }
+                                return
+                              }
+                              setLinkEmailMode(true)
+                            }}
                             disabled={isAuthBusy()}
                           >
-                            <Dynamic component={option.icon} class="h-4 w-4" />
-                            {socialProviderLoading() === option.loadingKey
-                              ? t(msg("Opening {{label}}..."), {
-                                  label: option.label,
-                                })
-                              : t(msg("Continue with {{label}}"), {
-                                  label: option.label,
-                                })}
+                            <Mail class="h-4 w-4" />
+                            <T>Continue with email</T>
                           </Button>
-                        )}
-                      </For>
-                      <Show
-                        when={
-                          linkMethods().length === 0 ||
-                          linkMethods().includes("password")
-                        }
+                        </Show>
+                      </div>
+                    }
+                  >
+                    <form onSubmit={handleSignIn} class="space-y-4">
+                      <PasswordInput
+                        id="link-password"
+                        label={t(msg("Password"))}
+                        placeholder={t(msg("Password"))}
+                        value={password()}
+                        onInput={(e) => setPassword(e.currentTarget.value)}
+                        showPassword={showPassword()}
+                        togglePasswordVisibility={togglePasswordVisibility}
+                        autoComplete="current-password"
+                        disabled={isAuthBusy()}
+                        required
+                      />
+                      <Button
+                        type="submit"
+                        class="h-11 w-full font-semibold"
+                        disabled={isAuthBusy()}
                       >
-                        <Button
-                          type="button"
-                          variant="outline"
-                          class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-                          onClick={() => setLinkEmailMode(true)}
-                          disabled={isAuthBusy()}
-                        >
-                          <Mail class="h-4 w-4" />
-                          <T>Continue with email</T>
-                        </Button>
-                      </Show>
-                    </div>
-                  }
-                >
-                  <form onSubmit={handleSignIn} class="space-y-4">
-                    <PasswordInput
-                      id="link-password"
-                      label={t(msg("Password"))}
-                      placeholder={t(msg("Password"))}
-                      value={password()}
-                      onInput={(e) => setPassword(e.currentTarget.value)}
-                      showPassword={showPassword()}
-                      togglePasswordVisibility={togglePasswordVisibility}
-                      autoComplete="current-password"
-                      disabled={isAuthBusy()}
-                      required
-                    />
-                    <Button
-                      type="submit"
-                      class="h-11 w-full font-semibold"
-                      disabled={isAuthBusy()}
-                    >
-                      <T>Sign in and link</T>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      class="w-full"
-                      disabled={isAuthBusy()}
-                      onClick={() => setLinkEmailMode(false)}
-                    >
-                      <T>Other sign-in methods</T>
-                    </Button>
-                  </form>
-                </Show>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  class="w-full"
-                  disabled={isAuthBusy()}
-                  onClick={() => {
-                    setPendingLink(null)
-                    setPendingCred(null)
-                    setLinkEmailMode(false)
-                    setLinkAccountMismatch(false)
-                  }}
-                >
-                  {linkAccountMismatch() ? (
-                    <T>Continue without linking</T>
-                  ) : (
-                    <T>Back to sign in</T>
-                  )}
-                </Button>
-              </div>
-            </Match>
-            {/* Email signup success */}
-            <Match when={createdAccountEmail()}>
-              <div class="space-y-4 text-center sm:space-y-5">
-                <div class="mx-auto flex size-12 items-center justify-center rounded-lg border bg-muted/50 text-primary sm:size-14">
-                  <MailCheck class="size-6 sm:size-7" aria-hidden="true" />
-                </div>
-                <div class="space-y-2">
-                  <h2 class="text-lg font-semibold text-foreground">
-                    <T>Account created</T>
-                  </h2>
-                  <p class="text-sm leading-6 text-muted-foreground">
-                    <T>Check</T>{" "}
-                    <span class="font-medium text-foreground">
-                      {createdAccountEmail()}
-                    </span>{" "}
-                    <T>
-                      for a verification link. It can take a minute to arrive.
-                      Verify your email before signing in to Ditto.
-                    </T>
-                  </p>
-                </div>
-                <nav
-                  aria-label={t(msg("Open your inbox"))}
-                  class="flex flex-wrap justify-center gap-2"
-                >
-                  <For each={emailInboxLinks(createdAccountEmail() ?? "")}>
-                    {(inbox) => (
-                      <a
-                        href={inbox.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={t(msg("Open {{provider}}"), {
-                          provider: inbox.name,
-                        })}
-                        class={cn(
-                          buttonVariants({ variant: "outline" }),
-                          "h-11 gap-1.5 rounded-full px-4 text-sm font-semibold"
-                        )}
-                        onClick={() =>
-                          track("signup_open_inbox", { provider: inbox.id })
-                        }
+                        <T>Sign in and link</T>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        class="w-full"
+                        disabled={isAuthBusy()}
+                        onClick={() => setLinkEmailMode(false)}
                       >
-                        {inbox.name}
-                        <ExternalLink class="size-3.5" aria-hidden="true" />
-                      </a>
+                        <T>Other sign-in methods</T>
+                      </Button>
+                    </form>
+                  </Show>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    class="w-full"
+                    disabled={isAuthBusy()}
+                    onClick={() => {
+                      setPendingLink(null)
+                      setPendingCred(null)
+                      setLinkEmailMode(false)
+                      setLinkAccountMismatch(false)
+                    }}
+                  >
+                    {linkAccountMismatch() ? (
+                      <T>Continue without linking</T>
+                    ) : (
+                      <T>Back to sign in</T>
                     )}
-                  </For>
-                </nav>
-                <Button
-                  type="button"
-                  variant="outline"
-                  class="h-11 w-full rounded-lg text-base font-semibold sm:h-12"
-                  onClick={handleResendVerification}
-                  disabled={verificationResendDisabled()}
-                >
-                  {verificationResendButtonLabel(t(msg("Resend email")))}
-                </Button>
-                <Button
-                  type="button"
-                  class="h-11 w-full rounded-lg text-base font-semibold sm:h-12"
-                  onClick={() => void handleBackToLoginAfterSignup()}
-                >
-                  <T>Back to login</T>
-                </Button>
-              </div>
-            </Match>
-
-            {/* Password reset success */}
-            <Match when={isPasswordReset() && resetEmailSent()}>
-              <div class="space-y-4 text-center">
-                <div class="mx-auto flex size-14 items-center justify-center rounded-full border border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]">
-                  <CheckCircle class="size-7" />
+                  </Button>
                 </div>
-                <h3 class="text-lg font-semibold text-foreground">
-                  <T>Email sent</T>
-                </h3>
-                <p class="text-sm text-muted-foreground">
-                  {/* One key, one sentence: the inline element becomes a
+              </Match>
+              {/* Email signup success */}
+              <Match when={createdAccountEmail()}>
+                <div class="space-y-4 text-center sm:space-y-5">
+                  <div class="mx-auto flex size-12 items-center justify-center rounded-lg border bg-muted/50 text-primary sm:size-14">
+                    <MailCheck class="size-6 sm:size-7" aria-hidden="true" />
+                  </div>
+                  <div class="space-y-2">
+                    <h2 class="text-lg font-semibold text-foreground">
+                      <T>Account created</T>
+                    </h2>
+                    <p class="text-sm leading-6 text-muted-foreground">
+                      <T>Check</T>{" "}
+                      <span class="font-medium text-foreground">
+                        {createdAccountEmail()}
+                      </span>{" "}
+                      <T>
+                        for a verification link. It can take a minute to arrive.
+                        Verify your email before signing in to Ditto.
+                      </T>
+                    </p>
+                  </div>
+                  <nav
+                    aria-label={t(msg("Open your inbox"))}
+                    class="flex flex-wrap justify-center gap-2"
+                  >
+                    <For each={emailInboxLinks(createdAccountEmail() ?? "")}>
+                      {(inbox) => (
+                        <a
+                          href={inbox.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={t(msg("Open {{provider}}"), {
+                            provider: inbox.name,
+                          })}
+                          class={cn(
+                            buttonVariants({ variant: "outline" }),
+                            "h-11 gap-1.5 rounded-full px-4 text-sm font-semibold"
+                          )}
+                          onClick={() =>
+                            track("signup_open_inbox", { provider: inbox.id })
+                          }
+                        >
+                          {inbox.name}
+                          <ExternalLink class="size-3.5" aria-hidden="true" />
+                        </a>
+                      )}
+                    </For>
+                  </nav>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    class="h-11 w-full rounded-lg text-base font-semibold sm:h-12"
+                    onClick={handleResendVerification}
+                    disabled={verificationResendDisabled()}
+                  >
+                    {verificationResendButtonLabel(t(msg("Resend email")))}
+                  </Button>
+                  <Button
+                    type="button"
+                    class="h-11 w-full rounded-lg text-base font-semibold sm:h-12"
+                    onClick={() => void handleBackToLoginAfterSignup()}
+                  >
+                    <T>Back to login</T>
+                  </Button>
+                </div>
+              </Match>
+
+              {/* Password reset success */}
+              <Match when={isPasswordReset() && resetEmailSent()}>
+                <div class="space-y-4 text-center">
+                  <div class="mx-auto flex size-14 items-center justify-center rounded-full border border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]">
+                    <CheckCircle class="size-7" />
+                  </div>
+                  <h3 class="text-lg font-semibold text-foreground">
+                    <T>Email sent</T>
+                  </h3>
+                  <p class="text-sm text-muted-foreground">
+                    {/* One key, one sentence: the inline element becomes a
                       movable {0} slot so verb-final locales can reposition
                       the address. */}
-                  <T>
-                    We&apos;ve sent a password reset link to{" "}
-                    <strong>{email()}</strong>. Check your inbox and follow the
-                    instructions to reset your password.
-                  </T>
-                </p>
+                    <T>
+                      We&apos;ve sent a password reset link to{" "}
+                      <strong>{email()}</strong>. Check your inbox and follow
+                      the instructions to reset your password.
+                    </T>
+                  </p>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setIsPasswordReset(false)
+                      setResetEmailSent(false)
+                      setEmail("")
+                    }}
+                    class="w-full"
+                  >
+                    <T>Back to Sign In</T>
+                  </Button>
+                </div>
+              </Match>
+
+              {/* Password reset form */}
+              <Match when={isPasswordReset()}>
+                <form
+                  onSubmit={handlePasswordReset}
+                  class="space-y-4 sm:space-y-5"
+                >
+                  <div class="space-y-2">
+                    <label
+                      for="login-reset-email"
+                      class="text-sm font-medium text-foreground"
+                    >
+                      <T>Email</T>
+                    </label>
+                    <Input
+                      id="login-reset-email"
+                      type="email"
+                      placeholder="you@example.com"
+                      value={email()}
+                      onInput={(e) => setEmail(e.currentTarget.value)}
+                      autocomplete="email"
+                      disabled={isAuthBusy()}
+                      class="h-11 rounded-md bg-input px-3 shadow-none"
+                      required
+                    />
+                  </div>
+                  <div class="pt-2">
+                    <Button
+                      type="submit"
+                      disabled={isAuthBusy()}
+                      class="h-11 w-full rounded-md font-semibold"
+                    >
+                      {isSubmitting() ? (
+                        <T>Sending reset link...</T>
+                      ) : (
+                        <T>Send reset link</T>
+                      )}
+                    </Button>
+                  </div>
+                </form>
                 <Button
-                  variant="outline"
-                  onClick={() => {
-                    setIsPasswordReset(false)
-                    setResetEmailSent(false)
-                    setEmail("")
-                  }}
+                  variant="ghost"
+                  onClick={() => setIsPasswordReset(false)}
+                  disabled={isAuthBusy()}
                   class="w-full"
                 >
                   <T>Back to Sign In</T>
                 </Button>
-              </div>
-            </Match>
+              </Match>
 
-            {/* Password reset form */}
-            <Match when={isPasswordReset()}>
-              <form
-                onSubmit={handlePasswordReset}
-                class="space-y-4 sm:space-y-5"
-              >
-                <div class="space-y-2">
-                  <label
-                    for="login-reset-email"
-                    class="text-sm font-medium text-foreground"
-                  >
-                    <T>Email</T>
-                  </label>
-                  <Input
-                    id="login-reset-email"
-                    type="email"
-                    placeholder="you@example.com"
-                    value={email()}
-                    onInput={(e) => setEmail(e.currentTarget.value)}
-                    autocomplete="email"
-                    disabled={isAuthBusy()}
-                    class="h-11 rounded-md bg-input px-3 shadow-none"
-                    required
-                  />
-                </div>
-                <div class="pt-2">
-                  <Button
-                    type="submit"
-                    disabled={isAuthBusy()}
-                    class="h-11 w-full rounded-md font-semibold"
-                  >
-                    {isSubmitting() ? (
-                      <T>Sending reset link...</T>
-                    ) : (
-                      <T>Send reset link</T>
-                    )}
-                  </Button>
-                </div>
-              </form>
-              <Button
-                variant="ghost"
-                onClick={() => setIsPasswordReset(false)}
-                disabled={isAuthBusy()}
-                class="w-full"
-              >
-                <T>Back to Sign In</T>
-              </Button>
-            </Match>
-
-            {/* Sign in/Sign up form (default) */}
-            <Match when={true}>
-              {/* Create-account leads with the one-tap providers; Email is
+              {/* Sign in/Sign up form (default) */}
+              <Match when={true}>
+                {/* Create-account leads with the one-tap providers; Email is
                   just another option. Picking it slides this list up and out
                   and reveals the form below — the back button reverses it.
                   Both collapsibles share one wrapper so the collapsed one
                   doesn't claim its own space-y gap. */}
-              <div>
-                <Show when={isCreatingAccount()}>
-                  <Collapsible open={!emailSignupMode()}>
-                    <div class="flex flex-col gap-2 sm:gap-3">
-                      <SocialProviderList />
-                      <BittensorSignInButton
-                        disabled={isAuthBusy()}
-                        onSession={handleBittensorSession}
-                      />
-                      <Button
-                        variant="outline"
-                        class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-                        onClick={enterEmailSignup}
-                        aria-label={t(msg("Sign up with email"))}
-                        disabled={isAuthBusy()}
-                      >
-                        <Mail class="h-4 w-4" />
-                        <T>Email</T>
-                      </Button>
-                    </div>
-                  </Collapsible>
-                </Show>
-
-                <Collapsible open={!isCreatingAccount() || emailSignupMode()}>
+                <div>
                   <Show when={isCreatingAccount()}>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      class="-ml-2 mb-3 text-muted-foreground"
-                      onClick={exitEmailSignup}
-                    >
-                      <ArrowLeft class="h-4 w-4" />
-                      <T>All sign-up options</T>
-                    </Button>
-                  </Show>
-                  <form
-                    onSubmit={
-                      !isCreatingAccount()
-                        ? handleSignIn
-                        : usePasswordSignup()
-                          ? handleSignUpClick
-                          : handleEmailLinkSignUp
-                    }
-                  >
-                    <Show when={isCreatingAccount()}>
-                      <div class="mb-4 grid grid-cols-2 gap-3 sm:mb-5 sm:gap-4">
-                        <div class="space-y-2">
-                          <label
-                            for="login-first-name"
-                            class="text-sm font-medium text-foreground"
-                          >
-                            <T>First name</T>
-                          </label>
-                          <Input
-                            id="login-first-name"
-                            type="text"
-                            placeholder={t(msg("Jane"))}
-                            value={firstName()}
-                            onInput={(e) => setFirstName(e.currentTarget.value)}
-                            autocomplete="given-name"
-                            disabled={isAuthBusy()}
-                            class="h-11 rounded-md bg-input px-3 shadow-none"
-                            required
-                          />
-                        </div>
-                        <div class="space-y-2">
-                          <label
-                            for="login-last-name"
-                            class="text-sm font-medium text-foreground"
-                          >
-                            <T>Last name</T>
-                          </label>
-                          <Input
-                            id="login-last-name"
-                            type="text"
-                            placeholder={t(msg("Doe"))}
-                            value={lastName()}
-                            onInput={(e) => setLastName(e.currentTarget.value)}
-                            autocomplete="family-name"
-                            disabled={isAuthBusy()}
-                            class="h-11 rounded-md bg-input px-3 shadow-none"
-                            required
-                          />
-                        </div>
-                      </div>
-                    </Show>
-
-                    <div class="space-y-[clamp(0.75rem,2dvh,1.25rem)]">
-                      <div class="space-y-2">
-                        <label
-                          for="login-email"
-                          class="text-sm font-medium text-foreground"
-                        >
-                          <T>Email</T>
-                        </label>
-                        <Input
-                          id="login-email"
-                          type="email"
-                          placeholder="you@example.com"
-                          value={email()}
-                          onInput={(e) => setEmail(e.currentTarget.value)}
-                          autocomplete="email"
+                    <Collapsible open={!emailSignupMode()}>
+                      <div class="flex flex-col gap-2 sm:gap-3">
+                        <SocialProviderList />
+                        <BittensorSignInButton
                           disabled={isAuthBusy()}
-                          class="h-11 rounded-md bg-input px-3 shadow-none"
-                          required
+                          onSession={handleBittensorSession}
                         />
-                      </div>
-
-                      <Show when={!isCreatingAccount() || usePasswordSignup()}>
-                        <PasswordInput
-                          id="login-password"
-                          label={t(msg("Password"))}
-                          placeholder={t(msg("Password"))}
-                          value={password()}
-                          onInput={(e) => setPassword(e.currentTarget.value)}
-                          showPassword={showPassword()}
-                          togglePasswordVisibility={togglePasswordVisibility}
-                          autoComplete={
-                            isCreatingAccount()
-                              ? "new-password"
-                              : "current-password"
-                          }
-                          disabled={isAuthBusy()}
-                          required
-                        />
-                      </Show>
-
-                      <Show when={isCreatingAccount() && usePasswordSignup()}>
-                        <PasswordInput
-                          id="login-retype-password"
-                          label={t(msg("Confirm password"))}
-                          placeholder={t(msg("Confirm password"))}
-                          value={retypePassword()}
-                          onInput={(e) =>
-                            setRetypePassword(e.currentTarget.value)
-                          }
-                          showPassword={showRetypePassword()}
-                          togglePasswordVisibility={() =>
-                            setShowRetypePassword(!showRetypePassword())
-                          }
-                          autoComplete="new-password"
-                          disabled={isAuthBusy()}
-                          required
-                        />
-                      </Show>
-
-                      <div class="pt-1 sm:pt-2">
                         <Button
-                          type="submit"
+                          variant="outline"
+                          class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+                          onClick={enterEmailSignup}
+                          aria-label={t(msg("Sign up with email"))}
                           disabled={isAuthBusy()}
-                          class="h-11 w-full rounded-md font-semibold"
                         >
-                          {isSubmitting() ? (
-                            !isCreatingAccount() ? (
-                              <T>Signing in...</T>
-                            ) : usePasswordSignup() ? (
-                              <T>Creating account...</T>
-                            ) : (
-                              <T>Sending link...</T>
-                            )
-                          ) : !isCreatingAccount() ? (
-                            <T>Sign in</T>
-                          ) : usePasswordSignup() ? (
-                            <T>Create account</T>
-                          ) : (
-                            <T>Continue with email</T>
-                          )}
+                          <Mail class="h-4 w-4" />
+                          <T>Email</T>
                         </Button>
-                        <Show when={emailLinkEnabled && !isCreatingAccount()}>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            class="mt-2 h-11 w-full rounded-md font-medium shadow-none"
+                      </div>
+                    </Collapsible>
+                  </Show>
+
+                  <Collapsible open={!isCreatingAccount() || emailSignupMode()}>
+                    <Show when={isCreatingAccount()}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="-ml-2 mb-3 text-muted-foreground"
+                        onClick={exitEmailSignup}
+                      >
+                        <ArrowLeft class="h-4 w-4" />
+                        <T>All sign-up options</T>
+                      </Button>
+                    </Show>
+                    <form
+                      onSubmit={
+                        !isCreatingAccount()
+                          ? passwordSignInEnabled
+                            ? handleSignIn
+                            : handleEmailLinkSignIn
+                          : usePasswordSignup()
+                            ? handleSignUpClick
+                            : handleEmailLinkSignUp
+                      }
+                    >
+                      <Show when={isCreatingAccount()}>
+                        <div class="mb-4 grid grid-cols-2 gap-3 sm:mb-5 sm:gap-4">
+                          <div class="space-y-2">
+                            <label
+                              for="login-first-name"
+                              class="text-sm font-medium text-foreground"
+                            >
+                              <T>First name</T>
+                            </label>
+                            <Input
+                              id="login-first-name"
+                              type="text"
+                              placeholder={t(msg("Jane"))}
+                              value={firstName()}
+                              onInput={(e) =>
+                                setFirstName(e.currentTarget.value)
+                              }
+                              autocomplete="given-name"
+                              disabled={isAuthBusy()}
+                              class="h-11 rounded-md bg-input px-3 shadow-none"
+                              required
+                            />
+                          </div>
+                          <div class="space-y-2">
+                            <label
+                              for="login-last-name"
+                              class="text-sm font-medium text-foreground"
+                            >
+                              <T>Last name</T>
+                            </label>
+                            <Input
+                              id="login-last-name"
+                              type="text"
+                              placeholder={t(msg("Doe"))}
+                              value={lastName()}
+                              onInput={(e) =>
+                                setLastName(e.currentTarget.value)
+                              }
+                              autocomplete="family-name"
+                              disabled={isAuthBusy()}
+                              class="h-11 rounded-md bg-input px-3 shadow-none"
+                              required
+                            />
+                          </div>
+                        </div>
+                      </Show>
+
+                      <div class="space-y-[clamp(0.75rem,2dvh,1.25rem)]">
+                        <div class="space-y-2">
+                          <label
+                            for="login-email"
+                            class="text-sm font-medium text-foreground"
+                          >
+                            <T>Email</T>
+                          </label>
+                          <Input
+                            id="login-email"
+                            type="email"
+                            placeholder="you@example.com"
+                            value={email()}
+                            onInput={(e) => setEmail(e.currentTarget.value)}
+                            autocomplete="email"
                             disabled={isAuthBusy()}
-                            onClick={() =>
-                              void sendEmailLink(email(), "signin")
+                            class="h-11 rounded-md bg-input px-3 shadow-none"
+                            required
+                          />
+                        </div>
+
+                        <Show
+                          when={
+                            (!isCreatingAccount() && passwordSignInEnabled) ||
+                            (isCreatingAccount() && usePasswordSignup())
+                          }
+                        >
+                          <PasswordInput
+                            id="login-password"
+                            label={t(msg("Password"))}
+                            placeholder={t(msg("Password"))}
+                            value={password()}
+                            onInput={(e) => setPassword(e.currentTarget.value)}
+                            showPassword={showPassword()}
+                            togglePasswordVisibility={togglePasswordVisibility}
+                            autoComplete={
+                              isCreatingAccount()
+                                ? "new-password"
+                                : "current-password"
+                            }
+                            disabled={isAuthBusy()}
+                            required
+                          />
+                        </Show>
+
+                        <Show when={isCreatingAccount() && usePasswordSignup()}>
+                          <PasswordInput
+                            id="login-retype-password"
+                            label={t(msg("Confirm password"))}
+                            placeholder={t(msg("Confirm password"))}
+                            value={retypePassword()}
+                            onInput={(e) =>
+                              setRetypePassword(e.currentTarget.value)
+                            }
+                            showPassword={showRetypePassword()}
+                            togglePasswordVisibility={() =>
+                              setShowRetypePassword(!showRetypePassword())
+                            }
+                            autoComplete="new-password"
+                            disabled={isAuthBusy()}
+                            required
+                          />
+                        </Show>
+
+                        <div class="pt-1 sm:pt-2">
+                          <Button
+                            type="submit"
+                            disabled={isAuthBusy()}
+                            class="h-11 w-full rounded-md font-semibold"
+                          >
+                            {isSubmitting() ? (
+                              !isCreatingAccount() && passwordSignInEnabled ? (
+                                <T>Signing in...</T>
+                              ) : isCreatingAccount() && usePasswordSignup() ? (
+                                <T>Creating account...</T>
+                              ) : (
+                                <T>Sending link...</T>
+                              )
+                            ) : !isCreatingAccount() ? (
+                              passwordSignInEnabled ? (
+                                <T>Sign in</T>
+                              ) : (
+                                <>
+                                  <Mail class="h-4 w-4" />
+                                  <T>Email me a sign-in link</T>
+                                </>
+                              )
+                            ) : usePasswordSignup() ? (
+                              <T>Create account</T>
+                            ) : (
+                              <T>Continue with email</T>
+                            )}
+                          </Button>
+                          <Show
+                            when={
+                              emailLinkEnabled &&
+                              !isCreatingAccount() &&
+                              passwordSignInEnabled
                             }
                           >
-                            <Mail class="h-4 w-4" />
-                            <T>Email me a sign-in link</T>
-                          </Button>
-                        </Show>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              class="mt-2 h-11 w-full rounded-md font-medium shadow-none"
+                              disabled={isAuthBusy()}
+                              onClick={() =>
+                                void sendEmailLink(email(), "signin")
+                              }
+                            >
+                              <Mail class="h-4 w-4" />
+                              <T>Email me a sign-in link</T>
+                            </Button>
+                          </Show>
+                        </div>
                       </div>
-                    </div>
-                  </form>
+                    </form>
 
-                  <Show when={!isCreatingAccount()}>
-                    <div class="pt-[clamp(0.75rem,2dvh,1.5rem)] text-center">
-                      <button
-                        type="button"
-                        onClick={() => setIsPasswordReset(true)}
-                        class="text-sm font-medium text-link transition-colors hover:text-link/90"
-                      >
-                        <T>Forgot your password?</T>
-                      </button>
-                    </div>
-                  </Show>
-                  <Show when={emailLinkEnabled && isCreatingAccount()}>
-                    <div class="pt-[clamp(0.75rem,2dvh,1.5rem)] text-center">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setUsePasswordSignup(!usePasswordSignup())
-                        }
-                        disabled={isAuthBusy()}
-                        class="text-sm font-medium text-link transition-colors hover:text-link/90"
-                      >
-                        {usePasswordSignup() ? (
-                          <T>Email me a sign-in link instead</T>
-                        ) : (
-                          <T>Use a password instead</T>
-                        )}
-                      </button>
-                    </div>
-                  </Show>
-                </Collapsible>
-              </div>
-            </Match>
-          </Switch>
+                    <Show when={!isCreatingAccount() && passwordSignInEnabled}>
+                      <div class="pt-[clamp(0.75rem,2dvh,1.5rem)] text-center">
+                        <button
+                          type="button"
+                          onClick={() => setIsPasswordReset(true)}
+                          class="text-sm font-medium text-link transition-colors hover:text-link/90"
+                        >
+                          <T>Forgot your password?</T>
+                        </button>
+                      </div>
+                    </Show>
+                  </Collapsible>
+                </div>
+              </Match>
+            </Switch>
 
-          {/* Sign-in keeps the classic layout: form first, providers below a
+            {/* Sign-in keeps the classic layout: form first, providers below a
               divider. Create-account renders its providers in the picker
               above instead. */}
-          <Show
-            when={
-              !createdAccountEmail() &&
-              !microsoftLinkUser() &&
-              !pendingLink() &&
-              !isCreatingAccount() &&
-              !isPasswordReset() &&
-              !emailLinkScreen()
-            }
-          >
-            <div class="relative py-1 sm:py-2">
-              <div class="absolute inset-0 flex items-center">
-                <div class="w-full border-t border-border/50"></div>
+            <Show
+              when={
+                !createdAccountEmail() &&
+                !microsoftLinkUser() &&
+                !pendingLink() &&
+                !isCreatingAccount() &&
+                !isPasswordReset() &&
+                !emailLinkScreen()
+              }
+            >
+              <div class="relative py-1 sm:py-2">
+                <div class="absolute inset-0 flex items-center">
+                  <div class="w-full border-t border-border/50"></div>
+                </div>
+                <div class="relative flex justify-center text-xs uppercase">
+                  <span class="bg-card px-3 text-muted-foreground">
+                    <T>or continue with</T>
+                  </span>
+                </div>
               </div>
-              <div class="relative flex justify-center text-xs uppercase">
-                <span class="bg-card px-3 text-muted-foreground">
-                  <T>or continue with</T>
-                </span>
+              <div class="flex flex-col gap-2 sm:gap-3">
+                <SocialProviderList />
+                <BittensorSignInButton
+                  disabled={isAuthBusy()}
+                  onSession={handleBittensorSession}
+                />
               </div>
-            </div>
-            <div class="flex flex-col gap-2 sm:gap-3">
-              <SocialProviderList />
-              <BittensorSignInButton
-                disabled={isAuthBusy()}
-                onSession={handleBittensorSession}
-              />
-            </div>
-          </Show>
+            </Show>
 
-          <Show
-            when={
-              !createdAccountEmail() &&
-              !isPasswordReset() &&
-              !pendingLink() &&
-              !microsoftLinkUser() &&
-              !emailLinkScreen()
-            }
-          >
-            {/* The other flow gets a real button, not a buried text link — new
+            <Show
+              when={
+                !createdAccountEmail() &&
+                !isPasswordReset() &&
+                !pendingLink() &&
+                !microsoftLinkUser() &&
+                !emailLinkScreen()
+              }
+            >
+              {/* The other flow gets a real button, not a buried text link — new
                 visitors kept missing "Create one here" at the bottom of the
                 sign-in card. */}
-            <div class="space-y-2 pt-1">
-              <p class="text-center text-sm text-muted-foreground">
-                {isCreatingAccount() ? (
-                  <T>Already have an account?</T>
-                ) : (
-                  <T>Don't have an account?</T>
-                )}
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                class="h-11 w-full rounded-md font-semibold"
-                onClick={() =>
-                  switchMode(isCreatingAccount() ? "signin" : "signup")
-                }
-              >
-                {isCreatingAccount() ? (
-                  <T>Sign in instead</T>
-                ) : (
-                  <T>Create an account</T>
-                )}
-              </Button>
-            </div>
-          </Show>
-
-          <Show
-            when={
-              !createdAccountEmail() &&
-              !emailLinkScreen() &&
-              verificationMessage()
-            }
-          >
-            <div class="rounded-md border border-primary/25 bg-primary/10 p-4 text-sm text-foreground">
-              <div class="mb-3 flex items-start gap-3">
-                <AlertCircle class="h-5 w-5 flex-shrink-0" />
-                <span>{t(verificationMessage())}</span>
-              </div>
-              <Show
-                when={
-                  verificationMessage() ===
-                  VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED
-                }
-              >
+              <div class="space-y-2 pt-1">
+                <p class="text-center text-sm text-muted-foreground">
+                  {isCreatingAccount() ? (
+                    <T>Already have an account?</T>
+                  ) : (
+                    <T>Don't have an account?</T>
+                  )}
+                </p>
                 <Button
+                  type="button"
                   variant="outline"
-                  size="sm"
-                  onClick={handleResendVerification}
-                  disabled={verificationResendDisabled()}
-                  class="w-full bg-card"
+                  class="h-11 w-full rounded-md font-semibold"
+                  onClick={() =>
+                    switchMode(isCreatingAccount() ? "signin" : "signup")
+                  }
                 >
-                  {verificationResendButtonLabel(
-                    t(msg("Resend Verification Email"))
+                  {isCreatingAccount() ? (
+                    <T>Sign in instead</T>
+                  ) : (
+                    <T>Create an account</T>
                   )}
                 </Button>
-              </Show>
-            </div>
-          </Show>
+              </div>
+            </Show>
 
-          <Show when={isCreatingAccount() && !isPasswordReset()}>
-            <p class="pt-2 text-center text-xs text-muted-foreground">
-              <T>By signing up, you agree to our</T>{" "}
-              <button
-                class="font-medium text-link transition-colors hover:text-link/90"
-                onClick={() => {
-                  setShowTOS(true)
-                  setIsViewingTOS(true)
-                }}
-              >
-                <T>Terms of Service</T>
-              </button>
-            </p>
-          </Show>
+            <Show
+              when={
+                !createdAccountEmail() &&
+                !emailLinkScreen() &&
+                verificationMessage()
+              }
+            >
+              <div class="rounded-md border border-primary/25 bg-primary/10 p-4 text-sm text-foreground">
+                <div class="mb-3 flex items-start gap-3">
+                  <AlertCircle class="h-5 w-5 flex-shrink-0" />
+                  <span>{t(verificationMessage())}</span>
+                </div>
+                <Show
+                  when={
+                    verificationMessage() ===
+                    VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED
+                  }
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleResendVerification}
+                    disabled={verificationResendDisabled()}
+                    class="w-full bg-card"
+                  >
+                    {verificationResendButtonLabel(
+                      t(msg("Resend Verification Email"))
+                    )}
+                  </Button>
+                </Show>
+              </div>
+            </Show>
+
+            <Show when={isCreatingAccount() && !isPasswordReset()}>
+              <p class="pt-2 text-center text-xs text-muted-foreground">
+                <T>By signing up, you agree to our</T>{" "}
+                <button
+                  class="font-medium text-link transition-colors hover:text-link/90"
+                  onClick={() => {
+                    setShowTOS(true)
+                    setIsViewingTOS(true)
+                  }}
+                >
+                  <T>Terms of Service</T>
+                </button>
+              </p>
+            </Show>
           </Show>
         </div>
       </div>
