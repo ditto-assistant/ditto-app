@@ -5650,6 +5650,12 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Startup sync runs on web and desktop. Acknowledge it locally without
+  // forwarding the simulator browser's environment to a backend.
+  if (method === "PUT" && path === "/api/v5/desktop/egress/environment") {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+
   if (path === "/api/v5/consent-profile/simulator-app") {
     return {
       handled: true,

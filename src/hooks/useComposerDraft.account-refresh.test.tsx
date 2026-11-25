@@ -98,7 +98,10 @@ describe("cached draft refresh across account lifecycles", () => {
     await waitFor(() =>
       expect(second.draft().hydration()?.prompt).toBe("saved server draft")
     )
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    // The mount refresh is queued as a microtask; observe it before checking
+    // that the remount did not start a second fetch.
+    await new Promise<void>((resolve) => queueMicrotask(resolve))
+    flush()
     expect(api.fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -127,7 +130,8 @@ describe("cached draft refresh across account lifecycles", () => {
     await waitFor(() =>
       expect(second.draft().hydration()?.prompt).toBe("fetched once")
     )
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await new Promise<void>((resolve) => queueMicrotask(resolve))
+    flush()
     expect(api.fetch).toHaveBeenCalledTimes(1)
   })
 
