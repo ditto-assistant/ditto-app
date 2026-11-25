@@ -969,7 +969,8 @@ async function switchSpace(
   if (!box) throw new Error("space trigger has no box")
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
   const item = page
-    .locator(".workspace-menu [role='menuitem'] .workspace-menu-name")
+    // The rows are radio items; select by the row's class, not its role.
+    .locator(".workspace-menu .workspace-menu-item .workspace-menu-name")
     .filter({
       hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
     })

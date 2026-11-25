@@ -64,12 +64,13 @@ async function assertSingleDirectory(page: Page) {
       (await menu(page)
         .locator('.mobile-app-menu__body [aria-label="Primary navigation"]')
         .count()) === 0 &&
+      // The Space switcher heads the agents here (it left the bar); the
+      // retired Spaces section stays gone.
+      (await menu(page).locator('[aria-label^="Memory:"]').count()) === 1 &&
       (await menu(page)
-        .locator(
-          '.mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Memory:"]'
-        )
+        .locator('.mobile-app-menu__spaces, [aria-label="Spaces"]')
         .count()) === 0,
-    "Drawer must pin primary navigation below its directory without a Space switcher"
+    "Drawer must pin primary navigation below its directory with one Space switcher"
   )
 }
 
