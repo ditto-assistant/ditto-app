@@ -1,8 +1,20 @@
 import { AlertCircle, RefreshCw } from "lucide-solid"
-import { type Component, Errored } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  Errored,
+  onSettled,
+  untrack,
+} from "solid-js"
+import {
+  AppUpdatingScreen,
+  recentlyAutoReloaded,
+  reloadLatestBuild,
+} from "@/components/RouterErrorBoundary"
 import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { analyticsErrorType } from "@/lib/analyticsLabels"
+import { handleLazyLoadError, isOutdatedChunkError } from "@/lib/updateService"
 import { Button } from "./ui/button"
 import type { JSX } from "@solidjs/web"
 
@@ -12,17 +24,108 @@ function normalizeError(error: unknown): Error {
 
 interface ChatFeedErrorBoundaryProps {
   children: JSX.Element
+  /**
+   * When this changes (e.g. switching agents, threads, or surfaces), an active
+   * error screen resets automatically so one crashed view does not strand the
+   * user after they navigate elsewhere.
+   */
+  resetKey?: string
 }
 
-const ChatFeedFallback: Component<{ error: Error; reset: () => void }> = (
-  props
-) => {
-  // Log error for debugging
-  console.error("[ChatFeedErrorBoundary]", props.error)
-  track("error", {
-    component: "ChatFeed",
-    error_type: analyticsErrorType(props.error),
+/**
+ * Isolates an optional lazy widget inside the chat feed so a missing chunk or
+ * render failure drops only that widget instead of tearing down the whole chat.
+ * Stale-chunk errors still notify updateService so the update prompt surfaces.
+ */
+export function OptionalLazyBoundary(props: {
+  name: string
+  fallback?: JSX.Element
+  children: JSX.Element
+}) {
+  return (
+    <Errored
+      fallback={(error) => {
+        const caught = error()
+        if (isOutdatedChunkError(caught)) {
+          handleLazyLoadError(caught)
+        } else {
+          console.warn(`[${props.name}] unavailable`, caught)
+        }
+        return props.fallback ?? null
+      }}
+    >
+      {props.children}
+    </Errored>
+  )
+}
+
+const ChatFeedFallback: Component<{
+  error: Error
+  reset: () => void
+  resetKey?: string
+}> = (props) => {
+  const error = untrack(() => props.error)
+  const outdated = isOutdatedChunkError(error)
+  // Mark the build outdated synchronously before AppUpdatingScreen mounts so
+  // recoverFromBrokenBuild and UpdateNotification see the outdated state.
+  if (outdated) handleLazyLoadError(error)
+  const autoRecovering = outdated && !recentlyAutoReloaded()
+  const initialResetKey = untrack(() => props.resetKey)
+
+  onSettled(() => {
+    if (autoRecovering) return
+    console.error("[ChatFeedErrorBoundary]", error)
+    track("error", {
+      component: "ChatFeed",
+      error_type: analyticsErrorType(error),
+      outdated,
+    })
   })
+
+  createEffect(
+    () => props.resetKey,
+    (nextKey) => {
+      if (!autoRecovering && nextKey !== initialResetKey) {
+        props.reset()
+      }
+    }
+  )
+
+  if (autoRecovering) {
+    return (
+      <AppUpdatingScreen component="ChatFeed" class="h-full min-h-[240px]" />
+    )
+  }
+
+  if (outdated) {
+    return (
+      <div
+        class="flex flex-col items-center justify-center h-full p-8 text-center"
+        data-testid="chat-feed-outdated-fallback"
+      >
+        <AlertCircle class="h-16 w-16 text-red-500 mb-4" />
+        <h2 class="text-xl font-semibold mb-2">
+          <T>Update required</T>
+        </h2>
+        <p class="text-muted-foreground mb-6 max-w-md">
+          <T>Reload to get the latest version. Ditto kept your drafts.</T>
+        </p>
+        <Button
+          onClick={() => {
+            track("error", {
+              component: "ChatFeed",
+              action: "reload_outdated_chat",
+            })
+            reloadLatestBuild()
+          }}
+          class="flex items-center gap-2"
+        >
+          <RefreshCw class="h-4 w-4" />
+          <T>Reload Ditto</T>
+        </Button>
+      </div>
+    )
+  }
 
   return (
     <div class="flex flex-col items-center justify-center h-full p-8 text-center">
@@ -50,9 +153,9 @@ const ChatFeedFallback: Component<{ error: Error; reset: () => void }> = (
         <details class="mt-4 text-left text-sm text-muted-foreground">
           <summary class="cursor-pointer">Error details (dev only)</summary>
           <pre class="mt-2 p-2 bg-muted rounded text-xs overflow-auto max-w-md">
-            {props.error.message}
+            {error.message}
             {"\n\n"}
-            {props.error.stack}
+            {error.stack}
           </pre>
         </details>
       )}
@@ -66,7 +169,11 @@ export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
   return (
     <Errored
       fallback={(error, reset) => (
-        <ChatFeedFallback error={normalizeError(error())} reset={reset} />
+        <ChatFeedFallback
+          error={normalizeError(error())}
+          reset={reset}
+          resetKey={props.resetKey}
+        />
       )}
     >
       {props.children}
