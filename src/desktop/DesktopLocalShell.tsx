@@ -154,6 +154,9 @@ export default function DesktopLocalShell() {
   const [messages, setMessages] = createSignal<DesktopLocalChatMessage[]>([])
   const [streamingText, setStreamingText] = createSignal("")
   const [isSending, setIsSending] = createSignal(false)
+  const [sendingSessionId, setSendingSessionId] = createSignal<string | null>(
+    null
+  )
   const [prompt, setPrompt] = createSignal("")
   const [textareaEl, setTextareaEl] = createSignal<HTMLTextAreaElement | null>(
     null
@@ -310,7 +313,6 @@ export default function DesktopLocalShell() {
 
   let activeSendSeq = 0
   let activeSendRunId: string | null = null
-  let activeSendSessionId: string | null = null
   let activeSendAccumulated = ""
 
   onSettled(() => {
@@ -325,8 +327,8 @@ export default function DesktopLocalShell() {
           const eventRunId =
             typeof event.runId === "string" ? event.runId : null
           const isRunningSession =
-            activeSendSessionId !== null &&
-            event.sessionId === activeSendSessionId
+            sendingSessionId() !== null &&
+            event.sessionId === sendingSessionId()
           if (event.type === "delta" && typeof event.delta === "string") {
             if (!isSending()) return
             if (!isRunningSession && event.sessionId !== activeSessionId())
@@ -347,9 +349,9 @@ export default function DesktopLocalShell() {
               return
             if (activeSendRunId && eventRunId && eventRunId !== activeSendRunId)
               return
-            if (!isSending() && !activeSendRunId && !activeSendSessionId) return
+            if (!isSending() && !activeSendRunId && !sendingSessionId()) return
             activeSendRunId = null
-            activeSendSessionId = null
+            setSendingSessionId(null)
             activeSendAccumulated = ""
             setStreamingText("")
             setIsSending(false)
@@ -440,7 +442,7 @@ export default function DesktopLocalShell() {
     setIsSending(true)
     setStreamingText("")
     const optimisticSessionId = activeSessionId() ?? crypto.randomUUID()
-    activeSendSessionId = optimisticSessionId
+    setSendingSessionId(optimisticSessionId)
     const optimisticMessageId = `optimistic-${Date.now()}`
     setActiveSessionId(optimisticSessionId)
     setMessages((prev) => [
@@ -486,7 +488,7 @@ export default function DesktopLocalShell() {
         if (!provisioned) {
           if (sendSeq === activeSendSeq) {
             activeSendRunId = null
-            activeSendSessionId = null
+            setSendingSessionId(null)
             rollbackOptimistic()
             setIsSending(false)
           }
@@ -507,7 +509,7 @@ export default function DesktopLocalShell() {
       if (!result.ok) {
         if (sendSeq === activeSendSeq) {
           activeSendRunId = null
-          activeSendSessionId = null
+          setSendingSessionId(null)
           rollbackOptimistic()
           if (!errorText()) {
             setErrorText(
@@ -526,7 +528,7 @@ export default function DesktopLocalShell() {
       }
       if (sendSeq === activeSendSeq) {
         activeSendRunId = null
-        activeSendSessionId = null
+        setSendingSessionId(null)
         if (activeSessionId() === optimisticSessionId) {
           setActiveSessionId(result.value.sessionId)
           setStreamingText("")
@@ -538,7 +540,7 @@ export default function DesktopLocalShell() {
     } catch (err) {
       if (sendSeq === activeSendSeq) {
         activeSendRunId = null
-        activeSendSessionId = null
+        setSendingSessionId(null)
         rollbackOptimistic()
         setIsSending(false)
         setStreamingText("")
@@ -555,11 +557,10 @@ export default function DesktopLocalShell() {
   }
 
   const handleStop = () => {
-    const cancelSessionId =
-      activeSendSessionId ?? activeSessionId() ?? undefined
+    const cancelSessionId = sendingSessionId() ?? activeSessionId() ?? undefined
     activeSendSeq += 1
     activeSendRunId = null
-    activeSendSessionId = null
+    setSendingSessionId(null)
     activeSendAccumulated = ""
     void window.dittoDesktop?.capabilities?.localChatCancel?.(
       LOCAL_UID,
@@ -752,7 +753,7 @@ export default function DesktopLocalShell() {
                                 setActiveCloudPrompt(null)
                                 setStreamingText(
                                   isSending() &&
-                                    session.session_id === activeSendSessionId
+                                    session.session_id === sendingSessionId()
                                     ? activeSendAccumulated
                                     : ""
                                 )
@@ -1044,7 +1045,10 @@ export default function DesktopLocalShell() {
                     type="button"
                     class="studio-rail__item"
                     aria-label={t(msg("Sign in with Ditto"))}
-                    onClick={() => void handleSignInWithDitto()}
+                    onClick={() => {
+                      if (sidebarCollapsed()) toggleSidebar()
+                      void handleSignInWithDitto()
+                    }}
                   >
                     <Cloud size={18} aria-hidden="true" />
                   </TooltipTrigger>
@@ -1336,7 +1340,13 @@ export default function DesktopLocalShell() {
                             </div>
                           </Show>
 
-                          <Show when={isSending() && !streamingText()}>
+                          <Show
+                            when={
+                              isSending() &&
+                              !streamingText() &&
+                              sendingSessionId() === activeSessionId()
+                            }
+                          >
                             <div class="chat-message-row is-assistant is-assistant-bubble has-response-layout flex flex-col w-full items-start">
                               <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
                                 <Card class="chat-message-card py-0">

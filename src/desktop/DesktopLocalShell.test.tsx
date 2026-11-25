@@ -209,12 +209,17 @@ describe("DesktopLocalShell", () => {
       },
     }
 
-    const { getByLabelText, getByPlaceholderText, getByRole, getByText } =
-      render(() => (
-        <AppTranslationProvider>
-          <DesktopLocalShell />
-        </AppTranslationProvider>
-      ))
+    const {
+      getByLabelText,
+      getByPlaceholderText,
+      getByRole,
+      getByText,
+      queryByLabelText,
+    } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
 
     await waitFor(() => {
       expect(getByRole("button", { name: "Session A" })).toBeTruthy()
@@ -228,6 +233,9 @@ describe("DesktopLocalShell", () => {
     await waitFor(() => {
       expect(localChatSend).toHaveBeenCalledTimes(1)
     })
+
+    // Thinking indicator shows for the sending session before the first delta.
+    expect(queryByLabelText("Ditto is thinking")).toBeTruthy()
 
     handlerRef.current?.({
       scope: "local-chat",
@@ -248,8 +256,9 @@ describe("DesktopLocalShell", () => {
       expect(getByText("Hello world!")).toBeTruthy()
     })
 
-    // Switch sidebar to Session B while Session A is still streaming, then Stop.
+    // Switch sidebar to Session B while Session A is still streaming: Session B must not show a thinking bubble.
     await fireEvent.click(getByText("Session B"))
+    expect(queryByLabelText("Ditto is thinking")).toBeNull()
     await fireEvent.click(getByLabelText("Stop generating"))
 
     expect(localChatCancel).toHaveBeenCalledWith("local", "session-a")
