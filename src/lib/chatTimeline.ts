@@ -41,14 +41,6 @@ export type ChatTimelineEntry =
       /** The first row of the day, which the divider sits above. */
       at: Date
     }
-  | {
-      /** `home-opening`: Ditto's opening turn when Home is Main (DITTO-3082). */
-      key: typeof HOME_OPENING_KEY
-      kind: "home-opening"
-    }
-
-/** One opening turn per feed, so its row keeps one identity. */
-export const HOME_OPENING_KEY = "home-opening"
 
 export interface ChatTimelineOptions {
   /**
@@ -70,13 +62,6 @@ export interface ChatTimelineOptions {
    * than every loaded row closes the timeline.
    */
   foldedThreads?: readonly FoldedThreadMarker[]
-  /**
-   * Ditto's opening turn when Home is Main (DITTO-3082). It sits directly
-   * after the row it was opened on (`afterKey`, a timeline key), so turns sent
-   * afterwards land below it and it scrolls away as the chat continues. With
-   * no anchor (an empty chat, or the anchor row gone) it closes the timeline.
-   */
-  homeOpening?: { afterKey: string | null }
 }
 
 const FAILED_MESSAGE_TOAST_MAX_AGE_MS = 2 * 60 * 1000
@@ -207,32 +192,7 @@ export function buildChatTimeline(
         options.hasEarlierMessages === true
       )
     : withStarts
-  const withDays = options.dayDividers
-    ? withDayDividers(withFolded)
-    : withFolded
-  return options.homeOpening
-    ? withHomeOpening(withDays, options.homeOpening.afterKey)
-    : withDays
-}
-
-function withHomeOpening(
-  timeline: ChatTimelineEntry[],
-  afterKey: string | null
-): ChatTimelineEntry[] {
-  const opening: ChatTimelineEntry = {
-    key: HOME_OPENING_KEY,
-    kind: "home-opening",
-  }
-  const anchor =
-    afterKey === null
-      ? -1
-      : timeline.findIndex((entry) => entry.key === afterKey)
-  if (anchor < 0) return [...timeline, opening]
-  return [
-    ...timeline.slice(0, anchor + 1),
-    opening,
-    ...timeline.slice(anchor + 1),
-  ]
+  return options.dayDividers ? withDayDividers(withFolded) : withFolded
 }
 
 const rowTimestamp = (entry: ChatTimelineEntry) =>
