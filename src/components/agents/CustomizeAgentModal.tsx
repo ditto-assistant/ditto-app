@@ -3,7 +3,6 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
 import { msg, T, useT } from "@/i18n"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
 import {
   hasCustomMainAgentName,
@@ -29,9 +28,10 @@ import "./CustomizeAgentModal.css"
  * preview, name field, pickable Pixel shapes rendered in the selected color,
  * circular color swatches, and Cancel / Save actions.
  */
+const RESERVED_MAIN_PLACEHOLDERS = new Set(["Main Agent", "New Chat"])
+
 export function CustomizeAgentModal() {
   const t = useT()
-  const activeKgID = useActiveGraphKgID()
   const updateAgent = useUpdateChatAgent()
 
   const target = () => customizeAgentTarget()
@@ -117,6 +117,10 @@ export function CustomizeAgentModal() {
 
     const { agent } = current
     const trimmed = name().trim()
+    if (agent.kind === "main" && RESERVED_MAIN_PLACEHOLDERS.has(trimmed)) {
+      toast.error(t(msg("Please choose a different name for Ditto")))
+      return
+    }
     // Clearing Main Ditto's name resets it back to the default "Main Ditto"
     // identity (displayed as "Ditto" across the sidebar, rail, and composer).
     const nextName = agent.kind === "main" ? trimmed || "Main Ditto" : trimmed
@@ -132,7 +136,9 @@ export function CustomizeAgentModal() {
       return
     }
 
-    const kg = agent.kgId || activeKgID() || undefined
+    // Preserve the target agent's own graph scope explicitly: an empty kgId
+    // means the personal graph, never "inherit whichever Space is active".
+    const kg = agent.kgId || undefined
 
     setSaving(true)
     try {

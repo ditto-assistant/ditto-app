@@ -22,6 +22,43 @@ export interface PixelAvatarPickerProps {
   disabled?: boolean
 }
 
+function handleRadioGroupKeyDown<T extends string>(
+  event: KeyboardEvent,
+  options: readonly T[],
+  current: T,
+  onSelect: (next: T) => void
+): void {
+  const index = options.indexOf(current)
+  if (index === -1) return
+  let nextIndex: number | undefined
+  switch (event.key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      nextIndex = (index + 1) % options.length
+      break
+    case "ArrowLeft":
+    case "ArrowUp":
+      nextIndex = (index - 1 + options.length) % options.length
+      break
+    case "Home":
+      nextIndex = 0
+      break
+    case "End":
+      nextIndex = options.length - 1
+      break
+    default:
+      return
+  }
+  event.preventDefault()
+  const next = options[nextIndex]!
+  onSelect(next)
+  const group = (event.currentTarget as HTMLElement | null)?.closest(
+    '[role="radiogroup"]'
+  )
+  const buttons = group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+  buttons?.[nextIndex]?.focus()
+}
+
 /**
  * Interactive Ditto Pixel shape & color picker modeled after a clean centered
  * avatar customizer: live Pixel preview, pickable head shapes rendered in the
@@ -62,6 +99,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
               <button
                 type="button"
                 role="radio"
+                tabindex={selected() ? 0 : -1}
                 aria-checked={selected() ? "true" : "false"}
                 aria-label={t(msg("{{shape}} shape"), { shape: label() })}
                 title={label()}
@@ -76,6 +114,14 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
                 data-testid={`pixel-shape-${shape}`}
                 data-selected={selected() ? "true" : undefined}
                 onClick={() => props.onShapeChange(shape)}
+                onKeyDown={(event) =>
+                  handleRadioGroupKeyDown(
+                    event,
+                    PIXEL_SHAPES,
+                    props.shape,
+                    props.onShapeChange
+                  )
+                }
               >
                 <PixelAvatar
                   id={`picker-shape-${shape}`}
@@ -104,6 +150,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
               <button
                 type="button"
                 role="radio"
+                tabindex={selected() ? 0 : -1}
                 aria-checked={selected() ? "true" : "false"}
                 aria-label={t(msg("{{color}} color"), { color: label() })}
                 title={label()}
@@ -121,6 +168,14 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
                 data-testid={`pixel-color-${color}`}
                 data-selected={selected() ? "true" : undefined}
                 onClick={() => props.onColorChange(color)}
+                onKeyDown={(event) =>
+                  handleRadioGroupKeyDown(
+                    event,
+                    PIXEL_COLORS,
+                    props.color,
+                    props.onColorChange
+                  )
+                }
               >
                 <span class="pixel-avatar-picker__swatch" aria-hidden="true" />
               </button>

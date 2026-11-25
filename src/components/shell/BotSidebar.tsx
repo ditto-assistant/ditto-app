@@ -1352,7 +1352,12 @@ function BotThreads(props: {
                 </button>
               </Show>
               <AgentRowMenu
-                agent={current()}
+                agent={
+                  !isOtherAppsContainer(current()) &&
+                  !isRouterEndpointAgent(current())
+                    ? current()
+                    : undefined
+                }
                 agentId={current().kind === "main" ? "main" : current().id}
                 agentName={title()}
                 mainThreadId={current().mainThreadId || undefined}

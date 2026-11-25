@@ -407,7 +407,6 @@ export function applyUpdatedChatAgentToCache(
 export function useUpdateChatAgent() {
   const t = useT()
   const queryClient = useQueryClient()
-  const activeKgID = useActiveGraphKgID()
   return useMutation(() => ({
     mutationFn: async (vars: {
       agentId: string
@@ -415,11 +414,7 @@ export function useUpdateChatAgent() {
       kg?: string
     }) =>
       unwrap(
-        await updateChatAgent(
-          vars.agentId,
-          vars.input,
-          (vars.kg !== undefined ? vars.kg : activeKgID()) || undefined
-        ),
+        await updateChatAgent(vars.agentId, vars.input, vars.kg || undefined),
         "Failed to update agent"
       ),
     onSuccess: (updated) => {

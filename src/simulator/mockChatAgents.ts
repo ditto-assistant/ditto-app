@@ -415,7 +415,7 @@ export function handleMockChatAgents(
         : undefined
     if (nextName) {
       row.name = nextName
-      const mainSession = simulatorSessions.find(
+      const mainSession = simulatorSessionsForGraph(kg).find(
         (session) => session.id === row!.mainThreadId || session.id === row!.id
       )
       if (mainSession) {

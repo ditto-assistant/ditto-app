@@ -473,11 +473,13 @@ export function NewThreadModal() {
           toast.error(
             t(msg("Saved agent details, but couldn’t update the avatar"))
           )
-        } else {
-          toast.success(
-            t(isAgentEditor() ? msg("Agent updated") : msg("Ditto updated"))
-          )
+          // Keep the modal open with the user's unsaved avatar pick so they
+          // can retry without re-picking.
+          return
         }
+        toast.success(
+          t(isAgentEditor() ? msg("Agent updated") : msg("Ditto updated"))
+        )
       } else {
         const pickedAvatar = avatarCustomized()
           ? { color: avatarColor(), shape: avatarShape() }
