@@ -42,9 +42,32 @@ vi.mock("@/components/notifications/NotificationsPanel", () => ({
 vi.mock("@/components/WhatsNew/WhatsNew", () => ({ default: () => null }))
 vi.mock("@/components/WhatsNew/versionsList", () => ({
   VERSION_COMPONENTS_BY_VERSION: { "2.2.0": () => null },
+  loadVersionNotes: async (version: string) =>
+    version === "2.2.0"
+      ? {
+          sections: [
+            {
+              title: "Release",
+              features: [
+                {
+                  type: "improved",
+                  title: "Faster startup",
+                  description: "Ditto opens faster on every reload.",
+                },
+              ],
+            },
+          ],
+        }
+      : null,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "reader" }) }),
+}))
+vi.mock("@/hooks/useNotificationInbox", () => ({
+  PREF_APP_UPDATES: "app_updates",
+  useNotificationPreferences: () => ({
+    isEnabled: (kind: string) => kind === "app_updates",
+  }),
 }))
 vi.mock("@/lib/updateService", () => ({
   applyUpdate: vi.fn(),
@@ -122,7 +145,7 @@ describe("update notices and Ditto's welcome", () => {
     expect(storedIds()).toContain("app-updated:2.2.0")
   })
 
-  it("leaves another tab's update history and the pending notes intact", () => {
+  it("leaves another tab's update history and the pending notes intact", async () => {
     // Another tab of the same account already published a notice and left a
     // pending release-notes version; this tab has just updated.
     const otherTab = [
@@ -137,7 +160,7 @@ describe("update notices and Ditto's welcome", () => {
         feedback: { status: "info", retention: "history", duration: 6000 },
       },
     ]
-    const runTab = (withWelcome: boolean) => {
+    const runTab = async (withWelcome: boolean) => {
       localStorage.clear()
       localStorage.setItem(HISTORY, JSON.stringify(otherTab))
       localStorage.setItem("whats-new-pending-version", "2.1.0")
@@ -153,6 +176,9 @@ describe("update notices and Ditto's welcome", () => {
         </>
       ))
       flush()
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
       const result = {
         history: [...storedIds()].sort(),
         pending: localStorage.getItem("whats-new-pending-version"),
@@ -161,8 +187,8 @@ describe("update notices and Ditto's welcome", () => {
       cleanup()
       return result
     }
-    const held = runTab(true)
-    const control = runTab(false)
+    const held = await runTab(true)
+    const control = await runTab(false)
     // Held: nothing over the welcome...
     expect(held.shown).toBe(false)
     expect(control.shown).toBe(true)

@@ -17,6 +17,12 @@ export type LivePromptRequest = {
   text: string
   /** The thread the message must land in; omit for the open draft target. */
   threadId?: string
+  /**
+   * Who asked. "voice" (the default) is Live Mode, labelled "Voice Agent
+   * message" in the feed. "suggestion" is a reply the person tapped (Home's
+   * suggested replies, DITTO-3082): their own message, so it carries no label.
+   */
+  source?: "voice" | "suggestion"
 }
 
 /** What the composer gets alongside a request. */

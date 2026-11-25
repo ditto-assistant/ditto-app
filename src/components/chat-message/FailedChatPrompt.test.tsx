@@ -15,6 +15,7 @@ import {
   resetNotificationsForTest,
 } from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
+import { onErrorFeedbackRequest } from "@/lib/errors/errorFeedback"
 import FailedChatPrompt from "./FailedChatPrompt"
 
 const toast = vi.hoisted(() => ({
@@ -23,6 +24,14 @@ const toast = vi.hoisted(() => ({
 }))
 
 vi.mock("@/lib/toast", () => ({ toast }))
+
+const clipboard = vi.hoisted(() => ({
+  copy: vi.fn(async (_text: string) => true),
+}))
+vi.mock("@/lib/clipboard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/clipboard")>()),
+  copyTextToClipboard: clipboard.copy,
+}))
 
 afterEach(() => {
   cleanup()
@@ -212,6 +221,44 @@ describe("FailedChatPrompt", () => {
     expect(
       screen.getByRole("button", { name: "Retry failed message" })
     ).toBeDisabled()
+  })
+
+  // A failed card outlives its failure until it is retried or dismissed, so a
+  // report sent weeks later must carry the failure time (DITTO-3130).
+  it.each([
+    {
+      name: "failure time",
+      times: { failedAt: "2026-08-26T09:00:00Z" },
+      expected: "When: 2026-08-26T09:00:00.000Z",
+    },
+    {
+      name: "send time on a row without one",
+      times: {},
+      expected: "When: 2026-08-25T15:17:43.000Z",
+    },
+  ])("dates a report and copied details by $name", async (testCase) => {
+    const prompts: string[] = []
+    const stop = onErrorFeedbackRequest(async (request) => {
+      prompts.push(request.prompt)
+      return { status: "started" }
+    })
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...failedMessage(), ...testCase.times }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Send feedback" }))
+    await waitFor(() => expect(prompts).toHaveLength(1))
+    stop()
+    expect(prompts[0]).toContain(testCase.expected)
+
+    await fireEvent.click(screen.getByText("Copy details"))
+    await waitFor(() => expect(clipboard.copy).toHaveBeenCalledTimes(1))
+    expect(clipboard.copy.mock.calls[0]?.[0]).toContain(testCase.expected)
   })
 
   it("dismisses a failed message", async () => {

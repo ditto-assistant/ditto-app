@@ -8,6 +8,12 @@ import {
   clearPendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
+import {
+  claimPixelStage,
+  latestSidebarBurrow,
+  pendingPixelStage,
+  resetPixelStage,
+} from "@/lib/pixelStage"
 import { setSidebarDrill } from "./agentPane"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -50,6 +56,7 @@ const mocks = vi.hoisted(() => ({
   laneRows: [] as Session[],
   sessions: [] as Session[],
   streaming: [] as string[],
+  activeThreadId: null as string | null,
   surface: "chat",
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
@@ -111,7 +118,7 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    activeThreadId: () => null,
+    activeThreadId: () => mocks.activeThreadId,
     sessions: () => mocks.sessions,
     isThreadUnread: () => false,
     sidebarCounts: () => mocks.counts,
@@ -222,6 +229,7 @@ vi.mock("@/lib/toast", () => ({
 vi.mock("./ThreadRowMenu", () => ({ default: () => null }))
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
   default: () => null,
+  presentationalSvg: (svg: string) => svg,
 }))
 
 describe("BotSidebar", () => {
@@ -258,11 +266,13 @@ describe("BotSidebar", () => {
     mocks.counts = null
     mocks.sessions = []
     mocks.streaming = []
+    mocks.activeThreadId = null
     mocks.laneOptions = []
     mocks.laneRows = []
     mocks.foldThreads = false
     mocks.graphAlias = "main"
     mocks.sections = []
+    resetPixelStage()
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
@@ -597,8 +607,8 @@ describe("BotSidebar", () => {
       ...document.querySelectorAll(".agent-avatar[data-working]"),
     ]
     expect(working).toHaveLength(6)
-    const animated = document.querySelectorAll(".paper-avatar--working")
-    expect(animated).toHaveLength(5)
+    const animated = document.querySelectorAll(".pixel-avatar--working")
+    expect(animated).toHaveLength(6)
     // The live mark names who is thinking (DITTO-1996), not "Replying".
     expect(screen.getByLabelText("Ditto is thinking…")).toBeInTheDocument()
     expect(screen.getByLabelText("Agent a1 is thinking…")).toBeInTheDocument()
@@ -609,7 +619,7 @@ describe("BotSidebar", () => {
         el.textContent?.includes(`Agent ${id}`)
       )!
       expect(row.querySelector(".agent-avatar[data-working]")).toBeNull()
-      expect(row.querySelector("svg.paper-avatar")).not.toBeNull()
+      expect(row.querySelector(".pixel-avatar")).not.toBeNull()
     }
   })
 
@@ -1448,5 +1458,60 @@ describe("BotSidebar", () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(mocks.refetch).toHaveBeenCalled()
+  })
+
+  it("renders the animated MemoryOrb in the departed selected agent slot for Main Ditto and custom agents", () => {
+    claimPixelStage("main")
+    render(() => <BotSidebar />)
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    expect(ditto).toHaveAttribute("aria-current", "page")
+    expect(
+      ditto.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+    expect(ops).not.toHaveAttribute("aria-current")
+    expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+    cleanup()
+
+    mocks.activeThreadId = "ops-main"
+    claimPixelStage("ops")
+    render(() => <BotSidebar />)
+    const activeOps = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    const inactiveDitto = screen.getByRole("button", { name: "Ditto" })
+    expect(activeOps).toHaveAttribute("aria-current", "page")
+    expect(
+      activeOps.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+    expect(inactiveDitto).not.toHaveAttribute("aria-current")
+    expect(
+      inactiveDitto.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+  })
+
+  it("begins the Pixel stage switch synchronously on click before afterNextPaint and clears it when committed", async () => {
+    claimPixelStage("main")
+    render(() => <BotSidebar />)
+
+    const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    fireEvent.click(ops)
+    flush()
+
+    // On the click frame itself (before afterNextPaint fires navigation), the
+    // sidebar row is already selected/departed AND the companion stage preview
+    // + burrow timestamp are already set so the bottom-right companion starts
+    // switching in the same frame.
+    expect(ops).toHaveAttribute("aria-current", "page")
+    expect(
+      ops.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+    expect(pendingPixelStage()?.agentKey).toBe("ops")
+    expect(latestSidebarBurrow()?.agentId).toBe("ops")
+
+    // Wait for afterNextPaint to run the deferred navigation and clear the preview.
+    await vi.waitFor(() => {
+      flush()
+      expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+      expect(pendingPixelStage()).toBeNull()
+    })
   })
 })

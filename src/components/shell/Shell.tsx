@@ -1,4 +1,4 @@
-import { ChevronDown, Ghost, House, MessageCircle, Search } from "lucide-solid"
+import { ChevronDown, Ghost, MessageCircle, Search } from "lucide-solid"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import {
   DropdownMenu,
@@ -1311,25 +1311,6 @@ function ShellHeader(props: {
       <StudioHeaderCard />
       <div class="studio-header-leading">
         <SetupEscapeButton />
-        <Show
-          when={
-            !isContinueHome() &&
-            !compactAgentHeader() &&
-            chrome.shows("navigation")
-          }
-        >
-          <button
-            type="button"
-            class="studio-icon-button header-home-button"
-            aria-label={t(msg("Open your home"))}
-            title={t(msg("Your home"))}
-            onClick={() =>
-              switchFromContext(() => surfaces.openChatDirectory())
-            }
-          >
-            <House size={17} aria-hidden="true" />
-          </button>
-        </Show>
         {/* The one exit from Settings, at every width: back to the chat (or
           page) it was opened from. Escape does the same on
           desktop (ditto-app#2962). */}
@@ -1378,7 +1359,7 @@ function ShellHeader(props: {
                   when={connectorSession()}
                   fallback={
                     <Show when={activeBot()} fallback={<AppMark size={24} />}>
-                      {(bot) => <AgentAvatar agent={bot()} size={24} />}
+                      {(bot) => <AgentAvatar agent={bot()} size={24} active />}
                     </Show>
                   }
                 >

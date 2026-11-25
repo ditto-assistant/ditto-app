@@ -24,10 +24,18 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { msg, useT } from "@/i18n"
+import { memoryOrbPulseCount } from "@/lib/chatEmote"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
+import {
+  announceSidebarBurrowIfSwitching,
+  pendingPixelStage,
+  pixelStageKeyFor,
+  stagedPixelAgentId,
+} from "@/lib/pixelStage"
 import { shouldShowChatHistory } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
+import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
@@ -122,6 +130,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
   const navigation = useShellNavigation()
   const threads = useThreads()
   const modal = useModal()
+  const contextMenus = useSidebarContextMenus()
   const { streamingThreadIds, threadAgentId } = useThreadStreaming()
   const pane = useAgentPaneDirectory()
   const { directory, agents, primary } = pane
@@ -152,11 +161,22 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
+    announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
     if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
       surfaces.openThread(mainThreadOf(agent))
     }
+  }
+  const isDeparted = (agent: ChatAgent): boolean => {
+    if (
+      typeof agent.metadata.logoKey === "string" &&
+      agent.metadata.logoKey.length > 0
+    )
+      return false
+    if (!isActive(agent)) return false
+    const key = pixelStageKeyFor(agent)
+    return pendingPixelStage()?.agentKey === key || stagedPixelAgentId() === key
   }
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main" ? t(msg("Ditto")) : agent.name
@@ -285,6 +305,32 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     }
   )
 
+  const ensureChatsPrimarySurface = (): void => {
+    if (
+      !shouldShowChatHistory(mainSurface()) ||
+      mainSurface() === "temporary"
+    ) {
+      surfaces.openPrimary("chats")
+    }
+  }
+
+  const openApp = (provider: string): void => {
+    ensureChatsPrimarySurface()
+    setSidebarDrill({ kind: "app", provider })
+    navigation.openSidebar()
+  }
+
+  const navigateToChats = (): void => {
+    ensureChatsPrimarySurface()
+    navigation.openSidebar()
+  }
+
+  const openAgentHistory = (agent: ChatAgent): void => {
+    ensureChatsPrimarySurface()
+    setSidebarDrill({ kind: "agent", agent })
+    navigation.openSidebar()
+  }
+
   return (
     <>
       <Show when={primary()}>
@@ -295,11 +341,24 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             current={isActive(main())}
             badge={status(main())}
             onClick={() => openBot(main())}
+            onContextMenu={(event) =>
+              contextMenus.openAgentContextMenu(event, main(), {
+                onOpen: () => openBot(main()),
+                onShowHistory: () => openAgentHistory(main()),
+                onNavigate: navigateToChats,
+              })
+            }
           >
             <AgentAvatar
               agent={main()}
               size={32}
               working={working().has(main().id)}
+              active={isActive(main())}
+              departed={isDeparted(main())}
+              memoryPulse={memoryOrbPulseCount(
+                main().kgId || null,
+                mainThreadOf(main())
+              )}
             />
           </RailItem>
         )}
@@ -312,18 +371,12 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
               class="studio-rail__app"
               label={APP_LABELS[app().provider] ?? app().provider}
               badge={unreadBadge(app().unread ?? 0)}
-              onClick={() => {
-                // An app's chats are a list that needs the pane's width, and
-                // the pane lists them only on a chat surface: leave Library,
-                // Code or Settings first, as the launcher does.
-                if (
-                  !shouldShowChatHistory(mainSurface()) ||
-                  mainSurface() === "temporary"
-                )
-                  surfaces.openPrimary("chats")
-                setSidebarDrill({ kind: "app", provider: app().provider })
-                navigation.openSidebar()
-              }}
+              onClick={() => openApp(app().provider)}
+              onContextMenu={(event) =>
+                contextMenus.openAppContextMenu(event, app(), {
+                  onOpen: () => openApp(app().provider),
+                })
+              }
             >
               <ConnectorLogo provider={app().provider} size={20} decorative />
             </RailItem>
@@ -339,11 +392,24 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             current={isActive(agent())}
             badge={status(agent())}
             onClick={() => openBot(agent())}
+            onContextMenu={(event) =>
+              contextMenus.openAgentContextMenu(event, agent(), {
+                onOpen: () => openBot(agent()),
+                onShowHistory: () => openAgentHistory(agent()),
+                onNavigate: navigateToChats,
+              })
+            }
           >
             <AgentAvatar
               agent={agent()}
               size={32}
               working={working().has(agent().id)}
+              active={isActive(agent())}
+              departed={isDeparted(agent())}
+              memoryPulse={memoryOrbPulseCount(
+                agent().kgId || null,
+                mainThreadOf(agent())
+              )}
             />
           </RailItem>
         )}
@@ -383,6 +449,7 @@ function RailItem(props: {
   badge?: RailBadge
   class?: string
   onClick: () => void
+  onContextMenu?: (event: MouseEvent) => void
   children: JSX.Element
 }) {
   const name = () =>
@@ -397,6 +464,7 @@ function RailItem(props: {
         aria-label={name()}
         aria-current={props.current ? "page" : undefined}
         onClick={props.onClick}
+        onContextMenu={props.onContextMenu}
       >
         {props.children}
         <Show when={props.badge}>

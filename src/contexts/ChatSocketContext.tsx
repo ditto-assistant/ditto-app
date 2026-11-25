@@ -62,10 +62,6 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
-import {
-  handleCompactionStatusEvent,
-  resetLiveCompaction,
-} from "@/hooks/useThreadCompaction"
 import { useThreads } from "@/hooks/useThreads"
 import {
   activeThreadChatTopicForGraph,
@@ -86,6 +82,7 @@ import {
   planStreamEvent,
   type QueueSnapshotPatch,
   SESSIONS_HEAD_REFRESH,
+  streamSessionIDForEvent,
   workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
 import {
@@ -99,6 +96,12 @@ import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
+import { applyChatEmoteEvent, notifyMemoryOrbPulse } from "@/lib/chatEmote"
+import {
+  applyChatProgressEvent,
+  beginChatProgressTurn,
+  clearChatProgress,
+} from "@/lib/chatProgress"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 import type { JSX } from "@solidjs/web"
 
@@ -434,7 +437,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   }
 
   function teardownClient() {
-    resetLiveCompaction()
     disposeStatus?.()
     disposeStatus = null
     disposeEvents?.()
@@ -475,12 +477,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // Mirror open/closed health to the module-level signal so background
         // pollers can back off while the socket delivers realtime updates.
         publishChatSocketConnected(nextStatus === "open")
-        if (nextStatus === "open") {
-          void queryClient.invalidateQueries({
-            queryKey: ["threadCompactions", "scope-v2"],
-            predicate: (query) => query.queryKey.at(-1) === uid,
-          })
-        }
       })
       disposeEvents = next.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these reads are
@@ -508,12 +504,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           handleNotificationEvent(event, activeThreadId() ?? MAIN_SESSION_ID)
           return
         }
-        // Background thread compaction progress (pending → running → completed |
-        // skipped | failed) rides the user topic; the hook owns the live
-        // indicator store and, on completion, the summary cache write.
+        // Compaction is an internal backend detail; ignore status frames silently.
         if (event.type === "compaction.status") {
-          if (auth.user()?.uid !== uid) return
-          handleCompactionStatusEvent(event, uid)
           return
         }
 
@@ -620,8 +612,41 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // The worker only marks a row completed after PromptV2 persisted the
         // conversation pair, so a matching live slot can safely hydrate from the
         // feed now. Keep the synthetic row visible until that refetch succeeds.
+        const progressTurnKeys = (
+          ev: {
+            streamID?: string
+            turnID?: string
+            clientMessageID?: string
+            messageID?: string
+            id?: string
+          },
+          identity?: {
+            streamID?: string
+            turnID?: string
+          }
+        ) => {
+          const keys = [
+            identity?.streamID,
+            ev.streamID,
+            identity?.turnID,
+            ev.turnID,
+            ev.clientMessageID,
+            ev.messageID,
+            ev.id,
+          ].filter((value): value is string => Boolean(value))
+          return keys.length > 0 ? keys : undefined
+        }
+
         if (event.type === "message" && event.status === "completed") {
           const sessionID = event.agentID || event.threadID
+          const progressSessionID = streamSessionIDForEvent(event) || sessionID
+          const completedTurnKeys = progressTurnKeys(event)
+          if (progressSessionID) {
+            clearChatProgress(progressSessionID, event.graphID, {
+              suppressUntilStart: true,
+              turnKey: completedTurnKeys,
+            })
+          }
           if (sessionID) {
             conversation.confirmRemoteStreamCompletion(
               sessionID,
@@ -637,6 +662,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // Canceled or failed before its turn streamed: no stream terminal
           // will come for the placeholder its send opened.
           const sessionID = event.agentID || event.threadID
+          const progressSessionID = streamSessionIDForEvent(event) || sessionID
+          const terminalTurnKeys = progressTurnKeys(event)
+          if (progressSessionID) {
+            clearChatProgress(progressSessionID, event.graphID, {
+              suppressUntilStart: true,
+              turnKey: terminalTurnKeys,
+            })
+          }
           if (sessionID) {
             conversation.settleUnstartedRemoteStream(
               sessionID,
@@ -656,6 +689,19 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           }
         }
 
+        // Realtime Pixel emote frames classified by Jev on the backend stream
+        // on the thread/userstream topics. Always apply them (even on local
+        // turns) so Pixel reacts immediately without waiting for SSE fallback.
+        if (event.type === "chat.emote") {
+          const emoteSessionID =
+            event.threadID ||
+            event.agentID ||
+            activeThreadId() ||
+            MAIN_SESSION_ID
+          applyChatEmoteEvent(emoteSessionID, event.graphID, event.data)
+          return
+        }
+
         // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
         // device's own in-flight turn (the local optimistic/finalize path owns
         // them); render a REMOTE stream LIVE on the thread the user is viewing;
@@ -672,7 +718,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (streamPlan.kind === "stream") {
           // Live token rendering for a queued turn on the active thread. The WS
           // stream mirrors the SSE surface, including visible reasoning deltas.
+          const turnKey = progressTurnKeys(event, streamPlan.identity)
           if (streamPlan.phase === "start") {
+            beginChatProgressTurn(
+              streamPlan.sessionId,
+              streamPlan.graphId,
+              turnKey
+            )
             conversation.startRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
@@ -681,6 +733,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.input
             )
           } else if (streamPlan.phase === "content") {
+            clearChatProgress(streamPlan.sessionId, streamPlan.graphId, {
+              suppressUntilStart: true,
+              turnKey,
+            })
             conversation.appendRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
@@ -695,11 +751,25 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.identity
             )
           } else if (streamPlan.phase === "seed-memories") {
+            notifyMemoryOrbPulse(streamPlan.graphId, streamPlan.sessionId)
             conversation.addRemoteSeedMemories(
               streamPlan.sessionId,
               streamPlan.data,
               streamPlan.graphId,
               streamPlan.identity
+            )
+          } else if (streamPlan.phase === "chat-emote") {
+            applyChatEmoteEvent(
+              streamPlan.sessionId,
+              streamPlan.graphId,
+              streamPlan.data
+            )
+          } else if (streamPlan.phase === "chat-progress") {
+            applyChatProgressEvent(
+              streamPlan.sessionId,
+              streamPlan.graphId,
+              streamPlan.data,
+              turnKey
             )
           } else if (streamPlan.phase === "prompt-moderation") {
             conversation.flagRemoteInputForAndroidModeration(
@@ -790,6 +860,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
         if (streamPlan.kind === "rehydrate") {
+          clearChatProgress(streamPlan.sessionId, streamPlan.graphId, {
+            suppressUntilStart: true,
+            turnKey: progressTurnKeys(event, streamPlan.identity),
+          })
           // Clear any live slot we were rendering for this session so the
           // refetched durable pair replaces the stream with no ghost/dupe (no-op
           // for a background session that never had a live slot).

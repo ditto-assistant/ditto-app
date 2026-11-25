@@ -33,6 +33,7 @@
 }
 
 .bot-primary__card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -44,16 +45,77 @@
   background: transparent;
   color: var(--app-ink);
   text-align: left;
-  transition: background var(--app-motion-state) var(--app-ease-out-quart);
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    border-color var(--app-motion-state) var(--app-ease-out-quart),
+    box-shadow var(--app-motion-state) var(--app-ease-out-quart);
 }
 
 .bot-primary__card:hover {
-  background: color-mix(in srgb, var(--app-ink) 5%, transparent);
+  border-color: color-mix(in oklch, var(--app-ink) 18%, var(--app-line));
+  background: var(--app-control-hover);
 }
 
 .bot-primary__card[aria-current="page"] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--app-ink) 10%, transparent);
+  border-color: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 76%,
+    var(--app-line)
+  );
+  background: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 20%,
+    var(--app-studio-sidebar, var(--app-raised))
+  );
+  box-shadow:
+    inset 0 1px 0
+      color-mix(
+        in oklch,
+        var(--app-studio-accent, var(--app-action)) 28%,
+        transparent
+      ),
+    0 3px 14px
+      color-mix(
+        in oklch,
+        var(--app-studio-accent, var(--app-action)) 20%,
+        transparent
+      );
+}
+
+.bot-primary__card[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: -1px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--app-studio-accent, var(--app-action));
+  box-shadow: 0 0 10px
+    color-mix(
+      in oklch,
+      var(--app-studio-accent, var(--app-action)) 50%,
+      transparent
+    );
+  pointer-events: none;
+}
+
+.bot-primary__card[aria-current="page"]:hover {
+  border-color: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 88%,
+    var(--app-line)
+  );
+  background: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 25%,
+    var(--app-studio-sidebar, var(--app-raised))
+  );
+}
+
+.bot-primary__card[aria-current="page"] .bot-primary__name {
+  font-weight: 700;
+  color: var(--app-ink);
 }
 
 .bot-primary__copy {
@@ -153,7 +215,12 @@
   position: relative;
   display: flex;
   align-items: center;
+  border: 1px solid transparent;
   border-radius: 12px;
+  transition:
+    background var(--app-motion-state) var(--app-ease-out-quart),
+    border-color var(--app-motion-state) var(--app-ease-out-quart),
+    box-shadow var(--app-motion-state) var(--app-ease-out-quart);
 }
 
 .bot-row__line:hover,
@@ -161,15 +228,111 @@
   background: var(--app-control-hover);
 }
 
-/* The open agent must read as selected, not hovered: same fill as the Ditto
-   card's selected state, a step above the hover tint. */
-.bot-row__line:has(> [aria-current="page"]),
+/* The open agent must read unmistakably as selected at a single glance:
+   elevated accent-tinted fill, crisp accent border, luminous shadow, and a
+   bold left indicator pill matching Ditto's primary card and the collapsed rail. */
+.bot-row__line:has(> [aria-current="page"]) {
+  border-color: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 76%,
+    var(--app-line)
+  );
+  background: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 20%,
+    var(--app-studio-sidebar, var(--app-raised))
+  );
+  box-shadow:
+    inset 0 1px 0
+      color-mix(
+        in oklch,
+        var(--app-studio-accent, var(--app-action)) 28%,
+        transparent
+      ),
+    0 3px 14px
+      color-mix(
+        in oklch,
+        var(--app-studio-accent, var(--app-action)) 20%,
+        transparent
+      );
+}
+
+.bot-row__line:has(> [aria-current="page"])::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -1px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--app-studio-accent, var(--app-action));
+  box-shadow: 0 0 10px
+    color-mix(
+      in oklch,
+      var(--app-studio-accent, var(--app-action)) 50%,
+      transparent
+    );
+  pointer-events: none;
+}
+
+.bot-row__line:has(> [aria-current="page"]):hover {
+  border-color: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 88%,
+    var(--app-line)
+  );
+  background: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 25%,
+    var(--app-studio-sidebar, var(--app-raised))
+  );
+}
+
 .bot-thread:has([aria-current="page"]) {
-  background: color-mix(in srgb, var(--app-ink) 10%, transparent);
+  border-color: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 58%,
+    var(--app-line)
+  );
+  background: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 16%,
+    var(--app-studio-sidebar, var(--app-raised))
+  );
+}
+
+.bot-thread:has([aria-current="page"])::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: -1px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--app-studio-accent, var(--app-action));
+  pointer-events: none;
+}
+
+.bot-thread:has([aria-current="page"]):hover {
+  background: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 21%,
+    var(--app-studio-sidebar, var(--app-raised))
+  );
 }
 
 .bot-row__open[aria-current="page"] .bot-row__name {
+  font-weight: 700;
+  color: var(--app-ink);
+}
+
+.bot-row__open[aria-current="page"] .bot-row__subtitle {
+  color: color-mix(in oklch, var(--app-ink) 78%, var(--app-muted));
+}
+
+.bot-thread__open[aria-current="page"] {
   font-weight: 600;
+  color: var(--app-ink);
 }
 
 /* Today's threads, indented to the agent's name. */
@@ -180,6 +343,7 @@
   margin: 0 0 4px;
   padding: 0 0 0 48px;
   list-style: none;
+  animation: bot-recent-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bot-recent .bot-thread__open {
@@ -209,7 +373,7 @@
   align-items: center;
   gap: 12px;
   min-height: 56px;
-  padding: 8px;
+  padding: 8px 8px 8px 10px;
   text-align: left;
 }
 
@@ -279,7 +443,9 @@
 }
 
 .bot-row__live {
-  animation: bot-live 1.4s ease-in-out infinite;
+  background: #5ce1e6;
+  box-shadow: 0 0 0 0 rgba(92, 225, 230, 0.55);
+  animation: bot-live-pulse 1.5s ease-in-out infinite;
 }
 
 /* Unread messages across the agent's chats, from the agent directory. */
@@ -333,9 +499,33 @@
   }
 }
 
+@keyframes bot-live-pulse {
+  0%,
+  100% {
+    opacity: 0.95;
+    box-shadow: 0 0 0 0 rgba(92, 225, 230, 0.55);
+  }
+  55% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 5px rgba(92, 225, 230, 0);
+  }
+}
+
+@keyframes bot-recent-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bot-row__live,
-  .bot-row__needs-you {
+  .bot-row__needs-you,
+  .bot-recent {
     animation: none;
   }
 }
@@ -351,7 +541,8 @@
   line-height: 1;
 }
 
-.agent-avatar[data-paper] {
+.agent-avatar[data-paper],
+.agent-avatar[data-pixel] {
   background: none;
 }
 
@@ -409,7 +600,7 @@
   overflow: visible;
 }
 .paper-avatar--working [data-sway],
-.agent-avatar[data-working]:not([data-paper]) [data-sway] {
+.agent-avatar[data-working]:not([data-paper]):not([data-pixel]) [data-sway] {
   transform-box: view-box;
   transform-origin: 50% 85%;
   animation: paper-work-body 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
@@ -418,7 +609,7 @@
   /* The drop is 0.05em of the avatar, as a share of the face's own box. */
   --paper-sway-drop: 6.4%;
 }
-.agent-avatar[data-working]:not([data-paper]) [data-sway] {
+.agent-avatar[data-working]:not([data-paper]):not([data-pixel]) [data-sway] {
   --paper-sway-drop: 3.4%;
 }
 .paper-avatar__tap {
@@ -431,7 +622,9 @@
   animation-play-state: paused;
 }
 /* As specific as the rule above, and later, so the pause wins. */
-.agent-avatar[data-working][data-motion="paused"]:not([data-paper])
+.agent-avatar[data-working][data-motion="paused"]:not([data-paper]):not(
+    [data-pixel]
+  )
   [data-sway] {
   animation-play-state: paused;
 }
@@ -464,7 +657,7 @@
      is less specific than the rule that starts the animation. */
   .paper-avatar--working *,
   .paper-avatar--working [data-sway],
-  .agent-avatar[data-working]:not([data-paper]) [data-sway] {
+  .agent-avatar[data-working]:not([data-paper]):not([data-pixel]) [data-sway] {
     animation: none;
   }
   .paper-avatar--working [data-sway] {
@@ -472,7 +665,7 @@
   }
 }
 
-.agent-avatar[data-kind="main"] {
+.agent-avatar[data-kind="main"]:not([data-pixel]) {
   background: var(--app-ink);
   color: var(--app-canvas);
 }

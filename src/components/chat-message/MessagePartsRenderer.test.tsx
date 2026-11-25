@@ -404,7 +404,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     }
   )
   it.each([false, true])(
-    "keeps compaction snapshots inspectable with compactAssistant=%s",
+    "hides saved compaction parts with compactAssistant=%s",
     (compactAssistant) => {
       const part = (id: string, summary: string): ContentV2 => ({
         type: "compaction",
@@ -427,47 +427,29 @@ describe("MessagePartsRenderer activity grouping", () => {
         { type: "text", content: "Finished after both" },
         { type: "compaction", content: "invalid compaction payload" },
       ]
-      const [liveParts, setLiveParts] = createSignal(parts)
-      const view = render(() => (
+      render(() => (
         <MessagePartsRenderer
-          parts={liveParts()}
+          parts={parts}
           keyPrefix="compaction-test"
           compactAssistant={compactAssistant}
         />
       ))
-      const markers = screen.getAllByTestId("turn-compaction-part")
-      expect(markers.map((e) => e.getAttribute("data-compaction-id"))).toEqual([
-        "one",
-        "two",
-      ])
-      expect(markers[0]).toHaveTextContent("Superseded")
-      expect(markers[1]).not.toHaveTextContent("Superseded")
+      expect(screen.queryByTestId("turn-compaction-part")).toBeNull()
+      expect(
+        screen.queryByText(/Working context compacted/)
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("First immutable summary")
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("Second immutable summary")
+      ).not.toBeInTheDocument()
       expect(
         screen.queryByText("invalid compaction payload")
       ).not.toBeInTheDocument()
-      const buttons = screen.getAllByRole("button", {
-        name: /Working context compacted/,
-      })
-      fireEvent.click(buttons[0])
-      flush()
-      expect(screen.getByText("First immutable summary")).toBeVisible()
-      fireEvent.click(buttons[1])
-      flush()
-      expect(screen.getByText("Second immutable summary")).toBeVisible()
-      expect(screen.getByText("First immutable summary")).toBeVisible()
-      setLiveParts([...parts, { type: "text", content: "New streamed text" }])
-      flush()
-      expect(screen.getByText("First immutable summary")).toBeVisible()
-      expect(screen.getByText("Second immutable summary")).toBeVisible()
-      view.unmount()
-      render(() => (
-        <MessagePartsRenderer
-          parts={JSON.parse(JSON.stringify(parts))}
-          keyPrefix="reloaded"
-          compactAssistant={compactAssistant}
-        />
-      ))
-      expect(screen.getAllByTestId("turn-compaction-part")).toHaveLength(2)
+      expect(screen.getByText("Before the fold")).toBeVisible()
+      expect(screen.getByText("Continuing the work")).toBeVisible()
+      expect(screen.getByText("Finished after both")).toBeVisible()
     }
   )
 
@@ -1874,6 +1856,69 @@ describe("MessagePartsRenderer activity grouping", () => {
       ))
       expect(screen.getByText("Plain reply.")).toBeInTheDocument()
       expect(bubbles()).toHaveLength(0)
+    })
+
+    it("keeps sender label, memory card, progress indicator, and cards unbubbled in consumer chat", () => {
+      const [streaming, setStreaming] = createSignal(true)
+      const [parts, setParts] = createSignal<ContentV2[]>([
+        { type: "text", content: "Checking your settings..." },
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: { id: "lookup-live", name: "search_web", args: "{}" },
+        },
+      ])
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts()}
+          keyPrefix="consumer-bubble"
+          compactAssistant
+          hideToolDetails
+          answerBubble
+          isMessageStreaming={streaming()}
+          liveProgress={{
+            summary: "Searching the web",
+            icons: [],
+            phase: "tools",
+            updateId: 1,
+            at: Date.now(),
+          }}
+          header={
+            <>
+              <div class="chat-assistant-who" data-testid="sender-label">
+                Ditto
+              </div>
+              <div class="chat-memory-card" data-testid="memory-card">
+                Remembered
+              </div>
+            </>
+          }
+        />
+      ))
+      // While waiting on tools, progress indicator renders unbubbled.
+      expect(bubbles()).toHaveLength(0)
+      expect(screen.getByText("Searching the web")).toBeInTheDocument()
+
+      setParts([
+        { type: "text", content: "Checking your settings..." },
+        ...searchStep,
+        ...uiActionCard("consumer-card"),
+        { type: "text", content: "All set — here is your answer." },
+      ])
+      setStreaming(false)
+      flush()
+
+      const [bubble, ...others] = bubbles()
+      expect(others).toHaveLength(0)
+      expect(bubble).toHaveTextContent("All set — here is your answer.")
+      expect(bubble).not.toHaveTextContent("Checking your settings...")
+      const sender = screen.getByTestId("sender-label")
+      const memoryCard = screen.getByTestId("memory-card")
+      const card = screen.getByTestId("ui-action-card")
+      for (const above of [sender, memoryCard, card]) {
+        expect(bubble.contains(above)).toBe(false)
+        expect(follows(above, bubble)).toBe(true)
+      }
     })
   })
 
@@ -5022,5 +5067,369 @@ describe("suggested team", () => {
     expect(screen.getByTestId("agent-roster-update")).toHaveTextContent(
       "Renamed Agent 0 to Scout"
     )
+  })
+})
+
+describe("MessagePartsRenderer hideToolDetails (consumer main chat)", () => {
+  afterEach(cleanup)
+
+  it("suppresses expandable tool details and reasoning while preserving final prose", () => {
+    const parts: ContentV2[] = [
+      { type: "reasoning", content: "Internal developer chain of thought" },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "tc-1",
+          name: "google_search",
+          args: '{"query":"tokyo ramen"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "tc-1",
+          output: '{"results":[{"title":"Fuunji"}]}',
+        },
+      },
+      { type: "text", content: "Try Fuunji in Shinjuku for tsukemen." },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="consumer-main"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(
+      screen.getByText("Try Fuunji in Shinjuku for tsukemen.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Details/i)).toBeNull()
+    expect(screen.queryByText(/google_search/i)).toBeNull()
+    expect(
+      screen.queryByText(/Internal developer chain of thought/i)
+    ).toBeNull()
+    expect(screen.queryByTestId("chat-typing-dots")).toBeNull()
+  })
+
+  it("shows clean typing dots while streaming before any parts arrive", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[]}
+        keyPrefix="consumer-empty-streaming"
+        compactAssistant
+        hideToolDetails
+        isMessageStreaming
+      />
+    ))
+    expect(screen.getByTestId("chat-typing-dots")).toBeInTheDocument()
+  })
+
+  it("shows clean typing dots while streaming tool calls before primary output arrives", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "tc-2",
+          name: "google_search",
+          args: '{"query":"weather"}',
+        },
+      },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="consumer-streaming"
+        compactAssistant
+        hideToolDetails
+        isMessageStreaming
+      />
+    ))
+    expect(screen.getByTestId("chat-typing-dots")).toBeInTheDocument()
+    expect(screen.queryByText(/Working/i)).toBeNull()
+    expect(screen.queryByText(/Details/i)).toBeNull()
+  })
+})
+
+// DITTO-3080: chat runs in Code Mode by default, where a card's result has a
+// synthetic call id and names its tool only on the backend-stamped transport.
+describe.each([true, false])(
+  "saved login card in Code Mode (compactAssistant=%s)",
+  (compact) => {
+    const renderLogin = (kind: string, status: string, stamped: boolean) => {
+      const result = {
+        kind,
+        status,
+        id: "user-browser",
+        viewUrl: "/api/v5/browser/sessions/user-browser/view/",
+        page: { title: "Sign in", url: "https://example.com/login" },
+        host: "example.com",
+      }
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: "run-login",
+            name: "run_code",
+            args: JSON.stringify({ code: "return mcp.browser_login({})" }),
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "code:run-login:1",
+            output: JSON.stringify(result),
+            ...(stamped ? { originToolName: "browser_login" } : {}),
+          },
+        },
+      ]
+      const client = new QueryClient()
+      return render(() => (
+        <QueryClientProvider client={client}>
+          <MessagePartsRenderer
+            parts={parts.map((part) => ContentV2Schema.parse(part))}
+            keyPrefix={`login-${kind}`}
+            genUIEnabled
+            compactAssistant={compact}
+          />
+        </QueryClientProvider>
+      ))
+    }
+
+    it.each([
+      ["browser_login_unlock", "unlock_required"],
+      ["browser_login", "no_saved_login"],
+    ])("draws %s", (kind, status) => {
+      renderLogin(kind, status, true)
+      const cards = screen.getAllByTestId("browser-login-card")
+      expect(cards).toHaveLength(1)
+      expect(cards[0]!.closest('[data-chat-card="activity"]')).toBeNull()
+    })
+
+    it("draws computer_browser saved-login unlock cards in Code Mode", () => {
+      const result = {
+        kind: "browser_login_unlock",
+        status: "unlock_required",
+        id: "ditto-c-desk1",
+        mode: "desktop",
+        viewUrl: "/api/v5/browser/sessions/ditto-c-desk1/view/?ticket=t1",
+        page: { title: "Sign in", url: "https://example.com/login" },
+        host: "example.com",
+        login: "EXAMPLE_LOGIN",
+        sessionKind: "chat_thread",
+        sessionId: "thread-1",
+      }
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: "run-comp-login",
+            name: "run_code",
+            args: JSON.stringify({
+              code: 'return mcp.computer_browser({ action: "login" })',
+            }),
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "code:run-comp-login:1",
+            output: JSON.stringify(result),
+            originToolName: "computer_browser",
+          },
+        },
+      ]
+      const client = new QueryClient()
+      render(() => (
+        <QueryClientProvider client={client}>
+          <MessagePartsRenderer
+            parts={parts.map((part) => ContentV2Schema.parse(part))}
+            keyPrefix="comp-login"
+            genUIEnabled
+            compactAssistant={compact}
+          />
+        </QueryClientProvider>
+      ))
+      const cards = screen.getAllByTestId("browser-login-card")
+      expect(cards).toHaveLength(1)
+      expect(screen.getByText("Remote computer ready")).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Take control" })
+      ).toBeInTheDocument()
+    })
+
+    it("draws a BrowserSessionCard for Code Mode computer_browser desktop takeover", () => {
+      const parts: ContentV2[] = [
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "cm-takeover-1",
+            originToolName: "computer_browser",
+            output: JSON.stringify({
+              id: "ditto-c-codemode1",
+              viewUrl:
+                "/api/v5/browser/sessions/ditto-c-codemode1/view/?ticket=t1",
+              mode: "desktop",
+              page: { title: "Login", url: "https://example.com/login" },
+            }),
+          },
+        },
+      ]
+      const client = new QueryClient()
+      render(() => (
+        <QueryClientProvider client={client}>
+          <MessagePartsRenderer
+            parts={parts.map((part) => ContentV2Schema.parse(part))}
+            keyPrefix="comp-session-cm"
+            genUIEnabled
+            compactAssistant={compact}
+          />
+        </QueryClientProvider>
+      ))
+      expect(screen.getByText("Remote computer ready")).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Take control" })
+      ).toBeInTheDocument()
+    })
+
+    it("draws a direct call's result that has no live view", () => {
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: { id: "direct", name: "browser_login", args: "{}" },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "direct",
+            output: JSON.stringify({
+              kind: "browser_login",
+              status: "unavailable",
+              message: "Not used in temporary chats.",
+            }),
+          },
+        },
+      ]
+      const client = new QueryClient()
+      render(() => (
+        <QueryClientProvider client={client}>
+          <MessagePartsRenderer
+            parts={parts.map((part) => ContentV2Schema.parse(part))}
+            keyPrefix="login-direct"
+            genUIEnabled
+            compactAssistant={compact}
+          />
+        </QueryClientProvider>
+      ))
+      expect(screen.getAllByTestId("browser-login-card")).toHaveLength(1)
+    })
+
+    it("does not draw one from output without backend provenance", () => {
+      renderLogin("browser_login_unlock", "unlock_required", false)
+      expect(screen.queryByTestId("browser-login-card")).toBeNull()
+    })
+  }
+)
+
+describe("MessagePartsRenderer liveProgress", () => {
+  it("renders AgentProgressLine instead of typing dots when liveProgress is active", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[]}
+        keyPrefix="progress-active"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Checking Google Drive and Docs",
+          icons: ["googledrive", "googledocs"],
+          phase: "tools",
+          seq: 2,
+          updateId: 1,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Checking Google Drive and Docs"
+    )
+    expect(screen.getByTestId("chat-progress-icon-googledrive")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-icon-googledocs")).toBeTruthy()
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+  })
+
+  it("falls back to typing dots while streaming when liveProgress is absent", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[]}
+        keyPrefix="progress-fallback"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={undefined}
+      />
+    ))
+    expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+    expect(container.querySelector(".chat-typing-dots")).toBeTruthy()
+  })
+
+  it("replaces AgentProgressLine once visible assistant text arrives", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "text",
+            content: "Here is your document.",
+          }),
+        ]}
+        keyPrefix="progress-with-text"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Checking Google Drive",
+          icons: ["googledrive"],
+          phase: "tools",
+          seq: 2,
+          updateId: 1,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+    expect(screen.getByText("Here is your document.")).toBeTruthy()
+  })
+
+  it("hides AgentProgressLine once an image part is visible", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "image",
+            content: "https://example.com/preview.png",
+          }),
+        ]}
+        keyPrefix="progress-with-image"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Generating an image",
+          icons: ["image"],
+          phase: "tools",
+          seq: 2,
+          updateId: 1,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("chat-progress-line")).toBeNull()
   })
 })

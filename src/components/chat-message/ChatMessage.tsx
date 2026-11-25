@@ -40,6 +40,7 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { type AutoDecision } from "@/lib/autoDecision"
+import { activeChatProgress } from "@/lib/chatProgress"
 import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
@@ -53,6 +54,7 @@ import {
 } from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
 import MessageActionSheet from "./MessageActionSheet"
+import { useMessageContextMenu } from "./useMessageContextMenu"
 import InferenceTurnHeader from "./InferenceTurnHeader"
 import MessagePartsRenderer, { isGenUIPart } from "./MessagePartsRenderer"
 import type { SaveAsWorkflowSource } from "./SaveAsWorkflowButton"
@@ -75,6 +77,7 @@ import SenderTag, {
 } from "./SenderTag"
 import VoiceAgentMessageLabel from "./VoiceAgentMessageLabel"
 import { isVoiceAgentMessage } from "@/lib/voiceAgentMessage"
+import { useThinkingAgentName } from "./thinkingAgentContext"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -198,6 +201,8 @@ interface ChatMessageProps {
   actorUID?: string
   /** Concrete active graph ID captured for delete/edit operations. */
   kgID?: string
+  /** Active thread/session ID for scoping live progress updates. */
+  sessionId?: string
   /** Explicit owner/admin capability for the graph's owning company. */
   canModerate?: boolean
   /** Backroom-controlled Gen UI capability for tool-result presentation. */
@@ -245,8 +250,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     props.messageOrigin !== "mcp" &&
     isVoiceAgentMessage({ metadata: props.memoryMetadata })
   const t = useT()
+  const assistantDisplayName = useThinkingAgentName()
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const compose = useComposeContext()
+  const { openMessageContextMenu } = useMessageContextMenu()
 
   const onDelete = () => {
     if (props.source === "onboarding") return
@@ -938,10 +945,31 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           onContextMenu={(event: MouseEvent) => {
             // Android fires contextmenu for the same hold; the sheet owns it.
             // Links and controls keep their native menu.
-            if (!usesActionSheet()) return
-            if ((event.target as Element | null)?.closest(LONG_PRESS_IGNORE))
+            if (usesActionSheet()) {
+              if ((event.target as Element | null)?.closest(LONG_PRESS_IGNORE))
+                return
+              event.preventDefault()
               return
-            event.preventDefault()
+            }
+            if (props.source === "onboarding" || isOnboardingMessage()) return
+            openMessageContextMenu(event, {
+              pairID: props.menuProps.id,
+              kgID: props.kgID,
+              isUser: props.isUser,
+              isOptimistic: props.isOptimistic,
+              canCopy:
+                !isAndroidExplicitContentHidden() &&
+                getMessageText().trim().length > 0,
+              canCopyUnformatted: hasCopyableRenderedMarkdown(),
+              getPlainTextSource: () => actionText() ?? getFullMessageText(),
+              canEdit: canEdit(),
+              canDelete: canDelete(),
+              hideDelete: rawProps.hideActions?.delete,
+              onCopy: copyMessage,
+              onEdit,
+              onDelete,
+              onBeforeOpen: readWholeTextForActions,
+            })
           }}
         >
           <Show when={usesActionSheet() && !props.isOptimistic}>
@@ -1109,16 +1137,42 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     genUIEnabled={props.genUIEnabled}
                                     isMessageStreaming={isStreaming()}
                                     compactAssistant
+                                    hideToolDetails={isAssistantBubble()}
+                                    liveProgress={
+                                      props.sessionId !== undefined &&
+                                      isStreaming() &&
+                                      isAssistantBubble()
+                                        ? activeChatProgress(
+                                            props.sessionId,
+                                            props.kgID
+                                          )
+                                        : undefined
+                                    }
                                     answerBubble={isAssistantBubble()}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
                                     feed={feedFor("output")}
-                                    // The start line while the reply starts
-                                    // (from before its first part), then
-                                    // what Ditto recalled, which stays.
+                                    // Consumer main chat keeps the feed free of
+                                    // developer routing/tool noise: clean sender
+                                    // label + Memory Orb card, and clean typing
+                                    // dots while working. Developer/code frames
+                                    // keep ReplyStartLine and Details.
                                     header={
                                       <>
-                                        <Show when={isStreaming()}>
+                                        <Show when={isAssistantBubble()}>
+                                          <div
+                                            class="chat-assistant-who not-prose"
+                                            data-testid="chat-assistant-who"
+                                          >
+                                            {assistantDisplayName()}
+                                          </div>
+                                        </Show>
+                                        <Show
+                                          when={
+                                            isStreaming() &&
+                                            !isAssistantBubble()
+                                          }
+                                        >
                                           <ReplyStartLine
                                             decision={props.autoDecision}
                                             started={agentStarted()}

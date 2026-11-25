@@ -6,6 +6,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useT } from "@/i18n"
 import type { AwayDigestMessage } from "@/api/awayDigest"
 import { awayDigestMessage, dismissAwayDigest } from "@/lib/awayDigest"
+import { AwayDigestLabel } from "./AwayDigestLabel"
 
 /**
  * Ditto's opening turn on Home after time away (DITTO-2887). The backend wrote
@@ -41,7 +42,7 @@ function AwayDigestTurnBody(props: { message: () => AwayDigestMessage }) {
         </span>
         <div class="min-w-0 flex-1">
           <p class="mb-1 text-[13px] font-semibold text-[var(--app-muted,var(--muted-foreground))]">
-            {t(msg("While you were away"))}
+            <AwayDigestLabel at={m().createdAt} />
           </p>
           <p
             class="max-w-[62ch] whitespace-pre-wrap break-words text-[17px] leading-relaxed text-[var(--app-ink,var(--foreground))] [overflow-wrap:anywhere]"

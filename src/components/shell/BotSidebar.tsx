@@ -31,6 +31,15 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
+import { activeChatEmote, memoryOrbPulseCount } from "@/lib/chatEmote"
+import {
+  announceSidebarBurrowIfSwitching,
+  beginPixelStageSwitch,
+  clearPendingPixelStage,
+  pendingPixelStage,
+  pixelStageKeyFor,
+  stagedPixelAgentId,
+} from "@/lib/pixelStage"
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
@@ -44,6 +53,7 @@ import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
+import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import RemoteSessions from "./RemoteSessions"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
@@ -143,6 +153,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
+  const contextMenus = useSidebarContextMenus()
   const { isThreadStreaming, streamingThreadIds, threadAgentId } =
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
@@ -428,6 +439,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // shortcut, the address bar): the open runs only if the surface and the
   // active chat are still what they were at the click.
   const [pendingAgentId, setPendingAgentId] = createSignal<string | null>(null)
+  let pendingStageToken: number | undefined
   let pendingOpen: (() => void) | undefined
   let cancelPendingOpen: (() => void) | undefined
   const navigationState = (): string =>
@@ -435,19 +447,38 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // Taken at the LATEST click: a navigation between two clicks belongs before
   // the second one, so it must not cancel it.
   let atClick = ""
-  const openAfterPaint = (agentId: string, open: () => void): void => {
-    setPendingAgentId(agentId)
+  const openAfterPaint = (agent: ChatAgent, open: () => void): void => {
+    setPendingAgentId(agent.id)
+    pendingStageToken = beginPixelStageSwitch(agent)
     pendingOpen = open
     atClick = navigationState()
     if (cancelPendingOpen) return
     cancelPendingOpen = afterNextPaint(() => {
       const run = pendingOpen
+      const token = pendingStageToken
       pendingOpen = undefined
+      pendingStageToken = undefined
       cancelPendingOpen = undefined
+      let committed = false
       try {
-        if (navigationState() === atClick) run?.()
+        if (navigationState() === atClick) {
+          run?.()
+          committed = true
+        }
       } finally {
         setPendingAgentId(null)
+        if (committed) {
+          // Keep the pending preview alive through the current flush so
+          // PixelCompanion's claim effect runs before the sidebar orb bridge
+          // clears.
+          queueMicrotask(() => clearPendingPixelStage(token))
+        } else {
+          clearPendingPixelStage(token)
+          const active = agents().find(isActive)
+          announceSidebarBurrowIfSwitching(
+            active ? pixelStageKeyFor(active) : "main"
+          )
+        }
       }
     })
   }
@@ -457,9 +488,18 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     cancelPendingOpen?.()
     cancelPendingOpen = undefined
     pendingOpen = undefined
+    const token = pendingStageToken
+    pendingStageToken = undefined
     setPendingAgentId(null)
+    clearPendingPixelStage(token)
   }
-  onCleanup(() => cancelPendingOpen?.())
+  onCleanup(() => {
+    cancelPendingOpen?.()
+    if (pendingStageToken !== undefined) {
+      clearPendingPixelStage(pendingStageToken)
+      pendingStageToken = undefined
+    }
+  })
 
   /** The row's selection: a click not yet opened wins over the open chat. */
   const isShownActive = (agent: ChatAgent): boolean => {
@@ -483,11 +523,26 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main" ? t(msg("Ditto")) : agent.name
 
+  const isDeparted = (agent: ChatAgent): boolean => {
+    if (
+      typeof agent.metadata.logoKey === "string" &&
+      agent.metadata.logoKey.length > 0
+    )
+      return false
+    if (!isShownActive(agent)) return false
+    const key = pixelStageKeyFor(agent)
+    return (
+      pendingAgentId() === agent.id ||
+      pendingPixelStage()?.agentKey === key ||
+      stagedPixelAgentId() === key
+    )
+  }
+
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
   // the ··· menu) or opened from the list (DITTO-1753).
-  const openBot = (agent: ChatAgent): void =>
-    openAfterPaint(agent.id, () => {
+  const openBot = (agent: ChatAgent): void => {
+    openAfterPaint(agent, () => {
       if (agent.kind === "main") surfaces.openMainAgent()
       else {
         threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [
@@ -497,8 +552,10 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       }
       props.onNavigate?.()
     })
+  }
   const openRecent = (agent: ChatAgent, session: Session): void => {
     dropPendingOpen()
+    announceSidebarBurrowIfSwitching(pixelStageKeyFor(agent))
     threads.registerThreadMetadata(session, [agent])
     surfaces.openThread(session.id)
     props.onNavigate?.()
@@ -682,6 +739,15 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     : undefined
                 }
                 onClick={() => openRecent(row.agent, session())}
+                onContextMenu={(event) =>
+                  contextMenus.openThreadContextMenu(event, session(), {
+                    isMain:
+                      session().id === mainThreadOf(row.agent) ||
+                      session().id === row.agent.id,
+                    onOpen: () => openRecent(row.agent, session()),
+                    onNavigate: props.onNavigate,
+                  })
+                }
               >
                 <ThreadTitle
                   threadId={session().id}
@@ -755,11 +821,31 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     data-unread={unreadOf(main()) > 0 ? "" : undefined}
                     data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
                     onClick={() => openBot(main())}
+                    onContextMenu={(event) =>
+                      contextMenus.openAgentContextMenu(event, main(), {
+                        onOpen: () => openBot(main()),
+                        onShowHistory: () =>
+                          setSidebarDrill({ kind: "agent", agent: main() }),
+                        onNavigate: props.onNavigate,
+                      })
+                    }
                   >
                     <AgentAvatar
                       agent={main()}
                       size={40}
                       working={isWorking(main())}
+                      active={isShownActive(main())}
+                      departed={isDeparted(main())}
+                      memoryPulse={memoryOrbPulseCount(
+                        main().kgId || null,
+                        mainThreadOf(main())
+                      )}
+                      mood={
+                        activeChatEmote(
+                          main().kgId || null,
+                          mainThreadOf(main())
+                        )?.mood
+                      }
                     />
                     <span class="bot-primary__copy">
                       <span class="bot-primary__name">
@@ -795,7 +881,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
               </>
             )}
           </Show>
-          <ChatAppsSection apps={pane.apps} />
+          <ChatAppsSection apps={pane.apps} onNavigate={props.onNavigate} />
           <Show
             when={!directory.isPending() || agents().length}
             fallback={<BotSkeleton />}
@@ -921,6 +1007,32 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               surfaces.openThread(threadId)
                               props.onNavigate?.()
                             }}
+                            onContextMenu={(event) => {
+                              const loaded = sessionById().get(threadId)
+                              const open = () => {
+                                dropPendingOpen()
+                                surfaces.openThread(threadId)
+                                props.onNavigate?.()
+                              }
+                              if (loaded) {
+                                contextMenus.openThreadContextMenu(
+                                  event,
+                                  loaded,
+                                  {
+                                    onOpen: open,
+                                    onNavigate: props.onNavigate,
+                                  }
+                                )
+                              } else {
+                                contextMenus.openUnloadedThreadContextMenu(
+                                  event,
+                                  threadId,
+                                  {
+                                    onOpen: open,
+                                  }
+                                )
+                              }
+                            }}
                           >
                             <ThreadTitle
                               threadId={threadId}
@@ -951,11 +1063,33 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                 needsYouOf(agent()) > 0 ? "" : undefined
                               }
                               onClick={() => openBot(agent())}
+                              onContextMenu={(event) =>
+                                contextMenus.openAgentContextMenu(
+                                  event,
+                                  agent(),
+                                  {
+                                    onOpen: () => openBot(agent()),
+                                    onShowHistory: () =>
+                                      setSidebarDrill({
+                                        kind: "agent",
+                                        agent: agent(),
+                                      }),
+                                    onArchive: () => archiveAgent(agent()),
+                                    onNavigate: props.onNavigate,
+                                  }
+                                )
+                              }
                             >
                               <AgentAvatar
                                 agent={agent()}
                                 size={36}
                                 working={isWorking(agent())}
+                                active={isShownActive(agent())}
+                                departed={isDeparted(agent())}
+                                memoryPulse={memoryOrbPulseCount(
+                                  agent().kgId || null,
+                                  mainThreadOf(agent())
+                                )}
                               />
                               <span class="bot-row__copy">
                                 <span class="bot-row__name">
@@ -1105,6 +1239,7 @@ function BotThreads(props: {
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
+  const contextMenus = useSidebarContextMenus()
   const [search, setSearch] = createSignal("")
   const agent = () =>
     props.drill.kind === "agent" ? props.drill.agent : undefined
@@ -1150,6 +1285,7 @@ function BotThreads(props: {
   const open = (session: Session): void => {
     props.onBeforeOpen?.()
     const current = agent()
+    if (current) announceSidebarBurrowIfSwitching(pixelStageKeyFor(current))
     threads.registerThreadMetadata(session, current ? [current] : undefined)
     surfaces.openThread(session.id)
     props.onNavigate?.()
@@ -1281,6 +1417,13 @@ function BotThreads(props: {
                       : undefined
                   }
                   onClick={() => open(session())}
+                  onContextMenu={(event) =>
+                    contextMenus.openThreadContextMenu(event, session(), {
+                      isMain: isMainThread(session()),
+                      onOpen: () => open(session()),
+                      onNavigate: props.onNavigate,
+                    })
+                  }
                 >
                   <ThreadTitle
                     threadId={session().id}

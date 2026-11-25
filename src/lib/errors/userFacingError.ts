@@ -610,6 +610,16 @@ function classify(
       reportable: true,
     }
   }
+  // A paused one-time workflow whose time passed has nothing left to resume.
+  if (code === "schedule_expired") {
+    return {
+      title: t(msg("This one-time run's time has passed")),
+      message: t(msg("Set a new time to schedule it again, or run it now.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "workflow_run_ended") {
     return {
       title: t(msg("This workflow run already ended")),
@@ -837,6 +847,17 @@ function classify(
       message: t(msg("Try again in a moment.")),
       action: "retry",
       retryable: true,
+      reportable: true,
+    }
+  }
+  // backend#4607: a file opened by id that does not exist, including a chat
+  // link whose id the model garbled. Say which of the two it may be; there is
+  // nothing to retry.
+  if (code === "artifact_not_found") {
+    return {
+      title: t(msg("This file doesn't exist")),
+      message: t(msg("It may have been deleted, or the link to it is broken.")),
+      retryable: false,
       reportable: true,
     }
   }

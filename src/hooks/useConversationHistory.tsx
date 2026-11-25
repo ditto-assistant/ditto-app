@@ -46,6 +46,11 @@ import { fetchConversationHistoryPage } from "@/api/conversationFeed"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
+  loadPendingDeletesForAccount,
+  rememberDeletedMessage,
+  withoutPendingDeletes,
+} from "@/lib/pendingMessageDeletes"
+import {
   COLLAPSE_AFTER_PAGES,
   retainHeadsOfUnwatchedFeeds,
   retainNewestPages,
@@ -1902,6 +1907,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   )
 
+  // Read query.fetchStatus instead of query.isFetching / query.isFetchingNextPage.
+  // In solid-query v6, isFetching() probes `isPending(() => data())` once a feed
+  // is settled, subscribing readers to dataStore with REACTIVE_FRAME_READ so
+  // switching to an uncached chat holds the entire Solid 2 transaction until its
+  // /conversations fetch lands.
+  const isFetchingFeed = () => query.fetchStatus === "fetching"
+  const isFetchingOlderPage = () => {
+    if (query.fetchStatus !== "fetching") return false
+    void conversationCacheVersion()
+    const uid = user()?.uid
+    if (!uid) return false
+    const queryKey = conversationKeys.list(
+      uid,
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
+    const feed = queryClient.getQueryCache().find({ queryKey, exact: true })
+    return (
+      feed?.state.fetchStatus === "fetching" &&
+      feed.state.fetchMeta?.fetchMore?.direction === "forward"
+    )
+  }
+
   // A completed queue row is persisted only after PromptV2 saved its pair. The
   // terminal queue frame can outlive (or race past) stream.done, so it marks the
   // synthetic slot as awaiting durable hydration and invalidates the exact
@@ -1921,7 +1949,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         slot,
         recoveryID: slot?.durableCompletionRecoveryID,
         hydrated: slot?.durableCompletionHydratedViews?.includes(view),
-        fetching: query.isFetching,
+        fetching: isFetchingFeed(),
         error: query.isError,
       }
     },
@@ -1940,6 +1968,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   let failedSelectedReadBodyDataUpdatedAt = 0
   const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
     createSignal("")
+  const [selectedReadRetryVersion, setSelectedReadRetryVersion] =
+    createSignal(0)
   createEffect(
     () => [
       user()?.uid,
@@ -1947,6 +1977,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       selectedReadState(),
       currentConversationSessionId(),
       selectedReadBodyProofKey(),
+      selectedReadRetryVersion(),
       query.status,
       query.isPlaceholderData,
       query.fetchStatus,
@@ -1989,33 +2020,48 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         requestedSelectedReadBodyKey = tokenKey
         inFlightSelectedReadBodyKey = tokenKey
         const observedToken = readState.readToken
+        const isSameTarget = () =>
+          user()?.uid === uid &&
+          activeKgID() === kgID &&
+          currentConversationSessionId() === sessionId &&
+          selectedReadState()?.readToken === observedToken
         void query
           .refetch()
           .then((result) => {
-            if (
-              result.status === "success" &&
-              user()?.uid === uid &&
-              activeKgID() === kgID &&
-              currentConversationSessionId() === sessionId &&
-              selectedReadState()?.readToken === observedToken
-            ) {
+            if (result.status === "success" && isSameTarget()) {
               requestedSelectedReadBodyKey = ""
               failedSelectedReadBodyKey = ""
               failedSelectedReadBodyDataUpdatedAt = 0
               setSelectedReadBodyProofKey(tokenKey)
+            } else if (!isSameTarget()) {
+              // The user switched chats, changed scope, or observed a newer
+              // read token while the proof refetch was in flight (which may
+              // also cancel the request). Do not poison this token as failed
+              // so returning to the chat can prove and acknowledge it.
+              if (requestedSelectedReadBodyKey === tokenKey) {
+                requestedSelectedReadBodyKey = ""
+              }
             } else {
               failedSelectedReadBodyKey = tokenKey
               failedSelectedReadBodyDataUpdatedAt = conversationCacheVersion()
             }
           })
           .catch(() => {
-            failedSelectedReadBodyKey = tokenKey
-            failedSelectedReadBodyDataUpdatedAt = conversationCacheVersion()
-            requestedSelectedReadBodyKey = ""
+            if (isSameTarget()) {
+              failedSelectedReadBodyKey = tokenKey
+              failedSelectedReadBodyDataUpdatedAt = conversationCacheVersion()
+            }
+            if (requestedSelectedReadBodyKey === tokenKey) {
+              requestedSelectedReadBodyKey = ""
+            }
           })
           .finally(() => {
-            if (inFlightSelectedReadBodyKey === tokenKey)
+            if (inFlightSelectedReadBodyKey === tokenKey) {
               inFlightSelectedReadBodyKey = ""
+              if (requestedSelectedReadBodyKey === "") {
+                setSelectedReadRetryVersion((v) => v + 1)
+              }
+            }
           })
         return
       }
@@ -2148,7 +2194,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   )
 
-  const messages = createMemo(() => {
+  const feedMessages = createMemo(() => {
     // A pending selected view may use stableMessages instead of rawMessages;
     // owner-cache reads still change retired body/placement evidence.
     conversationCacheVersion()
@@ -2323,6 +2369,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     ]
   })
 
+  // A deleted pair stays out of the feed whatever draws it again: an older
+  // page that was in flight when the delete landed writes back the pages it
+  // read when it started, and the delete endpoint answers 202 before the pair
+  // is gone, so a refresh right after it can still return the pair.
+  const messages = createMemo(() => withoutPendingDeletes(feedMessages()))
+
   // Once the conversation endpoint contains a command's durable pair, the
   // module-level bridge is no longer needed. Only finalized IDs are pruned:
   // synthetic `remote-*` IDs must survive an empty/error response and shell
@@ -2465,7 +2517,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   const loadMoreIfIdle = async (): Promise<boolean> => {
-    if (query.isFetching) return false
+    if (isFetchingFeed()) return false
     return loadMore(true)
   }
 
@@ -2540,7 +2592,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // object references and causes For to recreate DOM, resetting scroll position
   createEffect(
     () => user()?.uid,
-    () => {
+    (uid) => {
+      // The feed filters by this account's stored tombstones from the first
+      // load: a pair deleted before a reload may still be on the server.
+      if (uid) loadPendingDeletesForAccount(uid)
       const handleMemoryUpdate = (
         event: CustomEvent<MemoryUpdatedEventDetail>
       ) => {
@@ -2550,6 +2605,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         const uid = user()?.uid
         if (!memoryId || !uid) return
 
+        loadPendingDeletesForAccount(uid)
+        rememberDeletedMessage(memoryId)
         const targetKgID = event.detail.kgID ?? activeConversationGraphID()
         queryClient.setQueriesData(
           { queryKey: ["conversations", uid, targetKgID] },
@@ -2814,6 +2871,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     options: OptimisticMessageOptions = {}
   ): string => {
     if (!clientMessageID) return ""
+    rearmBrowserAutoOpen()
     sendingRowGraphs.set(clientMessageID, activeConversationGraphID())
     return writeCommandMessage(
       sendingCommandMessageID(clientMessageID),
@@ -3472,6 +3530,28 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
     if (!toolCallData) return
+    // A Code Mode browser/desktop tool can emit its live stream URL mid-script
+    // via a typed progress event so the floating popover opens immediately
+    // instead of waiting for run_code to finish.
+    if ((toolCallData as Record<string, unknown>).type === "browser_session") {
+      const activeKey = activeStreamKey()
+      const turnSessionId =
+        activeKey == null
+          ? undefined
+          : streamingStore.bySession[activeKey]?.pendingSessionId
+      if (
+        turnSessionId != null &&
+        turnSessionId === currentConversationSessionId()
+      ) {
+        const liveSession = findBrowserSessionInToolResult(
+          (toolCallData as Record<string, unknown>).session
+        )
+        if (liveSession) {
+          autoOpenBrowser(liveSession)
+        }
+      }
+      return
+    }
     const key = activeStreamKey()
     if (key == null) return
     const slot = streamingStore.bySession[key]
@@ -3816,11 +3896,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ? undefined
         : streamingStore.bySession[activeKey]?.pendingSessionId) ??
       currentConversationSessionId()
-    if (
-      turnSessionId === currentConversationSessionId() &&
-      findBrowserSessionInToolResult(toolResult.output)
-    ) {
-      autoOpenBrowser()
+    if (turnSessionId === currentConversationSessionId()) {
+      const detectedBrowserSession = findBrowserSessionInToolResult(
+        toolResult.output
+      )
+      if (detectedBrowserSession) {
+        autoOpenBrowser(detectedBrowserSession)
+      }
     }
   }
 
@@ -4449,6 +4531,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ) => {
     const record = remoteEventRecord(data)
     if (!record) return
+    // A Code Mode browser/desktop tool can emit its live stream URL mid-script
+    // via a typed progress event so the floating popover opens immediately
+    // instead of waiting for run_code to finish.
+    if (record.type === "browser_session") {
+      const streamKey = getConversationStreamKey(sessionId, graphID)
+      const slot = latestStoreSnapshot(
+        () => streamingStore.bySession[streamKey]
+      )
+      const matchesActiveSlot =
+        !!slot?.pendingMessageId && remoteStreamMatches(slot, identity)
+      const isViewedThread =
+        streamKey === getConversationStreamKey(currentConversationSessionId())
+      if (matchesActiveSlot && isViewedThread) {
+        const liveSession = findBrowserSessionInToolResult(record.session)
+        if (liveSession) {
+          autoOpenBrowser(liveSession)
+        }
+      }
+      return
+    }
     const id = typeof record.id === "string" ? record.id : ""
     const name = typeof record.name === "string" ? record.name : ""
     const delta = typeof record.arguments === "string" ? record.arguments : ""
@@ -4606,8 +4708,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const isViewedThread =
       getConversationStreamKey(sessionId, graphID) ===
       getConversationStreamKey(currentConversationSessionId())
-    if (isViewedThread && findBrowserSessionInToolResult(output)) {
-      autoOpenBrowser()
+    const detectedRemoteBrowserSession = findBrowserSessionInToolResult(output)
+    if (isViewedThread && detectedRemoteBrowserSession) {
+      autoOpenBrowser(detectedRemoteBrowserSession)
     }
   }
 
@@ -5340,8 +5443,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         )
       ) !== undefined,
     isError: () => query.isError,
-    isFetching: () => query.isFetching,
-    isFetchingNextPage: () => query.isFetchingNextPage,
+    isFetching: isFetchingFeed,
+    isFetchingNextPage: isFetchingOlderPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server
       if (query.isPending) return false

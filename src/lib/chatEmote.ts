@@ -1,0 +1,215 @@
+import { createSignal } from "solid-js"
+
+/**
+ * Canonical realtime moods Pixel can display.
+ * The first 22 match backend/pkg/services/chatemote.Mood (classified by Jev
+ * and streamed as `chat.emote` frames over the existing chat WebSocket/SSE).
+ * Extra local moods cover client-side micro-states (e.g. peeking on idle).
+ */
+export const CHAT_EMOTE_MOODS = [
+  "happy",
+  "curious",
+  "excited",
+  "thinking",
+  "focused",
+  "proud",
+  "warm",
+  "dimples",
+  "cool",
+  "wink",
+  "love",
+  "shocked",
+  "alarm",
+  "rushed",
+  "nervous",
+  "determined",
+  "workout",
+  "sad",
+  "sleepy",
+  "flat",
+  "bashful",
+  "celebrate",
+  "peek",
+  "rest",
+  "content",
+  "cozy",
+  "smirk",
+  "oops",
+  "pleading",
+  "sideeye",
+  "stern",
+  "crying",
+  "admire",
+  "haul",
+  "chatty",
+] as const
+
+export type ChatEmoteMood = (typeof CHAT_EMOTE_MOODS)[number]
+
+export type ChatEmotePhase =
+  | "prompt"
+  | "memory"
+  | "working"
+  | "response"
+  | "error"
+  | "local"
+
+export type ChatEmoteMotion = "" | "hop" | "nod" | "shake" | "lie"
+
+export interface ChatEmotePayload {
+  mood: ChatEmoteMood
+  phase?: ChatEmotePhase
+  motion?: ChatEmoteMotion
+  confidence?: number
+}
+
+export interface ChatEmoteState extends ChatEmotePayload {
+  seq: number
+  at: number
+  source: "server" | "local"
+}
+
+const VALID_MOOD_SET: ReadonlySet<string> = new Set(CHAT_EMOTE_MOODS)
+const VALID_MOTION_SET: ReadonlySet<string> = new Set([
+  "",
+  "hop",
+  "nod",
+  "shake",
+  "lie",
+])
+const VALID_PHASE_SET: ReadonlySet<string> = new Set([
+  "prompt",
+  "memory",
+  "working",
+  "response",
+  "error",
+  "local",
+])
+
+export function isChatEmoteMood(value: unknown): value is ChatEmoteMood {
+  return typeof value === "string" && VALID_MOOD_SET.has(value)
+}
+
+export function defaultMotionForMood(mood: ChatEmoteMood): ChatEmoteMotion {
+  switch (mood) {
+    case "excited":
+    case "cool":
+    case "love":
+    case "shocked":
+    case "celebrate":
+    case "wink":
+      return "hop"
+    case "proud":
+      return "nod"
+    case "alarm":
+      return "shake"
+    case "flat":
+    case "sleepy":
+      return "lie"
+    default:
+      return ""
+  }
+}
+
+export function parseChatEmote(raw: unknown): ChatEmotePayload | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  const moodRaw = typeof record.mood === "string" ? record.mood.trim() : ""
+  if (!isChatEmoteMood(moodRaw)) return null
+
+  const phaseRaw = typeof record.phase === "string" ? record.phase.trim() : ""
+  const phase = VALID_PHASE_SET.has(phaseRaw)
+    ? (phaseRaw as ChatEmotePhase)
+    : undefined
+
+  const motionRaw =
+    typeof record.motion === "string" ? record.motion.trim() : undefined
+  const motion =
+    motionRaw !== undefined && VALID_MOTION_SET.has(motionRaw)
+      ? (motionRaw as ChatEmoteMotion)
+      : defaultMotionForMood(moodRaw)
+
+  const confidence =
+    typeof record.confidence === "number" && Number.isFinite(record.confidence)
+      ? record.confidence
+      : undefined
+
+  return { mood: moodRaw, phase, motion, confidence }
+}
+
+const DEFAULT_SESSION = "main"
+
+function emoteScopeKey(graphId?: string | null, sessionId?: string | null) {
+  return `${graphId || ""}\0${sessionId || DEFAULT_SESSION}`
+}
+
+const [emotesByScope, setEmotesByScope] = createSignal<
+  Record<string, ChatEmoteState>
+>({})
+const [memoryPulseByScope, setMemoryPulseByScope] = createSignal<
+  Record<string, number>
+>({})
+
+let nextSeq = 0
+
+/**
+ * Record a realtime `chat.emote` frame received from WebSocket or SSE for a
+ * thread. Keyed by `(graphId, sessionId)` so background threads retain their
+ * latest emote without disturbing the active chat.
+ */
+export function applyChatEmoteEvent(
+  sessionId: string | null | undefined,
+  graphId: string | null | undefined,
+  raw: unknown
+): ChatEmoteState | null {
+  const parsed = parseChatEmote(raw)
+  if (!parsed) return null
+  const key = emoteScopeKey(graphId, sessionId)
+  const entry: ChatEmoteState = {
+    ...parsed,
+    seq: ++nextSeq,
+    at: Date.now(),
+    source: "server",
+  }
+  setEmotesByScope((prev) => ({ ...prev, [key]: entry }))
+  return entry
+}
+
+/**
+ * Read the latest emote state for a thread.
+ */
+export function activeChatEmote(
+  graphId?: string | null,
+  sessionId?: string | null
+): ChatEmoteState | undefined {
+  return emotesByScope()[emoteScopeKey(graphId, sessionId)]
+}
+
+/**
+ * Trigger a Memory Orb glow pulse for the given thread when memories are
+ * recalled or saved.
+ */
+export function notifyMemoryOrbPulse(
+  graphId?: string | null,
+  sessionId?: string | null
+): void {
+  const key = emoteScopeKey(graphId, sessionId)
+  setMemoryPulseByScope((prev) => ({
+    ...prev,
+    [key]: (prev[key] ?? 0) + 1,
+  }))
+}
+
+export function memoryOrbPulseCount(
+  graphId?: string | null,
+  sessionId?: string | null
+): number {
+  return memoryPulseByScope()[emoteScopeKey(graphId, sessionId)] ?? 0
+}
+
+/** Test / sign-out reset helper. */
+export function resetChatEmotes(): void {
+  setEmotesByScope({})
+  setMemoryPulseByScope({})
+  nextSeq = 0
+}

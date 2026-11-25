@@ -5,6 +5,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  onCleanup,
   onSettled,
   untrack,
 } from "solid-js"
@@ -89,6 +90,10 @@ const composerDraftKey = (scope: DraftScope) =>
 // session. Query identity scopes it and lets the existing cache/GC own its
 // lifetime; it is never a claim of reload-safe storage.
 const failedMirrorDrafts = new WeakMap<object, DraftRecord>()
+// A restored query can share a restarted account-version key. Revalidate it
+// on the first mount in this app session without refetching on every remount.
+// Weak references let query-cache eviction release the bookkeeping too.
+const refreshedDraftQueries = new WeakSet<object>()
 
 /**
  * Durable composer-draft storage for ONE composer.
@@ -140,20 +145,63 @@ export function useComposerDraft(
     installDraftUnloadFlush()
   })
 
+  let accountRefreshScheduled = false
+  let accountChangedWhileScheduled = false
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+
   // An account change invalidates every queued write and every mirror that is
   // not this account's.
   createEffect(
     () => `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
     (_scope, previous) => {
-      if (previous === undefined) return
-      cancelDraftWrites()
-      const uid = user()?.uid
-      if (uid) {
-        pruneDraftsOutsideAccount({
-          accountVersion: accountScopedStateVersion(),
-          uid,
-        })
+      if (previous !== undefined) {
+        accountChangedWhileScheduled = true
+        cancelDraftWrites()
+        const uid = user()?.uid
+        if (uid) {
+          pruneDraftsOutsideAccount({
+            accountVersion: accountScopedStateVersion(),
+            uid,
+          })
+        }
       }
+      if (options.localOnly || accountRefreshScheduled) return
+      accountRefreshScheduled = true
+      // User and account version can change in either order in one turn.
+      // Re-read the final scope after both updates and mark only its cached
+      // server draft stale. The version counter starts over after a reload, so
+      // a persisted query from an earlier session can otherwise look fresh
+      // even though its draft has since changed on the server.
+      queueMicrotask(() => {
+        accountRefreshScheduled = false
+        const accountChanged = accountChangedWhileScheduled
+        accountChangedWhileScheduled = false
+        const current = scope()
+        if (disposed || !current) return
+        const key = [...composerDraftKey(current), current.uid]
+        // A missing or pending query already starts its own fetch. Avoid a
+        // second request, and join a cached query's in-flight read if any.
+        const cached = queryClient.getQueryCache().find({
+          queryKey: key,
+          exact: true,
+        })
+        if (!cached) return
+        if (!cached.state.dataUpdatedAt) {
+          // A cold query already fetching will provide its own fresh copy.
+          if (cached.state.fetchStatus === "fetching")
+            refreshedDraftQueries.add(cached)
+          return
+        }
+        if (!accountChanged && refreshedDraftQueries.has(cached)) return
+        refreshedDraftQueries.add(cached)
+        void queryClient.invalidateQueries(
+          { queryKey: key, exact: true },
+          { cancelRefetch: false }
+        )
+      })
     }
   )
 

@@ -423,6 +423,24 @@ describe("workflow approval errors", () => {
     expect(ue.message).toContain("Reject it to clear it")
     expect(ue.reportable).toBe(false)
   })
+
+  it("tells the user an expired one-time schedule needs a new time", () => {
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(
+        ...response(409, {
+          message:
+            "This one-time run's time has already passed. Set a new time to schedule it again.",
+          code: "schedule_expired",
+          action: "fix_input",
+          status: 409,
+        })
+      )
+    )
+    expect(ue.title).toBe("This one-time run's time has passed")
+    expect(ue.message).toContain("Set a new time")
+    expect(ue.action).toBe("fix_input")
+    expect(ue.reportable).toBe(false)
+  })
 })
 
 // Create/update answer 400 workflow_invalid with a sentence written for the
@@ -775,5 +793,21 @@ describe("region blocks (backend#1702)", () => {
     const ue = toUserFacingError(err)
     expect(ue.title).toBe("Ditto isn't available in your region")
     expect(ue.referenceId).toBe("hdr0geo0000000000000")
+  })
+})
+
+describe("artifact_not_found (backend#4607)", () => {
+  it("says the file is missing or the link is broken, with nothing to retry", () => {
+    const verdict = toUserFacingError(
+      new DittoHTTPError(404, "HTTP 404", {
+        payload: { code: "artifact_not_found", status: 404 },
+      })
+    )
+    expect(verdict.title).toBe("This file doesn't exist")
+    expect(verdict.message).toBe(
+      "It may have been deleted, or the link to it is broken."
+    )
+    expect(verdict.retryable).toBe(false)
+    expect(verdict.reportable).toBe(true)
   })
 })

@@ -3,8 +3,8 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
  * Sign in with Bittensor (DITTO-2803, backend pkg/api/v5/auth_bittensor.go).
- * Every endpoint answers 404 while the global `sign_in_with_bittensor` flag is
- * off, so signed-out screens ask `status` before offering the button.
+ * Signed-out screens ask `status` which of the two wallet sign-in options
+ * is enabled. The endpoint answers 404 when both flags are off.
  */
 const BASE = "/api/v5/auth/bittensor"
 
@@ -13,7 +13,16 @@ export type BittensorPurpose = "sign-in" | "link"
 
 const CryptoTypeSchema = z.enum(["sr25519", "ed25519"])
 
-export const BittensorStatusSchema = z.object({ enabled: z.boolean() })
+export const BittensorStatusSchema = z.object({
+  enabled: z.boolean(),
+  /**
+   * Desktop instant start (DITTO-3077, global `desktop_instant_start`): the
+   * desktop app may sign a new person in with a key it creates on the
+   * device. Absent from backends before it.
+   */
+  instantStart: z.boolean().optional(),
+})
+export type BittensorStatus = { enabled: boolean; instantStart: boolean }
 
 export const BittensorChallengeSchema = z.object({
   challengeId: z.string().min(1),
@@ -65,10 +74,21 @@ export const BittensorIdentitiesSchema = z.object({
   identities: z.array(BittensorIdentitySchema),
 })
 
+/**
+ * What the backend's wallet endpoints offer. A 404 (both flags off), a
+ * failure or an unreadable answer is everything off.
+ */
+export async function fetchBittensorStatus(): Promise<BittensorStatus> {
+  const result = await fetchDittoAPI(`${BASE}/status`, BittensorStatusSchema)
+  return {
+    enabled: result.ok?.enabled === true,
+    instantStart: result.ok?.instantStart === true,
+  }
+}
+
 /** True only when the backend answers that wallet sign-in is on. */
 export async function fetchBittensorSignInEnabled(): Promise<boolean> {
-  const result = await fetchDittoAPI(`${BASE}/status`, BittensorStatusSchema)
-  return result.ok?.enabled === true
+  return (await fetchBittensorStatus()).enabled
 }
 
 export function createBittensorChallenge(request: {
@@ -98,7 +118,11 @@ export function getBittensorChallenge(
 }
 
 export function verifyBittensorChallenge(
-  request: { challengeId: string; signature: string },
+  request: {
+    challengeId: string
+    signature: string
+    deviceFingerprint?: string
+  },
   options: { purpose: BittensorPurpose } = { purpose: "sign-in" }
 ): Promise<BittensorVerifyResult> {
   const url =
@@ -107,6 +131,35 @@ export function verifyBittensorChallenge(
     method: "POST",
     body: request,
   })
+}
+
+export const DesktopFreeInferenceSessionSchema = z.object({
+  baseUrl: z.string().min(1),
+  apiKey: z.string().min(1),
+  model: z.string().min(1),
+  models: z.array(z.string()),
+  expiresAt: z.string(),
+})
+export type DesktopFreeInferenceSession = z.infer<
+  typeof DesktopFreeInferenceSessionSchema
+>
+
+/**
+ * Mints a short-lived Ditto Router session key backed by the $1 free desktop
+ * Bittensor-first ladder (Instant -> Engy -> GM -> Haiku 5.5) with cloud
+ * recall/record disabled so local memories stay on disk in Turso.
+ */
+export function createDesktopFreeInferenceSession(
+  idToken: string
+): Promise<DesktopFreeInferenceSession> {
+  return fetchDittoAPIOrThrow(
+    "/api/v5/desktop/free-inference/session",
+    DesktopFreeInferenceSessionSchema,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${idToken}` },
+    }
+  )
 }
 
 export function redeemBittensorChallenge(request: {

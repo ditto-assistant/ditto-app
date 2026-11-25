@@ -52,6 +52,43 @@ export const capabilitiesBridge = {
   omnisynthSetChatAccess: (uid: string, enabled: boolean) => call("omnisynth.set-chat-access", uid, enabled),
   omnisynthRelayLink: (uid: string, token: string, apiBase: string) => call("omnisynth.link", uid, token, apiBase),
   omnisynthRelayUnlink: (uid: string) => call("omnisynth.unlink", uid),
+  localChatEnv: (uid: string) => call("localChat.env", uid),
+  localChatHistory: (uid: string, sessionId?: string) =>
+    call("localChat.history", uid, sessionId),
+  localChatSend: (
+    uid: string,
+    request: {
+      sessionId?: string
+      prompt: string
+      engineId: string
+      trialSession?: { baseUrl: string; apiKey: string; model: string }
+    }
+  ) => call("localChat.send", uid, request),
+  localChatCancel: (uid: string, sessionId?: string) =>
+    call("localChat.cancel", uid, sessionId),
+  localChatSaveMemory: (
+    uid: string,
+    note: { sessionId?: string; prompt: string; response?: string }
+  ) => call("localChat.save-memory", uid, note),
+  t3Status: (uid: string) => call("t3.status", uid),
+  t3ListThreads: (uid: string) => call("t3.threads", uid),
+  t3StartThread: (
+    uid: string,
+    request: {
+      message: string
+      title?: string
+      worktree?: string
+      branch?: string
+    }
+  ) => call("t3.start", uid, request),
+  t3SendThread: (
+    uid: string,
+    request: { threadId: string; message: string }
+  ) => call("t3.send", uid, request),
+  t3ShowThread: (
+    uid: string,
+    request: { threadId: string; messages?: number }
+  ) => call("t3.show", uid, request),
   onEvent(callback: (event: unknown) => void) {
     const listener = (_event: IpcRendererEvent, value: unknown) =>
       callback(value)

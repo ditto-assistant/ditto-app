@@ -47,6 +47,8 @@ export {
   type FeedbackReviewState,
 } from "./feedbackReviewCases"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { PREF_APP_UPDATES } from "@/hooks/useNotificationInbox"
+import { queryClient } from "@/lib/queryClient"
 import {
   closeWhatsNew,
   openWhatsNewVersion,
@@ -164,14 +166,27 @@ export function installSimulatorFeedbackReview(
   let loadingId: ToastId | undefined
   let catalogRevision = 0
   let catalogConfirmation: { id: string; title: string } | undefined
+  let savedAppUpdatesPrefs:
+    | readonly [
+        readonly unknown[],
+        { preferences: Record<string, boolean> } | undefined,
+      ][]
+    | undefined
   const clear = (): void => {
     disposeView?.()
     disposeView = undefined
     clearFeedbackReviewRequests()
     clearSimulatorOverride(approvalPath)
     clearSimulatorOverride(/^\/api\/v5\/notifications(?:\?|$)/)
+    clearSimulatorOverride(/^\/api\/v5\/notifications\/preferences(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/notifications\/errors(?:\?|$)/)
     clearSimulatorOverride(/^\/api\/v5\/tool-approvals(?:\?|$)/)
+    if (savedAppUpdatesPrefs) {
+      for (const [key, data] of savedAppUpdatesPrefs) {
+        queryClient.setQueryData(key, data)
+      }
+      savedAppUpdatesPrefs = undefined
+    }
     setUpdateActivationReviewState(undefined)
     // Reset the production controller's previous fixture before changing its
     // activation signals again; otherwise a completed row can reappear in the
@@ -296,6 +311,12 @@ export function installSimulatorFeedbackReview(
       await waitFor(() =>
         visible('.top-drawer-history .notification-row[aria-expanded="true"]')
       )
+    } else if (name === "update-completed") {
+      await waitFor(() => visible(".top-drawer-peek"))
+    } else if (name === "history-updates") {
+      await waitFor(() =>
+        notificationList().some((entry) => entry.id.startsWith("app-updated:"))
+      )
     }
     // Capture only after the real drawer's entrance transition can settle.
     await new Promise((resolve) => window.setTimeout(resolve, 400))
@@ -311,6 +332,35 @@ export function installSimulatorFeedbackReview(
       status: 200,
       body: { approvals: [], canDecide: true },
     })
+  }
+  const enableAppUpdatesForReview = (): void => {
+    const existingEntries = queryClient.getQueriesData<{
+      preferences: Record<string, boolean>
+    }>({ queryKey: ["notifications", "preferences"] })
+    savedAppUpdatesPrefs = existingEntries.map(([key, data]) => [
+      key,
+      data ? { preferences: { ...data.preferences } } : undefined,
+    ])
+    const basePreferences = existingEntries.find(([, data]) => data)?.[1]
+      ?.preferences
+    const merged = {
+      ...(basePreferences ?? {}),
+      [PREF_APP_UPDATES]: true,
+    }
+    setSimulatorOverride(/^\/api\/v5\/notifications\/preferences(?:\?|$)/, {
+      method: "GET",
+      status: 200,
+      body: { preferences: merged },
+    })
+    queryClient.setQueriesData<{ preferences: Record<string, boolean> }>(
+      { queryKey: ["notifications", "preferences"] },
+      (current) => ({
+        preferences: {
+          ...(current?.preferences ?? {}),
+          [PREF_APP_UPDATES]: true,
+        },
+      })
+    )
   }
   const show = (
     name: FeedbackReviewState,
@@ -528,7 +578,39 @@ export function installSimulatorFeedbackReview(
           action: { label: "Reconnect", onClick: () => record("reconnect") },
         })
         break
-      case "update-ready":
+      case "update-ready": {
+        const readyRevision = catalogRevision
+        setUpdateActivationReviewState("ready")
+        window.dispatchEvent(
+          new CustomEvent(UPDATE_READY, {
+            detail: {
+              ...getUpdateState(),
+              status: "update-ready",
+              needsRefresh: true,
+              justUpdated: false,
+            },
+          })
+        )
+        queueMicrotask(() => {
+          if (readyRevision !== catalogRevision) return
+          upsertNotification({
+            id: "app-update:pending",
+            kind: "system",
+            title: "Update available",
+            body: "New version ready. Drafts are kept.",
+            timestamp: Date.now(),
+            action: "apply_update",
+            severity: "info",
+            feedback: {
+              status: "info",
+              retention: "history",
+              duration,
+              dismissible: true,
+            },
+          })
+        })
+        break
+      }
       case "update-applying":
       case "update-error":
       case "history-update-applying":
@@ -536,9 +618,7 @@ export function installSimulatorFeedbackReview(
         setUpdateActivationReviewState(
           name === "update-applying" || name === "history-update-applying"
             ? "applying"
-            : name === "update-error" || name === "history-update-error"
-              ? "error"
-              : "ready"
+            : "error"
         )
         window.dispatchEvent(
           new CustomEvent(UPDATE_READY, {
@@ -566,34 +646,22 @@ export function installSimulatorFeedbackReview(
         )
         break
       case "history-updates":
+        enableAppUpdatesForReview()
         setUpdateActivationReviewState("ready")
         window.dispatchEvent(
           new CustomEvent(UPDATE_COMPLETED, {
             detail: {
               ...getUpdateState(),
-              status: "idle",
-              needsRefresh: false,
+              status: "outdated",
+              needsRefresh: true,
               justUpdated: true,
             },
           })
         )
-        // Give the production controller a turn to retain the completed row
-        // before delivering the separate available-update event.
-        preparation = Promise.resolve().then(() => {
-          window.dispatchEvent(
-            new CustomEvent(UPDATE_READY, {
-              detail: {
-                ...getUpdateState(),
-                status: "update-ready",
-                needsRefresh: true,
-                justUpdated: false,
-              },
-            })
-          )
-          toggleNotificationsPopover(true)
-        })
+        toggleNotificationsPopover(true)
         break
       case "update-completed":
+        enableAppUpdatesForReview()
         window.dispatchEvent(
           new CustomEvent(UPDATE_COMPLETED, {
             detail: {

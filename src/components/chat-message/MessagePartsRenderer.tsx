@@ -1,3 +1,5 @@
+import type { ChatProgressState } from "@/lib/chatProgress"
+import AgentProgressLine from "./AgentProgressLine"
 import { useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
@@ -106,6 +108,11 @@ import {
 } from "@/lib/browserToolResult"
 import { BrowserSessionCard } from "./BrowserSessionCard"
 import {
+  BrowserLoginCard,
+  isBrowserLoginOutput,
+  parseBrowserLoginResult,
+} from "./BrowserLoginCard"
+import {
   BrowserActionApprovalCard,
   parseBrowserActionProposal,
 } from "./BrowserActionApprovalCard"
@@ -155,8 +162,6 @@ import {
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
-import { parseTurnCompaction } from "@/api/turnCompaction"
-import { TurnCompactionPart } from "./TurnCompactionPart"
 import ConnectorTranscript from "./ConnectorTranscript"
 import { parseConnectorToolMessages } from "@/lib/connectorToolMessages"
 import { useThinkingAgentName } from "./thinkingAgentContext"
@@ -728,6 +733,18 @@ interface MessagePartsRendererProps {
   /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
   /**
+   * Consumer main-chat mode: hide expandable developer tool-call/reasoning
+   * Details disclosures and show clean typing dots while waiting on output.
+   * Primary interactive cards (approvals, questions, GenUI, images, artifacts)
+   * stay directly visible.
+   */
+  hideToolDetails?: boolean
+  /**
+   * Live single-line rolling progress summary (`chat.progress`) for this
+   * streaming consumer-chat reply. Replaces plain typing dots when present.
+   */
+  liveProgress?: ChatProgressState
+  /**
    * Frame the reply's answer, its final prose, as a chat bubble below every
    * card; memories, Details and cards stay unframed above it (compact only).
    */
@@ -790,6 +807,7 @@ const isOtherGenerativeToolResult = (part: ContentV2) => {
   return (
     isGenerativeCardOutput(part.toolCallResponse?.output) ||
     !!findBrowserSessionInToolResult(part.toolCallResponse?.output) ||
+    isBrowserLoginOutput(part.toolCallResponse?.output) ||
     isAskUserQuestionResult(part.toolCallResponse?.output)
   )
 }
@@ -1559,6 +1577,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     if (getInteractiveToolResultRecord(part.toolCallResponse?.output))
       return false
     const { parsedOutput, isStringFallback } = parseToolResultOutput(part)
+    // The saved-login card waits on the person, with or without a live view.
+    const loginToolName =
+      originToolName ?? part.toolCallResponse?.originToolName
+    if (
+      (loginToolName === "browser_login" ||
+        loginToolName === "computer_browser") &&
+      parseBrowserLoginResult(parsedOutput)
+    )
+      return false
     if (getToolResultError(parsedOutput, t, originToolName)) return true
     if (originToolName === "artifacts" && !isStringFallback) return false
     if (originToolName === "run_code" && !isStringFallback) return false
@@ -1747,23 +1774,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const key = `${props.keyPrefix}-${index}`
 
     switch (part.type) {
-      case "compaction": {
-        const snapshot = parseTurnCompaction(part.content)
-        if (!snapshot) return null
-        return (
-          <TurnCompactionPart
-            snapshot={snapshot}
-            open={collapsedStates()[snapshot.id] ?? false}
-            onOpenChange={(open) => setOpenState(snapshot.id, open)}
-            superseded={nonImageParts()
-              .slice(index + 1)
-              .some(
-                (p) =>
-                  p.type === "compaction" && !!parseTurnCompaction(p.content)
-              )}
-          />
-        )
-      }
+      case "compaction":
+        return null
       // A system notification's card (DITTO-2784). Only the chat apps card
       // of inbox-first setup (DITTO-2777) is drawn; any other kind is
       // skipped, and the text part before it carries the message.
@@ -2410,7 +2422,30 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (isBrowserToolName(originToolName)) {
+        // In Code Mode the result has a synthetic call id, so the tool name is
+        // only on its backend-stamped transport (DITTO-3080).
+        const resolvedToolName =
+          originToolName ?? part.toolCallResponse?.originToolName
+        if (
+          resolvedToolName === "browser_login" ||
+          resolvedToolName === "computer_browser"
+        ) {
+          const login = parseBrowserLoginResult(parsedOutput)
+          if (login) {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "browser_login_unlock",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <BrowserLoginCard result={login} raw={parsedOutput} />
+              </CardOutcomeProvider>
+            )
+          }
+        }
+
+        if (isBrowserToolName(resolvedToolName)) {
           const session = parseBrowserToolResult(parsedOutput)
           if (session) return <BrowserSessionCard session={session} />
         }
@@ -4036,17 +4071,53 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               />
             )}
           </Show>
+          <Show when={!props.hideToolDetails}>
+            <Show
+              when={feedActivity()}
+              fallback={
+                <Show when={compactDetails()}>
+                  {(group) => (
+                    <ActivityGroup
+                      groupKey={group().key}
+                      items={group().items}
+                    />
+                  )}
+                </Show>
+              }
+            >
+              {(activity) => renderFeedDetails(activity)}
+            </Show>
+          </Show>
           <Show
-            when={feedActivity()}
-            fallback={
-              <Show when={compactDetails()}>
-                {(group) => (
-                  <ActivityGroup groupKey={group().key} items={group().items} />
-                )}
-              </Show>
+            when={
+              props.hideToolDetails &&
+              props.isMessageStreaming &&
+              answerItems().length === 0 &&
+              imageParts().length === 0
             }
           >
-            {(activity) => renderFeedDetails(activity)}
+            <Show
+              when={props.liveProgress}
+              fallback={
+                <div
+                  class="chat-typing-dots not-prose"
+                  data-testid="chat-typing-dots"
+                  role="status"
+                  aria-label={t(msg("Ditto is replying"))}
+                >
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              }
+            >
+              {(progress) => (
+                <AgentProgressLine
+                  progress={progress()}
+                  ariaLabel={t(msg("Ditto is replying"))}
+                />
+              )}
+            </Show>
           </Show>
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>

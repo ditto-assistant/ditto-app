@@ -1946,6 +1946,107 @@ describe("FilePreview", () => {
     ).toBeInTheDocument()
   })
 
+  it("says why a file opened by id does not exist (backend#4607)", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(404, "HTTP 404", {
+        payload: {
+          message:
+            "This file doesn't exist. It may have been deleted, or the link to it is broken.",
+          code: "artifact_not_found",
+          ref: "ref-4607",
+          status: 404,
+        },
+      }),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: "main:app_graph_uid00000a6",
+          agentId: "all",
+          artifact: null,
+        }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This file could not be opened."
+    )
+    expect(
+      screen.getByText("It may have been deleted, or the link to it is broken.")
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeVisible()
+  })
+
+  it("leaves out a reason that points at an action this pane cannot take", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(401, "HTTP 401"),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{ artifactId: "artifact-1", agentId: "all", artifact: null }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent("This file could not be opened.")
+    expect(alert.querySelectorAll("p")).toHaveLength(1)
+  })
+
+  it("keeps the reason for a transient failure that offers feedback", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(503, "HTTP 503"),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{ artifactId: "artifact-1", agentId: "all", artifact: null }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    const alert = screen.getByRole("alert")
+    expect(alert.querySelectorAll("p")).toHaveLength(2)
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeVisible()
+  })
+
+  it("keeps a reason with no action even when it offers no feedback", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(451, "HTTP 451", {
+        payload: { code: "region_blocked", status: 451 },
+      }),
+    } as typeof mocks.read
+    render(() => (
+      <FilePreview
+        target={{ artifactId: "artifact-1", agentId: "all", artifact: null }}
+        onBack={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByText(
+        "Due to regulatory restrictions, Ditto can't be used from your current location."
+      )
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull()
+  })
+
   // A file preview must never run artifact HTML as the app: with
   // allow-scripts, allow-same-origin on an app-origin frame would let the file
   // read the app's storage, including the Firebase refresh token.

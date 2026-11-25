@@ -1,5 +1,9 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
+import {
+  type BrowserSession,
+  isDesktopBrowserSession,
+} from "@/api/browserSessions"
 import { setSecretFormRequest } from "@/lib/secretFormRequest"
 import { noteHeldSettingsRequest, settingsHeld } from "@/lib/settingsHold"
 import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
@@ -57,6 +61,15 @@ export type FilesMemoryView = "closed" | "list" | "graph"
 const [mainSurface, setMainSurfaceSignal] =
   createSignal<MainSurface>("new-chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
+const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
+  BrowserSession | undefined
+>(undefined)
+let requestedBrowserSessionFreshFlag = false
+const consumeRequestedBrowserSessionFresh = (): boolean => {
+  if (!requestedBrowserSessionFreshFlag) return false
+  requestedBrowserSessionFreshFlag = false
+  return true
+}
 
 /**
  * Every surface change funnels through here, which makes it the one place that
@@ -119,17 +132,50 @@ const requestFriends = () => setMainSurface("friends")
 const requestStudio = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
-const requestBrowser = () => {
+const applyRequestedBrowserSession = (
+  session?: BrowserSession,
+  freshTicket = false
+) => {
+  if (session && typeof session === "object" && "id" in session) {
+    const alreadyOpenSameDesktop =
+      browserOpen() &&
+      requestedBrowserSession()?.id === session.id &&
+      isDesktopBrowserSession(requestedBrowserSession()) &&
+      isDesktopBrowserSession(session)
+    if (alreadyOpenSameDesktop) return
+    requestedBrowserSessionFreshFlag = freshTicket
+    setRequestedBrowserSession((prev) =>
+      prev &&
+      prev.id === session.id &&
+      prev.viewUrl === session.viewUrl &&
+      isDesktopBrowserSession(prev) === isDesktopBrowserSession(session)
+        ? prev
+        : session
+    )
+  } else {
+    requestedBrowserSessionFreshFlag = false
+    setRequestedBrowserSession(undefined)
+  }
+}
+const clearRequestedBrowserSession = () => {
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+}
+const requestBrowser = (session?: BrowserSession) => {
+  applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
-  setBrowserAutoOpenSuppressed(true)
   setBrowserOpen(false)
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+  setBrowserAutoOpenSuppressed(true)
 }
-/** Open the live browser for an agent-driven browser tool call. */
-const autoOpenBrowser = () => {
+/** Open the live browser/computer desktop for an agent-driven tool call. */
+const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
+  applyRequestedBrowserSession(session, true)
   setBrowserOpen(true)
 }
 /** A new user turn earns a fresh auto-open. */
@@ -567,6 +613,9 @@ export {
   requestBrowser,
   autoOpenBrowser,
   browserOpen,
+  requestedBrowserSession,
+  consumeRequestedBrowserSessionFresh,
+  clearRequestedBrowserSession,
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,

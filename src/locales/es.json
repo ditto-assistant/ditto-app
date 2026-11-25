@@ -13451,5 +13451,15 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Remembered": "Recordado",
+  "Couldn't load memories.": "No se pudieron cargar los recuerdos.",
+  "Ditto is replying": "Ditto está respondiendo",
+  "What's on your mind?": "¿Qué tienes en mente?",
+  "Remember something for me": "Recuerda algo por mí",
+  "Start a conversation": "Iniciar una conversación",
+  "Tell it once. It remembers, so you never explain yourself twice.": "Dilo una vez. Lo recuerda para que nunca tengas que explicarlo dos veces.",
+  "Suggested prompts": "Sugerencias",
+  "Plan a small surprise": "Planear una pequeña sorpresa",
+  "Draft a card": "Redactar una tarjeta"
 }

@@ -282,12 +282,6 @@ export default function HomeScreen() {
               <div class="min-h-0 flex-1">
                 <ChatFeedErrorBoundary>
                   <ChatFeed
-                    composerSupportsCompactionDrawer={
-                      activeGraph().ready &&
-                      activeGraph().canWrite &&
-                      !isCameraOpen() &&
-                      !remoteControlled()
-                    }
                     sendMessage={
                       <Switch>
                         <Match when={consentInChat()}>

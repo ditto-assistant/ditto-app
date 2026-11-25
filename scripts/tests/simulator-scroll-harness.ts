@@ -14,7 +14,6 @@ import { chromium, type Locator, type Page } from "playwright"
 import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
-import { runMobileCompactionDrawer } from "./simulator-mobile-compaction-drawer"
 import { runComposerOverlayFeedHeight } from "./simulator-composer-overlay-feed-height"
 import {
   prepareComposerSendMachines,
@@ -880,27 +879,83 @@ async function clickStudioDestination(
   await launch(label === "Temporary" ? "Temporary chat" : label)
 }
 
-/** Top edge of the newest prompt row, relative to the top of the scroll view. */
-async function readPromptTop(page: Page): Promise<number> {
-  const top = await page.evaluate(() => {
-    const scrollView = document.querySelector(".messages-scroll-view")
+type LatestTurnLayout = {
+  promptTop: number
+  turnTop: number
+  turnHeight: number
+  turnMinHeight: number
+  viewportHeight: number
+  listPaddingBottom: number
+}
+
+/** Geometry of the newest turn relative to the scroll view. */
+async function readLatestTurnLayout(page: Page): Promise<LatestTurnLayout> {
+  const layout = await page.evaluate(() => {
+    const scrollView = document.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    const list = scrollView?.querySelector<HTMLElement>(".messages-list")
+    const pair = scrollView?.querySelector<HTMLElement>(
+      ".message-pair[data-latest-turn]"
+    )
     const rows = scrollView?.querySelectorAll(".chat-message-row.is-user")
     const row = rows?.[rows.length - 1]
-    if (!scrollView || !row) return null
-    return (
-      row.getBoundingClientRect().top - scrollView.getBoundingClientRect().top
-    )
+    if (!scrollView || !list || !pair || !row) return null
+    const viewRect = scrollView.getBoundingClientRect()
+    const pairRect = pair.getBoundingClientRect()
+    const rowRect = row.getBoundingClientRect()
+    return {
+      promptTop: rowRect.top - viewRect.top,
+      turnTop: pairRect.top - viewRect.top,
+      turnHeight: pairRect.height,
+      turnMinHeight: parseFloat(getComputedStyle(pair).minHeight) || 0,
+      viewportHeight: scrollView.clientHeight,
+      listPaddingBottom: parseFloat(getComputedStyle(list).paddingBottom) || 0,
+    }
   })
-  if (top === null) throw new Error("prompt row not found")
-  return top
+  if (layout === null) throw new Error("latest turn layout not found")
+  return layout
 }
 
 const PROMPT_TOP_INSET_PX = 12
+const MAX_SEND_BUFFER_PX = 220
 
-function assertPromptLifted(label: string, promptTop: number) {
-  if (Math.abs(promptTop - PROMPT_TOP_INSET_PX) > 6) {
+function assertCompactSendBuffer(
+  label: string,
+  layout: LatestTurnLayout,
+  options: {
+    expectHistoryVisible?: boolean
+    expectTopOfEmptyFeed?: boolean
+  } = {}
+) {
+  if (layout.promptTop < PROMPT_TOP_INSET_PX - 2) {
     throw new Error(
-      `${label}: prompt row sits ${promptTop.toFixed(1)}px from the top of the feed, expected ~${PROMPT_TOP_INSET_PX}px`
+      `${label}: prompt row clipped above top edge (${layout.promptTop.toFixed(1)}px < ${PROMPT_TOP_INSET_PX}px; ${JSON.stringify(layout)})`
+    )
+  }
+  if (layout.promptTop > layout.viewportHeight - 60) {
+    throw new Error(
+      `${label}: prompt row sits off the bottom (${layout.promptTop.toFixed(1)}px in ${layout.viewportHeight}px viewport)`
+    )
+  }
+  if (layout.turnMinHeight > MAX_SEND_BUFFER_PX + 1) {
+    throw new Error(
+      `${label}: send buffer min-height ${layout.turnMinHeight.toFixed(1)}px exceeds ${MAX_SEND_BUFFER_PX}px cap`
+    )
+  }
+  if (layout.turnMinHeight > layout.viewportHeight * 0.35 + 1) {
+    throw new Error(
+      `${label}: send buffer min-height ${layout.turnMinHeight.toFixed(1)}px exceeds 35% of ${layout.viewportHeight}px viewport`
+    )
+  }
+  if (options.expectTopOfEmptyFeed && layout.promptTop > 120) {
+    throw new Error(
+      `${label}: first prompt in empty feed sits ${layout.promptTop.toFixed(1)}px from top, expected <= 120px`
+    )
+  }
+  if (options.expectHistoryVisible && layout.promptTop <= 100) {
+    throw new Error(
+      `${label}: prior history was pushed off-screen (promptTop ${layout.promptTop.toFixed(1)}px in ${layout.viewportHeight}px viewport)`
     )
   }
 }
@@ -2443,12 +2498,6 @@ async function main() {
         },
       },
       {
-        id: "v2-mobile-compaction-uses-bottom-drawer",
-        android: true,
-        pwa: true,
-        run: () => runMobileCompactionDrawer(page, viewport.id),
-      },
-      {
         id: "v2-mobile-composer-overlays-keep-feed-height",
         android: true,
         pwa: true,
@@ -2567,102 +2616,6 @@ async function main() {
             }
           }
           return metrics
-        },
-      },
-      {
-        id: "compaction-summary-routes-to-notifications-bell",
-        run: async () => {
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only notification bell" }
-          }
-
-          await page.waitForFunction(
-            () =>
-              window
-                .__dittoSimulator!.queryStates()
-                .some(
-                  (query) =>
-                    query.queryKey[0] === "notifications" &&
-                    query.queryKey[1] === "inbox" &&
-                    query.status === "success"
-                ),
-            undefined,
-            { timeout: 15_000 }
-          )
-          const bell = page.locator(".card-indicator-toggle")
-          await bell.waitFor({ state: "visible", timeout: 15_000 })
-          const unreadCount = async (): Promise<number> => {
-            const label = (await bell.getAttribute("aria-label")) ?? ""
-            return Number(label.match(/(\d+) unread/)?.[1] ?? 0)
-          }
-          const unreadBefore = await unreadCount()
-          const before = await setScrollFraction(page, 0.45)
-
-          const emitted = await page.evaluate(() =>
-            window.__dittoSimulator!.emitChatFrame({
-              type: "compaction.status",
-              topic: "user:simulator-user",
-              eventID: "compaction-summary-notification-901",
-              graphID: "",
-              threadID: "sim-history-long",
-              agentID: "sim-history-long",
-              status: "completed",
-              createdAt: "2026-09-11T15:00:00Z",
-              data: {
-                sessionID: "sim-history-long",
-                status: "completed",
-                foldedPairs: 12,
-                compactionID: 901,
-                anchorPairID: "sim-long-20",
-                anchorTimestamp: "2025-01-01T12:20:00Z",
-                lastCompactedAt: "2026-09-11T15:00:00Z",
-                compactedState: {
-                  currentObjective: "Keep the reader's place",
-                  knowledgeDiff: "Summary updates now land in Notifications",
-                  activeConstraints: "Do not cover the conversation",
-                  summary: "The earlier conversation was compacted safely.",
-                },
-              },
-            })
-          )
-          if (!emitted) throw new Error("simulator chat socket was not ready")
-
-          await page.waitForFunction(
-            (expected) => {
-              const label =
-                document
-                  .querySelector(".card-indicator-toggle")
-                  ?.getAttribute("aria-label") ?? ""
-              return Number(label.match(/(\d+) unread/)?.[1] ?? 0) === expected
-            },
-            unreadBefore + 1,
-            { timeout: 15_000 }
-          )
-
-          if ((await page.getByTestId("compaction-scroll-pill").count()) > 0) {
-            throw new Error("conversation summary still mounted a top pill")
-          }
-          const after = await readScroll(page)
-          assertAnchorPreserved(before, after)
-
-          await bell.click()
-          const notification = page
-            .locator(".notification-row")
-            .filter({ hasText: "Conversation summarized" })
-          await notification.waitFor({ state: "visible", timeout: 15_000 })
-          if (
-            !(await notification.innerText()).includes(
-              "Ditto folded 12 earlier turns into a working summary."
-            )
-          ) {
-            throw new Error("bell entry is missing the compaction summary copy")
-          }
-
-          return {
-            unreadBefore,
-            unreadAfter: await unreadCount(),
-            scrollDelta: Math.abs(after.scrollTop - before.scrollTop),
-          }
         },
       },
       {
@@ -5110,98 +5063,6 @@ async function main() {
             measurements.push({ phase, ...metrics, shellGap })
           }
           return { measurements }
-        },
-      },
-      {
-        id: "v2-mobile-queued-panel-spans-composer",
-        prepare: async () => {
-          if (viewport.id !== "mobile") return
-
-          await page.addInitScript(() => {
-            localStorage.setItem(
-              "ditto-simulator-endpoint-overrides",
-              JSON.stringify([
-                {
-                  matcher: "/api/v5/agents/sim-history-long/chat/messages",
-                  override: {
-                    status: 200,
-                    method: "GET",
-                    body: {
-                      items: [
-                        {
-                          type: "message",
-                          id: "sim-queued-message",
-                          messageID: "sim-queued-message",
-                          clientMessageID: "sim-queued-message",
-                          agentID: "sim-history-long",
-                          role: "user",
-                          status: "queued",
-                          content: "Queued mobile follow-up",
-                          createdAt: "2026-08-31T10:00:00.000Z",
-                          updatedAt: "2026-08-31T10:00:00.000Z",
-                        },
-                      ],
-                    },
-                  },
-                },
-              ])
-            )
-          })
-        },
-        run: async () => {
-          if (viewport.id !== "mobile") {
-            return { skipped: "390x844 mobile queue geometry" }
-          }
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only queue geometry" }
-          }
-
-          const panel = page.getByTestId("chat-queue-panel")
-          await panel.waitFor({ state: "visible", timeout: 15_000 })
-          const metrics = await panel.evaluate((element) => {
-            const composer = element.closest(".composer-form-body")
-            if (!composer) throw new Error("queue panel composer is missing")
-
-            const panelRect = element.getBoundingClientRect()
-            const composerRect = composer.getBoundingClientRect()
-            return {
-              viewportWidth: window.innerWidth,
-              panelLeft: panelRect.left,
-              panelRight: panelRect.right,
-              panelWidth: panelRect.width,
-              composerLeft: composerRect.left,
-              composerRight: composerRect.right,
-              composerWidth: composerRect.width,
-            }
-          })
-          const tolerance = 1
-          const widthDelta = Math.abs(
-            metrics.panelWidth - metrics.composerWidth
-          )
-          const leftDelta = Math.abs(metrics.panelLeft - metrics.composerLeft)
-          const rightDelta = Math.abs(
-            metrics.panelRight - metrics.composerRight
-          )
-
-          if (
-            widthDelta > tolerance ||
-            leftDelta > tolerance ||
-            rightDelta > tolerance
-          ) {
-            throw new Error(
-              `queued panel does not span the composer: ${JSON.stringify(metrics)}`
-            )
-          }
-          if (
-            metrics.panelLeft < -tolerance ||
-            metrics.panelRight > metrics.viewportWidth + tolerance
-          ) {
-            throw new Error(
-              `queued panel overflows the viewport: ${JSON.stringify(metrics)}`
-            )
-          }
-
-          return metrics
         },
       },
       {
@@ -7752,8 +7613,10 @@ async function main() {
             .waitFor({ state: "visible", timeout: 15_000 })
           await sendMessage(page, `new-chat lift ${viewport.id}`)
           await page.waitForTimeout(1400)
-          const promptTop = await readPromptTop(page)
-          assertPromptLifted("after first send", promptTop)
+          const layout = await readLatestTurnLayout(page)
+          assertCompactSendBuffer("after first send", layout, {
+            expectTopOfEmptyFeed: true,
+          })
           await page
             .locator('[data-streaming="true"]')
             .waitFor({ state: "hidden", timeout: 15_000 })
@@ -7774,44 +7637,61 @@ async function main() {
             )
           }
           return {
-            promptTop,
+            promptTop: layout.promptTop,
+            turnMinHeight: layout.turnMinHeight,
             switchedThreadAtBottom: afterThreadSwitch.wasAtBottom,
             switchedThreadFraction: afterThreadSwitch.fractionFromTop,
           }
         },
       },
       {
-        // The ChatGPT-style send: the just-sent prompt is lifted to the top of
-        // the feed so the whole viewport below it is free for the reply. This
-        // regressed silently on the V2 shell when its list padding overwrote
-        // the gesture buffer that supplies the room to scroll that far.
+        // Sending a message keeps a compact send buffer on the latest turn
+        // instead of reserving the full viewport; when a long reply outgrows
+        // the viewport, liftLatest holds the prompt at the top inset without
+        // clipping it above the feed.
         id: "send-lifts-prompt-to-top",
         run: async () => {
           await sendMessage(page, `lift ${viewport.id}`)
           await page.waitForTimeout(1400)
-          const promptTop = await readPromptTop(page)
-          assertPromptLifted("after send", promptTop)
-          return { promptTop }
+          const layout = await readLatestTurnLayout(page)
+          const remainingAboveTurn =
+            layout.viewportHeight - layout.listPaddingBottom - layout.turnHeight
+          assertCompactSendBuffer("after send", layout, {
+            expectHistoryVisible: remainingAboveTurn > 120,
+          })
+          if (
+            remainingAboveTurn <= PROMPT_TOP_INSET_PX &&
+            Math.abs(layout.promptTop - PROMPT_TOP_INSET_PX) > 12
+          ) {
+            throw new Error(
+              `after long reply: prompt row sits ${layout.promptTop.toFixed(1)}px from top, expected ~${PROMPT_TOP_INSET_PX}px`
+            )
+          }
+          return layout
         },
       },
       {
-        // A reply that finalizes within the first frames (and a late usage
-        // delta that re-finalizes the pair) used to cancel the slide-up
-        // mid-animation, and the stream-end collapse then dragged the short
-        // exchange down to the composer. It must stay parked at the top. The
-        // --gesture-buffer that used to supply the room is gone: the latest
-        // turn's reservation is CSS (100cqh) and the controller holds it
-        // Lifted, so the buffer assertion went with it.
+        // A fast short reply must settle cleanly with no collapse jump and
+        // without leaving an overly large full-viewport empty buffer below it.
         id: "short-reply-stays-lifted",
         run: async () => {
           await sendMessage(page, "usage footer race")
           await page.waitForTimeout(1400)
-          const lifted = await readPromptTop(page)
-          assertPromptLifted("after fast finalize", lifted)
-          // Stream-end grace (1400ms) + collapse animation + settle.
+          const lifted = await readLatestTurnLayout(page)
+          assertCompactSendBuffer("after fast finalize", lifted, {
+            expectHistoryVisible: true,
+          })
+          // Stream-end grace (1400ms) + settle.
           await page.waitForTimeout(2600)
-          const settled = await readPromptTop(page)
-          assertPromptLifted("after buffer collapse", settled)
+          const settled = await readLatestTurnLayout(page)
+          assertCompactSendBuffer("after settle", settled, {
+            expectHistoryVisible: true,
+          })
+          if (Math.abs(settled.promptTop - lifted.promptTop) > 6) {
+            throw new Error(
+              `short reply shifted after settle (${lifted.promptTop.toFixed(1)}px -> ${settled.promptTop.toFixed(1)}px)`
+            )
+          }
           return { lifted, settled }
         },
       },
@@ -9958,32 +9838,30 @@ async function main() {
               chunkMs: 90,
             }
           })
-          await sendMessage(page, `stop-and-queue ${viewport.id}`)
+          await sendMessage(page, `stop-and-send ${viewport.id}`)
           const stop = page.getByRole("button", {
             name: "Stop generation",
             exact: true,
           })
-          const queue = page.getByRole("button", {
-            name: "Queue message",
+          const send = page.getByRole("button", {
+            name: "Send message",
             exact: true,
           })
           const composer = page.getByTestId("chat-composer-textarea")
           await stop.waitFor({ state: "visible", timeout: 15_000 })
-          if ((await stop.count()) !== 1 || (await queue.count()) !== 0) {
+          if ((await stop.count()) !== 1 || (await send.count()) !== 0) {
             throw new Error("empty streaming composer must expose one Stop")
           }
 
           const draft = `Keep this follow-up draft on ${viewport.id}`
           await composer.fill(draft)
-          await queue.waitFor({ state: "visible", timeout: 10_000 })
+          await send.waitFor({ state: "visible", timeout: 10_000 })
           await stop.waitFor({ state: "visible", timeout: 10_000 })
-          if ((await stop.count()) !== 1 || (await queue.count()) !== 1) {
-            throw new Error(
-              "draft must expose separate Stop and Queue controls"
-            )
+          if ((await stop.count()) !== 1 || (await send.count()) !== 1) {
+            throw new Error("draft must expose separate Stop and Send controls")
           }
-          if (!(await queue.innerText()).includes("Queue")) {
-            throw new Error("busy send control must visibly identify Queue")
+          if ((await send.innerText()).includes("Queue")) {
+            throw new Error("busy send control must not show a Queue label")
           }
           if (await stop.isDisabled()) {
             throw new Error("Stop became disabled while composing a follow-up")
@@ -9994,10 +9872,10 @@ async function main() {
             const stopButton = form?.querySelector(
               'button[aria-label="Stop generation"]'
             )
-            const queueButton = form?.querySelector(
-              'button[aria-label="Queue message"]'
+            const sendButton = form?.querySelector(
+              'button[aria-label="Send message"]'
             )
-            if (!form || !stopButton || !queueButton) {
+            if (!form || !stopButton || !sendButton) {
               throw new Error("composer controls are missing")
             }
             const rect = (node: Element) => {
@@ -10014,7 +9892,7 @@ async function main() {
             return {
               input: rect(element),
               stop: rect(stopButton),
-              queue: rect(queueButton),
+              queue: rect(sendButton),
               form: rect(form),
               viewportWidth: window.innerWidth,
               viewportHeight: window.innerHeight,
@@ -10076,7 +9954,7 @@ async function main() {
           return {
             ...metrics,
             retainedDraft: true,
-            visibleQueueLabel: true,
+            visibleSendControlHasNoQueueLabel: true,
             leakedApiRequests,
           }
         },

@@ -29,6 +29,10 @@ import {
   ChatSidebarListSchema,
   chatSidebarListUrl,
   ChatSidebarMarkReadSchema,
+  type ChatSidebarReadAll,
+  type ChatSidebarReadAllRequest,
+  ChatSidebarReadAllSchema,
+  chatSidebarReadAllUrl,
   chatSidebarReadUrl,
   type ChatSidebarSelectedItem,
   ChatSidebarSelectedItemSchema,
@@ -54,6 +58,7 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
+  clearAgentDirectoryUnread,
   markAgentDirectoryChatRead,
   refreshAgentDirectoryHeads,
 } from "@/hooks/useChatAgentDirectory"
@@ -70,6 +75,8 @@ const UNREAD_PAGE_SIZE = 50
 const IGNORED_LANE_SIZE = 1
 const MAIN_SESSION_ID = "main"
 const SELECTED_METADATA_MAX_ATTEMPTS = 3
+const RECONCILE_RETRY_DELAY_MS = 3_000
+const RECONCILE_MAX_RETRIES = 2
 export const CONNECTOR_SESSIONS_RECOVERY_POLL_MS = 60_000
 
 export const connectorSessionsRecoveryInterval = (
@@ -192,6 +199,12 @@ interface ThreadContextType {
   isThreadUnread: (session: Session) => boolean
   /** Legacy compatibility; selected-content-success ack is preferred. */
   markThreadRead: (sessionId: string, readThrough?: string) => void
+  /** Mark any sidebar conversation row read without opening it first. */
+  markSidebarThreadRead: (session: Session) => Promise<boolean>
+  /** Bulk mark all unread chats read for a provider, agent, apps, or all scope. */
+  markAllSidebarRead: (
+    request: ChatSidebarReadAllRequest
+  ) => Promise<ChatSidebarReadAll | null>
   /** Number of active sessions with unseen message activity. */
   unreadCount: Accessor<number>
   /** Connector threads: when the conversation itself last moved. */
@@ -269,12 +282,46 @@ export function ThreadProvider(props: {
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
-  const readRequestsInFlight = new Set<string>()
+  const readRequestsInFlight = new Map<string, Promise<boolean>>()
   // A successful mark-read can clear unread without moving the read token, so a
   // metadata response that left the server before the ack carries that same
   // token and would resurrect unread. The token names the frontier: once this
   // device has read through it, a response still calling it unread is stale.
   const locallyReadTokens = new Map<string, string>()
+  // Loaded-lane rows whose metadata was invalidated by a background event while
+  // viewing another chat; refreshed once when the user returns to that row.
+  const staleLaneRows = new Map<string, number>()
+  let staleLaneVersion = 0
+  // Tracks the last agent-directory unread signature already checked for an
+  // open thread so sibling-thread unreads do not loop metadata refetches.
+  const agentUnreadReconciled = new Map<string, string>()
+  const [reconcileRetryVersion, setReconcileRetryVersion] = createSignal(0)
+  let reconcileRetryTimer: ReturnType<typeof setTimeout> | undefined
+  let reconcileRetryRowKey = ""
+  let reconcileRetryKey = ""
+  let reconcileRetryCount = 0
+  const clearReconcileRetry = () => {
+    if (reconcileRetryTimer !== undefined) {
+      clearTimeout(reconcileRetryTimer)
+      reconcileRetryTimer = undefined
+    }
+    reconcileRetryRowKey = ""
+    reconcileRetryKey = ""
+    reconcileRetryCount = 0
+  }
+  const [documentVisible, setDocumentVisible] = createSignal(
+    typeof document === "undefined" || document.visibilityState === "visible"
+  )
+  if (typeof document !== "undefined") {
+    const handleVisibilityChange = () => {
+      setDocumentVisible(document.visibilityState === "visible")
+    }
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    onCleanup(() => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+    })
+  }
+  onCleanup(clearReconcileRetry)
 
   const sessionEndpoint = (uid: string, kgID: string, sessionId?: string) => {
     const suffix = sessionId ? `/${encodeURIComponent(sessionId)}` : ""
@@ -287,6 +334,9 @@ export function ThreadProvider(props: {
     accountScopedStateVersion,
     () => {
       resetTitleState()
+      staleLaneRows.clear()
+      agentUnreadReconciled.clear()
+      clearReconcileRetry()
       selectionOrigin = undefined
       setActiveThreadIdSignal(null)
       setEditingSession(null)
@@ -471,12 +521,13 @@ export function ThreadProvider(props: {
         return { ...result, item }
       },
       // Without global lanes, keep ONE selected metadata item live. Registered
-      // creation/search snapshots cannot refresh server-generated titles on
-      // invalidation. Its own cached item must never switch this query off.
+      // creation/search/agent-directory snapshots cannot refresh server-generated
+      // titles or read tokens on invalidation. Its own cached item must never
+      // switch this query off.
       enabled:
         !!principal?.uid &&
         activeKgID() !== undefined &&
-        (props.directoryOnly || !loadedSessionById(selectedSessionId())),
+        (props.directoryOnly || !loadedLaneSessionById(selectedSessionId())),
       staleTime: 5 * 60 * 1000,
       gcTime: 30 * 60 * 1000,
       retry: false,
@@ -491,6 +542,7 @@ export function ThreadProvider(props: {
     // drops any remembered leave-and-return position — including a re-select of
     // the thread that is already active. See chat-scroll.ts.
     clearChatSurfaceReturn()
+    if (id !== activeThreadId()) clearReconcileRetry()
     selectionOrigin =
       id !== null && options.resolvedIn !== undefined
         ? { id, kgID: options.resolvedIn }
@@ -533,7 +585,7 @@ export function ThreadProvider(props: {
     },
     (unreadable) => {
       if (!unreadable || activeThreadId() !== unreadable.id) return
-      if (loadedSessionById(unreadable.id)) return
+      if (loadedLaneSessionById(unreadable.id)) return
       const origin = selectionOrigin
       setActiveThreadId(null)
       // A selection resolved from ANOTHER space's data (DITTO-2802: Main read
@@ -555,6 +607,9 @@ export function ThreadProvider(props: {
   onCleanup(
     registerGraphScopedStateReset(() => {
       resetTitleState()
+      staleLaneRows.clear()
+      agentUnreadReconciled.clear()
+      clearReconcileRetry()
       selectionOrigin = undefined
       setActiveThreadIdSignal(null)
       setEditingSession(null)
@@ -748,25 +803,81 @@ export function ThreadProvider(props: {
     const uid = user()?.uid
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return null
-    const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
+    const rawSelected = queryClient.getQueryData<ChatSidebarSelectedItem>(
       selectedSessionKey(kgID, uid, id)
     )?.item
+    const selected = rawSelected?.id === id ? rawSelected : null
+    const lane = loadedLaneSessionById(id)
+    const registered = registeredSessionById(id)
     // The displayed selected metadata and its read frontier must agree.
+    // Registered rows are provisional snapshots (e.g. synthesized agent main
+    // threads) that lack server read tokens, so real lane/selected rows take
+    // precedence over them.
     return props.directoryOnly
-      ? (selected ?? loadedSessionById(id))
-      : (loadedSessionById(id) ?? selected ?? null)
+      ? (selected ?? lane ?? registered)
+      : (lane ?? selected ?? registered)
   }
 
-  // A row some other source keeps fresh: a loaded lane or registered metadata.
-  function loadedSessionById(id: string): Session | null {
+  // A row kept fresh by a loaded server lane (recent or pinned).
+  function loadedLaneSessionById(id: string): Session | null {
     const uid = user()?.uid
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return null
     return (
-      loadedLaneSessions(kgID, uid).find((session) => session.id === id) ??
-      registeredSessions().find((session) => session.id === id) ??
-      null
+      loadedLaneSessions(kgID, uid).find((session) => session.id === id) ?? null
     )
+  }
+
+  function registeredSessionById(id: string): Session | null {
+    return registeredSessions().find((session) => session.id === id) ?? null
+  }
+
+  function cachedDirectoryStateFor(
+    kgID: string,
+    uid: string,
+    session: Session
+  ): { hasDirectory: boolean; agent: ChatAgent | null } {
+    const agentId = sessionAgentId(session)
+    const matches = (agent: ChatAgent) =>
+      agent.id === agentId ||
+      (agent.mainThreadId !== "" && agent.mainThreadId === session.id)
+    const base = listLane(kgID, uid, [
+      "sessions",
+      kgID,
+      uid,
+      "agent-directory",
+      "",
+    ])
+    const hasDirectory = !!base
+    if (base) {
+      for (const page of base.pages) {
+        const hit = page.agents.find(matches)
+        if (hit) return { hasDirectory: true, agent: hit }
+      }
+    }
+    const queries = queryClient.getQueriesData<InfiniteData<ChatSidebarList>>({
+      queryKey: ["sessions", kgID, uid, "agent-directory"],
+    })
+    for (const [key, data] of queries) {
+      if (key[4] === "" || !data) continue
+      for (const page of data.pages) {
+        const hit = page.agents.find(matches)
+        if (hit) return { hasDirectory: true, agent: hit }
+      }
+    }
+    return { hasDirectory, agent: null }
+  }
+
+  function cachedDirectoryAgentFor(
+    kgID: string,
+    uid: string,
+    session: Session
+  ): ChatAgent | null {
+    return cachedDirectoryStateFor(kgID, uid, session).agent
+  }
+
+  function agentUnreadSignature(agent: ChatAgent): string {
+    return JSON.stringify([agent.unreadChats ?? 0, agent.unreadMessages ?? 0])
   }
 
   function selectedSessionId() {
@@ -950,41 +1061,80 @@ export function ThreadProvider(props: {
     )
       return
     const provider = session.metadata?.provider
-    const agentId = sessionAgentId(session)
-    const unreadBefore = session.unreadMessages ?? 0
+    const agentId =
+      cachedDirectoryAgentFor(kgID, uid, session)?.id ?? sessionAgentId(session)
+    const unreadBefore = Math.max(
+      session.unreadMessages ?? 0,
+      session.unread ? 1 : 0
+    )
     const requestKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readToken}`
     if (readRequestsInFlight.has(requestKey)) return
-    readRequestsInFlight.add(requestKey)
-    try {
-      const response = await fetchWithDittoHeaders(
-        `${getAPIBaseURL()}${chatSidebarReadUrl(uid, sessionId, kgID, provider)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ readToken }),
+    const pending = (async (): Promise<boolean> => {
+      try {
+        const response = await fetchWithDittoHeaders(
+          `${getAPIBaseURL()}${chatSidebarReadUrl(uid, sessionId, kgID, provider)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ readToken }),
+          }
+        )
+        if (!response.ok) throw new Error("Failed to mark thread read")
+        const data: unknown = await response.json()
+        const marked = ChatSidebarMarkReadSchema.parse(data)
+        // Invalidation only cancels refetches that already have cached data.
+        // Cancel explicitly so a first item GET cannot undo this successful ack.
+        await queryClient.cancelQueries({
+          queryKey: selectedSessionKey(kgID, uid, sessionId),
+          exact: true,
+        })
+        if (user()?.uid !== uid || activeKgID() !== kgID) {
+          return true
         }
-      )
-      if (!response.ok) throw new Error("Failed to mark thread read")
-      const data: unknown = await response.json()
-      const marked = ChatSidebarMarkReadSchema.parse(data)
-      // Invalidation only cancels refetches that already have cached data.
-      // Cancel explicitly so a first item GET cannot undo this successful ack.
-      await queryClient.cancelQueries({
-        queryKey: selectedSessionKey(kgID, uid, sessionId),
-        exact: true,
-      })
-      if (user()?.uid !== uid || activeKgID() !== kgID) {
-        return
-      }
-      // The server persisted this read even if the user switched chats while
-      // the request was in flight. Update that row's cache by identity so a
-      // quick return cannot show the stale unread state again.
-      const latest = cachedSessionById(sessionId)
-      if (latest?.readToken !== readToken) {
-        // The chat moved on during the request, so how much of it is still
-        // unread is the server's to say: re-read the directory's head rather
-        // than subtract the count captured before it.
-        void refreshAgentDirectoryHeads(queryClient)
+        // The server persisted this read even if the user switched chats while
+        // the request was in flight. Update that row's cache by identity so a
+        // quick return cannot show the stale unread state again.
+        const latest = cachedSessionById(sessionId)
+        if (latest?.readToken !== readToken) {
+          // The chat moved on during the request, so how much of it is still
+          // unread is the server's to say: re-read the directory's head rather
+          // than subtract the count captured before it.
+          void refreshAgentDirectoryHeads(queryClient)
+          queryClient.invalidateQueries({
+            queryKey: selectedSessionKey(kgID, uid, sessionId),
+          })
+          queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
+          queryClient.invalidateQueries({
+            queryKey: unreadSessionsKey(kgID, uid),
+          })
+          return true
+        }
+        markAgentDirectoryChatRead(
+          queryClient,
+          { kgID, uid },
+          agentId,
+          unreadBefore
+        )
+        const rowKey = selectedRowKey(uid, kgID, sessionId)
+        const updatedAgent = cachedDirectoryAgentFor(kgID, uid, session)
+        if (
+          updatedAgent &&
+          ((updatedAgent.unreadMessages ?? 0) > 0 ||
+            (updatedAgent.unreadChats ?? 0) > 0)
+        ) {
+          agentUnreadReconciled.set(rowKey, agentUnreadSignature(updatedAgent))
+        } else {
+          agentUnreadReconciled.delete(rowKey)
+        }
+        locallyReadTokens.set(rowKey, readToken)
+        if (marked.item?.id === sessionId) {
+          patchSidebarSession(sessionId, marked.item)
+        } else {
+          patchSidebarSession(sessionId, {
+            unread: false,
+            unreadMessages: marked.unreadMessages ?? 0,
+          })
+        }
         queryClient.invalidateQueries({
           queryKey: selectedSessionKey(kgID, uid, sessionId),
         })
@@ -992,31 +1142,13 @@ export function ThreadProvider(props: {
         queryClient.invalidateQueries({
           queryKey: unreadSessionsKey(kgID, uid),
         })
-        return
+        return true
+      } finally {
+        readRequestsInFlight.delete(requestKey)
       }
-      markAgentDirectoryChatRead(
-        queryClient,
-        { kgID, uid },
-        agentId,
-        unreadBefore
-      )
-      locallyReadTokens.set(selectedRowKey(uid, kgID, sessionId), readToken)
-      if (marked.item?.id === sessionId) {
-        patchSidebarSession(sessionId, marked.item)
-      } else {
-        patchSidebarSession(sessionId, {
-          unread: false,
-          unreadMessages: marked.unreadMessages ?? 0,
-        })
-      }
-      queryClient.invalidateQueries({
-        queryKey: selectedSessionKey(kgID, uid, sessionId),
-      })
-      queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
-      queryClient.invalidateQueries({ queryKey: unreadSessionsKey(kgID, uid) })
-    } finally {
-      readRequestsInFlight.delete(requestKey)
-    }
+    })()
+    readRequestsInFlight.set(requestKey, pending)
+    await pending
   }
 
   // A finished reply changes the selected row's read token. When that row
@@ -1031,26 +1163,39 @@ export function ThreadProvider(props: {
   // metadata still belongs to its row even if the user selected another one.
   const selectedMetadataRefreshes = new Map<
     string,
-    { rerun: boolean; joinable: boolean; done: Promise<void> }
+    { rerun: boolean; joinable: boolean; done: Promise<boolean> }
   >()
-  async function refreshSelectedThreadMetadata(
+  async function refreshSelectedThreadMetadataInternal(
     sessionId: string,
     kgID: string,
     uid: string
-  ) {
-    if (!sessionId) return
+  ): Promise<boolean> {
+    if (!sessionId) return false
     if (
       user()?.uid !== uid ||
       activeKgID() !== kgID ||
       selectedSessionId() !== sessionId ||
       !cachedSessionById(sessionId)
     ) {
+      // A row in a loaded lane has its selected-item query disabled, so
+      // invalidating selectedSessionKey does nothing when the user returns.
+      // Remember that its lane copy is stale and re-read it on return.
+      if (
+        user()?.uid === uid &&
+        activeKgID() === kgID &&
+        loadedLaneSessions(kgID, uid).some((row) => row.id === sessionId)
+      ) {
+        staleLaneRows.set(
+          selectedRowKey(uid, kgID, sessionId),
+          ++staleLaneVersion
+        )
+      }
       // Not the open, cached row: an enabled selected-item query (if any)
       // owns its own refresh.
       await queryClient.invalidateQueries({
         queryKey: selectedSessionKey(kgID, uid, sessionId),
       })
-      return
+      return false
     }
     const requestKey = selectedRowKey(uid, kgID, sessionId)
     const running = selectedMetadataRefreshes.get(requestKey)
@@ -1058,7 +1203,11 @@ export function ThreadProvider(props: {
       if (!running.joinable) running.rerun = true
       return running.done
     }
-    const refresh = { rerun: false, joinable: true, done: Promise.resolve() }
+    const refresh = {
+      rerun: false,
+      joinable: true,
+      done: Promise.resolve(false),
+    }
     selectedMetadataRefreshes.set(requestKey, refresh)
     queueMicrotask(() => {
       refresh.joinable = false
@@ -1080,15 +1229,15 @@ export function ThreadProvider(props: {
           refresh.rerun = false
           const observedTitleRevision = titleRevision(sessionId)
           const observed = cachedSessionById(sessionId)
-          if (!inScope() || !observed) return
+          if (!inScope() || !observed) return false
           const fresh = await fetchDittoAPIOrThrow(
             () => chatSidebarItemUrl(uid, sessionId, kgID),
             ChatSidebarSelectedItemSchema,
             { expectedUserID: uid }
           )
-          if (!inScope()) return
+          if (!inScope()) return false
           const current = cachedSessionById(sessionId)
-          if (!current) return
+          if (!current) return false
           if (current.readToken === observed.readToken) {
             const item = withLocalRead(uid, kgID, {
               ...fresh.item,
@@ -1097,15 +1246,25 @@ export function ThreadProvider(props: {
                 : {}),
             })
             if (item.title !== current.title) advanceTitleRevision(sessionId)
+            staleLaneRows.delete(requestKey)
             patchSidebarSession(sessionId, item)
-            if (!refresh.rerun) return
+            if (!refresh.rerun) return true
           }
         }
+        return false
       } finally {
         selectedMetadataRefreshes.delete(requestKey)
       }
     })()
     return refresh.done
+  }
+
+  async function refreshSelectedThreadMetadata(
+    sessionId: string,
+    kgID: string,
+    uid: string
+  ): Promise<void> {
+    await refreshSelectedThreadMetadataInternal(sessionId, kgID, uid)
   }
 
   // Subscribe to cache writes for this scope's lanes: dataUpdatedAt can repeat
@@ -1204,10 +1363,432 @@ export function ThreadProvider(props: {
     !isSearchCardSession(session) &&
     (!!session.unread || (session.unreadMessages ?? 0) > 0)
 
+  // Reconcile a cached open row whose read state is stale — either because a
+  // background event landed while viewing another chat, or because the agent
+  // directory refreshed with unread activity ahead of a 5-minute lane/selected
+  // cache. Read all reactive dependencies in the compute function.
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      const kgID = activeKgID()
+      const sessionId = selectedSessionId()
+      const fetchStatus = selectedQuery.fetchStatus
+      const visible = documentVisible()
+      void reconcileRetryVersion()
+      void sidebarCacheVersion()
+      void recentQuery.dataUpdatedAt
+      void pinnedQuery.dataUpdatedAt
+      void selectedQuery.dataUpdatedAt
+      if (!uid || kgID === undefined || !sessionId || !visible) return null
+      if (fetchStatus !== "idle") return null
+      const lane = loadedLaneSessionById(sessionId)
+      const rawSelected = queryClient.getQueryData<ChatSidebarSelectedItem>(
+        selectedSessionKey(kgID, uid, sessionId)
+      )?.item
+      const selected = rawSelected?.id === sessionId ? rawSelected : null
+      const session = props.directoryOnly
+        ? (selected ?? lane)
+        : (lane ?? selected)
+      // A purely registered placeholder (no lane row, no selected cache) is
+      // already fetched by `selectedQuery`; do not issue a duplicate GET.
+      if (!session) return null
+      const rowKey = selectedRowKey(uid, kgID, sessionId)
+      const { hasDirectory, agent } = cachedDirectoryStateFor(
+        kgID,
+        uid,
+        session
+      )
+      const agentHasUnread =
+        !!agent &&
+        ((agent.unreadMessages ?? 0) > 0 || (agent.unreadChats ?? 0) > 0)
+      const signature = agentHasUnread ? agentUnreadSignature(agent) : null
+      const staleLaneToken = staleLaneRows.get(rowKey) ?? null
+      const fromStaleLane = staleLaneToken !== null
+      if (!fromStaleLane) {
+        if (isThreadUnread(session)) return null
+        if (!hasDirectory) return null
+        if (!signature) {
+          agentUnreadReconciled.delete(rowKey)
+          if (
+            reconcileRetryRowKey === rowKey &&
+            !selectedMetadataRefreshes.has(rowKey)
+          ) {
+            clearReconcileRetry()
+          }
+          return null
+        }
+        if (agentUnreadReconciled.get(rowKey) === signature) return null
+      }
+      const conditionKey = JSON.stringify([rowKey, staleLaneToken, signature])
+      if (
+        (reconcileRetryTimer !== undefined ||
+          reconcileRetryCount > RECONCILE_MAX_RETRIES) &&
+        reconcileRetryKey === conditionKey
+      ) {
+        return null
+      }
+      return {
+        uid,
+        kgID,
+        sessionId,
+        rowKey,
+        conditionKey,
+        staleLaneToken,
+        signature,
+      }
+    },
+    (pending) => {
+      if (!pending) return
+      const state = titleState
+      const accountVersion = accountScopedStateVersion()
+      if (reconcileRetryKey !== pending.conditionKey) {
+        clearReconcileRetry()
+        reconcileRetryRowKey = pending.rowKey
+        reconcileRetryKey = pending.conditionKey
+      }
+      if (
+        pending.staleLaneToken !== null &&
+        staleLaneRows.get(pending.rowKey) === pending.staleLaneToken
+      ) {
+        staleLaneRows.delete(pending.rowKey)
+      }
+      if (pending.signature !== null) {
+        agentUnreadReconciled.set(pending.rowKey, pending.signature)
+      }
+      const restoreIfUnchanged = () => {
+        if (
+          titleState !== state ||
+          accountScopedStateVersion() !== accountVersion
+        )
+          return
+        if (
+          pending.staleLaneToken !== null &&
+          !staleLaneRows.has(pending.rowKey)
+        ) {
+          staleLaneRows.set(pending.rowKey, pending.staleLaneToken)
+        }
+        if (
+          pending.signature !== null &&
+          agentUnreadReconciled.get(pending.rowKey) === pending.signature
+        ) {
+          agentUnreadReconciled.delete(pending.rowKey)
+        }
+        if (
+          user()?.uid === pending.uid &&
+          activeKgID() === pending.kgID &&
+          selectedSessionId() === pending.sessionId &&
+          reconcileRetryKey === pending.conditionKey &&
+          reconcileRetryTimer === undefined
+        ) {
+          if (reconcileRetryCount < RECONCILE_MAX_RETRIES) {
+            reconcileRetryCount += 1
+            reconcileRetryTimer = setTimeout(() => {
+              reconcileRetryTimer = undefined
+              if (
+                titleState === state &&
+                accountScopedStateVersion() === accountVersion &&
+                user()?.uid === pending.uid &&
+                activeKgID() === pending.kgID &&
+                selectedSessionId() === pending.sessionId
+              ) {
+                setReconcileRetryVersion((version) => version + 1)
+              }
+            }, RECONCILE_RETRY_DELAY_MS)
+          } else {
+            reconcileRetryCount = RECONCILE_MAX_RETRIES + 1
+          }
+        }
+      }
+      void refreshSelectedThreadMetadataInternal(
+        pending.sessionId,
+        pending.kgID,
+        pending.uid
+      ).then(
+        (patched) => {
+          if (patched) {
+            if (reconcileRetryKey === pending.conditionKey)
+              clearReconcileRetry()
+          } else {
+            restoreIfUnchanged()
+          }
+        },
+        (error: unknown) => {
+          if (hasErrorStatus(error, 404) || hasErrorStatus(error, 403)) {
+            if (reconcileRetryKey === pending.conditionKey)
+              clearReconcileRetry()
+            return
+          }
+          restoreIfUnchanged()
+        }
+      )
+    }
+  )
+
   const markThreadRead = (sessionId: string): void => {
     const session = cachedSessionById(sessionId)
     if (!session?.readToken) return
     void acknowledgeSelectedThreadRead(sessionId, session.readToken)
+  }
+
+  const markSidebarThreadRead = async (session: Session): Promise<boolean> => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined || !session.id) return false
+    const cached = cachedSessionById(session.id) ?? session
+    let readToken = cached.readToken
+    let provider = cached.metadata?.provider
+    if (!readToken) {
+      try {
+        const fetched = await fetchDittoAPIOrThrow(
+          chatSidebarItemUrl(uid, session.id, kgID),
+          ChatSidebarSelectedItemSchema,
+          { user: user() ?? undefined }
+        )
+        readToken = fetched.item.readToken
+        provider = fetched.item.metadata?.provider ?? provider
+      } catch {
+        return false
+      }
+    }
+    if (!readToken) return false
+    const requestKey = `${uid}\u0000${kgID}\u0000${session.id}\u0000${readToken}`
+    const existing = readRequestsInFlight.get(requestKey)
+    if (existing) return existing
+    const agentId = sessionAgentId(cached)
+    const unreadBefore = cached.unreadMessages ?? 0
+    const pending = (async (): Promise<boolean> => {
+      try {
+        const response = await fetchWithDittoHeaders(
+          `${getAPIBaseURL()}${chatSidebarReadUrl(uid, session.id, kgID, provider)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ readToken }),
+          }
+        )
+        if (!response.ok) throw new Error("Failed to mark thread read")
+        const data: unknown = await response.json()
+        const marked = ChatSidebarMarkReadSchema.parse(data)
+        if (user()?.uid !== uid || activeKgID() !== kgID) return true
+        await queryClient.cancelQueries({
+          queryKey: selectedSessionKey(kgID, uid, session.id),
+          exact: true,
+        })
+        if (user()?.uid !== uid || activeKgID() !== kgID) return true
+        const latestCached = cachedSessionById(session.id)
+        const advanced = Boolean(
+          latestCached?.readToken && latestCached.readToken !== readToken
+        )
+        if (!advanced) {
+          markAgentDirectoryChatRead(
+            queryClient,
+            { kgID, uid },
+            agentId,
+            unreadBefore
+          )
+          locallyReadTokens.set(
+            selectedRowKey(uid, kgID, session.id),
+            readToken
+          )
+          if (marked.item?.id === session.id) {
+            patchSidebarSession(session.id, marked.item)
+          } else {
+            patchSidebarSession(session.id, {
+              unread: false,
+              unreadMessages: marked.unreadMessages ?? 0,
+            })
+          }
+        } else {
+          void refreshAgentDirectoryHeads(queryClient)
+        }
+        queryClient.invalidateQueries({
+          queryKey: selectedSessionKey(kgID, uid, session.id),
+        })
+        queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
+        queryClient.invalidateQueries({
+          queryKey: unreadSessionsKey(kgID, uid),
+        })
+        return true
+      } finally {
+        readRequestsInFlight.delete(requestKey)
+      }
+    })()
+    readRequestsInFlight.set(requestKey, pending)
+    return pending
+  }
+
+  const markAllSidebarRead = async (
+    request: ChatSidebarReadAllRequest
+  ): Promise<ChatSidebarReadAll | null> => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) return null
+    const response = await fetchWithDittoHeaders(
+      `${getAPIBaseURL()}${chatSidebarReadAllUrl(uid, kgID)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      }
+    )
+    if (!response.ok) {
+      throw new Error("Failed to mark chats as read")
+    }
+    const raw: unknown = await response.json()
+    const parsed = ChatSidebarReadAllSchema.parse(raw)
+    if (user()?.uid !== uid || activeKgID() !== kgID) return parsed
+    const currentSelectedId = activeThreadId()
+    if (currentSelectedId) {
+      await queryClient.cancelQueries({
+        queryKey: selectedSessionKey(kgID, uid, currentSelectedId),
+        exact: true,
+      })
+      if (user()?.uid !== uid || activeKgID() !== kgID) return parsed
+    }
+
+    const connectorProviders = new Set([
+      "telegram",
+      "whatsapp",
+      "slack",
+      "discord",
+      "googlemessages",
+      "groupme",
+    ])
+    const normalizedProvider = request.provider?.trim().toLowerCase() ?? ""
+    const targetAgentId = request.agentId?.trim() ?? ""
+    const matchesSession = (session: Session): boolean => {
+      const provider = (
+        session.metadata?.provider ??
+        session.metadata?.source ??
+        "ditto"
+      )
+        .toString()
+        .toLowerCase()
+      if (request.scope === "all") return true
+      if (request.scope === "apps") return connectorProviders.has(provider)
+      if (request.scope === "provider") return provider === normalizedProvider
+      if (request.scope === "agent") {
+        const sid = sessionAgentId(session)
+        return (
+          sid === targetAgentId ||
+          (targetAgentId === "main" &&
+            (session.id === "main" || sid === "main"))
+        )
+      }
+      return false
+    }
+
+    // Optimistically clear matching sessions across loaded sidebar lanes.
+    queryClient.setQueriesData<InfiniteData<ChatSidebarList>>(
+      {
+        queryKey: ["sessions", kgID, uid],
+        predicate: (query) =>
+          ["recent", "pinned", "search", "app-scoped"].includes(
+            String(query.queryKey[3])
+          ),
+      },
+      (old) => {
+        if (!old) return old
+        let changed = false
+        const pages = old.pages.map((page) => {
+          const items = page.items.map((item) => {
+            if (
+              !matchesSession(item) ||
+              (!item.unread && !(item.unreadMessages ?? 0))
+            )
+              return item
+            changed = true
+            return { ...item, unread: false, unreadMessages: 0 }
+          })
+          const pinnedItems = page.pinned.items.map((item) => {
+            if (
+              !matchesSession(item) ||
+              (!item.unread && !(item.unreadMessages ?? 0))
+            )
+              return item
+            changed = true
+            return { ...item, unread: false, unreadMessages: 0 }
+          })
+          return {
+            ...page,
+            items,
+            pinned: { ...page.pinned, items: pinnedItems },
+          }
+        })
+        return changed ? { ...old, pages } : undefined
+      }
+    )
+
+    // Optimistically zero matching provider counts without losing unrepresented totals (e.g. Router).
+    queryClient.setQueryData<ChatSidebarCounts>(countsKey(kgID, uid), (old) => {
+      if (!old) return old
+      let clearedChats = 0
+      let clearedMessages = 0
+      const providers = old.providers.map((entry) => {
+        const key = entry.provider.toLowerCase()
+        const shouldClear =
+          request.scope === "all" ||
+          (request.scope === "apps" && connectorProviders.has(key)) ||
+          (request.scope === "provider" && key === normalizedProvider)
+        if (!shouldClear) return entry
+        clearedChats += entry.unread ?? 0
+        clearedMessages += entry.unreadMessages ?? 0
+        return { ...entry, unread: 0, unreadMessages: 0 }
+      })
+      if (request.scope === "all") {
+        return {
+          ...old,
+          providers,
+          unreadTotal: 0,
+          unreadMessages: 0,
+        }
+      }
+      if (request.scope === "agent") {
+        const deltaChats = Math.max(0, parsed.markedChats ?? 0)
+        const deltaMessages = Math.max(0, parsed.markedMessages ?? 0)
+        if (deltaChats === 0 && deltaMessages === 0) return old
+        return {
+          ...old,
+          unreadTotal: Math.max(0, (old.unreadTotal ?? 0) - deltaChats),
+          unreadMessages: Math.max(
+            0,
+            (old.unreadMessages ?? 0) - deltaMessages
+          ),
+        }
+      }
+      if (clearedChats === 0 && clearedMessages === 0) return old
+      return {
+        ...old,
+        providers,
+        unreadTotal: Math.max(0, (old.unreadTotal ?? 0) - clearedChats),
+        unreadMessages: Math.max(
+          0,
+          (old.unreadMessages ?? 0) - clearedMessages
+        ),
+      }
+    })
+
+    if (request.scope === "all") {
+      clearAgentDirectoryUnread(queryClient, { kgID, uid })
+    } else if (request.scope === "agent" && targetAgentId) {
+      clearAgentDirectoryUnread(
+        queryClient,
+        { kgID, uid },
+        {
+          agentId: targetAgentId,
+        }
+      )
+    }
+
+    if (currentSelectedId) {
+      queryClient.invalidateQueries({
+        queryKey: selectedSessionKey(kgID, uid, currentSelectedId),
+      })
+    }
+    queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
+    queryClient.invalidateQueries({ queryKey: unreadSessionsKey(kgID, uid) })
+    void refreshAgentDirectoryHeads(queryClient)
+    return parsed
   }
 
   const unreadCount = (): number =>
@@ -1369,6 +1950,8 @@ export function ThreadProvider(props: {
         refreshSelectedThreadMetadata,
         isThreadUnread,
         markThreadRead,
+        markSidebarThreadRead,
+        markAllSidebarRead,
         unreadCount,
         threadActivityAt,
         createThread,

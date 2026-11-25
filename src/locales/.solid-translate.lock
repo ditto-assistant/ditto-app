@@ -53813,6 +53813,46 @@
     "Try again once Ditto support has finished.": {
       "hash": "092db19754d0320d",
       "source": "Try again once Ditto support has finished."
+    },
+    "Remembered": {
+      "hash": "a913983316ada7af",
+      "source": "Remembered"
+    },
+    "Couldn't load memories.": {
+      "hash": "68003a9ea7eef45c",
+      "source": "Couldn't load memories."
+    },
+    "Ditto is replying": {
+      "hash": "29e78417febda95b",
+      "source": "Ditto is replying"
+    },
+    "What's on your mind?": {
+      "hash": "a3e9a84f1ff987f6",
+      "source": "What's on your mind?"
+    },
+    "Remember something for me": {
+      "hash": "aa60a31489acf1b5",
+      "source": "Remember something for me"
+    },
+    "Start a conversation": {
+      "hash": "258150cb3ee4ce73",
+      "source": "Start a conversation"
+    },
+    "Tell it once. It remembers, so you never explain yourself twice.": {
+      "hash": "fde42e1df96794a2",
+      "source": "Tell it once. It remembers, so you never explain yourself twice."
+    },
+    "Suggested prompts": {
+      "hash": "096ff51b5a017194",
+      "source": "Suggested prompts"
+    },
+    "Plan a small surprise": {
+      "hash": "d6827e9a659fdc33",
+      "source": "Plan a small surprise"
+    },
+    "Draft a card": {
+      "hash": "08ed7ddc0ecaf777",
+      "source": "Draft a card"
     }
   }
 }

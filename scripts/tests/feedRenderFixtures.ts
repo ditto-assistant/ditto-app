@@ -865,13 +865,6 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: { rows: 1, asUI: ["QA billing card"] },
   },
   {
-    id: "thread-compaction-marker",
-    covers: ["timeline:compaction"],
-    note: "The thread compaction marker and drawer, seeded from compaction history.",
-    coveredBy: "v2-mobile-compaction-uses-bottom-drawer",
-    expect: {},
-  },
-  {
     id: "folded-thread-marker",
     covers: ["timeline:folded-thread"],
     note: "Folded chat pills preserve rows, composer and draft across navigation.",
@@ -1382,7 +1375,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
   {
     id: "turn-compaction-part",
     covers: ["part:compaction"],
-    note: "A saved in-turn compaction marker.",
+    note: "A saved in-turn compaction part stays hidden while surrounding text renders.",
     items: [
       pair("qa-compact-1", "Long task", [
         {
@@ -1401,7 +1394,10 @@ export const FEED_FIXTURES: FeedFixture[] = [
         text("Continuing."),
       ]),
     ],
-    expect: { selector: ['[data-testid="turn-compaction-part"]'] },
+    expect: {
+      text: ["Continuing."],
+      absentText: ["Working context compacted", "QA compaction summary"],
+    },
   },
   {
     id: "malformed-structured-parts",
