@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto"
+import { readFileSync } from "node:fs"
 import {
   ENCRYPTED_AGENT_SCENARIO,
   ENCRYPTED_PREVIEW_FEATURES,
@@ -904,6 +905,25 @@ export function derivePassword(secret: string, scope: string): string {
     .update("preview-test-accounts:" + material)
     .digest("base64url")
   return "Pv-" + digest.slice(0, 20)
+}
+
+/**
+ * The password a preview smoke test signs in with. CI never hands PR-head
+ * code the secret that derives every preview's password: a trusted step
+ * (scripts/ci/write-preview-qa-password.ts, run from the default branch)
+ * writes only this preview's password to QA_PASSWORD_FILE. QA_PASSWORD covers
+ * a manual run; PREVIEW_TEST_ACCOUNT_SECRET remains a local fallback.
+ */
+export function previewQAPassword(
+  scope: string,
+  env: Record<string, string | undefined> = process.env
+): string {
+  if (env.QA_PASSWORD?.trim()) return env.QA_PASSWORD.trim()
+  if (env.QA_PASSWORD_FILE)
+    return readFileSync(env.QA_PASSWORD_FILE, "utf8").trim()
+  if (env.PREVIEW_TEST_ACCOUNT_SECRET)
+    return derivePassword(env.PREVIEW_TEST_ACCOUNT_SECRET, scope)
+  return ""
 }
 
 function titleCase(handle: string): string {

@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import backroomRoster from "../../scripts/preview-test-accounts.backroom.json"
 import defaultRoster from "../../scripts/preview-test-accounts.json"
@@ -27,6 +30,7 @@ import {
   rosterFromPRBody,
   unknownFeaturesFromRejection,
   unknownFeaturesMessage,
+  previewQAPassword,
 } from "../../scripts/preview-test-accounts"
 
 const secret = "unit-test-secret-that-is-long-enough"
@@ -971,5 +975,26 @@ describe("simulated connected apps (connections)", () => {
     })
     expect(body).toContain(" Simulated apps |")
     expect(body).toContain("`gmail`, `mcp`")
+  })
+})
+
+describe("previewQAPassword (smoke tests never need the secret)", () => {
+  const secret = "s".repeat(32)
+  it("reads the trusted step's file, then QA_PASSWORD, then derives as a local fallback", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "qa-pw-")), "pw")
+    writeFileSync(file, "Pv-from-file\n")
+    expect(previewQAPassword("pr7", { QA_PASSWORD_FILE: file })).toBe(
+      "Pv-from-file"
+    )
+    expect(
+      previewQAPassword("pr7", {
+        QA_PASSWORD: " Pv-manual ",
+        QA_PASSWORD_FILE: file,
+      })
+    ).toBe("Pv-manual")
+    expect(
+      previewQAPassword("pr7", { PREVIEW_TEST_ACCOUNT_SECRET: secret })
+    ).toBe(derivePassword(secret, "pr7"))
+    expect(previewQAPassword("pr7", {})).toBe("")
   })
 })

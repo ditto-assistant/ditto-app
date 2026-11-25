@@ -378,6 +378,17 @@ jobs:
               }
             }
 
+      # The PR-head checkout above cleans the workspace (git clean -ffdx),
+      # which removes the earlier .preview-control checkout. Restore the
+      # trusted default branch right before the steps that hold the secret.
+      - name: Re-checkout trusted preview control
+        if: steps.backend_alias.outputs.mint == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .preview-control
+          persist-credentials: false
+
       # Deterministic QA logins so agents can sign in to the preview without a
       # human OAuth step. Firebase users are per-PR (deleted on close); every
       # previewctl-managed backend (PR previews and compatibility lanes, which
@@ -412,6 +423,16 @@ jobs:
         # The script imports only node builtins and repository files.
         run: bun .preview-control/scripts/manage-preview-test-accounts.ts seed
 
+      # The smoke tests below run the PR head's code, so they get only this
+      # preview's password, in a file written by trusted code, never the
+      # secret that derives every preview's password.
+      - name: Write this preview's QA password for the smoke tests
+        if: steps.backend_alias.outputs.mint == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
+        run: bun .preview-control/scripts/ci/write-preview-qa-password.ts "$RUNNER_TEMP/preview-qa-password"
+
       # Also serves the account switcher QA further down.
       - name: Install browser for unified preview QA
         if: steps.backend_alias.outputs.kind == 'branch' || (steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true')
@@ -425,7 +446,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_TITLE: ${{ github.event.pull_request.title }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
+          QA_PASSWORD_FILE: ${{ runner.temp }}/preview-qa-password
           # Signs a second account in for the session-cookie scope check.
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
@@ -451,7 +472,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
+          QA_PASSWORD_FILE: ${{ runner.temp }}/preview-qa-password
           PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
         run: bun scripts/tests/account-switcher-preview-smoke.ts
 
@@ -472,7 +493,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
+          QA_PASSWORD_FILE: ${{ runner.temp }}/preview-qa-password
           PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
         run: bun scripts/tests/sidebar-account-switcher-preview-smoke.ts
 
