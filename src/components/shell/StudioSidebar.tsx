@@ -52,6 +52,7 @@ import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
 import Launcher from "./Launcher"
 import StudioRail from "./StudioRail"
+import { SidebarSpaceSwitcher } from "./WorkspaceStrip"
 import "./StudioSidebar.css"
 
 // DITTO-2802: the Files module (and the document editor behind it) loads
@@ -135,6 +136,11 @@ export default function StudioSidebar(props: {
           <BrandIcon name="sidebar" />
         </button>
       </header>
+      <Show when={chrome.shows("workspace")}>
+        <div class="studio-mobile-space">
+          <SidebarSpaceSwitcher />
+        </div>
+      </Show>
       {/* One chat per agent under fold_threads (DITTO-2110). */}
       <Show when={!threadsFolded()}>
         <button
@@ -254,7 +260,19 @@ function StudioDesktopSidebar(props: {
         inert={props.collapsed}
       >
         <header class="studio-panel-head">
-          <h2>{panelTitle()}</h2>
+          {/* Agents live in a space, so the agents pane is headed by the
+              space you are in, and that title is where you change it. */}
+          <Show
+            when={
+              agentsActive() &&
+              destination() !== "friends" &&
+              chrome.shows("workspace")
+            }
+            fallback={<h2>{panelTitle()}</h2>}
+          >
+            <h2 class="sr-only">{panelTitle()}</h2>
+            <SidebarSpaceSwitcher />
+          </Show>
           <button
             type="button"
             class="studio-icon-button studio-panel-search"
@@ -372,6 +390,11 @@ function StudioDesktopSidebar(props: {
       </section>
       <Show when={props.collapsed && props.rail}>
         <StudioRail
+          space={
+            chrome.shows("workspace") ? (
+              <SidebarSpaceSwitcher iconOnly placement="right-start" />
+            ) : undefined
+          }
           account={
             <Loading
               fallback={

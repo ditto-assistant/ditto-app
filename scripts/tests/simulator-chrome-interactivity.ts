@@ -371,9 +371,10 @@ export function installChromeProbe(control: string) {
         return document.querySelector(
           ".island-anchor button.card-indicator-toggle"
         )
+      // The space switcher heads the sidebar's agents (not the top bar).
       case "switcher":
         return document.querySelector(
-          ".shell-header button[aria-label^='Memory:'][aria-expanded]"
+          ".studio-panel-head button[aria-label^='Memory:'][aria-expanded]"
         )
       case "search":
         return document.querySelector(".studio-panel-search")
@@ -432,9 +433,7 @@ export function installChromeProbe(control: string) {
       case "switcher":
         return [
           element.getAttribute("aria-expanded"),
-          document.querySelector("[aria-label='Choose memory']")
-            ? "open"
-            : "closed",
+          document.querySelector(".workspace-menu") ? "open" : "closed",
         ].join("|")
       case "search": {
         const panel = document.querySelector(".quick-search.is-header")
@@ -519,7 +518,7 @@ export function installChromeProbe(control: string) {
   let lastScene = ""
   const sampleScene = (now: number) => {
     const trigger = document.querySelector(
-      ".shell-header button[aria-label^='Memory:']"
+      ".studio-panel-head button[aria-label^='Memory:']"
     )
     const label =
       trigger
@@ -657,12 +656,13 @@ export function installChromeProbe(control: string) {
       if (!event.isTrusted) return
       if (data.clickMode === "ignore") return
       if (data.clickMode === "switch") {
-        // Only a click that lands on a drawer item is the switch. A click
-        // anywhere else (the drawer still moving under stale coordinates)
-        // leaves the mode armed, and switchSpace reports the context as
-        // unmeasured instead of timing a switch that never happened.
+        // Only a click that lands on a space menu item is the switch. A
+        // click anywhere else (the menu still moving under stale
+        // coordinates) leaves the mode armed, and switchSpace reports the
+        // context as unmeasured instead of timing a switch that never
+        // happened.
         const item = (event.target as Element | null)?.closest?.(
-          "#header-memory-drawer[data-active='true'] [role='menuitemradio']"
+          ".workspace-menu .workspace-menu-item"
         )
         if (!item) return
         data.switchClickAt = event.timeStamp
@@ -960,21 +960,23 @@ async function switchSpace(
   await page.evaluate(() => {
     window.__ci!.data.clickMode = "ignore"
   })
-  const trigger = page.locator(".shell-header button[aria-label^='Memory:']")
+  // The space switcher heads the sidebar's agents (not the top bar).
+  const trigger = page.locator(
+    ".studio-panel-head button[aria-label^='Memory:']"
+  )
   await trigger.first().waitFor({ state: "visible", timeout: cap })
   const box = await trigger.first().boundingBox()
-  if (!box) throw new Error("memory trigger has no box")
+  if (!box) throw new Error("space trigger has no box")
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
   const item = page
-    .locator(
-      "#header-memory-drawer[data-active='true'] [role='menuitemradio'] .workspace-menu-name"
-    )
+    // The rows are radio items; select by the row's class, not its role.
+    .locator(".workspace-menu .workspace-menu-item .workspace-menu-name")
     .filter({
       hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
     })
     .first()
   await item.waitFor({ state: "visible", timeout: cap })
-  // The drawer slides in; click once its geometry is still.
+  // The menu animates in; click once its geometry is still.
   let itemBox = await item.boundingBox()
   for (let i = 0; i < 40; i++) {
     await sleep(50)

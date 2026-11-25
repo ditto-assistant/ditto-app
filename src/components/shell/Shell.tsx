@@ -39,7 +39,6 @@ import {
   useShellNavigation,
 } from "@/components/shell/ShellNavigationContext"
 import FileSuggestionsReviewDialog from "@/components/files/FileSuggestionsReviewDialog"
-import WorkspaceStrip from "@/components/shell/WorkspaceStrip"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { SetupEscapeButton } from "@/components/onboarding/SetupEscapeButton"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -956,26 +955,6 @@ function ActivityIslandBoundary() {
   )
 }
 
-function HeaderWorkspaceBoundary(props: {
-  returnFocusRef?: () => HTMLButtonElement | undefined
-  drawerOpen: boolean
-  onDrawerOpenChange: (open: boolean) => void
-}) {
-  return (
-    <Loading
-      fallback={<div class="header-workspace-skeleton" aria-hidden="true" />}
-    >
-      <WorkspaceStrip
-        compact
-        returnFocusRef={props.returnFocusRef}
-        presentation="header-drawer"
-        drawerOpen={props.drawerOpen}
-        onDrawerOpenChange={props.onDrawerOpenChange}
-      />
-    </Loading>
-  )
-}
-
 function ShellHeader(props: {
   isDesktop: boolean
   showSidebarTrigger: boolean
@@ -994,7 +973,6 @@ function ShellHeader(props: {
   const directory = useFilesDirectory()
   const shellNavigation = useShellNavigation()
   const activeKgID = useActiveGraphKgID()
-  const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
   let agentMenuTrigger: HTMLButtonElement | undefined
@@ -1028,7 +1006,6 @@ function ShellHeader(props: {
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null
-      setMemoryDrawerOpen(false)
       toggleNotificationsPopover(false)
       props.onCloseQuickSearch()
       setContextMounted(true)
@@ -1042,7 +1019,6 @@ function ShellHeader(props: {
           !hadFocus ||
           contextDrawerOpen() ||
           headerSearchOpen() ||
-          memoryDrawerOpen() ||
           notificationsPopoverOpen()
         )
           return
@@ -1052,11 +1028,13 @@ function ShellHeader(props: {
         )
           return
         const target =
-          compactAgentHeader() && agentMenuTrigger?.isConnected
-            ? agentMenuTrigger
-            : contextTrigger?.isConnected
-              ? contextTrigger
-              : contextReturnFocus
+          contextReturnFocus === contextTrigger && contextTrigger?.isConnected
+            ? contextTrigger
+            : compactAgentHeader() && agentMenuTrigger?.isConnected
+              ? agentMenuTrigger
+              : contextTrigger?.isConnected
+                ? contextTrigger
+                : contextReturnFocus
         if (target?.isConnected) target.focus({ preventScroll: true })
       })
       if (!interfaceSpatialMotionAllowed()) setContextMounted(false)
@@ -1134,6 +1112,82 @@ function ShellHeader(props: {
       document.removeEventListener("focusin", leaveFocus)
     }
   })
+  // The desktop details pane stops 12px above the composer it would otherwise
+  // cover, so the message input stays whole and usable while it is open: one
+  // line, a long draft or the context row (NoticeCard docks the same way).
+  // Its height is measured, not derived from 100dvh, so it agrees with the
+  // composer's own measured edge.
+  createEffect(
+    () => props.isDesktop && contextMounted(),
+    (active) => {
+      const pane = contextPanel
+      if (!active || !pane) return
+      let frame = 0
+      let observed: Element | null = null
+      const resize =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(() => schedule())
+      // The bar's width moves the pane and the composer together (the
+      // sidebar folding, say) without resizing either.
+      if (headerRef) resize?.observe(headerRef)
+      const measure = () => {
+        frame = 0
+        const composer = document.querySelector(".composer-shell-root")
+        if (composer !== observed) {
+          if (observed) resize?.unobserve(observed)
+          if (composer) resize?.observe(composer)
+          observed = composer
+        }
+        const paneBox = pane.getBoundingClientRect()
+        const box = composer?.getBoundingClientRect()
+        const overlaps =
+          !!box &&
+          box.bottom > 0 &&
+          box.top < window.innerHeight &&
+          box.right > paneBox.left
+        const limit = overlaps
+          ? Math.max(box.top, 0) - 12
+          : window.innerHeight - 12
+        pane.style.setProperty(
+          "--app-details-height",
+          `${Math.max(0, Math.round(limit - paneBox.top))}px`
+        )
+      }
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(measure)
+      }
+      // The composer's own size changes and window resizes move its edge.
+      // A composer replaced while the pane stays open (a remount, or one
+      // that mounts after the pane) is picked up from the DOM. Other churn,
+      // such as a streaming reply, costs one check and no measurement, and
+      // while no composer is mounted only the added nodes are searched.
+      const addsComposer = (records: MutationRecord[]) => {
+        for (const record of records)
+          for (const node of record.addedNodes)
+            if (
+              node instanceof Element &&
+              (node.matches(".composer-shell-root") ||
+                node.querySelector(".composer-shell-root"))
+            )
+              return true
+        return false
+      }
+      const mutations = new MutationObserver((records) => {
+        if (observed ? !observed.isConnected : addsComposer(records)) schedule()
+      })
+      mutations.observe(document.body, { childList: true, subtree: true })
+      window.addEventListener("resize", schedule)
+      measure()
+      return () => {
+        cancelAnimationFrame(frame)
+        mutations.disconnect()
+        resize?.disconnect()
+        window.removeEventListener("resize", schedule)
+        pane.style.removeProperty("--app-details-height")
+      }
+    }
+  )
   createEffect(notificationsPopoverOpen, (open) => {
     if (!open || !contextDrawerOpen()) return
     // Keep a dirty file editor mounted until its existing leave guard agrees.
@@ -1156,17 +1210,6 @@ function ShellHeader(props: {
   })
   const compactAgentHeader = () =>
     !props.isDesktop && isThread() && !connectorSession()
-  const openMemoryDrawer = (open: boolean) => {
-    if (open && contextDrawerOpen()) {
-      switchFromContext(() => {
-        toggleNotificationsPopover(false)
-        setMemoryDrawerOpen(true)
-      })
-      return
-    }
-    if (open) toggleNotificationsPopover(false)
-    setMemoryDrawerOpen(open)
-  }
   const openChatSearch = () => {
     if (directory.previewTarget()) directory.showList()
     requestChatSearch()
@@ -1242,9 +1285,8 @@ function ShellHeader(props: {
       surface: t(settingsReturnLabel(settingsReturnSurface())),
     })
 
-  const showWorkspaceInHeader = () => chrome.shows("workspace")
   createEffect(
-    () => headerSearchOpen() || memoryDrawerOpen() || contextDrawerOpen(),
+    () => headerSearchOpen() || contextDrawerOpen(),
     (busy) => {
       setTopDrawerHeaderBusy(busy)
     }
@@ -1255,25 +1297,22 @@ function ShellHeader(props: {
       ? "search"
       : notificationsPopoverOpen()
         ? "notifications"
-        : memoryDrawerOpen()
-          ? "memory"
-          : contextDrawerOpen()
-            ? "context"
-            : "idle"
+        : contextDrawerOpen()
+          ? "context"
+          : "idle"
 
-  createEffect(
-    () =>
-      [
-        showWorkspaceInHeader(),
-        headerSearchOpen(),
-        notificationsPopoverOpen(),
-      ] as const,
-    ([showWorkspace, searchOpen, notificationsOpen]) => {
-      if (!showWorkspace || searchOpen || notificationsOpen)
-        setMemoryDrawerOpen(false)
-      if (searchOpen) toggleNotificationsPopover(false)
-    }
-  )
+  createEffect(headerSearchOpen, (searchOpen) => {
+    if (searchOpen) toggleNotificationsPopover(false)
+  })
+  // The agent name in the middle of the bar is the details button (Grok
+  // Bot's pattern): one control instead of a title plus an info icon.
+  const detailsFromTitle = () => isThread() && chrome.shows("chat-tools")
+  const toggleDetails = (
+    event: MouseEvent & { currentTarget: HTMLElement }
+  ) => {
+    event.currentTarget.focus({ preventScroll: true })
+    toggleContextPane(directory.showList)
+  }
 
   // Keep query-backed header controls mounted while search owns the bar.
   // Removing their interaction temporarily also excludes them from Tab order.
@@ -1303,6 +1342,149 @@ function ShellHeader(props: {
       }
     }
   })
+
+  const titleLogo = () => (
+    <Show when={isThread() || localHeaderSession()}>
+      <span class="studio-chat-logo" aria-hidden="true">
+        <Show
+          when={connectorSession()}
+          fallback={
+            <Show
+              when={activeBot() ?? customizedMainBot()}
+              fallback={<AppMark size={24} />}
+            >
+              {(bot) => <AgentAvatar agent={bot()} size={24} active />}
+            </Show>
+          }
+        >
+          {(session) => (
+            <Show
+              when={session().metadata?.provider?.toLowerCase() === "groupme"}
+              fallback={
+                <ConnectorLogo
+                  logoKey={session().metadata?.logoKey}
+                  provider={session().metadata?.provider}
+                  size={24}
+                />
+              }
+            >
+              <GroupMeAvatar
+                source={session().metadata?.avatarUrl}
+                title={session().title ?? "GroupMe"}
+              />
+            </Show>
+          )}
+        </Show>
+      </span>
+    </Show>
+  )
+
+  // Desktop groups these in one glass capsule; phones keep them as direct
+  // children of the bar, which their compact layouts select on.
+  const trailingControls = () => (
+    <>
+      <Show when={chrome.shows("navigation")}>
+        <button
+          type="button"
+          class="studio-icon-button header-search-trigger"
+          aria-label="Search Ditto"
+          title="Search Ditto"
+          aria-expanded={headerSearchOpen() ? "true" : "false"}
+          onClick={props.onOpenQuickSearch}
+        >
+          <BrandIcon name="search" />
+        </button>
+      </Show>
+      {/* Temporary chat is a header toggle (ChatGPT convention), so the
+        composer's slot beside Send can hold Live mode. Pressed while the
+        Temporary Chats surface is open; pressing it again returns to Chats. */}
+      <Show when={chatComposerSurface() && chrome.shows("tools")}>
+        <button
+          type="button"
+          class="studio-icon-button header-temporary-toggle"
+          data-testid="header-temporary-chat"
+          aria-label={t(msg("Temporary chat"))}
+          title={t(msg("Temporary chat. Not saved to memory."))}
+          aria-pressed={temporaryActive() ? "true" : "false"}
+          data-active={temporaryActive() ? "true" : undefined}
+          onClick={() => {
+            if (temporaryActive()) {
+              track("temporary_chat", { action: "close", entry: "header" })
+              surfaces.openNewChat()
+              return
+            }
+            track("temporary_chat", { action: "view", entry: "header" })
+            surfaces.openTemporaryChats({ focus: true })
+          }}
+        >
+          <BrandIcon name="temporary-chat" />
+        </button>
+      </Show>
+      {/* Surfaces without a composer start live mode from here. */}
+      <Show when={chrome.shows("tools")}>
+        <LiveModeHeaderButton class="studio-icon-button header-live-mode" />
+      </Show>
+      <Show when={chrome.shows("notifications")}>
+        <ActivityIslandBoundary />
+      </Show>
+      <Show
+        when={
+          compactAgentHeader() &&
+          (chrome.shows("chat-tools") || chrome.shows("notifications"))
+        }
+      >
+        <MobileAgentMenu
+          triggerRef={(element) => {
+            agentMenuTrigger = element
+          }}
+          onOpen={() => {
+            toggleNotificationsPopover(false)
+          }}
+          onHistory={
+            chrome.shows("navigation") ? props.onOpenChatHistory : undefined
+          }
+          onSearch={chrome.shows("chat-tools") ? openChatSearch : undefined}
+          onNotifications={
+            chrome.shows("notifications")
+              ? () => toggleNotificationsPopover(true)
+              : undefined
+          }
+          onDetails={
+            chrome.shows("chat-tools")
+              ? () => toggleContextPane(directory.showList)
+              : undefined
+          }
+          onTemporaryChat={
+            chrome.shows("tools")
+              ? () => {
+                  track("temporary_chat", {
+                    action: "view",
+                    entry: "header_menu",
+                  })
+                  surfaces.openTemporaryChats({ focus: true })
+                }
+              : undefined
+          }
+        />
+      </Show>
+      <Show when={isThread() && chrome.shows("chat-tools")}>
+        <button
+          type="button"
+          class="studio-icon-button studio-chat-search-toggle"
+          aria-label={t(msg("Search this chat"))}
+          title={t(msg("Search this chat"))}
+          aria-controls="v2-context-right-pane"
+          aria-expanded={rightSidebarOpen() ? "true" : "false"}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true })
+            openChatSearch()
+          }}
+        >
+          <BrandIcon name="search" />
+        </button>
+      </Show>
+    </>
+  )
 
   return (
     <header
@@ -1363,189 +1545,58 @@ function ShellHeader(props: {
         </Show>
         <div class="studio-breadcrumbs">
           <h1 data-header-page-title>
-            <Show when={isThread() || localHeaderSession()}>
-              <span class="studio-chat-logo" aria-hidden="true">
-                <Show
-                  when={connectorSession()}
-                  fallback={
-                    <Show
-                      when={activeBot() ?? customizedMainBot()}
-                      fallback={<AppMark size={24} />}
-                    >
-                      {(bot) => <AgentAvatar agent={bot()} size={24} active />}
-                    </Show>
-                  }
-                >
-                  {(session) => (
-                    <Show
-                      when={
-                        session().metadata?.provider?.toLowerCase() ===
-                        "groupme"
-                      }
-                      fallback={
-                        <ConnectorLogo
-                          logoKey={session().metadata?.logoKey}
-                          provider={session().metadata?.provider}
-                          size={24}
-                        />
-                      }
-                    >
-                      <GroupMeAvatar
-                        source={session().metadata?.avatarUrl}
-                        title={session().title ?? "GroupMe"}
-                      />
-                    </Show>
-                  )}
-                </Show>
-              </span>
-            </Show>
             <Show
-              when={props.isDesktop && configurationSpace()}
+              when={detailsFromTitle()}
               fallback={
                 <>
-                  <span class="studio-header-title">{headerTitle()}</span>
-                  <Show when={localHeaderSession()}>
-                    <span class="ditto-local-badge">Local</span>
+                  {titleLogo()}
+                  <Show
+                    when={props.isDesktop && configurationSpace()}
+                    fallback={
+                      <>
+                        <span class="studio-header-title">{headerTitle()}</span>
+                        <Show when={localHeaderSession()}>
+                          <span class="ditto-local-badge">Local</span>
+                        </Show>
+                      </>
+                    }
+                  >
+                    <SettingsHeaderSwitcher activeTab={settingsSurfaceTab()} />
                   </Show>
                 </>
               }
             >
-              <SettingsHeaderSwitcher activeTab={settingsSurfaceTab()} />
+              <button
+                type="button"
+                ref={(element) => {
+                  contextTrigger = element
+                }}
+                class="header-title-pill"
+                data-testid="header-details-trigger"
+                aria-label={
+                  headerTitle()
+                    ? t(msg("{{title}}, chat details"), {
+                        title: headerTitle(),
+                      })
+                    : t(msg("Chat details"))
+                }
+                title={t(msg("Chat details"))}
+                aria-expanded={rightSidebarOpen() ? "true" : "false"}
+                aria-controls="v2-context-right-pane"
+                onClick={toggleDetails}
+              >
+                {titleLogo()}
+                <span class="studio-header-title">{headerTitle()}</span>
+                <Show when={localHeaderSession()}>
+                  <span class="ditto-local-badge">Local</span>
+                </Show>
+              </button>
             </Show>
           </h1>
         </div>
       </div>
-      <Show when={chrome.shows("navigation")}>
-        <button
-          type="button"
-          class="studio-icon-button header-search-trigger"
-          aria-label="Search Ditto"
-          title="Search Ditto"
-          aria-expanded={headerSearchOpen() ? "true" : "false"}
-          onClick={props.onOpenQuickSearch}
-        >
-          <BrandIcon name="search" />
-        </button>
-      </Show>
-      {/* Temporary chat is a header toggle (ChatGPT convention), so the
-        composer's slot beside Send can hold Live mode. Pressed while the
-        Temporary Chats surface is open; pressing it again returns to Chats. */}
-      <Show when={chatComposerSurface() && chrome.shows("tools")}>
-        <button
-          type="button"
-          class="studio-icon-button header-temporary-toggle"
-          data-testid="header-temporary-chat"
-          aria-label={t(msg("Temporary chat"))}
-          title={t(msg("Temporary chat. Not saved to memory."))}
-          aria-pressed={temporaryActive() ? "true" : "false"}
-          data-active={temporaryActive() ? "true" : undefined}
-          onClick={() => {
-            if (temporaryActive()) {
-              track("temporary_chat", { action: "close", entry: "header" })
-              surfaces.openNewChat()
-              return
-            }
-            track("temporary_chat", { action: "view", entry: "header" })
-            surfaces.openTemporaryChats({ focus: true })
-          }}
-        >
-          <BrandIcon name="temporary-chat" />
-        </button>
-      </Show>
-      {/* Surfaces without a composer start live mode from here. */}
-      <Show when={chrome.shows("tools")}>
-        <LiveModeHeaderButton class="studio-icon-button header-live-mode" />
-      </Show>
-      <Show when={showWorkspaceInHeader()}>
-        <HeaderWorkspaceBoundary
-          drawerOpen={memoryDrawerOpen()}
-          returnFocusRef={() =>
-            compactAgentHeader() ? agentMenuTrigger : undefined
-          }
-          onDrawerOpenChange={openMemoryDrawer}
-        />
-      </Show>
-      <Show when={chrome.shows("notifications")}>
-        <ActivityIslandBoundary />
-      </Show>
-      <Show
-        when={
-          compactAgentHeader() &&
-          (chrome.shows("chat-tools") || chrome.shows("notifications"))
-        }
-      >
-        <MobileAgentMenu
-          triggerRef={(element) => {
-            agentMenuTrigger = element
-          }}
-          onOpen={() => {
-            setMemoryDrawerOpen(false)
-            toggleNotificationsPopover(false)
-          }}
-          onHistory={
-            chrome.shows("navigation") ? props.onOpenChatHistory : undefined
-          }
-          onSearch={chrome.shows("chat-tools") ? openChatSearch : undefined}
-          onMemory={
-            chrome.shows("workspace") ? () => openMemoryDrawer(true) : undefined
-          }
-          onNotifications={
-            chrome.shows("notifications")
-              ? () => toggleNotificationsPopover(true)
-              : undefined
-          }
-          onDetails={
-            chrome.shows("chat-tools")
-              ? () => toggleContextPane(directory.showList)
-              : undefined
-          }
-          onTemporaryChat={
-            chrome.shows("tools")
-              ? () => {
-                  track("temporary_chat", {
-                    action: "view",
-                    entry: "header_menu",
-                  })
-                  surfaces.openTemporaryChats({ focus: true })
-                }
-              : undefined
-          }
-        />
-      </Show>
-      <Show when={isThread() && chrome.shows("chat-tools")}>
-        <button
-          type="button"
-          class="studio-icon-button studio-chat-search-toggle"
-          aria-label={t(msg("Search this chat"))}
-          title={t(msg("Search this chat"))}
-          aria-controls="v2-context-right-pane"
-          aria-expanded={rightSidebarOpen() ? "true" : "false"}
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true })
-            openChatSearch()
-          }}
-        >
-          <BrandIcon name="search" />
-        </button>
-        <button
-          type="button"
-          ref={(element) => {
-            contextTrigger = element
-          }}
-          class="studio-icon-button studio-context-toggle"
-          aria-label={
-            rightSidebarOpen() ? "Hide chat details" : "Show chat details"
-          }
-          title="Chat details"
-          aria-expanded={rightSidebarOpen() ? "true" : "false"}
-          aria-controls="v2-context-right-pane"
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true })
-            toggleContextPane(directory.showList)
-          }}
-        >
-          <BrandIcon name="info" />
-        </button>
+      <Show when={props.isDesktop} fallback={trailingControls()}>
+        <div class="header-actions">{trailingControls()}</div>
       </Show>
       <Show when={contextMounted()}>
         <section
@@ -1554,6 +1605,9 @@ function ShellHeader(props: {
           }}
           id="v2-context-right-pane"
           class="header-context-drawer"
+          // Desktop shows details as a pane on the right (Grok Bot's
+          // pattern); phones keep the sheet attached under the bar.
+          data-presentation={props.isDesktop ? "side" : "drawer"}
           role="region"
           aria-label="Chat details"
           tabindex="-1"
