@@ -252,7 +252,7 @@ export default function ThreadRowMenu(props: {
           <DropdownMenuItem onClick={rename}>
             <T>Rename</T>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void togglePinned()}>
+          <DropdownMenuItem onSelect={() => void togglePinned()}>
             <Show when={props.session.pinned} fallback={<T>Pin</T>}>
               <T>Unpin</T>
             </Show>
