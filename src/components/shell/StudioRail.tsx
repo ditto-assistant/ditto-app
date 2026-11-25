@@ -65,6 +65,8 @@ const RAIL_DIRECTORY_REQUESTS = 6
  * did. A chat app's chats need the pane's width, so picking one unfolds it.
  */
 export default function StudioRail(props: {
+  /** The space switcher, folded to its glyph, rendered by the sidebar. */
+  space?: JSX.Element
   /** The account menu trigger, rendered for the rail by the sidebar. */
   account: JSX.Element
   /** The Settings toggle, rendered for the rail by the sidebar. */
@@ -85,6 +87,10 @@ export default function StudioRail(props: {
   return (
     <nav class="studio-rail" aria-label={t(msg("Collapsed sidebar"))}>
       <div class="studio-rail__tools">
+        {/* The space heads its agents here too. */}
+        <Show when={props.space && !settingsActive()}>
+          <div class="studio-rail__space">{props.space}</div>
+        </Show>
         <RailItem
           class="studio-rail__search"
           label={searchLabel()}

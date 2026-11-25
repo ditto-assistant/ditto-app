@@ -870,7 +870,7 @@ export const NotificationsPopover: Component<{
       if (
         target instanceof Element &&
         target.closest(
-          ".shell-header .workspace-trigger, .shell-header .header-search-trigger, .mobile-agent-menu-trigger"
+          ".shell-header .header-title-pill, .shell-header .header-search-trigger, .mobile-agent-menu-trigger"
         )
       )
         return
