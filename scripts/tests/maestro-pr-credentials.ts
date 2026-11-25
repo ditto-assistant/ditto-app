@@ -69,13 +69,23 @@ export function parseCredentials(
     suppliedPassword?.trim() ||
     body.match(/\n```\n([^\n`]+)\n```\n/)?.[1]?.trim()
   if (!password) {
-    const scope =
-      body.match(/<!-- preview-test-accounts-state \{"pr":(\d+)/)?.[1] ??
-      "<N>"
+    // The state block records the real scope (pr<N>, be<N>, br<N>); a be/br
+    // comment sits on another repository's PR with a different number.
+    const state = body.match(/<!-- preview-test-accounts-state (\{.*\}) -->/)
+    let scope = "pr<N>"
+    try {
+      const parsed = state
+        ? (JSON.parse(state[1]) as { scope?: unknown; pr?: unknown })
+        : {}
+      if (typeof parsed.scope === "string") scope = parsed.scope
+      else if (typeof parsed.pr === "number") scope = "pr" + parsed.pr
+    } catch {
+      // Fall through to the placeholder; the error still names Backroom.
+    }
     throw new Error(
       "The preview comment carries no password (ditto-app is public). " +
         "Get it from " +
-        backroomPreviewLoginsLink("pr" + scope) +
+        backroomPreviewLoginsLink(scope) +
         " or the Backroom MCP tool get_preview_login, then set DITTO_TEST_PASSWORD."
     )
   }

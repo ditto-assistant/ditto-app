@@ -71,6 +71,15 @@ test("parseCredentials fails closed", () => {
   ).toThrow(/backroom\.heyditto\.ai\/preview-logins\?scope=pr42/)
 })
 
+test("the missing-password error links the recorded scope, not the PR number", () => {
+  const beComment = comment()
+    .replace(/```[\s\S]*```/, "")
+    .replace('{"pr":42,', '{"pr":42,"scope":"be4425",')
+  expect(() => parseCredentials(beComment, "hero")).toThrow(
+    /preview-logins\?scope=be4425/
+  )
+})
+
 test("parseCredentials takes the Backroom password when the comment has none", () => {
   const withoutPassword = comment().replace(/```[\s\S]*```/, "")
   expect(
