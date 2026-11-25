@@ -1,0 +1,326 @@
+import { Lock, ShieldCheck } from "lucide-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import type { GraphEncryption } from "@/api/memoryEncryption"
+import { memoryEncryptionStatus } from "@/components/modals/Settings/GraphEncryptionPanel"
+import VaultSetupCard from "@/components/modals/Settings/secrets/VaultSetupCard"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
+import {
+  useEnableGraphEncryption,
+  useGraphEncryption,
+  useInvalidateGraphEncryption,
+} from "@/hooks/useMemoryEncryption"
+import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
+import { msg, T, useT } from "@/i18n"
+import {
+  useConversationalOnboarding,
+  useSetupSteps,
+} from "./conversationalOnboardingState"
+import { reportSetupWrite } from "./reportSetupWrite"
+
+/**
+ * Optional memory encryption setup card in Ditto's chat (DITTO-2779):
+ * rendered for `ditto_card` parts of kind `encryption_setup`.
+ *
+ * Lets a new account set up passphrase-backed memory encryption right in the
+ * setup chat (reusing VaultSetupCard for the passphrase + one-time recovery
+ * kit, then enabling encryption on `user_memories_<uid>`) or click "Skip for
+ * now". Either answer records the `encryption` step, which completes setup.
+ *
+ * Never unmounts while the one-time recovery kit is on screen (`holdRecovery`).
+ */
+export default function EncryptionSetupCard() {
+  const t = useT()
+  const { user } = useAuth()
+  const phase = useConversationalOnboarding()
+  const steps = useSetupSteps()
+  const patch = usePatchOnboardingProfile()
+  const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
+  const [started, setStarted] = createSignal(false)
+  const [passphrase, setPassphrase] = createSignal("")
+  const [holdRecovery, setHoldRecovery] = createSignal(false)
+  const [needsVaultOverride, setNeedsVaultOverride] = createSignal<
+    boolean | null
+  >(null)
+  const passphraseId = createUniqueId()
+  const headingId = createUniqueId()
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+    setPassphrase("")
+  })
+
+  const kgID = createMemo(() => {
+    const uid = user()?.uid
+    return uid ? `user_memories_${uid}` : ""
+  })
+  const open = () =>
+    holdRecovery() ||
+    (inboxFirst() && phase() === "agreed" && steps().encryption === undefined)
+
+  const query = useGraphEncryption(() => (open() ? kgID() : ""))
+  const enable = useEnableGraphEncryption()
+  const invalidate = useInvalidateGraphEncryption()
+
+  const state = createMemo(() => (query.isSuccess ? query.data : undefined))
+  const status = () => {
+    const s = state()
+    return s ? memoryEncryptionStatus(s) : "off"
+  }
+  const needsVault = (s: GraphEncryption) =>
+    s.unifiedEncryptionAvailable === true &&
+    s.enableBlockedReason === "vault_not_configured"
+  const canStart = (s: GraphEncryption) =>
+    s.unifiedEncryptionAvailable === true &&
+    (s.canEnableEncryption === true || needsVault(s))
+
+  const recordStep = (resolution: "completed" | "skipped") => {
+    const uid = user()?.uid
+    if (!uid) return
+    const body = { steps: { encryption: resolution } }
+    reportSetupWrite(
+      patch.mutate(body),
+      body,
+      t,
+      {
+        operation: t(msg("Couldn't save your answer")),
+        where: "Setup chat › Memory encryption",
+      },
+      { uid, current: () => user()?.uid }
+    )
+  }
+
+  // If encryption is already on or unavailable for this account, settle the
+  // step automatically so setup never stalls on a card that cannot be answered.
+  let autoSettled = false
+  createEffect(
+    () => {
+      if (
+        !open() ||
+        holdRecovery() ||
+        started() ||
+        enable.isPending ||
+        autoSettled ||
+        !query.isSuccess
+      )
+        return null
+      const s = state()
+      if (!s) return null
+      const st = memoryEncryptionStatus(s)
+      if (st === "done" || st === "working") return "completed" as const
+      if (!canStart(s)) return "skipped" as const
+      return null
+    },
+    (resolution) => {
+      if (!resolution || autoSettled) return
+      autoSettled = true
+      recordStep(resolution)
+    }
+  )
+
+  const enableWithPassphrase = (pass: string, targetKgID: string) => {
+    if (disposed || !pass || !targetKgID || enable.isPending) return
+    enable
+      .mutate({ kgID: targetKgID, passphrase: pass })
+      .then(() => {
+        if (disposed) return
+        setHoldRecovery(false)
+        setStarted(false)
+        recordStep("completed")
+      })
+      .catch(() => {
+        // Vault is now created; keep the form open for a passphrase retry.
+        if (!disposed) setNeedsVaultOverride(false)
+      })
+      .finally(() => {
+        if (!disposed) setPassphrase("")
+      })
+  }
+
+  const showVaultSetup = () => {
+    const override = needsVaultOverride()
+    if (override !== null) return override
+    const s = state()
+    return s ? needsVault(s) : true
+  }
+
+  return (
+    <Show when={open()}>
+      <section
+        aria-labelledby={headingId}
+        class="mt-3 space-y-3 rounded-2xl border border-border bg-card p-4 text-card-foreground"
+        data-chat-inline-card
+        data-testid="encryption-setup-card"
+      >
+        <div class="flex items-center gap-2 text-sm font-semibold">
+          <Lock class="size-4 shrink-0" aria-hidden="true" />
+          <h3 id={headingId} class="m-0 text-sm font-semibold">
+            <T>Protect your memories</T>
+          </h3>
+        </div>
+
+        <Show when={!started()}>
+          <p class="text-sm text-muted-foreground">
+            <T>
+              Keep your saved memories encrypted with a passphrase only you
+              know. You'll also get a one-time recovery kit. You can skip this
+              for now and turn it on anytime in Settings.
+            </T>
+          </p>
+          <Show when={query.isError}>
+            <div role="alert" class="flex flex-wrap items-center gap-2">
+              <p class="text-xs text-destructive">
+                <T>Couldn't check encryption status.</T>
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void query.refetch()}
+              >
+                <T>Try again</T>
+              </Button>
+            </div>
+          </Show>
+          <div
+            class="flex flex-wrap gap-2"
+            data-testid="setup-encryption-actions"
+          >
+            <Show when={!query.isError}>
+              <Button
+                type="button"
+                data-testid="setup-encryption-start"
+                disabled={query.isPending || enable.isPending}
+                onClick={() => {
+                  const s = state()
+                  if (s) setNeedsVaultOverride(needsVault(s))
+                  setStarted(true)
+                }}
+              >
+                <ShieldCheck class="mr-1.5 size-4" aria-hidden="true" />
+                <T>Set up encryption</T>
+              </Button>
+            </Show>
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="setup-encryption-skip"
+              disabled={enable.isPending}
+              onClick={() => recordStep("skipped")}
+            >
+              <T>Skip for now</T>
+            </Button>
+          </div>
+        </Show>
+
+        <Show when={started()}>
+          <div class="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Search by meaning still works. Keyword search will be
+                unavailable. Encryption can't be turned off from the app.
+              </T>
+            </p>
+            <Show
+              when={showVaultSetup()}
+              fallback={
+                <form
+                  class="space-y-3"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    enableWithPassphrase(passphrase(), kgID())
+                  }}
+                >
+                  <label class="block text-sm font-medium" for={passphraseId}>
+                    <T>Your passphrase</T>
+                  </label>
+                  <Input
+                    id={passphraseId}
+                    class="min-h-11 w-full"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder={t(msg("Enter your passphrase"))}
+                    value={passphrase()}
+                    onInput={(e) => setPassphrase(e.currentTarget.value)}
+                    disabled={enable.isPending}
+                  />
+                  <Button
+                    type="submit"
+                    class="min-h-11 w-full sm:w-auto"
+                    disabled={!passphrase() || enable.isPending}
+                    aria-busy={enable.isPending ? "true" : "false"}
+                  >
+                    <T>Encrypt my memories</T>
+                  </Button>
+                </form>
+              }
+            >
+              <VaultSetupCard
+                purpose="memories"
+                onSetupStarted={() => setHoldRecovery(true)}
+                onSetupFailed={() => setHoldRecovery(false)}
+                onRecoveryCodeShown={() => setHoldRecovery(true)}
+                onCreated={() => {
+                  const target = kgID()
+                  if (target) invalidate(target)
+                }}
+                onCreatedWithPassphrase={(pass) => {
+                  const target = kgID()
+                  setHoldRecovery(false)
+                  setNeedsVaultOverride(false)
+                  enableWithPassphrase(pass, target)
+                }}
+              />
+            </Show>
+            <Show when={!holdRecovery()}>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="min-h-11"
+                  disabled={enable.isPending}
+                  onClick={() => {
+                    setPassphrase("")
+                    setStarted(false)
+                  }}
+                >
+                  <T>Back</T>
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  class="min-h-11"
+                  disabled={enable.isPending}
+                  onClick={() => {
+                    setPassphrase("")
+                    setStarted(false)
+                    recordStep("skipped")
+                  }}
+                >
+                  <T>Skip for now</T>
+                </Button>
+              </div>
+            </Show>
+          </div>
+        </Show>
+
+        <Show when={status() === "done" && !holdRecovery()}>
+          <p class="flex items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-500">
+            <ShieldCheck class="size-4" aria-hidden="true" />
+            <T>Encrypted</T>
+          </p>
+        </Show>
+      </section>
+    </Show>
+  )
+}

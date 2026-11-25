@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { type Accessor, createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { AGENTS_SUGGESTED, INBOX_DECLINED } from "@/api/onboardingNotifications"
+import { ENCRYPTION_OFFER, INBOX_DECLINED } from "@/api/onboardingNotifications"
 import { setTestFlags } from "@/test/featureFlags"
 import { DittoHTTPError } from "@/types/errors"
 import ConversationalWelcome from "./ConversationalWelcome"
@@ -145,25 +145,25 @@ describe("inbox-first setup (DITTO-2777)", () => {
     }))
   })
 
-  it("asks about the inbox first and says plainly what Ditto does with Gmail", () => {
+  it("asks about email and calendar first and offers both Gmail and Google Calendar", () => {
     startSetup()
     renderSetup()
     expect(
-      screen.getByText("Thanks! Can I help with your inbox?")
+      screen.getByText("Thanks! Can I help with your email or calendar?")
     ).toBeInTheDocument()
     const what = screen.getByTestId("setup-inbox-what")
     expect(what).toHaveTextContent(
-      "I'll go through your recent mail and tell you what needs you"
+      "If you connect Gmail or Google Calendar, I'll go through your recent mail or upcoming schedule and tell you what needs you"
     )
-    expect(what).toHaveTextContent("draft or send emails when you ask")
+    expect(what).toHaveTextContent("search, draft, or schedule when you ask")
     expect(what).toHaveTextContent(
       "I check with you before I send, delete or change anything"
     )
-    // The Gmail access reads and writes, so nothing calls it read-only.
+    // The Gmail/Calendar access reads and writes, so nothing calls it read-only.
     expect(document.body.textContent).not.toMatch(/read-only|read only/i)
-    expect(card.rendered).toEqual(["gmail"])
+    expect(card.rendered).toEqual(["gmail", "googlecalendar"])
     expect(card.flag).toBe("inbox_first_setup")
-    expect(card.title).toBe("Your inbox")
+    expect(card.title).toBe("Email & calendar")
     expect(
       screen.getByRole("button", { name: "No, I'm good" })
     ).toBeInTheDocument()
@@ -215,7 +215,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
     expect(mocks.notifyError.mock.calls[0]?.[2]).toMatchObject({
       operation: "Couldn't save your answer",
-      where: "Setup chat › Inbox",
+      where: "Setup chat › Email & calendar",
     })
     expect(mocks.post).not.toHaveBeenCalled()
     expect(mocks.openMainAgent).not.toHaveBeenCalled()
@@ -242,7 +242,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     expect(mocks.post).toHaveBeenCalledTimes(2)
   })
 
-  it("takes a Gmail connection as the answer, and the agents come after Ditto's reply", async () => {
+  it("takes a Gmail connection as the answer, then offers memory encryption", async () => {
     startSetup()
     const [connected, setConnected] = createSignal<unknown[]>([])
     card.connected = connected as Accessor<unknown[]>
@@ -251,11 +251,35 @@ describe("inbox-first setup (DITTO-2777)", () => {
     setConnected([{ slug: "gmail" }])
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
-      steps: { apps: "completed", inbox: "completed" },
+      steps: {
+        apps: "completed",
+        inbox: "completed",
+        "inbox-gmail": "completed",
+      },
     })
-    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(AGENTS_SUGGESTED)
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(ENCRYPTION_OFFER)
     expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
       "Gmail is connected."
+    )
+  })
+
+  it("takes a Google Calendar connection as the answer too", async () => {
+    startSetup()
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    setConnected([{ slug: "googlecalendar" }])
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+      steps: {
+        apps: "completed",
+        inbox: "completed",
+        "inbox-calendar": "completed",
+      },
+    })
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith(ENCRYPTION_OFFER)
+    expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
+      "Google Calendar is connected."
     )
   })
 
@@ -289,7 +313,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     expect(mocks.post).toHaveBeenCalledExactlyOnceWith(INBOX_DECLINED)
   })
 
-  it("goes on into Main without the agents when they are off for the account", async () => {
+  it("goes on into Main and settles encryption when the offer is unavailable", async () => {
     startSetup()
     mocks.post.mockRejectedValueOnce(new DittoHTTPError(404, "not found"))
     const [connected, setConnected] = createSignal<unknown[]>([])
@@ -298,13 +322,13 @@ describe("inbox-first setup (DITTO-2777)", () => {
     setConnected([{ slug: "gmail" }])
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(mocks.notifyError).not.toHaveBeenCalled()
-    // Nobody can answer a roster that never comes: setup does not wait on it.
+    // Nobody can answer an encryption card that never comes: setup does not wait on it.
     expect(patch.mutate).toHaveBeenLastCalledWith({
-      steps: { agents: "skipped" },
+      steps: { encryption: "skipped" },
     })
   })
 
-  it("records the chat apps step when their card is off for the account", async () => {
+  it("records messaging and encryption skipped when the chat apps card is unavailable", async () => {
     startSetup()
     mocks.post.mockRejectedValueOnce(new DittoHTTPError(404, "not found"))
     renderSetup()
@@ -312,7 +336,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(patch.mutate.mock.calls.map(([body]) => body)).toEqual([
       { steps: { inbox: "skipped" } },
-      { steps: { messaging: "skipped" } },
+      { steps: { messaging: "skipped", encryption: "skipped" } },
     ])
     expect(mocks.notifyError).not.toHaveBeenCalled()
   })

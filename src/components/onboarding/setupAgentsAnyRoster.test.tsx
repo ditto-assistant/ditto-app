@@ -251,10 +251,11 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
     flush()
   })
 
-  it("starts trapped exactly as production was: no sidebar, routes back to the chat", () => {
+  it("starts trapped in setup before the final step: settings/workspace held, routes back to the chat", () => {
     const effective = mountSetup()
-    expect(chrome.shows("sidebar")).toBe(false)
     expect(chrome.shows("settings")).toBe(false)
+    expect(chrome.shows("workspace")).toBe(false)
+    expect(chrome.shows("tools")).toBe(false)
     expect(gateOnReload(effective())).toBe("conversational")
   })
 
@@ -263,9 +264,10 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
     errors.notifyError.mockImplementation(() => reported.resolve())
     const effective = mountSetup()
     fireEvent.click(screen.getByRole("button", { name: "Add Inbox Triage" }))
-    await waitFor(() => expect(chrome.shows("sidebar")).toBe(true))
+    await waitFor(() => expect(chrome.shows("settings")).toBe(true))
+    expect(chrome.shows("sidebar")).toBe(true)
     expect(chrome.shows("navigation")).toBe(true)
-    expect(chrome.shows("settings")).toBe(true)
+    expect(chrome.shows("workspace")).toBe(true)
     expect(effective().steps.agents).toBe("completed")
     expect(effective().finished).toBe(true)
     // The writes were attempted (and failed); the mirror carried them.
@@ -300,7 +302,7 @@ describe("setup's agents answer from any roster (DITTO-2985)", () => {
   it("Not now on the chat roster ends setup the same way", async () => {
     const effective = mountSetup()
     fireEvent.click(screen.getByRole("button", { name: "Not now" }))
-    await waitFor(() => expect(chrome.shows("sidebar")).toBe(true))
+    await waitFor(() => expect(chrome.shows("settings")).toBe(true))
     expect(effective().steps.agents).toBe("skipped")
     expect(gateOnReload(effective())).toBe("stay")
   })

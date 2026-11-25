@@ -30,7 +30,7 @@ import {
   setConversationalOnboarding,
   useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
-import { inboxFirstSetupAnswered, SUGGEST_AGENTS_FLAG } from "./inboxFirstSteps"
+import { inboxFirstSetupAnswered } from "./inboxFirstSteps"
 
 /** Waits between tries to send the landing context. */
 const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
@@ -69,7 +69,6 @@ export default function ConversationalOnboardingController(props: {
   const aiConsent = useAIDataConsent()
   // The setup chat (and its keys card) ships behind its flag.
   const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
-  const agentsOffered = useFeature(SUGGEST_AGENTS_FLAG)
 
   // Fixed for this mount: the gate decides once.
   const reconsent = untrack(() => props.mode) === "reconsent"
@@ -217,10 +216,11 @@ export default function ConversationalOnboardingController(props: {
     }
   )
 
-  // Inbox-first setup (DITTO-2777) ends once its last answer is in: the
-  // inbox, the chat apps after a no, and the suggested agents when they are
-  // offered. Effects rerun on every change, so a plain flag keeps it to one
-  // write per mount.
+  // Inbox-first setup (DITTO-2777, DITTO-2779) ends once its last answer is
+  // in: email/calendar (plus chat apps after a no), then optional memory
+  // encryption (or legacy suggested agents for accounts already mid-setup).
+  // Effects rerun on every change, so a plain flag keeps it to one write per
+  // mount.
   let finishing = false
   createEffect(
     () =>
@@ -229,9 +229,7 @@ export default function ConversationalOnboardingController(props: {
       !props.setupFinished() &&
       props.termsAccepted() &&
       (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
-      inboxFirstSetupAnswered(props.steps(), {
-        agentsOffered: agentsOffered(),
-      }),
+      inboxFirstSetupAnswered(props.steps()),
     (answered) => {
       if (!answered || finishing) return
       finishing = true

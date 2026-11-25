@@ -1,6 +1,7 @@
 import { createEffect, Show } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
-import { AGENTS_SUGGESTED, INBOX_DECLINED } from "@/api/onboardingNotifications"
+import { ENCRYPTION_OFFER, INBOX_DECLINED } from "@/api/onboardingNotifications"
+import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import {
   ChatAppConnectionsCard,
   type ChatAppDiscoveryApp,
@@ -28,27 +29,48 @@ const GMAIL: ChatAppDiscoveryApp = {
   connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
 }
 
-/** The follow-up each answer to the inbox question asks Ditto for. */
+const GOOGLE_CALENDAR: ChatAppDiscoveryApp = {
+  slug: "googlecalendar",
+  name: "Google Calendar",
+  source: "composio",
+  connectionStatus: "available",
+  connectUrl: "/connections/apps?connect=googlecalendar&connectSource=composio",
+}
+
+const STARTER_APPS: ChatAppDiscoveryApp[] = [GMAIL, GOOGLE_CALENDAR]
+
+/** The follow-up each answer to the inbox/calendar question asks Ditto for. */
 const FOLLOW_UP = {
-  // Ditto's reply to the new connection (with the apps its inbox gets mail
-  // from, DITTO-2780) is already on its way; the roster comes after it.
+  // Ditto's reply to the new connection (with Gmail's inbox suggestions when
+  // Gmail was connected, DITTO-2780) is already on its way; optional memory
+  // encryption comes next (DITTO-2779).
   connected: {
     steps: { [SETUP_APPS_STEP]: "completed", inbox: "completed" },
-    then: AGENTS_SUGGESTED,
-    where: "Setup chat › Inbox",
+    then: ENCRYPTION_OFFER,
+    where: "Setup chat › Email & calendar",
     question: "inbox",
-    ifUnavailable: { agents: "skipped" },
+    ifUnavailable: { encryption: "skipped" },
   },
   // Ditto offers the chat apps instead, as a card in Main; that card's own
-  // answer brings the roster.
+  // answer brings the encryption offer.
   declined: {
     steps: { inbox: "skipped" },
     then: INBOX_DECLINED,
-    where: "Setup chat › Inbox",
+    where: "Setup chat › Email & calendar",
     question: "inbox",
-    ifUnavailable: { messaging: "skipped" },
+    ifUnavailable: { messaging: "skipped", encryption: "skipped" },
   },
 } as const satisfies Record<string, SetupFollowUp>
+
+export function connectedStarterCopy(
+  steps: Readonly<Record<string, OnboardingStepResolution>>
+): "both" | "calendar" | "gmail" {
+  const hasGmail = steps["inbox-gmail"] === "completed"
+  const hasCalendar = steps["inbox-calendar"] === "completed"
+  if (hasGmail && hasCalendar) return "both"
+  if (hasCalendar && !hasGmail) return "calendar"
+  return "gmail"
+}
 
 /**
  * Inbox-first setup (DITTO-2777, behind `inbox_first_setup`): right after the
@@ -132,32 +154,55 @@ export default function InboxFirstSetup() {
           class={["ditto-welcome__bubbles", { "is-wide": answer() === null }]}
         >
           <p class="ditto-welcome__bubble">
-            <T>Thanks! Can I help with your inbox?</T>
+            <T>Thanks! Can I help with your email or calendar?</T>
           </p>
           <p
             class={["ditto-welcome__bubble", { "is-last": answer() !== null }]}
             data-testid="setup-inbox-what"
           >
             <T>
-              If you connect Gmail, I'll go through your recent mail and tell
-              you what needs you. I can also search it and draft or send emails
-              when you ask, and I check with you before I send, delete or change
-              anything.
+              If you connect Gmail or Google Calendar, I'll go through your
+              recent mail or upcoming schedule and tell you what needs you. I
+              can also search, draft, or schedule when you ask, and I check with
+              you before I send, delete or change anything.
             </T>
           </p>
           <Show when={answer() === null}>
             <div class="ditto-welcome__attachment">
               <ChatAppConnectionsCard
-                apps={[GMAIL]}
+                apps={STARTER_APPS}
                 flag={FLAG_INBOX_FIRST_SETUP}
-                title={t(msg("Your inbox"))}
+                title={t(msg("Email & calendar"))}
                 footer={(connected) => {
-                  // The connection is the answer: once Gmail is verified
-                  // connected, setup moves on by itself.
+                  // Connecting either Gmail or Google Calendar answers this
+                  // step and moves setup on automatically.
                   createEffect(
-                    () => connected().some((app) => app.slug === "gmail"),
-                    (isConnected) => {
-                      if (isConnected) followUp(FOLLOW_UP.connected)
+                    () =>
+                      connected().filter(
+                        (app) =>
+                          app.slug === "gmail" || app.slug === "googlecalendar"
+                      ),
+                    (connectedApps) => {
+                      if (connectedApps.length === 0) return
+                      const extraSteps: Record<
+                        string,
+                        OnboardingStepResolution
+                      > = {}
+                      if (connectedApps.some((app) => app.slug === "gmail"))
+                        extraSteps["inbox-gmail"] = "completed"
+                      if (
+                        connectedApps.some(
+                          (app) => app.slug === "googlecalendar"
+                        )
+                      )
+                        extraSteps["inbox-calendar"] = "completed"
+                      followUp({
+                        ...FOLLOW_UP.connected,
+                        steps: {
+                          ...FOLLOW_UP.connected.steps,
+                          ...extraSteps,
+                        },
+                      })
                     }
                   )
                   return (
@@ -195,7 +240,29 @@ export default function InboxFirstSetup() {
           <div class="ditto-welcome__bubbles">
             <p class="ditto-welcome__bubble is-last">
               <BrandIcon name="check" size={16} />{" "}
-              <T>Gmail is connected. Give me a moment to look through it.</T>
+              <Show
+                when={connectedStarterCopy(steps()) === "calendar"}
+                fallback={
+                  <Show
+                    when={connectedStarterCopy(steps()) === "both"}
+                    fallback={
+                      <T>
+                        Gmail is connected. Give me a moment to look through it.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Gmail and Google Calendar are connected. Give me a moment
+                      to look through them.
+                    </T>
+                  </Show>
+                }
+              >
+                <T>
+                  Google Calendar is connected. Give me a moment to look through
+                  it.
+                </T>
+              </Show>
             </p>
           </div>
         </div>

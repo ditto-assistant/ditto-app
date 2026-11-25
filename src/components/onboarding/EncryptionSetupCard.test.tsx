@@ -1,0 +1,272 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { GraphEncryption } from "@/api/memoryEncryption"
+import { setTestFlags } from "@/test/featureFlags"
+import {
+  claimSetupSteps,
+  publishSetupSteps,
+  setConversationalOnboarding,
+} from "./conversationalOnboardingState"
+import EncryptionSetupCard from "./EncryptionSetupCard"
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+
+const setup = vi.hoisted(() => ({
+  publish: (_steps: Record<string, "completed" | "skipped">) => {},
+  steps: {} as Record<string, "completed" | "skipped">,
+}))
+const patch = vi.hoisted(() => ({
+  mutate: vi.fn(async (body: { steps?: Record<string, string> }) => {
+    setup.publish({
+      ...setup.steps,
+      ...(body.steps as Record<string, "completed" | "skipped">),
+    })
+    return {}
+  }),
+}))
+vi.mock("@/hooks/useOnboardingProfile", () => ({
+  usePatchOnboardingProfile: () => patch,
+}))
+
+const encState = vi.hoisted(() => ({
+  data: undefined as GraphEncryption | undefined,
+  isSuccess: true,
+  isPending: false,
+  isError: false,
+  refetch: vi.fn(),
+  enableMutate: vi.fn(
+    async (_args: { kgID: string; passphrase: string }) => ({})
+  ),
+  enablePending: false,
+  invalidate: vi.fn(),
+}))
+vi.mock("@/hooks/useMemoryEncryption", () => ({
+  useGraphEncryption: () => ({
+    get data() {
+      return encState.data
+    },
+    get isSuccess() {
+      return encState.isSuccess
+    },
+    get isPending() {
+      return encState.isPending
+    },
+    get isError() {
+      return encState.isError
+    },
+    refetch: encState.refetch,
+  }),
+  useEnableGraphEncryption: () => ({
+    mutate: encState.enableMutate,
+    get isPending() {
+      return encState.enablePending
+    },
+  }),
+  useInvalidateGraphEncryption: () => encState.invalidate,
+}))
+
+const vaultProps = vi.hoisted(() => ({
+  latest: null as null | {
+    onSetupStarted?: () => void
+    onRecoveryCodeShown?: () => void
+    onCreated?: () => void
+    onCreatedWithPassphrase?: (pass: string) => void
+  },
+}))
+vi.mock("@/components/modals/Settings/secrets/VaultSetupCard", () => ({
+  default: (props: {
+    onSetupStarted?: () => void
+    onRecoveryCodeShown?: () => void
+    onCreated?: () => void
+    onCreatedWithPassphrase?: (pass: string) => void
+  }) => {
+    vaultProps.latest = props
+    return (
+      <div data-testid="mock-vault-setup">
+        <button
+          type="button"
+          onClick={() => {
+            props.onSetupStarted?.()
+            props.onRecoveryCodeShown?.()
+          }}
+        >
+          Show recovery kit
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            props.onCreatedWithPassphrase?.("my-secret-passphrase-123")
+            props.onCreated?.()
+          }}
+        >
+          Finish vault
+        </button>
+      </div>
+    )
+  },
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+
+function baseEncryption(
+  overrides: Partial<GraphEncryption> = {}
+): GraphEncryption {
+  return {
+    kgId: "user_memories_u1",
+    enrolled: false,
+    tier: "standard",
+    subjectTextMode: "plaintext",
+    embeddingMode: "plaintext",
+    backfillState: "",
+    backfillError: "",
+    exhaustiveRescoreCap: 10_000,
+    memoryCount: 0,
+    unencryptedMemories: 0,
+    vaultConfigured: false,
+    canEnrol: false,
+    unifiedEncryptionAvailable: true,
+    canEnableEncryption: false,
+    enableBlockedReason: "vault_not_configured",
+    enrolBlockedReason: "vault_not_configured",
+    canManage: true,
+    sealedTierAvailable: false,
+    lexicalSearchDisabled: false,
+    ...overrides,
+  }
+}
+
+function inSetup(steps: Record<string, "completed" | "skipped"> = {}) {
+  setConversationalOnboarding({ uid: "u1", stage: "connect" })
+  const owner = claimSetupSteps()
+  setup.publish = (next) => {
+    setup.steps = next
+    publishSetupSteps(owner, { uid: "u1", steps: next })
+  }
+  setup.publish({ terms: "completed", inbox: "completed", ...steps })
+}
+
+describe("EncryptionSetupCard (DITTO-2779)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setTestFlags({ inbox_first_setup: true })
+    encState.data = baseEncryption()
+    encState.isSuccess = true
+    encState.isPending = false
+    encState.isError = false
+    encState.enablePending = false
+    encState.enableMutate.mockResolvedValue({})
+    patch.mutate.mockImplementation(async (body) => {
+      setup.publish({
+        ...setup.steps,
+        ...(body.steps as Record<string, "completed" | "skipped">),
+      })
+      return {}
+    })
+  })
+
+  afterEach(() => {
+    setConversationalOnboarding(null, { teardown: true })
+  })
+
+  it("offers Set up encryption and Skip for now, and skips cleanly", async () => {
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    expect(screen.getByTestId("encryption-setup-card")).toBeInTheDocument()
+    expect(screen.getByTestId("setup-encryption-start")).toBeInTheDocument()
+    await fireEvent.click(screen.getByTestId("setup-encryption-skip"))
+    await waitFor(() =>
+      expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+        steps: { encryption: "skipped" },
+      })
+    )
+    expect(screen.queryByTestId("encryption-setup-card")).toBeNull()
+  })
+
+  it("runs VaultSetupCard, holds while recovery kit is visible, then enables encryption and completes step", async () => {
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    await fireEvent.click(screen.getByTestId("setup-encryption-start"))
+    expect(screen.getByTestId("mock-vault-setup")).toBeInTheDocument()
+
+    // While the recovery kit is shown, even if onboarding ends elsewhere,
+    // the card stays mounted so the one-time recovery kit is never discarded.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show recovery kit" })
+    )
+    setConversationalOnboarding(null, { teardown: true })
+    expect(screen.getByTestId("encryption-setup-card")).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Finish vault" }))
+    await waitFor(() =>
+      expect(encState.enableMutate).toHaveBeenCalledExactlyOnceWith({
+        kgID: "user_memories_u1",
+        passphrase: "my-secret-passphrase-123",
+      })
+    )
+    expect(encState.invalidate).toHaveBeenCalledWith("user_memories_u1")
+    await waitFor(() =>
+      expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+        steps: { encryption: "completed" },
+      })
+    )
+  })
+
+  it("auto-settles as completed when memories are already encrypted", async () => {
+    encState.data = baseEncryption({
+      enrolled: true,
+      tier: "standard",
+      subjectTextMode: "encrypted",
+      embeddingMode: "encrypted",
+      backfillState: "done",
+      unencryptedMemories: 0,
+    })
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    await waitFor(() =>
+      expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+        steps: { encryption: "completed" },
+      })
+    )
+  })
+
+  it("auto-settles as skipped when unified encryption is unavailable", async () => {
+    encState.data = baseEncryption({
+      unifiedEncryptionAvailable: false,
+      canEnableEncryption: false,
+      enableBlockedReason: undefined,
+    })
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    await waitFor(() =>
+      expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+        steps: { encryption: "skipped" },
+      })
+    )
+  })
+
+  it("lets the user skip when the encryption status check errors", async () => {
+    const [, setTick] = createSignal(0)
+    encState.data = undefined
+    encState.isSuccess = false
+    encState.isError = true
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    setTick(1)
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't check encryption status."
+    )
+    expect(screen.queryByTestId("setup-encryption-start")).toBeNull()
+    await fireEvent.click(screen.getByTestId("setup-encryption-skip"))
+    await waitFor(() =>
+      expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
+        steps: { encryption: "skipped" },
+      })
+    )
+  })
+})

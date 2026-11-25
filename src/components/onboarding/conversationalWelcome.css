@@ -16,6 +16,14 @@
   text-align: left;
   color: var(--app-ink, var(--foreground));
 }
+.ditto-welcome.is-persisted {
+  max-width: none;
+  padding: 8px 0 12px;
+}
+.ditto-welcome.is-persisted .ditto-welcome__bubble,
+.ditto-welcome.is-persisted .ditto-welcome__attachment {
+  animation: none;
+}
 
 .ditto-welcome__group {
   display: flex;

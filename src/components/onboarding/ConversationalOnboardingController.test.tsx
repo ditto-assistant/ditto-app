@@ -234,14 +234,14 @@ describe("ConversationalOnboardingController finishing setup", () => {
   })
 
   it("stays open through messages until inbox-first setup's answers are in (DITTO-2777)", () => {
-    setTestFlags({ inbox_first_setup: true, suggest_agents: true })
+    setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
     // The onboarding guide needs more than one turn.
     notePromptSent()
     notePromptSent()
     expect(finished()).toBe(0)
-    // No to Gmail, then the chat apps, then the agents.
+    // No to Gmail/Calendar, then the chat apps, then optional encryption.
     setSteps({ terms: "completed", inbox: "skipped" })
     flush()
     setSteps({ terms: "completed", inbox: "skipped", messaging: "skipped" })
@@ -251,7 +251,7 @@ describe("ConversationalOnboardingController finishing setup", () => {
       terms: "completed",
       inbox: "skipped",
       messaging: "skipped",
-      agents: "completed",
+      encryption: "skipped",
     })
     flush()
     expect(finished()).toBe(1)
@@ -260,21 +260,21 @@ describe("ConversationalOnboardingController finishing setup", () => {
       terms: "completed",
       inbox: "skipped",
       messaging: "completed",
-      agents: "completed",
+      encryption: "completed",
     })
     flush()
     expect(finished()).toBe(1)
     view.unmount()
   })
 
-  it("needs no chat apps answer after a Gmail connection", () => {
-    setTestFlags({ inbox_first_setup: true, suggest_agents: true })
+  it("needs no chat apps answer after a Gmail/Calendar connection and finishes on encryption", () => {
+    setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
     setSteps({ terms: "completed", inbox: "completed" })
     flush()
     expect(finished()).toBe(0)
-    setSteps({ terms: "completed", inbox: "completed", agents: "skipped" })
+    setSteps({ terms: "completed", inbox: "completed", encryption: "skipped" })
     flush()
     expect(finished()).toBe(1)
     view.unmount()
@@ -292,17 +292,17 @@ describe("ConversationalOnboardingController finishing setup", () => {
       />
     ))
     flush()
-    setSteps({ terms: "completed", inbox: "completed" })
+    setSteps({ terms: "completed", inbox: "completed", encryption: "skipped" })
     flush()
     expect(finished()).toBe(0)
     view.unmount()
   })
 
-  it("does not wait for agents the account is not offered", () => {
+  it("still finishes legacy accounts already mid-setup when agents is resolved", () => {
     setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
-    setSteps({ terms: "completed", inbox: "completed" })
+    setSteps({ terms: "completed", inbox: "completed", agents: "completed" })
     flush()
     expect(finished()).toBe(1)
     view.unmount()
