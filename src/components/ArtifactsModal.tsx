@@ -10383,7 +10383,7 @@ ${instruction}`
             onSearchQueryChange={setSearchQuery}
             hideSearchInput={props.hideSearchInput}
             browserPaneWidth={props.browserPaneWidth}
-            canDownloadAudio={canDownloadAudio()}
+            canDownloadAudio={activeGraph().canAdminister === true}
           />
         </div>
       </Match>
