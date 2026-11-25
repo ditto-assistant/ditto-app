@@ -14,8 +14,19 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
+const authState = vi.hoisted(() => ({
+  getUid: (() => "u1") as () => string | undefined,
+  setUid: ((_uid: string | undefined) => {}) as (
+    uid: string | undefined
+  ) => void,
+}))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({
+    user: () => {
+      const uid = authState.getUid()
+      return uid ? { uid } : null
+    },
+  }),
 }))
 
 const setup = vi.hoisted(() => ({
@@ -154,6 +165,9 @@ function inSetup(steps: Record<string, "completed" | "skipped"> = {}) {
 describe("EncryptionSetupCard (DITTO-2779)", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    const [uid, setUid] = createSignal<string | undefined>("u1")
+    authState.getUid = uid
+    authState.setUid = setUid
     setTestFlags({ inbox_first_setup: true })
     encState.data = baseEncryption()
     encState.isSuccess = true
@@ -361,5 +375,52 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
       { steps: { encryption: "skipped" } },
     ])
     expect(setup.steps.encryption).toBe("skipped")
+  })
+
+  it("deduplicates rapid double-clicks on Skip while a write is in flight", async () => {
+    let release!: () => void
+    patch.mutate.mockImplementationOnce(
+      (body) =>
+        new Promise((resolve) => {
+          release = () => {
+            setup.publish({
+              ...setup.steps,
+              ...(body.steps as Record<string, "completed" | "skipped">),
+            })
+            resolve({})
+          }
+        })
+    )
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    const skip = screen.getByTestId("setup-encryption-skip")
+    await fireEvent.click(skip)
+    await fireEvent.click(skip)
+    expect(patch.mutate).toHaveBeenCalledOnce()
+    release()
+    await waitFor(() =>
+      expect(screen.queryByTestId("encryption-setup-card")).toBeNull()
+    )
+  })
+
+  it("shows visible feedback instead of silently returning when enable prerequisites are missing", async () => {
+    encState.data = baseEncryption({
+      vaultConfigured: true,
+      canEnableEncryption: true,
+      enableBlockedReason: undefined,
+    })
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    await fireEvent.click(screen.getByTestId("setup-encryption-start"))
+    const form = screen
+      .getByPlaceholderText("Enter your passphrase")
+      .closest("form")!
+    await fireEvent.submit(form)
+    expect(encState.enableMutate).not.toHaveBeenCalled()
+    expect(
+      screen.getByTestId("setup-encryption-enable-error")
+    ).toHaveTextContent(
+      "Couldn't enable memory encryption right now. Please try again."
+    )
   })
 })

@@ -57,6 +57,7 @@ export default function EncryptionSetupCard() {
   const headingId = createUniqueId()
   let disposed = false
   let manualAnswer: "completed" | "skipped" | null = null
+  let manualInFlight = false
   let autoSettlePromise: Promise<unknown> | null = null
   onCleanup(() => {
     disposed = true
@@ -120,19 +121,31 @@ export default function EncryptionSetupCard() {
         })
       return
     }
+    if (manualInFlight) return
+    manualInFlight = true
     manualAnswer = resolution
+    const runManual = () => {
+      const pending = sendStep(resolution)
+      void pending
+        .catch(() => undefined)
+        .finally(() => {
+          manualInFlight = false
+        })
+    }
     if (autoSettlePromise) {
       const waitFor = autoSettlePromise
       void waitFor
         .catch(() => undefined)
         .finally(() => {
           if (!disposed && manualAnswer === resolution) {
-            void sendStep(resolution)
+            runManual()
+          } else {
+            manualInFlight = false
           }
         })
       return
     }
-    void sendStep(resolution)
+    runManual()
   }
 
   // If encryption is already on or unavailable for this account, settle the
@@ -165,7 +178,13 @@ export default function EncryptionSetupCard() {
   )
 
   const enableWithPassphrase = (pass: string, targetKgID: string) => {
-    if (disposed || !pass || !targetKgID || enable.isPending) return
+    if (disposed || enable.isPending) return
+    if (!pass || !targetKgID) {
+      setEnableError(
+        t(msg("Couldn't enable memory encryption right now. Please try again."))
+      )
+      return
+    }
     setEnableError(null)
     enable
       .mutate({ kgID: targetKgID, passphrase: pass })

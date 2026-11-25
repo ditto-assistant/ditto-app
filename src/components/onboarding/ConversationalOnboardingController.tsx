@@ -6,7 +6,10 @@ import {
   untrack,
 } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
-import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
+import {
+  ENCRYPTION_OFFER,
+  postOnboardingNotification,
+} from "@/api/onboardingNotifications"
 import {
   type OnboardingStepResolution,
   patchOnboardingProfile,
@@ -36,7 +39,7 @@ import {
   inboxFirstSetupAnswered,
   needsEncryptionOffer,
 } from "./inboxFirstSteps"
-import { answerSetupStep, setupFollowUpActive } from "./setupFollowUp"
+import { setupFollowUpActive } from "./setupFollowUp"
 
 /** Waits between tries to send the landing context. */
 const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
@@ -243,20 +246,21 @@ export default function ConversationalOnboardingController(props: {
       if (!uid || askedEncryption.has(uid)) return
       if (setupFollowUpActive(uid, ENCRYPTION_OFFER)) return
       askedEncryption.add(uid)
-      void answerSetupStep(
-        {
-          t,
-          uid: () => untrack(() => props.uid),
-          save: (body) => patch.mutate(body),
-          delivered: (delivery) =>
-            conversation?.invalidateConversation(delivery.threadId || "main"),
-        },
-        {
-          then: ENCRYPTION_OFFER,
-          where: "Setup chat › Memory encryption",
-          ifUnavailable: { encryption: "skipped" },
-        }
-      )
+      void postOnboardingNotification(ENCRYPTION_OFFER)
+        .then((delivery) => {
+          if (untrack(() => props.uid) !== uid) return
+          conversation?.invalidateConversation(delivery.threadId || "main")
+        })
+        .catch(() => {
+          // Encryption is optional and can always be turned on later in
+          // Settings. If the offer cannot be delivered (unavailable or
+          // transient error), settle the step as skipped so setup never
+          // stalls waiting on a card the user never received.
+          if (untrack(() => props.uid) !== uid) return
+          void patch
+            .mutate({ steps: { encryption: "skipped" } })
+            .catch(() => {})
+        })
     }
   )
 

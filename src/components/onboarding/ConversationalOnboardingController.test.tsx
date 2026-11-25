@@ -365,6 +365,34 @@ describe("ConversationalOnboardingController finishing setup", () => {
     })
     view.unmount()
   })
+
+  it("settles optional encryption as skipped on a non-404 delivery failure so setup never stalls", async () => {
+    setTestFlags({ inbox_first_setup: true })
+    const posted = Promise.withResolvers<string>()
+    const completed = Promise.withResolvers<void>()
+    notifMocks.post.mockImplementationOnce(async (kind: string) => {
+      posted.resolve(kind)
+      throw new DittoHTTPError(503, "service unavailable")
+    })
+    patch.mutate.mockImplementation(async (body) => {
+      const patchBody = body as { steps?: Steps; completed?: boolean }
+      if (patchBody.steps) {
+        setSteps((prev) => ({ ...prev, ...patchBody.steps }))
+      }
+      if (patchBody.completed) completed.resolve()
+      return {}
+    })
+    setSteps({ terms: "completed", inbox: "completed" })
+    const view = mount()
+    flush()
+    expect(await posted.promise).toBe(ENCRYPTION_OFFER)
+    await completed.promise
+    expect(finished()).toBe(1)
+    expect(patch.mutate).toHaveBeenCalledWith({
+      steps: { encryption: "skipped" },
+    })
+    view.unmount()
+  })
 })
 
 describe("the landing context a website sign-up brings (DITTO-3132)", () => {
