@@ -226,12 +226,15 @@ lane and backend commit) is posted in a sticky PR comment starting with
 `<!-- preview-test-accounts -->`; read it with `gh pr view <N> --comments` or
 `gh api`. **This repository is public, so the password is never posted** — not
 in the comment, the job summary, a log or an artifact. All accounts of a
-preview share one password derived from the `PREVIEW_TEST_ACCOUNT_SECRET`
-secret; staff read it in Backroom → **Preview logins**
+preview share one password derived from the `PREVIEW_LOGIN_SECRET` Depot CI
+secret (the scripts read it as `PREVIEW_TEST_ACCOUNT_SECRET`). It was renamed
+when it was rotated for the public flip, so a stale branch's workflow finds no
+secret and cannot post a password, and the PR-preview mint step runs the
+default branch's script from `.preview-control`. Staff read it in Backroom → **Preview logins**
 (`https://backroom.heyditto.ai/preview-logins?scope=pr<N>`, which the comment
 links) and agents call the Backroom MCP tool `get_preview_login` with `pr<N>`,
-`be-<N>` or `br-<N>`. Backroom derives it from the same secret (a Worker secret
-there), so rotating it means updating both places. Never paste it into a PR,
+`be-<N>` or `br-<N>`. Backroom derives it from the same value (its `PREVIEW_TEST_ACCOUNT_SECRET`
+Worker secret), so rotating it means updating both places. Never paste it into a PR,
 issue, commit or public log.
 
 Override the roster for one PR with a body block such as
