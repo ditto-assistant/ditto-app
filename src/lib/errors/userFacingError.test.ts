@@ -811,3 +811,29 @@ describe("artifact_not_found (backend#4607)", () => {
     expect(verdict.reportable).toBe(true)
   })
 })
+
+describe("TEE-only mode errors", () => {
+  it("routes tee_inference_client_update to update_app and tee_only_model_required to update_settings", () => {
+    const updateErr = toUserFacingError(
+      new DittoBackendError({
+        status: 426,
+        code: "tee_inference_client_update",
+        message: "update required",
+      })
+    )
+    expect(updateErr.action).toBe("update_app")
+    expect(updateErr.retryable).toBe(false)
+    expect(updateErr.reportable).toBe(false)
+
+    const modelErr = toUserFacingError(
+      new DittoBackendError({
+        status: 400,
+        code: "tee_only_model_required",
+        message: "tee model required",
+      })
+    )
+    expect(modelErr.action).toBe("update_settings")
+    expect(modelErr.retryable).toBe(false)
+    expect(modelErr.reportable).toBe(false)
+  })
+})

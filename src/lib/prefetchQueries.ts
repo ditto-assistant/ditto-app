@@ -1,11 +1,15 @@
 /**
- * Strategic query prefetching for modal data.
+ * Strategic query prefetching on auth ready.
  *
- * These queries are prefetched after auth to warm the cache for:
- * - PersonalityAssessmentModal (usePersonalityAssessments, useMemoryCount)
- * - Settings (useUser)
- * - Main chat (useConversationHistory) - most critical for page load
+ * Critical boot queries (Main chat feed, Terms status, user profile) start
+ * immediately so the main chat feed and prompt submission gate settle as fast
+ * as the network allows — in parallel with FullApp mounting.
+ *
+ * Secondary modal/settings caches (PersonalityAssessment, Settings → Models)
+ * stay deferred to idle time so they never compete with the main chat feed on
+ * mobile networks or main-thread JSON parsing.
  */
+import { z } from "zod"
 import { getUser } from "@/api/getUser"
 import { OpenRouterModelsResponseSchema } from "@/api/openRouterModels"
 import { getPromptModels } from "@/api/services"
@@ -19,37 +23,102 @@ import { memoryCountBaseQueryKey } from "@/hooks/useMemoryCount"
 import { USER_PROFILE_STALE_TIME_MS } from "@/hooks/useUser"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getActiveAuth } from "@/lib/firebase"
+import {
+  readMainFeedSnapshot,
+  writeMainFeedSnapshot,
+} from "@/lib/mainFeedSnapshot"
 import { queryClient } from "@/lib/queryClient"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000
 const MODELS_PAGE_SIZE = 50
 
+const TermsOfServicePrefetchSchema = z.object({
+  id: z.number(),
+  content: z.string(),
+  version: z.string(),
+  published_at: z.string(),
+})
+
+const TOSStatusPrefetchSchema = z.object({
+  has_accepted: z.boolean(),
+  ever_accepted: z.boolean().optional(),
+  tos_version: z.string().optional(),
+  accepted_at: z.string().optional(),
+})
+
 /**
- * Prefetch strategic queries after user authentication.
- * Uses requestIdleCallback to avoid blocking critical resources.
+ * Prefetch critical main-chat queries immediately after auth resolves, and
+ * defer non-critical modal/settings prefetches to browser idle time.
  *
  * @param _uidAtAuthEvent - User ID captured when the auth event fired. NOT used
- *   for keying: see below.
+ *   for keying: see cross-account safety comment below.
  */
 export function prefetchQueries(_uidAtAuthEvent: string) {
-  const prefetch = () => {
-    // CROSS-ACCOUNT SAFETY: re-derive the uid from getActiveAuth() HERE, inside
-    // the idle callback, instead of trusting the uid captured when the auth event
-    // fired. The prefetch fetchers below (getUser(), the /api/v2 + /api/v5 URL
-    // builders via fetchWithDittoHeaders) all resolve the *currently active*
-    // account at fetch time and ignore any passed uid. requestIdleCallback can
-    // run well after the auth event, and during multi-account restore/switch the
-    // active account can change in that window — so keying by the stale event-time
-    // uid caches the now-active account's profile/data under the OTHER account's
-    // key (cross-account cache poisoning, e.g. the free-handle prompt showing for
-    // an account that already has a handle). Deriving the uid from the same source
-    // the fetchers use keeps the key and the fetched data on the same account.
-    const uid = getActiveAuth().currentUser?.uid
-    if (!uid) return
+  let criticalPrefetched = false
+  const prefetchCritical = (uid: string) => {
+    criticalPrefetched = true
+    const mainFeedKey = ["conversations", uid, "", "main"] as const
+    // Seed Personal Main's head page synchronously from the compact localStorage
+    // snapshot before IndexedDB restore finishes, so the feed paints on frame 0.
+    if (queryClient.getQueryData(mainFeedKey) === undefined) {
+      const snapshot = readMainFeedSnapshot(uid)
+      if (snapshot && (snapshot.data.pages[0]?.items.length ?? 0) > 0) {
+        queryClient.setQueryData(mainFeedKey, snapshot.data, {
+          updatedAt: snapshot.savedAt,
+        })
+      }
+    }
 
-    // useUser - Settings modal, many components
-    queryClient.prefetchQuery({
+    // Main chat feed — highest priority for instant boot. Use staleTime: 0 so a
+    // freshly seeded localStorage snapshot still revalidates against the server.
+    void queryClient.prefetchInfiniteQuery({
+      queryKey: mainFeedKey,
+      queryFn: async ({ pageParam, signal }) => {
+        const cursor = typeof pageParam === "string" ? pageParam : ""
+        const page = await fetchConversationHistoryPage({
+          uid,
+          graphID: "",
+          sessionID: "main",
+          cursor,
+          signal,
+        })
+        if (getActiveAuth().currentUser?.uid !== uid) {
+          throw new Error("Active account changed during feed prefetch")
+        }
+        if (!cursor) writeMainFeedSnapshot(uid, page)
+        return page
+      },
+      initialPageParam: "",
+      staleTime: 0,
+    })
+
+    // Terms of Service & user acceptance status — fetched immediately so
+    // TermsSendHoldSync settles before the user finishes typing their first
+    // message (no silent send hold on cold launch).
+    void queryClient.prefetchQuery({
+      queryKey: ["termsOfService", undefined],
+      queryFn: () =>
+        fetchDittoAPIOrThrow(
+          "/api/v2/terms-of-service",
+          TermsOfServicePrefetchSchema,
+          { cache: "no-store" }
+        ),
+      staleTime: 0,
+      gcTime: TWENTY_FOUR_HOURS_MS,
+    })
+    void queryClient.prefetchQuery({
+      queryKey: ["tosStatus", uid],
+      queryFn: () =>
+        fetchDittoAPIOrThrow(
+          `/api/v2/users/${encodeURIComponent(uid)}/tos-status`,
+          TOSStatusPrefetchSchema
+        ),
+      staleTime: 0,
+    })
+
+    // User profile — used by avatar, header, and composer tier checks.
+    void queryClient.prefetchQuery({
       queryKey: ["user", uid],
       queryFn: async () => {
         const result = await getUser()
@@ -58,46 +127,40 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
       },
       staleTime: USER_PROFILE_STALE_TIME_MS,
     })
+  }
+
+  // CROSS-ACCOUNT SAFETY: derive uid from getActiveAuth() at execution time so
+  // the cache key always matches the active account whose token the fetcher uses.
+  const immediateUid = getActiveAuth().currentUser?.uid
+  if (immediateUid) {
+    prefetchCritical(immediateUid)
+  }
+
+  const prefetchIdle = () => {
+    const uid = getActiveAuth().currentUser?.uid
+    if (!uid) return
+    if (!criticalPrefetched || uid !== immediateUid) {
+      prefetchCritical(uid)
+    }
 
     // useMemoryCount - PersonalityAssessment
-    queryClient.prefetchQuery({
+    void queryClient.prefetchQuery({
       queryKey: memoryCountBaseQueryKey(""),
       queryFn: getConversationCount,
       staleTime: 5 * 1000,
     })
 
     // usePersonalityAssessments - PersonalityAssessmentModal
-    queryClient.prefetchQuery({
+    void queryClient.prefetchQuery({
       queryKey: personalityKeys.assessments(uid),
       queryFn: fetchAssessmentsFromAPI,
       staleTime: TWENTY_FOUR_HOURS_MS,
-      gcTime: TWENTY_FOUR_HOURS_MS, // match staleTime to prevent early GC
-    })
-
-    // useConversationHistory - Main chat feed (most critical for page load).
-    // The key MUST match the live 4-segment conversationKeys.list(uid, kgID,
-    // sessionId) in useConversationHistory.tsx — for first paint that's the main
-    // graph ("") + main thread ("main"). A 2-segment ["conversations", uid] key
-    // warmed a DEAD cache entry the live query never read, so first paint still
-    // cold-fetched. URL carries no session_id and no kg (both = main default).
-    queryClient.prefetchInfiniteQuery({
-      queryKey: ["conversations", uid, "", "main"],
-      queryFn: ({ pageParam, signal }) =>
-        fetchConversationHistoryPage({
-          uid,
-          graphID: "",
-          sessionID: "main",
-          cursor: typeof pageParam === "string" ? pageParam : "",
-          signal,
-        }),
-      initialPageParam: "",
-      staleTime: FIVE_MINUTES_MS, // Match useConversationHistory staleTime
+      gcTime: TWENTY_FOUR_HOURS_MS,
     })
 
     // Settings → Models: warm both the fast DB fallback and the default
-    // OpenRouter provider tab after auth, during idle time. These query keys
-    // intentionally match usePromptModelsInfinite/useOpenRouterModelsInfinite.
-    queryClient.prefetchInfiniteQuery({
+    // OpenRouter provider tab after auth, during idle time.
+    void queryClient.prefetchInfiniteQuery({
       queryKey: [
         "modelsV5",
         "infinite",
@@ -105,6 +168,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
         true,
         "",
         "",
+        false,
         false,
         "",
         "",
@@ -126,7 +190,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
       staleTime: FIVE_MINUTES_MS,
     })
 
-    queryClient.prefetchInfiniteQuery({
+    void queryClient.prefetchInfiniteQuery({
       queryKey: [
         "openRouterModels",
         "infinite",
@@ -135,6 +199,7 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
         true,
         "",
         "",
+        false,
         false,
         "",
         "",
@@ -160,8 +225,8 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
   }
 
   if ("requestIdleCallback" in window) {
-    requestIdleCallback(prefetch)
+    requestIdleCallback(prefetchIdle)
   } else {
-    setTimeout(prefetch, 100)
+    setTimeout(prefetchIdle, 100)
   }
 }

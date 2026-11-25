@@ -61,6 +61,10 @@ import { unregisterNativeNotificationDevice } from "@/api/nativeNotifications"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches, queryClient } from "../lib/queryClient"
 import {
+  clearAllMainFeedSnapshots,
+  clearMainFeedSnapshot,
+} from "@/lib/mainFeedSnapshot"
+import {
   initRevenueCatPurchases,
   logOutRevenueCatPurchases,
 } from "../lib/revenueCatPurchases"
@@ -610,6 +614,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     forgetSurfaceDrafts(removedUID)
     forgetAccountDrafts(removedUID)
+    clearMainFeedSnapshot(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState({ activeAccountChanged: false })
     }
@@ -639,6 +644,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     forgetSurfaceDrafts(signedOutUID)
     forgetAccountDrafts(signedOutUID)
+    clearMainFeedSnapshot(signedOutUID)
     clearLogoutStorage()
     // Drop the account's in-memory data before any network cleanup.
     resetAccountScopedState()
@@ -670,6 +676,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       for (const uid of ended) {
         forgetSurfaceDrafts(uid)
         forgetAccountDrafts(uid)
+        clearMainFeedSnapshot(uid)
       }
       for (const uid of ended) {
         await forgetDesktopAccount(uid)
@@ -707,6 +714,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       throw err
     }
     clearLogoutStorage()
+    clearAllMainFeedSnapshots()
     resetAccountScopedState()
     clearQueryCaches()
     await forgetAccounts(uids)

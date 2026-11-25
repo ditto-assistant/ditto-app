@@ -1,12 +1,11 @@
-import type { HomePlan } from "@/lib/homePanels"
+import type { HomeTurnCardPlan } from "@/lib/homeTurnCard"
 
 /**
- * A Home answer as plain text: the short message, then each card's title and
- * body (a data card contributes its title only). It is what an agent reads
- * of a Home turn, in Main's history or in a hand-off draft.
+ * A historical Home answer as plain text: the short message, then each card's
+ * title and body (a data card contributes its title only).
  */
 export function homeAnswerText(
-  plan: Pick<HomePlan, "message" | "panels">
+  plan: Pick<HomeTurnCardPlan, "message" | "panels">
 ): string {
   return [
     // The view hides a message that repeats a card body; so does this.

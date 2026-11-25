@@ -506,6 +506,48 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
+  it("clears the active thread on openChatDirectory without selecting Main", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    mocks.kgID = kgID
+    mocks.agents = [
+      ChatAgentSchema.parse({
+        id,
+        mainThreadId: id,
+        kgId: kgID,
+        name: "Design assistant",
+      }),
+    ]
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => {
+        surfaces.openChatDirectory()
+      })
+      flush()
+      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(null)
+      expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(pendingAgentThread()).toBeNull()
+      dispose()
+    })
+  })
+
+  it("stays draft-free for a virtual Main on default launch", () => {
+    mocks.kgID = "app_design_owner"
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => {
+        surfaces.openMainLaunch()
+      })
+      flush()
+      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(null)
+      expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(pendingAgentThread()).toBeNull()
+      dispose()
+    })
+  })
+
   it("opens a historical Search-card session as a regular conversation", () => {
     mocks.activeThreadID = "regular-1"
     mocks.sessions = [

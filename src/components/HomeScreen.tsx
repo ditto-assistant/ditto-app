@@ -16,6 +16,7 @@ import {
 import { toast } from "@/lib/toast"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
+import MissingSpaceNotice from "@/components/MissingSpaceNotice"
 import CameraModal from "@/components/modals/CameraModal"
 import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import {
@@ -275,7 +276,16 @@ export default function HomeScreen() {
             <div class="flex h-full min-h-0 flex-col">
               {/* Each one links to /onboarding, out of the setup chat:
                   not while it holds (DITTO-2778). */}
-              <Show when={location.pathname === "/" && !settingsHeld()}>
+              <Show
+                when={
+                  (location.pathname === "/" ||
+                    location.pathname === "/chat" ||
+                    location.pathname === "/chats" ||
+                    (location.pathname.startsWith("/chat/") &&
+                      !/^\/chat\/archive(?:\/|$)/.test(location.pathname))) &&
+                  !settingsHeld()
+                }
+              >
                 <div class="shrink-0 px-4">
                   <PendingOnboardingSetups />
                 </div>
@@ -307,6 +317,9 @@ export default function HomeScreen() {
                               <T>Loading workspace…</T>
                             </span>
                           </div>
+                        </Match>
+                        <Match when={activeGraph().status === "missing"}>
+                          <MissingSpaceNotice />
                         </Match>
                         <Match when={!activeGraph().ready}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">

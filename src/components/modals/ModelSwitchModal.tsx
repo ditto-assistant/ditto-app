@@ -1,5 +1,12 @@
 import { queryData } from "@/lib/queryData"
-import { CircleAlert, Loader2, RefreshCw, Search, X } from "lucide-solid"
+import {
+  CircleAlert,
+  Loader2,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  X,
+} from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
@@ -60,6 +67,7 @@ import {
 } from "@/lib/model-families"
 import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
+import { defaultTEEManualModel, isTEEModel } from "@/lib/tee"
 import { getPlatformInfo } from "@/lib/platform"
 import {
   PROVIDER_CATALOG_ORDER,
@@ -123,39 +131,7 @@ interface ModelSwitchModalProps {
  */
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const t = useT()
-  const {
-    promptModels,
-    isLoadingPromptModels,
-    isErrorPromptModels,
-    refetchPromptModels,
-    hasNextPromptModels,
-    isFetchingNextPromptModels,
-    fetchNextPromptModels,
-  } = useAllServices()
   const activeGraph = useActiveGraphState()
-  const autoModel = useAutoModel(() =>
-    activeGraph().companyID ? activeGraph().kgID : undefined
-  )
-  const storedFusion = useFusionModels(
-    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
-    () => canWriteScope() && modelAccess() === "all"
-  )
-  // Fusion is Pro (and legacy) only. A payer who no longer qualifies may still
-  // have it stored on until the server retires it; treat it as off here so a
-  // model click selects the model instead of toggling a Fusion they can't use.
-  const fusion = {
-    ...storedFusion,
-    get isPending() {
-      return storedFusion.isPending
-    },
-    enabled: () =>
-      (resourceBilling.snapshot() === undefined || modelAccess() === "all") &&
-      storedFusion.enabled(),
-  }
-  const modelCuration = useModelCuration()
-  const starModel = useStarModel()
-  const unstarModel = useUnstarModel()
-  const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const userQuery = useUser()
   const resourceBilling = useResourceBilling(() => activeGraph().companyID)
   const canWriteScope = () =>
@@ -169,16 +145,55 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     manualModelAccess(resourceBilling.snapshot(), savedKeys())
   const autoOnly = () =>
     resourceBilling.snapshot() === undefined || modelAccess() === "auto"
+  const autoModel = useAutoModel(() =>
+    activeGraph().companyID ? activeGraph().kgID : undefined
+  )
+  const modelPrefs = useModelPreferences(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    autoOnly
+  )
+  const teeOnly = () => modelPrefs.preferences?.teeOnly === true
+  const teeLockedToAuto = () => teeOnly() && !defaultTEEManualModel(savedKeys())
+  const {
+    promptModels,
+    isLoadingPromptModels,
+    isErrorPromptModels,
+    refetchPromptModels,
+    hasNextPromptModels,
+    isFetchingNextPromptModels,
+    fetchNextPromptModels,
+  } = useAllServices({
+    teeOnly,
+    enabled: () => !modelPrefs.isLoading && !modelPrefs.isError,
+  })
+  const storedFusion = useFusionModels(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    () => canWriteScope() && modelAccess() === "all" && !teeOnly()
+  )
+  // Fusion is Pro (and legacy) only and unavailable in TEE-only mode. A payer
+  // who no longer qualifies may still have it stored on until the server
+  // retires it; treat it as off here so a model click selects the model instead
+  // of toggling a Fusion they can't use.
+  const fusion = {
+    ...storedFusion,
+    get isPending() {
+      return storedFusion.isPending
+    },
+    enabled: () =>
+      !teeOnly() &&
+      (resourceBilling.snapshot() === undefined || modelAccess() === "all") &&
+      storedFusion.enabled(),
+  }
+  const modelCuration = useModelCuration()
+  const starModel = useStarModel()
+  const unstarModel = useUnstarModel()
+  const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   // The setup chat's keys card ships behind its flag; off, the picker offers
   // plans as it always has.
   const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
   // With it on, the keys open as a card in the setup chat, which only that
   // chat after consent, on screen, can draw (DITTO-2778).
   const keysInSetup = useProviderKeysInSetup()
-  const modelPrefs = useModelPreferences(
-    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
-    autoOnly
-  )
   const { showConfirmationDialog } = useConfirmationDialog()
   const { isMobile, isTablet } = getPlatformInfo()
   const isDesktop = !isMobile && !isTablet
@@ -217,7 +232,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const accessTier = () => effectivePlanTier(userProfile())
   const currentModelName = () => modelPrefs.preferences?.mainModel
   const pickerModels = createMemo(() => {
-    const models = promptModels()
+    const models = teeOnly()
+      ? promptModels().filter(isTEEModel)
+      : promptModels()
     if (!fusion.enabled()) return models
     return models.filter(isOpenRouterCatalogModel)
   })
@@ -685,7 +702,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     <>
       <PickerSurface>
         <div class="model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
-          <TrajectoryControl disabled={!canWriteScope()} />
+          <Show when={!teeOnly()}>
+            <TrajectoryControl disabled={!canWriteScope()} />
+          </Show>
           <Show when={resourceBilling.snapshot()}>
             <AutoModelControl
               class="mb-2.5"
@@ -694,14 +713,50 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   ? (autoModel.level() ?? DEFAULT_AUTO_LEVEL)
                   : autoModel.level()
               }
-              lockedToAuto={!!resourceBilling.snapshot() && autoOnly()}
+              lockedToAuto={
+                !!resourceBilling.snapshot() &&
+                (autoOnly() || teeLockedToAuto())
+              }
+              teeOnly={teeOnly()}
               disabled={!canWriteScope()}
               onChange={(level) => {
-                if (!canWriteScope() || (autoOnly() && !level)) return
+                if (
+                  !canWriteScope() ||
+                  ((autoOnly() || teeLockedToAuto()) && !level)
+                ) {
+                  return
+                }
                 track("settings", { action: "update", context: "model" })
                 autoModel.setLevel(level)
               }}
             />
+          </Show>
+          <Show when={teeOnly()}>
+            <div
+              class="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground"
+              role="status"
+            >
+              <span class="flex min-w-0 items-center gap-1.5">
+                <ShieldCheck
+                  class="size-3.5 shrink-0 text-primary"
+                  aria-hidden="true"
+                />
+                <span class="truncate">
+                  <T>TEE-only mode active</T>
+                </span>
+              </span>
+              <button
+                type="button"
+                class="shrink-0 font-medium text-primary hover:underline"
+                onClick={() => {
+                  props.onClose()
+                  requestSettings()
+                  setSettingsSurfaceTab("models")
+                }}
+              >
+                <T>Settings</T>
+              </button>
+            </div>
           </Show>
           <Show when={!resourceBilling.snapshot()}>
             <p class="text-sm" role="status">
@@ -841,7 +896,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               class="mt-3"
               onConfigureKey={props.onClose}
             />
-            <Show when={activeProviderFilter() === "openrouter"}>
+            <Show when={!teeOnly() && activeProviderFilter() === "openrouter"}>
               <FusionModeControl
                 disabled={!canWriteScope() || modelAccess() !== "all"}
                 disabledReason={

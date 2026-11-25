@@ -1,5 +1,3 @@
-import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
-import { homeMainConceptEnabled } from "@/lib/homeMainConcept"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -242,11 +240,6 @@ import {
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
-import {
-  homeSurfaceView,
-  useConversationalOnboarding,
-  useTermsSendState,
-} from "@/components/onboarding/conversationalOnboardingState"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ConnectorChatSkeleton } from "@/components/shell/ConnectorChatSkeleton"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
@@ -514,13 +507,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
-    !(
-      !homeMainConceptEnabled &&
-      homeChatPreviewEnabled &&
-      showHome() &&
-      !activeThreadId() &&
-      !pendingAgentThread()
-    ) &&
     !localSelection() &&
     shouldShowComposer(
       mainSurface(),
@@ -1501,28 +1487,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
-  // DITTO-3082: Home IS Main's conversation (opt out with ?homeConcept=0).
-  // Landing on Home (cold start, the Home button, a /home link) opens Main's
-  // real chat instead of the dashboard.
-  let landingOnMain: () => boolean = () => false
-  if (homeMainConceptEnabled) {
-    const onboardingPhase = useConversationalOnboarding()
-    const termsSendState = useTermsSendState()
-    landingOnMain = () =>
-      showHome() &&
-      !activeThreadId() &&
-      homeSurfaceView({
-        pendingThread: !!pendingAgentThread(),
-        phase: onboardingPhase(),
-        terms: termsSendState(),
-      }) === "dashboard"
-    createEffect(landingOnMain, (shouldLand) => {
-      if (!shouldLand) return
-      setReserveLatestTurn(false)
-      surfaceCoordinator.openMainAgent()
-    })
-  }
-
   // DITTO-2802: "If it is not visible, don't load it." Older history is paged
   // only into a transcript the reader can see. Memories, Files, Settings and
   // the other surfaces unmount the scroller; the notification cards keep it
@@ -2057,7 +2021,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               */}
                     <Loading fallback={<ConversationSkeleton />}>
                       <Switch>
-                        <Match when={showLoadingSkeleton() || landingOnMain()}>
+                        <Match when={showLoadingSkeleton()}>
                           <ConversationSkeleton />
                         </Match>
 
