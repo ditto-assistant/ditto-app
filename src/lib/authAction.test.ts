@@ -43,18 +43,31 @@ describe("safeContinueDestination", () => {
     })
   })
 
-  it("allows trusted first-party heyditto.ai HTTPS origins", () => {
+  it("allows trusted first-party heyditto.ai and PR preview HTTPS origins", () => {
     expect(
       safeContinueDestination("https://auth.heyditto.ai/login", origin)
     ).toEqual({
       kind: "external",
       href: "https://auth.heyditto.ai/login",
     })
+    expect(
+      safeContinueDestination(
+        "https://ditto-app-dev--pr4461-preview-abc.web.app/login",
+        origin
+      )
+    ).toEqual({
+      kind: "external",
+      href: "https://ditto-app-dev--pr4461-preview-abc.web.app/login",
+    })
   })
 
   it.each([
     "https://evil.example/phish",
+    "https://random-project.web.app/login",
+    "https://evil-site--pr1-abc.web.app/login",
+    "https://ditto-app-dev.firebaseapp.com/login",
     "http://app.heyditto.ai/login",
+    "http://localhost:3000/login",
     "https://heyditto.ai.evil.example/login",
     "//evil.example/phish",
     "/\\evil.example/phish",

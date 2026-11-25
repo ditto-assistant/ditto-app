@@ -1,5 +1,7 @@
 import { msg } from "@/i18n"
+import { FIREBASE_PR_PREVIEW_HOST } from "@/lib/emailLinkSignIn"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
+import { previewEnvironmentID } from "@/lib/previewEnvironment"
 
 export type AuthActionMode =
   | "resetPassword"
@@ -40,7 +42,9 @@ function isTrustedExternalContinueURL(url: URL): boolean {
   const host = url.hostname.toLowerCase()
   return (
     host === TRUSTED_CONTINUE_DOMAIN ||
-    host.endsWith(`.${TRUSTED_CONTINUE_DOMAIN}`)
+    host.endsWith(`.${TRUSTED_CONTINUE_DOMAIN}`) ||
+    Boolean(previewEnvironmentID(host)) ||
+    FIREBASE_PR_PREVIEW_HOST.test(host)
   )
 }
 

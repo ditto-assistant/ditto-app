@@ -105,8 +105,8 @@ export function emailLinkSignInAvailable(): boolean {
   )
 }
 
-const PASSWORD_SIGNIN_PREVIEW_HOST =
-  /^(?:[a-z0-9-]+)--pr[1-9]\d*-[a-z0-9-]+\.web\.app$/
+export const FIREBASE_PR_PREVIEW_HOST =
+  /^(?:ditto-app-dev|ditto-v2)--pr[1-9]\d*-[a-z0-9-]+\.web\.app$/
 const PASSWORD_SIGNIN_EXACT_HOSTS = new Set([
   "localhost",
   "127.0.0.1",
@@ -126,7 +126,7 @@ export function isNonProductionAuthHost(hostname?: string): boolean {
   if (!host) return false
   if (previewEnvironmentID(host)) return true
   if (PASSWORD_SIGNIN_EXACT_HOSTS.has(host)) return true
-  return PASSWORD_SIGNIN_PREVIEW_HOST.test(host)
+  return FIREBASE_PR_PREVIEW_HOST.test(host)
 }
 
 /**
@@ -378,8 +378,12 @@ export async function completeEmailLinkSignIn(
   // record and ID token carry `emailVerified: true` before any route gate or
   // backend request runs so no secondary verification prompt can appear.
   if (!result.user.emailVerified) {
-    await result.user.reload?.()
-    await result.user.getIdToken?.(true)
+    try {
+      await result.user.reload?.()
+      await result.user.getIdToken?.(true)
+    } catch (error) {
+      console.warn("[email-link] post-sign-in refresh failed", error)
+    }
   }
   clearPendingEmailLink()
   return {

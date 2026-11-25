@@ -424,6 +424,29 @@ describe("completeEmailLinkSignIn", () => {
     expect(getIdToken).toHaveBeenCalledWith(true)
   })
 
+  it("still completes and clears pending state when the post-sign-in refresh fails", async () => {
+    await sendEmailSignInLink(signedInAuth(null), "jane@example.com")
+    const reload = vi.fn(async () => {
+      throw new Error("transient network error")
+    })
+    const getIdToken = vi.fn(async () => "fresh-token")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    mocks.signInWithEmailLink.mockResolvedValueOnce({
+      user: { uid: "new-uid", emailVerified: false, reload, getIdToken },
+    })
+
+    const result = await completeEmailLinkSignIn(
+      signedInAuth(null),
+      "jane@example.com",
+      LINK
+    )
+
+    expect(result.outcome).toBe("signed-in")
+    expect(readPendingEmailLink()).toBeNull()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
   it("links email sign-in to a signed-in account that only has a social provider", async () => {
     const user = fakeUser("jane@example.com", ["google.com"])
 
