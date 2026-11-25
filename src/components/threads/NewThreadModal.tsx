@@ -209,13 +209,30 @@ export function NewThreadModal() {
       // neither load nor rewrite the agent's context or tool allowlist.
       if (!isMainThread(session)) return
       const editingAgentId = sessionAgentId(session) || session.id
-      const editingAgent = (sidebarAgents?.() ?? []).find(
-        (candidate) =>
-          candidate.id === editingAgentId ||
-          candidate.mainThreadId === session.id ||
-          (editingAgentId === "main" && candidate.kind === "main")
+      const scopeKg = activeKgID() || ""
+      const scopedAgents = (sidebarAgents?.() ?? []).filter(
+        (candidate) => (candidate.kgId || "") === scopeKg
       )
-      setMatchedAgentId(editingAgent?.id ?? editingAgentId)
+      const isMainAlias =
+        editingAgentId === "main" || editingAgentId.startsWith("main:")
+      const isSyntheticId =
+        editingAgentId === "other-apps" ||
+        editingAgentId.startsWith("external:inference-") ||
+        session.type === "external"
+      const editingAgent = isSyntheticId
+        ? undefined
+        : scopedAgents.find(
+            (candidate) =>
+              candidate.id === editingAgentId ||
+              candidate.mainThreadId === session.id ||
+              (editingAgentId === "main" && candidate.kind === "main")
+          )
+      const canCustomizeAvatar =
+        !isSyntheticId &&
+        (!!editingAgent || isMainAlias || scopedAgents.length === 0)
+      setMatchedAgentId(
+        canCustomizeAvatar ? (editingAgent?.id ?? editingAgentId) : null
+      )
       const existingAvatarMeta =
         editingAgent?.metadata.avatar ?? session.metadata?.avatar
       const initialLook = pixelLookFor({
@@ -441,10 +458,12 @@ export function NewThreadModal() {
             : {}),
         })
         let avatarSaveFailed = false
-        if (avatarCustomized()) {
-          const targetAgentId =
-            matchedAgentId() || sessionAgentId(session) || session.id
+        const targetAgentId = matchedAgentId()
+        if (avatarCustomized() && targetAgentId) {
           try {
+            // Backend PATCH /api/v5/chat-agents/{id} materializes virtual Main
+            // (personal and owned Spaces) idempotently, and updateThread above
+            // already touched the session row.
             const avatarResult = await updateChatAgent(
               targetAgentId,
               { avatar: { color: avatarColor(), shape: avatarShape() } },
@@ -454,10 +473,13 @@ export function NewThreadModal() {
               avatarSaveFailed = true
             } else if (avatarResult.ok) {
               applyUpdatedChatAgentToCache(queryClient, avatarResult.ok)
+              const scopeKey = kgID || ""
               queryClient.invalidateQueries({
-                queryKey: [CHAT_AGENTS_QUERY_KEY],
+                queryKey: [CHAT_AGENTS_QUERY_KEY, scopeKey],
               })
-              queryClient.invalidateQueries({ queryKey: ["sessions"] })
+              queryClient.invalidateQueries({
+                queryKey: ["sessions", scopeKey],
+              })
             }
           } catch {
             avatarSaveFailed = true
@@ -498,15 +520,39 @@ export function NewThreadModal() {
             : {}),
           welcome: true,
         })
+        let avatarPersistFailed = false
+        if (pickedAvatar) {
+          const createdAgentId = sessionAgentId(newSession) || newSession.id
+          try {
+            const avatarResult = await updateChatAgent(
+              createdAgentId,
+              { avatar: pickedAvatar },
+              activeKgID() || undefined
+            )
+            if (avatarResult.err) {
+              avatarPersistFailed = true
+            } else if (avatarResult.ok) {
+              applyUpdatedChatAgentToCache(queryClient, avatarResult.ok)
+            }
+          } catch {
+            avatarPersistFailed = true
+          }
+        }
         setActiveThreadId(newSession.id)
         if (isAgentEditor()) requestMainAgent()
         track("threads", {
           action: "create",
           context: allItems().length > 0 ? "seeded" : "empty",
         })
-        toast.success(
-          t(isAgentEditor() ? msg("Agent created") : msg("Ditto created"))
-        )
+        if (avatarPersistFailed) {
+          toast.error(
+            t(msg("Created agent, but couldn’t save the picked avatar"))
+          )
+        } else {
+          toast.success(
+            t(isAgentEditor() ? msg("Agent created") : msg("Ditto created"))
+          )
+        }
       }
       handleClose()
       setTitle("")
@@ -604,7 +650,7 @@ export function NewThreadModal() {
         class="agent-editor flex h-full min-h-0 min-w-0 flex-col border-0 p-0 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11"
       >
         <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6">
-          <Show when={!isEditingChat()}>
+          <Show when={!isEditingChat() && (!isEditing() || !!matchedAgentId())}>
             <div class="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
               <PixelAvatarPicker
                 color={avatarColor()}

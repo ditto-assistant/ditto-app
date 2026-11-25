@@ -249,6 +249,12 @@ export function createChatAgent(
   })
 }
 
+/**
+ * Update a chat agent's name, status, pin, or Pixel avatar.
+ * When `agentId` is `"main"` (or `"main:<kg>"`), the backend resolves and
+ * idempotently materializes personal or owned-Space Main before applying the
+ * edit, so fresh accounts can rename or customize Main Ditto immediately.
+ */
 export function updateChatAgent(
   agentId: string,
   input: UpdateChatAgentInput,

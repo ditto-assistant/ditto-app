@@ -36,6 +36,8 @@ import {
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
+import { persistSimulatorAgentCustomization } from "./simulatorAgentCustomizations"
+import { storedPixelLook } from "@/components/shell/PixelAvatar"
 import servedViews from "@/components/chat-message/served-views.json"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
@@ -1957,6 +1959,12 @@ export const createSimulatorSession = (params: {
   }
   simulatorSessions.unshift(session)
   simulatorConversationsBySession.set(session.id, [])
+  const initialAvatar = storedPixelLook(params.metadata?.avatar)
+  if (initialAvatar) {
+    persistSimulatorAgentCustomization(session.agentId ?? session.id, {
+      avatar: initialAvatar,
+    })
+  }
   return session
 }
 

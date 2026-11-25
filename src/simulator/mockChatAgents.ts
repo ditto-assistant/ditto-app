@@ -372,6 +372,20 @@ export function handleMockChatAgents(
     }
   }
 
+  let parsedAvatar:
+    | { ok: PixelAvatarCustomization | undefined }
+    | { error: string }
+    | undefined
+  if (!sub && method === "PATCH") {
+    parsedAvatar = parseSimulatorPixelAvatar(body.avatar)
+    if ("error" in parsedAvatar) {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: parsedAvatar.error },
+      }
+    }
+  }
   if (
     ((sub === "threads" && method === "POST") ||
       (!sub && method === "PATCH")) &&
@@ -388,14 +402,8 @@ export function handleMockChatAgents(
   if (!sub && method === "GET")
     return { handled: true, status: 200, body: agent }
   if (!sub && method === "PATCH") {
-    const parsedAvatar = parseSimulatorPixelAvatar(body.avatar)
-    if ("error" in parsedAvatar) {
-      return {
-        handled: true,
-        status: 400,
-        body: { error: parsedAvatar.error },
-      }
-    }
+    const validAvatar =
+      parsedAvatar && "ok" in parsedAvatar ? parsedAvatar.ok : undefined
     let row = simulatorChatAgentRows.find((candidate) => candidate.id === id)
     if (!row) {
       row = {
@@ -408,6 +416,7 @@ export function handleMockChatAgents(
         metadata: { ...agent.metadata },
       }
       simulatorChatAgentRows.push(row)
+      createdAgents.add(row.id)
     }
     const nextName =
       typeof body.name === "string" && body.name.trim()
@@ -425,12 +434,12 @@ export function handleMockChatAgents(
     }
     if (typeof body.pinned === "boolean") row.pinned = body.pinned
     let mergedAvatar: PixelAvatarCustomization | undefined
-    if (parsedAvatar.ok) {
+    if (validAvatar) {
       const existing = storedPixelLook(row.metadata?.avatar)
       mergedAvatar = {
         ...(existing?.color ? { color: existing.color } : {}),
         ...(existing?.shape ? { shape: existing.shape } : {}),
-        ...parsedAvatar.ok,
+        ...validAvatar,
       }
       row.metadata = { ...(row.metadata ?? {}), avatar: mergedAvatar }
     }

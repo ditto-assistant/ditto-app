@@ -18,7 +18,12 @@ import {
 } from "@/components/shell/PixelAvatar"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
-import { useCreateChatAgent } from "@/hooks/useChatAgents"
+import { updateChatAgent } from "@/api/chatAgents"
+import {
+  applyUpdatedChatAgentToCache,
+  useCreateChatAgent,
+} from "@/hooks/useChatAgents"
+import { queryClient } from "@/lib/queryClient"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
@@ -151,40 +156,63 @@ export default function NewAgentSheet(props: {
       const pickedAvatar = avatarCustomized()
         ? { color: avatarColor(), shape: avatarShape() }
         : undefined
-      const session =
-        hasSeeds() || purpose().trim()
-          ? await createThread({
-              title: name,
-              thoughtTrainItems: seedItems(),
-              ...(purpose().trim() || pickedAvatar
-                ? {
-                    metadata: {
-                      ...(purpose().trim()
-                        ? { description: purpose().trim() }
-                        : {}),
-                      ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
-                    },
-                  }
-                : {}),
-              welcome: true,
-            })
-          : await (async () => {
-              const agent = await createAgent.mutate({
-                name,
-                kg,
-                ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
-                welcome: true,
-              })
-              const main = synthesizeAgentMainThread(agent)
-              if (stillCurrent()) registerThreadMetadata(main, [agent])
-              return main
-            })()
+      let avatarPersistFailed = false
+      let session
+      if (hasSeeds() || purpose().trim()) {
+        session = await createThread({
+          title: name,
+          thoughtTrainItems: seedItems(),
+          ...(purpose().trim() || pickedAvatar
+            ? {
+                metadata: {
+                  ...(purpose().trim()
+                    ? { description: purpose().trim() }
+                    : {}),
+                  ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
+                },
+              }
+            : {}),
+          welcome: true,
+        })
+        if (pickedAvatar) {
+          const targetAgentId = session.agentId || session.id
+          try {
+            const avatarRes = await updateChatAgent(
+              targetAgentId,
+              { avatar: pickedAvatar },
+              kg || undefined
+            )
+            if (avatarRes.err) {
+              avatarPersistFailed = true
+            } else if (avatarRes.ok) {
+              applyUpdatedChatAgentToCache(queryClient, avatarRes.ok)
+            }
+          } catch {
+            avatarPersistFailed = true
+          }
+        }
+      } else {
+        const agent = await createAgent.mutate({
+          name,
+          kg,
+          ...(pickedAvatar ? { avatar: pickedAvatar } : {}),
+          welcome: true,
+        })
+        session = synthesizeAgentMainThread(agent)
+        if (stillCurrent()) registerThreadMetadata(session, [agent])
+      }
       if (!stillCurrent()) return
       track("threads", {
         action: "create",
         context: hasSeeds() ? "seeded" : "empty",
       })
-      toast.success(t(msg("Ditto created")))
+      if (avatarPersistFailed) {
+        toast.error(
+          t(msg("Ditto created, but couldn’t save the picked avatar"))
+        )
+      } else {
+        toast.success(t(msg("Ditto created")))
+      }
       // Land the user in the agent they just made, same as main.
       surfaces.openThread(session.id)
       props.onClose()

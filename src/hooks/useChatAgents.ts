@@ -339,7 +339,13 @@ export function applyUpdatedChatAgentToCache(
     if (!found && updated.kind === "main") {
       // Fresh accounts where Main was virtual until its first customize write:
       // insert the newly materialized Main into the first page immediately.
-      pages[0] = { ...pages[0]!, agents: [updated, ...pages[0]!.agents] }
+      pages[0] = {
+        ...pages[0]!,
+        agents: [updated, ...pages[0]!.agents],
+        ...(typeof pages[0]!.agentsTotal === "number"
+          ? { agentsTotal: pages[0]!.agentsTotal + 1 }
+          : {}),
+      }
     }
     queryClient.setQueryData<InfiniteData<ChatSidebarList>>(query.queryKey, {
       ...data,
