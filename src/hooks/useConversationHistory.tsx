@@ -2871,6 +2871,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     options: OptimisticMessageOptions = {}
   ): string => {
     if (!clientMessageID) return ""
+    rearmBrowserAutoOpen()
     sendingRowGraphs.set(clientMessageID, activeConversationGraphID())
     return writeCommandMessage(
       sendingCommandMessageID(clientMessageID),
@@ -4530,6 +4531,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ) => {
     const record = remoteEventRecord(data)
     if (!record) return
+    // A Code Mode browser/desktop tool can emit its live stream URL mid-script
+    // via a typed progress event so the floating popover opens immediately
+    // instead of waiting for run_code to finish.
+    if (record.type === "browser_session") {
+      const streamKey = getConversationStreamKey(sessionId, graphID)
+      const slot = latestStoreSnapshot(
+        () => streamingStore.bySession[streamKey]
+      )
+      const matchesActiveSlot =
+        !!slot?.pendingMessageId && remoteStreamMatches(slot, identity)
+      const isViewedThread =
+        streamKey === getConversationStreamKey(currentConversationSessionId())
+      if (matchesActiveSlot && isViewedThread) {
+        const liveSession = findBrowserSessionInToolResult(record.session)
+        if (liveSession) {
+          autoOpenBrowser(liveSession)
+        }
+      }
+      return
+    }
     const id = typeof record.id === "string" ? record.id : ""
     const name = typeof record.name === "string" ? record.name : ""
     const delta = typeof record.arguments === "string" ? record.arguments : ""
