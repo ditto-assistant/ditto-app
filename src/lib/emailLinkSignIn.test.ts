@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Auth } from "firebase/auth"
 
 const mocks = vi.hoisted(() => ({
-  state: { isNativePlatform: false, isPWA: false },
+  state: {
+    isNativePlatform: false,
+    isPWA: false,
+    isIOS: false,
+    isSafari: false,
+  },
   sendSignInLinkToEmail: vi.fn(
     async (_auth: unknown, _email: string, _settings: unknown) => {}
   ),
@@ -26,7 +31,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/lib/platform", () => ({
-  getPlatformInfo: () => ({ isPWA: mocks.state.isPWA }),
+  getPlatformInfo: () => ({
+    isPWA: mocks.state.isPWA,
+    isIOS: mocks.state.isIOS,
+    isSafari: mocks.state.isSafari,
+  }),
 }))
 
 vi.mock("@capacitor/core", () => ({
@@ -87,6 +96,8 @@ function fakeUser(email: string, providerIds: string[]) {
 beforeEach(() => {
   mocks.state.isNativePlatform = false
   mocks.state.isPWA = false
+  mocks.state.isIOS = false
+  mocks.state.isSafari = false
   vi.clearAllMocks()
   localStorage.clear()
   setOrigin("https://app.heyditto.ai")
@@ -108,13 +119,30 @@ describe("emailLinkSignInAvailable", () => {
     expect(emailLinkSignInAvailable()).toBe(true)
   })
 
+  it("is offered in a Safari browser tab", () => {
+    mocks.state.isSafari = true
+    expect(emailLinkSignInAvailable()).toBe(true)
+  })
+
+  it("is offered in desktop and Android Chromium installed web apps, which share browser storage", () => {
+    mocks.state.isPWA = true
+    expect(emailLinkSignInAvailable()).toBe(true)
+  })
+
   it("is not offered in native shells, where the system browser would take the session", () => {
     mocks.state.isNativePlatform = true
     expect(emailLinkSignInAvailable()).toBe(false)
   })
 
-  it("is not offered in an installed web app, whose storage Mail's links never reach on iOS", () => {
+  it("is not offered in an iOS home-screen web app, whose storage Mail's links never reach", () => {
     mocks.state.isPWA = true
+    mocks.state.isIOS = true
+    expect(emailLinkSignInAvailable()).toBe(false)
+  })
+
+  it("is not offered in a macOS Safari installed web app, whose storage is isolated from Safari", () => {
+    mocks.state.isPWA = true
+    mocks.state.isSafari = true
     expect(emailLinkSignInAvailable()).toBe(false)
   })
 
