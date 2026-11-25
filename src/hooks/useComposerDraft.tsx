@@ -47,8 +47,9 @@ export interface UseComposerDraftOptions {
   /**
    * A composer with no server thread to key a draft to (Temporary Chats).
    * Its draft lives in the local mirror only — same store, no network leg.
+   * An accessor when one composer moves between both kinds.
    */
-  localOnly?: boolean
+  localOnly?: boolean | Accessor<boolean>
   /** Gate both the fetch and the writes until the surrounding state is ready. */
   enabled?: Accessor<boolean>
 }
@@ -112,6 +113,10 @@ export function useComposerDraft(
   const [durable, setDurable] = createSignal(true)
 
   const enabled = () => options.enabled?.() ?? true
+  const localOnly = () =>
+    typeof options.localOnly === "function"
+      ? options.localOnly()
+      : !!options.localOnly
 
   const scope = createMemo<DraftScope | null>(() => {
     const uid = user()?.uid
@@ -123,7 +128,7 @@ export function useComposerDraft(
       uid,
       agentID,
       kgID: options.kgID(),
-      ...(options.localOnly ? { localOnly: true } : {}),
+      ...(localOnly() ? { localOnly: true } : {}),
     }
   })
 
@@ -168,7 +173,7 @@ export function useComposerDraft(
           })
         }
       }
-      if (options.localOnly || accountRefreshScheduled) return
+      if (accountRefreshScheduled) return
       accountRefreshScheduled = true
       // User and account version can change in either order in one turn.
       // Re-read the final scope after both updates and mark only its cached
@@ -180,7 +185,7 @@ export function useComposerDraft(
         const accountChanged = accountChangedWhileScheduled
         accountChangedWhileScheduled = false
         const current = scope()
-        if (disposed || !current) return
+        if (disposed || !current || current.localOnly) return
         const key = [...composerDraftKey(current), current.uid]
         // A missing or pending query already starts its own fetch. Avoid a
         // second request, and join a cached query's in-flight read if any.
@@ -229,7 +234,7 @@ export function useComposerDraft(
     schema: AgentDraftSchema,
     fallback: { agentID: "main", kgID: "", prompt: "", updatedAt: 0 },
     // A local-only composer has no server row to read.
-    enabled: () => enabled() && scope() !== null && !options.localOnly,
+    enabled: () => enabled() && scope() !== null && !localOnly(),
     staleTime: 60 * 1000, // 60s — prevent a refetch while the user is typing
     refetchOnMount: false, // only fetch on initial load per composer
   })
@@ -320,7 +325,7 @@ export function useComposerDraft(
    * Same pattern as `useRegionStatus`.
    */
   const serverDraft = createMemo(() => {
-    if (options.localOnly) return { prompt: "", updatedAt: 0 }
+    if (localOnly()) return { prompt: "", updatedAt: 0 }
     if (!enabled() || !query.isSuccess) return undefined
     cacheRevision()
     void query.dataUpdatedAt
