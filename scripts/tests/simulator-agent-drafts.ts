@@ -23,7 +23,9 @@ const selected = (process.env.AGENT_DRAFT_VIEWPORTS ?? "desktop,mobile")
 for (const name of selected)
   if (!Object.hasOwn(viewports, name))
     throw new Error(`Unknown viewport: ${name}`)
-const only = process.env.AGENT_DRAFT_SCENARIOS?.split(",")
+const only = process.env.AGENT_DRAFT_SCENARIOS?.split(",").map((name) =>
+  name.trim()
+)
 
 const MAIN_DRAFT = "unfinished thought for Ditto"
 const composer = (page: Page) => page.getByTestId("chat-composer-textarea")
@@ -310,6 +312,10 @@ const scenarios: Record<string, (page: Page, check: Check) => Promise<void>> = {
     check("Main's draft survives, also a reload", v === MAIN_DRAFT, v)
   },
 }
+
+for (const name of only ?? [])
+  if (!Object.hasOwn(scenarios, name))
+    throw new Error(`Unknown scenario: ${name}`)
 
 const browser = await chromium.launch()
 let failures = 0

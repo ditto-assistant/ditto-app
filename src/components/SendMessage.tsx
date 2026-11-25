@@ -5910,7 +5910,12 @@ export default function SendMessage(props: SendMessageProps) {
         // The turn is on screen. Clearing the target any earlier left Home with
         // neither a target nor a thread while the send awaited, and Home moved
         // to Main or dropped the composer, aborting the send (DITTO-3043).
-        if (consumesPendingAgent && pendingAgentThread() === pendingAgent) {
+        // Not for a composer gone mid-send: its retry needs the same target.
+        if (
+          consumesPendingAgent &&
+          pendingAgentThread() === pendingAgent &&
+          (sameSubmissionScope() || activeThreadId() === targetThreadId)
+        ) {
           clearPendingAgentThread()
           flush()
         }

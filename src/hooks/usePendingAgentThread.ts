@@ -50,7 +50,9 @@ export function clearPendingAgentThread() {
 export const newThreadDraftAgentID = (
   pending: PendingAgentThread | null = pendingAgentThread()
 ): string | null =>
-  pending && !pending.main ? `__new_thread__:${pending.agentId}` : null
+  pending && !pending.main && !pending.continueMain
+    ? `__new_thread__:${pending.agentId}`
+    : null
 
 /**
  * Personal Main's feed has settled with no pairs. ConversationProvider already
