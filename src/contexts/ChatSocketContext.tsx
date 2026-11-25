@@ -101,6 +101,7 @@ import {
   applyChatProgressEvent,
   beginChatProgressTurn,
   clearChatProgress,
+  pauseChatProgressForContent,
 } from "@/lib/chatProgress"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 import type { JSX } from "@solidjs/web"
@@ -733,10 +734,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.input
             )
           } else if (streamPlan.phase === "content") {
-            clearChatProgress(streamPlan.sessionId, streamPlan.graphId, {
-              suppressUntilStart: true,
-              turnKey,
-            })
+            if (streamPlan.content.trim().length > 0) {
+              pauseChatProgressForContent(
+                streamPlan.sessionId,
+                streamPlan.graphId,
+                turnKey
+              )
+            }
             conversation.appendRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,

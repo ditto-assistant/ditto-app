@@ -18,6 +18,11 @@ export interface ChatProgressState extends ChatProgressPayload {
   updateId: number
   at: number
   turnKey?: string
+  /**
+   * True when this update arrived after visible pre-tool narration in the same
+   * turn (e.g. a multi-round tool call resuming progress underneath narration).
+   */
+  resumedAfterContent?: boolean
 }
 
 const VALID_PHASES: ReadonlySet<string> = new Set([
@@ -95,6 +100,11 @@ const terminatedTurnsByScope = new Map<string, Set<string>>()
 // Fallback suppression when a turn has no turnKey at all (or after an active
 // keyed turn clears, to reject late turnless frames until the next turn starts).
 const suppressedTurnlessScopes = new Set<string>()
+// When visible assistant text streams mid-turn (e.g. brief narration before a
+// tool call), hide the current progress bar and record the highest seq seen so
+// delayed pre-content frames cannot reappear, while a strictly newer seq from a
+// subsequent tool step can resume progress without terminating the turn.
+const contentPausedMinSeqByScope = new Map<string, number>()
 // Maximum time a live progress entry from a turn whose terminal event was lost
 // can lock out a different incoming turn whose `stream.start` was also missed.
 export const STALE_PROGRESS_LOCK_MS = 60_000
@@ -180,6 +190,7 @@ export function beginChatProgressTurn(
   }
 
   suppressedTurnlessScopes.delete(key)
+  contentPausedMinSeqByScope.delete(key)
   if (prevActive && prevActive.size > 0) {
     markTurnsTerminated(key, prevActive)
   }
@@ -244,6 +255,7 @@ export function applyChatProgressEvent(
         markTurnsTerminated(key, activeAliases)
         activeTurnKeysByScope.set(key, new Set(incomingKeys))
         suppressedTurnlessScopes.delete(key)
+        contentPausedMinSeqByScope.delete(key)
         latestByScope.delete(key)
       }
     } else {
@@ -251,12 +263,33 @@ export function applyChatProgressEvent(
       // delivered lifts turnless suppression once and binds the turn identity.
       activeTurnKeysByScope.set(key, new Set(incomingKeys))
       suppressedTurnlessScopes.delete(key)
+      contentPausedMinSeqByScope.delete(key)
     }
   } else if (suppressedTurnlessScopes.has(key)) {
     return null
   }
 
   const existing = latestByScope.get(key)
+  const pausedMinSeq = contentPausedMinSeqByScope.get(key)
+  let resumedAfterContent = false
+  if (pausedMinSeq !== undefined) {
+    // Reject delayed pre-content, unsequenced, or non-tool frames while
+    // paused on visible text. Only a strictly newer `tools` phase may resume
+    // progress; once resumed by tools, a subsequent `writing` phase (waiting on
+    // the post-tool model round) may follow until new visible text pauses again.
+    const canResumePhase =
+      parsed.phase === "tools" ||
+      (existing?.resumedAfterContent === true && parsed.phase === "writing")
+    if (
+      parsed.seq === undefined ||
+      parsed.seq <= pausedMinSeq ||
+      !canResumePhase
+    ) {
+      return null
+    }
+    resumedAfterContent = true
+  }
+
   // Once a sequenced frame is active for a turn, ignore unsequenced frames so
   // they cannot erase stale-frame protection, and ignore duplicate/older seqs
   // (e.g. when delivered over both WebSocket and SSE).
@@ -272,6 +305,9 @@ export function applyChatProgressEvent(
     turnKey: activePrimary,
     updateId: ++nextUpdateId,
     at: Date.now(),
+    ...(resumedAfterContent || existing?.resumedAfterContent
+      ? { resumedAfterContent: true }
+      : {}),
   }
   latestByScope.set(key, entry)
   setProgressByScope((prev) => ({ ...prev, [key]: entry }))
@@ -279,10 +315,57 @@ export function applyChatProgressEvent(
 }
 
 /**
- * Clear the live progress state for a thread (called when assistant text
- * begins streaming or the turn completes/fails/cancels). Pass `turnKey` when
- * known so a stale completion for an older turn cannot clear or suppress a
- * newer turn already running in the same session.
+ * Hide live progress when visible non-whitespace assistant text begins
+ * streaming, without permanently terminating the turn. Delayed frames at or
+ * below the last seen `seq` stay suppressed, while a strictly newer `seq` from
+ * a subsequent multi-round tool step can resume progress cleanly.
+ */
+export function pauseChatProgressForContent(
+  sessionId: string | null | undefined,
+  graphId: string | null | undefined,
+  turnKey?: ChatProgressTurnIdentity
+): void {
+  const key = progressScopeKey(graphId, sessionId)
+  const targetKeys = normalizeTurnKeys(turnKey)
+  const activeAliases = activeTurnKeysByScope.get(key)
+
+  if (targetKeys.length > 0) {
+    const matchesActive = setsOverlap(activeAliases, targetKeys)
+    const terminated = terminatedTurnsByScope.get(key)
+    if (
+      !matchesActive &&
+      terminated &&
+      targetKeys.some((k) => terminated.has(k))
+    ) {
+      return
+    }
+    if (activeAliases && activeAliases.size > 0 && !matchesActive) {
+      return
+    }
+    if (!activeAliases || activeAliases.size === 0) {
+      activeTurnKeysByScope.set(key, new Set(targetKeys))
+    }
+  }
+
+  const existing = latestByScope.get(key)
+  const prevMin = contentPausedMinSeqByScope.get(key) ?? 0
+  const nextMin = Math.max(prevMin, existing?.seq ?? 0)
+  contentPausedMinSeqByScope.set(key, nextMin)
+
+  latestByScope.delete(key)
+  setProgressByScope((prev) => {
+    if (!(key in prev)) return prev
+    const next = { ...prev }
+    delete next[key]
+    return next
+  })
+}
+
+/**
+ * Clear the live progress state for a thread (called when a turn completes,
+ * fails, or cancels). Pass `turnKey` when known so a stale completion for an
+ * older turn cannot clear or suppress a newer turn already running in the same
+ * session.
  */
 export function clearChatProgress(
   sessionId: string | null | undefined,
@@ -318,6 +401,7 @@ export function clearChatProgress(
     suppressedTurnlessScopes.add(key)
   }
 
+  contentPausedMinSeqByScope.delete(key)
   latestByScope.delete(key)
   setProgressByScope((prev) => {
     if (!(key in prev)) return prev
@@ -338,6 +422,7 @@ export function activeChatProgress(
 /** Test / sign-out reset helper. Keep nextUpdateId monotonic so rapid resets never collide keys. */
 export function resetChatProgress(): void {
   suppressedTurnlessScopes.clear()
+  contentPausedMinSeqByScope.clear()
   terminatedTurnsByScope.clear()
   activeTurnKeysByScope.clear()
   latestByScope.clear()
