@@ -529,16 +529,24 @@ export function useSidebarContextMenus() {
 
     const togglePinned = async () => {
       const pinned = !session.pinned
+      const scope = deps.threads.captureThreadWriteScope()
+      const errorToastId = `thread-pin-error-${session.id}`
+      toast.dismiss?.(errorToastId)
       try {
         await deps.threads.updateThread(session.id, { pinned })
+        if (scope && !scope.inScope()) return
         track("threads", {
           action: pinned ? "pin" : "unpin",
           entry: "v2_context_menu",
         })
         toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
       } catch {
+        if (scope && !scope.inScope()) return
         toast.error(
-          pinned ? t(msg("Failed to pin chat")) : t(msg("Failed to unpin chat"))
+          pinned
+            ? t(msg("Pin did not stick. Try again."))
+            : t(msg("Unpin did not stick. Try again.")),
+          { id: errorToastId }
         )
       }
     }

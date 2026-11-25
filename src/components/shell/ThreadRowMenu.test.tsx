@@ -421,4 +421,34 @@ describe("ThreadRowMenu", () => {
     )
     expect(mocks.updateThread).not.toHaveBeenCalled()
   })
+
+  it("shows an in-place error saying the pin did not stick when pinning fails", async () => {
+    mocks.updateThread.mockRejectedValueOnce(new Error("PATCH 500"))
+    render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Pin did not stick. Try again.")
+  })
+
+  it("shows an in-place error when unpinning fails and clears it on retry", async () => {
+    mocks.updateThread
+      .mockRejectedValueOnce(new Error("PATCH 500"))
+      .mockResolvedValueOnce(undefined)
+    render(() => <ThreadRowMenu session={{ ...session, pinned: true }} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    flush()
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Unpin did not stick. Try again.")
+
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    flush()
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
 })
