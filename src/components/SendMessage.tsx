@@ -203,6 +203,7 @@ import {
   applyChatProgressEvent,
   beginChatProgressTurn,
   clearChatProgress,
+  pauseChatProgressForContent,
 } from "@/lib/chatProgress"
 import {
   agentHasKnownMessages,
@@ -6016,6 +6017,10 @@ export default function SendMessage(props: SendMessageProps) {
             handOffSubmittingTurn(submittingToken, result.command.turnID)
           }
           if (result.command.disposition === "starting") {
+            beginChatProgressTurn(targetAgentID, target.kgID, [
+              result.command.turnID,
+              interactiveClientMessageID,
+            ])
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true, undefined, target.kgID)
             setIsWaitingForResponse(true)
@@ -6095,10 +6100,13 @@ export default function SendMessage(props: SendMessageProps) {
             },
             textCallback: (chunk) => {
               if (!sameSubmissionAccount()) return
-              clearChatProgress(targetThreadId, target.kgID, {
-                suppressUntilStart: true,
-                turnKey: interactiveClientMessageID,
-              })
+              if (chunk.trim().length > 0) {
+                pauseChatProgressForContent(
+                  targetThreadId,
+                  target.kgID,
+                  interactiveClientMessageID
+                )
+              }
               updateOptimisticResponse(chunk)
             },
             pendingTextCallback: (chunk) => {

@@ -6,6 +6,7 @@ import {
   beginChatProgressTurn,
   clearChatProgress,
   parseChatProgress,
+  pauseChatProgressForContent,
   resetChatProgress,
   STALE_PROGRESS_LOCK_MS,
 } from "./chatProgress"
@@ -374,5 +375,123 @@ describe("chatProgress store", () => {
     )
     flush()
     expect(activeChatProgress("thread-mix", "kg-1")).toBeUndefined()
+  })
+
+  it("pauses progress on visible pre-tool content, rejects stale/unsequenced frames, and resumes on newer tool seq", () => {
+    beginChatProgressTurn("thread-multi", "kg-1", ["stream-1", "turn-1"])
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      { summary: "Thinking it through", icons: [], phase: "thinking", seq: 1 },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")?.summary).toBe(
+      "Thinking it through"
+    )
+
+    // Pre-tool visible narration pauses live progress without terminating the turn.
+    pauseChatProgressForContent("thread-multi", "kg-1", ["stream-1", "turn-1"])
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")).toBeUndefined()
+
+    // Delayed seq <= 1, unsequenced, and newer non-tool phases stay suppressed while paused.
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      { summary: "Stale seq 1", icons: [], phase: "thinking", seq: 1 },
+      ["stream-1", "turn-1"]
+    )
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      { summary: "Unsequenced stale", icons: [], phase: "thinking" },
+      ["stream-1", "turn-1"]
+    )
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Putting it together",
+        icons: [],
+        phase: "writing",
+        seq: 2,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")).toBeUndefined()
+
+    // Newer tool progress (seq 3 > 1) resumes cleanly with resumedAfterContent=true,
+    // and a post-tool writing update can then follow until final text streams.
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Opening the webpage",
+        icons: ["computer"],
+        phase: "tools",
+        seq: 3,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    const resumed = activeChatProgress("thread-multi", "kg-1")
+    expect(resumed?.summary).toBe("Opening the webpage")
+    expect(resumed?.icons).toEqual(["computer"])
+    expect(resumed?.resumedAfterContent).toBe(true)
+
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Putting it together",
+        icons: ["computer"],
+        phase: "writing",
+        seq: 4,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")?.summary).toBe(
+      "Putting it together"
+    )
+    expect(
+      activeChatProgress("thread-multi", "kg-1")?.resumedAfterContent
+    ).toBe(true)
+
+    // Final answer text pauses again (blocking further writing frames); terminal clear permanently suppresses all seqs.
+    pauseChatProgressForContent("thread-multi", "kg-1", ["stream-1", "turn-1"])
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Late writing frame",
+        icons: ["computer"],
+        phase: "writing",
+        seq: 5,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")).toBeUndefined()
+
+    clearChatProgress("thread-multi", "kg-1", {
+      suppressUntilStart: true,
+      turnKey: ["stream-1", "turn-1"],
+    })
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Post-done frame",
+        icons: ["computer"],
+        phase: "tools",
+        seq: 6,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")).toBeUndefined()
   })
 })
