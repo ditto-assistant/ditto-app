@@ -135,5 +135,12 @@ describe("useAutoModel", () => {
       mainModel: DEFAULT_CHUTES_TEE_MANUAL_MODEL,
       reasoningEffort: "",
     })
+
+    mocks.update.mockReset()
+    mocks.enabledCatalogs = new Set()
+
+    withHook((auto) => auto.setLevel(undefined))
+
+    expect(mocks.update).not.toHaveBeenCalled()
   })
 })

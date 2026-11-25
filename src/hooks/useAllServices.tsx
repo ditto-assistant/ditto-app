@@ -381,9 +381,13 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     )
   })
 
+  const keyStorageLoading = () =>
+    keyStorageQuery.isLoading && !settledQueryData(keyStorageQuery)
+
   // Only true while genuinely fetching — `!data` would stay true after a
   // failed fetch and trap the UI in a perpetual spinner.
   const isLoadingPromptModels = createMemo(() => {
+    if (isTeeOnly() && keyStorageLoading()) return true
     if (hasLoadedAnyPromptModels()) return false
     if (onlyOpenRouter) {
       return (
@@ -409,6 +413,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   })
 
   const isErrorPromptModels = createMemo(() => {
+    if (isTeeOnly() && keyStorageLoading()) return false
     if (isTeeOnly() && !isCatalogEnabled("gm") && !isCatalogEnabled("chutes")) {
       return true
     }
@@ -445,8 +450,10 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       if (retryFallback) modelsQuery.refetch()
       return
     }
-    modelsQuery.refetch()
-    openRouterModelsQuery.refetch()
+    if (!isTeeOnly()) {
+      modelsQuery.refetch()
+      openRouterModelsQuery.refetch()
+    }
     if (isCatalogEnabled("gm")) gmModelsQuery.refetch()
     if (isCatalogEnabled("openai")) openAIModelsQuery.refetch()
     if (isCatalogEnabled("anthropic")) anthropicModelsQuery.refetch()
@@ -459,8 +466,8 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const hasNextPromptModels = createMemo(() => {
     if (onlyOpenRouter) return !!activePageQuery().hasNextPage
     return (
-      !!modelsQuery.hasNextPage ||
-      !!openRouterModelsQuery.hasNextPage ||
+      (!isTeeOnly() &&
+        (!!modelsQuery.hasNextPage || !!openRouterModelsQuery.hasNextPage)) ||
       (isCatalogEnabled("gm") && !!gmModelsQuery.hasNextPage) ||
       (isCatalogEnabled("openai") && !!openAIModelsQuery.hasNextPage) ||
       (isCatalogEnabled("anthropic") && !!anthropicModelsQuery.hasNextPage) ||

@@ -45,18 +45,21 @@ export function useAutoModel(
     // returns to the default manual model and its usual reasoning effort.
     setLevel: (next: AutoLevel | undefined) => {
       if (!next && autoOnly?.()) return
+      if (!next && preferences.preferences?.teeOnly) {
+        const teeFallback = defaultTEEManualModel(savedKeys())
+        if (!teeFallback) return
+        return preferences.updatePreferences({
+          mainModel: teeFallback,
+          reasoningEffort: "",
+        })
+      }
       return preferences.updatePreferences(
         next
           ? { mainModel: autoModelId(next), reasoningEffort: "" }
-          : preferences.preferences?.teeOnly
-            ? {
-                mainModel: defaultTEEManualModel(savedKeys()),
-                reasoningEffort: "",
-              }
-            : {
-                mainModel: DEFAULT_MANUAL_MODEL,
-                reasoningEffort: DEFAULT_MANUAL_REASONING,
-              }
+          : {
+              mainModel: DEFAULT_MANUAL_MODEL,
+              reasoningEffort: DEFAULT_MANUAL_REASONING,
+            }
       )
     },
   }

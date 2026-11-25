@@ -14,12 +14,14 @@ export const DEFAULT_TEE_MANUAL_MODEL = "gm/glm-5.3-flash-tee"
 /** Chutes fallback when leaving Auto in TEE-only mode with GM disabled. */
 export const DEFAULT_CHUTES_TEE_MANUAL_MODEL = "chutes/zai-org/GLM-5.2-TEE"
 
-export function defaultTEEManualModel(keys?: KeyStorageStatus[]): string {
+export function defaultTEEManualModel(
+  keys?: KeyStorageStatus[]
+): string | undefined {
   if (providerCatalogEnabled(keys, "gm")) return DEFAULT_TEE_MANUAL_MODEL
   if (providerCatalogEnabled(keys, "chutes")) {
     return DEFAULT_CHUTES_TEE_MANUAL_MODEL
   }
-  return DEFAULT_TEE_MANUAL_MODEL
+  return undefined
 }
 
 export function isTEECatalogProvider(

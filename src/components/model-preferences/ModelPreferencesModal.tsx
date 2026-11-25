@@ -333,18 +333,23 @@ const ManualModelPreferences: Component<{
     const matchedModel = promptModels().find(
       (model) => model.name === currentMain
     )
-    const currentIsTEE = matchedModel
-      ? isTEEModel(matchedModel)
-      : isTEEModelId(currentMain)
-    const needsAutoFallback = next && !isAutoModel(currentMain) && !currentIsTEE
+    const providerPrefix = currentMain?.split("/")[0]?.toLowerCase()
+    // When a GM/Chutes model's catalog is not loaded yet, defer to the backend
+    // rather than clobbering a backend-flagged TEE model that lacks a -tee suffix.
+    const preserveCurrent =
+      !next ||
+      isAutoModel(currentMain) ||
+      (matchedModel
+        ? isTEEModel(matchedModel)
+        : isTEEModelId(currentMain) || isTEECatalogProvider(providerPrefix))
     modelPrefs.updatePreferences(
-      needsAutoFallback
-        ? {
+      preserveCurrent
+        ? { teeOnly: next }
+        : {
             teeOnly: true,
             mainModel: autoModelId(DEFAULT_AUTO_LEVEL),
             reasoningEffort: "",
           }
-        : { teeOnly: next }
     )
   }
   const storedFusion = useFusionModels(
