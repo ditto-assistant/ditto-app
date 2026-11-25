@@ -39,7 +39,8 @@ import {
   inboxFirstSetupAnswered,
   needsEncryptionOffer,
 } from "./inboxFirstSteps"
-import { setupFollowUpActive } from "./setupFollowUp"
+import { reportSetupWrite } from "./reportSetupWrite"
+import { claimSetupFollowUp } from "./setupFollowUp"
 
 /** Waits between tries to send the landing context. */
 const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
@@ -244,22 +245,33 @@ export default function ConversationalOnboardingController(props: {
         : "",
     (uid) => {
       if (!uid || askedEncryption.has(uid)) return
-      if (setupFollowUpActive(uid, ENCRYPTION_OFFER)) return
+      const release = claimSetupFollowUp(uid, ENCRYPTION_OFFER)
+      if (!release) return
       askedEncryption.add(uid)
       void postOnboardingNotification(ENCRYPTION_OFFER)
         .then((delivery) => {
+          release(true)
           if (untrack(() => props.uid) !== uid) return
           conversation?.invalidateConversation(delivery.threadId || "main")
         })
         .catch(() => {
+          release(false)
           // Encryption is optional and can always be turned on later in
           // Settings. If the offer cannot be delivered (unavailable or
           // transient error), settle the step as skipped so setup never
           // stalls waiting on a card the user never received.
           if (untrack(() => props.uid) !== uid) return
-          void patch
-            .mutate({ steps: { encryption: "skipped" } })
-            .catch(() => {})
+          const body = { steps: { encryption: "skipped" as const } }
+          reportSetupWrite(
+            patch.mutate(body),
+            body,
+            t,
+            {
+              operation: t(msg("Couldn't save your answer")),
+              where: "Setup chat › Memory encryption",
+            },
+            { uid, current: () => untrack(() => props.uid) }
+          )
         })
     }
   )

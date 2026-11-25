@@ -70,6 +70,27 @@ export function setupFollowUpActive(
   return inFlight.has(key) || delivered.has(key)
 }
 
+/**
+ * Atomically claim the shared follow-up lock for `(uid, kind)` if it is not
+ * already in flight or delivered this session. Returns a release function
+ * (`markDelivered = true` records session delivery) or `null` when claimed.
+ */
+export function claimSetupFollowUp(
+  uid: string,
+  kind: OnboardingNotificationKind
+): ((markDelivered?: boolean) => void) | null {
+  const key = `${uid}|${kind}`
+  if (inFlight.has(key) || delivered.has(key)) return null
+  inFlight.add(key)
+  let released = false
+  return (markDelivered = false) => {
+    if (released) return
+    released = true
+    inFlight.delete(key)
+    if (markDelivered) delivered.add(key)
+  }
+}
+
 /** Tests only. */
 export function resetSetupFollowUps(): void {
   inFlight.clear()
