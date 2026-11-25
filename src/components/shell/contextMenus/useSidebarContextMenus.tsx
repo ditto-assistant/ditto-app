@@ -456,13 +456,18 @@ export function useSidebarContextMenus() {
             },
           ]
         : []),
-      {
-        kind: "item",
-        id: "rename-agent",
-        label: t(msg("Rename")),
-        icon: () => <BrandIcon name="edit" />,
-        onSelect: () => openCustomizeAgentModal(agent, { focusField: "name" }),
-      },
+      ...(agent.kind === "main" || agent.kind === "chat"
+        ? [
+            {
+              kind: "item" as const,
+              id: "rename-agent",
+              label: t(msg("Rename")),
+              icon: () => <BrandIcon name="edit" />,
+              onSelect: () =>
+                openCustomizeAgentModal(agent, { focusField: "name" }),
+            },
+          ]
+        : []),
       {
         kind: "item",
         id: "edit-agent",

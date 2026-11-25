@@ -227,8 +227,11 @@ export function NewThreadModal() {
               candidate.mainThreadId === session.id ||
               (editingAgentId === "main" && candidate.kind === "main")
           )
+      const hasLogoKey =
+        typeof editingAgent?.metadata.logoKey === "string" &&
+        editingAgent.metadata.logoKey.trim().length > 0
       const canCustomizeAvatar =
-        !isSyntheticId && (!!editingAgent || isMainAlias)
+        !isSyntheticId && !hasLogoKey && (!!editingAgent || isMainAlias)
       setMatchedAgentId(
         canCustomizeAvatar ? (editingAgent?.id ?? editingAgentId) : null
       )
@@ -632,10 +635,12 @@ export function NewThreadModal() {
                 previewSize={76}
                 disabled={isSaving()}
                 onColorChange={(nextColor) => {
+                  if (nextColor === avatarColor()) return
                   setAvatarColor(nextColor)
                   setAvatarCustomized(true)
                 }}
                 onShapeChange={(nextShape) => {
+                  if (nextShape === avatarShape()) return
                   setAvatarShape(nextShape)
                   setAvatarCustomized(true)
                 }}

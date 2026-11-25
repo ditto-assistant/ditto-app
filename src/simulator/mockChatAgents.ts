@@ -4,7 +4,10 @@ import {
   persistSimulatorSessionTitle,
   restoreSimulatorSessionTitles,
 } from "./simulatorSessionTitles"
-import { restoreSimulatorSessionMetadata } from "./simulatorSessionMetadata"
+import {
+  persistSimulatorSessionMetadata,
+  restoreSimulatorSessionMetadata,
+} from "./simulatorSessionMetadata"
 import { restoreSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import {
   persistSimulatorAgentCustomization,
@@ -451,15 +454,15 @@ export function handleMockChatAgents(
       }
       simulatorChatAgentRows.push(row)
     }
+    const mainSession = simulatorSessionsForGraph(kg).find(
+      (session) => session.id === row!.mainThreadId || session.id === row!.id
+    )
     const nextName =
       typeof body.name === "string" && body.name.trim()
         ? body.name.trim()
         : undefined
     if (nextName) {
       row.name = nextName
-      const mainSession = simulatorSessionsForGraph(kg).find(
-        (session) => session.id === row!.mainThreadId || session.id === row!.id
-      )
       if (mainSession) {
         mainSession.title = nextName
         persistSimulatorSessionTitle(mainSession.id, nextName)
@@ -477,6 +480,13 @@ export function handleMockChatAgents(
         ...validAvatar,
       }
       row.metadata = { ...(row.metadata ?? {}), avatar: mergedAvatar }
+      if (mainSession) {
+        mainSession.metadata = {
+          ...(mainSession.metadata ?? {}),
+          avatar: mergedAvatar,
+        }
+        persistSimulatorSessionMetadata(mainSession)
+      }
     }
     if (nextName || mergedAvatar || nextPinned !== undefined) {
       persistSimulatorAgentCustomization(row.id, {

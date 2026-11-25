@@ -379,6 +379,7 @@ export function applyUpdatedChatAgentToCache(
       const hasMain = infinite.pages.some(
         (page) => Array.isArray(page.agents) && page.agents.some(matchesAgent)
       )
+      const lane = query.queryKey[3]
       queryClient.setQueryData<InfiniteData<ChatSidebarList>>(query.queryKey, {
         ...infinite,
         pages: infinite.pages.map((page, index) => {
@@ -386,6 +387,8 @@ export function applyUpdatedChatAgentToCache(
             ? page.agents.map(patchAgent)
             : page.agents
           const insertMain =
+            lane !== "search" &&
+            lane !== "unread" &&
             index === 0 &&
             !hasMain &&
             updated.kind === "main" &&

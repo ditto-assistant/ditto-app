@@ -164,10 +164,7 @@ export default function NewAgentSheet(props: {
       const name = title().trim() || t(msg("New Ditto"))
       const pickedAvatar =
         avatarColor() || avatarShape()
-          ? {
-              ...(avatarColor() ? { color: avatarColor() } : {}),
-              ...(avatarShape() ? { shape: avatarShape() } : {}),
-            }
+          ? { color: effectiveColor(), shape: effectiveShape() }
           : undefined
       let session
       if (hasSeeds() || purpose().trim()) {
