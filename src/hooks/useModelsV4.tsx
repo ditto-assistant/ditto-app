@@ -7,6 +7,7 @@ export interface PromptModelQueryFilters {
   search?: string
   pricing?: string | null
   zdrOnly?: boolean
+  teeOnly?: boolean
   minContextLength?: string | null
   inputModality?: string | null
   releaseSort?: string | null
@@ -34,6 +35,7 @@ export function usePromptModelsInfinite(
       filters().search?.trim() ?? "",
       filters().pricing ?? "",
       filters().zdrOnly === true,
+      filters().teeOnly === true,
       filters().minContextLength ?? "",
       filters().inputModality ?? "",
       filters().releaseSort ?? "release_desc",
@@ -49,6 +51,7 @@ export function usePromptModelsInfinite(
         search: activeFilters.search,
         pricing: activeFilters.pricing,
         zdrOnly: activeFilters.zdrOnly,
+        teeOnly: activeFilters.teeOnly,
         minContextLength: activeFilters.minContextLength,
         inputModality: activeFilters.inputModality,
         releaseSort: activeFilters.releaseSort,

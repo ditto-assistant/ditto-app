@@ -40,6 +40,7 @@ export interface PromptModelsParams extends PageParams {
   search?: string
   pricing?: string | null
   zdrOnly?: boolean
+  teeOnly?: boolean
   minContextLength?: string | null
   inputModality?: string | null
   releaseSort?: string | null
@@ -89,6 +90,7 @@ export async function getPromptModels(
     query.set("pricing", params.pricing)
   }
   if (params.zdrOnly) query.set("zdr", "true")
+  if (params.teeOnly) query.set("tee", "true")
   if (params.minContextLength) {
     query.set("minContextLength", params.minContextLength)
   }

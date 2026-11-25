@@ -1,6 +1,7 @@
 export type ModelPreferences = {
   mainModel: Model
   reasoningEffort: ReasoningEffort
+  teeOnly?: boolean
 }
 
 export type ReasoningEffort =

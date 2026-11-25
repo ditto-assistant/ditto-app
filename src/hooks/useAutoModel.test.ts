@@ -1,10 +1,12 @@
 import { createRoot } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
+import { DEFAULT_TEE_MANUAL_MODEL } from "@/lib/tee"
 import { useAutoModel } from "./useAutoModel"
 
 const mocks = vi.hoisted(() => ({
   mainModel: "openai/gpt-6-luna" as string,
+  teeOnly: false,
   update: vi.fn(),
   scope: vi.fn(),
 }))
@@ -14,7 +16,11 @@ vi.mock("@/hooks/useModelPreferences", () => ({
     mocks.scope(scope)
     return {
       get preferences() {
-        return { mainModel: mocks.mainModel, reasoningEffort: "minimal" }
+        return {
+          mainModel: mocks.mainModel,
+          reasoningEffort: "minimal",
+          teeOnly: mocks.teeOnly,
+        }
       },
       updatePreferences: mocks.update,
     }
@@ -30,6 +36,7 @@ const withHook = <T>(read: (auto: ReturnType<typeof useAutoModel>) => T): T =>
 
 beforeEach(() => {
   mocks.mainModel = "openai/gpt-6-luna"
+  mocks.teeOnly = false
   mocks.update.mockReset()
   mocks.scope.mockReset()
 })
@@ -91,6 +98,18 @@ describe("useAutoModel", () => {
     expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
       mainModel: DEFAULT_MANUAL_MODEL,
       reasoningEffort: DEFAULT_MANUAL_REASONING,
+    })
+  })
+
+  it("returns to a default TEE manual model when turned off in TEE-only mode", () => {
+    mocks.mainModel = "ditto/auto"
+    mocks.teeOnly = true
+
+    withHook((auto) => auto.setLevel(undefined))
+
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+      mainModel: DEFAULT_TEE_MANUAL_MODEL,
+      reasoningEffort: "",
     })
   })
 })

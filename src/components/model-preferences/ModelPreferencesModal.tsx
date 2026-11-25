@@ -5,6 +5,7 @@ import {
   LayoutGrid,
   List,
   RefreshCw,
+  ShieldCheck,
   SlidersHorizontal,
   X,
 } from "lucide-solid"
@@ -26,7 +27,9 @@ import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoModel } from "@/hooks/useAutoModel"
-import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
+import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { autoModelId, DEFAULT_AUTO_LEVEL, isAutoModel } from "@/lib/autoModel"
+import { isTEECatalogProvider, isTEEModelId } from "@/lib/tee"
 import { ThemedSelect } from "@/components/ui/themed-select"
 import {
   Dialog,
@@ -79,6 +82,7 @@ import { track } from "@/lib/analytics"
 import { AutoModelControl } from "./AutoModelControl"
 import { TrajectoryControl } from "./TrajectoryControl"
 import { FusionModeControl } from "./FusionModeControl"
+import { TeeOnlyModeControl } from "./TeeOnlyModeControl"
 import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
 import { ProviderKeysSection } from "./ProviderKeysSection"
@@ -198,9 +202,21 @@ const AutoOnlyModelPreferences: Component<{
     () => props.billingKGID,
     () => true
   )
+  const modelPrefs = useModelPreferences(
+    () => props.billingKGID,
+    () => true
+  )
+  const teeOnly = () => modelPrefs.preferences.teeOnly === true
+  const toggleTeeOnly = () => {
+    if (!props.canWrite()) return
+    track("settings", { action: "update", context: "model" })
+    modelPrefs.updatePreferences({ teeOnly: !teeOnly() })
+  }
   return (
     <section class="space-y-4 p-4" data-model-preferences="true">
-      <TrajectoryControl disabled={!props.canWrite()} />
+      <Show when={!teeOnly()}>
+        <TrajectoryControl disabled={!props.canWrite()} />
+      </Show>
       <Show
         when={!auto.isLoading && !auto.isError}
         fallback={
@@ -224,12 +240,28 @@ const AutoOnlyModelPreferences: Component<{
         <AutoModelControl
           level={auto.level() ?? DEFAULT_AUTO_LEVEL}
           lockedToAuto
+          teeOnly={teeOnly()}
           disabled={!props.canWrite()}
           onChange={(level) => {
             if (props.canWrite() && level) auto.setLevel(level)
           }}
         />
       </Show>
+      <details
+        class="rounded-lg border border-border p-3"
+        open={teeOnly() || undefined}
+      >
+        <summary class="cursor-pointer text-sm font-medium text-foreground">
+          <T>Advanced</T>
+        </summary>
+        <div class="mt-3">
+          <TeeOnlyModeControl
+            enabled={teeOnly()}
+            disabled={!props.canWrite()}
+            onToggle={toggleTeeOnly}
+          />
+        </div>
+      </details>
       <p class="text-sm text-muted-foreground">
         <T>
           Auto chooses the model for you. Add your own provider key to pick its
@@ -282,18 +314,37 @@ const ManualModelPreferences: Component<{
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
   const autoModel = useAutoModel(() => props.billingKGID)
+  const modelPrefs = useModelPreferences(() => props.billingKGID)
+  const teeOnly = () => modelPrefs.preferences.teeOnly === true
+  const setTeeOnly = (next: boolean) => {
+    if (!props.canWrite()) return
+    track("settings", { action: "update", context: "model" })
+    const currentMain = modelPrefs.preferences.mainModel
+    const needsAutoFallback =
+      next && !isAutoModel(currentMain) && !isTEEModelId(currentMain)
+    modelPrefs.updatePreferences(
+      needsAutoFallback
+        ? {
+            teeOnly: true,
+            mainModel: autoModelId(DEFAULT_AUTO_LEVEL),
+            reasoningEffort: "",
+          }
+        : { teeOnly: next }
+    )
+  }
   const storedFusion = useFusionModels(
     () => props.billingKGID,
-    () => props.canWrite() && !props.ownKeysOnly()
+    () => props.canWrite() && !props.ownKeysOnly() && !teeOnly()
   )
-  // Fusion is Pro (and legacy) only: an own-keys payer who still has it stored
-  // on sees it off, so model clicks pick models instead of toggling Fusion.
+  // Fusion is Pro (and legacy) only and unavailable in TEE-only mode: an
+  // ineligible payer who still has it stored on sees it off, so model clicks
+  // pick models instead of toggling Fusion.
   const fusion = {
     ...storedFusion,
     get isPending() {
       return storedFusion.isPending
     },
-    enabled: () => !props.ownKeysOnly() && storedFusion.enabled(),
+    enabled: () => !props.ownKeysOnly() && !teeOnly() && storedFusion.enabled(),
   }
   const curation = useModelCuration({ fallbackOnError: false })
 
@@ -311,6 +362,7 @@ const ManualModelPreferences: Component<{
   } = useAllServices({
     openRouterOnly: true,
     fallbackPromptCatalog: true,
+    teeOnly,
   })
   const keyStorageQuery = useUserKeyStorage()
 
@@ -494,6 +546,7 @@ const ManualModelPreferences: Component<{
     return PROVIDER_CATALOG_ORDER.filter(
       (id) =>
         enabled.has(id) &&
+        (!teeOnly() || isTEECatalogProvider(id)) &&
         (!props.ownKeysOnly() || providerCatalogHasOwnKey(keys, id))
     ).map((id) => ({
       id,
@@ -608,10 +661,13 @@ const ManualModelPreferences: Component<{
             </span>
           </Button>
         </div>
-        <TrajectoryControl disabled={!props.canWrite()} />
+        <Show when={!teeOnly()}>
+          <TrajectoryControl disabled={!props.canWrite()} />
+        </Show>
         <AutoModelControl
           class="mt-2"
           level={autoModel.level()}
+          teeOnly={teeOnly()}
           disabled={!props.canWrite()}
           onChange={(level) => {
             if (!props.canWrite()) return
@@ -619,6 +675,37 @@ const ManualModelPreferences: Component<{
             autoModel.setLevel(level)
           }}
         />
+        <Show when={teeOnly()}>
+          <div
+            class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground"
+            role="status"
+            data-testid="tee-only-active-banner"
+          >
+            <div class="flex min-w-0 items-center gap-2">
+              <ShieldCheck
+                class="size-4 shrink-0 text-primary"
+                aria-hidden="true"
+              />
+              <span>
+                <T>
+                  TEE-only mode is on — only confidential TEE models are shown,
+                  and Auto routes strictly to TEE inference.
+                </T>
+              </span>
+            </div>
+            <Show when={props.canWrite()}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-7 shrink-0 px-2 text-xs"
+                onClick={() => setTeeOnly(false)}
+              >
+                <T>Turn off</T>
+              </Button>
+            </Show>
+          </div>
+        </Show>
         <div
           id="model-setup-options"
           hidden={!setupOpen()}
@@ -632,7 +719,10 @@ const ManualModelPreferences: Component<{
           ]}
         >
           <Show
-            when={(filters().catalogProvider || "openrouter") === "openrouter"}
+            when={
+              !teeOnly() &&
+              (filters().catalogProvider || "openrouter") === "openrouter"
+            }
           >
             <FusionModeControl
               disabled={!props.canWrite() || props.ownKeysOnly()}
@@ -652,6 +742,23 @@ const ManualModelPreferences: Component<{
               class="w-full min-w-0 shrink-0 sm:w-64"
             />
           </Show>
+          <TeeOnlyModeControl
+            compact
+            enabled={teeOnly()}
+            disabled={!props.canWrite()}
+            disabledReason={
+              teeOnly() ||
+              (filters().catalogProvider || "openrouter") !== "openrouter"
+                ? props.readOnly()
+                  ? t(msg("Read-only workspace"))
+                  : !props.canWrite()
+                    ? t(msg("Checking model access…"))
+                    : undefined
+                : undefined
+            }
+            onToggle={() => setTeeOnly(!teeOnly())}
+            class="w-full"
+          />
           {/* Ditto Router endpoints are managed in the Developer console;
               this is a plain link out, not a routing control (DITTO-2127). */}
           <Button

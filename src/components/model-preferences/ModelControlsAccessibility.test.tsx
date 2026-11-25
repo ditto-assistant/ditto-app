@@ -125,6 +125,9 @@ vi.mock("@/hooks/useAuth", () => ({
     isLoading: () => mocks.authLoading,
   }),
 }))
+vi.mock("./TrajectoryControl", () => ({
+  TrajectoryControl: () => null,
+}))
 vi.mock("@/hooks/useAutoModel", () => ({
   useAutoModel: () => ({
     level: () =>
@@ -265,6 +268,7 @@ vi.mock("@/lib/brand-icons", () => {
   return {
     SiAnthropic: Icon,
     SiChutes: Icon,
+    SiDittoRouter: Icon,
     SiEngy: Icon,
     SiInstant: Icon,
     SiGM: Icon,
@@ -1501,5 +1505,53 @@ describe("Models settings controls", () => {
     flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(options).toHaveFocus())
+  })
+
+  it("toggles TEE-only mode in Options, falls back non-TEE manual models to Auto, and restricts catalogs to TEE providers", () => {
+    const [prefs, setPrefs] = createSignal<ModelPreferences>({
+      mainModel: "openai/gpt-6-luna",
+      reasoningEffort: "medium",
+      teeOnly: false,
+    })
+    mocks.readPreferences = prefs
+    mocks.updatePreferences.mockImplementation(
+      (patch: Partial<ModelPreferences>) => {
+        setPrefs((prev) => ({ ...prev, ...patch }))
+      }
+    )
+
+    render(() => <ModelPreferencesModal />)
+    flush()
+
+    expect(screen.queryByTestId("tee-only-active-banner")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
+
+    const teeSwitch = screen.getByRole("switch", { name: "TEE-only mode" })
+    expect(teeSwitch).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(teeSwitch)
+    flush()
+
+    expect(mocks.updatePreferences).toHaveBeenCalledWith({
+      teeOnly: true,
+      mainModel: "ditto/auto",
+      reasoningEffort: "",
+    })
+    expect(screen.getByTestId("tee-only-active-banner")).toBeVisible()
+    expect(screen.getByText("TEE only")).toBeVisible()
+    expect(mocks.readFilters!().catalogProvider).toBe("gm")
+
+    fireEvent.click(
+      within(screen.getByTestId("tee-only-active-banner")).getByRole("button", {
+        name: "Turn off",
+      })
+    )
+    flush()
+
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      teeOnly: false,
+    })
+    expect(screen.queryByTestId("tee-only-active-banner")).toBeNull()
   })
 })

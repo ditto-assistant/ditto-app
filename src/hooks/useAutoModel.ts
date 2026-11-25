@@ -7,6 +7,7 @@ import {
   autoModelId,
   DEFAULT_AUTO_LEVEL,
 } from "@/lib/autoModel"
+import { DEFAULT_TEE_MANUAL_MODEL } from "@/lib/tee"
 
 /**
  * The Auto model choice as the model-selection surfaces need it: the level it
@@ -45,10 +46,15 @@ export function useAutoModel(
       return preferences.updatePreferences(
         next
           ? { mainModel: autoModelId(next), reasoningEffort: "" }
-          : {
-              mainModel: DEFAULT_MANUAL_MODEL,
-              reasoningEffort: DEFAULT_MANUAL_REASONING,
-            }
+          : preferences.preferences?.teeOnly
+            ? {
+                mainModel: DEFAULT_TEE_MANUAL_MODEL,
+                reasoningEffort: "",
+              }
+            : {
+                mainModel: DEFAULT_MANUAL_MODEL,
+                reasoningEffort: DEFAULT_MANUAL_REASONING,
+              }
       )
     },
   }
