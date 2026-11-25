@@ -296,7 +296,8 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     )
     expect(input.value).toBe("my-secret-passphrase")
 
-    // Retrying with the preserved passphrase succeeds and records completed.
+    // Retrying with the preserved passphrase succeeds, invalidates encryption
+    // status, and records completed.
     encState.enableMutate.mockResolvedValueOnce({})
     await fireEvent.click(
       screen.getByRole("button", { name: "Encrypt my memories" })
@@ -306,6 +307,7 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
         steps: { encryption: "completed" },
       })
     )
+    expect(encState.invalidate).toHaveBeenCalledWith("user_memories_u1")
   })
 
   it("keeps the vault-created passphrase pre-filled for retry when enabling encryption rejects", async () => {

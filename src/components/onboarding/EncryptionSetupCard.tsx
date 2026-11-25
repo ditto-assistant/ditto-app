@@ -113,9 +113,11 @@ export default function EncryptionSetupCard() {
       if (manualAnswer !== null) return
       const pending = sendStep(resolution)
       autoSettlePromise = pending
-      void pending.finally(() => {
-        if (autoSettlePromise === pending) autoSettlePromise = null
-      })
+      void pending
+        .catch(() => undefined)
+        .finally(() => {
+          if (autoSettlePromise === pending) autoSettlePromise = null
+        })
       return
     }
     manualAnswer = resolution
@@ -169,6 +171,7 @@ export default function EncryptionSetupCard() {
       .mutate({ kgID: targetKgID, passphrase: pass })
       .then(() => {
         if (disposed) return
+        invalidate(targetKgID)
         setPassphrase("")
         setEnableError(null)
         setHoldRecovery(false)
@@ -293,7 +296,7 @@ export default function EncryptionSetupCard() {
                     id={passphraseId}
                     class="min-h-11 w-full"
                     type="password"
-                    autocomplete="current-password"
+                    autocomplete="new-password"
                     placeholder={t(msg("Enter your passphrase"))}
                     value={passphrase()}
                     onInput={(e) => {

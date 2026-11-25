@@ -320,6 +320,38 @@ describe("inbox-first setup (DITTO-2777)", () => {
     expect(mocks.post).toHaveBeenCalledExactlyOnceWith(ENCRYPTION_OFFER)
   })
 
+  it("reports a failed second starter-app step write with a retry", async () => {
+    startSetup()
+    let releaseFirst!: () => void
+    patch.mutate.mockImplementationOnce(
+      (body) =>
+        new Promise((resolve) => {
+          releaseFirst = () => {
+            setup.publish({
+              ...setup.steps,
+              ...(body.steps as Record<string, "completed" | "skipped">),
+            })
+            resolve({})
+          }
+        })
+    )
+    patch.mutate.mockRejectedValueOnce(new Error("offline"))
+    const [connected, setConnected] = createSignal<unknown[]>([])
+    card.connected = connected as Accessor<unknown[]>
+    renderSetup()
+    setConnected([{ slug: "gmail" }])
+    await waitFor(() => expect(patch.mutate).toHaveBeenCalledOnce())
+    setConnected([{ slug: "gmail" }, { slug: "googlecalendar" }])
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
+    expect(mocks.notifyError.mock.calls[0]?.[2]).toMatchObject({
+      operation: "Couldn't save your answer",
+      where: "Setup chat › Email & calendar",
+      onRetry: expect.any(Function),
+    })
+    releaseFirst()
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+  })
+
   it("answers the inbox question once when Gmail connects during a no", async () => {
     startSetup()
     // The no is still saving when Gmail reports connected.

@@ -64,7 +64,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ registerThreadMetadata: vi.fn() }),
 }))
 vi.mock("@/hooks/useConversationHistory", () => ({
-  useConversationHistory: () => ({ invalidateConversation: vi.fn() }),
+  useOptionalConversationHistory: () => ({ invalidateConversation: vi.fn() }),
 }))
 vi.mock("@/api/onboardingNotifications", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/onboardingNotifications")>()),

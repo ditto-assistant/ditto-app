@@ -68,7 +68,7 @@ vi.mock("@/api/onboardingNotifications", async (original) => ({
   postOnboardingNotification: notifMocks.post,
 }))
 vi.mock("@/hooks/useConversationHistory", () => ({
-  useConversationHistory: () => ({
+  useOptionalConversationHistory: () => ({
     invalidateConversation: notifMocks.invalidateConversation,
   }),
 }))
@@ -340,19 +340,26 @@ describe("ConversationalOnboardingController finishing setup", () => {
 
   it("delivers encryption offer (and settles if unavailable) for legacy accounts resuming mid-setup without encryption or agents", async () => {
     setTestFlags({ inbox_first_setup: true })
-    notifMocks.post.mockRejectedValueOnce(new DittoHTTPError(404, "not found"))
-    patch.mutate.mockImplementationOnce(async (body) => {
-      const next = (body as { steps?: Steps }).steps
-      if (next) setSteps((prev) => ({ ...prev, ...next }))
+    const posted = Promise.withResolvers<string>()
+    const completed = Promise.withResolvers<void>()
+    notifMocks.post.mockImplementationOnce(async (kind: string) => {
+      posted.resolve(kind)
+      throw new DittoHTTPError(404, "not found")
+    })
+    patch.mutate.mockImplementation(async (body) => {
+      const patchBody = body as { steps?: Steps; completed?: boolean }
+      if (patchBody.steps) {
+        setSteps((prev) => ({ ...prev, ...patchBody.steps }))
+      }
+      if (patchBody.completed) completed.resolve()
       return {}
     })
     setSteps({ terms: "completed", inbox: "completed" })
     const view = mount()
     flush()
-    await vi.waitFor(() =>
-      expect(notifMocks.post).toHaveBeenCalledExactlyOnceWith(ENCRYPTION_OFFER)
-    )
-    await vi.waitFor(() => expect(finished()).toBe(1))
+    expect(await posted.promise).toBe(ENCRYPTION_OFFER)
+    await completed.promise
+    expect(finished()).toBe(1)
     expect(patch.mutate).toHaveBeenCalledWith({
       steps: { encryption: "skipped" },
     })

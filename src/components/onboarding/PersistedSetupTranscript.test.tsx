@@ -15,11 +15,21 @@ vi.mock("@/hooks/useAuth", () => ({
 const profileState = vi.hoisted(() => ({
   profile: undefined as OnboardingProfile | undefined,
   unavailable: false,
+  termsAcceptedAt: null as string | null,
 }))
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   useOnboardingProfile: () => ({
     profile: () => profileState.profile,
     unavailable: () => profileState.unavailable,
+  }),
+}))
+vi.mock("@/hooks/useTermsOfService", () => ({
+  useTermsOfService: () => ({
+    get status() {
+      return profileState.termsAcceptedAt
+        ? { accepted_at: profileState.termsAcceptedAt }
+        : undefined
+    },
   }),
 }))
 
@@ -45,6 +55,7 @@ describe("PersistedSetupTranscript", () => {
     setTestFlags({ inbox_first_setup: true })
     profileState.profile = undefined
     profileState.unavailable = false
+    profileState.termsAcceptedAt = null
   })
 
   it("renders nothing for accounts that did not go through conversational chat consent", () => {
@@ -130,13 +141,22 @@ describe("PersistedSetupTranscript", () => {
       Date.now() - 48 * 60 * 60 * 1000
     ).toISOString()
     profileState.profile = staleProfile
-    render(() => <PersistedSetupTranscript />)
+    const second = render(() => <PersistedSetupTranscript />)
     expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
       "Thanks! Ask me anything to get started."
     )
     expect(
       screen.getByTestId("persisted-setup-transcript").textContent
     ).not.toContain("Can I help with your email or calendar?")
+    second.unmount()
+
+    // A recent Terms acceptance keeps a freshly started setup non-stale even if
+    // the profile row was created earlier by a landing visit.
+    profileState.termsAcceptedAt = new Date().toISOString()
+    render(() => <PersistedSetupTranscript />)
+    expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
+      "Thanks! Can I help with your email or calendar?"
+    )
   })
 
   it("keeps the user's No, I'm good reply when email/calendar was declined", () => {

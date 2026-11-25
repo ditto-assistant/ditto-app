@@ -12,7 +12,7 @@ import {
   patchOnboardingProfile,
 } from "@/api/onboardingProfile"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useOptionalConversationHistory } from "@/hooks/useConversationHistory"
 import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -72,7 +72,7 @@ export default function ConversationalOnboardingController(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
-  const conversation = useConversationHistory()
+  const conversation = useOptionalConversationHistory()
   const aiConsent = useAIDataConsent()
   // The setup chat (and its keys card) ships behind its flag.
   const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
@@ -249,7 +249,7 @@ export default function ConversationalOnboardingController(props: {
           uid: () => untrack(() => props.uid),
           save: (body) => patch.mutate(body),
           delivered: (delivery) =>
-            conversation.invalidateConversation(delivery.threadId || "main"),
+            conversation?.invalidateConversation(delivery.threadId || "main"),
         },
         {
           then: ENCRYPTION_OFFER,

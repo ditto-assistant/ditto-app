@@ -15,6 +15,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import { SETUP_APPS_STEP } from "@/lib/conversationalOnboarding"
 import { useSetupSteps } from "./conversationalOnboardingState"
+import { reportSetupWrite } from "./reportSetupWrite"
 import {
   answerSetupStep,
   type SetupFollowUp,
@@ -221,9 +222,20 @@ export default function InboxFirstSetup() {
                         return
                       }
                       if (Object.keys(extraSteps).length > 0) {
-                        void patch
-                          .mutate({ steps: extraSteps })
-                          .catch(() => undefined)
+                        const uid = user()?.uid
+                        if (uid) {
+                          const body = { steps: extraSteps }
+                          reportSetupWrite(
+                            patch.mutate(body),
+                            body,
+                            t,
+                            {
+                              operation: t(msg("Couldn't save your answer")),
+                              where: FOLLOW_UP.connected.where,
+                            },
+                            { uid, current: () => user()?.uid }
+                          )
+                        }
                       }
                     }
                   )

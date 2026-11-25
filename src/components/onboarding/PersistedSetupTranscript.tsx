@@ -4,6 +4,7 @@ import { BrandIcon } from "@/components/shell/Brand"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
+import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { T } from "@/i18n"
 import {
   CONVERSATIONAL_ONBOARDING_MARKER,
@@ -33,6 +34,7 @@ import "./conversationalWelcome.css"
 export default function PersistedSetupTranscript() {
   const { user } = useAuth()
   const profile = useOnboardingProfile()
+  const tos = useTermsOfService()
   const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
 
   const effective = () => {
@@ -59,7 +61,7 @@ export default function PersistedSetupTranscript() {
     if (!setupChat() || current.finished) return false
     return !setupStale({
       startedAt: current.startedAt,
-      termsAcceptedAt: null,
+      termsAcceptedAt: tos.status?.accepted_at,
       now: Date.now(),
     })
   }
