@@ -116,7 +116,9 @@ export function activeBackgroundTask(
   graphId?: string | null
 ): BackgroundTaskStatusState | null {
   const entry = statusByScope()[scopeKey(graphId, sessionId)]
-  return entry && entry.activeCount > 0 ? entry : null
+  if (!entry || entry.activeCount <= 0) return null
+  if (Date.now() - entry.updatedAt >= STALE_BACKGROUND_TASK_MS) return null
+  return entry
 }
 
 export function resetBackgroundTaskStatus(): void {

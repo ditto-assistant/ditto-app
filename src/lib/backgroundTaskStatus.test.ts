@@ -97,6 +97,24 @@ describe("backgroundTaskStatus", () => {
     expect(activeBackgroundTask("thread-1", "kg-a")).toBeNull()
   })
 
+  it("ignores an expired entry on read even if browser timer throttling delayed the callback", () => {
+    const start = 1_700_000_000_000
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(start)
+    try {
+      recordBackgroundTaskStatus("thread-1", "kg-a", {
+        activeCount: 1,
+        label: "Checking deploy",
+      })
+      flush()
+      expect(activeBackgroundTask("thread-1", "kg-a")).not.toBeNull()
+
+      nowSpy.mockReturnValue(start + STALE_BACKGROUND_TASK_MS)
+      expect(activeBackgroundTask("thread-1", "kg-a")).toBeNull()
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
   it("resolves graph scope from payload or metadata when top-level graphID is omitted", () => {
     const fromData = ChatSocketEventSchema.parse({
       type: "background.task.status",
