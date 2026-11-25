@@ -718,33 +718,33 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 autoModel.setLevel(level)
               }}
             />
-            <Show when={teeOnly()}>
-              <div
-                class="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground"
-                role="status"
-              >
-                <span class="flex min-w-0 items-center gap-1.5">
-                  <ShieldCheck
-                    class="size-3.5 shrink-0 text-primary"
-                    aria-hidden="true"
-                  />
-                  <span class="truncate">
-                    <T>TEE-only mode active</T>
-                  </span>
+          </Show>
+          <Show when={teeOnly()}>
+            <div
+              class="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground"
+              role="status"
+            >
+              <span class="flex min-w-0 items-center gap-1.5">
+                <ShieldCheck
+                  class="size-3.5 shrink-0 text-primary"
+                  aria-hidden="true"
+                />
+                <span class="truncate">
+                  <T>TEE-only mode active</T>
                 </span>
-                <button
-                  type="button"
-                  class="shrink-0 font-medium text-primary hover:underline"
-                  onClick={() => {
-                    props.onClose()
-                    requestSettings()
-                    setSettingsSurfaceTab("models")
-                  }}
-                >
-                  <T>Settings</T>
-                </button>
-              </div>
-            </Show>
+              </span>
+              <button
+                type="button"
+                class="shrink-0 font-medium text-primary hover:underline"
+                onClick={() => {
+                  props.onClose()
+                  requestSettings()
+                  setSettingsSurfaceTab("models")
+                }}
+              >
+                <T>Settings</T>
+              </button>
+            </div>
           </Show>
           <Show when={!resourceBilling.snapshot()}>
             <p class="text-sm" role="status">

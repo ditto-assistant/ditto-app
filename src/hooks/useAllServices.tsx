@@ -368,6 +368,14 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         fallbackPromptModelsForActiveCatalog().length > 0
       )
     }
+    if (isTeeOnly()) {
+      return (
+        (isCatalogEnabled("gm") &&
+          hasPageModels(settledQueryData(gmModelsQuery))) ||
+        (isCatalogEnabled("chutes") &&
+          hasPageModels(settledQueryData(chutesModelsQuery)))
+      )
+    }
     return (
       hasPageItems(settledQueryData(modelsQuery)) ||
       hasPageModels(settledQueryData(openRouterModelsQuery)) ||
