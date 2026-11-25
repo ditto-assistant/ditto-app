@@ -3695,6 +3695,18 @@ describe("ConnectorChatSurface @mentions", () => {
       "Loading"
     )
   })
+
+  it("shows the loading row during cached refetches when no cached match exists", () => {
+    mocks.participantsPending = false
+    mocks.participantsFetching = true
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("@zzz")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+    expect(screen.getByTestId("mention-picker-loading").textContent).toContain(
+      "Loading"
+    )
+  })
 })
 
 /**

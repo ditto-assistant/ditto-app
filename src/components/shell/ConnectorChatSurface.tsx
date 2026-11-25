@@ -4886,7 +4886,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       !local() &&
       activeMention() !== null &&
       mentionsRequested() &&
-      participants.isPending &&
       participants.isFetching
   )
 
