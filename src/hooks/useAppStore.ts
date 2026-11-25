@@ -17,8 +17,10 @@ import {
   revokeGraphShare,
   setGraphKeyThreads,
   shareGraph,
+  SpacePrivacySettingsSchema,
   StoreAppsResponseSchema,
   updateGraphKeyTools,
+  updateSpacePrivacySettings,
 } from "@/api/appStore"
 import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
@@ -174,6 +176,43 @@ export function useRevokeGraphShare(appId: Accessor<string>) {
       queryClient.invalidateQueries({ queryKey: ["graphShares", appId()] }),
     onError: (e: Error) =>
       toast.error(e.message || t(msg("Failed to update sharing"))),
+  }))
+}
+
+export function useSpacePrivacySettings(appId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: () => ["spacePrivacySettings", appId()],
+    url: () => `/api/v5/graphs/${encodeURIComponent(appId())}/settings`,
+    schema: SpacePrivacySettingsSchema,
+    enabled: () => appId().length > 0,
+    staleTime: 15 * 1000,
+  })
+}
+
+export function useUpdateSpacePrivacySettings(appId: Accessor<string>) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation(() => ({
+    mutationFn: async (patch: {
+      adminCanViewPrivateThreads?: boolean
+      privateMemberThreads?: boolean
+    }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await updateSpacePrivacySettings(appId(), patch)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: (next) => {
+      queryClient.setQueryData(["spacePrivacySettings", appId()], next)
+      queryClient.invalidateQueries({
+        queryKey: ["spacePrivacySettings", appId()],
+      })
+    },
+    onError: (e: Error) =>
+      toast.error(
+        e.message || t(msg("Failed to update Space privacy settings"))
+      ),
   }))
 }
 

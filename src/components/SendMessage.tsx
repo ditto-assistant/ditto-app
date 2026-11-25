@@ -15,10 +15,11 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
 import {
-  activeGraphTargetMatches,
+  activeGraphCanChat,
+  chatableActiveGraphTarget,
+  chatableActiveGraphTargetMatches,
   useActiveGraphKgID,
   useActiveGraphState,
-  writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
 import {
   missingSpaceReason,
@@ -850,7 +851,7 @@ export default function SendMessage(props: SendMessageProps) {
           return t(msg("Workspace is unavailable"))
       }
     }
-    if (!graph.canWrite) return t(msg("Read-only workspace"))
+    if (!activeGraphCanChat(graph)) return t(msg("Read-only workspace"))
     return null
   }
   // images/documents/audios are provided by ComposeContext (not local signals)
@@ -1975,7 +1976,7 @@ export default function SendMessage(props: SendMessageProps) {
   const canUseThreadQueue = () => {
     const uid = authUser()?.uid
     const graph = activeGraph()
-    return !!uid && graph.ready && graph.canWrite
+    return !!uid && graph.ready && activeGraphCanChat(graph)
   }
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
@@ -5073,11 +5074,11 @@ export default function SendMessage(props: SendMessageProps) {
     // MAIN graph instead of the company/dedicated graph they're viewing. Block
     // until the kgID is authoritative. (See useActiveGraph.ts tri-state note.)
     const graph = activeGraph()
-    const target = writableActiveGraphTarget(graph)
+    const target = chatableActiveGraphTarget(graph)
     if (!target) {
       if (graph.status === "loading") {
         toast.info(t(msg("Loading your workspace — try again in a moment.")))
-      } else if (graph.ready && !graph.canWrite) {
+      } else if (graph.ready && !activeGraphCanChat(graph)) {
         toast.error(
           t(msg("This workspace is read-only. Switch workspaces to send."))
         )
@@ -5300,7 +5301,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
         if (
           !sameSubmissionAccount() ||
-          !activeGraphTargetMatches(target, activeGraph()) ||
+          !chatableActiveGraphTargetMatches(target, activeGraph()) ||
           pendingAgentThread() !== pendingAgent
         ) {
           // Nothing was sent. The draft is still in the composer unless the
@@ -5390,7 +5391,7 @@ export default function SendMessage(props: SendMessageProps) {
         const ensured = await ensureSpaceMain(userID, target.kgID)
         if (
           !sameSubmissionAccount() ||
-          !activeGraphTargetMatches(target, activeGraph()) ||
+          !chatableActiveGraphTargetMatches(target, activeGraph()) ||
           activeThreadId() !== resolvingThread ||
           pendingAgentThread() !== resolvingDraft
         ) {
@@ -5548,7 +5549,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
         if (
           !sameSubmissionAccount() ||
-          !activeGraphTargetMatches(target, activeGraph()) ||
+          !chatableActiveGraphTargetMatches(target, activeGraph()) ||
           pendingAgentThread() !== pendingAgent
         ) {
           return {
@@ -5668,7 +5669,7 @@ export default function SendMessage(props: SendMessageProps) {
       try {
         if (
           !sameSubmissionScope() ||
-          !activeGraphTargetMatches(target, activeGraph())
+          !chatableActiveGraphTargetMatches(target, activeGraph())
         )
           throw new WorkspaceChangedDuringSubmitError()
         const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -5690,7 +5691,7 @@ export default function SendMessage(props: SendMessageProps) {
         // abort before deleting an edited pair / clearing the draft / sending.
         if (
           !sameSubmissionScope() ||
-          !activeGraphTargetMatches(target, activeGraph())
+          !chatableActiveGraphTargetMatches(target, activeGraph())
         ) {
           throw new WorkspaceChangedDuringSubmitError()
         }
@@ -5995,7 +5996,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
         if (
           !sameSubmissionScope() ||
-          !activeGraphTargetMatches(target, activeGraph())
+          !chatableActiveGraphTargetMatches(target, activeGraph())
         ) {
           throw new WorkspaceChangedDuringSubmitError()
         }

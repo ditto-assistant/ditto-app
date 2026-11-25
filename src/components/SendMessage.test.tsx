@@ -958,6 +958,9 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => agentThreads.kgID ?? "",
   useActiveGraphState: () => () => mockActiveGraph.state,
+  activeGraphCanChat: (
+    graph: typeof mockActiveGraph.state & { canChat?: boolean }
+  ) => graph.canChat ?? graph.canWrite,
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
       ? { alias: graph.alias, kgID: graph.kgID, label: graph.label }
@@ -968,6 +971,20 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   ) =>
     graph.ready &&
     graph.canWrite &&
+    graph.alias === target.alias &&
+    graph.kgID === target.kgID,
+  chatableActiveGraphTarget: (
+    graph: typeof mockActiveGraph.state & { canChat?: boolean }
+  ) =>
+    graph.ready && (graph.canChat ?? graph.canWrite)
+      ? { alias: graph.alias, kgID: graph.kgID, label: graph.label }
+      : null,
+  chatableActiveGraphTargetMatches: (
+    target: { alias: string; kgID: string },
+    graph: typeof mockActiveGraph.state & { canChat?: boolean }
+  ) =>
+    graph.ready &&
+    (graph.canChat ?? graph.canWrite) &&
     graph.alias === target.alias &&
     graph.kgID === target.kgID,
 }))
