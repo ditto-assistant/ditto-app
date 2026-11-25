@@ -72,6 +72,7 @@ import {
   connectorMessageEventUpdates,
   connectorTypingEventNotices,
   createQueryInvalidationQueue,
+  eventGraphID,
   finalizedEventScope,
   invalidateConnectorQuery,
   isPairFinalizedEvent,
@@ -515,7 +516,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           const sessionID =
             streamSessionIDForEvent(event) || event.threadID || event.agentID
           if (sessionID) {
-            recordBackgroundTaskStatus(sessionID, event.graphID, event.data)
+            recordBackgroundTaskStatus(
+              sessionID,
+              eventGraphID(event),
+              event.data
+            )
           }
           return
         }
