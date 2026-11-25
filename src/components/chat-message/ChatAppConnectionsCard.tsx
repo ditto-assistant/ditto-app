@@ -128,7 +128,7 @@ export function ChatAppConnectionsCard(props: {
       <Show when={inOnboarding()} fallback={<CardBody {...props} />}>
         <OptionalLazyBoundary
           name="ChatAppSetupProvider"
-          fallback={<CardBody {...props} />}
+          fallback={<CardBody {...props} setupLoading />}
         >
           <Loading fallback={<CardBody {...props} setupLoading />}>
             <ChatAppSetupProvider>
