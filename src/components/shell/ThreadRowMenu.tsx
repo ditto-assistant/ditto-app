@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { BrandIcon } from "@/components/shell/Brand"
+import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { useSaveAsWorkflow } from "@/components/chat-message/useSaveAsWorkflow"
 import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
@@ -145,25 +146,27 @@ export default function ThreadRowMenu(props: {
   const togglePinned = async () => {
     const pinned = !props.session.pinned
     const sessionId = props.session.id
-    const scope = captureThreadWriteScope?.()
-    const expectedSeq =
-      pinWriteSequence !== undefined ? pinWriteSequence(sessionId) + 1 : null
-    const isCurrentWrite = () =>
-      (!scope || scope.inScope()) &&
-      (expectedSeq === null || pinWriteSequence?.(sessionId) === expectedSeq)
+    const guard = createPinWriteGuard({
+      sessionId,
+      captureThreadWriteScope,
+      pinWriteSequence,
+      isSupersededPinError,
+    })
     const errorToastId = `thread-pin-error-${sessionId}`
     clearLocalPinError()
     toast.dismiss?.(errorToastId)
     try {
-      await updateThread(sessionId, { pinned })
-      if (!isCurrentWrite()) return
+      const req = updateThread(sessionId, { pinned })
+      guard.trackRequest()
+      await req
+      if (!guard.isCurrent()) return
       track("threads", {
         action: pinned ? "pin" : "unpin",
         entry: "v2_sidebar",
       })
       toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
     } catch (error) {
-      if (isSupersededPinError?.(error) || !isCurrentWrite()) return
+      if (guard.shouldIgnoreError(error)) return
       const message = pinned
         ? t(msg("Pin did not stick. Try again."))
         : t(msg("Unpin did not stick. Try again."))

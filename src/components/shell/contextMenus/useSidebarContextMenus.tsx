@@ -7,6 +7,7 @@ import { type Session, SessionSchema } from "@/api/sessions"
 import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import { BrandIcon } from "@/components/shell/Brand"
 import { APP_LABELS } from "@/components/shell/agentPane"
+import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
   type ContextMenuEntry,
@@ -529,27 +530,26 @@ export function useSidebarContextMenus() {
 
     const togglePinned = async () => {
       const pinned = !session.pinned
-      const scope = deps.threads.captureThreadWriteScope()
-      const expectedSeq =
-        deps.threads.pinWriteSequence !== undefined
-          ? deps.threads.pinWriteSequence(session.id) + 1
-          : null
-      const isCurrentWrite = () =>
-        (!scope || scope.inScope()) &&
-        (expectedSeq === null ||
-          deps.threads.pinWriteSequence?.(session.id) === expectedSeq)
+      const guard = createPinWriteGuard({
+        sessionId: session.id,
+        captureThreadWriteScope: deps.threads.captureThreadWriteScope,
+        pinWriteSequence: deps.threads.pinWriteSequence,
+        isSupersededPinError,
+      })
       const errorToastId = `thread-pin-error-${session.id}`
       toast.dismiss?.(errorToastId)
       try {
-        await deps.threads.updateThread(session.id, { pinned })
-        if (!isCurrentWrite()) return
+        const req = deps.threads.updateThread(session.id, { pinned })
+        guard.trackRequest()
+        await req
+        if (!guard.isCurrent()) return
         track("threads", {
           action: pinned ? "pin" : "unpin",
           entry: "v2_context_menu",
         })
         toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
       } catch (error) {
-        if (isSupersededPinError?.(error) || !isCurrentWrite()) return
+        if (guard.shouldIgnoreError(error)) return
         toast.error(
           pinned
             ? t(msg("Pin did not stick. Try again."))

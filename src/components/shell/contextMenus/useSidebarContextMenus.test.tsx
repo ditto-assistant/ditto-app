@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -22,6 +28,8 @@ const markAllSidebarRead = vi.fn(async () => ({
 }))
 const markSidebarThreadRead = vi.fn(async () => true)
 const updateThread = vi.fn(async () => {})
+let pinWriteSeq = 0
+let captureScopeReturnsUndefined = false
 const openSettings = vi.fn()
 const openMemories = vi.fn()
 const openArchive = vi.fn()
@@ -44,14 +52,18 @@ vi.mock("@/hooks/useThreads", () => ({
     markSidebarThreadRead,
     markAllSidebarRead,
     updateThread,
+    pinWriteSequence: () => pinWriteSeq,
     registerThreadMetadata: vi.fn(),
     setEditingSession: vi.fn(),
-    captureThreadWriteScope: () => ({
-      uid: "u1",
-      kgID: "",
-      inScope: () => true,
-      patch: vi.fn(),
-    }),
+    captureThreadWriteScope: () =>
+      captureScopeReturnsUndefined
+        ? undefined
+        : {
+            uid: "u1",
+            kgID: "",
+            inScope: () => true,
+            patch: vi.fn(),
+          },
   }),
 }))
 
@@ -157,6 +169,8 @@ const sampleConnectorSession: Session = {
 describe("useSidebarContextMenus", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    pinWriteSeq = 0
+    captureScopeReturnsUndefined = false
   })
 
   afterEach(() => {
@@ -394,5 +408,74 @@ describe("useSidebarContextMenus", () => {
       focusField: "name",
     })
     closeCustomizeAgentModal()
+  })
+
+  it("reports a pin failure when updateThread rejects before advancing pinWriteSequence", async () => {
+    const { toast } = await import("@/lib/toast")
+    captureScopeReturnsUndefined = true
+    updateThread.mockRejectedValueOnce(
+      new Error("Workspace scope is not resolved")
+    )
+    renderHarness()
+
+    fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+      clientX: 120,
+      clientY: 200,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Pin did not stick. Try again.",
+        {
+          id: "thread-pin-error-slack-general",
+        }
+      )
+    )
+  })
+
+  it("suppresses stale error toasts when a newer pin write supersedes the first", async () => {
+    const { toast } = await import("@/lib/toast")
+    const pending: Array<{
+      resolve: () => void
+      reject: (error: Error) => void
+    }> = []
+    updateThread.mockImplementation(() => {
+      pinWriteSeq += 1
+      return new Promise<void>((resolve, reject) => {
+        pending.push({ resolve, reject })
+      })
+    })
+    renderHarness()
+
+    fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+      clientX: 120,
+      clientY: 200,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+
+    fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+      clientX: 120,
+      clientY: 200,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+    expect(pending).toHaveLength(2)
+
+    pending[0]!.reject(new Error("stale PATCH 500"))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(toast.error).not.toHaveBeenCalled()
+
+    pending[1]!.resolve()
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Chat pinned")
+    )
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })

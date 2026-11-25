@@ -479,6 +479,7 @@ describe("ThreadRowMenu", () => {
     await openMenu()
     fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
     flush()
+    await openMenu()
     fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
     flush()
     expect(pending).toHaveLength(2)
@@ -496,5 +497,24 @@ describe("ThreadRowMenu", () => {
       expect(toast.success).toHaveBeenCalledWith("Chat pinned")
     )
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("reports a pin failure when updateThread rejects before advancing pinWriteSequence", async () => {
+    const { toast } = await import("@/lib/toast")
+    mocks.pinWriteSequence = () => 0
+    mocks.updateThread.mockRejectedValueOnce(
+      new Error("Workspace scope is not resolved")
+    )
+    render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
+
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Pin did not stick. Try again.")
+    expect(toast.error).toHaveBeenCalledWith("Pin did not stick. Try again.", {
+      id: "thread-pin-error-thread-1",
+    })
   })
 })
