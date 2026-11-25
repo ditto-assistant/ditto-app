@@ -114,14 +114,18 @@ const ChatFeedFallback: Component<{
   const autoRecovering = outdated && !recentlyAutoReloaded()
   const initialResetKey = untrack(() => props.resetKey)
 
-  onSettled(() => {
-    if (autoRecovering) return
+  const reportChatFeedError = () => {
     console.error("[ChatFeedErrorBoundary]", error)
     track("error", {
       component: "ChatFeed",
       error_type: analyticsErrorType(error),
       outdated,
     })
+  }
+
+  onSettled(() => {
+    if (autoRecovering) return
+    reportChatFeedError()
   })
 
   createEffect(
@@ -135,7 +139,11 @@ const ChatFeedFallback: Component<{
 
   if (autoRecovering) {
     return (
-      <AppUpdatingScreen component="ChatFeed" class="h-full min-h-[240px]" />
+      <AppUpdatingScreen
+        component="ChatFeed"
+        class="h-full min-h-[240px]"
+        onStuck={reportChatFeedError}
+      />
     )
   }
 

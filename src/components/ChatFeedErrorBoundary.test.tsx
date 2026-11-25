@@ -86,6 +86,32 @@ describe("ChatFeedErrorBoundary", () => {
     expect(events().find((e) => "error_type" in e)).toBeUndefined()
   })
 
+  it("reports original error details when stale-chunk auto-recovery cannot proceed", async () => {
+    mocks.recoverFromBrokenBuild.mockReturnValue(false)
+    const StaleSurface = lazy(() =>
+      Promise.reject(new TypeError(CHUNK_ERROR_MSG))
+    )
+
+    render(() => (
+      <ChatFeedErrorBoundary resetKey="personal:main:files">
+        <Loading fallback={<p>loading surface</p>}>
+          <StaleSurface />
+        </Loading>
+      </ChatFeedErrorBoundary>
+    ))
+
+    await screen.findByText("Ditto couldn’t finish updating")
+    expect(events()).toContainEqual({
+      component: "ChatFeed",
+      action: "auto_update",
+    })
+    expect(events()).toContainEqual({
+      component: "ChatFeed",
+      error_type: "TypeError",
+      outdated: true,
+    })
+  })
+
   it("offers a full cache-clearing reload instead of looping when recently auto-reloaded", async () => {
     sessionStorage.setItem("ditto:chunkAutoReloadAt", String(Date.now()))
     const resetCachedBuild = vi.fn()

@@ -77,12 +77,17 @@ export function reloadLatestBuild() {
 export function AppUpdatingScreen(props: {
   component?: string
   class?: string
+  onStuck?: () => void
 }) {
   const t = useT()
   // Which boundary recovered, so router and app-root recoveries are counted
   // apart (the app root catches a missing app-shell chunk).
   const component = props.component ?? "Router"
   const [stuck, setStuck] = createSignal(false)
+  const markStuck = () => {
+    setStuck(true)
+    props.onStuck?.()
+  }
   onSettled(() => {
     // A stale-chunk auto-update is a RECOVERY, not a crash, and it is invisible
     // to the user (a flash, then the app works). Counting it separately is what
@@ -101,10 +106,10 @@ export function AppUpdatingScreen(props: {
     if (!recoverFromBrokenBuild("stale chunk import failed")) {
       // Out of automatic attempts: say so and offer the button, instead of a
       // spinner that waits for a reload that is never coming.
-      setStuck(true)
+      markStuck()
       return
     }
-    const timer = setTimeout(() => setStuck(true), UPDATING_STUCK_AFTER_MS)
+    const timer = setTimeout(markStuck, UPDATING_STUCK_AFTER_MS)
     return () => clearTimeout(timer)
   })
   return (
