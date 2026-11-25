@@ -328,13 +328,17 @@ const sanitizeStyledHtmlNode = (node: Node): string => {
     const id = node.dataset.dittoId
     if (["artifact", "memory", "subject"].includes(kind ?? "") && id) {
       const label = node.querySelector("[data-ditto-link-label]")
+      const labelHtml = label
+        ? Array.from(label.childNodes).map(sanitizeStyledHtmlNode).join("")
+        : children
+      if (dittoLinksDisabled) {
+        return labelHtml
+      }
       return renderDittoLinkButton({
         kind: kind as DittoLinkKind,
         id,
         agentId: kind === "artifact" ? node.dataset.agentid : undefined,
-        text: label
-          ? Array.from(label.childNodes).map(sanitizeStyledHtmlNode).join("")
-          : children,
+        text: labelHtml,
         title: node.getAttribute("title"),
       })
     }
@@ -353,6 +357,9 @@ const sanitizeStyledHtmlNode = (node: Node): string => {
     const title = node.getAttribute("title")
     const dittoLink = parseDittoLink(href)
     if (dittoLink) {
+      if (dittoLinksDisabled) {
+        return children
+      }
       return renderDittoLinkButton({ ...dittoLink, text: children, title })
     }
     if (!href || !isSafeLinkHref(href)) return children
@@ -633,6 +640,20 @@ export const isSafeLinkHref = (href: string) =>
 export const isSafeImageSrc = (src: string) =>
   isSafeUrl(src, allowedImageSchemes)
 
+// Scoped toggle mirroring `withMath` so signed-out local surfaces render
+// Ditto artifact/memory/subject links as non-interactive text instead of
+// focusable buttons whose cloud viewers are unavailable.
+let dittoLinksDisabled = false
+const withDittoLinksDisabled = <T,>(run: () => T): T => {
+  const previous = dittoLinksDisabled
+  dittoLinksDisabled = true
+  try {
+    return run()
+  } finally {
+    dittoLinksDisabled = previous
+  }
+}
+
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
   gfm: true,
@@ -694,13 +715,17 @@ marked.use({
         const id = contextMention[2] ?? ""
         const display = resolveContextMentionDisplay(kind, id)
         const fileId = kind === "artifact" ? artifactMentionId(id) : null
-        if (fileId)
+        if (fileId) {
+          if (dittoLinksDisabled) {
+            return `<span class="context-mention integration-mention integration-mention-artifact">${escapeHtml("Attached file")}</span>`
+          }
           return renderDittoLinkButton({
             kind: "artifact",
             id: fileId,
             text: "Attached file",
             extraAttributes: `data-context-file-id="${fileId}"`,
           })
+        }
         const label = escapeHtml(display.label)
         const accessibleLabel = escapeHtmlAttribute(display.accessibleLabel)
         const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
@@ -708,7 +733,7 @@ marked.use({
         // linked turn's title once the share is read.
         // A memory id that is not a share id cannot be a link; render it as
         // a plain mention rather than letting the generic branch link it.
-        if (kind === "memory" && !isShareId(id))
+        if (kind === "memory" && (!isShareId(id) || dittoLinksDisabled))
           return `<span class="context-mention integration-mention integration-mention-memory" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
         if (kind === "memory" && display.href)
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention memory-mention" data-memory-share-id="${id}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></a>`
@@ -720,6 +745,9 @@ marked.use({
       }
       const dittoLink = parseDittoLink(href)
       if (dittoLink) {
+        if (dittoLinksDisabled) {
+          return `<span class="ditto-link-text">${renderLinkText(text)}</span>`
+        }
         return renderDittoLinkButton({
           kind: dittoLink.kind,
           id: dittoLink.id,
@@ -831,7 +859,8 @@ const streamingTables: StreamingTable[] = []
 export const renderMarkdownBlocks = (
   source: string,
   math = false,
-  streaming = false
+  streaming = false,
+  disableDittoLinks = false
 ) => {
   const run = () => {
     const preprocessed = decorateContextMentionsForMarkdown(
@@ -845,6 +874,7 @@ export const renderMarkdownBlocks = (
       ? JSON.stringify(tokens.links)
       : ""
     const mode = math ? (mathRendererReady() ? "math+" : "math") : "plain"
+    const dittoMode = disableDittoLinks ? "nolinks" : "links"
     // A branded connector's mention draws as its app once its server list
     // has loaded; a block rendered before that renders again.
     const brands = /ditto-context:\/\/mcp_server\//.test(preprocessed)
@@ -859,7 +889,7 @@ export const renderMarkdownBlocks = (
           growing = index
           break
         }
-    const context = `${mode}\u0000${brands}\u0000${links}`
+    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}`
     // The growing table with the rows it gained since it was last rendered.
     const renderTable = (table: Tokens.Table, index: number) => {
       const at = streamingTables.findIndex(
@@ -925,7 +955,9 @@ export const renderMarkdownBlocks = (
       )
     })
   }
-  return math ? withMath(run) : run()
+  const runWithLinks = () =>
+    disableDittoLinks ? withDittoLinksDisabled(run) : run()
+  return math ? withMath(runWithLinks) : runWithLinks()
 }
 
 const markLoadedMarkdownImage = (event: Event) => {
@@ -1072,7 +1104,12 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
     const source = parseSource()
     if (!source) return [] as string[]
     const markdown = props.streaming ? closeStreamingMarkdown(source) : source
-    return renderMarkdownBlocks(markdown, !!props.math, !!props.streaming)
+    return renderMarkdownBlocks(
+      markdown,
+      !!props.math,
+      !!props.streaming,
+      !!props.disableDittoLinks
+    )
   })
   let contentElement: HTMLDivElement | undefined
   const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>
