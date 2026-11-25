@@ -74,6 +74,8 @@ export const AgentEmailSection: Component<{ agentId: string }> = (props) => {
   const [testSubject, setTestSubject] = createSignal("")
   const [testBody, setTestBody] = createSignal("")
 
+  // SolidJS v2 createEffect(compute, effect): compute tracks reactive inputs
+  // and passes the snapshot to the effect callback (second argument).
   let seededKey: string | undefined
   createEffect(
     () => {

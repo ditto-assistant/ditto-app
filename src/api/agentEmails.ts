@@ -19,7 +19,7 @@ export type AgentEmailPolicy = z.infer<typeof AgentEmailPolicySchema>
 
 export const AgentEmailQuotaSchema = z.object({
   used: z.number().int().nonnegative().default(0),
-  limit: z.number().int().default(0),
+  limit: z.number().int().default(-1),
   planKey: z.string().optional().default(""),
 })
 export type AgentEmailQuota = z.infer<typeof AgentEmailQuotaSchema>

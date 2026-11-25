@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
@@ -228,19 +229,23 @@ describe("AgentEmailSection", () => {
   it("supports allowlist entry during creation and sends status-only PATCH on pause", async () => {
     renderSection()
     await waitFor(() =>
-      expect(screen.getByTestId("agent-email-create-btn")).toBeTruthy()
+      expect(screen.getByTestId("agent-email-preview").textContent).toBe(
+        "research@peyton.agents.heyditto.ai"
+      )
     )
 
     fireEvent.change(screen.getByLabelText("Who can email this agent"), {
       target: { value: "allowlist" },
     })
-    const allowlistInput = await waitFor(() =>
+    flush()
+    const allowlistInput = (await waitFor(() =>
       screen.getByLabelText("Approved addresses or @domains (one per line)")
-    )
-    fireEvent.input(allowlistInput, {
-      target: { value: "teammate@omniaura.ai" },
-    })
+    )) as HTMLTextAreaElement
+    allowlistInput.value = "teammate@omniaura.ai"
+    fireEvent.input(allowlistInput)
+    flush()
     fireEvent.click(screen.getByTestId("agent-email-create-btn"))
+    flush()
 
     await waitFor(() =>
       expect(screen.getByTestId("agent-email-address").textContent).toBe(
@@ -257,12 +262,52 @@ describe("AgentEmailSection", () => {
     fireEvent.change(screen.getByLabelText("Who can email this agent"), {
       target: { value: "anyone" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Pause" }))
+    flush()
 
     await waitFor(() =>
       expect(requests.some((r) => r.method === "PATCH")).toBe(true)
     )
     const patchReq = requests.find((r) => r.method === "PATCH")
     expect(patchReq?.body).toEqual({ status: "paused" })
+  })
+
+  it("seeds existing email policy, allowlist, and auto-reply into the edit form", async () => {
+    state.email = {
+      id: "em-existing",
+      agentId: "main",
+      subdomain: "peyton",
+      localPart: "chief",
+      domain: "agents.heyditto.ai",
+      address: "chief@peyton.agents.heyditto.ai",
+      displayName: "Main Ditto",
+      senderPolicy: "allowlist",
+      allowlist: ["alice@omniaura.ai", "@omniaura.ai"],
+      autoReplyEnabled: true,
+      status: "active",
+      pauseReason: "",
+      dailySendLimit: 50,
+      bounceCount: 0,
+      complaintCount: 0,
+      createdAt: "2026-11-25T08:00:00Z",
+      updatedAt: "2026-11-25T08:00:00Z",
+    }
+    state.used = 1
+    renderSection()
+
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-email-address").textContent).toBe(
+        "chief@peyton.agents.heyditto.ai"
+      )
+    )
+    expect(
+      (screen.getByLabelText("Who can email this agent") as HTMLSelectElement)
+        .value
+    ).toBe("allowlist")
+    const allowlistField = (await waitFor(() =>
+      screen.getByLabelText("Approved addresses or @domains (one per line)")
+    )) as HTMLTextAreaElement
+    expect(allowlistField.value).toBe("alice@omniaura.ai\n@omniaura.ai")
   })
 })
