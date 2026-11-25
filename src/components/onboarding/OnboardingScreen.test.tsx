@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   handle: "",
   openAgent: vi.fn(),
   uid: (() => "fresh") as () => string,
+  settled: (() => true) as () => boolean,
 }))
 
 vi.mock(
@@ -83,7 +84,7 @@ vi.mock("@/hooks/useTermsOfService", () => ({
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   useOnboardingProfile: () => ({
     profile: () => mocks.profile,
-    settled: () => true,
+    settled: () => mocks.settled(),
     unavailable: () => false,
   }),
   usePatchOnboardingProfile: () => ({
@@ -115,6 +116,13 @@ vi.mock("@/lib/useDittoQuery", () => ({
       firstPrompt: "Pick a doc.",
     },
   }),
+}))
+vi.mock("@/hooks/useCrossTool", () => ({
+  useCrossTool: () => ({
+    state: () => undefined,
+    query: { isSuccess: false, isError: false },
+  }),
+  reportCrossToolEvent: vi.fn(),
 }))
 vi.mock("@/hooks/useOnboarding", () => ({
   useOnboardingJourney: () => ({
@@ -234,7 +242,8 @@ vi.mock("./steps/DoneStep", () => ({
   ),
 }))
 
-import { setTestFlags } from "@/test/featureFlags"
+import { setTestFeaturesAnswer, setTestFlags } from "@/test/featureFlags"
+import { readLanding } from "@/lib/landingNote"
 import OnboardingScreen from "./OnboardingScreen"
 
 const click = (name: string) => {
@@ -248,6 +257,8 @@ describe("OnboardingScreen", () => {
     vi.clearAllMocks()
     localStorage.clear()
     setTestFlags({})
+    setTestFeaturesAnswer("current")
+    mocks.settled = () => true
     mocks.params = {}
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
     mocks.handle = ""
@@ -262,6 +273,119 @@ describe("OnboardingScreen", () => {
     cleanup()
     platform.isPWA = false
     vi.unstubAllGlobals()
+  })
+
+  describe("a website sign-up under conversational onboarding (DITTO-3132)", () => {
+    const visit = (search: string) => {
+      window.history.replaceState({}, "", `/onboarding${search}`)
+      mocks.params = Object.fromEntries(new URLSearchParams(search))
+      render(() => <OnboardingScreen />)
+      flush()
+    }
+    beforeEach(() => {
+      setTestFlags({ conversational_onboarding: true, chat_onboarding: true })
+      mocks.tosStatus = { has_accepted: false, ever_accepted: false }
+      flush()
+    })
+    afterEach(() => window.history.replaceState({}, "", "/"))
+
+    it("hands a never-consented account to Ditto's chat and keeps its landing", () => {
+      visit("?landing=home&utm_source=chatgpt.com")
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
+        replace: true,
+      })
+      expect(screen.queryByTestId("step-terms")).toBeNull()
+      // Nothing reaches the server before consent.
+      expect(mocks.patch).not.toHaveBeenCalled()
+      expect(readLanding("fresh")).toMatchObject({
+        landing: "home",
+        utm_source: "chatgpt.com",
+      })
+      expect(readLanding("someone-else")).toBeNull()
+    })
+
+    it("sends an account already in chat setup back to it", () => {
+      mocks.tosStatus = { has_accepted: true, ever_accepted: true }
+      mocks.setTosAccepted(true)
+      mocks.profile = {
+        ...EMPTY_ONBOARDING_PROFILE,
+        exists: true,
+        steps: { terms: "completed", "chat-consent": "completed" },
+      }
+      visit("?landing=pricing")
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
+        replace: true,
+      })
+    })
+
+    it.each([
+      ["a template", "?template=google-docs-notion&landing=home"],
+      ["a saved journey", "?journey=j1"],
+      ["saved setups", "?view=saved"],
+      ["resuming", "?resume=1"],
+      ["a Terms re-acceptance", "?return=%2Ffiles"],
+      ["a paid ad's setup", "?intent=switch-ai&landing=home-xad-02"],
+      ["a coding-agent visit", "?intent=claude-code&landing=mcp"],
+    ])("keeps %s on this page", (_name, search) => {
+      visit(search)
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(readLanding("fresh")).toBeNull()
+    })
+
+    it("keeps the steps while the flag is off", () => {
+      setTestFlags({ chat_onboarding: true })
+      flush()
+      visit("?landing=home")
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(screen.getByTestId("step-terms")).toBeInTheDocument()
+    })
+
+    it("keeps a stale setup on this page, as the gate no longer holds it", () => {
+      mocks.tosStatus = { has_accepted: true, ever_accepted: true }
+      mocks.setTosAccepted(true)
+      mocks.profile = {
+        ...EMPTY_ONBOARDING_PROFILE,
+        exists: true,
+        startedAt: new Date(Date.now() - 48 * 3600_000).toISOString(),
+        steps: { terms: "completed", "chat-consent": "completed" },
+      }
+      visit("?landing=home")
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(readLanding("fresh")).toBeNull()
+    })
+
+    it("waits out a flags re-read before starting the steps", () => {
+      // Latch the flags while the account is still loading, then re-read.
+      const [settled, setSettled] = createSignal(false)
+      mocks.settled = settled
+      visit("?landing=home")
+      setTestFeaturesAnswer("waiting")
+      setSettled(true)
+      flush()
+      expect(screen.queryByTestId("step-terms")).toBeNull()
+      setTestFeaturesAnswer("current")
+      flush()
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
+        replace: true,
+      })
+    })
+
+    it("leaves an established account alone", () => {
+      mocks.tosStatus = { has_accepted: true, ever_accepted: true }
+      mocks.setTosAccepted(true)
+      visit("?landing=home")
+      expect(mocks.navigate).not.toHaveBeenCalled()
+    })
+
+    it("never moves someone out of steps already on screen", () => {
+      setTestFlags({ chat_onboarding: true })
+      flush()
+      visit("?landing=home")
+      setTestFlags({ conversational_onboarding: true, chat_onboarding: true })
+      flush()
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(screen.getByTestId("step-terms")).toBeInTheDocument()
+    })
   })
 
   it("starts a brand-new account on the terms, with no way to skip them", () => {
