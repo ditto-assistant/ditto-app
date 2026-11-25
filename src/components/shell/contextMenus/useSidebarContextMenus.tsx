@@ -19,7 +19,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useThreads } from "@/hooks/useThreads"
+import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -530,18 +530,26 @@ export function useSidebarContextMenus() {
     const togglePinned = async () => {
       const pinned = !session.pinned
       const scope = deps.threads.captureThreadWriteScope()
+      const expectedSeq =
+        deps.threads.pinWriteSequence !== undefined
+          ? deps.threads.pinWriteSequence(session.id) + 1
+          : null
+      const isCurrentWrite = () =>
+        (!scope || scope.inScope()) &&
+        (expectedSeq === null ||
+          deps.threads.pinWriteSequence?.(session.id) === expectedSeq)
       const errorToastId = `thread-pin-error-${session.id}`
       toast.dismiss?.(errorToastId)
       try {
         await deps.threads.updateThread(session.id, { pinned })
-        if (scope && !scope.inScope()) return
+        if (!isCurrentWrite()) return
         track("threads", {
           action: pinned ? "pin" : "unpin",
           entry: "v2_context_menu",
         })
         toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
-      } catch {
-        if (scope && !scope.inScope()) return
+      } catch (error) {
+        if (isSupersededPinError?.(error) || !isCurrentWrite()) return
         toast.error(
           pinned
             ? t(msg("Pin did not stick. Try again."))

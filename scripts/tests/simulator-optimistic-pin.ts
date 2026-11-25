@@ -529,7 +529,8 @@ try {
         action,
         threadId,
         patchDelayMs: delayMs,
-        optimisticShown: failMetrics?.tOptimistic !== null,
+        optimisticShown:
+          failMetrics !== null && failMetrics.tOptimistic !== null,
         clickToOptimisticMs,
         failToRollbackMs,
         failToInlineErrorMs,
@@ -653,6 +654,10 @@ try {
       summary.success.allClickToIconMs.max !== null &&
         summary.success.allClickToIconMs.max < 100,
       `expected all click-to-icon timings < 100ms, got max=${summary.success.allClickToIconMs.max}ms`
+    )
+    assert.ok(
+      summary.success.allFinalMatchedTarget,
+      "every success run must settle to the requested pin state"
     )
     assert.equal(
       summary.failure.optimisticShownCount,

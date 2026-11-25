@@ -21,7 +21,7 @@ import { useSaveAsWorkflow } from "@/components/chat-message/useSaveAsWorkflow"
 import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { useThreads } from "@/hooks/useThreads"
+import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import type { JSX } from "@solidjs/web"
@@ -84,6 +84,7 @@ export default function ThreadRowMenu(props: {
     setEditingSession,
     captureThreadWriteScope,
     pinErrorFor,
+    pinWriteSequence,
   } = useThreads()
   const modal = useModal()
   const [confirming, setConfirming] = createSignal(false)
@@ -143,20 +144,26 @@ export default function ThreadRowMenu(props: {
 
   const togglePinned = async () => {
     const pinned = !props.session.pinned
+    const sessionId = props.session.id
     const scope = captureThreadWriteScope?.()
-    const errorToastId = `thread-pin-error-${props.session.id}`
+    const expectedSeq =
+      pinWriteSequence !== undefined ? pinWriteSequence(sessionId) + 1 : null
+    const isCurrentWrite = () =>
+      (!scope || scope.inScope()) &&
+      (expectedSeq === null || pinWriteSequence?.(sessionId) === expectedSeq)
+    const errorToastId = `thread-pin-error-${sessionId}`
     clearLocalPinError()
     toast.dismiss?.(errorToastId)
     try {
-      await updateThread(props.session.id, { pinned })
-      if (scope && !scope.inScope()) return
+      await updateThread(sessionId, { pinned })
+      if (!isCurrentWrite()) return
       track("threads", {
         action: pinned ? "pin" : "unpin",
         entry: "v2_sidebar",
       })
       toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
-    } catch {
-      if (scope && !scope.inScope()) return
+    } catch (error) {
+      if (isSupersededPinError?.(error) || !isCurrentWrite()) return
       const message = pinned
         ? t(msg("Pin did not stick. Try again."))
         : t(msg("Unpin did not stick. Try again."))

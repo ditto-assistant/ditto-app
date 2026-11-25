@@ -4392,4 +4392,96 @@ describe("ThreadProvider", () => {
       "Unpin did not stick. Try again."
     )
   })
+
+  it("rolls back the captured scope cache when PATCH fails after a graph switch and switching back shows no stale pin (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const graphARow = { ...makeSession("lane-row"), pinned: false }
+    queryClient.setQueryData(recentKey(""), {
+      pages: [sidebarListResponse([graphARow])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => false)
+    flush()
+
+    // Optimistic pin mutates graph A's recent lane cache to pinned=true.
+    const pending = threads().updateThread("lane-row", { pinned: true })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "lane-row")?.pinned
+    ).toBe(true)
+
+    // Switch to graph B before the PATCH fails.
+    threadMocks.activeKgID.mockReturnValue("graph-b")
+    threadMocks.resetGraphState()
+    const graphBRow = { ...makeSession("lane-row"), pinned: true }
+    queryClient.setQueryData(recentKey("graph-b"), {
+      pages: [sidebarListResponse([graphBRow])],
+      pageParams: [""],
+    })
+    flush()
+
+    // PATCH fails while on graph B: B stays untouched and shows no error,
+    // while graph A's cached lane rolls back to pinned=false.
+    finishPatch({ ok: false })
+    await expect(pending).rejects.toThrow("Failed to update thread")
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "lane-row")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("lane-row")).toBeUndefined()
+
+    // Switch back to graph A: cached lane must already be rolled back to false.
+    threadMocks.activeKgID.mockReturnValue("")
+    threadMocks.resetGraphState()
+    flush()
+    const cachedGraphA = queryClient.getQueryData<{
+      pages: Array<{ items: Session[] }>
+    }>(recentKey(""))
+    expect(
+      cachedGraphA?.pages[0]?.items.find((row) => row.id === "lane-row")?.pinned
+    ).toBe(false)
+  })
+
+  it("restores the cached recent/pinned lane value when a failed pin PATCH targets a lane-only row (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const pinnedRow = { ...makeSession("pinned-lane-only"), pinned: true }
+    const pinnedLaneKey = ["sessions", "", "user-1", "pinned", ""] as const
+    queryClient.setQueryData(pinnedLaneKey, {
+      pages: [sidebarListResponse([], "", { pinnedItems: [pinnedRow] })],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => true)
+    flush()
+
+    // Request a same-value pin write that fails; rollback must restore the
+    // cached `true` from the pinned lane rather than inverting nextPinned.
+    const pending = threads().updateThread("pinned-lane-only", { pinned: true })
+    finishPatch({ ok: false })
+    await expect(pending).rejects.toThrow("Failed to update thread")
+    flush()
+
+    const cachedPinned = queryClient.getQueryData<{
+      pages: Array<{ pinned: { items: Session[] } }>
+    }>(pinnedLaneKey)
+    expect(
+      cachedPinned?.pages[0]?.pinned.items.find(
+        (row) => row.id === "pinned-lane-only"
+      )?.pinned
+    ).toBe(true)
+  })
 })

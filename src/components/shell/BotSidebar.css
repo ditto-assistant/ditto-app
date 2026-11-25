@@ -233,11 +233,13 @@
 }
 
 .bot-thread:has(.thread-row-pin-error) > .thread-row-menu {
-  top: 16px;
+  top: 2px;
+  transform: none;
 }
 
 .bot-threads .bot-thread:has(.thread-row-pin-error) > .thread-row-menu {
-  top: 22px;
+  top: 8px;
+  transform: none;
 }
 
 .bot-row__line:hover,

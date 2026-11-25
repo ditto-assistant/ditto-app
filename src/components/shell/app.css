@@ -10133,7 +10133,8 @@ button.search-result {
 }
 
 .thread-row-wrap:has(.thread-row-pin-error) > .thread-row-menu {
-  top: 22px;
+  top: 8px;
+  transform: none;
 }
 
 .thread-row-pin-error {

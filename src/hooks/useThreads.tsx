@@ -80,6 +80,9 @@ const SELECTED_METADATA_MAX_ATTEMPTS = 3
 const RECONCILE_RETRY_DELAY_MS = 3_000
 const RECONCILE_MAX_RETRIES = 2
 const PIN_ERROR_AUTO_CLEAR_MS = 8_000
+const supersededPinErrors = new WeakSet<object>()
+export const isSupersededPinError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && supersededPinErrors.has(error)
 export const CONNECTOR_SESSIONS_RECOVERY_POLL_MS = 60_000
 
 export const connectorSessionsRecoveryInterval = (
@@ -242,6 +245,8 @@ interface ThreadContextType {
   pinErrorFor: (sessionId: string) => string | undefined
   /** Clear any visible in-place pin failure message for a sidebar row. */
   clearPinError: (sessionId: string) => void
+  /** Monotonic per-thread pin write sequence in the active scope. */
+  pinWriteSequence: (sessionId: string) => number
   deleteThread: (sessionId: string) => Promise<void>
   /**
    * Drop every loaded copy of a thread the server has already retired (moving
@@ -292,6 +297,9 @@ export function ThreadProvider(props: {
     tail: Promise<void> | undefined
   }
   let pinFlights = new Map<string, PinFlight>()
+  let pinWriteSeqs = new Map<string, number>()
+  const pinWriteSequence = (sessionId: string): number =>
+    pinWriteSeqs.get(sessionId) ?? 0
   const [pinErrors, setPinErrors] = createSignal<Record<string, string>>({})
   const pinErrorTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const clearPinError = (sessionId: string) => {
@@ -391,6 +399,7 @@ export function ThreadProvider(props: {
     () => {
       resetTitleState()
       pinFlights = new Map()
+      pinWriteSeqs = new Map()
       clearAllPinErrors()
       staleLaneRows.clear()
       agentUnreadReconciled.clear()
@@ -667,6 +676,7 @@ export function ThreadProvider(props: {
       graphScopeVersion += 1
       resetTitleState()
       pinFlights = new Map()
+      pinWriteSeqs = new Map()
       clearAllPinErrors()
       staleLaneRows.clear()
       agentUnreadReconciled.clear()
@@ -790,7 +800,9 @@ export function ThreadProvider(props: {
     const lanes = queryClient.getQueriesData<InfiniteData<ChatSidebarList>>({
       queryKey: ["sessions", kgID, uid],
       predicate: (query) =>
-        ["search", "app-scoped"].includes(String(query.queryKey[3])),
+        ["recent", "pinned", "search", "app-scoped"].includes(
+          String(query.queryKey[3])
+        ),
     })
     for (const [, data] of lanes) {
       if (!data) continue
@@ -824,6 +836,7 @@ export function ThreadProvider(props: {
       const nextPinned = Boolean(params.pinned)
       clearPinError(sessionId)
       const flights = pinFlights
+      const seqs = pinWriteSeqs
       let flight = flights.get(sessionId)
       if (!flight) {
         flight = {
@@ -841,12 +854,14 @@ export function ThreadProvider(props: {
         flights.set(sessionId, flight)
       }
       const mySeq = ++flight.seq
+      seqs.set(sessionId, (seqs.get(sessionId) ?? 0) + 1)
       flight.inFlight += 1
       const prevTail = flight.tail
       let releaseTail!: () => void
       flight.tail = new Promise<void>((resolve) => {
         releaseTail = resolve
       })
+      let rolledBackOutOfScope = false
       try {
         await optimisticMutate(
           () => {
@@ -857,15 +872,25 @@ export function ThreadProvider(props: {
             })
             scope.patch(sessionId, { pinned: nextPinned })
             return () => {
-              if (flight.seq !== mySeq || !scope.inScope()) return
-              scope.patch(sessionId, { pinned: flight.confirmedPinned })
-              setPinError(
-                sessionId,
-                nextPinned
-                  ? t(msg("Pin did not stick. Try again."))
-                  : t(msg("Unpin did not stick. Try again."))
-              )
-              flush()
+              if (flight.seq !== mySeq) return
+              if (scope.inScope()) {
+                scope.patch(sessionId, { pinned: flight.confirmedPinned })
+                setPinError(
+                  sessionId,
+                  nextPinned
+                    ? t(msg("Pin did not stick. Try again."))
+                    : t(msg("Unpin did not stick. Try again."))
+                )
+                flush()
+              } else {
+                // Scope changed while the PATCH was in flight: restore the
+                // captured scope's own cached sidebar entries without touching
+                // the active scope's UI, registered rows, or error banner.
+                rolledBackOutOfScope = true
+                patchSidebarCacheForScope(scope.kgID, scope.uid, sessionId, {
+                  pinned: flight.confirmedPinned,
+                })
+              }
             }
           },
           async () => {
@@ -890,12 +915,21 @@ export function ThreadProvider(props: {
             scope.patch(sessionId, { pinned: nextPinned })
           }
         )
+      } catch (error) {
+        if (
+          flight.seq !== mySeq &&
+          typeof error === "object" &&
+          error !== null
+        ) {
+          supersededPinErrors.add(error)
+        }
+        throw error
       } finally {
         releaseTail()
         flight.inFlight -= 1
         if (flight.inFlight === 0) {
           if (flights.get(sessionId) === flight) flights.delete(sessionId)
-          if (flight.anySucceeded) {
+          if (flight.anySucceeded || rolledBackOutOfScope) {
             queryClient.invalidateQueries({
               queryKey: ["sessions", scope.kgID, scope.uid],
               refetchType: scope.inScope() ? "active" : "none",
@@ -1157,10 +1191,12 @@ export function ThreadProvider(props: {
     ])
   }
 
-  function patchSidebarSession(sessionId: string, patch: Partial<Session>) {
-    const uid = user()?.uid
-    const kgID = activeKgID()
-    if (!uid || kgID === undefined) return
+  function patchSidebarCacheForScope(
+    kgID: string,
+    uid: string,
+    sessionId: string,
+    patch: Partial<Session>
+  ) {
     const applyListPatch = (old: InfiniteData<ChatSidebarList> | undefined) => {
       // Returning unchanged data still marks a TanStack query fresh. Leave
       // unrelated lanes untouched so a newly created, not-yet-loaded child
@@ -1203,6 +1239,13 @@ export function ThreadProvider(props: {
       selectedSessionKey(kgID, uid, sessionId),
       (old) => (old ? { ...old, item: { ...old.item, ...patch } } : old)
     )
+  }
+
+  function patchSidebarSession(sessionId: string, patch: Partial<Session>) {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) return
+    patchSidebarCacheForScope(kgID, uid, sessionId, patch)
     setRegisteredSessions((sessions) =>
       sessions.map((session) =>
         session.id === sessionId ? { ...session, ...patch } : session
@@ -2142,6 +2185,7 @@ export function ThreadProvider(props: {
         updateThread,
         pinErrorFor,
         clearPinError,
+        pinWriteSequence,
         deleteThread,
         forgetThread,
         touchSession,

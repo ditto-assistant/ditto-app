@@ -35,6 +35,7 @@ const setConnectorThreadMemorySaving = vi.fn(
 )
 
 vi.mock("@/hooks/useThreads", () => ({
+  isSupersededPinError: () => false,
   useThreads: () => ({
     unreadCount: () => 12,
     activeThreadId: () => null,

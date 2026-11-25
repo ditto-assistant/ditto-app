@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
   activeThreadId: () => "thread-1",
   setEditingSession: vi.fn(),
+  pinWriteSequence: undefined as ((sessionId: string) => number) | undefined,
   openNewThreadModal: vi.fn(),
   synthesize: vi.fn(),
   openWorkflowTarget: vi.fn(),
@@ -21,11 +22,15 @@ vi.mock(
   async () => (await import("@/test/featureFlags")).featuresMock
 )
 vi.mock("@/hooks/useThreads", () => ({
+  isSupersededPinError: () => false,
   useThreads: () => ({
     activeThreadId: mocks.activeThreadId,
     setActiveThreadId: mocks.setActiveThreadId,
     updateThread: mocks.updateThread,
     setEditingSession: mocks.setEditingSession,
+    get pinWriteSequence() {
+      return mocks.pinWriteSequence
+    },
   }),
 }))
 // Rename hands the session to NewThreadModal through the modal registry.
@@ -101,7 +106,10 @@ const session = {
   updatedAt: "",
 }
 
-beforeEach(() => setTestFlags(WORKFLOW_FLAGS_ON))
+beforeEach(() => {
+  setTestFlags(WORKFLOW_FLAGS_ON)
+  mocks.pinWriteSequence = undefined
+})
 afterEach(() => vi.clearAllMocks())
 
 describe("ThreadRowMenu", () => {
@@ -450,5 +458,43 @@ describe("ThreadRowMenu", () => {
     flush()
 
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
+
+  it("suppresses error toasts from a superseded pin request and reports the newer write", async () => {
+    const { toast } = await import("@/lib/toast")
+    let seq = 0
+    mocks.pinWriteSequence = () => seq
+    const pending: Array<{
+      resolve: () => void
+      reject: (error: Error) => void
+    }> = []
+    mocks.updateThread.mockImplementation(() => {
+      seq += 1
+      return new Promise<void>((resolve, reject) => {
+        pending.push({ resolve, reject })
+      })
+    })
+    render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
+
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+    expect(pending).toHaveLength(2)
+
+    // First write fails after the second has already started: no stale error.
+    pending[0]!.reject(new Error("stale PATCH 500"))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alert")).toBeNull()
+
+    // Second (latest) write succeeds: reported normally.
+    pending[1]!.resolve()
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Chat pinned")
+    )
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })
