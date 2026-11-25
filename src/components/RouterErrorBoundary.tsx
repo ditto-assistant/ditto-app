@@ -45,7 +45,7 @@ function RenderedSignal(props: {
 const CHUNK_RELOAD_GUARD_KEY = "ditto:chunkAutoReloadAt"
 const CHUNK_RELOAD_WINDOW_MS = 15_000
 
-function recentlyAutoReloaded(): boolean {
+export function recentlyAutoReloaded(): boolean {
   try {
     const last = Number(sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY) || "0")
     return Number.isFinite(last) && Date.now() - last < CHUNK_RELOAD_WINDOW_MS
@@ -60,7 +60,7 @@ function recentlyAutoReloaded(): boolean {
 const UPDATING_STUCK_AFTER_MS = 12_000
 
 /** The strongest repair a person can ask for from a broken page. */
-function reloadLatestBuild() {
+export function reloadLatestBuild() {
   // index.html's guard drops the cached build first, so a reload cannot be
   // answered with the same stale shell again. Drafts are not in Cache Storage.
   if (typeof window.__dittoResetCachedBuild === "function") {
@@ -74,12 +74,20 @@ function reloadLatestBuild() {
 // place (activates the new service worker, or reloads onto the current deploy,
 // keeping the SAME URL so an in-progress OAuth / cursor-mcp flow survives)
 // instead of stranding the user on a dead-end "Something Went Wrong" page.
-export function AppUpdatingScreen(props: { component?: string }) {
+export function AppUpdatingScreen(props: {
+  component?: string
+  class?: string
+  onStuck?: () => void
+}) {
   const t = useT()
   // Which boundary recovered, so router and app-root recoveries are counted
   // apart (the app root catches a missing app-shell chunk).
   const component = props.component ?? "Router"
   const [stuck, setStuck] = createSignal(false)
+  const markStuck = () => {
+    setStuck(true)
+    props.onStuck?.()
+  }
   onSettled(() => {
     // A stale-chunk auto-update is a RECOVERY, not a crash, and it is invisible
     // to the user (a flash, then the app works). Counting it separately is what
@@ -98,15 +106,18 @@ export function AppUpdatingScreen(props: { component?: string }) {
     if (!recoverFromBrokenBuild("stale chunk import failed")) {
       // Out of automatic attempts: say so and offer the button, instead of a
       // spinner that waits for a reload that is never coming.
-      setStuck(true)
+      markStuck()
       return
     }
-    const timer = setTimeout(() => setStuck(true), UPDATING_STUCK_AFTER_MS)
+    const timer = setTimeout(markStuck, UPDATING_STUCK_AFTER_MS)
     return () => clearTimeout(timer)
   })
   return (
     <div
-      class="min-h-screen flex flex-col items-center justify-center gap-4 p-4 bg-background text-center"
+      class={cn(
+        "min-h-screen flex flex-col items-center justify-center gap-4 p-4 bg-background text-center",
+        props.class
+      )}
       data-testid="app-updating-screen"
     >
       <Show

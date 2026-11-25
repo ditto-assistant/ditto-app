@@ -1,4 +1,5 @@
 import type { ChatProgressState } from "@/lib/chatProgress"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import AgentProgressLine from "./AgentProgressLine"
 import { useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
@@ -1783,16 +1784,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const home = homeTurnCardRecord(part.content)
         if (home)
           return (
-            <Loading fallback={null}>
-              <HomeTurnCards record={home} />
-            </Loading>
+            <OptionalLazyBoundary name="HomeTurnCards">
+              <Loading fallback={null}>
+                <HomeTurnCards record={home} />
+              </Loading>
+            </OptionalLazyBoundary>
           )
         const apps = messagingAppsCardApps(part.content)
         if (!apps) return null
         return (
-          <Loading fallback={null}>
-            <MessagingAppsCard apps={apps} />
-          </Loading>
+          <OptionalLazyBoundary name="MessagingAppsCard">
+            <Loading fallback={null}>
+              <MessagingAppsCard apps={apps} />
+            </Loading>
+          </OptionalLazyBoundary>
         )
       }
       case "text":

@@ -38,6 +38,7 @@ import { useRemoteSession } from "@/hooks/useRemoteSession"
 import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import {
+  mainSurface,
   normalizeSettingsSurfaceTab,
   requestSettings,
   setSettingsSurfaceTab,
@@ -288,7 +289,9 @@ export default function HomeScreen() {
                 </div>
               </Show>
               <div class="min-h-0 flex-1">
-                <ChatFeedErrorBoundary>
+                <ChatFeedErrorBoundary
+                  resetKey={`${activeGraph().alias ?? ""}:${activeGraph().kgID ?? ""}:${activeThreadId() ?? ""}:${mainSurface()}`}
+                >
                   <ChatFeed
                     sendMessage={
                       <Switch>
