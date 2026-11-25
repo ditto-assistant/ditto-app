@@ -236,11 +236,11 @@ describe("OptionalLazyBoundary", () => {
 
   it("drops a stale optional widget chunk without crashing the surrounding ChatFeed or retrying on reconnect", async () => {
     let attempts = 0
-    const StaleOpeningTurn = lazy(() => {
+    const StaleOptionalCard = lazy(() => {
       attempts += 1
       return Promise.reject(
         new TypeError(
-          "Failed to fetch dynamically imported module: https://app.heyditto.ai/assets/MainHomeOpeningTurn-old.js"
+          "Failed to fetch dynamically imported module: https://app.heyditto.ai/assets/HomeTurnCards-old.js"
         )
       )
     })
@@ -248,9 +248,9 @@ describe("OptionalLazyBoundary", () => {
     render(() => (
       <ChatFeedErrorBoundary resetKey="personal:main:chat">
         <div data-testid="conversation-feed">Main Ditto messages</div>
-        <OptionalLazyBoundary name="MainHomeOpeningTurn">
+        <OptionalLazyBoundary name="HomeTurnCards">
           <Loading fallback={null}>
-            <StaleOpeningTurn />
+            <StaleOptionalCard />
           </Loading>
         </OptionalLazyBoundary>
       </ChatFeedErrorBoundary>
@@ -259,7 +259,7 @@ describe("OptionalLazyBoundary", () => {
     await waitFor(() =>
       expect(events()).toContainEqual({
         component: "ChatFeed",
-        context: "MainHomeOpeningTurn",
+        context: "HomeTurnCards",
         error_type: "TypeError",
         outdated: true,
       })
