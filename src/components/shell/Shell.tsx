@@ -1212,6 +1212,17 @@ function ShellHeader(props: {
     requestChatSearch()
     if (!rightSidebarOpen()) toggleContextPane(directory.showList)
   }
+  // The top bar keeps only the notification bell, so chat search is reached
+  // from Chat details or this shortcut. It stays live while typing, and it
+  // replaces the browser's find-in-page only inside a chat.
+  createHotkey(
+    () => registerableKeyboardShortcut("search-this-chat"),
+    () => openChatSearch(),
+    () => ({
+      enabled: isThread() && chrome.shows("chat-tools"),
+      ignoreInputs: false,
+    })
+  )
   // A connector chat is named by its own room or contact, not the bridge bot
   // that carries it ("Telegram"); only Ditto's own bots lead the header.
   const activeBot = createMemo(() =>
