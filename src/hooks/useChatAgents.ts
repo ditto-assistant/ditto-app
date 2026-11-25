@@ -283,11 +283,15 @@ export function applyUpdatedChatAgentToCache(
   queryClient: QueryClient,
   updated: ChatAgent
 ): void {
-  const matchesAgent = (candidate: ChatAgent): boolean =>
-    candidate.id === updated.id ||
-    (updated.kind === "main" &&
-      candidate.kind === "main" &&
-      (candidate.kgId || "") === (updated.kgId || ""))
+  const targetKg = updated.kgId || ""
+
+  const matchesAgent = (candidate: ChatAgent): boolean => {
+    if ((candidate.kgId || "") !== targetKg) return false
+    return (
+      candidate.id === updated.id ||
+      (updated.kind === "main" && candidate.kind === "main")
+    )
+  }
 
   const patchAgent = (candidate: ChatAgent): ChatAgent =>
     matchesAgent(candidate)
@@ -301,12 +305,16 @@ export function applyUpdatedChatAgentToCache(
         }
       : candidate
 
-  const patchSession = (session: Session): Session => {
+  const patchSession = (session: Session, queryKg: string): Session => {
+    const sessionKg = session.kgID ?? queryKg
+    if ((sessionKg || "") !== targetKg) return session
     const isMainMatch =
       session.id === updated.mainThreadId ||
       session.id === updated.id ||
       (updated.kind === "main" &&
-        (session.id === "main" || session.id === `main:${updated.kgId}`))
+        (targetKg === ""
+          ? session.id === "main"
+          : session.id === `main:${targetKg}`))
     if (!isMainMatch) return session
     return { ...session, title: updated.name }
   }
@@ -314,6 +322,8 @@ export function applyUpdatedChatAgentToCache(
   for (const query of queryClient.getQueryCache().findAll({
     predicate: (q) => isAgentDirectoryKey(q.queryKey),
   })) {
+    const keyKg = typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
+    if (keyKg !== targetKg) continue
     const data = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
       query.queryKey
     )
@@ -329,11 +339,7 @@ export function applyUpdatedChatAgentToCache(
     if (!found && updated.kind === "main") {
       // Fresh accounts where Main was virtual until its first customize write:
       // insert the newly materialized Main into the first page immediately.
-      const keyKg =
-        typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
-      if (keyKg === (updated.kgId || "")) {
-        pages[0] = { ...pages[0]!, agents: [updated, ...pages[0]!.agents] }
-      }
+      pages[0] = { ...pages[0]!, agents: [updated, ...pages[0]!.agents] }
     }
     queryClient.setQueryData<InfiniteData<ChatSidebarList>>(query.queryKey, {
       ...data,
@@ -341,15 +347,22 @@ export function applyUpdatedChatAgentToCache(
     })
   }
 
-  queryClient.setQueriesData<{ agents: ChatAgent[] }>(
-    { queryKey: [CHAT_AGENTS_QUERY_KEY] },
-    (old) => (old ? { ...old, agents: old.agents.map(patchAgent) } : old)
-  )
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: [CHAT_AGENTS_QUERY_KEY] })) {
+    const keyKg = typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
+    if (keyKg !== targetKg) continue
+    queryClient.setQueryData<{ agents: ChatAgent[] }>(query.queryKey, (old) =>
+      old ? { ...old, agents: old.agents.map(patchAgent) } : old
+    )
+  }
 
   for (const query of queryClient
     .getQueryCache()
     .findAll({ queryKey: ["sessions"] })) {
     if (isAgentDirectoryKey(query.queryKey)) continue
+    const keyKg = typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
+    if (keyKg !== targetKg) continue
     const data = queryClient.getQueryData<unknown>(query.queryKey)
     if (!data || typeof data !== "object") continue
     if (
@@ -362,13 +375,15 @@ export function applyUpdatedChatAgentToCache(
         pages: infinite.pages.map((page) => ({
           ...page,
           items: Array.isArray(page.items)
-            ? page.items.map(patchSession)
+            ? page.items.map((session) => patchSession(session, keyKg))
             : page.items,
           pinned:
             page.pinned && Array.isArray(page.pinned.items)
               ? {
                   ...page.pinned,
-                  items: page.pinned.items.map(patchSession),
+                  items: page.pinned.items.map((session) =>
+                    patchSession(session, keyKg)
+                  ),
                 }
               : page.pinned,
           agents: Array.isArray(page.agents)
@@ -383,7 +398,7 @@ export function applyUpdatedChatAgentToCache(
       const list = data as { items: Session[] }
       queryClient.setQueryData(query.queryKey, {
         ...list,
-        items: list.items.map(patchSession),
+        items: list.items.map((session) => patchSession(session, keyKg)),
       })
     }
   }

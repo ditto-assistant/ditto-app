@@ -72,7 +72,6 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
                 ]}
                 style={{
                   "--picker-accent": PIXEL_PALETTES[props.color].accent,
-                  "--picker-rim": PIXEL_PALETTES[props.color].rim,
                 }}
                 data-testid={`pixel-shape-${shape}`}
                 data-selected={selected() ? "true" : undefined}

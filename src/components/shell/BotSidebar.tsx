@@ -1352,6 +1352,7 @@ function BotThreads(props: {
                 </button>
               </Show>
               <AgentRowMenu
+                agent={current()}
                 agentId={current().kind === "main" ? "main" : current().id}
                 agentName={title()}
                 mainThreadId={current().mainThreadId || undefined}

@@ -45,8 +45,11 @@ export function CustomizeAgentModal() {
   }
 
   const [name, setName] = createSignal("")
+  const [initialName, setInitialName] = createSignal("")
   const [color, setColor] = createSignal<PixelColor>("tide")
   const [shape, setShape] = createSignal<PixelShape>("round")
+  const [initialColor, setInitialColor] = createSignal<PixelColor>("tide")
+  const [initialShape, setInitialShape] = createSignal<PixelShape>("round")
   const [saving, setSaving] = createSignal(false)
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -59,13 +62,13 @@ export function CustomizeAgentModal() {
       if (!current) return
       const { agent, focusField } = current
       const main = agent.kind === "main"
-      setName(
-        main
-          ? hasCustomMainAgentName(agent.name)
-            ? mainAgentDisplayName(agent.name)
-            : ""
-          : agent.name
-      )
+      const seedName = main
+        ? hasCustomMainAgentName(agent.name)
+          ? mainAgentDisplayName(agent.name)
+          : ""
+        : agent.name
+      setName(seedName)
+      setInitialName(main ? seedName || "Main Ditto" : seedName.trim())
       const look = pixelLookFor({
         id: agent.id,
         kind: agent.kind,
@@ -79,6 +82,8 @@ export function CustomizeAgentModal() {
       })
       setColor(look.color)
       setShape(look.shape)
+      setInitialColor(look.color)
+      setInitialShape(look.shape)
       setSaving(false)
 
       if (focusField === "name") {
@@ -115,16 +120,29 @@ export function CustomizeAgentModal() {
     // Clearing Main Ditto's name resets it back to the default "Main Ditto"
     // identity (displayed as "Ditto" across the sidebar, rail, and composer).
     const nextName = agent.kind === "main" ? trimmed || "Main Ditto" : trimmed
+    const nameChanged = nextName !== initialName()
+    const avatarChanged =
+      isPixelAgent() &&
+      (color() !== initialColor() || shape() !== initialShape())
+
+    // Only send fields the user actually edited so concurrent updates to
+    // untouched fields on another surface are never overwritten.
+    if (!nameChanged && !avatarChanged) {
+      closeCustomizeAgentModal()
+      return
+    }
+
     const kg = agent.kgId || activeKgID() || undefined
 
     setSaving(true)
     try {
+      // @tanstack/solid-query v6: mutate() returns Promise<ChatAgent> directly.
       await updateAgent.mutate({
         agentId: agent.id,
         kg,
         input: {
-          name: nextName,
-          ...(isPixelAgent()
+          ...(nameChanged ? { name: nextName } : {}),
+          ...(avatarChanged
             ? { avatar: { color: color(), shape: shape() } }
             : {}),
         },

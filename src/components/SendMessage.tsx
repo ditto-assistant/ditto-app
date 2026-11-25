@@ -243,10 +243,7 @@ import {
 } from "@/lib/conversationStart"
 import { isAutoModel } from "@/lib/autoModel"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
-import {
-  hasCustomMainAgentName,
-  mainAgentDisplayName,
-} from "@/lib/mainAgentIdentity"
+import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
 import {
   cancelQueuedConversationMoveIf,
   conversationMoveScope,
@@ -3712,10 +3709,13 @@ export default function SendMessage(props: SendMessageProps) {
       (typeof bot.metadata.logoKey === "string" &&
         bot.metadata.logoKey.length > 0)
     ) {
+      const scopeKg = resolvedActiveKgID() || ""
       const mainAgent =
         bot?.kind === "main"
           ? bot
-          : (sidebarAgents?.() ?? []).find((agent) => agent.kind === "main")
+          : (sidebarAgents?.() ?? []).find(
+              (agent) => agent.kind === "main" && (agent.kgId || "") === scopeKg
+            )
       const mainLook = pixelLookFor({
         id: mainAgent?.id ?? "main",
         kind: "main",
@@ -3823,11 +3823,13 @@ export default function SendMessage(props: SendMessageProps) {
   // another bot or a renamed Main Ditto.
   const activeBotName = createMemo((): string => {
     const list = sidebarAgents?.() ?? []
+    const scopeKg = resolvedActiveKgID() || ""
     const mainCustomName = (): string => {
-      const main = list.find((agent) => agent.kind === "main")
-      return hasCustomMainAgentName(main?.name)
-        ? mainAgentDisplayName(main?.name)
-        : ""
+      const main = list.find(
+        (agent) => agent.kind === "main" && (agent.kgId || "") === scopeKg
+      )
+      const display = mainAgentDisplayName(main?.name)
+      return display !== "Main Ditto" ? display : ""
     }
     // A new thread started from an agent's + has no thread yet: name the
     // agent it is addressed to, not Ditto.

@@ -123,6 +123,7 @@ export function NewThreadModal() {
   const [avatarColor, setAvatarColor] = createSignal<PixelColor>("sky")
   const [avatarShape, setAvatarShape] = createSignal<PixelShape>("round")
   const [avatarCustomized, setAvatarCustomized] = createSignal(false)
+  const [matchedAgentId, setMatchedAgentId] = createSignal<string | null>(null)
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -180,12 +181,15 @@ export function NewThreadModal() {
           ? session.metadata.description
           : ""
       )
+      // Always reset avatar editor state before any early return so a prior
+      // main-agent pick never leaks into a subsequent child-chat rename.
+      setAvatarColor("sky")
+      setAvatarShape("round")
+      setAvatarCustomized(false)
+      setMatchedAgentId(null)
       if (!session) {
         // Reset for new agent
         setTitle("")
-        setAvatarColor("sky")
-        setAvatarShape("round")
-        setAvatarCustomized(false)
         setSubjects([])
         setMemories([])
         setNotes([])
@@ -211,6 +215,7 @@ export function NewThreadModal() {
           candidate.mainThreadId === session.id ||
           (editingAgentId === "main" && candidate.kind === "main")
       )
+      setMatchedAgentId(editingAgent?.id ?? editingAgentId)
       const existingAvatarMeta =
         editingAgent?.metadata.avatar ?? session.metadata?.avatar
       const initialLook = pixelLookFor({
@@ -230,7 +235,6 @@ export function NewThreadModal() {
       })
       setAvatarColor(initialLook.color)
       setAvatarShape(initialLook.shape)
-      setAvatarCustomized(false)
       const allowedTools = session.metadata?.allowed_tools ?? []
       setToolMode(allowedTools.length > 0 ? "custom" : "all")
       setSelectedTools(allowedTools)
@@ -310,6 +314,8 @@ export function NewThreadModal() {
   })
 
   const handleClose = () => {
+    setAvatarCustomized(false)
+    setMatchedAgentId(null)
     modal.createCloseHandler(ModalId.newThread)()
     setEditingSession(null)
   }
@@ -434,20 +440,27 @@ export function NewThreadModal() {
               }
             : {}),
         })
+        let avatarSaveFailed = false
         if (avatarCustomized()) {
-          const targetAgentId = sessionAgentId(session) || session.id
-          const avatarResult = await updateChatAgent(
-            targetAgentId,
-            { avatar: { color: avatarColor(), shape: avatarShape() } },
-            kgID || undefined
-          )
-          if (avatarResult.err) throw avatarResult.err
-          if (avatarResult.ok) {
-            applyUpdatedChatAgentToCache(queryClient, avatarResult.ok)
-            queryClient.invalidateQueries({
-              queryKey: [CHAT_AGENTS_QUERY_KEY],
-            })
-            queryClient.invalidateQueries({ queryKey: ["sessions"] })
+          const targetAgentId =
+            matchedAgentId() || sessionAgentId(session) || session.id
+          try {
+            const avatarResult = await updateChatAgent(
+              targetAgentId,
+              { avatar: { color: avatarColor(), shape: avatarShape() } },
+              kgID || undefined
+            )
+            if (avatarResult.err) {
+              avatarSaveFailed = true
+            } else if (avatarResult.ok) {
+              applyUpdatedChatAgentToCache(queryClient, avatarResult.ok)
+              queryClient.invalidateQueries({
+                queryKey: [CHAT_AGENTS_QUERY_KEY],
+              })
+              queryClient.invalidateQueries({ queryKey: ["sessions"] })
+            }
+          } catch {
+            avatarSaveFailed = true
           }
         }
         assertCurrent()
@@ -456,9 +469,15 @@ export function NewThreadModal() {
           action: "update",
           context: allItems().length > 0 ? "seeded" : "title_only",
         })
-        toast.success(
-          t(isAgentEditor() ? msg("Agent updated") : msg("Ditto updated"))
-        )
+        if (avatarSaveFailed) {
+          toast.error(
+            t(msg("Saved agent details, but couldn’t update the avatar"))
+          )
+        } else {
+          toast.success(
+            t(isAgentEditor() ? msg("Agent updated") : msg("Ditto updated"))
+          )
+        }
       } else {
         const pickedAvatar = avatarCustomized()
           ? { color: avatarColor(), shape: avatarShape() }

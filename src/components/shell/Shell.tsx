@@ -1194,7 +1194,10 @@ function ShellHeader(props: {
   // one; default Main Ditto keeps the sculptural AppMark.
   const customizedMainBot = createMemo(() => {
     if (!isThread() || connectorSession() || activeBot()) return undefined
-    const main = sidebarAgents().find((agent) => agent.kind === "main")
+    const scopeKg = activeKgID() || ""
+    const main = sidebarAgents().find(
+      (agent) => agent.kind === "main" && (agent.kgId || "") === scopeKg
+    )
     return main && storedPixelLook(main.metadata.avatar) ? main : undefined
   })
   const headerTitle = createMemo(() => {

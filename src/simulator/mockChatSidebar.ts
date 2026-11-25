@@ -1,6 +1,7 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { getSimulatorAgentCustomization } from "./simulatorAgentCustomizations"
 import {
   simulatorChatAgentRows,
   simulatorConversationsBySession,
@@ -449,7 +450,10 @@ function markAllRead(
       body: { error: "bad_request", message: "unsupported read-all scope" },
     }
   }
-  if (scope === "provider" && (!rawProvider || !BACKEND_PROVIDERS.has(rawProvider))) {
+  if (
+    scope === "provider" &&
+    (!rawProvider || !BACKEND_PROVIDERS.has(rawProvider))
+  ) {
     return {
       handled: true,
       status: 400,
@@ -562,10 +566,14 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     const activity = threads[0]
       ? safeDate(threads[0].updatedAt)
       : safeDate(row?.lastActivityAt ?? simulatorTimestamp)
+    const savedCustom = getSimulatorAgentCustomization(id)
     registry.set(id, {
       id,
       kind: row?.kind ?? (profile ? agentKindFor(profile) : "chat"),
-      name: row?.name ?? (profile ? agentNameFor(profile) : id),
+      name:
+        savedCustom?.name ??
+        row?.name ??
+        (profile ? agentNameFor(profile) : id),
       mainThreadId: row?.mainThreadId ?? mainThread?.id ?? id,
       kgId: kgID,
       status: "active",
@@ -582,6 +590,7 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
         ...(profile?.metadata ?? {}),
         provider: profile ? providerFor(profile) : "ditto",
         ...row?.metadata,
+        ...(savedCustom?.avatar ? { avatar: savedCustom.avatar } : {}),
       },
       connections:
         row?.connections ?? (profile ? connectionsFor(profile, id) : []),

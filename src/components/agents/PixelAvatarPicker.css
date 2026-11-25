@@ -45,8 +45,8 @@
 }
 
 .pixel-avatar-picker__shape-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--ring);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .pixel-avatar-picker__shape-btn.is-selected {
@@ -96,8 +96,8 @@
 }
 
 .pixel-avatar-picker__color-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--ring);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .pixel-avatar-picker__color-btn.is-selected {

@@ -37,6 +37,12 @@ function readCustomizations(): Record<string, SavedAgentCustomization> {
   }
 }
 
+export function getSimulatorAgentCustomization(
+  agentId: string
+): SavedAgentCustomization | undefined {
+  return readCustomizations()[agentId]
+}
+
 export function restoreSimulatorAgentCustomizations(
   rows: SimulatorChatAgentRow[]
 ): void {

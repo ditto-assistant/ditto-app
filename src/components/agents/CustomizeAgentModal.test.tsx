@@ -189,8 +189,30 @@ describe("CustomizeAgentModal", () => {
       "main",
       {
         name: "Main Ditto",
-        avatar: { color: "tide", shape: "round" },
       },
+      undefined
+    )
+
+    // Appearance-only edit on a custom agent sends only avatar (never overwrites name).
+    mocks.updateChatAgent.mockClear()
+    mocks.updateChatAgent.mockResolvedValue({
+      ok: {
+        ...customAgent,
+        metadata: { avatar: { color: "violet", shape: "drop" } },
+      },
+      err: null,
+    })
+    openCustomizeAgentModal(customAgent, { focusField: "avatar" })
+    flush()
+    fireEvent.click(screen.getByTestId("pixel-color-violet"))
+    fireEvent.click(screen.getByTestId("pixel-shape-drop"))
+    flush()
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+    await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+    expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+      "agent-research",
+      { avatar: { color: "violet", shape: "drop" } },
       undefined
     )
 
