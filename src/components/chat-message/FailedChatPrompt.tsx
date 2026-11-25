@@ -93,9 +93,16 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       t
     )
   )
+  // A failed card stays in the thread until it is retried or dismissed, so it
+  // can be reported weeks later. The report carries when the turn failed, not
+  // when someone clicked (DITTO-3130). failedAt is absent on older rows.
+  const failedWhen = () =>
+    [props.message.failedAt, props.message.createdAt]
+      .map((raw) => new Date(raw ?? ""))
+      .find((date) => !Number.isNaN(date.getTime()))
   const copyDetails = async () => {
     const copied = await copyTextToClipboard(
-      formatErrorDetails(failure(), { where: "Chat" })
+      formatErrorDetails(failure(), { where: "Chat", when: failedWhen() })
     )
     if (copied) toast.success(t(msg("Error details copied")))
   }
@@ -224,7 +231,12 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   variant="outline"
                   class="h-11"
                   onClick={() =>
-                    sendErrorFeedback(failure(), t, "Chat › failed message")
+                    sendErrorFeedback(
+                      failure(),
+                      t,
+                      "Chat › failed message",
+                      failedWhen()
+                    )
                   }
                 >
                   <MessageSquareWarning aria-hidden="true" class="size-4" />
