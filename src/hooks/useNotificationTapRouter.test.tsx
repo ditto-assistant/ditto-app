@@ -1,28 +1,41 @@
 /// <reference lib="dom" />
 import { render } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { useNotificationTapRouter } from "./useNotificationTapRouter"
+
+type GraphsStatus = "pending" | "success" | "error"
 
 const mocks = vi.hoisted(() => ({
   requestThread: vi.fn(),
   setActiveGraphAlias: vi.fn(),
-  graphs: {
-    isPending: false,
-    isSuccess: true,
-    data: {
-      knowledgeGraphs: [
-        { alias: "main", kgID: "user_memories_qa", isMain: true },
-        { alias: "omni-aura", kgID: "app_9_owner", isMain: false },
-      ],
-    },
-  },
 }))
+
+const knowledgeGraphs = [
+  { alias: "main", kgID: "user_memories_qa", isMain: true },
+  { alias: "omni-aura", kgID: "app_9_owner", isMain: false },
+]
+const [graphsStatus, setGraphsStatus] = createSignal<GraphsStatus>("success")
+const graphsQuery = {
+  get isPending() {
+    return graphsStatus() === "pending"
+  },
+  get isSuccess() {
+    return graphsStatus() === "success"
+  },
+  get isError() {
+    return graphsStatus() === "error"
+  },
+  get data() {
+    return graphsStatus() === "success" ? { knowledgeGraphs } : undefined
+  },
+}
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "qa" }) }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useAccessibleKnowledgeGraphs: () => mocks.graphs,
+  useAccessibleKnowledgeGraphs: () => graphsQuery,
 }))
 vi.mock("@/lib/queryData", () => ({
   queryData: (query: { data?: unknown }) => query.data,
@@ -54,17 +67,21 @@ function mountRouter() {
   return router
 }
 
+const reply = (kgId: string, agentId = "agent-7") => ({
+  kind: "turn_completed",
+  agentId,
+  kgId,
+})
+
 describe("useNotificationTapRouter turn replies", () => {
-  afterEach(() => vi.clearAllMocks())
+  afterEach(() => {
+    setGraphsStatus("success")
+    flush()
+    vi.clearAllMocks()
+  })
 
   it("switches to the reply's space before opening its conversation", () => {
-    const router = mountRouter()
-
-    router.openNotificationFromData({
-      kind: "turn_completed",
-      agentId: "agent-7",
-      kgId: "app_9_owner",
-    })
+    mountRouter().openNotificationFromData(reply("app_9_owner"))
 
     expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("omni-aura")
     expect(mocks.requestThread).toHaveBeenCalledWith({
@@ -77,18 +94,52 @@ describe("useNotificationTapRouter turn replies", () => {
   })
 
   it("maps the owner's canonical main graph id to Personal Space", () => {
-    const router = mountRouter()
-
-    router.openNotificationFromData({
-      kind: "turn_completed",
-      agentId: "main",
-      kgId: "user_memories_qa",
-    })
+    mountRouter().openNotificationFromData(reply("user_memories_qa", "main"))
 
     expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
     expect(mocks.requestThread).toHaveBeenCalledWith({
       graphId: "",
       sessionId: "main",
+    })
+  })
+
+  it("does not park a reply whose space is not in the graph list", () => {
+    mountRouter().openNotificationFromData(reply("app_gone_owner"))
+
+    expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+  })
+
+  it("waits for the graph list, then switches", () => {
+    setGraphsStatus("pending")
+    flush()
+    const router = mountRouter()
+    router.openNotificationFromData(reply("app_9_owner"))
+    flush()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+
+    setGraphsStatus("success")
+    flush()
+
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("omni-aura")
+    expect(mocks.requestThread).toHaveBeenCalledOnce()
+  })
+
+  it("still requests a waiting reply when the graph list fails to load", () => {
+    setGraphsStatus("pending")
+    flush()
+    const router = mountRouter()
+    router.openNotificationFromData(reply("app_9_owner"))
+    flush()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+
+    setGraphsStatus("error")
+    flush()
+
+    expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "app_9_owner",
+      sessionId: "agent-7",
     })
   })
 })

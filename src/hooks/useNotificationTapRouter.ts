@@ -160,19 +160,24 @@ export function useNotificationTapRouter() {
   // another space switches to that space first; the parked thread request is
   // then consumed once the active graph matches.
   const routeToThread = (target: RequestedThread): void => {
-    if (!auth.user()?.uid || (target.graphId && !accessibleGraphs.isSuccess)) {
+    if (!auth.user()?.uid || (target.graphId && accessibleGraphs.isPending)) {
       setPendingThreadTarget(target)
       return
     }
     setPendingThreadTarget(null)
     if (!target.graphId) {
       setActiveGraphAlias("main")
-    } else {
+    } else if (accessibleGraphs.isSuccess) {
       const graph = queryData(accessibleGraphs)?.knowledgeGraphs.find(
         (item) => item.kgID === target.graphId
       )
-      if (graph) setActiveGraphAlias(graph.isMain ? "main" : graph.alias)
+      // A space this account can no longer reach: a parked request would open
+      // the conversation the next time the person happens to enter it.
+      if (!graph) return
+      setActiveGraphAlias(graph.isMain ? "main" : graph.alias)
     }
+    // A failed graph-list load proves nothing about access, so the request
+    // still opens the conversation when it belongs to the space on screen.
     requestThread(target)
   }
 
@@ -319,13 +324,13 @@ export function useNotificationTapRouter() {
     () => ({
       target: pendingThreadTarget(),
       uid: auth.user()?.uid,
-      success: accessibleGraphs.isSuccess,
+      pending: accessibleGraphs.isPending,
       graphs: accessibleGraphs.isSuccess
         ? queryData(accessibleGraphs)
         : undefined,
     }),
-    ({ target, uid, success }) => {
-      if (!target || !uid || (target.graphId && !success)) return
+    ({ target, uid, pending }) => {
+      if (!target || !uid || (target.graphId && pending)) return
       routeToThread(target)
     }
   )
