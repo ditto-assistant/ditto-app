@@ -11,8 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   EMPTY_ONBOARDING_PROFILE,
   type OnboardingProfile,
+  type OnboardingProfilePatch,
 } from "@/api/onboardingProfile"
 import { readLanding } from "@/lib/landingNote"
+import { rememberOnboardingPatch } from "@/lib/onboardingLocalState"
 
 type StepProps = Record<string, (...args: unknown[]) => void>
 
@@ -40,6 +42,9 @@ const mocks = vi.hoisted(() => ({
   params: {} as Record<string, string | undefined>,
   navigate: vi.fn(),
   patch: vi.fn(),
+  patchImpl: null as
+    | ((patch: OnboardingProfilePatch) => Promise<unknown>)
+    | null,
   signOut: vi.fn(() => Promise.resolve()),
   tosAccepted: null as unknown as () => boolean,
   tosStatus: { has_accepted: false } as {
@@ -83,8 +88,9 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
     unavailable: () => false,
   }),
   usePatchOnboardingProfile: () => ({
-    mutate: (patch: unknown) => {
+    mutate: (patch: OnboardingProfilePatch) => {
       mocks.patch(patch)
+      if (mocks.patchImpl) return mocks.patchImpl(patch)
       return Promise.resolve(patch)
     },
   }),
@@ -180,6 +186,7 @@ describe("OnboardingScreen", () => {
     vi.clearAllMocks()
     localStorage.clear()
     mocks.settled = () => true
+    mocks.patchImpl = null
     mocks.params = {}
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
     mocks.tosStatus = { has_accepted: false, ever_accepted: false }
@@ -321,6 +328,44 @@ describe("OnboardingScreen", () => {
       )
     })
 
+    it("keeps a resumed cross-tool completion step visible while the optimistic finish write is in flight", async () => {
+      mocks.tosStatus = { has_accepted: true, ever_accepted: true }
+      mocks.setTosAccepted(true)
+      mocks.profile = {
+        ...EMPTY_ONBOARDING_PROFILE,
+        exists: true,
+        lastTouch: { intent: "switch-ai" },
+        steps: {
+          terms: "completed",
+          "ct-tools": "skipped",
+          "ct-brief": "skipped",
+          "ct-connect": "skipped",
+          "ct-verify": "skipped",
+        },
+      }
+      let resolvePatch!: () => void
+      mocks.patchImpl = (patch) => {
+        // Mirror usePatchOnboardingProfile's optimistic local write before the
+        // server responds, which flips effective().finished to true.
+        rememberOnboardingPatch("fresh", patch)
+        return new Promise<void>((resolve) => {
+          resolvePatch = resolve
+        })
+      }
+      visit("")
+      expect(screen.getByTestId("step-ct-done")).toBeInTheDocument()
+
+      click("ct-done-next")
+      expect(screen.getByTestId("step-ct-done")).toBeInTheDocument()
+      expect(screen.queryByTestId("page-loader")).toBeNull()
+      expect(mocks.navigate).not.toHaveBeenCalled()
+
+      resolvePatch()
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
+      )
+    })
+
     it("walks a template visit straight from terms to template setup and opens the agent on activation", async () => {
       visit("?template=google-docs-notion&landing=home")
       expect(screen.getByText("You're setting up")).toBeInTheDocument()
@@ -333,7 +378,7 @@ describe("OnboardingScreen", () => {
       click("template-activate")
       expect(mocks.patch).toHaveBeenCalledWith({
         completed: true,
-        steps: { template: "completed", done: "completed" },
+        steps: { done: "completed" },
       })
       await waitFor(() =>
         expect(mocks.openAgent).toHaveBeenCalledWith("agent-1")

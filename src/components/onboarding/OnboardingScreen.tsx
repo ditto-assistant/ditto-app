@@ -162,15 +162,30 @@ export default function OnboardingScreen() {
     tos.status?.ever_accepted ?? mode() === "terms-only"
 
   const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
+  const [finishing, setFinishing] = createSignal(false)
 
   // A paid-ad visitor's promise (DITTO-2748): this visit's landing link always
   // activates it (even if a prior setup finished), while a server/browser note
   // only resumes an unfinished cross-tool setup so an established account
-  // clicking a plain website CTA lands in Ditto's chat instead.
+  // clicking a plain website CTA lands in Ditto's chat instead. Once a resumed
+  // cross-tool setup is on screen, keep it latched while finishing so the
+  // optimistic local completion write does not swap the step for PageLoader.
   const hasUrlCrossTool = () => isCrossToolIntent(urlAcquisition.intent)
+  const [latchedCrossTool, setLatchedCrossTool] = createSignal<{
+    uid: string
+    intent: CrossToolIntent
+  } | null>(null)
   const crossTool = createMemo<CrossToolIntent | null>(() => {
     if (mode() !== "full" || templateMode() || savedView()) return null
     if (hasUrlCrossTool()) return urlAcquisition.intent as CrossToolIntent
+    const latched = latchedCrossTool()
+    if (
+      latched &&
+      latched.uid === uid() &&
+      (finishing() || current() !== null)
+    ) {
+      return latched.intent
+    }
     if (!profileQuery.settled() || effective().finished) return null
     return crossToolIntentFrom({
       lastTouch: profileQuery.profile().lastTouch.intent,
@@ -179,9 +194,10 @@ export default function OnboardingScreen() {
     })
   })
   createEffect(
-    () => ({ uid: uid(), intent: crossTool() }),
-    ({ uid, intent }) => {
-      if (!uid || !intent) return
+    () => ({ uid: uid(), intent: crossTool(), isFinishing: finishing() }),
+    ({ uid, intent, isFinishing }) => {
+      if (!uid || !intent || isFinishing) return
+      setLatchedCrossTool({ uid, intent })
       rememberCrossToolIntent(
         uid,
         intent,
@@ -277,8 +293,6 @@ export default function OnboardingScreen() {
       !tosAccepted() ||
       crossToolQuery.query.isSuccess ||
       crossToolQuery.query.isError)
-
-  const [finishing, setFinishing] = createSignal(false)
 
   const leave = (path = "/") => {
     clearOnboardingReturn()
@@ -485,7 +499,7 @@ export default function OnboardingScreen() {
       patch
         .mutate({
           completed: true,
-          steps: { template: "completed", done: "completed" },
+          steps: { done: "completed" },
         })
         .catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, 4_000)),
