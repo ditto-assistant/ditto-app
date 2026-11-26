@@ -986,6 +986,7 @@ type MockUseGitHubReposResult = {
 type MockRepoMentionPopoverProps = {
   items: MentionOption[]
   isLoading: boolean
+  skillMode?: boolean
   filesError?: boolean
   onRetryFiles?: () => void
   visible: boolean
@@ -3935,6 +3936,219 @@ describe("SendMessage", () => {
         expect(mockPrompt).not.toHaveBeenCalled()
       }
     )
+
+    it("surfaces skills and active workflows under /, supports mixed-case filtering and keyboard navigation, and sends identical workflow mentions as @", async () => {
+      const workflowId = "1a2b3c4d-0000-4000-8000-000000000000"
+      const draftId = "2b3c4d5e-0000-4000-8000-000000000000"
+      const retryWorkflows = vi.fn(async () => {})
+      realComposerQueries.set("threadSkills", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: { kgId: "" },
+          skills: [
+            {
+              name: "review",
+              description: "Review recent code",
+              enabled: true,
+            },
+          ],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("recipes", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          recipes: [
+            {
+              id: workflowId,
+              name: "Weekly Review",
+              description: "Summarize the week",
+              status: "active",
+            },
+            {
+              id: "3c4d5e6f-0000-4000-8000-000000000000",
+              name: "Daily Digest",
+              description: "Compile headlines",
+              status: "active",
+            },
+            {
+              id: draftId,
+              name: "Draft Review",
+              description: "Not active yet",
+              status: "draft",
+            },
+          ],
+        },
+        refetch: retryWorkflows,
+      }))
+
+      renderSendMessage()
+      const recipesOptions = capturedUseQueryOptions.find(
+        (options) => options().queryKey[0] === "recipes"
+      )
+      expect(recipesOptions?.().enabled).toBe(false)
+
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "/rev" } })
+      expect(recipesOptions?.().enabled).toBe(true)
+
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.skillMode).toBe(true)
+        expect(picker()?.items.map((item) => [item.kind, item.key])).toEqual([
+          ["skill", "skill:review"],
+          ["workflow", `workflow:${workflowId}`],
+        ])
+      })
+
+      // ArrowDown moves selection from skill (0) to workflow (1), Enter inserts workflow mention
+      fireEvent.keyDown(textarea, { key: "ArrowDown" })
+      expect(picker()?.selectedIndex).toBe(1)
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(textarea).toHaveValue("@Weekly Review "))
+      expect(mockPrompt).not.toHaveBeenCalled()
+
+      // Send and capture the payload produced by picking the workflow via "/"
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      const slashPayload = mockPrompt.mock.calls[0]?.[0]
+
+      // Mixed-case filtering ("/Weekly") and single-letter "/w" match label/detail only (not "@workflow:" token prefix)
+      fireEvent.input(textarea, { target: { value: "/w" } })
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          "skill:review",
+          `workflow:${workflowId}`,
+        ])
+      })
+      fireEvent.input(textarea, { target: { value: "/Weekly" } })
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          `workflow:${workflowId}`,
+        ])
+      })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(textarea).toHaveValue("@Weekly Review "))
+
+      // Reset and pick the same workflow via "@" to verify identical payload
+      fireEvent.input(textarea, { target: { value: "@Weekly" } })
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.skillMode).toBe(false)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          `workflow:${workflowId}`,
+        ])
+      })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(textarea).toHaveValue("@Weekly Review "))
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(2))
+      const atPayload = mockPrompt.mock.calls[1]?.[0]
+
+      expect(slashPayload.contextMentions).toEqual([
+        {
+          type: "workflow",
+          id: workflowId,
+          token: "@workflow:weekly-review-1a2b3c4d",
+        },
+      ])
+      expect(slashPayload.contextMentions).toEqual(atPayload.contextMentions)
+      expect(slashPayload.input).toEqual(atPayload.input)
+
+      // Retry in slash mode also retries recipes
+      fireEvent.input(textarea, { target: { value: "/" } })
+      picker()?.onRetryFiles?.()
+      expect(retryWorkflows).toHaveBeenCalledTimes(1)
+    })
+
+    it("hides workflows under / on restricted agents and when policy fails", async () => {
+      const workflowId = "1a2b3c4d-0000-4000-8000-000000000000"
+      mockActiveThreadId[1]("restricted-thread")
+      const [policyState, setPolicyState] = createSignal<
+        "error" | "restricted"
+      >("error")
+      realComposerQueries.set("thread-tool-policy", () => ({
+        get status() {
+          return policyState() === "error" ? "error" : "success"
+        },
+        get isSuccess() {
+          return policyState() !== "error"
+        },
+        get dataUpdatedAt() {
+          return policyState() === "error" ? 1 : 2
+        },
+        data: ["get_skill"],
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("agent-tools", () => ({
+        status: "success",
+        isSuccess: true,
+        dataUpdatedAt: 1,
+        data: {
+          tools: [{ name: "get_skill", group: "skills", connectionId: "" }],
+        },
+      }))
+      realComposerQueries.set("threadSkills", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: { kgId: "" },
+          skills: [{ name: "review", description: "Review", enabled: true }],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("recipes", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          recipes: [
+            {
+              id: workflowId,
+              name: "Weekly Review",
+              description: "Summarize the week",
+              status: "active",
+            },
+          ],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.input(textarea, { target: { value: "/" } })
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+
+      // Failed policy hides both skills and workflows
+      await waitFor(() => {
+        expect(picker()?.filesError).toBe(true)
+        expect(picker()?.items).toEqual([])
+      })
+
+      // Restricted agent with get_skill shows the skill but still hides workflows
+      setPolicyState("restricted")
+      await waitFor(() => {
+        expect(picker()?.filesError).toBe(false)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          "skill:review",
+        ])
+      })
+    })
 
     it.each(["", "app"])(
       "expands matching apps for @%s without changing the draft or other groups",
