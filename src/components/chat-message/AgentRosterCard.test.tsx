@@ -501,10 +501,13 @@ describe("AgentRosterCard", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
   })
 
-  it("hides Add and Create all when a refetch returns 404 even with cached roster data", async () => {
-    setServerState(state())
+  it("hides Add and Create all while keeping Added controls when a refetch returns 404 with cached data", async () => {
+    setServerState(state(added(["aaaa1111"])))
     render(() => <AgentRosterCard card={card} />)
-    expect(screen.getByRole("button", { name: "Create all" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Add the rest" })).toBeEnabled()
+    expect(
+      screen.getByRole("button", { name: "Open Lead Follow-up" })
+    ).toBeInTheDocument()
 
     setLoadError(true)
     setLoadErrorValue(
@@ -519,11 +522,15 @@ describe("AgentRosterCard", () => {
         screen.getByText("This suggested team is no longer available.")
       ).toBeInTheDocument()
     )
+    expect(screen.queryByRole("button", { name: "Add the rest" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Create all" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
     expect(
-      screen.queryByRole("button", { name: "Add Lead Follow-up" })
+      screen.queryByRole("button", { name: "Add Pipeline Watch" })
     ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Open Lead Follow-up" })
+    ).toBeInTheDocument()
   })
 
   it("says when a team given only its id could not be loaded and offers to try again", () => {
