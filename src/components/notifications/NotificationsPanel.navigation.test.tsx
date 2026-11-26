@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   resetNotificationsForTest,
+  setNotificationScope,
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import { NotificationList } from "./NotificationsPanel"
@@ -16,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   requestThread: vi.fn(),
   requestSettings: vi.fn(),
   selectWorkspace: vi.fn(),
+  setActiveGraphAlias: vi.fn(),
+  toastInfo: vi.fn(),
   activeWorkspace: vi.fn(),
   workspaces: vi.fn(),
   workspacePending: false,
@@ -32,6 +35,18 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestThread: mocks.requestThread,
   requestSettings: mocks.requestSettings,
 }))
+
+vi.mock("@/hooks/activeGraphParam", () => ({
+  setActiveGraphAlias: mocks.setActiveGraphAlias,
+}))
+
+vi.mock("@/lib/toast", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/toast")>()
+  return {
+    ...actual,
+    toast: Object.assign(actual.toast, { info: mocks.toastInfo }),
+  }
+})
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   workspaceLabel: (workspace: { name?: string; alias: string }) =>
@@ -270,6 +285,225 @@ describe("V2 notification navigation", () => {
       canWrite: false,
       accessState: "unknown",
     })
+  })
+
+  it("switches to a reply's space before opening its conversation", async () => {
+    const thread = { graphId: "graph-b", sessionId: "agent-7" }
+    upsertNotification({
+      id: "srv:reply-in-shared",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "this space is for omni aura",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.activeWorkspace.mockReturnValue(mainWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(screen.getByRole("button", { name: /omni aura/ }))
+
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(sharedWorkspace)
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
+    expect(mocks.selectWorkspace.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.requestThread.mock.invocationCallOrder[0]
+    )
+  })
+
+  it("switches back to Personal Space for a reply on Main", async () => {
+    const thread = { graphId: "", sessionId: "main" }
+    upsertNotification({
+      id: "srv:reply-in-main",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "personal reply",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.activeWorkspace.mockReturnValue(sharedWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /personal reply/ })
+    )
+
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainWorkspace)
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
+  })
+
+  it("opens a Main reply stored under the owner's canonical graph id", async () => {
+    upsertNotification({
+      id: "srv:reply-canonical-main",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "canonical main reply",
+      timestamp: Date.now(),
+      thread: { graphId: "user_memories_simulator", sessionId: "main" },
+    })
+    mocks.activeWorkspace.mockReturnValue(sharedWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /canonical main reply/ })
+    )
+
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainWorkspace)
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "main",
+    })
+  })
+
+  it("opens a canonical-id Main reply when the directory has no Main entry", async () => {
+    setNotificationScope("simulator")
+    upsertNotification({
+      id: "srv:reply-canonical-main-no-directory",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "canonical main without directory",
+      timestamp: Date.now(),
+      thread: { graphId: "user_memories_simulator", sessionId: "main" },
+    })
+    mocks.workspaceError = new Error("offline")
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /canonical main without directory/ })
+    )
+
+    expect(mocks.toastInfo).not.toHaveBeenCalled()
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "main",
+    })
+  })
+
+  it("opens a reply in the current space without switching", async () => {
+    const thread = { graphId: "graph-b", sessionId: "agent-7" }
+    upsertNotification({
+      id: "srv:reply-here",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "same space reply",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.activeWorkspace.mockReturnValue(sharedWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /same space reply/ })
+    )
+
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
+  })
+
+  it("waits for the workspace directory before routing a reply", async () => {
+    const thread = { graphId: "graph-b", sessionId: "agent-7" }
+    upsertNotification({
+      id: "srv:reply-pending-directory",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "reply while loading",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.workspacePending = true
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /reply while loading/ })
+    )
+
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+  })
+
+  it("does not park a reply whose space is no longer available", async () => {
+    upsertNotification({
+      id: "srv:reply-revoked",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "revoked space reply",
+      timestamp: Date.now(),
+      thread: { graphId: "graph-gone", sessionId: "agent-7" },
+    })
+    mocks.activeWorkspace.mockReturnValue(mainWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /revoked space reply/ })
+    )
+
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+    expect(mocks.toastInfo).toHaveBeenCalledOnce()
+  })
+
+  it("does not park another space's reply when the directory failed to load", async () => {
+    upsertNotification({
+      id: "srv:reply-shared-directory-error",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "shared reply after directory error",
+      timestamp: Date.now(),
+      thread: { graphId: "graph-b", sessionId: "agent-7" },
+    })
+    mocks.workspaceError = new Error("offline")
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /shared reply after directory error/ })
+    )
+
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+    expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
+    expect(mocks.toastInfo).toHaveBeenCalledOnce()
+  })
+
+  it("still opens a Main reply when the workspace directory failed to load", async () => {
+    const thread = { graphId: "", sessionId: "main" }
+    upsertNotification({
+      id: "srv:reply-directory-error",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "main reply during directory outage",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.workspaceError = new Error("offline")
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /main reply during directory outage/ })
+    )
+
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
   })
 
   it("opens the task list when a live event has no authoritative graph", async () => {
