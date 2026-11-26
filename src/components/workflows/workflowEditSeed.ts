@@ -35,7 +35,10 @@ export interface WorkflowEditSeed {
   // The workflow is a guide: it runs as a conversation in a chat.
   runsInChat?: boolean
   schedule: EditorSchedule
-  existing: WorkflowBacking & { keepAutomation?: AutomationWriteSpec }
+  existing: WorkflowBacking & {
+    kgId?: string
+    keepAutomation?: AutomationWriteSpec
+  }
 }
 
 // A live recipe's full graph → a write spec the editor's inline graph editor
@@ -83,6 +86,7 @@ export const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
 export const automationToSpec = (a: Automation): AutomationWriteSpec => ({
   name: a.name,
   description: a.description,
+  kgId: a.kgId,
   triggerType: a.triggerType,
   cronExpr: a.cronExpr,
   timezone: a.timezone,
@@ -175,6 +179,7 @@ export function workflowEditSeed(
     existing: {
       recipeId: recipe.id,
       automationId: automation?.id,
+      kgId: recipe.kgId,
       keepAutomation: automation && automationToSpec(automation),
     },
   }

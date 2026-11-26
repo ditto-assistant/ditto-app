@@ -88,8 +88,8 @@ export default function StudioRail(props: {
   return (
     <nav class="studio-rail" aria-label={t(msg("Collapsed sidebar"))}>
       <div class="studio-rail__tools">
-        {/* The space heads its agents here too. */}
-        <Show when={props.space && !settingsActive()}>
+        {/* The active space stays switchable on the rail across chat and Settings. */}
+        <Show when={props.space}>
           <div class="studio-rail__space">{props.space}</div>
         </Show>
         <RailItem

@@ -2702,17 +2702,54 @@ html[data-interface-input="keyboard"]
   height: 40px;
 }
 .studio-shell.product-shell
-  :is(.studio-panel-head, .studio-mobile-space, .studio-rail__space)
+  :is(
+    .studio-panel-head,
+    .studio-settings-space,
+    .studio-mobile-space,
+    .studio-rail__space
+  )
   .workspace-trigger-icon
   :is(.brand-icon, svg) {
   width: 18px !important;
   height: 18px !important;
 }
 .studio-shell
-  :is(.studio-panel-head, .studio-mobile-space, .studio-rail__space)
+  :is(
+    .studio-panel-head,
+    .studio-settings-space,
+    .studio-mobile-space,
+    .studio-rail__space
+  )
   .workspace-trigger-icon {
   width: 22px;
   height: 22px;
+}
+.studio-shell .studio-settings-space {
+  flex: none;
+  margin-top: 6px;
+}
+.studio-shell .studio-settings-space .workspace-context {
+  width: 100%;
+}
+.studio-shell .studio-settings-space .workspace-trigger {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  gap: 8px;
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.studio-shell
+  .studio-settings-space
+  .workspace-trigger:is(:hover, :focus-visible, [data-expanded]) {
+  background: var(--app-studio-hover, var(--app-raised)) !important;
+}
+.studio-shell .studio-settings-space .workspace-trigger-caret {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
 }
 .studio-shell .studio-panel-head .workspace-trigger-caret {
   width: 14px;

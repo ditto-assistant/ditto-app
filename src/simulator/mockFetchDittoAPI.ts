@@ -3674,14 +3674,25 @@ const handleSimulatorRequest = (
 
   // Workflows — enough scheduled rows to exercise the nested Settings scroller
   // and real TanStack reset behavior without a backend.
-  if (
-    method === "GET" &&
-    /^\/api\/v2\/users\/[^/]+\/automations(?:\?|$)/.test(path)
-  ) {
-    return {
-      handled: true,
-      status: 200,
-      body: { automations: simulatorAutomationList() },
+  if (method === "GET") {
+    const automationsMatch = path.match(
+      /^\/api\/v2\/users\/([^/]+)\/automations(?:\?(.*))?$/
+    )
+    if (automationsMatch) {
+      const userId = decodeURIComponent(automationsMatch[1])
+      const rawKg = automationsMatch[2]
+        ? (new URLSearchParams(automationsMatch[2]).get("kg") ?? "").trim()
+        : ""
+      const kg = rawKg === "main" || rawKg === `main_${userId}` ? "" : rawKg
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          automations: simulatorAutomationList().filter(
+            (automation) => (automation.kgId ?? "") === kg
+          ),
+        },
+      }
     }
   }
   // The starter-workflow catalog, exported from the backend
