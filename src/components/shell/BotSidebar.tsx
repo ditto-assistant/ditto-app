@@ -60,8 +60,9 @@ import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
 import {
   APP_LABELS,
+  isMainAgentActiveThread,
   isOtherAppsContainer,
-  PERSONAL_MAIN_AGENT,
+  mainThreadIdOf,
   recentThreadsByAgent,
   setSidebarDrill,
   sidebarDrill,
@@ -159,16 +160,16 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
   const { directory, agents, primary } = pane
-  // Every agent with a reply in flight animates, not just the open one. The
-  // fallback Ditto is not in the directory yet, but its first reply streams
-  // on "main" like any other (DITTO-2163); it is only ever Personal Main, so
-  // a Space's Main threads cannot land on it.
+  // Every agent with a reply in flight animates, not just the open one. A
+  // fallback Main (Personal or a fresh Space) is not in the directory yet, so
+  // include it explicitly while its first reply streams (DITTO-2163).
   const working = createMemo(() => {
     const main = primary()
+    const list = agents()
     return workingAgentIds(
       streamingThreadIds(),
       threads.sessions(),
-      main === PERSONAL_MAIN_AGENT ? [main, ...agents()] : agents(),
+      main && !list.includes(main) ? [main, ...list] : list,
       threadAgentId
     )
   })
@@ -424,8 +425,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   )
   const recentOf = (agent: ChatAgent): Session[] => recent().get(agent.id) ?? []
 
-  const mainThreadOf = (agent: ChatAgent): string =>
-    agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
+  const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   const onChat = () => mainSurface() === "chat"
   // DITTO-2802: an agent row shows its selection in the click's own frame;
   // opening the agent's chat (composer, transcript, queries) runs right after
@@ -518,7 +518,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     if (!onChat()) return false
     const active = threads.activeThreadId()
     return agent.kind === "main"
-      ? active === null || active === "main" || active === agent.mainThreadId
+      ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
   }
   const agentName = (agent: ChatAgent): string =>

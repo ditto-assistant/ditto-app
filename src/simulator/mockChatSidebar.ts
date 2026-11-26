@@ -1,6 +1,7 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
 import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import {
   simulatorChatAgentRows,
@@ -64,6 +65,9 @@ const KNOWN_KG_SCOPES = new Set([
   "app_sim_research",
   "app_sim_writing",
 ])
+export function isKnownSimulatorSpaceScope(kgID: string): boolean {
+  return KNOWN_KG_SCOPES.has(kgID) || isLiveSimulatorSpaceKG(kgID)
+}
 
 const readStates = new Map<string, SidebarReadState>()
 const sidebarRequests: Array<{ path: string; method: string }> = []
@@ -109,7 +113,7 @@ export function handleMockChatSidebar(
 
   const suffix = match[2] ?? ""
   const kgID = url.searchParams.get("kg") ?? ""
-  if (!KNOWN_KG_SCOPES.has(kgID)) {
+  if (!isKnownSimulatorSpaceScope(kgID)) {
     return { handled: true, status: 404, body: { error: "unknown graph" } }
   }
 

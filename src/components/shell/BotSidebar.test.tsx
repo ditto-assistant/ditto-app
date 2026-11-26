@@ -83,11 +83,49 @@ const mocks = vi.hoisted(() => ({
   renameSection: vi.fn(),
   foldThreads: false,
   graphAlias: "main",
+  graphState: null as null | {
+    alias: string
+    kgID: string
+    status: "main" | "resolved" | "loading" | "missing"
+    label: string
+    canWrite: boolean
+    owned?: boolean
+    mode?: "personal" | "company" | "shared"
+    ready: boolean
+    companyID?: string
+  },
+  rowMenuAgents: [] as Array<ChatAgent | undefined>,
 }))
 
 vi.mock("@/hooks/activeGraphParam", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/activeGraphParam")>()),
   activeGraphAlias: () => mocks.graphAlias,
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () =>
+    mocks.graphState ??
+    (mocks.graphAlias === "main"
+      ? {
+          alias: "main",
+          kgID: "",
+          status: "main" as const,
+          label: "Personal Space",
+          canWrite: true,
+          canAdminister: true,
+          owned: true,
+          mode: "personal" as const,
+          ready: true,
+        }
+      : {
+          alias: mocks.graphAlias,
+          kgID: "",
+          status: "missing" as const,
+          label: "Unavailable Space",
+          canWrite: false,
+          owned: false,
+          ready: false,
+        }),
 }))
 
 vi.mock("@/hooks/useChatSections", () => ({
@@ -181,38 +219,42 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 vi.mock("./AgentRowMenu", () => ({
   default: (props: {
+    agent?: ChatAgent
     agentName: string
     newThread?: boolean
     onShowHistory?: () => void
     onArchive?: () => void
     onNewSection?: () => void
-  }) => (
-    <>
-      <button aria-label={`Ditto actions for ${props.agentName}`}>
-        Actions
-      </button>
-      {props.newThread !== false && (
-        <button aria-label={`New thread in ${props.agentName}`} />
-      )}
-      {props.onShowHistory && (
-        <button
-          aria-label={`${props.agentName} chats`}
-          onClick={() => props.onShowHistory?.()}
-        />
-      )}
-      {props.onArchive && (
-        <button
-          aria-label={`Archive ${props.agentName}`}
-          onClick={() => props.onArchive?.()}
-        />
-      )}
-      {props.onNewSection && (
-        <button onClick={() => props.onNewSection?.()}>
-          Create section for {props.agentName}
+  }) => {
+    mocks.rowMenuAgents.push(props.agent)
+    return (
+      <>
+        <button aria-label={`Ditto actions for ${props.agentName}`}>
+          Actions
         </button>
-      )}
-    </>
-  ),
+        {props.newThread !== false && (
+          <button aria-label={`New thread in ${props.agentName}`} />
+        )}
+        {props.onShowHistory && (
+          <button
+            aria-label={`${props.agentName} chats`}
+            onClick={() => props.onShowHistory?.()}
+          />
+        )}
+        {props.onArchive && (
+          <button
+            aria-label={`Archive ${props.agentName}`}
+            onClick={() => props.onArchive?.()}
+          />
+        )}
+        {props.onNewSection && (
+          <button onClick={() => props.onNewSection?.()}>
+            Create section for {props.agentName}
+          </button>
+        )}
+      </>
+    )
+  },
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
   useUpdateChatAgent: () => ({ mutate: mocks.updateAgent }),
@@ -271,6 +313,8 @@ describe("BotSidebar", () => {
     mocks.laneRows = []
     mocks.foldThreads = false
     mocks.graphAlias = "main"
+    mocks.graphState = null
+    mocks.rowMenuAgents = []
     mocks.sections = []
     resetPixelStage()
     setSidebarDrill(null)
@@ -868,8 +912,134 @@ describe("BotSidebar", () => {
     expect(cards[0].querySelector(".agent-avatar[data-working]")).not.toBeNull()
   })
 
-  it("does not invent a Main for a Space the directory lists none in", () => {
+  it("shows Ditto in a newly created owned Space before the first message, scoped to that Space", async () => {
+    const spaceKg = "app_work_user1"
+    const [listed, setListed] = createSignal<ChatAgent[]>([])
+    mocks.agents = listed
+    mocks.graphAlias = "work"
+    mocks.graphState = {
+      alias: "work",
+      kgID: spaceKg,
+      status: "resolved",
+      label: "work",
+      canWrite: true,
+      owned: true,
+      mode: "personal",
+      ready: true,
+    }
+    mocks.streaming = [`main:${spaceKg}`]
+    render(() => <BotSidebar />)
+    const card = document.querySelector(
+      ".bot-primary__card"
+    ) as HTMLButtonElement
+    expect(card).toBeVisible()
+    expect(card).toHaveTextContent("Ditto")
+    expect(
+      screen.getByRole("button", { name: "Ditto actions for Ditto" })
+    ).toBeVisible()
+    // The fallback Main carries the Space's kgId so Customize appearance writes
+    // to this Space's Main instead of Personal Main.
+    expect(mocks.rowMenuAgents[0]).toMatchObject({
+      id: "main",
+      kind: "main",
+      kgId: spaceKg,
+    })
+    // Animates while the Space's first message streams on main:<kgID>.
+    expect(card.querySelector(".agent-avatar[data-working]")).not.toBeNull()
+    expect(screen.getByLabelText("Ditto is thinking…")).toBeInTheDocument()
+
+    // Clicking opens Main in the Space.
+    fireEvent.click(card)
+    await vi.waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+
+    // Hands off smoothly to the persisted Space Main row with no duplicates.
+    setListed([
+      agent(`main:${spaceKg}`, {
+        kind: "main",
+        name: "Work Bot",
+        mainThreadId: `main:${spaceKg}`,
+        kgId: spaceKg,
+      }),
+    ])
+    flush()
+    const cards = document.querySelectorAll(".bot-primary__card")
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toHaveTextContent("Work Bot")
+    expect(screen.getByRole("list", { name: "Agents" }).textContent).toBe("")
+  })
+
+  it("shows Ditto in a company Space before the first message", () => {
+    const companyKg = "app_team_owner1"
     mocks.agents = () => []
+    mocks.graphAlias = "acme/team"
+    mocks.graphState = {
+      alias: "acme/team",
+      kgID: companyKg,
+      status: "resolved",
+      label: "Team",
+      canWrite: true,
+      owned: false,
+      mode: "company",
+      companyID: "comp-1",
+      ready: true,
+    }
+    render(() => <BotSidebar />)
+    expect(screen.getByRole("button", { name: "Ditto" })).toBeVisible()
+    expect(mocks.rowMenuAgents[0]).toMatchObject({
+      id: "main",
+      kind: "main",
+      kgId: companyKg,
+    })
+  })
+
+  it("promotes a legacy Space Main row reported as kind=chat into the primary slot", () => {
+    const spaceKg = "app_work_user1"
+    mocks.graphAlias = "work"
+    mocks.graphState = {
+      alias: "work",
+      kgID: spaceKg,
+      status: "resolved",
+      label: "work",
+      canWrite: true,
+      owned: true,
+      mode: "personal",
+      ready: true,
+    }
+    mocks.agents = () => [
+      agent(`main:${spaceKg}`, {
+        kind: "chat",
+        name: "Main Ditto",
+        mainThreadId: `main:${spaceKg}`,
+        kgId: spaceKg,
+      }),
+      agent("helper", { name: "Helper", kgId: spaceKg }),
+    ]
+    render(() => <BotSidebar />)
+    expect(document.querySelectorAll(".bot-primary__card")).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Ditto" })).toBeVisible()
+    const listText = screen.getByRole("list", { name: "Agents" }).textContent
+    expect(listText).toContain("Helper")
+    expect(listText).not.toContain("Main Ditto")
+  })
+
+  it("does not invent a Main for an uninitialized shared or unresolved Space", () => {
+    mocks.agents = () => []
+    mocks.graphAlias = "shared-space"
+    mocks.graphState = {
+      alias: "shared-space",
+      kgID: "app_shared_someone",
+      status: "resolved",
+      label: "Shared Space",
+      canWrite: false,
+      owned: false,
+      mode: "shared",
+      ready: true,
+    }
+    const { unmount } = render(() => <BotSidebar />)
+    expect(document.querySelector(".bot-primary__card")).toBeNull()
+    unmount()
+
+    mocks.graphState = null
     mocks.graphAlias = "team-space"
     render(() => <BotSidebar />)
     expect(document.querySelector(".bot-primary__card")).toBeNull()
