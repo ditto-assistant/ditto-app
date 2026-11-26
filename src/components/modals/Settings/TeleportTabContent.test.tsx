@@ -428,7 +428,7 @@ describe("TeleportTabContent", () => {
     renderTab()
     fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
     flush()
-    await screen.findByLabelText("Launch cloud session")
+    await screen.findByText("Could not load inference endpoints.")
     expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
   })
 

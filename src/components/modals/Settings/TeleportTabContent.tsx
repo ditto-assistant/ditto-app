@@ -674,10 +674,24 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                   when={endpoints().length > 0}
                   fallback={
                     <span class="text-xs text-muted-foreground">
-                      <T>
-                        Create an inference endpoint before launching a cloud
-                        session.
-                      </T>
+                      <Show
+                        when={endpointsQuery.isError}
+                        fallback={
+                          <Show
+                            when={endpointsQuery.isPending}
+                            fallback={
+                              <T>
+                                Create an inference endpoint before launching a
+                                cloud session.
+                              </T>
+                            }
+                          >
+                            <T>Loading inference endpoints…</T>
+                          </Show>
+                        }
+                      >
+                        <T>Could not load inference endpoints.</T>
+                      </Show>
                     </span>
                   }
                 >
