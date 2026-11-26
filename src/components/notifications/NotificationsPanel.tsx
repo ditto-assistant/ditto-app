@@ -58,6 +58,7 @@ import {
 import { getNotificationPendingLabel } from "./notificationActionLabel"
 import { dismissInboxNotification } from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import {
   requestAgentTasks,
   requestFileSuggestionReview,
@@ -550,15 +551,18 @@ export const NotificationList: Component<{
             workspaceMatchesGraphScope(workspace, target.graphId)
           )
         if (!targetWorkspace) {
-          // A failed directory load proves nothing about access: keep the old
-          // behaviour, which still opens the thread if it is in this space.
-          if (workspaceDirectory.error()) {
+          // Personal Space needs no directory entry to switch to, so a reply
+          // on Main still opens when the directory failed to load.
+          if (target.graphId === "") {
+            setActiveGraphAlias("main")
             requestThread(target)
             return
           }
-          // Parking the request would open this session later, the next time
-          // the person happens to enter that space. Say why nothing opened.
-          toast.info(t(msg("That conversation's space isn't available")))
+          // Revoked, or the directory failed to load. A request parked for a
+          // space that is not on screen would open this conversation later,
+          // the next time the person happens to enter it, so say why nothing
+          // opened instead.
+          toast.info(t(msg("Couldn't open that conversation's space")))
           return
         }
         workspaceDirectory.selectWorkspace(targetWorkspace)

@@ -21,7 +21,9 @@ import {
   requestFriends,
   requestThread,
 } from "@/hooks/useHomeScreen"
+import { msg, useT } from "@/i18n"
 import { notificationGraphId } from "@/lib/notificationPresence"
+import { toast } from "@/lib/toast"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 import { openFileNotification } from "@/hooks/useNotifications"
 import { suppressForegroundNotification } from "@/lib/foregroundNotifications"
@@ -85,6 +87,7 @@ export function parseNotification(
  * controller (service-worker clicks), so both open the same place.
  */
 export function useNotificationTapRouter() {
+  const t = useT()
   const auth = useAuth()
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const [pendingJobTarget, setPendingJobTarget] = createSignal<{
@@ -175,17 +178,21 @@ export function useNotificationTapRouter() {
     setPendingThreadTarget(null)
     if (!target.graphId) {
       setActiveGraphAlias("main")
-    } else if (accessibleGraphs.isSuccess) {
-      const graph = queryData(accessibleGraphs)?.knowledgeGraphs.find(
-        (item) => item.kgID === target.graphId
-      )
-      // A space this account can no longer reach: a parked request would open
-      // the conversation the next time the person happens to enter it.
-      if (!graph) return
+    } else {
+      const graph = accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)?.knowledgeGraphs.find(
+            (item) => item.kgID === target.graphId
+          )
+        : undefined
+      if (!graph) {
+        // Revoked, or the graph list failed to load. A request parked for a
+        // space that is not on screen would open this conversation later, the
+        // next time the person happens to enter it, so say why nothing opened.
+        toast.info(t(msg("Couldn't open that conversation's space")))
+        return
+      }
       setActiveGraphAlias(graph.isMain ? "main" : graph.alias)
     }
-    // A failed graph-list load proves nothing about access, so the request
-    // still opens the conversation when it belongs to the space on screen.
     requestThread(target)
   }
 

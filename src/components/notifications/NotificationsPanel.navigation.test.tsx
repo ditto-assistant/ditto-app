@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   requestThread: vi.fn(),
   requestSettings: vi.fn(),
   selectWorkspace: vi.fn(),
+  setActiveGraphAlias: vi.fn(),
+  toastInfo: vi.fn(),
   activeWorkspace: vi.fn(),
   workspaces: vi.fn(),
   workspacePending: false,
@@ -32,6 +34,18 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestThread: mocks.requestThread,
   requestSettings: mocks.requestSettings,
 }))
+
+vi.mock("@/hooks/activeGraphParam", () => ({
+  setActiveGraphAlias: mocks.setActiveGraphAlias,
+}))
+
+vi.mock("@/lib/toast", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/toast")>()
+  return {
+    ...actual,
+    toast: Object.assign(actual.toast, { info: mocks.toastInfo }),
+  }
+})
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   workspaceLabel: (workspace: { name?: string; alias: string }) =>
@@ -386,16 +400,41 @@ describe("V2 notification navigation", () => {
 
     expect(mocks.selectWorkspace).not.toHaveBeenCalled()
     expect(mocks.requestThread).not.toHaveBeenCalled()
+    expect(mocks.toastInfo).toHaveBeenCalledOnce()
   })
 
-  it("still requests the reply when the workspace directory failed to load", async () => {
+  it("does not park another space's reply when the directory failed to load", async () => {
+    upsertNotification({
+      id: "srv:reply-shared-directory-error",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "shared reply after directory error",
+      timestamp: Date.now(),
+      thread: { graphId: "graph-b", sessionId: "agent-7" },
+    })
+    mocks.workspaceError = new Error("offline")
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /shared reply after directory error/ })
+    )
+
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+    expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
+    expect(mocks.toastInfo).toHaveBeenCalledOnce()
+  })
+
+  it("still opens a Main reply when the workspace directory failed to load", async () => {
     const thread = { graphId: "", sessionId: "main" }
     upsertNotification({
       id: "srv:reply-directory-error",
       kind: "agent_job",
       serverKind: "turn_completed",
       title: "Ditto replied",
-      body: "reply after directory error",
+      body: "main reply during directory outage",
       timestamp: Date.now(),
       thread,
     })
@@ -405,10 +444,11 @@ describe("V2 notification navigation", () => {
     render(() => <NotificationList />)
 
     await fireEvent.click(
-      screen.getByRole("button", { name: /reply after directory error/ })
+      screen.getByRole("button", { name: /main reply during directory outage/ })
     )
 
     expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
     expect(mocks.requestThread).toHaveBeenCalledWith(thread)
   })
 

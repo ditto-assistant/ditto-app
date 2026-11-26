@@ -9,6 +9,7 @@ type GraphsStatus = "pending" | "success" | "error"
 const mocks = vi.hoisted(() => ({
   requestThread: vi.fn(),
   setActiveGraphAlias: vi.fn(),
+  toastInfo: vi.fn(),
 }))
 
 const knowledgeGraphs = [
@@ -48,6 +49,9 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestFileSuggestionReview: vi.fn(),
   requestFriends: vi.fn(),
   requestThread: mocks.requestThread,
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { info: mocks.toastInfo },
 }))
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({
   requestAgentTask: vi.fn(),
@@ -110,6 +114,7 @@ describe("useNotificationTapRouter turn replies", () => {
 
     expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
     expect(mocks.requestThread).not.toHaveBeenCalled()
+    expect(mocks.toastInfo).toHaveBeenCalledOnce()
   })
 
   it("waits for the graph list, then switches", () => {
@@ -127,7 +132,7 @@ describe("useNotificationTapRouter turn replies", () => {
     expect(mocks.requestThread).toHaveBeenCalledOnce()
   })
 
-  it("still requests a waiting reply when the graph list fails to load", () => {
+  it("does not park a waiting reply when the graph list fails to load", () => {
     setGraphsStatus("pending")
     flush()
     const router = mountRouter()
@@ -138,10 +143,22 @@ describe("useNotificationTapRouter turn replies", () => {
     setGraphsStatus("error")
     flush()
 
+    // A request for a space that is not on screen would open later, the next
+    // time that space is entered, so nothing is requested and the tap says so.
     expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+    expect(mocks.toastInfo).toHaveBeenCalledOnce()
+  })
+
+  it("still opens a Main reply when the graph list fails to load", () => {
+    setGraphsStatus("error")
+    flush()
+    mountRouter().openNotificationFromData(reply("user_memories_qa", "main"))
+
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
     expect(mocks.requestThread).toHaveBeenCalledWith({
-      graphId: "app_9_owner",
-      sessionId: "agent-7",
+      graphId: "",
+      sessionId: "main",
     })
   })
 
