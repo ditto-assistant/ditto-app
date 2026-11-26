@@ -1,12 +1,4 @@
-import {
-  createEffect,
-  createSignal,
-  Match,
-  onCleanup,
-  Show,
-  Switch,
-  untrack,
-} from "solid-js"
+import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -30,9 +22,11 @@ import {
   toUserFacingError,
   type UserFacingError,
 } from "@/lib/errors"
+import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import RecoveryKitHandoff from "./RecoveryKitHandoff"
 import RecoveryScanner from "./RecoveryScanner"
+import { useVaultDialogSession } from "./useVaultDialogSession"
 
 const MIN_PASSPHRASE_LENGTH = 12
 
@@ -78,12 +72,9 @@ export default function RotatePassphraseDialog(
   const [confirm, setConfirm] = createSignal("")
   const [reissuedCode, setReissuedCode] = createSignal<string | null>(null)
   const [reissueProblem, setReissueProblem] = createSignal<UserFacingError>()
-  let session = 0
-  let activeOwner: string | undefined
   let recoveredPassphrase = ""
 
-  const reset = () => {
-    session++
+  const clearFields = () => {
     recoveredPassphrase = ""
     setStep("form")
     setMode("passphrase")
@@ -95,31 +86,15 @@ export default function RotatePassphraseDialog(
     setReissueProblem(undefined)
   }
 
-  onCleanup(() => {
-    session++
-    recoveredPassphrase = ""
+  const dialogSession = useVaultDialogSession({
+    open: () => props.open,
+    uid: () => user()?.uid,
+    onReset: clearFields,
+    onOwnerChanged: () => props.onClose(),
+    onUnmount: () => {
+      recoveredPassphrase = ""
+    },
   })
-
-  createEffect(
-    () => [props.open, user()?.uid] as const,
-    ([open, uid]) => {
-      if (!open) {
-        activeOwner = undefined
-        reset()
-        return
-      }
-      if (activeOwner === undefined) {
-        activeOwner = uid
-        reset()
-        return
-      }
-      if (activeOwner !== uid) {
-        activeOwner = uid
-        reset()
-        props.onClose()
-      }
-    }
-  )
 
   // Guard the in-flight reissue request; RecoveryKitHandoff owns the guard once shown.
   createEffect(
@@ -150,15 +125,15 @@ export default function RotatePassphraseDialog(
     !pending()
 
   const close = () => {
-    reset()
+    dialogSession.bump()
+    clearFields()
     props.onClose()
   }
 
   const submit = (e: Event) => {
     e.preventDefault()
     if (!canSubmit()) return
-    const started = session
-    const ownerAtStart = untrack(() => user()?.uid)
+    const token = dialogSession.capture()
     if (mode() === "passphrase") {
       const currentPassphrase = current()
       const newPassphrase = next()
@@ -166,7 +141,7 @@ export default function RotatePassphraseDialog(
       void rotate
         .mutate({ currentPassphrase, newPassphrase })
         .then(() => {
-          if (started === session && ownerAtStart === user()?.uid) close()
+          if (dialogSession.isCurrent(token)) close()
         })
         .catch(() => {})
     } else {
@@ -176,7 +151,7 @@ export default function RotatePassphraseDialog(
       void recover
         .mutate({ recoveryCode: code, newPassphrase })
         .then(() => {
-          if (started !== session || ownerAtStart !== user()?.uid) return
+          if (!dialogSession.isCurrent(token)) return
           recoveredPassphrase = newPassphrase
           setRecoveryCode("")
           setNext("")
@@ -190,21 +165,30 @@ export default function RotatePassphraseDialog(
 
   const startReissue = () => {
     if (!recoveredPassphrase || reissue.isPending) return
-    const started = session
-    const ownerAtStart = untrack(() => user()?.uid)
+    const token = dialogSession.capture()
     const passphrase = recoveredPassphrase
     setReissueProblem(undefined)
     track("secrets", { action: "reissue_recovery_kit_after_recovery" })
     void reissue
       .mutate(passphrase)
       .then((res) => {
-        if (started !== session || ownerAtStart !== user()?.uid) return
+        if (!dialogSession.isCurrent(token)) {
+          recoveredPassphrase = ""
+          toast.warning(
+            t(
+              msg(
+                "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code."
+              )
+            )
+          )
+          return
+        }
         recoveredPassphrase = ""
         setReissuedCode(res.recoveryCode)
         setStep("reissued-kit")
       })
       .catch((error: unknown) => {
-        if (started !== session || ownerAtStart !== user()?.uid) return
+        if (!dialogSession.isCurrent(token)) return
         setReissueProblem(
           toUserFacingError(error, t, {
             operation: t(msg("Couldn't replace your recovery kit")),
@@ -260,9 +244,10 @@ export default function RotatePassphraseDialog(
                       type="button"
                       variant="link"
                       onClick={() => {
+                        const captured = failure()
                         close()
                         sendErrorFeedback(
-                          failure(),
+                          captured,
                           t,
                           "Settings > Secrets > Replace recovery kit"
                         )

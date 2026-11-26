@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { msg, T, useT } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/toast"
 import RecoveryKit from "./RecoveryKit"
 
@@ -44,14 +45,12 @@ export default function RecoveryKitHandoff(props: RecoveryKitHandoffProps) {
   onCleanup(() => window.removeEventListener("beforeunload", warnBeforeUnload))
 
   const copyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(props.code)
+    const copied = await copyTextToClipboard(props.code)
+    if (copied) {
       toast.success(t(msg("Recovery code copied")))
-    } catch {
-      toast.error(
-        t(msg("Couldn't copy. Select the code and copy it manually."))
-      )
+      return
     }
+    toast.error(t(msg("Couldn't copy. Select the code and copy it manually.")))
   }
 
   return (

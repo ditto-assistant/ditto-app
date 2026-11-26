@@ -1,9 +1,32 @@
 import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import RecoveryKitHandoff from "./RecoveryKitHandoff"
+
+const mocks = vi.hoisted(() => ({
+  copyTextToClipboard: vi.fn<(text: string) => Promise<boolean>>(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}))
+
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: mocks.copyTextToClipboard,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    success: mocks.toastSuccess,
+    error: mocks.toastError,
+  },
+}))
 
 vi.mock("./RecoveryKit", () => ({
   default: (props: { code: string }) => (
@@ -13,6 +36,9 @@ vi.mock("./RecoveryKit", () => ({
 
 afterEach(() => {
   cleanup()
+  mocks.copyTextToClipboard.mockReset()
+  mocks.toastSuccess.mockReset()
+  mocks.toastError.mockReset()
 })
 
 describe("RecoveryKitHandoff", () => {
@@ -72,5 +98,36 @@ describe("RecoveryKitHandoff", () => {
 
     view.unmount()
     expect(dispatchUnload()).toBe(false)
+  })
+
+  it("uses copyTextToClipboard and toasts both success and failure outcomes", async () => {
+    const code = `ditto_rec_${"4".repeat(64)}`
+    mocks.copyTextToClipboard
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false)
+
+    render(() => (
+      <Dialog open>
+        <DialogContent>
+          <RecoveryKitHandoff code={code} onDone={vi.fn()} />
+        </DialogContent>
+      </Dialog>
+    ))
+    flush()
+
+    const copyButton = screen.getByRole("button", { name: "Copy code" })
+    fireEvent.click(copyButton)
+    await waitFor(() =>
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Recovery code copied")
+    )
+    expect(mocks.copyTextToClipboard).toHaveBeenCalledWith(code)
+    expect(mocks.toastError).not.toHaveBeenCalled()
+
+    fireEvent.click(copyButton)
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Couldn't copy. Select the code and copy it manually."
+      )
+    )
   })
 })

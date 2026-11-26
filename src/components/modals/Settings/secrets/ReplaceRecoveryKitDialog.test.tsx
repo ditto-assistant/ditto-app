@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -11,15 +11,36 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { DittoBackendError } from "@/types/errors"
 import ReplaceRecoveryKitDialog from "./ReplaceRecoveryKitDialog"
 
+const [uid, setUid] = createSignal<string | undefined>("vault-owner")
+
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   isPending: false,
-  uid: "vault-owner",
   track: vi.fn(),
+  sendErrorFeedback: vi.fn(),
+  toastWarning: vi.fn(),
+}))
+
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  sendErrorFeedback: mocks.sendErrorFeedback,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    warning: mocks.toastWarning,
+    success: vi.fn(),
+    error: vi.fn(),
+  },
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+  useAuth: () => ({
+    user: () => {
+      const current = uid()
+      return current ? { uid: current } : null
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useSecrets", () => ({
@@ -43,8 +64,10 @@ afterEach(() => {
   cleanup()
   mocks.mutate.mockReset()
   mocks.track.mockReset()
+  mocks.sendErrorFeedback.mockReset()
+  mocks.toastWarning.mockReset()
   mocks.isPending = false
-  mocks.uid = "vault-owner"
+  setUid("vault-owner")
 })
 
 describe("ReplaceRecoveryKitDialog", () => {
@@ -159,4 +182,134 @@ describe("ReplaceRecoveryKitDialog", () => {
       expect(screen.queryByTestId("reissued-recovery-code")).toBeNull()
     }
   )
+
+  it("captures a reportable error before closing when Send feedback is clicked", async () => {
+    mocks.mutate.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 500,
+        code: "internal_error",
+        message: "server failure",
+        ref: "ref-kit-500",
+      })
+    )
+    const onClose = vi.fn()
+    render(() => <ReplaceRecoveryKitDialog open onClose={onClose} />)
+    flush()
+
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic vault passphrase" },
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Replace recovery kit" })
+    )
+    flush()
+
+    const feedbackButton = await screen.findByRole("button", {
+      name: "Send feedback",
+    })
+    fireEvent.click(feedbackButton)
+    flush()
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(mocks.sendErrorFeedback).toHaveBeenCalledTimes(1)
+    expect(mocks.sendErrorFeedback.mock.calls[0][0]).toMatchObject({
+      status: 500,
+      referenceId: "ref-kit-500",
+    })
+  })
+
+  it("preserves typed input while initial auth identity resolves, and resets on a later account switch", () => {
+    setUid(undefined)
+    const onClose = vi.fn()
+    render(() => <ReplaceRecoveryKitDialog open onClose={onClose} />)
+    flush()
+
+    const input = screen.getByLabelText("Vault passphrase") as HTMLInputElement
+    fireEvent.input(input, { target: { value: "typed before auth ready" } })
+    flush()
+
+    setUid("vault-owner")
+    flush()
+    expect(input.value).toBe("typed before auth ready")
+    expect(onClose).not.toHaveBeenCalled()
+
+    setUid("other-user")
+    flush()
+    expect(input.value).toBe("")
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("warns the user without rendering the stale code if an account switch happens while reissue is pending", async () => {
+    let resolveReissue!: (value: {
+      recoveryCode: string
+      issuedAt: string
+    }) => void
+    mocks.mutate.mockReturnValueOnce(
+      new Promise<{ recoveryCode: string; issuedAt: string }>((resolve) => {
+        resolveReissue = resolve
+      })
+    )
+    const onClose = vi.fn()
+    render(() => <ReplaceRecoveryKitDialog open onClose={onClose} />)
+    flush()
+
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic vault passphrase" },
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Replace recovery kit" })
+    )
+    flush()
+
+    setUid("other-user")
+    flush()
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    resolveReissue({
+      recoveryCode: freshCode,
+      issuedAt: "2026-11-26T00:00:00Z",
+    })
+    await waitFor(() =>
+      expect(mocks.toastWarning).toHaveBeenCalledWith(
+        "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code."
+      )
+    )
+    expect(screen.queryByTestId("reissued-recovery-code")).toBeNull()
+  })
+
+  it("warns the user without rendering if the dialog unmounts while reissue is pending", async () => {
+    let resolveReissue!: (value: {
+      recoveryCode: string
+      issuedAt: string
+    }) => void
+    mocks.mutate.mockReturnValueOnce(
+      new Promise<{ recoveryCode: string; issuedAt: string }>((resolve) => {
+        resolveReissue = resolve
+      })
+    )
+    const view = render(() => (
+      <ReplaceRecoveryKitDialog open onClose={vi.fn()} />
+    ))
+    flush()
+
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic vault passphrase" },
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Replace recovery kit" })
+    )
+    flush()
+
+    view.unmount()
+
+    resolveReissue({
+      recoveryCode: freshCode,
+      issuedAt: "2026-11-26T00:00:00Z",
+    })
+    await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledTimes(1))
+    expect(screen.queryByTestId("reissued-recovery-code")).toBeNull()
+  })
 })

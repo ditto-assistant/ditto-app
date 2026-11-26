@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -18,7 +18,9 @@ import {
   toUserFacingError,
   type UserFacingError,
 } from "@/lib/errors"
+import { toast } from "@/lib/toast"
 import RecoveryKitHandoff from "./RecoveryKitHandoff"
+import { useVaultDialogSession } from "./useVaultDialogSession"
 
 interface ReplaceRecoveryKitDialogProps {
   open: boolean
@@ -43,42 +45,23 @@ export default function ReplaceRecoveryKitDialog(
   const [passphrase, setPassphrase] = createSignal("")
   const [recoveryCode, setRecoveryCode] = createSignal<string | null>(null)
   const [problem, setProblem] = createSignal<UserFacingError>()
-  let session = 0
-  let activeOwner: string | undefined
 
-  const reset = () => {
-    session++
+  const clearFields = () => {
     setPassphrase("")
     setRecoveryCode(null)
     setProblem(undefined)
   }
 
-  onCleanup(() => {
-    session++
-    setPassphrase("")
-    setRecoveryCode(null)
+  const dialogSession = useVaultDialogSession({
+    open: () => props.open,
+    uid: () => user()?.uid,
+    onReset: clearFields,
+    onOwnerChanged: () => props.onClose(),
+    onUnmount: () => {
+      setPassphrase("")
+      setRecoveryCode(null)
+    },
   })
-
-  createEffect(
-    () => [props.open, user()?.uid] as const,
-    ([open, uid]) => {
-      if (!open) {
-        activeOwner = undefined
-        reset()
-        return
-      }
-      if (activeOwner === undefined) {
-        activeOwner = uid
-        reset()
-        return
-      }
-      if (activeOwner !== uid) {
-        activeOwner = uid
-        reset()
-        props.onClose()
-      }
-    }
-  )
 
   // While the reissue request is in flight, reloading or closing the tab would
   // discard the one-time response; once shown, RecoveryKitHandoff owns the guard.
@@ -98,7 +81,8 @@ export default function ReplaceRecoveryKitDialog(
   const lockedOpen = () => reissue.isPending || !!recoveryCode()
 
   const close = () => {
-    reset()
+    dialogSession.bump()
+    clearFields()
     props.onClose()
   }
 
@@ -106,19 +90,27 @@ export default function ReplaceRecoveryKitDialog(
     e.preventDefault()
     const currentPassphrase = passphrase()
     if (!currentPassphrase || reissue.isPending) return
-    const started = session
-    const ownerAtStart = untrack(() => user()?.uid)
+    const token = dialogSession.capture()
     setPassphrase("")
     setProblem(undefined)
     track("secrets", { action: "reissue_recovery_kit" })
     void reissue
       .mutate(currentPassphrase)
       .then((res) => {
-        if (started !== session || ownerAtStart !== user()?.uid) return
+        if (!dialogSession.isCurrent(token)) {
+          toast.warning(
+            t(
+              msg(
+                "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code."
+              )
+            )
+          )
+          return
+        }
         setRecoveryCode(res.recoveryCode)
       })
       .catch((error: unknown) => {
-        if (started !== session || ownerAtStart !== user()?.uid) return
+        if (!dialogSession.isCurrent(token)) return
         setProblem(
           toUserFacingError(error, t, {
             operation: t(msg("Couldn't replace your recovery kit")),
@@ -196,9 +188,10 @@ export default function ReplaceRecoveryKitDialog(
                           type="button"
                           variant="link"
                           onClick={() => {
+                            const captured = failure()
                             close()
                             sendErrorFeedback(
-                              failure(),
+                              captured,
                               t,
                               "Settings > Secrets > Replace recovery kit"
                             )

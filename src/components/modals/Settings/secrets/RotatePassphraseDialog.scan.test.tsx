@@ -1,7 +1,16 @@
-import { flush } from "solid-js"
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { DittoBackendError } from "@/types/errors"
 import RotatePassphraseDialog from "./RotatePassphraseDialog"
+
+const [uid, setUid] = createSignal<string | undefined>("vault-owner")
 
 const fixture = vi.hoisted(() => ({
   code: `ditto_rec_${"0123456789abcdef".repeat(4)}`,
@@ -9,9 +18,27 @@ const fixture = vi.hoisted(() => ({
   recover: vi.fn(),
   rotate: vi.fn(),
   reissue: vi.fn(),
+  sendErrorFeedback: vi.fn(),
+  toastWarning: vi.fn(),
+}))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  sendErrorFeedback: fixture.sendErrorFeedback,
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    warning: fixture.toastWarning,
+    success: vi.fn(),
+    error: vi.fn(),
+  },
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "vault-owner" }) }),
+  useAuth: () => ({
+    user: () => {
+      const current = uid()
+      return current ? { uid: current } : null
+    },
+  }),
 }))
 vi.mock("@/hooks/useSecrets", () => ({
   useRecoverPassphrase: () => ({ isPending: false, mutate: fixture.recover }),
@@ -34,6 +61,7 @@ vi.mock("./RecoveryKit", () => ({
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  setUid("vault-owner")
 })
 describe("scan into the existing recovery form", () => {
   const fillAndRecover = (onClose = vi.fn()) => {
@@ -108,5 +136,95 @@ describe("scan into the existing recovery form", () => {
     fireEvent.click(done)
     flush()
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("captures a reportable reissue error before closing when Send feedback is clicked", async () => {
+    fixture.recover.mockResolvedValue({ status: "recovered" })
+    fixture.reissue.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 500,
+        code: "internal_error",
+        message: "server failure",
+        ref: "ref-post-recovery-500",
+      })
+    )
+    const onClose = fillAndRecover()
+    await screen.findByText("Replace your recovery kit?")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Replace recovery kit" })
+    )
+    flush()
+
+    const feedbackButton = await screen.findByRole("button", {
+      name: "Send feedback",
+    })
+    fireEvent.click(feedbackButton)
+    flush()
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(fixture.sendErrorFeedback).toHaveBeenCalledTimes(1)
+    expect(fixture.sendErrorFeedback.mock.calls[0][0]).toMatchObject({
+      status: 500,
+      referenceId: "ref-post-recovery-500",
+    })
+  })
+
+  it("preserves typed input while initial auth identity resolves, and resets on a later account switch", () => {
+    setUid(undefined)
+    const onClose = vi.fn()
+    render(() => <RotatePassphraseDialog open onClose={onClose} />)
+    flush()
+
+    const currentInput = screen.getByLabelText(
+      "Current passphrase"
+    ) as HTMLInputElement
+    fireEvent.input(currentInput, {
+      target: { value: "typed before auth ready" },
+    })
+    flush()
+
+    setUid("vault-owner")
+    flush()
+    expect(currentInput.value).toBe("typed before auth ready")
+    expect(onClose).not.toHaveBeenCalled()
+
+    setUid("other-user")
+    flush()
+    expect(currentInput.value).toBe("")
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("warns without rendering the stale code if an account switch happens during post-recovery reissue", async () => {
+    fixture.recover.mockResolvedValue({ status: "recovered" })
+    let resolveReissue!: (value: {
+      recoveryCode: string
+      issuedAt: string
+    }) => void
+    fixture.reissue.mockReturnValueOnce(
+      new Promise<{ recoveryCode: string; issuedAt: string }>((resolve) => {
+        resolveReissue = resolve
+      })
+    )
+    const onClose = fillAndRecover()
+    await screen.findByText("Replace your recovery kit?")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Replace recovery kit" })
+    )
+    flush()
+
+    setUid("other-user")
+    flush()
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    resolveReissue({
+      recoveryCode: fixture.reissuedCode,
+      issuedAt: "2026-11-26T00:00:00Z",
+    })
+    await waitFor(() =>
+      expect(fixture.toastWarning).toHaveBeenCalledWith(
+        "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code."
+      )
+    )
+    expect(screen.queryByTestId("reissued-recovery-code")).toBeNull()
   })
 })
