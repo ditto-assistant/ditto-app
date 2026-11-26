@@ -9,16 +9,41 @@ import {
   Show,
 } from "solid-js"
 import { z } from "zod"
+import { searchApprovalContacts } from "@/api/approvalContacts"
 import {
   approveComposioActionProposal,
   type ComposioActionProposalResponse,
   denyComposioActionProposal,
   getComposioActionProposal,
 } from "@/api/composio"
+import type { SendEdits } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
+import {
+  clearGenUIDraft,
+  genUIDraftFor,
+  saveGenUIDraft,
+} from "@/lib/genUIDrafts"
+import {
+  type EmailDraft,
+  emailDraftFromFields,
+  emailDraftToFields,
+  emailEdits,
+} from "@/lib/sendEdit"
+import { getErrorCode } from "@/types/errors"
 import { useCardOutcome } from "./cardOutcome"
+import {
+  type EmailOutcome,
+  EmailSendApproval,
+  emailSendConfirmed,
+} from "./EmailSendApproval"
+import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
+import {
+  CHAT_SEND_APPS,
+  type TelegramCardState as SendCardState,
+  TelegramSendApproval,
+} from "./TelegramSendApproval"
 
 export const ComposioActionProposalSchema = z.object({
   kind: z.literal("composio_action_proposal"),
@@ -129,6 +154,38 @@ const [inFlightDecisions, setInFlightDecisions] = createSignal<
 const inFlightKey = (userId: string, proposalId: string) =>
   `${userId}\u0000${proposalId}`
 
+/**
+ * Connected-app sends the server can describe as a message (DITTO-2469).
+ * While the proposal loads, these draw the calm send card rather than the
+ * generic one; a proposal the server does not describe (a Slack channel it
+ * could not name, say) still falls back to the generic card.
+ */
+/** Mail providers the email card draws. */
+const EMAIL_PROVIDERS: ReadonlySet<string> = new Set(["gmail", "outlook"])
+
+const DESCRIBED_SENDS: ReadonlySet<string> = new Set([
+  "GMAIL_SEND_EMAIL",
+  "GMAIL_REPLY_TO_THREAD",
+  "OUTLOOK_SEND_EMAIL",
+  "OUTLOOK_REPLY_EMAIL",
+  "OUTLOOK_SEND_DRAFT",
+  "SLACK_SEND_MESSAGE",
+  "SLACK_CHAT_POST_MESSAGE",
+])
+
+/** Slack answers a posted message with ok and its timestamp. */
+function slackSendConfirmed(result: unknown): boolean {
+  const record = (value: unknown): Record<string, unknown> | undefined =>
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : undefined
+  const top = record(result)
+  for (const candidate of [top, record(top?.data), record(top?.result)]) {
+    if (candidate?.ok === true || typeof candidate?.ts === "string") return true
+  }
+  return false
+}
+
 export const ComposioActionApprovalCard: Component<{
   proposal: ComposioActionProposal
 }> = (props) => {
@@ -145,6 +202,29 @@ export const ComposioActionApprovalCard: Component<{
   // then follows the row until it settles, and only that settled status is
   // reported. "executing" is never an outcome on its own.
   const [awaitingRun, setAwaitingRun] = createSignal(false)
+  // Why an edited send was refused; the proposal stays waiting.
+  const [editError, setEditError] = createSignal("")
+  // A refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
+  const [refused, setRefused] = createSignal(false)
+  // This card instance's own decision landed: only then does the outcome
+  // take focus, never for a proposal already decided when it mounted.
+  const [decidedHere, setDecidedHere] = createSignal(false)
+  // A different proposal (or account) in this card starts clean.
+  createEffect(
+    () => `${auth.user()?.uid ?? ""}:${spec().proposalId}`,
+    () => {
+      // Nothing from the previous card carries over: its refusal, error,
+      // local state or a run it was following (review f_000acf39a2a3).
+      // Drafts stay keyed by account and proposal; in-flight fences are
+      // shared and keyed the same way.
+      setDecidedHere(false)
+      setRefused(false)
+      setOverride(null)
+      setErrorMessage("")
+      setEditError("")
+      setAwaitingRun(false)
+    }
+  )
 
   const serverQuery = useQuery(() => ({
     queryKey: composioActionProposalQueryKey(
@@ -240,7 +320,10 @@ export const ComposioActionApprovalCard: Component<{
     }
   )
 
-  const runDecision = async (decision: "approve" | "deny") => {
+  const runDecision = async (
+    decision: "approve" | "deny",
+    edits?: SendEdits
+  ) => {
     const userId = auth.user()?.uid
     if (!userId) {
       setOverride("error")
@@ -252,11 +335,14 @@ export const ComposioActionApprovalCard: Component<{
     // Another copy of this card already sent a decision; wait for it.
     if (inFlightDecisions()[flightKey]) return
     setOverride(null)
+    setEditError("")
+    // A dismiss leaves an earlier send refusal standing.
+    if (decision === "approve") setRefused(false)
     setInFlightDecisions((current) => ({ ...current, [flightKey]: decision }))
     let response: Awaited<ReturnType<typeof approveComposioActionProposal>>
     try {
       response = await (decision === "approve"
-        ? approveComposioActionProposal(userId, spec().proposalId)
+        ? approveComposioActionProposal(userId, spec().proposalId, edits)
         : denyComposioActionProposal(userId, spec().proposalId))
       if (!response.err) {
         // Before the in-flight marker is released, so no copy of the card
@@ -281,12 +367,30 @@ export const ComposioActionApprovalCard: Component<{
         setOverride("error")
         setErrorMessage(response.err.message)
       } else if (refreshed.data?.status === "executing") {
+        // This card's decision is running: its outcome takes focus later.
+        setDecidedHere(true)
         setAwaitingRun(true)
+      } else if (refreshed.data?.status === "pending") {
+        // Refused before anything ran (an edit the server would not
+        // accept): the person's changes are kept and the card says why.
+        const code = getErrorCode(response.err)
+        if (decision === "deny") {
+          // A failed dismiss changes nothing (review f_99fa5f4a59d3).
+          setEditError(t(msg("Couldn't dismiss this draft. Try again.")))
+        } else {
+          setRefused(TERMINAL_EDIT_REFUSALS.has(code ?? ""))
+          setEditError(
+            sendEditRefusalText(t, code) ??
+              t(msg("Couldn't send this. Your changes are kept — try again."))
+          )
+        }
       } else {
+        setDecidedHere(true)
         reportLanded(refreshed.data?.status)
       }
       return
     }
+    setDecidedHere(true)
     // The decision was written above to the shared (and persisted) query
     // cache, not only this instance: the card remounts when its message
     // re-renders with the rewritten envelope, and a copy of the same proposal
@@ -305,6 +409,143 @@ export const ComposioActionApprovalCard: Component<{
     }
   }
 
+  // A held send the server describes (DITTO-2469): drawn as the message
+  // or email it is, edited in place, never as raw arguments.
+  const presentation = () => serverState()?.presentation ?? undefined
+  // Only a presentation this card can draw: an unknown chat app or mail
+  // provider keeps the generic card rather than an empty or mislabelled one.
+  const describedSend = () =>
+    !!chatPresentation() ||
+    !!emailPresentation() ||
+    // Before the row loads only a Slack send draws the calm card: an email
+    // waits for the server to name its provider (review f_c08714020302).
+    (!serverState() &&
+      spec().toolSlug.startsWith("SLACK_") &&
+      DESCRIBED_SENDS.has(spec().toolSlug))
+  const chatPresentation = () => {
+    const p = presentation()
+    return p?.kind === "connected_send" && CHAT_SEND_APPS[p.provider]
+      ? p
+      : undefined
+  }
+  const emailPresentation = () => {
+    const p = presentation()
+    return p?.kind === "email_send" && EMAIL_PROVIDERS.has(p.provider)
+      ? p
+      : undefined
+  }
+  const isEmail = () => !!emailPresentation()
+
+  const sendState = createMemo<SendCardState>(() => {
+    switch (state()) {
+      case "approving":
+        return "approving"
+      case "denying":
+        return "rejecting"
+      case "approved":
+      case "unconfirmed":
+        return "applied"
+      case "denied":
+        return "rejected"
+      case "failed":
+        return "failed"
+      case "expired":
+        return "expired"
+      default:
+        if (!serverState())
+          return serverQuery.isError ? "load-error" : "loading"
+        return "pending"
+    }
+  })
+
+  // The person's changes, in the session draft store under the account
+  // and the proposal, so a refetch, a remount or a reload keeps them.
+  const draftKey = () => {
+    const uid = auth.user()?.uid
+    return uid ? `composio-proposal:${uid}:${spec().proposalId}` : ""
+  }
+  const chatDraft = (): string | undefined => {
+    const key = draftKey()
+    return key ? genUIDraftFor(key)?.reply : undefined
+  }
+  const setChatDraft = (value: string | undefined) => {
+    const key = draftKey()
+    if (!key) return
+    if (value === undefined) clearGenUIDraft(key)
+    else saveGenUIDraft(key, { reply: value })
+  }
+  const emailDraft = (): EmailDraft => {
+    const key = draftKey()
+    return key ? emailDraftFromFields(genUIDraftFor(key)?.fields) : {}
+  }
+  const setEmailDraft = (next: EmailDraft) => {
+    const key = draftKey()
+    if (!key) return
+    if (Object.keys(next).length === 0) clearGenUIDraft(key)
+    else saveGenUIDraft(key, { fields: emailDraftToFields(next) })
+  }
+  // A decided proposal has nothing left to edit.
+  createEffect(
+    () =>
+      [
+        sendState() === "applied" ||
+          sendState() === "rejected" ||
+          sendState() === "failed" ||
+          sendState() === "expired",
+        draftKey(),
+      ] as const,
+    ([terminal, key]) => {
+      if (terminal && key && genUIDraftFor(key) !== undefined)
+        clearGenUIDraft(key)
+    }
+  )
+
+  const sendChat = () => {
+    const p = chatPresentation()
+    const shown = p?.text ?? ""
+    // The same condition the view edits under, so a shown edit is never
+    // silently dropped; the server refuses it if it may not change.
+    const typed = p?.editable ? chatDraft() : undefined
+    void runDecision(
+      "approve",
+      typed !== undefined && typed.trim() !== shown.trim()
+        ? { text: typed }
+        : undefined
+    )
+  }
+  const sendEmail = (draft: EmailDraft) => {
+    const p = emailPresentation()
+    if (!p) return
+    void runDecision(
+      "approve",
+      p.editable ? emailEdits(p, draft, p.editableFields ?? []) : undefined
+    )
+  }
+  const sendError = () =>
+    editError() || (state() === "error" ? errorMessage() : "") || ""
+  const emailOutcome = (): EmailOutcome => {
+    if (state() === "unconfirmed") return "uncertain"
+    if (spec().toolkitSlug === "outlook") return "accepted"
+    return emailSendConfirmed(serverState()?.result) ? "sent" : "uncertain"
+  }
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let statusRef!: HTMLElement
+  createEffect(
+    // Both are tracked: a recovered decision can set decidedHere after
+    // the state already turned terminal, or before (review f_ca4798b9425b).
+    () => [sendState(), decidedHere()] as const,
+    ([current, decided]) => {
+      if (
+        decided &&
+        describedSend() &&
+        (current === "applied" ||
+          current === "rejected" ||
+          current === "failed")
+      )
+        queueMicrotask(() => statusRef?.focus({ preventScroll: true }))
+    }
+  )
+
   const resultJSON = createMemo(() => {
     const result = serverState()?.result
     if (result === undefined || result === null) return ""
@@ -319,169 +560,232 @@ export const ComposioActionApprovalCard: Component<{
     JSON.stringify(spec().arguments, null, 2)
   )
 
-  return (
-    <div
-      class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
-      data-composio-action-proposal={spec().proposalId}
-    >
-      <div class="flex items-start gap-3">
-        <ShieldAlert size={18} class="mt-0.5 shrink-0 text-destructive" />
-        <div class="min-w-0 flex-1">
-          <p class="text-xs font-medium text-destructive">
-            <T>Confirmation required</T>
-          </p>
-          <h3 class="mt-0.5 font-medium">{spec().actionName}</h3>
-          <p class="mt-1 text-sm text-muted-foreground">
-            <T>Review this action before Ditto runs it in</T> {spec().appName}
-            <Show when={spec().account}> · {spec().account}</Show>.
-          </p>
-
-          <Show when={spec().target}>
-            {(target) => (
-              <div class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2">
-                <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                  <span>
-                    <T>Target</T>
-                  </span>
-                  <span>
-                    <Show
-                      when={target().kind === "folder"}
-                      fallback={
-                        <Show
-                          when={target().kind === "file"}
-                          fallback={<T>File or folder</T>}
-                        >
-                          <T>File</T>
-                        </Show>
-                      }
-                    >
-                      <T>Folder</T>
-                    </Show>
-                  </span>
-                </div>
-                <p class="mt-0.5 truncate text-sm font-medium">
-                  {target().name || target().id}
-                </p>
-                <Show when={target().name}>
-                  <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                    {target().id}
-                  </p>
-                </Show>
-              </div>
-            )}
-          </Show>
-
-          <details class="mt-3 rounded-md border border-border px-3 py-2">
-            <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-              <T>Review exact arguments</T>
-            </summary>
-            <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
-              {argumentsJSON()}
-            </pre>
-          </details>
-
-          <p class="mt-2 text-xs text-muted-foreground">
-            <T>The action will run only if you tap Approve.</T>
-          </p>
-
-          <Show when={state() === "failed" || state() === "error"}>
-            <p class="mt-2 text-xs text-destructive" role="alert">
-              {errorMessage() || serverState()?.error}
-            </p>
-          </Show>
-
-          <div class="mt-3 flex gap-2" aria-live="polite">
-            <Show
-              when={
-                state() === "pending" ||
-                state() === "approving" ||
-                state() === "denying" ||
-                state() === "error"
-              }
-              fallback={
-                <Show
-                  when={state() !== "unconfirmed"}
-                  fallback={
-                    <div class="flex flex-col items-start gap-2">
-                      <p class="text-sm text-muted-foreground" role="status">
-                        {t(
-                          msg(
-                            "Approved, but Ditto couldn't check whether it finished. It will not run again."
-                          )
-                        )}
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void serverQuery.refetch()}
-                      >
-                        <T>Check again</T>
-                      </Button>
-                    </div>
-                  }
-                >
-                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Check size={14} />
-                    <Show
-                      when={state() === "approved"}
-                      fallback={
-                        state() === "denied" ? (
-                          <T>Rejected — nothing was changed</T>
-                        ) : state() === "expired" ? (
-                          <T>Expired — nothing was changed</T>
-                        ) : (
-                          <T>Action failed and was not retried</T>
-                        )
-                      }
-                    >
-                      <T>Approved and completed</T>
-                    </Show>
-                  </span>
-                </Show>
-              }
-            >
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={() => void runDecision("approve")}
-                disabled={state() === "approving" || state() === "denying"}
-              >
-                <Show when={state() === "approving"} fallback={<T>Approve</T>}>
-                  <Loader2 size={14} class="animate-spin" /> <T>Running…</T>
-                </Show>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void runDecision("deny")}
-                disabled={state() === "approving" || state() === "denying"}
-              >
-                <Show
-                  when={state() === "denying"}
-                  fallback={
-                    <>
-                      <X size={14} /> <T>Reject</T>
-                    </>
-                  }
-                >
-                  <Loader2 size={14} class="animate-spin" />
-                </Show>
-              </Button>
-            </Show>
-          </div>
-
-          <Show when={state() === "approved" && resultJSON()}>
-            <details class="mt-3 rounded-md border border-border px-3 py-2">
-              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                <T>Result</T>
-              </summary>
-              <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
-                {resultJSON()}
-              </pre>
-            </details>
-          </Show>
-        </div>
-      </div>
+  const describedCard = () => (
+    <div data-composio-action-proposal={spec().proposalId}>
+      <Show
+        when={isEmail()}
+        fallback={
+          <TelegramSendApproval
+            approvalId={spec().proposalId}
+            state={sendState}
+            presentation={chatPresentation}
+            provider="slack"
+            placeholderText={() => ""}
+            result={() => serverState()?.result}
+            confirmed={() =>
+              state() === "approved" &&
+              slackSendConfirmed(serverState()?.result)
+            }
+            draft={chatDraft}
+            setDraft={setChatDraft}
+            decisionError={sendError}
+            refused={refused}
+            onSend={sendChat}
+            onDiscard={() => void runDecision("deny")}
+            onReload={() => void serverQuery.refetch()}
+            setStatusRef={(el) => (statusRef = el)}
+          />
+        }
+      >
+        <EmailSendApproval
+          approvalId={spec().proposalId}
+          state={sendState}
+          presentation={emailPresentation}
+          draft={emailDraft}
+          setDraft={setEmailDraft}
+          decisionError={sendError}
+          refused={refused}
+          outcome={emailOutcome}
+          search={(query, signal) =>
+            searchApprovalContacts(
+              { source: "composio", id: spec().proposalId },
+              query,
+              signal
+            )
+          }
+          onSend={sendEmail}
+          onDiscard={() => void runDecision("deny")}
+          onReload={() => void serverQuery.refetch()}
+          setStatusRef={(el) => (statusRef = el)}
+        />
+      </Show>
     </div>
   )
+
+  return (
+    <Show when={describedSend()} fallback={genericCard()}>
+      {describedCard()}
+    </Show>
+  )
+
+  function genericCard() {
+    return (
+      <div
+        class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
+        data-composio-action-proposal={spec().proposalId}
+      >
+        <div class="flex items-start gap-3">
+          <ShieldAlert size={18} class="mt-0.5 shrink-0 text-destructive" />
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-medium text-destructive">
+              <T>Confirmation required</T>
+            </p>
+            <h3 class="mt-0.5 font-medium">{spec().actionName}</h3>
+            <p class="mt-1 text-sm text-muted-foreground">
+              <T>Review this action before Ditto runs it in</T> {spec().appName}
+              <Show when={spec().account}> · {spec().account}</Show>.
+            </p>
+
+            <Show when={spec().target}>
+              {(target) => (
+                <div class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2">
+                  <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                    <span>
+                      <T>Target</T>
+                    </span>
+                    <span>
+                      <Show
+                        when={target().kind === "folder"}
+                        fallback={
+                          <Show
+                            when={target().kind === "file"}
+                            fallback={<T>File or folder</T>}
+                          >
+                            <T>File</T>
+                          </Show>
+                        }
+                      >
+                        <T>Folder</T>
+                      </Show>
+                    </span>
+                  </div>
+                  <p class="mt-0.5 truncate text-sm font-medium">
+                    {target().name || target().id}
+                  </p>
+                  <Show when={target().name}>
+                    <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                      {target().id}
+                    </p>
+                  </Show>
+                </div>
+              )}
+            </Show>
+
+            <details class="mt-3 rounded-md border border-border px-3 py-2">
+              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                <T>Review exact arguments</T>
+              </summary>
+              <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                {argumentsJSON()}
+              </pre>
+            </details>
+
+            <p class="mt-2 text-xs text-muted-foreground">
+              <T>The action will run only if you tap Approve.</T>
+            </p>
+
+            <Show when={state() === "failed" || state() === "error"}>
+              <p class="mt-2 text-xs text-destructive" role="alert">
+                {errorMessage() || serverState()?.error}
+              </p>
+            </Show>
+
+            <div class="mt-3 flex gap-2" aria-live="polite">
+              <Show
+                when={
+                  state() === "pending" ||
+                  state() === "approving" ||
+                  state() === "denying" ||
+                  state() === "error"
+                }
+                fallback={
+                  <Show
+                    when={state() !== "unconfirmed"}
+                    fallback={
+                      <div class="flex flex-col items-start gap-2">
+                        <p class="text-sm text-muted-foreground" role="status">
+                          {t(
+                            msg(
+                              "Approved, but Ditto couldn't check whether it finished. It will not run again."
+                            )
+                          )}
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void serverQuery.refetch()}
+                        >
+                          <T>Check again</T>
+                        </Button>
+                      </div>
+                    }
+                  >
+                    <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                      <Check size={14} />
+                      <Show
+                        when={state() === "approved"}
+                        fallback={
+                          state() === "denied" ? (
+                            <T>Rejected — nothing was changed</T>
+                          ) : state() === "expired" ? (
+                            <T>Expired — nothing was changed</T>
+                          ) : (
+                            <T>Action failed and was not retried</T>
+                          )
+                        }
+                      >
+                        <T>Approved and completed</T>
+                      </Show>
+                    </span>
+                  </Show>
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => void runDecision("approve")}
+                  disabled={state() === "approving" || state() === "denying"}
+                >
+                  <Show
+                    when={state() === "approving"}
+                    fallback={<T>Approve</T>}
+                  >
+                    <Loader2 size={14} class="animate-spin" /> <T>Running…</T>
+                  </Show>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void runDecision("deny")}
+                  disabled={state() === "approving" || state() === "denying"}
+                >
+                  <Show
+                    when={state() === "denying"}
+                    fallback={
+                      <>
+                        <X size={14} /> <T>Reject</T>
+                      </>
+                    }
+                  >
+                    <Loader2 size={14} class="animate-spin" />
+                  </Show>
+                </Button>
+              </Show>
+            </div>
+
+            <Show when={state() === "approved" && resultJSON()}>
+              <details class="mt-3 rounded-md border border-border px-3 py-2">
+                <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                  <T>Result</T>
+                </summary>
+                <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                  {resultJSON()}
+                </pre>
+              </details>
+            </Show>
+          </div>
+        </div>
+      </div>
+    )
+  }
 }

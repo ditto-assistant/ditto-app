@@ -21,6 +21,11 @@ import {
   prepareTelegramApprovalReview,
   TelegramApprovalReview,
 } from "./TelegramApprovalReview"
+import {
+  ConnectedSendReview,
+  prepareConnectedSendReview,
+} from "./ConnectedSendReview"
+import type { ConnectedSendVariant } from "./connectedSendReviewRequests"
 import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import FeedbackFlagDialog from "@/components/chat-message/FeedbackFlagDialog"
@@ -398,6 +403,33 @@ export function installSimulatorFeedbackReview(
         } as const
         const id = prepareTelegramApprovalReview(variants[name])
         mountView(() => createComponent(TelegramApprovalReview, { id }))
+        break
+      }
+      case "send-whatsapp":
+      case "send-slack-self":
+      case "send-gmail":
+      case "send-gmail-html":
+      case "send-gmail-html-images":
+      case "send-gmail-sender-unknown":
+      case "send-gmail-contacts-off":
+      case "send-gmail-contacts-failing":
+      case "send-gmail-uncertain":
+      case "send-gmail-sender-changed":
+      case "send-outlook":
+      case "send-outlook-reply":
+      case "send-outlook-draft":
+      case "send-gmail-reply":
+      case "send-slack-channel":
+      case "send-slack-blocks":
+      case "send-gmail-compose":
+      case "send-gmail-alias":
+      case "send-gmail-cc-only":
+      case "send-gmail-head-style":
+      case "send-gmail-remote-style":
+      case "send-outlook-reply-unknown": {
+        const variant = name.slice("send-".length) as ConnectedSendVariant
+        const id = prepareConnectedSendReview(variant)
+        mountView(() => createComponent(ConnectedSendReview, { id, variant }))
         break
       }
       case "groupme-delivered":
