@@ -50,8 +50,31 @@ describe("spaceTools", () => {
     ).toBe(false)
     expect(
       didSpaceMutationSucceed(
+        "update_space",
+        JSON.stringify({
+          output: {
+            kind: "tool_approval_proposal",
+            spec: { approvalId: "ap-2", toolName: "update_space" },
+          },
+        })
+      )
+    ).toBe(false)
+    expect(
+      didSpaceMutationSucceed(
         "create_space",
         JSON.stringify({ error: "name is required" })
+      )
+    ).toBe(false)
+    expect(
+      didSpaceMutationSucceed(
+        "create_space",
+        JSON.stringify({ error: true, message: "space quota exceeded" })
+      )
+    ).toBe(false)
+    expect(
+      didSpaceMutationSucceed(
+        "create_space",
+        JSON.stringify({ error: { code: "quota_exceeded" } })
       )
     ).toBe(false)
     expect(
@@ -69,9 +92,12 @@ describe("spaceTools", () => {
     const keys = spy.mock.calls.map((call) => call[0]?.queryKey)
     expect(keys).toEqual([
       ["accessibleKnowledgeGraphs"],
+      ["writableGraphs"],
       ["dedicatedGraphs"],
       ["companyGraphs"],
       ["archivedSpaces"],
+      ["billingResources"],
+      ["entitlements"],
     ])
   })
 })

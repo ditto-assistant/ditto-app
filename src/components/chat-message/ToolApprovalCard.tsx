@@ -556,16 +556,6 @@ export const ToolApprovalCard: Component<{
       setDeciding(null)
       // Publish the confirmed outcome before the refresh opens a transition.
       flush()
-      if (
-        decision !== "reject" &&
-        isSpaceMutationTool(
-          response.ok?.toolName ??
-            row()?.toolName ??
-            props.proposal.spec.toolName
-        )
-      ) {
-        invalidateSpaceQueries(queryClient)
-      }
       void queryClient
         .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
         .catch(() => {})
@@ -601,6 +591,23 @@ export const ToolApprovalCard: Component<{
     setDecidedHere(true)
     setDeciding(null)
   }
+
+  // Refresh Space switcher/settings caches once an approval decided on this
+  // card reaches confirmed completion ("applied"), covering both immediate
+  // completion and polled "applying" -> "applied" transitions without firing on
+  // failures, rejections, or historical cards loaded already applied.
+  let invalidatedSpaceApprovalId: string | undefined
+  createEffect(
+    () => [state(), decidedHere(), approvalId(), row()?.toolName] as const,
+    ([currentState, decided, id, rowToolName]) => {
+      if (!decided || currentState !== "applied") return
+      if (!id || invalidatedSpaceApprovalId === id) return
+      const toolName = rowToolName ?? props.proposal.spec.toolName
+      if (!isSpaceMutationTool(toolName)) return
+      invalidatedSpaceApprovalId = id
+      invalidateSpaceQueries(queryClient)
+    }
+  )
 
   // A decided approval has nothing left to edit. Its draft is dropped only
   // once the row says so (sent, not sent, expired or failed), never on a

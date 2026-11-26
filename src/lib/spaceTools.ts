@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/solid-query"
+import { getInteractiveToolResultRecord } from "./interactiveToolResults"
 
 const SPACE_MUTATION_TOOLS = new Set([
   "create_space",
@@ -7,6 +8,16 @@ const SPACE_MUTATION_TOOLS = new Set([
   "manage_space_member",
   "set_space_sharing",
 ])
+
+const SPACE_LIST_KEYS = [
+  "accessibleKnowledgeGraphs",
+  "writableGraphs",
+  "dedicatedGraphs",
+  "companyGraphs",
+  "archivedSpaces",
+  "billingResources",
+  "entitlements",
+] as const
 
 export function isSpaceMutationTool(toolName?: string): boolean {
   return typeof toolName === "string" && SPACE_MUTATION_TOOLS.has(toolName)
@@ -22,10 +33,15 @@ export function didSpaceMutationSucceed(
 ): boolean {
   if (!isSpaceMutationTool(toolName)) return false
   if (!output || !output.trim()) return false
+  if (
+    getInteractiveToolResultRecord(output)?.kind === "tool_approval_proposal"
+  ) {
+    return false
+  }
   try {
     const parsed = JSON.parse(output) as Record<string, unknown>
     if (!parsed || typeof parsed !== "object") return false
-    if (typeof parsed.error === "string" && parsed.error.length > 0) {
+    if (parsed.error) {
       return false
     }
     if (parsed.kind === "tool_approval_proposal") return false
@@ -36,10 +52,7 @@ export function didSpaceMutationSucceed(
 }
 
 export function invalidateSpaceQueries(queryClient: QueryClient): void {
-  void queryClient.invalidateQueries({
-    queryKey: ["accessibleKnowledgeGraphs"],
-  })
-  void queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-  void queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-  void queryClient.invalidateQueries({ queryKey: ["archivedSpaces"] })
+  for (const queryKey of SPACE_LIST_KEYS) {
+    void queryClient.invalidateQueries({ queryKey: [queryKey] })
+  }
 }
