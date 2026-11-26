@@ -3734,7 +3734,9 @@ export default function SendMessage(props: SendMessageProps) {
   const showDictationButton = () =>
     !codeChromeActive() && hasAudioInput() && !liveDockOwnsVoice()
   // Multipurpose primary action button: when the draft is empty and idle, it
-  // launches Live Mode; the moment text or an attachment is added (or an edit,
+  // renders LiveModeButton ("Start live mode" when idle, or "Show live mode" to
+  // return to an active call/meeting when no minimized orb owns voice per
+  // DITTO-3042); the moment text or an attachment is added (or an edit,
   // blocked state, or busy turn is active), it becomes Send (or Stop/Interrupt).
   const showComposerLiveAction = () =>
     !codeChromeActive() &&

@@ -64,6 +64,13 @@ html:is(.dark, :not(.dark))
 
 html:is(.dark, :not(.dark))
   .product-shell.product-shell
+  .composer-form-body[data-voice-recording="true"]
+  :is(.composer-plus-slot, .composer-trailing-group) {
+  display: none !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
   .composer-form-body:not([data-v2-composer-layout="blocked"])::before {
   display: none;
 }
