@@ -257,4 +257,176 @@ describe("useDraftEmote", () => {
 
     dispose()
   })
+
+  it("uses agentId separately from sessionId on REST fallback and ignores stale REST responses after edits", async () => {
+    let resolveFirst:
+      | ((value: {
+          ok: {
+            mood: string
+            phase: string
+            motion: string
+            confidence: number
+            decided: boolean
+          }
+          err: null
+        }) => void)
+      | undefined
+    const classifyREST = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve as typeof resolveFirst
+        })
+    )
+    const [text, setText] = createSignal("")
+
+    const dispose = createRoot((d) => {
+      useDraftEmote({
+        userId: () => "user-1",
+        graphId: () => "graph-1",
+        sessionId: () => "main",
+        agentId: () => "pending-agent-42",
+        text,
+        enabled: () => true,
+        isStreaming: () => false,
+        socketClient: () => null,
+        socketStatus: () => "degraded",
+        socketSupportsDraftEmote: () => false,
+        classifyREST:
+          classifyREST as unknown as typeof import("@/api/userDrafts").classifyAgentDraftEmote,
+      })
+      return d
+    })
+
+    setText("I am feeling really sad today")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    expect(classifyREST).toHaveBeenCalledWith(
+      "pending-agent-42",
+      "I am feeling really sad today",
+      "user-1",
+      expect.any(AbortSignal)
+    )
+
+    // User edits the draft while REST is still in flight (before next debounce).
+    setText("Wait actually I am excited now")
+    flush()
+    resolveFirst?.({
+      ok: {
+        mood: "sad",
+        phase: "draft",
+        motion: "",
+        confidence: 0.9,
+        decided: true,
+      },
+      err: null,
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    // Stale REST response for superseded text must not be applied.
+    expect(activeChatEmote("graph-1", "main")).toBeUndefined()
+
+    dispose()
+  })
+
+  it("retries when sendDraftEmote rejects, when a socket drops before reply, and reads fresh socket state on maxWait", () => {
+    const sent: DraftEmoteInput[] = []
+    let acceptSend = false
+    const client = createMockSocketClient((input) => {
+      if (!acceptSend) return false
+      sent.push(input)
+      return true
+    })
+    const [text, setText] = createSignal("")
+    const [status, setStatus] = createSignal<ChatSocketStatus>("open")
+    const [supportsWS, setSupportsWS] = createSignal(true)
+    const classifyREST = vi.fn(async () => ({
+      ok: { mood: "sad", phase: "draft", motion: "", decided: true },
+      err: null,
+    }))
+
+    const dispose = createRoot((d) => {
+      useDraftEmote({
+        userId: () => "user-1",
+        graphId: () => "",
+        sessionId: () => "main",
+        text,
+        enabled: () => true,
+        isStreaming: () => false,
+        socketClient: () => client,
+        socketStatus: status,
+        socketSupportsDraftEmote: supportsWS,
+        classifyREST:
+          classifyREST as unknown as typeof import("@/api/userDrafts").classifyAgentDraftEmote,
+      })
+      return d
+    })
+
+    // 1. sendDraftEmote returns false -> must NOT permanently dedupe.
+    setText("I am feeling really down today")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    expect(sent).toHaveLength(0)
+
+    // Socket reconnects -> unchanged draft retries and succeeds.
+    acceptSend = true
+    setStatus("connecting")
+    flush()
+    setStatus("open")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    expect(sent).toHaveLength(1)
+
+    // 2. Socket drops before reply arrives -> dedupe clears and retries on reconnect.
+    setStatus("connecting")
+    flush()
+    setStatus("open")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    expect(sent).toHaveLength(2)
+
+    // Reply arrives for sent[1] -> subsequent reconnect must NOT re-send unchanged draft.
+    applyChatEmoteEvent(
+      "main",
+      "",
+      { mood: "sad", phase: "draft" },
+      { draftSeq: sent[1]!.draftSeq }
+    )
+    setStatus("connecting")
+    flush()
+    setStatus("open")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    expect(sent).toHaveLength(2)
+
+    // 3. Socket opens mid-continuous typing -> maxWait uses live WS instead of stale REST.
+    setStatus("connecting")
+    setSupportsWS(false)
+    flush()
+    setText("Starting a long continuous message about")
+    flush()
+    vi.advanceTimersByTime(500)
+    // Socket opens mid-typing while maxWait is already armed.
+    setStatus("open")
+    setSupportsWS(true)
+    flush()
+    const chunks = [
+      "Starting a long continuous message about something",
+      "Starting a long continuous message about something super",
+      "Starting a long continuous message about something super exciting",
+      "Starting a long continuous message about something super exciting today",
+      "Starting a long continuous message about something super exciting today wow",
+      "Starting a long continuous message about something super exciting today wow!",
+    ]
+    for (const chunk of chunks) {
+      setText(chunk)
+      flush()
+      vi.advanceTimersByTime(500)
+    }
+    expect(classifyREST).not.toHaveBeenCalled()
+    expect(sent).toHaveLength(3)
+
+    dispose()
+  })
 })

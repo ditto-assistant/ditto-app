@@ -155,6 +155,7 @@ const [memoryPulseByScope, setMemoryPulseByScope] = createSignal<
 let nextSeq = 0
 let nextDraftSeq = 0
 const activeDraftSeqByScope = new Map<string, number>()
+const appliedDraftSeqByScope = new Map<string, number>()
 
 export interface ApplyChatEmoteOptions {
   /** Monotonic client draft sequence echoed on `phase: "draft"` frames. */
@@ -177,6 +178,22 @@ export function beginDraftEmoteRequest(
 }
 
 /**
+ * Whether a `phase: "draft"` reply carrying `draftSeq` has already been applied
+ * for `(graphId, sessionId)`. Used by `useDraftEmote` to detect when a
+ * WebSocket dropped before answering an in-flight draft classification.
+ */
+export function hasDraftEmoteApplied(
+  graphId: string | null | undefined,
+  sessionId: string | null | undefined,
+  draftSeq: number
+): boolean {
+  if (draftSeq <= 0) return false
+  return (
+    appliedDraftSeqByScope.get(emoteScopeKey(graphId, sessionId)) === draftSeq
+  )
+}
+
+/**
  * Invalidate any pending or displayed `phase: "draft"` emote for a scope
  * (e.g. composer emptied, message sent, streaming started, or thread switch).
  * Never clears a real turn emote (`prompt`, `working`, `response`, `error`).
@@ -187,6 +204,7 @@ export function invalidateDraftEmote(
 ): void {
   const key = emoteScopeKey(graphId, sessionId)
   activeDraftSeqByScope.delete(key)
+  appliedDraftSeqByScope.delete(key)
   setEmotesByScope((prev) => {
     const existing = prev[key]
     if (!existing || existing.phase !== "draft") return prev
@@ -220,9 +238,11 @@ export function applyChatEmoteEvent(
     ) {
       return null
     }
+    appliedDraftSeqByScope.set(key, expected)
   } else {
     // A real turn emote supersedes any pre-send draft classification in flight.
     activeDraftSeqByScope.delete(key)
+    appliedDraftSeqByScope.delete(key)
   }
   const entry: ChatEmoteState = {
     ...parsed,
@@ -271,6 +291,7 @@ export function resetChatEmotes(): void {
   setEmotesByScope({})
   setMemoryPulseByScope({})
   activeDraftSeqByScope.clear()
+  appliedDraftSeqByScope.clear()
   nextSeq = 0
   nextDraftSeq = 0
 }

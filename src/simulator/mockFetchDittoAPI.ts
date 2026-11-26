@@ -3016,11 +3016,13 @@ const handleSimulatorRequest = (
                 lower
               )
             ? "determined"
-            : /celebrat|won |milestone|birthday|congrats|promoted/.test(lower)
+            : /celebrat|\bwon\b|milestone|birthday|congrats|promoted/.test(
+                  lower
+                ) && !/tired|sleepy|exhausted|late night|yawn/.test(lower)
               ? "celebrate"
               : /urgent|outage|emergency|broken prod|deadline/.test(lower)
                 ? "alarm"
-                : /oh no|shocked|what?!|unbelievable|no way/.test(lower)
+                : /oh no|shocked|what\?!|unbelievable|no way/.test(lower)
                   ? "shocked"
                   : /tired|sleepy|exhausted|late night|yawn/.test(lower)
                     ? "sleepy"

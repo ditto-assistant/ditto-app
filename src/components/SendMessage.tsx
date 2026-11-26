@@ -8095,6 +8095,8 @@ export default function SendMessage(props: SendMessageProps) {
     userId: () => authUser()?.uid,
     graphId: resolvedActiveKgID,
     sessionId: () => activeThreadId() ?? MAIN_SESSION_ID,
+    agentId: () =>
+      activeThreadId() ?? newThreadDraftAgentID() ?? MAIN_SESSION_ID,
     text: composerText,
     enabled: () =>
       aiDataConsentAccepted() &&

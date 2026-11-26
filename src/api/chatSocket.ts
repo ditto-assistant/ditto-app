@@ -1676,16 +1676,20 @@ export function createChatSocketClient(
       ) {
         return false
       }
-      socket.send(
-        JSON.stringify({
-          type: "draft.emote",
-          graphID: input.graphID,
-          threadID: input.threadID,
-          content: input.content,
-          draftSeq: input.draftSeq,
-        })
-      )
-      return true
+      try {
+        socket.send(
+          JSON.stringify({
+            type: "draft.emote",
+            graphID: input.graphID,
+            threadID: input.threadID,
+            content: input.content,
+            draftSeq: input.draftSeq,
+          })
+        )
+        return true
+      } catch {
+        return false
+      }
     },
   }
 }
@@ -1735,7 +1739,10 @@ function classifySimulatorDraftEmote(content: string): {
   ) {
     return { mood: "determined", motion: "" }
   }
-  if (/celebrat|won |milestone|birthday|congrats|promoted/.test(lower)) {
+  if (
+    /celebrat|\bwon\b|milestone|birthday|congrats|promoted/.test(lower) &&
+    !/tired|sleepy|exhausted|late night|yawn/.test(lower)
+  ) {
     return { mood: "celebrate", motion: "hop" }
   }
   if (/urgent|outage|emergency|broken prod|deadline/.test(lower)) {
