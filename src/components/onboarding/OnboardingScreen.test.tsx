@@ -286,7 +286,7 @@ describe("OnboardingScreen", () => {
       expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
         replace: true,
       })
-      expect(readLanding("")).toBeNull()
+      expect(localStorage.length).toBe(0)
     })
 
     it("waits for the profile to settle before redirecting so unfinished cross-tool setups are not bounced", () => {

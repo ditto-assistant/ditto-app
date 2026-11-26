@@ -898,7 +898,7 @@
     "kind": "screen",
     "states": ["terms"],
     "capture": "fixture",
-    "simulatorRoute": "/onboarding?scenario=empty",
+    "simulatorRoute": "/onboarding?scenario=empty&return=/",
     "fixtureId": "onboarding-terms"
   },
   {
