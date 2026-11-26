@@ -389,6 +389,11 @@ export function isAllowedExternalURL(value: string): boolean {
   if (url.hostname === "discord.com")
     return /^\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(url.pathname) && !url.search && !url.hash && !url.username && !url.password && !url.port
 
+  // Composio Connect Links open in the system browser for app authorization.
+  if (url.origin === "https://connect.composio.dev") {
+    return !url.username && !url.password
+  }
+
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)
   )

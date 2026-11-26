@@ -106,6 +106,36 @@ describe("beginComposioBundleRun", () => {
     expect(readComposioBundleRun()?.failed).toEqual(["googleslides"])
   })
 
+  it("moves on when the system browser rejects a handoff", async () => {
+    const win = fakeWindow()
+    await beginComposioBundleRun(["gmail", "googlecalendar"], {
+      ...navigatorFor(win),
+      navigate: async (url) => {
+        if (url.endsWith("/gmail")) throw new Error("could not open browser")
+        win.navigate(url)
+      },
+    })
+
+    expect(win.visited).toEqual(["https://connect.composio.dev/googlecalendar"])
+    expect(readComposioBundleRun()?.failed).toEqual(["gmail"])
+  })
+
+  it("does not reopen or overwrite a run stopped while minting a link", async () => {
+    const win = fakeWindow()
+    const pending = Promise.withResolvers<string>()
+    const opening = beginComposioBundleRun(["gmail", "googlecalendar"], {
+      ...navigatorFor(win),
+      mintLink: () => pending.promise,
+    })
+
+    cancelComposioBundleRun()
+    pending.resolve("https://connect.composio.dev/gmail")
+    await opening
+
+    expect(win.visited).toEqual([])
+    expect(readComposioBundleRun()?.status).toBe("cancelled")
+  })
+
   it("finishes and releases the window when nothing can be authorized", async () => {
     const win = fakeWindow()
 

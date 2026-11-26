@@ -42,7 +42,9 @@ import {
   onComposioConnectionComplete,
   openComposioConnectPopup,
 } from "@/lib/composioConnectFlow"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
 import { setOnboardingReturn } from "@/lib/onboardingReturn"
+import { isDesktopApp } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getErrorMessage } from "@/types/errors"
 import { formatDollarBalance } from "@/lib/billingFormat"
@@ -109,40 +111,54 @@ export default function AppsStep(props: {
   // pending queue the completion hook verifies, which is what "connecting"
   // reads: popup.closed cannot say, because the provider's sign-in page severs
   // the popup and the opener then reads it as closed while it is on screen.
-  const [mintingSlug, setMintingSlug] = createSignal("")
-  const [failedSlugs, setFailedSlugs] = createSignal<ReadonlySet<string>>(
-    new Set()
-  )
-  const awaitingSlugs = new Set<string>()
+  type AttemptState = "minting" | "failed"
+  const [attemptStates, setAttemptStates] = createSignal<
+    Record<string, AttemptState | undefined>
+  >({})
+  const setAttemptState = (slug: string, state?: AttemptState) =>
+    setAttemptStates((previous) => ({ ...previous, [slug]: state }))
+  const awaitingSlugs = new Map<string, string>()
   const pendingFor = (slug: string) =>
     isComposioAppConnectionPending(user()?.uid ?? "", slug)
-  const setFailed = (slug: string, failed: boolean) =>
-    setFailedSlugs((previous) => {
-      const next = new Set(previous)
-      if (failed) next.add(slug)
-      else next.delete(slug)
-      return next
-    })
+  createEffect(
+    () => user()?.uid,
+    (uid, previousUid) => {
+      if (uid === previousUid) return
+      awaitingSlugs.clear()
+      setAttemptStates({})
+    }
+  )
   // An attempt leaves the queue when its verification settles. Ask the catalog
   // whether it connected; anything else is a failure the person can retry, so
   // one app that did not finish never strands the rest of the step.
   createEffect(
     () => SINGLE_COMPOSIO_SLUGS.filter((slug) => pendingFor(slug)),
     (pending, previous) => {
+      const uid = user()?.uid
       for (const slug of previous ?? []) {
-        if (pending.includes(slug) || !awaitingSlugs.has(slug)) continue
+        if (!uid || pending.includes(slug) || awaitingSlugs.get(slug) !== uid)
+          continue
         awaitingSlugs.delete(slug)
         void singles.refetch().then((result) => {
           const entry = result.data?.pages
             .flatMap((page) => page.apps)
             .find((candidate) => candidate.slug === slug)
-          if (entry?.connectionStatus !== "connected") setFailed(slug, true)
+          if (
+            mounted &&
+            user()?.uid === uid &&
+            !pendingFor(slug) &&
+            attemptStates()[slug] !== "minting" &&
+            entry?.connectionStatus !== "connected"
+          )
+            setAttemptState(slug, "failed")
         })
       }
     }
   )
+  let mounted = true
   const popupTimers = new Set<number>()
   onCleanup(() => {
+    mounted = false
     for (const timer of popupTimers) window.clearInterval(timer)
   })
   onCleanup(
@@ -186,52 +202,72 @@ export default function AppsStep(props: {
       case "composio": {
         const entry = singleApps().find((c) => c.slug === app.ref)
         if (entry?.connectionStatus === "connected") return "connected"
-        if (
-          mintingSlug() === app.ref ||
-          pendingFor(app.ref) ||
-          entry?.connectionStatus === "connecting"
-        )
+        if (attemptStates()[app.ref] === "minting") return "connecting"
+        if (attemptStates()[app.ref] === "failed") return "failed"
+        if (pendingFor(app.ref) || entry?.connectionStatus === "connecting")
           return "connecting"
-        if (failedSlugs().has(app.ref)) return "failed"
         return "idle"
       }
     }
   }
 
-  const connectSingle = (slug: string, name: string) => {
-    if (mintingSlug() === slug) return
-    // The window must open inside the click or it is blocked as a popup.
-    const popup = openComposioConnectPopup(slug, {
-      closeButtonText: t(msg("Cancel")),
-    })
-    if (!popup) {
+  const connectSingle = async (slug: string, name: string) => {
+    const uid = user()?.uid
+    if (!uid || attemptStates()[slug] === "minting") return
+    const desktop = isDesktopApp()
+    // Web needs to reserve its popup inside the click.
+    const popup = desktop
+      ? null
+      : openComposioConnectPopup(slug, {
+          closeButtonText: t(msg("Cancel")),
+        })
+    if (!desktop && !popup) {
       toast.error(t(msg("Allow pop-ups to connect {{name}}."), { name }))
       return
     }
-    setFailed(slug, false)
-    setMintingSlug(slug)
-    connectComposio.mutate({ slug }).then(
-      ({ redirectUrl, connectedAccountId }) => {
-        popup.location.href = redirectUrl
-        awaitingSlugs.add(slug)
-        setMintingSlug("")
-        // Closing (or appearing closed, see above) only frees the slot for
-        // another attempt; the pending queue still decides the outcome.
-        const timer = window.setInterval(() => {
-          if (!popup.closed) return
-          window.clearInterval(timer)
-          popupTimers.delete(timer)
-          releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
-          void singles.refetch()
-        }, 400)
-        popupTimers.add(timer)
-      },
-      (error: unknown) => {
-        popup.close()
-        setMintingSlug("")
-        toast.error(getErrorMessage(error))
+    const isCurrent = () => mounted && user()?.uid === uid
+    setAttemptState(slug, "minting")
+    let attemptId: string | undefined
+    let handoffFailed = false
+    try {
+      const { redirectUrl, connectedAccountId } = await connectComposio.mutate({
+        slug,
+      })
+      attemptId = connectedAccountId
+      if (!isCurrent() || popup?.closed) {
+        popup?.close()
+        releaseComposioAuthorization(uid, connectedAccountId)
+        return
       }
-    )
+      awaitingSlugs.set(slug, uid)
+      if (!popup) {
+        await openURLForCurrentPlatform(redirectUrl)
+        return
+      }
+      popup.location.href = redirectUrl
+      // Closing only frees the slot for another attempt. The pending queue
+      // continues to verify the account.
+      const timer = window.setInterval(() => {
+        if (!popup.closed) return
+        window.clearInterval(timer)
+        popupTimers.delete(timer)
+        releaseComposioAuthorization(uid, connectedAccountId)
+        if (isCurrent()) void singles.refetch()
+      }, 400)
+      popupTimers.add(timer)
+    } catch (error) {
+      popup?.close()
+      if (attemptId) releaseComposioAuthorization(uid, attemptId)
+      if (!isCurrent()) return
+      if (attemptId) {
+        awaitingSlugs.delete(slug)
+        handoffFailed = true
+      }
+      toast.error(getErrorMessage(error))
+    } finally {
+      if (isCurrent())
+        setAttemptState(slug, handoffFailed ? "failed" : undefined)
+    }
   }
 
   const connect = (app: OnboardingAppOption) => {
@@ -248,7 +284,7 @@ export default function AppsStep(props: {
         setOpenChatAppId(app.ref)
         return
       case "composio":
-        connectSingle(app.ref, app.name)
+        void connectSingle(app.ref, app.name)
         return
     }
   }
@@ -295,7 +331,7 @@ export default function AppsStep(props: {
     // leaves the tile stuck.
     const minting = () =>
       tileProps.app.kind === "composio"
-        ? mintingSlug() === tileProps.app.ref
+        ? attemptStates()[tileProps.app.ref] === "minting"
         : state() === "connecting"
     const retryable = () =>
       tileProps.app.kind === "composio" &&

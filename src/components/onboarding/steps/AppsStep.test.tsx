@@ -128,6 +128,68 @@ describe("AppsStep single-app connections", () => {
     vi.useRealTimers()
   })
 
+  it("hands the full authorization URL to Desktop and keeps verification pending", async () => {
+    const url = "https://connect.composio.dev/link/notion?request=test#return"
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    mocks.connect.mockImplementation(async () => {
+      setPendingSlugs(new Set(["notion"]))
+      return { redirectUrl: url, connectedAccountId: "ca_notion" }
+    })
+
+    renderStep()
+    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+
+    await vi.waitFor(() => expect(openExternal).toHaveBeenCalledWith(url))
+    expect(window.open).not.toHaveBeenCalled()
+    expect(mocks.release).not.toHaveBeenCalled()
+    expect(notionTile().dataset.state).toBe("connecting")
+  })
+
+  it("releases a rejected Desktop handoff and immediately offers a retry", async () => {
+    const openExternal = vi.fn().mockResolvedValue({ ok: false })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+
+    renderStep()
+    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+
+    await vi.waitFor(() => {
+      expect(mocks.release).toHaveBeenCalledWith("new-user", "ca_notion")
+      expect(notionTile().dataset.state).toBe("failed")
+    })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Try connecting Notion again" })
+    )
+    await vi.waitFor(() => expect(openExternal).toHaveBeenCalledTimes(2))
+  })
+
+  it("releases an authorization minted after the person leaves the step", async () => {
+    const openExternal = vi.fn()
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => ({ closed: false, location: { href: "" }, close: vi.fn() }))
+    )
+    const request = Promise.withResolvers<{
+      redirectUrl: string
+      connectedAccountId: string
+    }>()
+    mocks.connect.mockReturnValueOnce(request.promise)
+
+    const { unmount } = renderStep()
+    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+    unmount()
+    request.resolve({
+      redirectUrl: "https://connect.composio.dev/link/notion",
+      connectedAccountId: "ca_notion",
+    })
+
+    await vi.waitFor(() =>
+      expect(mocks.release).toHaveBeenCalledWith("new-user", "ca_notion")
+    )
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
   it("keeps a sign-in that is still in progress visible after its popup is severed", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     renderStep()

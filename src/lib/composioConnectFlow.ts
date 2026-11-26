@@ -283,8 +283,17 @@ export interface ComposioLinkNavigator {
    * with it (see releaseComposioAppAuthorizations).
    */
   mintLink: (slug: string, run: ComposioBundleRun) => Promise<string>
-  navigate: (url: string) => void
+  navigate: (url: string, run: ComposioBundleRun) => void | Promise<void>
   close: () => void
+}
+
+export function isCurrentComposioBundleStep(run: ComposioBundleRun): boolean {
+  const current = readComposioBundleRun()
+  return (
+    current?.status === "running" &&
+    current.startedAt === run.startedAt &&
+    current.index === run.index
+  )
 }
 
 /**
@@ -305,9 +314,11 @@ async function authorizeFromIndex(
     const slug = current.slugs[current.index]
     try {
       const url = await navigator.mintLink(slug, current)
-      navigator.navigate(url)
+      if (!isCurrentComposioBundleStep(current)) return current
+      await navigator.navigate(url, current)
       return current
     } catch {
+      if (!isCurrentComposioBundleStep(current)) return current
       current = writeComposioBundleRun({
         ...current,
         failed: [...current.failed, slug],

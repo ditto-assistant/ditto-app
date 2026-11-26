@@ -39,6 +39,7 @@ const composio = vi.hoisted(() => ({ mutate: vi.fn() }))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => composio,
+  useCheckComposioConnection: () => ({ mutate: vi.fn() }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "new-account" }) }),

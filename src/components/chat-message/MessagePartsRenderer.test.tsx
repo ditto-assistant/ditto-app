@@ -37,6 +37,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => new Proxy({}, { get: () => vi.fn() }),
 }))
 vi.mock("@/hooks/useComposioApps", () => ({
+  useCheckComposioConnection: () => ({ mutate: vi.fn() }),
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutate: vi.fn() }),
 }))

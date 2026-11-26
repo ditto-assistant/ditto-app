@@ -1148,6 +1148,60 @@ describe("AppCatalog", () => {
     }
   )
 
+  it("hands off desktop Confluence reconnect and lets the user verify the same account", async () => {
+    const index = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[index]
+    const account = previous.connections[0]
+    const redirectUrl = "https://connect.composio.dev/link/reauthorize"
+    apps[index] = {
+      ...previous,
+      slug: "confluence",
+      name: "Confluence",
+      connectionStatus: "needs_attention",
+      connections: [{ ...account, needsReconnect: true }],
+    }
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    const popup = vi.spyOn(window, "open").mockReturnValue(null)
+    mocks.connect.mockResolvedValue({
+      redirectUrl,
+      connectedAccountId: account.id,
+    })
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reconnect Confluence" })
+      )
+      await waitFor(() =>
+        expect(openExternal).toHaveBeenCalledExactlyOnceWith(redirectUrl)
+      )
+      expect(popup).not.toHaveBeenCalled()
+      expect(mocks.connect).toHaveBeenCalledExactlyOnceWith({
+        slug: "confluence",
+        connectionId: account.id,
+      })
+      expect(mocks.checkConnection).not.toHaveBeenCalled()
+      expect(screen.getByText("Reconnect required")).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          "After signing in in your browser, select Check connection."
+        )
+      ).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole("button", { name: "Check connection" }))
+      expect(mocks.checkConnection).toHaveBeenCalledExactlyOnceWith({
+        slug: "confluence",
+        connectionId: account.id,
+      })
+    } finally {
+      apps[index] = previous
+      popup.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("retains reconnect tracking after apparent popup closure and ignores another account's completion", async () => {
     const index = apps.findIndex((app) => app.slug === "gmail")
     const previous = apps[index]
@@ -1752,6 +1806,47 @@ describe("AppCatalog", () => {
     expect(mocks.connect).toHaveBeenCalledWith({ slug: "notion" })
     open.mockRestore()
   })
+
+  it.each([true, false])(
+    "hands new desktop connections to the system browser (open succeeds: %s)",
+    async (ok) => {
+      const openExternal = vi.fn().mockResolvedValue({ ok })
+      const open = vi.spyOn(window, "open").mockReturnValue(null)
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      vi.mocked(toast.error).mockClear()
+      try {
+        render(() => <AppCatalog connectionDirectory />)
+
+        fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+        flush()
+        fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+        flush()
+        fireEvent.click(
+          screen.getByRole("button", { name: "Continue to Notion" })
+        )
+
+        await waitFor(() =>
+          expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+            "https://connect.composio.dev/session"
+          )
+        )
+        expect(open).not.toHaveBeenCalled()
+        expect(mocks.connect).toHaveBeenCalledExactlyOnceWith({
+          slug: "notion",
+        })
+        if (!ok) {
+          await waitFor(() =>
+            expect(toast.error).toHaveBeenCalledWith(
+              "Couldn't start the Notion connection."
+            )
+          )
+        }
+      } finally {
+        vi.unstubAllGlobals()
+        open.mockRestore()
+      }
+    }
+  )
 
   it("opens a chat suggestion for Composio WhatsApp Business without managing personal WhatsApp", async () => {
     window.history.replaceState(

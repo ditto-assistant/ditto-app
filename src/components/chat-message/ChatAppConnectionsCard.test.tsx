@@ -18,6 +18,7 @@ vi.mock(
   async () => (await import("@/test/featureFlags")).featuresMock
 )
 vi.mock("@/hooks/useComposioApps", () => ({
+  useCheckComposioConnection: () => ({ mutate: vi.fn() }),
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutate: vi.fn() }),
 }))

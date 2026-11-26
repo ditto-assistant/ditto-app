@@ -3,7 +3,10 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "@/hooks/useThreads"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import { useConnectComposioApp } from "@/hooks/useComposioApps"
+import {
+  useCheckComposioConnection,
+  useConnectComposioApp,
+} from "@/hooks/useComposioApps"
 import {
   assertNoPendingComposioConnection,
   isComposioAppConnectionPending,
@@ -11,6 +14,8 @@ import {
 } from "@/hooks/useComposioConnectionCompletion"
 import { msg, useT } from "@/i18n"
 import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { isDesktopApp } from "@/lib/platform"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
@@ -37,6 +42,11 @@ export function ChatComposioConnectButton(props: {
   const graph = useActiveGraphState()
   const [started, setStarted] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
+  const [desktopCheck, setDesktopCheck] = createSignal<{
+    uid: string
+    connectionId: string
+  }>()
+  const checkConnection = useCheckComposioConnection()
   // Historical cards must not each start completion polling just by rendering.
   const connect = useConnectComposioApp(
     () =>
@@ -56,14 +66,50 @@ export function ChatComposioConnectButton(props: {
 
   const reconnect = () =>
     props.connectionStatus === "needs_attention" && Boolean(props.reconnectId)
+  const desktopCheckId = () => {
+    const attempt = desktopCheck()
+    return attempt &&
+      attempt.uid === user()?.uid &&
+      attempt.connectionId === props.reconnectId &&
+      reconnect()
+      ? attempt.connectionId
+      : undefined
+  }
   const actionable = () =>
     !props.connectionStatus ||
     props.connectionStatus === "available" ||
     reconnect()
   const actionLabel = () =>
-    reconnect()
-      ? t(msg("Reconnect {{appName}}"), { appName: props.name })
-      : t(msg("Connect {{appName}}"), { appName: props.name })
+    desktopCheckId()
+      ? t(msg("Check {{appName}} connection"), { appName: props.name })
+      : reconnect()
+        ? t(msg("Reconnect {{appName}}"), { appName: props.name })
+        : t(msg("Connect {{appName}}"), { appName: props.name })
+
+  const checkDesktopReconnect = async (uid: string, connectionId: string) => {
+    setBusy(true)
+    try {
+      const { status } = await checkConnection.mutate({
+        slug: props.slug,
+        connectionId,
+      })
+      if (user()?.uid !== uid) return
+      setDesktopCheck(undefined)
+      if (status === "valid")
+        toast.success(t(msg("{{appName}} connected."), { appName: props.name }))
+      else
+        toast.error(
+          t(msg("Couldn't reconnect {{appName}}. Try again."), {
+            appName: props.name,
+          })
+        )
+    } catch {
+      if (user()?.uid === uid)
+        toast.error(t(msg("Couldn't check the connection")))
+    } finally {
+      finish()
+    }
+  }
 
   const start = async () => {
     const uid = user()?.uid
@@ -72,6 +118,8 @@ export function ChatComposioConnectButton(props: {
       toast.error(t(msg("Sign in to connect {{name}}."), { name: props.name }))
       return
     }
+    const checkId = desktopCheckId()
+    if (checkId) return checkDesktopReconnect(uid, checkId)
     // Capture before the first await: navigation while OAuth is open must not
     // retarget the eventual reply. Unresolved/read-only graphs cannot receive
     // it; a connection that asks for no reply (setup) needs no graph.
@@ -92,12 +140,21 @@ export function ChatComposioConnectButton(props: {
       )
       return
     }
-    // Reserve the window synchronously, before the network request, so the
-    // provider's consent can open from this single user gesture.
-    const popup = openComposioConnectPopup(props.slug, {
-      closeButtonText: t(msg("Cancel")),
-    })
-    if (!popup) {
+    const reconnectId = reconnect() ? props.reconnectId : undefined
+    // Confluence can verify the selected account with a provider check. Other
+    // reconnects need the hosted callback in this browser's storage.
+    const desktop = isDesktopApp()
+    const desktopReconnectId =
+      desktop && props.slug === "confluence" ? reconnectId : undefined
+    const openInSystemBrowser =
+      desktop && (!reconnectId || !!desktopReconnectId)
+    // Reserve the popup synchronously within the click where it's needed.
+    const popup = openInSystemBrowser
+      ? null
+      : openComposioConnectPopup(props.slug, {
+          closeButtonText: t(msg("Cancel")),
+        })
+    if (!popup && !openInSystemBrowser) {
       toast.error(
         t(msg("Allow pop-ups to connect {{name}}."), { name: props.name })
       )
@@ -113,13 +170,27 @@ export function ChatComposioConnectButton(props: {
       const { redirectUrl, connectedAccountId } = await connect.mutate({
         slug: props.slug,
         ...(replyTarget ? { replyTarget } : {}),
-        ...(reconnect()
-          ? { connectionId: props.reconnectId, verifyReconnect: true }
+        ...(reconnectId
+          ? { connectionId: reconnectId, verifyReconnect: !desktopReconnectId }
           : {}),
       })
-      if (popup.closed || user()?.uid !== uid) {
-        popup.close()
-        releaseComposioAuthorization(uid, connectedAccountId)
+      if (popup?.closed || user()?.uid !== uid) {
+        popup?.close()
+        if (!desktopReconnectId)
+          releaseComposioAuthorization(uid, connectedAccountId)
+        finish()
+        return
+      }
+      if (!popup) {
+        try {
+          await openURLForCurrentPlatform(redirectUrl)
+        } catch (error) {
+          if (!desktopReconnectId)
+            releaseComposioAuthorization(uid, connectedAccountId)
+          throw error
+        }
+        if (desktopReconnectId && mounted && user()?.uid === uid)
+          setDesktopCheck({ uid, connectionId: desktopReconnectId })
         finish()
         return
       }
@@ -136,7 +207,7 @@ export function ChatComposioConnectButton(props: {
         finish()
       }, 250)
     } catch {
-      popup.close()
+      popup?.close()
       finish()
       if (user()?.uid === uid)
         toast.error(
@@ -187,7 +258,7 @@ export function ChatComposioConnectButton(props: {
         aria-busy={busy() ? "true" : undefined}
         onClick={start}
       >
-        {props.children ?? actionLabel()}
+        {desktopCheckId() ? actionLabel() : (props.children ?? actionLabel())}
       </Button>
     )
   }

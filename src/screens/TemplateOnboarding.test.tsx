@@ -27,6 +27,9 @@ const mocks = vi.hoisted(() => ({
   agents: [] as Array<Record<string, unknown>>,
   refetchAgents: vi.fn(),
   queuePrefill: vi.fn(),
+  connect: vi.fn(),
+  openPopup: vi.fn(),
+  releaseAuthorization: vi.fn(),
 }))
 
 const mutation = (mutate: ReturnType<typeof vi.fn>) => ({
@@ -114,7 +117,17 @@ vi.mock("@/hooks/useOnboardingEditor", () => ({
   }),
 }))
 vi.mock("@/hooks/useComposioApps", () => ({
-  useConnectComposioApp: () => mutation(vi.fn()),
+  useConnectComposioApp: () => mutation(mocks.connect),
+}))
+vi.mock("@/lib/composioConnectFlow", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/composioConnectFlow")>()),
+  openComposioConnectPopup: mocks.openPopup,
+}))
+vi.mock("@/hooks/useComposioConnectionCompletion", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/hooks/useComposioConnectionCompletion")
+  >()),
+  releaseComposioAuthorization: mocks.releaseAuthorization,
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({
@@ -168,6 +181,8 @@ const journey = (
 describe("TemplateOnboarding", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.openPopup.mockReset().mockReturnValue(null)
+    mocks.connect.mockReset()
     localStorage.clear()
     mocks.uid = "user-a"
     mocks.params.journey = "journey-1"
@@ -175,7 +190,75 @@ describe("TemplateOnboarding", () => {
     mocks.journey = journey()
     mocks.agents = []
   })
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const docsAuthorization = {
+    redirectUrl:
+      "https://connect.composio.dev/link/docs?attempt=template#resume",
+    connectedAccountId: "ca-docs-template",
+  }
+
+  it("hands the template authorization to the browser on Desktop", async () => {
+    const openExternal = vi.fn(async () => ({ ok: true }))
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    mocks.connect.mockResolvedValueOnce(docsAuthorization)
+    render(() => <TemplateOnboarding />)
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Connect" })[0])
+
+    expect(mocks.openPopup).not.toHaveBeenCalled()
+    expect(mocks.connect).toHaveBeenCalledExactlyOnceWith({
+      slug: "googledocs",
+    })
+    await waitFor(() =>
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+        docsAuthorization.redirectUrl
+      )
+    )
+    expect(mocks.releaseAuthorization).not.toHaveBeenCalled()
+    expect(mocks.resolve).not.toHaveBeenCalled()
+    expect(mocks.activate).not.toHaveBeenCalled()
+  })
+
+  it("releases a Desktop template attempt when the browser handoff fails", async () => {
+    const openExternal = vi.fn(async () => ({ ok: false }))
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    mocks.connect.mockResolvedValueOnce(docsAuthorization)
+    render(() => <TemplateOnboarding />)
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Connect" })[0])
+
+    await waitFor(() =>
+      expect(mocks.releaseAuthorization).toHaveBeenCalledExactlyOnceWith(
+        "user-a",
+        docsAuthorization.connectedAccountId
+      )
+    )
+    expect(mocks.resolve).not.toHaveBeenCalled()
+  })
+
+  it("leaves a delayed template authorization with its original account", async () => {
+    const openExternal = vi.fn(async () => ({ ok: true }))
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    const pending = Promise.withResolvers<typeof docsAuthorization>()
+    mocks.connect.mockReturnValueOnce(pending.promise)
+    render(() => <TemplateOnboarding />)
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Connect" })[0])
+    mocks.uid = "user-b"
+    pending.resolve(docsAuthorization)
+
+    await waitFor(() =>
+      expect(mocks.releaseAuthorization).toHaveBeenCalledExactlyOnceWith(
+        "user-a",
+        docsAuthorization.connectedAccountId
+      )
+    )
+    expect(openExternal).not.toHaveBeenCalled()
+  })
 
   it.each(["unresolved", "connected"])(
     "requires the third v2 account when Drive is %s",
