@@ -592,15 +592,15 @@ export const ToolApprovalCard: Component<{
     setDeciding(null)
   }
 
-  // Refresh Space switcher/settings caches once an approval decided on this
-  // card reaches confirmed completion ("applied"), covering both immediate
-  // completion and polled "applying" -> "applied" transitions without firing on
-  // failures, rejections, or historical cards loaded already applied.
+  // Refresh Space switcher/settings caches when an approval reaches confirmed
+  // completion ("applied"), including when the card remounts after the row was
+  // applied while unmounted. Never fires on failures, rejections, or in-flight
+  // "applying" states.
   let invalidatedSpaceApprovalId: string | undefined
   createEffect(
-    () => [state(), decidedHere(), approvalId(), row()?.toolName] as const,
-    ([currentState, decided, id, rowToolName]) => {
-      if (!decided || currentState !== "applied") return
+    () => [state(), approvalId(), row()?.toolName] as const,
+    ([currentState, id, rowToolName]) => {
+      if (currentState !== "applied") return
       if (!id || invalidatedSpaceApprovalId === id) return
       const toolName = rowToolName ?? props.proposal.spec.toolName
       if (!isSpaceMutationTool(toolName)) return
