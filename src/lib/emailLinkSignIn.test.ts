@@ -8,12 +8,13 @@ const mocks = vi.hoisted(() => ({
     isIOS: false,
     isSafari: false,
   },
+  remintActiveSession: vi.fn(async () => true),
   sendSignInLinkToEmail: vi.fn(
     async (_auth: unknown, _email: string, _settings: unknown) => {}
   ),
   signInWithEmailLink: vi.fn(
     async (_auth: unknown, _email: string, _href?: string) =>
-      ({ user: { uid: "new-uid" } }) as unknown
+      ({ user: { uid: "new-uid", emailVerified: true } }) as unknown
   ),
   getAdditionalUserInfo: vi.fn(
     (_result: unknown): { isNewUser: boolean } | null => ({ isNewUser: true })
@@ -30,16 +31,20 @@ const mocks = vi.hoisted(() => ({
   })),
 }))
 
+vi.mock("@/lib/sharedSession", () => ({
+  remintActiveSession: mocks.remintActiveSession,
+}))
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: { isNativePlatform: () => mocks.state.isNativePlatform },
+}))
+
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => ({
     isPWA: mocks.state.isPWA,
     isIOS: mocks.state.isIOS,
     isSafari: mocks.state.isSafari,
   }),
-}))
-
-vi.mock("@capacitor/core", () => ({
-  Capacitor: { isNativePlatform: () => mocks.state.isNativePlatform },
 }))
 
 vi.mock("firebase/auth", () => ({
@@ -58,8 +63,10 @@ import {
   EMAIL_LINK_DOMAIN,
   emailLinkActionCodeSettings,
   emailLinkSignInAvailable,
+  isNonProductionAuthHost,
   mapEmailLinkError,
   mapEmailLinkSendError,
+  passwordSignInAvailable,
   readPendingEmailLink,
   sendEmailSignInLink,
   stripEmailLinkParams,
@@ -146,9 +153,70 @@ describe("emailLinkSignInAvailable", () => {
     expect(emailLinkSignInAvailable()).toBe(false)
   })
 
+  it("is offered in iOS Safari browser tabs", () => {
+    mocks.state.isPWA = false
+    mocks.state.isIOS = true
+    expect(emailLinkSignInAvailable()).toBe(true)
+  })
+
   it("is not offered in the desktop app", () => {
     ;(window as { dittoDesktop?: unknown }).dittoDesktop = {}
     expect(emailLinkSignInAvailable()).toBe(false)
+  })
+})
+
+describe("passwordSignInAvailable", () => {
+  it("is disabled on production web and Android/desktop PWA origins", () => {
+    for (const host of [
+      "app.heyditto.ai",
+      "assistant.heyditto.ai",
+      "v2.heyditto.ai",
+      "ditto-app-dev.firebaseapp.com",
+      "ditto-app-dev.web.app",
+    ]) {
+      setOrigin(`https://${host}`)
+      mocks.state.isPWA = false
+      mocks.state.isIOS = false
+      expect(isNonProductionAuthHost(host)).toBe(false)
+      expect(passwordSignInAvailable()).toBe(false)
+
+      mocks.state.isPWA = true
+      expect(passwordSignInAvailable()).toBe(false)
+    }
+  })
+
+  it("stays enabled in iOS home-screen and macOS Safari PWAs where email links open in Safari's separate storage", () => {
+    setOrigin("https://app.heyditto.ai")
+    mocks.state.isPWA = true
+    mocks.state.isIOS = true
+    expect(passwordSignInAvailable()).toBe(true)
+
+    mocks.state.isIOS = false
+    mocks.state.isSafari = true
+    expect(passwordSignInAvailable()).toBe(true)
+  })
+
+  it("stays enabled on preview, staging, and local hosts for minted QA accounts", () => {
+    for (const host of [
+      "pr-4104-app.heyditto.ai",
+      "staging-app.heyditto.ai",
+      "ditto-app-dev--pr4104-abc.web.app",
+      "localhost",
+      "127.0.0.1",
+    ]) {
+      expect(isNonProductionAuthHost(host)).toBe(true)
+      expect(passwordSignInAvailable(host)).toBe(true)
+    }
+  })
+
+  it("stays enabled in native shells and the desktop shell", () => {
+    setOrigin("https://app.heyditto.ai")
+    mocks.state.isNativePlatform = true
+    expect(passwordSignInAvailable()).toBe(true)
+
+    mocks.state.isNativePlatform = false
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {}
+    expect(passwordSignInAvailable()).toBe(true)
   })
 })
 
@@ -295,9 +363,10 @@ describe("completeEmailLinkSignIn", () => {
     expect(readPendingEmailLink()).toBeNull()
   })
 
-  it("does not attach names typed for a different address", async () => {
+  it("does not attach names or link intent typed for a different address", async () => {
     await sendEmailSignInLink(signedInAuth(null), "someone@example.com", {
       firstName: "Someone",
+      linkMethod: "microsoft",
     })
     mocks.getAdditionalUserInfo.mockReturnValueOnce({ isNewUser: false })
 
@@ -308,7 +377,27 @@ describe("completeEmailLinkSignIn", () => {
     )
 
     expect(result.firstName).toBeUndefined()
+    expect(result.linkMethod).toBeUndefined()
     expect(result.isNewUser).toBe(false)
+  })
+
+  it("persists and returns non-secret provider link intent for the matching email and clears it after completion", async () => {
+    await sendEmailSignInLink(signedInAuth(null), "jane@example.com", {
+      linkMethod: "microsoft",
+    })
+    expect(readPendingEmailLink()).toMatchObject({
+      email: "jane@example.com",
+      linkMethod: "microsoft",
+    })
+
+    const result = await completeEmailLinkSignIn(
+      signedInAuth(null),
+      "JANE@example.com",
+      LINK
+    )
+
+    expect(result.linkMethod).toBe("microsoft")
+    expect(readPendingEmailLink()).toBeNull()
   })
 
   it("re-authenticates an existing password account instead of replacing its session", async () => {
@@ -334,10 +423,67 @@ describe("completeEmailLinkSignIn", () => {
     // The refreshed token is what carries email_verified to the backend.
     expect(user.reload).toHaveBeenCalled()
     expect(user.getIdToken).toHaveBeenCalledWith(true)
+    expect(mocks.remintActiveSession).toHaveBeenCalledWith(user, {
+      forceRefresh: false,
+    })
     expect(result).toMatchObject({
       outcome: "reauthenticated",
       isNewUser: false,
     })
+  })
+
+  it("still completes and clears pending state when refresh fails after re-authenticating", async () => {
+    await sendEmailSignInLink(signedInAuth(null), "jane@example.com")
+    const user = fakeUser("jane@example.com", ["password"])
+    user.reload.mockRejectedValueOnce(new Error("transient network error"))
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    const result = await completeEmailLinkSignIn(
+      signedInAuth(user),
+      "jane@example.com",
+      LINK
+    )
+
+    expect(result.outcome).toBe("reauthenticated")
+    expect(readPendingEmailLink()).toBeNull()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it("reloads and refreshes the ID token if signInWithEmailLink returns an unrefreshed user", async () => {
+    const reload = vi.fn(async () => {})
+    const getIdToken = vi.fn(async () => "fresh-token")
+    mocks.signInWithEmailLink.mockResolvedValueOnce({
+      user: { uid: "new-uid", emailVerified: false, reload, getIdToken },
+    })
+
+    await completeEmailLinkSignIn(signedInAuth(null), "jane@example.com", LINK)
+
+    expect(reload).toHaveBeenCalledOnce()
+    expect(getIdToken).toHaveBeenCalledWith(true)
+  })
+
+  it("still completes and clears pending state when the post-sign-in refresh fails", async () => {
+    await sendEmailSignInLink(signedInAuth(null), "jane@example.com")
+    const reload = vi.fn(async () => {
+      throw new Error("transient network error")
+    })
+    const getIdToken = vi.fn(async () => "fresh-token")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    mocks.signInWithEmailLink.mockResolvedValueOnce({
+      user: { uid: "new-uid", emailVerified: false, reload, getIdToken },
+    })
+
+    const result = await completeEmailLinkSignIn(
+      signedInAuth(null),
+      "jane@example.com",
+      LINK
+    )
+
+    expect(result.outcome).toBe("signed-in")
+    expect(readPendingEmailLink()).toBeNull()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
   })
 
   it("links email sign-in to a signed-in account that only has a social provider", async () => {

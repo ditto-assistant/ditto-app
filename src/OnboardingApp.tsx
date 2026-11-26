@@ -10,6 +10,7 @@ import { ProfileNameSync } from "@/hooks/useProfileNameSync"
 
 const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const Login = lazy(() => import("@/components/Login"))
+const AuthAction = lazy(() => import("@/screens/AuthAction"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
@@ -239,6 +240,17 @@ const OnboardingRouter = createRouter({
         <Layout class="login-layout">
           <Loading fallback={<PageLoader />}>
             <Login />
+          </Loading>
+        </Layout>
+      ),
+    },
+
+    {
+      path: "/auth/action",
+      component: () => (
+        <Layout class="login-layout">
+          <Loading fallback={<PageLoader />}>
+            <AuthAction />
           </Loading>
         </Layout>
       ),

@@ -96,6 +96,12 @@ type AuthContextType = {
   signOut: () => Promise<void>
   signOutAll: () => Promise<void>
   getToken: () => Promise<string | undefined>
+  /**
+   * Re-publishes the active Firebase User after an in-place mutation such as
+   * `reload()` flipping `emailVerified` to `true` (where Firebase does not
+   * fire `onAuthStateChanged`).
+   */
+  refreshUser: () => void
 }
 
 const AuthContext = createContext<AuthContextType | null>(null)
@@ -147,15 +153,33 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const t = useT()
   const initialAuth = getActiveAuth()
   const initialUser = initialAuth.currentUser
-  const [user, setUserSignal] = createSignal<User | null>(initialUser)
+  const [user, setUserSignal] = createSignal<User | null>(initialUser, {
+    equals: false,
+  })
   // The principal gate reads this synchronously: a signal write may not be
   // visible until the next flush, which would refuse the new account's first
   // requests as if they came from the old screen.
   let publishedUID = initialUser?.uid ?? null
+  let publishedUser: User | null = initialUser
+  let publishedEmailVerified = initialUser?.emailVerified ?? false
+  let publishedEmail = initialUser?.email ?? null
   // Desktop instant start never runs by itself where anyone signed in.
   if (initialUser) markDeviceSignedIn()
-  const setUser = (next: User | null) => {
+  const setUser = (next: User | null, options?: { force?: boolean }) => {
+    const nextEmailVerified = next?.emailVerified ?? false
+    const nextEmail = next?.email ?? null
+    if (
+      !options?.force &&
+      next === publishedUser &&
+      nextEmailVerified === publishedEmailVerified &&
+      nextEmail === publishedEmail
+    ) {
+      return
+    }
     publishedUID = next?.uid ?? null
+    publishedUser = next
+    publishedEmailVerified = nextEmailVerified
+    publishedEmail = nextEmail
     if (next) markDeviceSignedIn()
     setUserSignal(next)
   }
@@ -757,6 +781,26 @@ export const AuthProvider = (props: AuthProviderProps) => {
     return currentUser.getIdToken()
   }
 
+  const refreshUser = () => {
+    const current = getActiveAuth().currentUser
+    if ((current?.uid ?? null) !== publishedUID) return
+    if (current) {
+      const accountID = getActiveAccountID()
+      const account = listAccountSessions().find(
+        (session) => session.id === accountID
+      )
+      if (account?.uid && account.uid !== current.uid) return
+      setUser(current, { force: true })
+      const storedEmail = account?.email ?? null
+      syncActiveAccountSession(current, accountID)
+      if (storedEmail && current.email !== storedEmail) {
+        void reconcileChangedEmail(current)
+      }
+      return
+    }
+    setUser(current, { force: true })
+  }
+
   const value: AuthContextType = {
     user,
     isLoading,
@@ -775,6 +819,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     signOut,
     signOutAll,
     getToken,
+    refreshUser,
   }
 
   return <AuthContext value={value}>{props.children}</AuthContext>
