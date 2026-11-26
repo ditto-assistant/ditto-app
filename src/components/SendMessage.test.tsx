@@ -6371,6 +6371,48 @@ describe("SendMessage", () => {
       expect(focusSpy).toHaveBeenCalled()
     })
 
+    it("does not advertise interruption while a turn is still submitting before server acceptance", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockMessage[1]("Pending prompt")
+      const pendingAck = createDeferred<unknown>()
+      mockSocketExecuteCommand.mockReturnValueOnce(pendingAck.promise)
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() =>
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+      )
+      await waitFor(() =>
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "submitting"
+        )
+      )
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
+
+      fireEvent.input(textarea, { target: { value: "Draft while submitting" } })
+      await waitFor(() =>
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      )
+      expect(
+        screen.queryByLabelText("Interrupt and redirect")
+      ).not.toBeInTheDocument()
+
+      pendingAck.resolve({
+        type: "command.ack",
+        data: {
+          turnID: "turn-1",
+          messageID: "turn-1",
+          disposition: "starting",
+        },
+      })
+    })
+
     it("falls back to 'Ditto is typing...' and hides Interrupt cue in read-only workspaces", () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company-space",

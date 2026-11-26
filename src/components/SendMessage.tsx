@@ -3696,6 +3696,7 @@ export default function SendMessage(props: SendMessageProps) {
   // users see they can redirect a running agent without stopping first.
   const canInterruptRunningTurn = () =>
     turnIsBusy(composerTurnState()) &&
+    composerTurnState() !== "submitting" &&
     !stoppingHere() &&
     !showSalesPitch() &&
     !isUploading() &&
