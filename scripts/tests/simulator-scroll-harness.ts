@@ -747,7 +747,9 @@ async function sendMessage(page: Page, text: string) {
   trace("sendMessage: filling textarea")
   await textarea.fill(text)
   trace("sendMessage: waiting for send button")
-  const sendButton = page.locator('button[aria-label="Send message"]')
+  const sendButton = page.locator(
+    'button[aria-label="Send message"], button[aria-label="Interrupt and redirect"]'
+  )
   await sendButton.waitFor({ state: "visible", timeout: 45_000 })
   trace("sendMessage: dismissing overlays")
   await dismissBlockingOverlays(page)
@@ -9754,7 +9756,7 @@ async function main() {
             exact: true,
           })
           const send = page.getByRole("button", {
-            name: "Send message",
+            name: "Interrupt and redirect",
             exact: true,
           })
           const composer = page.getByTestId("chat-composer-textarea")
@@ -9783,7 +9785,7 @@ async function main() {
               'button[aria-label="Stop generation"]'
             )
             const sendButton = form?.querySelector(
-              'button[aria-label="Send message"]'
+              'button[aria-label="Interrupt and redirect"]'
             )
             if (!form || !stopButton || !sendButton) {
               throw new Error("composer controls are missing")

@@ -3690,6 +3690,26 @@ export default function SendMessage(props: SendMessageProps) {
   const showStopInSendSlot = () => composerSendControl().action === "stop"
   const showSeparateStop = () =>
     turnIsBusy(composerTurnState()) && composerDraftState() !== "empty"
+  // Active turns in writable chats can be steered mid-flight by typing and
+  // sending a new message (backend auto-steers turn.submit; temporary chats
+  // supersede the running turn). Surface this explicitly in the composer so
+  // users see they can redirect a running agent without stopping first.
+  const canInterruptRunningTurn = () =>
+    turnIsBusy(composerTurnState()) &&
+    composerTurnState() !== "submitting" &&
+    !stoppingHere() &&
+    !showSalesPitch() &&
+    !isUploading() &&
+    !isAuthLoading() &&
+    !codeComposerActive() &&
+    !editingMessage() &&
+    !composerWriteBlockedReason() &&
+    !codeThreadReplyBlockedReason() &&
+    (temporaryComposerActive() || canUseThreadQueue())
+  const showInterruptCue = () =>
+    canInterruptRunningTurn() && showStopInSendSlot()
+  const isInterruptSubmit = () =>
+    canInterruptRunningTurn() && !showStopInSendSlot()
   // What the device capture and the stylesheet read: a projection of the
   // two machines, with the values they had before the machines existed.
   const composerVisualMode = () => composerModeFor(composerSendControl())
@@ -3882,9 +3902,11 @@ export default function SendMessage(props: SendMessageProps) {
     return mainCustomName()
   })
   const typingPlaceholder = (): string =>
-    activeBotName()
-      ? t(msg("{{name}} is typing..."), { name: activeBotName() })
-      : t(msg("Ditto is typing..."))
+    canInterruptRunningTurn()
+      ? t(msg("Type to interrupt or redirect..."))
+      : activeBotName()
+        ? t(msg("{{name}} is typing..."), { name: activeBotName() })
+        : t(msg("Ditto is typing..."))
   const defaultComposerPlaceholder = (): string =>
     codeComposerActive()
       ? t(msg("What should Ditto Code do?"))
@@ -9081,7 +9103,9 @@ export default function SendMessage(props: SendMessageProps) {
                   placeholder={
                     !accountTransitionMasked() && promptSuggestions.suggestion()
                       ? ""
-                      : isVisibleAgentStreaming() && !composerHasText()
+                      : (canInterruptRunningTurn() ||
+                            isVisibleAgentStreaming()) &&
+                          !composerHasText()
                         ? typingPlaceholder()
                         : defaultComposerPlaceholder()
                   }
@@ -9106,7 +9130,9 @@ export default function SendMessage(props: SendMessageProps) {
                           : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isVisibleAgentStreaming() && !composerHasText()
+                      : isVisibleAgentStreaming() &&
+                          !canInterruptRunningTurn() &&
+                          !composerHasText()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -9960,6 +9986,9 @@ export default function SendMessage(props: SendMessageProps) {
                         data-composer-mode={composerVisualMode()}
                         data-composer-draft={composerDraftState()}
                         data-composer-turn={composerTurnState()}
+                        data-composer-interrupt={
+                          canInterruptRunningTurn() ? "true" : undefined
+                        }
                         data-has-separate-stop={
                           showSeparateStop() ? "true" : undefined
                         }
@@ -9982,13 +10011,54 @@ export default function SendMessage(props: SendMessageProps) {
                               </TooltipContent>
                             </Tooltip>
                           </Show>
+                          <Show when={showInterruptCue()}>
+                            <Tooltip>
+                              <TooltipTrigger
+                                type="button"
+                                data-testid="composer-interrupt-cue"
+                                class="composer-interrupt-cue inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors"
+                                aria-label={t(
+                                  msg(
+                                    "Focus composer to type a message to interrupt and redirect"
+                                  )
+                                )}
+                                onClick={() => {
+                                  textAreaRef?.focus()
+                                  scheduleTextareaFocusBurst()
+                                }}
+                                onPointerDown={vibrateLight}
+                              >
+                                <svg
+                                  class="composer-interrupt-icon h-4 w-4 shrink-0"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  stroke-width="2"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <polyline points="15 10 20 15 15 20" />
+                                  <path d="M4 4v7a4 4 0 0 0 4 4h12" />
+                                </svg>
+                                <span class="composer-interrupt-label">
+                                  <T>Interrupt</T>
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <T>Type a message to interrupt and redirect</T>
+                              </TooltipContent>
+                            </Tooltip>
+                          </Show>
                           {/* Live mode sits just left of Send (temporary
                               chat moved to the header). It steps aside for a
-                              separate Stop so the row never holds three. */}
+                              separate Stop or the Interrupt cue so the row
+                              never holds three. */}
                           <Show
                             when={
                               !codeChromeActive() &&
                               !showSeparateStop() &&
+                              !showInterruptCue() &&
                               hasAudioInput() &&
                               (!compactMobileComposer() ||
                                 showCompactLiveAction())
@@ -10011,6 +10081,9 @@ export default function SendMessage(props: SendMessageProps) {
                             <Tooltip>
                               <TooltipTrigger
                                 type="button"
+                                data-composer-interrupt={
+                                  isInterruptSubmit() ? "true" : undefined
+                                }
                                 onClick={() => {
                                   if (showStopInSendSlot()) {
                                     handleStopGeneration()
@@ -10041,7 +10114,13 @@ export default function SendMessage(props: SendMessageProps) {
                                             ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
                                             : editingMessage()
                                               ? "Save message edit"
-                                              : "Send message"
+                                              : isInterruptSubmit()
+                                                ? t(
+                                                    msg(
+                                                      "Interrupt and redirect"
+                                                    )
+                                                  )
+                                                : t(msg("Send message"))
                                 }
                                 class={cn(
                                   "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
@@ -10063,22 +10142,43 @@ export default function SendMessage(props: SendMessageProps) {
                                     <Show
                                       when={codeTaskStartPending()}
                                       fallback={
-                                        compactMobileComposer() ? (
+                                        <Show
+                                          when={isInterruptSubmit()}
+                                          fallback={
+                                            compactMobileComposer() ? (
+                                              <svg
+                                                class="brand-icon"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                stroke-width="1.7"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                aria-hidden="true"
+                                              >
+                                                <path d="M12 19V5M6 11l6-6 6 6" />
+                                              </svg>
+                                            ) : (
+                                              <BrandIcon name="send" />
+                                            )
+                                          }
+                                        >
                                           <svg
-                                            class="brand-icon"
+                                            class="composer-interrupt-icon h-4 w-4 shrink-0"
                                             viewBox="0 0 24 24"
                                             fill="none"
                                             stroke="currentColor"
-                                            stroke-width="1.7"
+                                            stroke-width="2"
                                             stroke-linecap="round"
                                             stroke-linejoin="round"
                                             aria-hidden="true"
                                           >
                                             <path d="M12 19V5M6 11l6-6 6 6" />
                                           </svg>
-                                        ) : (
-                                          <BrandIcon name="send" />
-                                        )
+                                          <span class="composer-interrupt-label">
+                                            <T>Interrupt</T>
+                                          </span>
+                                        </Show>
                                       }
                                     >
                                       <Loader2
@@ -10110,6 +10210,9 @@ export default function SendMessage(props: SendMessageProps) {
                                   </Match>
                                   <Match when={editingMessage()}>
                                     <T>Save message edit</T>
+                                  </Match>
+                                  <Match when={isInterruptSubmit()}>
+                                    <T>Interrupt and redirect</T>
                                   </Match>
                                 </Switch>
                               </TooltipContent>

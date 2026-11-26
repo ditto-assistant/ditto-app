@@ -186,7 +186,7 @@ try {
         await stop.waitFor({ state: "visible" })
         await field.fill("Keep this follow-up draft")
         const send = page.getByRole("button", {
-          name: "Send message",
+          name: "Interrupt and redirect",
           exact: true,
         })
         await send.waitFor({ state: "visible" })
