@@ -41,6 +41,10 @@ import {
 } from "@/lib/voiceAgentMessage"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
+import {
+  didSpaceMutationSucceed,
+  invalidateSpaceQueries,
+} from "@/lib/spaceTools"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchConversationHistoryPage } from "@/api/conversationFeed"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
@@ -3886,6 +3890,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addToolResult = (toolResult: ToolCallResponse) => {
     if (!toolResult || !toolResult.id) return
 
+    let matchedToolName: string | undefined = toolResult.originToolName
     mutateActiveStream((state) => {
       if (!state.pendingMessageId) return
 
@@ -3928,6 +3933,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           outputItem?.type === "tool_call" &&
           outputItem.toolCall?.id === toolResult.id
         ) {
+          if (!matchedToolName && outputItem.toolCall?.name) {
+            matchedToolName = outputItem.toolCall.name
+          }
           // Mark tool call as collapsed by removing rawArguments (signals completion)
           if (outputItem.toolCall) {
             if (!outputItem.toolCall.args && outputItem.toolCall.rawArguments) {
@@ -3939,6 +3947,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         }
       }
     })
+
+    if (didSpaceMutationSucceed(matchedToolName, toolResult.output)) {
+      invalidateSpaceQueries(queryClient)
+    }
 
     // A browser tool just handed back a live view; show it. Only live stream
     // ingestion reaches this, so rendering history never pops the window open —
@@ -4728,6 +4740,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           : {}),
     }
     if (!id) return
+    let matchedToolName: string | undefined = response.originToolName
     mutateStream(
       sessionId,
       (state) => {
@@ -4751,6 +4764,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         const toolItem = state.output.find(
           (part) => part.type === "tool_call" && part.toolCall?.id === id
         )
+        if (!matchedToolName && toolItem?.toolCall?.name) {
+          matchedToolName = toolItem.toolCall.name
+        }
         if (toolItem?.toolCall?.rawArguments) {
           toolItem.toolCall.args =
             toolItem.toolCall.args || toolItem.toolCall.rawArguments
@@ -4760,6 +4776,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       graphID,
       identity
     )
+
+    if (didSpaceMutationSucceed(matchedToolName, output)) {
+      invalidateSpaceQueries(queryClient)
+    }
 
     // A queued turn on some other thread still drives the shared browser, but
     // only the thread on screen may throw a window over the user's work.

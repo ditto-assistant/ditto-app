@@ -42,6 +42,7 @@ import {
   emailDraftToFields,
   emailEdits,
 } from "@/lib/sendEdit"
+import { invalidateSpaceQueries, isSpaceMutationTool } from "@/lib/spaceTools"
 import { toast } from "@/lib/toast"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
@@ -555,6 +556,16 @@ export const ToolApprovalCard: Component<{
       setDeciding(null)
       // Publish the confirmed outcome before the refresh opens a transition.
       flush()
+      if (
+        decision !== "reject" &&
+        isSpaceMutationTool(
+          response.ok?.toolName ??
+            row()?.toolName ??
+            props.proposal.spec.toolName
+        )
+      ) {
+        invalidateSpaceQueries(queryClient)
+      }
       void queryClient
         .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
         .catch(() => {})
