@@ -547,7 +547,7 @@ describe("createLiveAudioSession", () => {
     })
   })
 
-  it("falls back to web keepalive audio on native iOS when DittoLiveAudioSession.start rejects", async () => {
+  it("falls back to web keepalive audio and MediaSession controls on native iOS when DittoLiveAudioSession.start rejects", async () => {
     mocks.isNative = true
     mocks.isNativeIOS = true
     mocks.plugin.start.mockRejectedValueOnce(
@@ -568,9 +568,20 @@ describe("createLiveAudioSession", () => {
 
     expect(createdAudioElements).toHaveLength(1)
     expect(createdAudioElements[0].play).toHaveBeenCalledOnce()
+    expect(mockMediaSession.playbackState).toBe("playing")
+    expect(mockMediaSession.setActionHandler).toHaveBeenCalledWith(
+      "togglemicrophone",
+      expect.any(Function)
+    )
+    expect(mockMediaSession.setActionHandler).toHaveBeenCalledWith(
+      "hangup",
+      expect.any(Function)
+    )
 
     await session.stop()
     expect(createdAudioElements[0].pause).toHaveBeenCalledOnce()
+    expect(mockMediaSession.playbackState).toBe("none")
+    expect(mediaSessionHandlers.get("hangup")).toBeNull()
   })
 
   it("keeps web keepalive audio running on native Android while letting the native foreground service own notification controls", async () => {

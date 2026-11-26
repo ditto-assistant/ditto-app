@@ -218,12 +218,14 @@ export function createLiveAudioSession(
 
   // Native iOS and Android each provide OS-native lock-screen/notification
   // controls via DittoLiveAudioSessionPlugin, so avoid duplicating them with
-  // browser MediaSession controls on native shells.
+  // browser MediaSession controls on native shells unless native startup failed.
   function shouldUseWebMediaSession(): boolean {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) {
       return false
     }
-    return !isNativeIOSPlatform() && !isNativeAndroidPlatform()
+    return (
+      (!isNativeIOSPlatform() && !isNativeAndroidPlatform()) || nativeFailed
+    )
   }
 
   function ensureKeepaliveAudioElement(): HTMLAudioElement | null {
@@ -497,9 +499,11 @@ export function createLiveAudioSession(
       }
       await removeListenerHandles(localHandles)
       if (active && generation === expectedGeneration) {
-        // Older native shells or failed native startup fall back to web keepalive.
+        // Older native shells or failed native startup fall back to web keepalive
+        // and web MediaSession lock-screen controls.
         nativeFailed = true
         playKeepaliveAudio()
+        applyMediaSession(currentState ?? initialState)
       }
     }
   }
