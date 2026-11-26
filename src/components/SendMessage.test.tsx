@@ -3288,19 +3288,21 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
-    it("places Live mode immediately before Send and starts a session", async () => {
+    it("shows Live mode in the primary action slot when empty and morphs to Send on input", async () => {
       renderSendMessage()
       const trailingActions = screen.getByTestId("composer-trailing-actions")
+      const mic = within(trailingActions).getByRole("button", {
+        name: "Dictate message",
+      })
       const live = within(trailingActions).getByRole("button", {
         name: "Start live mode",
       })
-      const send = within(trailingActions).getByRole("button", {
-        name: "Send message",
-      })
-
-      const row = send.closest(".composer-submit-actions")
-      expect(row).not.toBeNull()
-      expect(Array.from(row!.querySelectorAll("button"))).toEqual([live, send])
+      expect(mic).toBeInTheDocument()
+      expect(
+        within(trailingActions).queryByRole("button", {
+          name: "Send message",
+        })
+      ).not.toBeInTheDocument()
       // Temporary chat moved to the header.
       expect(
         within(trailingActions).queryByRole("button", {
@@ -3310,6 +3312,17 @@ describe("SendMessage", () => {
 
       await fireEvent.click(live)
       expect(mockStartLiveMode).toHaveBeenCalledOnce()
+
+      mockMessage[1]("Hello Ditto")
+      const send = await within(trailingActions).findByRole("button", {
+        name: "Send message",
+      })
+      expect(send).toBeInTheDocument()
+      expect(
+        within(trailingActions).queryByRole("button", {
+          name: "Start live mode",
+        })
+      ).not.toBeInTheDocument()
     })
 
     // The sidebar strip already names the active workspace, so the composer
@@ -5525,7 +5538,8 @@ describe("SendMessage", () => {
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("renders the send button", () => {
+    it("renders the send button when draft text is present", () => {
+      mockMessage[1]("Hello")
       renderSendMessage()
       const sendBtn = screen.getByLabelText("Send message")
       expect(sendBtn).toBeInTheDocument()
@@ -5583,7 +5597,8 @@ describe("SendMessage", () => {
       expect(mockRequestAgentTasksContextual).toHaveBeenCalledOnce()
     })
 
-    it("uses the selected icon sources for the add and send controls", () => {
+    it("uses a plain plus icon for attachments and an up-arrow for send", () => {
+      mockMessage[1]("Ready to send")
       renderSendMessage()
 
       const addControl = screen.getByLabelText("Add context or action")
@@ -5593,32 +5608,43 @@ describe("SendMessage", () => {
         .getByLabelText("Send message")
         .querySelector("svg")
 
-      expect(addControl).toHaveTextContent("Add")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
       expect(mediaIcon).toHaveClass("brand-icon")
-      expect(mediaIcon).toHaveAttribute("data-v2-utility-icon", "chat-plus")
-      expect(mediaIcon).toHaveAttribute("data-v2-icon-source", "provided")
-      expect(mediaIcon).toHaveAttribute(
-        "data-v2-provided-icon",
-        "chat-plus-bubble"
+      expect(mediaIcon).toHaveAttribute("data-v2-icon", "plus")
+      expect(mediaIcon).not.toHaveAttribute("data-v2-utility-icon", "chat-plus")
+      expect(sendIcon).toHaveClass("brand-icon", "composer-send-arrow")
+      expect(sendIcon?.querySelector("path")).toHaveAttribute(
+        "d",
+        "M12 19V5M6 11l6-6 6 6"
       )
-      expect(mediaIcon).not.toHaveAttribute("data-hugeicon-icon")
-      expect(mediaIcon?.querySelector("g")).toHaveAttribute(
-        "stroke-width",
-        "1.5"
+    })
+
+    it("applies agent-colored primary action tokens and expands on multiline input", async () => {
+      renderSendMessage()
+      const frame = document.querySelector<HTMLElement>(".composer-frame")
+      const formBody = document.querySelector<HTMLElement>(
+        ".composer-form-body"
       )
-      expect(sendIcon).toHaveClass("brand-icon")
-      expect(sendIcon).toHaveAttribute("data-v2-utility-icon", "send")
-      expect(sendIcon).toHaveAttribute("data-v2-icon-source", "provided")
-      expect(sendIcon).toHaveAttribute(
-        "data-v2-provided-icon",
-        "send-message-bubble"
+      expect(frame?.style.getPropertyValue("--composer-agent-bg")).toMatch(
+        /^#[0-9A-Fa-f]{6}$/
       )
-      expect(sendIcon).not.toHaveAttribute("data-hugeicon-icon")
-      expect(sendIcon?.querySelector("g")).toHaveAttribute(
-        "stroke-width",
-        "1.5"
+      expect(frame?.style.getPropertyValue("--composer-agent-ink")).toMatch(
+        /^#[0-9A-Fa-f]{6}$/
       )
+      expect(formBody).toHaveAttribute("data-composer-expanded", "false")
+      expect(formBody).toHaveAttribute("data-composer-shape", "compact")
+
+      mockMessage[1]("First line\nSecond line")
+      await waitFor(() => {
+        expect(formBody).toHaveAttribute("data-composer-expanded", "true")
+        expect(formBody).toHaveAttribute("data-composer-shape", "expanded")
+      })
+
+      mockMessage[1]("")
+      await waitFor(() => {
+        expect(formBody).toHaveAttribute("data-composer-expanded", "false")
+        expect(formBody).toHaveAttribute("data-composer-shape", "compact")
+      })
     })
 
     it("opens the V2 composer directly into live context", () => {
@@ -6113,6 +6139,7 @@ describe("SendMessage", () => {
       mockModelPreferencesIsLoading = true
       mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
       mockModelDetailsData = undefined
+      mockMessage[1]("Send while loading")
 
       renderSendMessage()
 
@@ -6127,6 +6154,7 @@ describe("SendMessage", () => {
       mockModelDetailsData = undefined
       mockModelDetailsIsLoading = true
       mockModelDetailsSuspendsOnDataAccess = true
+      mockMessage[1]("Send while details load")
 
       renderSendMessage()
 
@@ -6139,6 +6167,7 @@ describe("SendMessage", () => {
     it("shows a failed selected-model state after model details fail", () => {
       mockModelDetailsData = undefined
       mockModelDetailsIsError = true
+      mockMessage[1]("Send despite failed model details")
 
       renderSendMessage()
 
@@ -6789,6 +6818,7 @@ describe("SendMessage", () => {
     })
 
     it("does not submit when message is empty and no attachments", async () => {
+      mockHasAudioInput[1](false)
       mockMessage[1]("")
       renderSendMessage()
 
@@ -13530,7 +13560,7 @@ describe("SendMessage", () => {
       )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       mockMessage[1]("hello again")
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(await screen.findByLabelText("Send message"))
       await vi.waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(2)
       })

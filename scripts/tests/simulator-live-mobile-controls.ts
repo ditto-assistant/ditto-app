@@ -163,16 +163,11 @@ try {
         check(live.end === 1, phase, `end ${json(live)}`)
         check(live.unreachable.length === 0, phase, `covered ${json(live)}`)
         check(live.headerLive === 0, phase, `header Live ${json(live)}`)
-        // ... and on phones it is the only set; text can still be sent.
+        // ... and while minimized the dock owns voice controls; text can still be sent.
         check(live.send === 1, phase, `one Send ${json(live)}`)
         check(!live.sendCovered, phase, "Send covered by the dock")
-        check(
-          live.composerLive === (compact ? 0 : 1),
-          phase,
-          `composer Live ${json(live)}`
-        )
-        if (compact)
-          check(live.dictation === 0, phase, `second mic ${json(live)}`)
+        check(live.composerLive === 0, phase, `composer Live ${json(live)}`)
+        check(live.dictation === 0, phase, `second mic ${json(live)}`)
         if (artifactDir && state === "listening")
           await page.screenshot({ path: `${artifactDir}/${phase}.png` })
       }

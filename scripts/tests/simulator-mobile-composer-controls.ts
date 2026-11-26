@@ -10,7 +10,12 @@ const output = resolve(
   process.env.COMPOSER_QA_OUTPUT ?? "artifacts/compact-composer"
 )
 await mkdir(output, { recursive: true })
-const browser = await chromium.launch()
+const browser = await chromium.launch({
+  args: [
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+  ],
+})
 const cases = [
   { width: 320, theme: "dark" },
   { width: 390, theme: "dark" },
@@ -63,8 +68,10 @@ try {
       })
       await live.waitFor({ state: "visible" })
       const controls = await frame.locator("button:visible").all()
-      if (controls.length !== 4)
-        throw Error(`Expected four controls; got ${controls.length}`)
+      if (controls.length !== 3)
+        throw Error(
+          `Expected three compact pill controls (+, mic, live); got ${controls.length}`
+        )
       for (const control of controls) {
         const box = await control.boundingBox()
         if (!box || box.width < 44 || box.height < 44)
@@ -111,23 +118,22 @@ try {
           path: `${output}/typing-${item.theme}-detail.png`,
           clip: { x: 0, y: 670, width: 390, height: 174 },
         })
-      await model.tap()
-      await page
-        .locator('#v2-composer-model-drawer[data-active="true"]')
-        .waitFor({ state: "visible" })
-      await page.keyboard.press("Escape")
-      await page.waitForFunction(
-        () =>
-          document.activeElement ===
-          document.querySelector(".composer-model-chip")
-      )
-      if ((await field.inputValue()) !== "Help me plan today")
-        throw Error("Model drawer lost the draft")
       await plus.tap()
       const recall = page.getByRole("menuitemcheckbox", {
         name: "Automatic recall",
         exact: true,
       })
+      await recall.waitFor({ state: "visible" })
+      const modelMenuItem = page.getByTestId("composer-attach-model-item")
+      await modelMenuItem.waitFor({ state: "visible" })
+      await modelMenuItem.tap()
+      await page
+        .locator('#v2-composer-model-drawer[data-active="true"]')
+        .waitFor({ state: "visible" })
+      await page.keyboard.press("Escape")
+      if ((await field.inputValue()) !== "Help me plan today")
+        throw Error("Model drawer lost the draft")
+      await plus.tap()
       await recall.waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
       await page.waitForFunction(
@@ -206,7 +212,7 @@ try {
       }
       results.push({
         ...item,
-        controls: 4,
+        controls: 3,
         liveSendTransition: true,
         stableMicAndDraft: true,
         modelAndRecall: true,
@@ -214,14 +220,14 @@ try {
       })
     } else {
       if (await frame.getAttribute("data-compact-mobile"))
-        throw Error("Desktop changed")
+        throw Error("Desktop set data-compact-mobile")
       if (
-        await page
+        !(await page
           .getByRole("button", { name: "Dictate message", exact: true })
-          .count()
+          .isVisible())
       )
-        throw Error("Mobile mic leaked into desktop")
-      results.push({ ...item, desktopUnchanged: true })
+        throw Error("Dedicated inline mic missing on desktop")
+      results.push({ ...item, desktopAdaptive: true })
     }
     await page.close()
   }
