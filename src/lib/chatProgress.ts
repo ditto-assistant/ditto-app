@@ -274,7 +274,7 @@ export function beginChatProgressTurn(
       terminatedTurnsByScope.get(key)?.delete(k)
     }
     suppressedTurnlessScopes.delete(key)
-    markScopeSuppressed(key, false)
+    if (!contentPausedMinSeqByScope.has(key)) markScopeSuppressed(key, false)
     return
   }
 
@@ -494,8 +494,12 @@ export function clearChatProgress(
     suppressedTurnlessScopes.add(key)
   }
 
+  const wasPausedForContent = contentPausedMinSeqByScope.has(key)
   contentPausedMinSeqByScope.delete(key)
-  markScopeSuppressed(key, options?.suppressUntilStart !== false)
+  markScopeSuppressed(
+    key,
+    options?.suppressUntilStart !== false || wasPausedForContent
+  )
   latestByScope.delete(key)
   setProgressByScope((prev) => {
     if (!(key in prev)) return prev

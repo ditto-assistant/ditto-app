@@ -596,6 +596,18 @@ describe("chatProgress store", () => {
       ["s3", "t3"]
     )
     pauseChatProgressForContent("main", "", ["s3", "t3"])
+    // Overlapping alias merge for the same paused turn must not lift suppression.
+    beginChatProgressTurn("main", "", ["s3", "t3", "c3"])
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
+
+    // Non-suppressing clear after content pause must also keep suppression active.
+    clearChatProgress("main", "", { suppressUntilStart: false })
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
+
+    // Plain clear (without suppressUntilStart) on a fresh turn also suppresses fallback.
+    beginChatProgressTurn("main", "", ["s4", "t4"])
     clearChatProgress("main", "")
     flush()
     expect(isChatProgressSuppressed("main", "")).toBe(true)
