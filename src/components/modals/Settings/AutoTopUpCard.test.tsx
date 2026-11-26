@@ -809,4 +809,93 @@ describe("automatic credit top-up controls", () => {
       await screen.findByTestId("auto-top-up-saved-status")
     ).toHaveTextContent("Changes saved. A top-up payment is now in progress.")
   })
+  it("preserves a zero monthly budget for enabled configurations without fabricating a default", async () => {
+    mocks.get.mockResolvedValue(
+      configuration({
+        enabled: true,
+        status: "ready",
+        amountCents: 2500,
+        thresholdCents: 500,
+        monthlyBudgetCents: 0,
+      })
+    )
+    renderCard()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit auto-top-up" })
+    )
+    flush()
+    expect(budgetInput().value).toBe("0")
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull()
+  })
+  it("shows payment-in-progress feedback ahead of charged confirmation when pending and spent both update", async () => {
+    mocks.get.mockResolvedValue(
+      configuration({
+        enabled: true,
+        status: "ready",
+        monthlyBudgetCents: 10_000,
+        monthlySpentCents: 0,
+      })
+    )
+    mocks.patch.mockResolvedValueOnce(
+      configuration({
+        enabled: true,
+        status: "pending",
+        pending: true,
+        thresholdCents: 1000,
+        monthlyBudgetCents: 10_000,
+        monthlySpentCents: 2500,
+      })
+    )
+    renderCard()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit auto-top-up" })
+    )
+    flush()
+    fireEvent.input(screen.getByLabelText("Balance threshold (USD)"), {
+      target: { value: "10" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    flush()
+    expect(
+      await screen.findByTestId("auto-top-up-saved-status")
+    ).toHaveTextContent("Changes saved. A top-up payment is now in progress.")
+  })
+  it.each(["failed", "payment_hold"] as const)(
+    "clears stale charge confirmation when polling reports %s",
+    async (nextStatus) => {
+      mocks.patch.mockResolvedValueOnce(
+        configuration({
+          enabled: true,
+          status: "ready",
+          monthlyBudgetCents: 10_000,
+          monthlySpentCents: 2500,
+        })
+      )
+      const client = renderCard(undefined, 60_000)
+      await loaded()
+      fireEvent.click(screen.getByRole("checkbox"))
+      flush()
+      fireEvent.click(enableButton())
+      flush()
+      expect(
+        await screen.findByTestId("auto-top-up-saved-status")
+      ).toHaveTextContent("Charged $25.00 to top up your balance.")
+      client.setQueryData(
+        ["autoTopUp", "me", "personal"],
+        configuration({
+          enabled: true,
+          status: nextStatus,
+          monthlyBudgetCents: 10_000,
+          monthlySpentCents: 2500,
+        })
+      )
+      flush()
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("auto-top-up-saved-status")
+        ).not.toHaveTextContent("Charged $25.00")
+      )
+    }
+  )
 })

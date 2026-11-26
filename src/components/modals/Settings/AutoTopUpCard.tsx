@@ -65,7 +65,9 @@ function baselineLimits(current: AutoTopUp) {
   const monthlyBudgetCents =
     current.monthlyBudgetCents > 0
       ? current.monthlyBudgetCents
-      : Math.max(DEFAULT_MONTHLY_BUDGET_CENTS, amountCents)
+      : unconfigured
+        ? Math.max(DEFAULT_MONTHLY_BUDGET_CENTS, amountCents)
+        : current.monthlyBudgetCents
   return { amountCents, thresholdCents, monthlyBudgetCents }
 }
 
@@ -127,6 +129,10 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   )
   const adopt = (next: AutoTopUp, preserveDraft: boolean) => {
     setConfig(next)
+    if (next.status === "failed" || next.status === "payment_hold") {
+      setSavedFeedback("")
+      setJustChargedCents(0)
+    }
     if (!preserveDraft) {
       const defaults = baselineLimits(next)
       setAmount(String(defaults.amountCents / 100))
@@ -707,19 +713,6 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                                   <Match
                                     when={
                                       savedFeedback() === "enabled" &&
-                                      justChargedCents() > 0
-                                    }
-                                  >
-                                    <T>
-                                      Auto-top-up is active and your limits are
-                                      saved. Charged{" "}
-                                      <Var>{dollars(justChargedCents())}</Var>{" "}
-                                      to top up your balance.
-                                    </T>
-                                  </Match>
-                                  <Match
-                                    when={
-                                      savedFeedback() === "enabled" &&
                                       (current().pending ||
                                         current().status === "pending")
                                     }
@@ -730,22 +723,23 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                                       progress.
                                     </T>
                                   </Match>
-                                  <Match when={savedFeedback() === "enabled"}>
-                                    <T>
-                                      Auto-top-up is active and your limits are
-                                      saved.
-                                    </T>
-                                  </Match>
                                   <Match
                                     when={
-                                      savedFeedback() === "saved" &&
+                                      savedFeedback() === "enabled" &&
                                       justChargedCents() > 0
                                     }
                                   >
                                     <T>
-                                      Changes saved. Charged{" "}
+                                      Auto-top-up is active and your limits are
+                                      saved. Charged{" "}
                                       <Var>{dollars(justChargedCents())}</Var>{" "}
                                       to top up your balance.
+                                    </T>
+                                  </Match>
+                                  <Match when={savedFeedback() === "enabled"}>
+                                    <T>
+                                      Auto-top-up is active and your limits are
+                                      saved.
                                     </T>
                                   </Match>
                                   <Match
@@ -758,6 +752,18 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                                     <T>
                                       Changes saved. A top-up payment is now in
                                       progress.
+                                    </T>
+                                  </Match>
+                                  <Match
+                                    when={
+                                      savedFeedback() === "saved" &&
+                                      justChargedCents() > 0
+                                    }
+                                  >
+                                    <T>
+                                      Changes saved. Charged{" "}
+                                      <Var>{dollars(justChargedCents())}</Var>{" "}
+                                      to top up your balance.
                                     </T>
                                   </Match>
                                   <Match when={savedFeedback() === "saved"}>
