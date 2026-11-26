@@ -7,7 +7,7 @@
  * Google account arrived with did not survive a round trip through its own app.
  */
 const SHORT_WALLET_DISPLAY_NAME =
-  /^[1-9A-HJ-NP-Za-km-z]{4}…[1-9A-HJ-NP-Za-km-z]{4}$/
+  /^[1-9A-HJ-NP-Za-km-z]{4,8}…[1-9A-HJ-NP-Za-km-z]{4,8}$/
 
 function nameParts(displayName: string | null | undefined): string[] {
   const trimmed = (displayName ?? "").trim()

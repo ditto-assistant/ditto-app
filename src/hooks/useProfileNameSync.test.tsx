@@ -102,10 +102,14 @@ describe("ProfileNameSync", () => {
     flush()
     mount()
     await waitFor(() =>
-      expect(mocks.updateUserName).toHaveBeenCalledWith({
-        firstName: "Peyton",
-        lastName: "Spencer",
-      })
+      expect(mocks.updateUserName).toHaveBeenCalledWith(
+        {
+          firstName: "Peyton",
+          lastName: "Spencer",
+          onlyIfEmpty: true,
+        },
+        { expectedUserID: "user-1" }
+      )
     )
     await waitFor(() =>
       expect(queryClient.getQueryData(["user", "user-1"])).toEqual({
@@ -125,17 +129,44 @@ describe("ProfileNameSync", () => {
     expect(mocks.updateUserName).not.toHaveBeenCalled()
   })
 
-  it("preserves an existing backend lastName when displayName has only one word", async () => {
-    mocks.state.setUser({ uid: "user-1", displayName: "Peyton" })
-    setProfile({ firstName: "", lastName: "Spencer" })
+  it("preserves an existing backend lastName even when displayName is multi-word", async () => {
+    mocks.state.setUser({ uid: "user-1", displayName: "Peyton ProviderLast" })
+    setProfile({ firstName: "", lastName: "ExistingLast" })
     flush()
     mount()
     await waitFor(() =>
-      expect(mocks.updateUserName).toHaveBeenCalledWith({
-        firstName: "Peyton",
-        lastName: "Spencer",
+      expect(mocks.updateUserName).toHaveBeenCalledWith(
+        {
+          firstName: "Peyton",
+          lastName: "ExistingLast",
+          onlyIfEmpty: true,
+        },
+        { expectedUserID: "user-1" }
+      )
+    )
+  })
+
+  it("does not overwrite a newer cached firstName when a late backfill resolves", async () => {
+    let resolveUpdate!: (value: unknown) => void
+    mocks.updateUserName.mockReturnValue(
+      new Promise((resolve) => {
+        resolveUpdate = resolve
       })
     )
+    setProfile({ firstName: "", lastName: "" })
+    flush()
+    mount()
+    await waitFor(() => expect(isProfileNameSyncing("user-1")).toBe(true))
+    queryClient.setQueryData(["user", "user-1"], {
+      firstName: "Preferred",
+      lastName: "Chosen",
+    })
+    resolveUpdate({ ok: { firstName: "Peyton", lastName: "Spencer" } })
+    await waitFor(() => expect(isProfileNameSyncing("user-1")).toBe(false))
+    expect(queryClient.getQueryData(["user", "user-1"])).toEqual({
+      firstName: "Preferred",
+      lastName: "Chosen",
+    })
   })
 
   it("does nothing when auth displayName is absent or a synthetic wallet address", async () => {

@@ -21,7 +21,10 @@ import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
 } from "@/lib/displayName"
-import { useSetupSteps } from "./conversationalOnboardingState"
+import {
+  useSetupSteps,
+  useSetupStepsReady,
+} from "./conversationalOnboardingState"
 
 function useOptionalUserProfile() {
   try {
@@ -74,6 +77,7 @@ export interface SetupNameStepState {
 export function useSetupNameStep(): SetupNameStepState {
   const { user } = useAuth()
   const steps = useSetupSteps()
+  const stepsReady = useSetupStepsReady()
   const patch = usePatchOnboardingProfile()
   const userCtx = useOptionalUserProfile()
 
@@ -132,6 +136,7 @@ export function useSetupNameStep(): SetupNameStepState {
   const pending = createMemo(() => {
     if (!eligibleForPrompt() || !userCtx) return false
     const uid = user()?.uid
+    if (!stepsReady()) return true
     if (isProfileNameSyncing(uid)) return true
     if (userCtx.userQuery.isError) return false
     return !userCtx.userQuery.isSuccess || userCtx.userQuery.isPlaceholderData
@@ -158,6 +163,8 @@ export function useSetupNameStep(): SetupNameStepState {
   const submit = async (event?: Event) => {
     event?.preventDefault()
     if (saving()) return
+    const submitUID = user()?.uid
+    if (!submitUID) return
     const trimmed = input().trim()
     const firstName = firstNameFromDisplayName(trimmed)
     const lastName = lastNameFromDisplayName(trimmed)
@@ -166,15 +173,18 @@ export function useSetupNameStep(): SetupNameStepState {
     setSaving(true)
     setError(false)
     try {
-      const result = await updateUserName({ firstName, lastName })
+      const result = await updateUserName(
+        { firstName, lastName },
+        { expectedUserID: submitUID }
+      )
+      if (user()?.uid !== submitUID) return
       if (result.err || !result.ok) {
         setError(true)
         return
       }
-      const uid = user()?.uid
-      if (uid && userCtx) {
+      if (userCtx) {
         userCtx.queryClient.setQueryData(
-          userQueryKey(uid),
+          userQueryKey(submitUID),
           normalizeUserHandle(result.ok)
         )
       }
@@ -183,9 +193,9 @@ export function useSetupNameStep(): SetupNameStepState {
         .mutate({ steps: { [SETUP_NAME_STEP]: "completed" } })
         .catch(() => undefined)
     } catch {
-      setError(true)
+      if (user()?.uid === submitUID) setError(true)
     } finally {
-      setSaving(false)
+      if (user()?.uid === submitUID) setSaving(false)
     }
   }
 

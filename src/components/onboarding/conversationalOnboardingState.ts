@@ -75,6 +75,18 @@ export function useSetupSteps(): Accessor<SetupSteps> {
   }
 }
 
+/**
+ * Reactive: true once ConversationalOnboardingController has published the
+ * setup steps record for the currently signed-in account.
+ */
+export function useSetupStepsReady(): Accessor<boolean> {
+  const { user } = useAuth()
+  return () => {
+    const current = setupSteps()
+    return Boolean(current && current.uid === user()?.uid)
+  }
+}
+
 /** The chat is waiting on the consent card: no composer, no starters. */
 export const awaitingConsent = (
   phase: ConversationalOnboardingPhase | null

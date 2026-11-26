@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => ({
   setIsError: (_v: boolean) => {},
   steps: () => ({}) as Readonly<Record<string, OnboardingStepResolution>>,
   setSteps: (_s: Readonly<Record<string, OnboardingStepResolution>>) => {},
+  stepsReady: () => true as boolean,
+  setStepsReady: (_v: boolean) => {},
   syncing: false,
   updateUserName: vi.fn(),
   patchMutate: vi.fn(),
@@ -76,6 +78,7 @@ vi.mock("@/api/getUser", () => ({
 
 vi.mock("./conversationalOnboardingState", () => ({
   useSetupSteps: () => mocks.steps,
+  useSetupStepsReady: () => mocks.stepsReady,
 }))
 
 describe("SetupNameStep", () => {
@@ -101,6 +104,7 @@ describe("SetupNameStep", () => {
     const [steps, setSteps] = createSignal<
       Readonly<Record<string, OnboardingStepResolution>>
     >({})
+    const [stepsReady, setStepsReady] = createSignal(true)
     mocks.authUser = authUser
     mocks.setAuthUser = setAuthUser
     mocks.profile = profile
@@ -111,6 +115,8 @@ describe("SetupNameStep", () => {
     mocks.setIsError = setIsError
     mocks.steps = steps
     mocks.setSteps = setSteps
+    mocks.stepsReady = stepsReady
+    mocks.setStepsReady = setStepsReady
     mocks.syncing = false
     mocks.updateUserName.mockReset()
     mocks.patchMutate.mockReset().mockResolvedValue({})
@@ -155,10 +161,13 @@ describe("SetupNameStep", () => {
     await fireEvent.click(screen.getByTestId("setup-name-submit"))
 
     await waitFor(() =>
-      expect(mocks.updateUserName).toHaveBeenCalledWith({
-        firstName: "Peyton",
-        lastName: "",
-      })
+      expect(mocks.updateUserName).toHaveBeenCalledWith(
+        {
+          firstName: "Peyton",
+          lastName: "",
+        },
+        { expectedUserID: "u1" }
+      )
     )
     expect(mocks.patchMutate).toHaveBeenCalledWith({
       steps: { name: "completed" },
@@ -183,10 +192,13 @@ describe("SetupNameStep", () => {
     await fireEvent.click(screen.getByTestId("setup-name-submit"))
 
     await waitFor(() =>
-      expect(mocks.updateUserName).toHaveBeenCalledWith({
-        firstName: "Ada",
-        lastName: "Lovelace King",
-      })
+      expect(mocks.updateUserName).toHaveBeenCalledWith(
+        {
+          firstName: "Ada",
+          lastName: "Lovelace King",
+        },
+        { expectedUserID: "u1" }
+      )
     )
     expect(screen.getByTestId("setup-name-answer")).toHaveTextContent(
       "Ada Lovelace King"
@@ -237,5 +249,39 @@ describe("SetupNameStep", () => {
     flush()
     expect(screen.queryByTestId("setup-name-card")).toBeNull()
     expect(screen.getByTestId("after-name")).toHaveTextContent("ready")
+  })
+
+  it("holds downstream setup until setup steps are published for the active user", () => {
+    mocks.setStepsReady(false)
+    mount()
+    expect(screen.queryByTestId("setup-name-card")).toBeNull()
+    expect(screen.getByTestId("after-name")).toHaveTextContent("holding")
+
+    mocks.setStepsReady(true)
+    flush()
+    expect(screen.getByTestId("setup-name-card")).toBeInTheDocument()
+  })
+
+  it("discards a pending submission if the active account changes mid-request", async () => {
+    let resolveUpdate!: (value: unknown) => void
+    mocks.updateUserName.mockReturnValue(
+      new Promise((resolve) => {
+        resolveUpdate = resolve
+      })
+    )
+    mount()
+    const input = screen.getByTestId("setup-name-input") as HTMLInputElement
+    await fireEvent.input(input, { target: { value: "Peyton" } })
+    await fireEvent.click(screen.getByTestId("setup-name-submit"))
+
+    mocks.setAuthUser({ uid: "u2", displayName: null })
+    flush()
+    resolveUpdate({ ok: { firstName: "Peyton", lastName: "" } })
+    await Promise.resolve()
+    flush()
+
+    expect(queryClient.getQueryData(["user", "u2"])).toBeUndefined()
+    expect(mocks.patchMutate).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("setup-name-answer")).toBeNull()
   })
 })

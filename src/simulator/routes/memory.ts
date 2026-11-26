@@ -546,8 +546,17 @@ export const memoryRoutes: SimulatorRoute[] = [
     const firstName = textField(body.firstName)
     const lastName = textField(body.lastName)
     if (!firstName) return failure(400, "First name is required")
-    simulatorUser.firstName = firstName
-    simulatorUser.lastName = lastName
+    if (body.onlyIfEmpty === true) {
+      if (!simulatorUser.firstName.trim()) {
+        simulatorUser.firstName = firstName
+        if (!simulatorUser.lastName.trim() && lastName) {
+          simulatorUser.lastName = lastName
+        }
+      }
+    } else {
+      simulatorUser.firstName = firstName
+      simulatorUser.lastName = lastName
+    }
     return simulatorUserResponse()
   }),
   // The simulator streams replies locally, so there is never a server-side

@@ -750,8 +750,8 @@ const LoginForm = (props: LoginFormProps) => {
       names?.firstName?.trim() || firstNameFromDisplayName(user.displayName)
     const resolvedLastName = resolvedFirstName
       ? names?.lastName?.trim() ||
-        lastNameFromDisplayName(user.displayName) ||
         userResult.ok?.lastName?.trim() ||
+        lastNameFromDisplayName(user.displayName) ||
         ""
       : ""
 
@@ -769,18 +769,23 @@ const LoginForm = (props: LoginFormProps) => {
     } else if (!userResult.ok?.firstName?.trim() && resolvedFirstName) {
       // AirdropMiddleware creates the users row on GET /api/v2/users/{uid}
       // before handlePostSocialSignIn runs, so isNewUser can be false even on
-      // first sign-in. Backfill the name whenever the backend row is blank.
-      const updateResult = await updateUserName({
-        firstName: resolvedFirstName,
-        lastName: resolvedLastName,
-      })
+      // first sign-in. Backfill atomically only into empty fields.
+      const updateResult = await updateUserName(
+        {
+          firstName: resolvedFirstName,
+          lastName: resolvedLastName,
+          onlyIfEmpty: true,
+        },
+        { expectedUserID: user.uid }
+      )
       if (updateResult.err) {
         console.error("Error syncing user name to backend:", updateResult.err)
       } else if (updateResult.ok) {
-        queryClient.setQueryData(
-          userQueryKey(user.uid),
-          normalizeUserHandle(updateResult.ok)
-        )
+        const key = userQueryKey(user.uid)
+        const current = queryClient.getQueryData<{ firstName?: string }>(key)
+        if (!current?.firstName?.trim()) {
+          queryClient.setQueryData(key, normalizeUserHandle(updateResult.ok))
+        }
       }
     }
 

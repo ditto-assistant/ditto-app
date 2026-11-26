@@ -783,21 +783,25 @@ describe("Login", () => {
     flush()
 
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
-    expect(mocks.updateUserName).toHaveBeenCalledWith({
-      firstName: "Peyton",
-      lastName: "Spencer",
-    })
+    expect(mocks.updateUserName).toHaveBeenCalledWith(
+      {
+        firstName: "Peyton",
+        lastName: "Spencer",
+        onlyIfEmpty: true,
+      },
+      { expectedUserID: "social-airdrop-1" }
+    )
   })
 
-  it("preserves an existing backend lastName when backfilling a single-word displayName", async () => {
+  it("preserves an existing backend lastName when backfilling a multi-word displayName", async () => {
     mocks.getUser.mockResolvedValue({
-      ok: { firstName: "", lastName: "Spencer" },
+      ok: { firstName: "", lastName: "ExistingLast" },
     })
     mocks.signInWithPopup.mockImplementation(() => {
       mocks.authUser = {
         uid: "social-airdrop-2",
         email: "peyton2@example.com",
-        displayName: "Peyton",
+        displayName: "Peyton ProviderLast",
         emailVerified: true,
         providerData: [],
       }
@@ -811,10 +815,14 @@ describe("Login", () => {
     flush()
 
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
-    expect(mocks.updateUserName).toHaveBeenCalledWith({
-      firstName: "Peyton",
-      lastName: "Spencer",
-    })
+    expect(mocks.updateUserName).toHaveBeenCalledWith(
+      {
+        firstName: "Peyton",
+        lastName: "ExistingLast",
+        onlyIfEmpty: true,
+      },
+      { expectedUserID: "social-airdrop-2" }
+    )
   })
 
   it("keeps a new Google account's deep link instead of forcing onboarding", async () => {

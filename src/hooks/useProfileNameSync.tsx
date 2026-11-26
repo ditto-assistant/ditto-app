@@ -48,18 +48,22 @@ export function useProfileNameSync(): void {
 
       const firstName = firstNameFromDisplayName(displayName)
       const lastName =
-        lastNameFromDisplayName(displayName) || (profile.lastName?.trim() ?? "")
+        profile.lastName?.trim() || lastNameFromDisplayName(displayName)
       if (!firstName) return
 
       attemptedUIDs.add(uid)
       setSyncingUID(uid)
-      void updateUserName({ firstName, lastName })
+      void updateUserName(
+        { firstName, lastName, onlyIfEmpty: true },
+        { expectedUserID: uid }
+      )
         .then((result) => {
           if (result.ok) {
-            queryClient.setQueryData(
-              userQueryKey(uid),
-              normalizeUserHandle(result.ok)
-            )
+            const key = userQueryKey(uid)
+            const current = queryClient.getQueryData<User>(key)
+            if (!current?.firstName?.trim()) {
+              queryClient.setQueryData(key, normalizeUserHandle(result.ok))
+            }
           }
         })
         .catch(() => {
