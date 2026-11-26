@@ -58,12 +58,17 @@ import {
   invalidateAfterAccountMerge,
   isPostMoveMergeState,
 } from "@/hooks/useAccountMerge"
-import { msg, useT } from "@/i18n"
+import { msg, type TranslateFn, useT } from "@/i18n"
 import {
+  errorPrimaryAction,
   fileErrorNotification,
+  isOutOfCreditsErrorCode,
   notifyError,
   toUserFacingError,
 } from "@/lib/errors"
+import { requestSettings } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
+import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
@@ -145,6 +150,122 @@ export function useChatSocket(): ChatSocketContextValue {
 
 interface ChatSocketProviderProps {
   children: JSX.Element
+}
+
+/**
+ * Surface a live durable message failure (toast + notification drawer) and
+ * deduplicate user/thread-topic deliveries and history replays per failure
+ * attempt (`messageID`, `failedAt`, `revision`).
+ *
+ * Keying by failure attempt rather than clearing state on `queued`/`running`
+ * ensures replayed progress frames can never re-arm an already-surfaced
+ * failure while a genuinely new retry attempt (new `failedAt`/`revision`)
+ * still surfaces a fresh toast if it fails again.
+ */
+export function surfaceFailedMessageEvent(
+  event: ChatSocketEvent,
+  uid: string,
+  failedMessageToasts: Set<string>,
+  t: TranslateFn
+): void {
+  if (!shouldToastFailedMessage(event, uid)) return
+  const messageID = event.messageID || event.id || event.clientMessageID
+  if (!messageID) return
+  const dedupKey = `${messageID}:${event.failedAt ?? ""}:${event.revision ?? 0}`
+  if (failedMessageToasts.has(dedupKey)) return
+  failedMessageToasts.add(dedupKey)
+  const failure = toUserFacingError(
+    { code: event.code ?? "generation_failed", ref: event.ref },
+    t
+  )
+  const title = t(msg("Message not sent"))
+  const openBilling = () => {
+    toggleNotificationsPopover(false)
+    requestSettings("usage")
+  }
+  const openKeys = () => {
+    toggleNotificationsPopover(false)
+    openProviderKeys()
+  }
+  if (isOutOfCreditsErrorCode(event.code)) {
+    const addCreditsLabel = t(msg("Add credits"))
+    const connectKeyLabel = t(msg("Connect API key"))
+    toast.error(title, {
+      description: failure.message,
+      duration: 10_000,
+      action: { label: addCreditsLabel, onClick: openBilling },
+      cancel: { label: connectKeyLabel, onClick: openKeys },
+    })
+    fileErrorNotification(
+      { ...failure, title },
+      {
+        where: "Chat",
+        actions: [
+          { id: "add_credits", label: addCreditsLabel, role: "primary" },
+          {
+            id: "connect_api_key",
+            label: connectKeyLabel,
+            role: "secondary",
+          },
+        ],
+        runtime: {
+          actions: {
+            add_credits: openBilling,
+            connect_api_key: openKeys,
+          },
+        },
+      }
+    )
+    return
+  }
+  if (
+    event.code === "provider_insufficient_credits" ||
+    event.code === "provider_authentication_failed"
+  ) {
+    const manageKeysLabel = t(msg("Manage API keys"))
+    const notificationFailure =
+      event.code === "provider_insufficient_credits"
+        ? {
+            ...failure,
+            message: t(
+              msg(
+                "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+              )
+            ),
+          }
+        : failure
+    toast.error(title, {
+      description: notificationFailure.message,
+      duration: 10_000,
+      action: { label: manageKeysLabel, onClick: openKeys },
+    })
+    fileErrorNotification(
+      { ...notificationFailure, title },
+      {
+        where: "Chat",
+        actions: [
+          { id: "manage_keys", label: manageKeysLabel, role: "primary" },
+        ],
+        runtime: {
+          actions: {
+            manage_keys: openKeys,
+          },
+        },
+      }
+    )
+    return
+  }
+  const primary =
+    failure.action && failure.action !== "retry" && failure.action !== "wait"
+      ? errorPrimaryAction(failure, t, { where: "Chat" })
+      : undefined
+  toast.error(title, {
+    description: failure.message,
+    duration: 10_000,
+    ...(primary ? { action: primary } : {}),
+  })
+  // The toast is brief; the drawer keeps it, with its reference.
+  fileErrorNotification({ ...failure, title }, { where: "Chat" })
 }
 
 /**
@@ -455,23 +576,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   }
 
   function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
-    if (!shouldToastFailedMessage(event, uid)) return
-    const messageID = event.messageID || event.id || event.clientMessageID
-    if (!messageID || failedMessageToasts.has(messageID)) return
-    failedMessageToasts.add(messageID)
-    const failure = toUserFacingError(
-      { code: event.code ?? "generation_failed", ref: event.ref },
-      t
-    )
-    toast.error(t(msg("Message not sent")), {
-      description: failure.message,
-      duration: 10_000,
-    })
-    // The toast is brief; the drawer keeps it, with its reference.
-    fileErrorNotification(
-      { ...failure, title: t(msg("Message not sent")) },
-      { where: "Chat" }
-    )
+    surfaceFailedMessageEvent(event, uid, failedMessageToasts, t)
   }
 
   function teardownClient() {

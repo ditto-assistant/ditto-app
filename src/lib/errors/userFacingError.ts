@@ -170,6 +170,21 @@ const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Backend codes that mean the user's own Ditto credit balance or spending
+ * budget is exhausted (distinct from `provider_insufficient_credits`, which is
+ * an upstream/BYOK provider balance issue).
+ */
+export const OUT_OF_CREDITS_ERROR_CODES: ReadonlySet<string> = new Set([
+  "wallet_funds_exhausted",
+  "payment_required",
+  "resource_funds_exhausted",
+])
+
+export function isOutOfCreditsErrorCode(code: string | undefined): boolean {
+  return !!code && OUT_OF_CREDITS_ERROR_CODES.has(code)
+}
+
+/**
  * A connected-chat refusal the backend sends on purpose while a connection is
  * syncing, reconnecting or still settling a send. It clears on its own, so a
  * surface shows its own copy instead of a generic failure (DITTO-1228).
@@ -408,9 +423,8 @@ function classify(
   }
   if (
     status === 402 ||
-    code === "wallet_funds_exhausted" ||
+    isOutOfCreditsErrorCode(code) ||
     isUsageAccessError(error) ||
-    code === "payment_required" ||
     code === "provider_insufficient_credits"
   ) {
     return {
