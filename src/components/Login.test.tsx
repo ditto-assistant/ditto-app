@@ -13,8 +13,10 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
+import { userQueryKey } from "@/hooks/useUser"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { resetInstantStartAutoForTests } from "@/lib/desktopInstantStart"
+import { queryClient } from "@/lib/queryClient"
 import { toast } from "@/lib/toast"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -30,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   authUser: null as {
     uid: string
     email: string
+    displayName?: string | null
     emailVerified: boolean
     providerData: unknown[]
   } | null,
@@ -60,6 +63,7 @@ const mocks = vi.hoisted(() => ({
   shouldFallbackGooglePopupToRedirect: false,
   supportsGoogleRedirectHostname: true,
   createUser: vi.fn(),
+  updateUserName: vi.fn(),
   accountSessions: [] as Array<{
     id: string
     uid: string
@@ -264,8 +268,13 @@ vi.mock("@/api/regionStatus", () => ({
   fetchRegionAnswer: (...args: unknown[]) => mocks.fetchRegionStatus(...args),
 }))
 
-vi.mock("@/api/getUser", () => ({
+vi.mock("@/api/getUser", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/getUser")>()),
   getUser: (...args: unknown[]) => mocks.getUser(...args),
+}))
+
+vi.mock("@/api/updateUserName", () => ({
+  updateUserName: (...args: unknown[]) => mocks.updateUserName(...args),
 }))
 
 vi.mock("@/lib/googleAuthRedirect", () => ({
@@ -338,6 +347,10 @@ describe("Login", () => {
     mocks.shouldFallbackGooglePopupToRedirect = false
     mocks.supportsGoogleRedirectHostname = true
     mocks.createUser.mockReset()
+    mocks.updateUserName.mockReset().mockResolvedValue({
+      ok: { firstName: "", lastName: "", handle: "", username: "" },
+    })
+    queryClient.clear()
     mocks.signOut.mockImplementation(() => {
       mocks.authUser = null
       return Promise.resolve()
@@ -1206,6 +1219,171 @@ describe("Login", () => {
         lastName: "User",
       })
       expect(localStorage.getItem("ditto.emailLinkSignIn.v1")).toBeNull()
+    })
+
+    it("saves the typed first and last name when getUser returns a middleware-created blank profile", async () => {
+      mocks.getUser.mockResolvedValue({
+        ok: { email: "new@example.com", firstName: "", lastName: "" },
+      })
+      mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: true })
+      queryClient.setQueryData(userQueryKey("link-user"), {
+        email: "new@example.com",
+        firstName: "",
+        lastName: "",
+      })
+      rememberSentLink("new@example.com", {
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+      signInFromLink("new@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.createUser).toHaveBeenCalledWith({
+        userID: "link-user",
+        email: "new@example.com",
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+      expect(queryClient.getQueryData(userQueryKey("link-user"))).toMatchObject(
+        {
+          firstName: "Peyton",
+          lastName: "Spencer",
+        }
+      )
+      expect(mocks.updateUserName).not.toHaveBeenCalled()
+    })
+
+    it("backfills a blank profile name when an existing Firebase account completes email-link signup", async () => {
+      mocks.getUser.mockResolvedValue({
+        ok: { email: "retry@example.com", firstName: "", lastName: "" },
+      })
+      mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: false })
+      mocks.updateUserName.mockResolvedValue({
+        ok: {
+          email: "retry@example.com",
+          firstName: "Peyton",
+          lastName: "Spencer",
+          username: "",
+          handle: "",
+        },
+      })
+      rememberSentLink("retry@example.com", {
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+      signInFromLink("retry@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.createUser).not.toHaveBeenCalled()
+      expect(mocks.updateUserName).toHaveBeenCalledWith({
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+      expect(queryClient.getQueryData(userQueryKey("link-user"))).toMatchObject(
+        {
+          firstName: "Peyton",
+          lastName: "Spencer",
+        }
+      )
+    })
+
+    it("keeps an existing saved name instead of overwriting it on email-link sign-in", async () => {
+      mocks.getUser.mockResolvedValue({
+        ok: {
+          email: "existing@example.com",
+          firstName: "Alice",
+          lastName: "Wonder",
+        },
+      })
+      mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: false })
+      rememberSentLink("existing@example.com", {
+        firstName: "Other",
+        lastName: "Name",
+      })
+      signInFromLink("existing@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.createUser).not.toHaveBeenCalled()
+      expect(mocks.updateUserName).not.toHaveBeenCalled()
+    })
+
+    it("does not carry sign-up names into a sign-in link after switching modes", async () => {
+      mocks.pathname = "/signup"
+      render(() => <Login />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+      fillInput("First Name", "Peyton")
+      fillInput("Last Name", "Spencer")
+      fillInput("Email", "existing@example.com")
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign in instead" }))
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Email me a sign-in link" })
+      )
+      flush()
+
+      expect(
+        await screen.findByRole("heading", { name: "Check your email" })
+      ).toBeInTheDocument()
+      const stored = JSON.parse(
+        localStorage.getItem("ditto.emailLinkSignIn.v1") ?? "{}"
+      ) as Record<string, unknown>
+      expect(stored.email).toBe("existing@example.com")
+      expect(stored.firstName).toBeUndefined()
+      expect(stored.lastName).toBeUndefined()
+    })
+
+    it("saves names for password signup even when verification email sending fails", async () => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {})
+      mocks.sendEmailVerification.mockRejectedValueOnce(
+        new FirebaseError("auth/too-many-requests", "rate limited")
+      )
+      mocks.pathname = "/signup"
+      render(() => <Login />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Use a password instead" })
+      )
+      flush()
+      fillInput("First Name", " Peyton ")
+      fillInput("Last Name", " Spencer ")
+      fillInput("Email", "new@example.com")
+      fillInput("Password", "secret123")
+      fillInput("Confirm password", "secret123")
+      fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+      flush()
+
+      try {
+        await waitFor(() =>
+          expect(mocks.createUser).toHaveBeenCalledWith({
+            userID: "new-user-1",
+            email: "new@example.com",
+            firstName: "Peyton",
+            lastName: "Spencer",
+          })
+        )
+      } finally {
+        consoleError.mockRestore()
+      }
     })
 
     it("asks for the address when the link was opened on another device", async () => {
