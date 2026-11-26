@@ -235,14 +235,23 @@ export function PixelCompanion(props: PixelCompanionProps) {
     activeChatEmote(props.graphId, props.sessionId)
   )
 
-  // Hold the last server emote for 7.5s after streaming finishes, then settle.
+  const hasDraftText = createMemo(() => props.draftText.trim().length > 0)
+
+  // Hold the last turn emote for 7.5s after streaming finishes, then settle.
+  // Live draft emotes (`phase === "draft"`) stay active for as long as the
+  // unsent draft text remains in the composer.
   let holdTimer: ReturnType<typeof setTimeout> | undefined
   createEffect(
-    () => [serverEmote()?.seq ?? 0, props.isStreaming] as const,
-    ([seq, streaming]) => {
+    () =>
+      [
+        serverEmote()?.seq ?? 0,
+        serverEmote()?.phase,
+        props.isStreaming,
+      ] as const,
+    ([seq, phase, streaming]) => {
       if (holdTimer !== undefined) clearTimeout(holdTimer)
       setServerHoldExpired(false)
-      if (!seq || streaming) return
+      if (!seq || streaming || phase === "draft") return
       holdTimer = setTimeout(() => setServerHoldExpired(true), 7500)
     }
   )
@@ -250,16 +259,25 @@ export function PixelCompanion(props: PixelCompanionProps) {
     if (holdTimer !== undefined) clearTimeout(holdTimer)
   })
 
-  const isTyping = createMemo(
-    () => props.composerFocused && props.draftText.trim().length > 0
-  )
+  const isTyping = createMemo(() => props.composerFocused && hasDraftText())
 
-  // Effective mood: server Jev emote wins while streaming or within hold window;
-  // otherwise local presence responds naturally to focus/typing/idle.
+  // Effective mood:
+  // - While streaming, live turn emotes win (falling back to "thinking").
+  // - While composing with draft text, a Jev-classified `phase: "draft"` emote
+  //   reacts live to the draft's sentiment; before one lands, Pixel leans in
+  //   curiously.
+  // - After a turn finishes (before the user starts typing), the final turn
+  //   emote holds for 7.5s, then settles to warm / happy / bashful.
   const effectiveMood = createMemo<ChatEmoteMood>(() => {
     const emote = serverEmote()
-    if (emote && (props.isStreaming || (!serverHoldExpired() && !isTyping()))) {
-      return emote.mood
+    if (emote) {
+      if (emote.phase === "draft") {
+        if (!props.isStreaming && hasDraftText()) {
+          return emote.mood
+        }
+      } else if (props.isStreaming || (!serverHoldExpired() && !isTyping())) {
+        return emote.mood
+      }
     }
     if (props.isStreaming) return "thinking"
     if (isTyping()) return "curious"
@@ -271,7 +289,12 @@ export function PixelCompanion(props: PixelCompanionProps) {
   const riseAmount = createMemo<number>(() => {
     const emote = serverEmote()
     const mood = effectiveMood()
-    if (props.isStreaming || (emote && !serverHoldExpired())) {
+    const emoteActive =
+      emote !== undefined &&
+      (emote.phase === "draft"
+        ? !props.isStreaming && hasDraftText()
+        : !serverHoldExpired())
+    if (props.isStreaming || emoteActive) {
       return mood === "flat" || mood === "sleepy" ? RISE.out - 6 : RISE.out
     }
     if (isTyping() || props.hasMessages) return RISE.out

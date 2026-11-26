@@ -2992,6 +2992,68 @@ const handleSimulatorRequest = (
     }
   }
 
+  // --- Live composer draft emotion classification (REST fallback) ---
+  const agentDraftEmoteMatch = path.match(
+    /\/api\/v5\/agents\/[^/?]+\/draft\/emote(?:\?|$)/
+  )
+  if (agentDraftEmoteMatch && method === "POST") {
+    const body = (options.body ?? {}) as { prompt?: string }
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : ""
+    if (prompt.length < 6) {
+      return { handled: true, status: 200, body: { decided: false } }
+    }
+    const lower = prompt.toLowerCase()
+    const mood =
+      /angry|furious|mad|pissed|annoyed|hate|frustrated|unacceptable/.test(
+        lower
+      )
+        ? "stern"
+        : /sad|cry|crying|heartbroken|depressed|lonely|sorry|miss you|devastated/.test(
+              lower
+            )
+          ? "sad"
+          : /let's go|lets go|crush it|motivat|unstoppable|we got this|ship it|pump|grind/.test(
+                lower
+              )
+            ? "determined"
+            : /celebrat|won |milestone|birthday|congrats|promoted/.test(lower)
+              ? "celebrate"
+              : /urgent|outage|emergency|broken prod|deadline/.test(lower)
+                ? "alarm"
+                : /oh no|shocked|what?!|unbelievable|no way/.test(lower)
+                  ? "shocked"
+                  : /tired|sleepy|exhausted|late night|yawn/.test(lower)
+                    ? "sleepy"
+                    : /love|thank|grateful|lifesaver|appreciate/.test(lower)
+                      ? "love"
+                      : /nervous|worried|anxious|scared|stress/.test(lower)
+                        ? "nervous"
+                        : /happy|awesome|excited|amazing|yay/.test(lower)
+                          ? "excited"
+                          : "curious"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        mood,
+        phase: "draft",
+        motion:
+          mood === "excited" ||
+          mood === "celebrate" ||
+          mood === "love" ||
+          mood === "shocked"
+            ? "hop"
+            : mood === "alarm"
+              ? "shake"
+              : mood === "sleepy"
+                ? "lie"
+                : "",
+        confidence: 0.91,
+        decided: true,
+      },
+    }
+  }
+
   // --- Agent composer drafts (usePromptStorage) ---
   // Per-agent draft storage: GET returns an empty draft (nothing in progress in
   // the simulator); PATCH/DELETE ack with no content. Keyed by agent id so a

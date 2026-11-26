@@ -101,6 +101,7 @@ import {
   CHAT_PROGRESS_CAPABILITY,
   type ChatSocketClient,
   type ChatSocketEvent,
+  CHAT_DRAFT_EMOTE_CAPABILITY,
   chatSocketCapabilities,
   chatSocketRoutesAvailable,
   isCommandInProgress,
@@ -193,6 +194,7 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
@@ -8088,6 +8090,27 @@ export default function SendMessage(props: SendMessageProps) {
     newThread: () => !!pendingAgentThread(),
     skipMemories: () => !memoryRecallEnabled(),
     memorySourceProviders,
+  })
+  useDraftEmote({
+    userId: () => authUser()?.uid,
+    graphId: resolvedActiveKgID,
+    sessionId: () => activeThreadId() ?? MAIN_SESSION_ID,
+    text: composerText,
+    enabled: () =>
+      aiDataConsentAccepted() &&
+      !accountTransitionMasked() &&
+      !codeChromeActive() &&
+      resolvedActiveKgID() !== undefined,
+    isStreaming: () => {
+      const kg = resolvedActiveKgID()
+      if (kg === undefined) return false
+      return isSessionStreaming(activeThreadId() ?? MAIN_SESSION_ID, kg)
+    },
+    composing: promptComposing,
+    socketClient: chatSocket.client,
+    socketStatus: chatSocket.status,
+    socketSupportsDraftEmote: () =>
+      chatSocket.supports(CHAT_DRAFT_EMOTE_CAPABILITY),
   })
   const acceptPromptSuggestion = () => {
     const accepted = promptSuggestions.accept()

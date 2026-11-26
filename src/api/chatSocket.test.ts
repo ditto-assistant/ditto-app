@@ -3,6 +3,7 @@ import { DittoHTTPError } from "@/types/errors"
 import {
   CHAT_COMMAND_CAPABILITY,
   CHAT_COMPLETION_REPLAY_GRACE_MS,
+  CHAT_DRAFT_EMOTE_CAPABILITY,
   CHAT_SOCKET_SUBPROTOCOL,
   ChatCommandError,
   type ChatSocketEvent,
@@ -571,6 +572,65 @@ describe("createChatSocketClient", () => {
       })
     )
     expect(capabilityUpdates).toEqual([[], [CHAT_COMMAND_CAPABILITY]])
+    client.close()
+  })
+
+  it("sends draft.emote frames ephemerally only when open and negotiated", async () => {
+    const { client, sockets } = makeClient()
+    // Closed socket never queues draft.emote.
+    expect(
+      client.sendDraftEmote({
+        graphID: "",
+        threadID: "main",
+        content: "I am feeling sad today",
+        draftSeq: 1,
+      })
+    ).toBe(false)
+
+    client.connect()
+    await flush()
+    sockets[0].open()
+
+    // Open socket without capability returns false and sends nothing.
+    sockets[0].serverEvent({
+      type: "ready",
+      protocolVersion: 2,
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    expect(
+      client.sendDraftEmote({
+        graphID: "",
+        threadID: "main",
+        content: "I am feeling sad today",
+        draftSeq: 1,
+      })
+    ).toBe(false)
+    expect(
+      sockets[0].sentFrames().filter((f) => f.type === "draft.emote")
+    ).toHaveLength(0)
+
+    // Once draft_emote_v1 is negotiated, draft.emote transmits immediately.
+    sockets[0].serverEvent({
+      type: "ready",
+      protocolVersion: 2,
+      capabilities: [CHAT_COMMAND_CAPABILITY, CHAT_DRAFT_EMOTE_CAPABILITY],
+    })
+    expect(
+      client.sendDraftEmote({
+        graphID: "graph-1",
+        threadID: "thread-2",
+        content: "I am furious about this!",
+        draftSeq: 4,
+      })
+    ).toBe(true)
+    expect(sockets[0].sentFrames().at(-1)).toEqual({
+      type: "draft.emote",
+      graphID: "graph-1",
+      threadID: "thread-2",
+      content: "I am furious about this!",
+      draftSeq: 4,
+    })
+
     client.close()
   })
 

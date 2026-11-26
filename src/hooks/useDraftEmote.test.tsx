@@ -1,0 +1,260 @@
+import { createRoot, createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type {
+  ChatSocketClient,
+  ChatSocketStatus,
+  DraftEmoteInput,
+} from "@/api/chatSocket"
+import {
+  activeChatEmote,
+  applyChatEmoteEvent,
+  resetChatEmotes,
+} from "@/lib/chatEmote"
+import {
+  DRAFT_EMOTE_DEBOUNCE_MS,
+  DRAFT_EMOTE_MAX_WAIT_MS,
+  useDraftEmote,
+} from "./useDraftEmote"
+
+function createMockSocketClient(onSend: (input: DraftEmoteInput) => boolean) {
+  return {
+    sendDraftEmote: vi.fn(onSend),
+  } as unknown as ChatSocketClient
+}
+
+describe("useDraftEmote", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    resetChatEmotes()
+    flush()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("debounces slower than draft saving (1200ms) and dispatches over WebSocket when open", () => {
+    const sent: DraftEmoteInput[] = []
+    const client = createMockSocketClient((input) => {
+      sent.push(input)
+      return true
+    })
+    const [text, setText] = createSignal("")
+
+    const dispose = createRoot((d) => {
+      useDraftEmote({
+        userId: () => "user-1",
+        graphId: () => "",
+        sessionId: () => "main",
+        text,
+        enabled: () => true,
+        isStreaming: () => false,
+        socketClient: () => client,
+        socketStatus: () => "open",
+        socketSupportsDraftEmote: () => true,
+      })
+      return d
+    })
+
+    // Rapid typing inside the 300ms draft-save window and up to 1199ms produces
+    // zero decision-model calls.
+    setText("I am feel")
+    flush()
+    vi.advanceTimersByTime(300)
+    expect(sent).toHaveLength(0)
+
+    setText("I am feeling really sad today")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS - 1)
+    expect(sent).toHaveLength(0)
+
+    // Once the user pauses for 1200ms, exactly one WS frame is dispatched.
+    vi.advanceTimersByTime(1)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      graphID: "",
+      threadID: "main",
+      content: "I am feeling really sad today",
+    })
+    expect(sent[0]!.draftSeq).toBeGreaterThan(0)
+
+    // Trailing whitespace change (same normalized text) does not re-fire.
+    setText("I am feeling really sad today   ")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_MAX_WAIT_MS + 500)
+    expect(sent).toHaveLength(1)
+
+    dispose()
+  })
+
+  it("updates periodically via maxWait during continuous typing without firing on every keystroke", () => {
+    const sent: DraftEmoteInput[] = []
+    const client = createMockSocketClient((input) => {
+      sent.push(input)
+      return true
+    })
+    const [text, setText] = createSignal("")
+
+    const dispose = createRoot((d) => {
+      useDraftEmote({
+        userId: () => "user-1",
+        graphId: () => "",
+        sessionId: () => "main",
+        text,
+        enabled: () => true,
+        isStreaming: () => false,
+        socketClient: () => client,
+        socketStatus: () => "open",
+        socketSupportsDraftEmote: () => true,
+      })
+      return d
+    })
+
+    // Simulate typing every 500ms continuously (never pausing for 1200ms).
+    const phrases = [
+      "I started the morning",
+      "I started the morning feeling super down",
+      "I started the morning feeling super down and frustrated",
+      "I started the morning feeling super down and frustrated about work",
+      "I started the morning feeling super down and frustrated about work today",
+      "I started the morning feeling super down and frustrated about work today honestly",
+      "I started the morning feeling super down and frustrated about work today honestly ugh",
+      "I started the morning feeling super down and frustrated about work today honestly ugh!",
+    ]
+    for (const phrase of phrases) {
+      setText(phrase)
+      flush()
+      vi.advanceTimersByTime(500)
+    }
+
+    // 8 updates * 500ms = 4000ms > maxWait (3500ms): fired once via maxWait,
+    // NOT 8 times on every keystroke.
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.content).toBe(phrases[6])
+
+    dispose()
+  })
+
+  it("falls back to REST when WebSocket is not open and applies the draft emote", async () => {
+    const classifyREST = vi.fn(async () => ({
+      ok: {
+        mood: "determined",
+        phase: "draft",
+        motion: "",
+        confidence: 0.92,
+        decided: true,
+      },
+      err: null,
+    }))
+    const [text, setText] = createSignal("")
+    const [status] = createSignal<ChatSocketStatus>("degraded")
+
+    const dispose = createRoot((d) => {
+      useDraftEmote({
+        userId: () => "user-1",
+        graphId: () => "graph-1",
+        sessionId: () => "thread-9",
+        text,
+        enabled: () => true,
+        isStreaming: () => false,
+        socketClient: () => null,
+        socketStatus: status,
+        socketSupportsDraftEmote: () => false,
+        classifyREST:
+          classifyREST as unknown as typeof import("@/api/userDrafts").classifyAgentDraftEmote,
+      })
+      return d
+    })
+
+    setText("Let's crush this presentation today!")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    expect(classifyREST).toHaveBeenCalledTimes(1)
+    expect(classifyREST).toHaveBeenCalledWith(
+      "thread-9",
+      "Let's crush this presentation today!",
+      "user-1",
+      expect.any(AbortSignal)
+    )
+    expect(activeChatEmote("graph-1", "thread-9")?.mood).toBe("determined")
+    expect(activeChatEmote("graph-1", "thread-9")?.phase).toBe("draft")
+
+    dispose()
+  })
+
+  it("skips short drafts, IME composition, and streaming, and clears draft emote when emptied or streaming starts", () => {
+    const sent: DraftEmoteInput[] = []
+    const client = createMockSocketClient((input) => {
+      sent.push(input)
+      applyChatEmoteEvent(
+        input.threadID,
+        input.graphID,
+        { mood: "sad", phase: "draft" },
+        { draftSeq: input.draftSeq }
+      )
+      return true
+    })
+    const [text, setText] = createSignal("hi")
+    const [composing, setComposing] = createSignal(false)
+    const [isStreaming, setIsStreaming] = createSignal(false)
+
+    const dispose = createRoot((d) => {
+      useDraftEmote({
+        userId: () => "user-1",
+        graphId: () => "",
+        sessionId: () => "main",
+        text,
+        enabled: () => true,
+        isStreaming,
+        composing,
+        socketClient: () => client,
+        socketStatus: () => "open",
+        socketSupportsDraftEmote: () => true,
+      })
+      return d
+    })
+
+    // Too short (< 8 chars) -> skipped.
+    vi.advanceTimersByTime(DRAFT_EMOTE_MAX_WAIT_MS)
+    expect(sent).toHaveLength(0)
+
+    // IME composing -> skipped.
+    setComposing(true)
+    setText("I am feeling really sad today")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_MAX_WAIT_MS)
+    expect(sent).toHaveLength(0)
+
+    // Composition ends -> classifies after debounce.
+    setComposing(false)
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    flush()
+    expect(sent).toHaveLength(1)
+    expect(activeChatEmote("", "main")?.mood).toBe("sad")
+
+    // Streaming starts -> draft emote cleared immediately.
+    setIsStreaming(true)
+    flush()
+    expect(activeChatEmote("", "main")).toBeUndefined()
+
+    // While streaming, typing does not dispatch draft emotes.
+    setText("Typing something while streaming")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_MAX_WAIT_MS)
+    expect(sent).toHaveLength(1)
+
+    // After streaming stops and draft is cleared, nothing fires.
+    setIsStreaming(false)
+    setText("")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_MAX_WAIT_MS)
+    expect(sent).toHaveLength(1)
+
+    dispose()
+  })
+})

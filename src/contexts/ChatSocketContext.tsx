@@ -866,7 +866,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             event.agentID ||
             activeThreadId() ||
             MAIN_SESSION_ID
-          applyChatEmoteEvent(emoteSessionID, event.graphID, event.data)
+          applyChatEmoteEvent(emoteSessionID, event.graphID, event.data, {
+            draftSeq: event.seq || undefined,
+          })
           return
         }
 

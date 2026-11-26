@@ -1,7 +1,12 @@
 import { createSignal, flush } from "solid-js"
 import { render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
+import {
+  applyChatEmoteEvent,
+  beginDraftEmoteRequest,
+  invalidateDraftEmote,
+  resetChatEmotes,
+} from "@/lib/chatEmote"
 import {
   announceSidebarBurrow,
   resetPixelStage,
@@ -234,6 +239,96 @@ describe("PixelCompanion", () => {
     expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
       "data-pixel-shape",
       "tall"
+    )
+  })
+
+  it("displays live phase=draft emotes while typing, holds them while draft text stays, and resets when cleared", () => {
+    vi.useFakeTimers()
+    const [draftText, setDraftText] = createSignal("I am feeling really sad")
+    const [focused, setFocused] = createSignal(true)
+
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={focused()}
+        draftText={draftText()}
+        isStreaming={false}
+        hasMessages={true}
+      />
+    ))
+
+    // Before a draft emote arrives, Pixel leans in curiously while typing.
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "curious"
+    )
+
+    const seq1 = beginDraftEmoteRequest("", "main")
+    applyChatEmoteEvent(
+      "main",
+      "",
+      { mood: "sad", phase: "draft", confidence: 0.94 },
+      { draftSeq: seq1 }
+    )
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "sad"
+    )
+
+    // Draft emote does not expire after the 7.5s post-turn hold window while
+    // the unsent draft remains in the composer.
+    vi.advanceTimersByTime(10_000)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "sad"
+    )
+
+    // Switching sentiment while typing updates Pixel live (e.g. angry -> stern, motivational -> determined).
+    setDraftText("I am furious that this keeps breaking")
+    const seq2 = beginDraftEmoteRequest("", "main")
+    applyChatEmoteEvent(
+      "main",
+      "",
+      { mood: "stern", phase: "draft", confidence: 0.91 },
+      { draftSeq: seq2 }
+    )
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "stern"
+    )
+
+    setDraftText("Let's crush this workout and win today!")
+    const seq3 = beginDraftEmoteRequest("", "main")
+    applyChatEmoteEvent(
+      "main",
+      "",
+      { mood: "determined", phase: "draft", confidence: 0.93 },
+      { draftSeq: seq3 }
+    )
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "determined"
+    )
+
+    // Emptying the composer clears the draft mood back to warm (focused).
+    setDraftText("")
+    invalidateDraftEmote("", "main")
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "warm"
+    )
+
+    setFocused(false)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "happy"
     )
   })
 })
