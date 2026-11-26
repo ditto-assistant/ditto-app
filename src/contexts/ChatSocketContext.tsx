@@ -149,11 +149,13 @@ interface ChatSocketProviderProps {
 
 /**
  * Surface a live durable message failure (toast + notification drawer) and
- * deduplicate user/thread-topic deliveries per message ID.
+ * deduplicate user/thread-topic deliveries and history replays per failure
+ * attempt (`messageID`, `failedAt`, `revision`).
  *
- * Re-arming on a retried turn (`queued` / `running`) is scoped to the author's
- * own user topic so an interleaved thread-topic progress frame cannot clear
- * deduplication between duplicate deliveries of the same failure.
+ * Keying by failure attempt rather than clearing state on `queued`/`running`
+ * ensures replayed progress frames can never re-arm an already-surfaced
+ * failure while a genuinely new retry attempt (new `failedAt`/`revision`)
+ * still surfaces a fresh toast if it fails again.
  */
 export function surfaceFailedMessageEvent(
   event: ChatSocketEvent,
@@ -161,21 +163,12 @@ export function surfaceFailedMessageEvent(
   failedMessageToasts: Set<string>,
   t: TranslateFn
 ): void {
-  const messageID = event.messageID || event.id || event.clientMessageID
-  if (
-    event.type === "message" &&
-    (event.status === "queued" || event.status === "running") &&
-    event.topic === userTopic(uid) &&
-    (!event.authorUID || event.authorUID === uid) &&
-    messageID
-  ) {
-    // A retried turn can fail again on a new attempt; re-arm its toast.
-    failedMessageToasts.delete(messageID)
-    return
-  }
   if (!shouldToastFailedMessage(event, uid)) return
-  if (!messageID || failedMessageToasts.has(messageID)) return
-  failedMessageToasts.add(messageID)
+  const messageID = event.messageID || event.id || event.clientMessageID
+  if (!messageID) return
+  const dedupKey = `${messageID}:${event.failedAt ?? ""}:${event.revision ?? 0}`
+  if (failedMessageToasts.has(dedupKey)) return
+  failedMessageToasts.add(dedupKey)
   const failure = toUserFacingError(
     { code: event.code ?? "generation_failed", ref: event.ref },
     t

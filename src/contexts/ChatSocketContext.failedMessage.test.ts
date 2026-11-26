@@ -65,6 +65,7 @@ function failedFrame(overrides: Record<string, unknown> = {}): ChatSocketEvent {
     status: "failed",
     authorUID: uid,
     code: "wallet_funds_exhausted",
+    revision: 2,
     failedAt: new Date().toISOString(),
     ...overrides,
   })
@@ -81,6 +82,7 @@ function progressFrame(
     messageID: "msg-1",
     status,
     authorUID: uid,
+    revision: 1,
     ...overrides,
   })
 }
@@ -129,44 +131,56 @@ describe("surfaceFailedMessageEvent", () => {
     ])
   })
 
-  it("does not let a thread-topic progress frame re-arm a duplicate failure toast", () => {
+  it("dedupes duplicate deliveries and ignores replayed user-topic or thread-topic progress frames", () => {
     const seen = new Set<string>()
+    const attemptOne = failedFrame({
+      failedAt: new Date().toISOString(),
+      revision: 2,
+    })
 
-    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
+    surfaceFailedMessageEvent(attemptOne, uid, seen, t)
     surfaceFailedMessageEvent(progressFrame("queued"), uid, seen, t)
-    surfaceFailedMessageEvent(progressFrame("running"), uid, seen, t)
-    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
+    surfaceFailedMessageEvent(
+      progressFrame("queued", { topic: userTopic(uid) }),
+      uid,
+      seen,
+      t
+    )
+    surfaceFailedMessageEvent(
+      progressFrame("running", { topic: userTopic(uid) }),
+      uid,
+      seen,
+      t
+    )
+    surfaceFailedMessageEvent(
+      { ...attemptOne, topic: threadTopic(uid, "thread-1") },
+      uid,
+      seen,
+      t
+    )
+    surfaceFailedMessageEvent(attemptOne, uid, seen, t)
 
     expect(toastErrorMock).toHaveBeenCalledTimes(1)
     expect(fileErrorNotificationMock).toHaveBeenCalledTimes(1)
   })
 
-  it("does not let another author's progress frame re-arm the toast", () => {
+  it("surfaces a new toast when a retried attempt fails again with a new failedAt/revision", () => {
     const seen = new Set<string>()
+    const firstFailedAt = new Date(Date.now() - 2_000).toISOString()
+    const retryFailedAt = new Date().toISOString()
 
-    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
     surfaceFailedMessageEvent(
-      progressFrame("queued", { topic: userTopic(uid), authorUID: "other" }),
+      failedFrame({ failedAt: firstFailedAt, revision: 2 }),
       uid,
       seen,
       t
     )
-    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
-
-    expect(toastErrorMock).toHaveBeenCalledTimes(1)
-  })
-
-  it("re-arms the failure toast when the author retries on their user topic", () => {
-    const seen = new Set<string>()
-
-    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
     surfaceFailedMessageEvent(
-      progressFrame("queued", { topic: userTopic(uid), authorUID: uid }),
+      failedFrame({ failedAt: retryFailedAt, revision: 4 }),
       uid,
       seen,
       t
     )
-    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
 
     expect(toastErrorMock).toHaveBeenCalledTimes(2)
     expect(fileErrorNotificationMock).toHaveBeenCalledTimes(2)

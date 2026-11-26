@@ -185,6 +185,26 @@ describe("FailedChatPrompt", () => {
     ).toBeEnabled()
   })
 
+  it("respects retryable=false on provider_insufficient_credits failures", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "provider_insufficient_credits",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.queryByRole("button", { name: "Retry failed message" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("Retry unavailable")).toBeInTheDocument()
+  })
+
   it.each([
     "wallet_funds_exhausted",
     "payment_required",

@@ -79,10 +79,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   // Out-of-credits turns can always be retried once credits or a BYOK key are
   // added, including rows persisted before the backend set retryable=true.
   const canRetry = createMemo(
-    () =>
-      props.message.retryable ||
-      isOutOfCreditsFailure() ||
-      isProviderCreditFailure()
+    () => props.message.retryable || isOutOfCreditsFailure()
   )
   const providerAuthFailure = createMemo(() => {
     if (isOutOfCreditsFailure() || isProviderCreditFailure()) return false
