@@ -12,12 +12,11 @@ import {
   EMPTY_ONBOARDING_PROFILE,
   type OnboardingProfile,
 } from "@/api/onboardingProfile"
+import { readLanding } from "@/lib/landingNote"
 
 type StepProps = Record<string, (...args: unknown[]) => void>
 
 const { stepMock } = vi.hoisted(() => ({
-  // Rendered markup is created lazily inside each mocked component, so the
-  // factory can be hoisted above the JSX runtime import.
   stepMock: (name: string, action: string) => ({
     default: (props: StepProps) => {
       const root = document.createElement("div")
@@ -49,16 +48,12 @@ const mocks = vi.hoisted(() => ({
   },
   setTosAccepted: null as unknown as (value: boolean) => void,
   profile: null as unknown as OnboardingProfile,
-  handle: "",
-  openAgent: vi.fn(),
+  openAgent: vi.fn(() => Promise.resolve()),
   uid: (() => "fresh") as () => string,
   settled: (() => true) as () => boolean,
+  crossToolSuccess: true,
 }))
 
-vi.mock(
-  "@/hooks/useFeatures",
-  async () => (await import("@/test/featureFlags")).featuresMock
-)
 vi.mock("@solidjs/router", () => ({
   useSearchParams: () => [mocks.params, vi.fn()],
   useNavigate: () => mocks.navigate,
@@ -94,15 +89,6 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
     },
   }),
 }))
-vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({
-    isPending: false,
-    dataUpdatedAt: 1,
-    status: "success",
-    fetchStatus: "idle",
-    data: { handle: mocks.handle },
-  }),
-}))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
     isSuccess: true,
@@ -120,7 +106,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
 vi.mock("@/hooks/useCrossTool", () => ({
   useCrossTool: () => ({
     state: () => undefined,
-    query: { isSuccess: false, isError: false },
+    query: { isSuccess: mocks.crossToolSuccess, isError: false },
   }),
   reportCrossToolEvent: vi.fn(),
 }))
@@ -133,20 +119,26 @@ vi.mock("@/hooks/useOnboarding", () => ({
     data: undefined,
   }),
 }))
-const platform = vi.hoisted(() => ({ isPWA: false }))
-vi.mock("@/lib/platform", () => ({
-  isNativePlatform: () => false,
-  getPlatformInfo: () => ({ isPWA: platform.isPWA }),
-}))
 vi.mock("@/components/brand/DittoLogo", () => ({ default: () => <span /> }))
 vi.mock("@/components/brand/DittoStepDots", () => ({
   default: () => <span />,
 }))
+vi.mock("@/components/ui/loading/PageLoader", () => ({
+  default: () => <div data-testid="page-loader" />,
+}))
 vi.mock("@/screens/TemplateOnboarding", () => ({
-  default: (props: { onActivated?: () => void }) => (
-    <button type="button" onClick={() => props.onActivated?.()}>
-      template-setup
-    </button>
+  default: (props: {
+    onActivated?: (agentId?: string) => void
+    onFinishLater?: () => void
+  }) => (
+    <div data-testid="step-template">
+      <button type="button" onClick={() => props.onActivated?.("agent-1")}>
+        template-activate
+      </button>
+      <button type="button" onClick={() => props.onFinishLater?.()}>
+        template-later
+      </button>
+    </div>
   ),
   useTemplateAgentOpener: () => ({
     open: mocks.openAgent,
@@ -155,95 +147,19 @@ vi.mock("@/screens/TemplateOnboarding", () => ({
 }))
 
 vi.mock("./steps/TermsStep", () => ({
-  // Records whether the step was asked for re-acceptance only, which is what
-  // hides the signup email choices.
   default: (props: StepProps & { updateOnly?: unknown }) => {
     const root = stepMock("terms", "onAccepted").default(props)
     root.dataset.updateOnly = String(props.updateOnly)
     return root
   },
 }))
-vi.mock("./steps/RoleStep", () => ({
-  // The real step keeps its answer in local signals seeded from these props,
-  // so what it would show on mount is `role` / `roleDetail` here.
-  default: (props: {
-    eyebrow?: unknown
-    role: string
-    roleDetail: string
-    onChange?: (role: string, detail: string) => void
-    onSubmit: (role: string, detail: string) => void
-    onSkip: () => void
-  }) => (
-    <div
-      data-testid="step-role"
-      data-role={props.role}
-      data-detail={props.roleDetail}
-      data-eyebrow={String(props.eyebrow ?? "")}
-    >
-      <button type="button" onClick={() => props.onSubmit("marketing", "")}>
-        role-next
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          props.onChange?.("developer", "")
-          props.onSubmit("developer", "")
-        }}
-      >
-        role-developer
-      </button>
-      <button
-        type="button"
-        onClick={() => props.onChange?.("other", "Real estate agent")}
-      >
-        role-other-unsent
-      </button>
-      <button type="button" onClick={() => props.onSkip()}>
-        role-skip
-      </button>
-    </div>
-  ),
-}))
-vi.mock("./steps/HandleStep", () => stepMock("handle", "onClaimed"))
-vi.mock("./steps/AppsStep", () => ({
-  default: (props: { onContinue: (count: number) => void }) => (
-    <div data-testid="step-apps">
-      <button type="button" onClick={() => props.onContinue(2)}>
-        apps-next
-      </button>
-    </div>
-  ),
-}))
-vi.mock("./steps/AgentStep", () => ({
-  default: (props: { onDone: (connected: boolean) => void }) => (
-    <div data-testid="step-agent">
-      <button type="button" onClick={() => props.onDone(true)}>
-        agent-next
-      </button>
-    </div>
-  ),
-}))
-vi.mock("./steps/NotificationsStep", () => stepMock("notifications", "onDone"))
-vi.mock("./steps/DoneStep", () => ({
-  default: (props: {
-    onFinish: () => void
-    template?: { open: () => void }
-  }) => (
-    <div data-testid="step-done">
-      <button
-        type="button"
-        onClick={() =>
-          props.template ? props.template.open() : props.onFinish()
-        }
-      >
-        done-next
-      </button>
-    </div>
-  ),
-}))
+vi.mock("./crosstool/ToolsStep", () => stepMock("ct-tools", "onDone"))
+vi.mock("./crosstool/BriefStep", () => stepMock("ct-brief", "onDone"))
+vi.mock("./crosstool/ConnectStep", () => stepMock("ct-connect", "onDone"))
+vi.mock("./crosstool/VerifyStep", () => stepMock("ct-verify", "onDone"))
+vi.mock("./crosstool/CrossToolDone", () => stepMock("ct-done", "onFinish"))
+vi.mock("./crosstool/CrossToolSample", () => stepMock("ct-sample", "onConnect"))
 
-import { setTestFeaturesAnswer, setTestFlags } from "@/test/featureFlags"
-import { readLanding } from "@/lib/landingNote"
 import OnboardingScreen from "./OnboardingScreen"
 
 const click = (name: string) => {
@@ -253,48 +169,41 @@ const click = (name: string) => {
 }
 
 describe("OnboardingScreen", () => {
+  const visit = (search: string) => {
+    window.history.replaceState({}, "", `/onboarding${search}`)
+    mocks.params = Object.fromEntries(new URLSearchParams(search))
+    render(() => <OnboardingScreen />)
+    flush()
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
-    setTestFlags({})
-    setTestFeaturesAnswer("current")
     mocks.settled = () => true
     mocks.params = {}
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
-    mocks.handle = ""
-    mocks.tosStatus = { has_accepted: false }
+    mocks.tosStatus = { has_accepted: false, ever_accepted: false }
+    mocks.crossToolSuccess = true
     const [uid] = createSignal("fresh")
     mocks.uid = uid
     const [accepted, setAccepted] = createSignal(false)
     mocks.tosAccepted = accepted
     mocks.setTosAccepted = setAccepted
   })
+
   afterEach(() => {
     cleanup()
-    platform.isPWA = false
-    vi.unstubAllGlobals()
+    window.history.replaceState({}, "", "/")
   })
 
-  describe("a website sign-up under conversational onboarding (DITTO-3132)", () => {
-    const visit = (search: string) => {
-      window.history.replaceState({}, "", `/onboarding${search}`)
-      mocks.params = Object.fromEntries(new URLSearchParams(search))
-      render(() => <OnboardingScreen />)
-      flush()
-    }
-    beforeEach(() => {
-      setTestFlags({ conversational_onboarding: true, chat_onboarding: true })
-      mocks.tosStatus = { has_accepted: false, ever_accepted: false }
-      flush()
-    })
-    afterEach(() => window.history.replaceState({}, "", "/"))
-
-    it("hands a never-consented account to Ditto's chat and keeps its landing", () => {
+  describe("retired generic onboarding redirects to Ditto's chat", () => {
+    it("redirects a new website sign-up to / and notes its landing context", () => {
       visit("?landing=home&utm_source=chatgpt.com")
       expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
         replace: true,
       })
       expect(screen.queryByTestId("step-terms")).toBeNull()
+      expect(screen.queryByLabelText("Setup progress")).toBeNull()
       // Nothing reaches the server before consent.
       expect(mocks.patch).not.toHaveBeenCalled()
       expect(readLanding("fresh")).toMatchObject({
@@ -304,303 +213,176 @@ describe("OnboardingScreen", () => {
       expect(readLanding("someone-else")).toBeNull()
     })
 
-    it("sends an account already in chat setup back to it", () => {
+    it("redirects an established finished account visiting /onboarding?landing=home straight to /", () => {
       mocks.tosStatus = { has_accepted: true, ever_accepted: true }
       mocks.setTosAccepted(true)
       mocks.profile = {
         ...EMPTY_ONBOARDING_PROFILE,
         exists: true,
-        steps: { terms: "completed", "chat-consent": "completed" },
+        role: "developer",
+        completedAt: "2026-10-01T00:00:00Z",
+        steps: {
+          terms: "completed",
+          handle: "completed",
+          apps: "completed",
+          agent: "completed",
+          done: "completed",
+        },
       }
-      visit("?landing=pricing")
+      visit("?landing=home")
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
+        replace: true,
+      })
+      expect(screen.queryByLabelText("Setup progress")).toBeNull()
+      expect(readLanding("fresh")).toBeNull()
+    })
+
+    it("redirects developer/coding-agent visits and bare /onboarding to /", () => {
+      visit("?intent=claude-code&landing=mcp&audience=developers")
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
+        replace: true,
+      })
+      expect(readLanding("fresh")).toMatchObject({
+        intent: "claude-code",
+        landing: "mcp",
+        audience: "developers",
+      })
+
+      cleanup()
+      vi.clearAllMocks()
+      visit("")
       expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
         replace: true,
       })
     })
 
-    it.each([
-      ["a template", "?template=google-docs-notion&landing=home"],
-      ["a saved journey", "?journey=j1"],
-      ["saved setups", "?view=saved"],
-      ["resuming", "?resume=1"],
-      ["a Terms re-acceptance", "?return=%2Ffiles"],
-      ["a paid ad's setup", "?intent=switch-ai&landing=home-xad-02"],
-      ["a coding-agent visit", "?intent=claude-code&landing=mcp"],
-    ])("keeps %s on this page", (_name, search) => {
-      visit(search)
-      expect(mocks.navigate).not.toHaveBeenCalled()
-      expect(readLanding("fresh")).toBeNull()
-    })
-
-    it("keeps the steps while the flag is off", () => {
-      setTestFlags({ chat_onboarding: true })
-      flush()
-      visit("?landing=home")
-      expect(mocks.navigate).not.toHaveBeenCalled()
-      expect(screen.getByTestId("step-terms")).toBeInTheDocument()
-    })
-
-    it("keeps a stale setup on this page, as the gate no longer holds it", () => {
+    it("does not re-enter an already finished cross-tool setup on a plain /onboarding?landing=home visit", () => {
       mocks.tosStatus = { has_accepted: true, ever_accepted: true }
       mocks.setTosAccepted(true)
       mocks.profile = {
         ...EMPTY_ONBOARDING_PROFILE,
         exists: true,
-        startedAt: new Date(Date.now() - 48 * 3600_000).toISOString(),
-        steps: { terms: "completed", "chat-consent": "completed" },
+        acquisition: { intent: "tell-once" },
+        completedAt: "2026-11-15T00:00:00Z",
       }
       visit("?landing=home")
-      expect(mocks.navigate).not.toHaveBeenCalled()
-      expect(readLanding("fresh")).toBeNull()
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
+        replace: true,
+      })
+      expect(screen.queryByTestId("step-ct-brief")).toBeNull()
     })
 
-    it("waits out a flags re-read before starting the steps", () => {
-      // Latch the flags while the account is still loading, then re-read.
+    it("waits for the profile to settle before redirecting so unfinished cross-tool setups are not bounced", () => {
       const [settled, setSettled] = createSignal(false)
       mocks.settled = settled
-      visit("?landing=home")
-      setTestFeaturesAnswer("waiting")
-      setSettled(true)
-      flush()
-      expect(screen.queryByTestId("step-terms")).toBeNull()
-      setTestFeaturesAnswer("current")
-      flush()
-      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
-        replace: true,
-      })
-    })
-
-    it("leaves an established account alone", () => {
-      mocks.tosStatus = { has_accepted: true, ever_accepted: true }
-      mocks.setTosAccepted(true)
-      visit("?landing=home")
+      mocks.profile = {
+        ...EMPTY_ONBOARDING_PROFILE,
+        exists: true,
+        lastTouch: { intent: "switch-ai" },
+      }
+      visit("")
       expect(mocks.navigate).not.toHaveBeenCalled()
-    })
+      expect(screen.getByTestId("page-loader")).toBeInTheDocument()
 
-    it("never moves someone out of steps already on screen", () => {
-      setTestFlags({ chat_onboarding: true })
-      flush()
-      visit("?landing=home")
-      setTestFlags({ conversational_onboarding: true, chat_onboarding: true })
+      setSettled(true)
       flush()
       expect(mocks.navigate).not.toHaveBeenCalled()
       expect(screen.getByTestId("step-terms")).toBeInTheDocument()
     })
   })
 
-  it("starts a brand-new account on the terms, with no way to skip them", () => {
-    render(() => <OnboardingScreen />)
-    expect(screen.getByTestId("step-terms")).toBeInTheDocument()
-    expect(screen.queryByTestId("onboarding-skip-setup")).toBeNull()
-    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument()
-  })
+  describe("preserved focused flows on /onboarding", () => {
+    it("walks a paid-ad cross-tool setup through terms and cross-tool steps", () => {
+      visit("?intent=switch-ai&landing=home-xad-02")
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(screen.getByTestId("step-terms")).toBeInTheDocument()
+      expect(screen.queryByTestId("onboarding-skip-setup")).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Sign out" })
+      ).toBeInTheDocument()
 
-  it("walks terms → role → handle → apps → finish and records each answer", async () => {
-    render(() => <OnboardingScreen />)
-    mocks.setTosAccepted(true)
-    click("terms-next")
-    expect(mocks.patch).toHaveBeenCalledWith({ steps: { terms: "completed" } })
-    click("role-next")
-    expect(mocks.patch).toHaveBeenCalledWith({
-      role: "marketing",
-      roleDetail: "",
-      steps: { role: "completed" },
+      mocks.setTosAccepted(true)
+      click("terms-next")
+      expect(mocks.patch).toHaveBeenCalledWith({
+        steps: { terms: "completed" },
+      })
+      expect(screen.getByTestId("step-ct-tools")).toBeInTheDocument()
+      expect(screen.getByTestId("onboarding-skip-setup")).toBeInTheDocument()
     })
-    click("handle-next")
-    click("apps-next")
-    expect(mocks.patch).toHaveBeenCalledWith({
-      steps: { apps: "completed" },
+
+    it("lets a consented cross-tool account skip setup and leave to /", async () => {
+      mocks.tosStatus = { has_accepted: true, ever_accepted: true }
+      mocks.setTosAccepted(true)
+      visit("?intent=one-memory")
+      fireEvent.click(screen.getByTestId("onboarding-skip-setup"))
+      expect(mocks.patch).toHaveBeenCalledWith({ dismissed: true })
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
+      )
     })
-    click("done-next")
-    expect(mocks.patch).toHaveBeenCalledWith({
-      completed: true,
-      steps: { done: "completed" },
+
+    it("walks a template visit straight from terms to template setup and opens the agent on activation", async () => {
+      visit("?template=google-docs-notion&landing=home")
+      expect(screen.getByText("You're setting up")).toBeInTheDocument()
+      expect(screen.getByTestId("step-terms")).toBeInTheDocument()
+
+      mocks.setTosAccepted(true)
+      click("terms-next")
+      expect(screen.getByTestId("step-template")).toBeInTheDocument()
+
+      click("template-activate")
+      expect(mocks.patch).toHaveBeenCalledWith({
+        completed: true,
+        steps: { template: "completed", done: "completed" },
+      })
+      await waitFor(() =>
+        expect(mocks.openAgent).toHaveBeenCalledWith("agent-1")
+      )
     })
-    await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
-    )
-  })
 
-  it("never asks for a role under chat-first onboarding", () => {
-    setTestFlags({ chat_onboarding: true })
-    render(() => <OnboardingScreen />)
-    mocks.setTosAccepted(true)
-    click("terms-next")
-    expect(screen.queryByTestId("step-role")).toBeNull()
-    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
-  })
-
-  it("keeps an open role step when chat-first onboarding turns on mid-flow", () => {
-    render(() => <OnboardingScreen />)
-    mocks.setTosAccepted(true)
-    click("terms-next")
-    expect(screen.getByTestId("step-role")).toBeInTheDocument()
-    setTestFlags({ chat_onboarding: true })
-    flush()
-    expect(screen.getByTestId("step-role")).toBeInTheDocument()
-    click("role-next")
-    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
-  })
-
-  it("starts a newly signed-in account at its own first step", () => {
-    const [uid, setUid] = createSignal("fresh")
-    mocks.uid = uid
-    setTestFlags({ chat_onboarding: true })
-    render(() => <OnboardingScreen />)
-    mocks.setTosAccepted(true)
-    click("terms-next")
-    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
-
-    // A different account without chat-first onboarding is asked its role.
-    setTestFlags({})
-    setUid("second")
-    flush()
-    expect(screen.getByTestId("step-role")).toBeInTheDocument()
-  })
-
-  // DITTO-1767: the About you answer was lost after Back then forward.
-  it("keeps an About you answer that was changed but not sent across Back", () => {
-    render(() => <OnboardingScreen />)
-    mocks.setTosAccepted(true)
-    click("terms-next")
-    click("role-other-unsent")
-    click("Back")
-    expect(screen.getByTestId("step-terms")).toBeInTheDocument()
-    click("terms-next")
-    const role = screen.getByTestId("step-role")
-    expect(role.dataset.role).toBe("other")
-    expect(role.dataset.detail).toBe("Real estate agent")
-  })
-
-  it("shows a sent answer on Back even before the profile reflects it", () => {
-    render(() => <OnboardingScreen />)
-    mocks.setTosAccepted(true)
-    click("terms-next")
-    // The mocked PATCH never updates the profile: a slow or failed write.
-    click("role-developer")
-    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
-    click("Back")
-    expect(screen.getByTestId("step-role").dataset.role).toBe("developer")
-  })
-
-  it("forgets an unsent choice when the step is skipped", () => {
-    render(() => <OnboardingScreen />)
-    mocks.setTosAccepted(true)
-    click("terms-next")
-    click("role-other-unsent")
-    click("role-skip")
-    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
-    click("Back")
-    expect(screen.getByTestId("step-role").dataset.role).toBe("")
-  })
-
-  it("offers developers the coding-agent step", () => {
-    mocks.setTosAccepted(true)
-    mocks.handle = "fresh"
-    mocks.profile = {
-      ...EMPTY_ONBOARDING_PROFILE,
-      exists: true,
-      role: "developer",
-      steps: { apps: "skipped" },
-    }
-    render(() => <OnboardingScreen />)
-    expect(screen.getByTestId("step-agent")).toBeInTheDocument()
-  })
-
-  it("resumes at the first step the account has not answered", () => {
-    mocks.setTosAccepted(true)
-    mocks.profile = {
-      ...EMPTY_ONBOARDING_PROFILE,
-      exists: true,
-      role: "sales",
-      steps: { terms: "completed", role: "completed" },
-    }
-    render(() => <OnboardingScreen />)
-    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
-  })
-
-  it("asks about device notifications in an installed web app, not a browser tab", () => {
-    // A browser that supports Web Push either way; only installation differs.
-    vi.stubGlobal("PushManager", function PushManager() {})
-    vi.stubGlobal("Notification", { permission: "default" })
-    Object.defineProperty(navigator, "serviceWorker", {
-      configurable: true,
-      value: new EventTarget(),
+    it("leaves to / when a template visitor clicks finish later", async () => {
+      mocks.tosStatus = { has_accepted: true, ever_accepted: true }
+      mocks.setTosAccepted(true)
+      visit("?template=google-docs-notion")
+      expect(screen.getByTestId("step-template")).toBeInTheDocument()
+      click("template-later")
+      expect(mocks.patch).toHaveBeenCalledWith({
+        dismissed: true,
+        steps: { template: "skipped" },
+      })
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
+      )
     })
-    mocks.setTosAccepted(true)
-    mocks.handle = "fresh"
-    mocks.profile = {
-      ...EMPTY_ONBOARDING_PROFILE,
-      exists: true,
-      role: "sales",
-      steps: {
-        terms: "completed",
-        role: "completed",
-        handle: "completed",
-        apps: "completed",
-      },
-    }
-    render(() => <OnboardingScreen />)
-    expect(screen.getByTestId("step-done")).toBeInTheDocument()
-    cleanup()
 
-    platform.isPWA = true
-    render(() => <OnboardingScreen />)
-    expect(screen.getByTestId("step-notifications")).toBeInTheDocument()
-  })
-
-  it("replaces the generic apps step with the template's setup", () => {
-    mocks.setTosAccepted(true)
-    mocks.params = { template: "google-docs-notion" }
-    mocks.handle = "fresh"
-    mocks.profile = {
-      ...EMPTY_ONBOARDING_PROFILE,
-      exists: true,
-      role: "marketing",
-    }
-    render(() => <OnboardingScreen />)
-    expect(screen.getByText("You're setting up")).toBeInTheDocument()
-    expect(screen.queryByTestId("step-apps")).toBeNull()
-    click("template-setup")
-    expect(mocks.patch).toHaveBeenCalledWith({
-      steps: { template: "completed" },
+    it("renders saved unfinished setups for ?view=saved", () => {
+      visit("?view=saved")
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(screen.getByTestId("step-template")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Setup progress")).toBeNull()
     })
-    expect(screen.getByTestId("step-done")).toBeInTheDocument()
-  })
 
-  it("returns an established account to where it was after new terms", () => {
-    mocks.params = { return: "/chat/abc?graph=x" }
-    render(() => <OnboardingScreen />)
-    expect(screen.queryByLabelText("Setup progress")).toBeNull()
-    mocks.setTosAccepted(true)
-    click("terms-next")
-    expect(mocks.navigate).toHaveBeenCalledWith("/chat/abc?graph=x", {
-      replace: true,
+    it("returns an established account to where it was after new terms", () => {
+      visit("?return=%2Fchat%2Fabc%3Fgraph%3Dx")
+      expect(screen.queryByLabelText("Setup progress")).toBeNull()
+      mocks.setTosAccepted(true)
+      click("terms-next")
+      expect(mocks.navigate).toHaveBeenCalledWith("/chat/abc?graph=x", {
+        replace: true,
+      })
+      expect(mocks.patch).not.toHaveBeenCalled()
     })
-    expect(mocks.patch).not.toHaveBeenCalled()
-  })
 
-  it("offers a new account the signup emails even when it only accepts the terms", () => {
-    // A brand-new account that lands on a deep link or an app sign-in.
-    mocks.params = { return: "/chat/abc" }
-    mocks.tosStatus = { has_accepted: false, ever_accepted: false }
-    render(() => <OnboardingScreen />)
-    expect(screen.getByTestId("step-terms").dataset.updateOnly).toBe("false")
-  })
+    it("offers a new account the signup emails even when it only accepts the terms", () => {
+      mocks.tosStatus = { has_accepted: false, ever_accepted: false }
+      visit("?return=%2Fchat%2Fabc")
+      expect(screen.getByTestId("step-terms").dataset.updateOnly).toBe("false")
+    })
 
-  it("does not offer signup emails to an account accepting revised terms", () => {
-    mocks.tosStatus = { has_accepted: false, ever_accepted: true }
-    render(() => <OnboardingScreen />)
-    expect(screen.getByTestId("step-terms").dataset.updateOnly).toBe("true")
-  })
-
-  it("lets a consented account skip the rest of setup", async () => {
-    mocks.setTosAccepted(true)
-    render(() => <OnboardingScreen />)
-    fireEvent.click(screen.getByTestId("onboarding-skip-setup"))
-    expect(mocks.patch).toHaveBeenCalledWith({ dismissed: true })
-    await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
-    )
+    it("does not offer signup emails to an account accepting revised terms", () => {
+      mocks.tosStatus = { has_accepted: false, ever_accepted: true }
+      visit("?return=%2Fchat%2Fabc")
+      expect(screen.getByTestId("step-terms").dataset.updateOnly).toBe("true")
+    })
   })
 })

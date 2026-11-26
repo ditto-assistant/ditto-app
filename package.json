@@ -61,8 +61,6 @@
     "test:simulator-live-mobile-controls": "bun scripts/tests/simulator-live-mobile-controls.ts",
     "test:simulator-touch-focus": "bun scripts/tests/simulator-touch-focus.ts",
     "test:simulator-touch-focus:ci": "bash scripts/tests/run-simulator-touch-focus-ci.sh",
-    "test:simulator-empty-account": "bun scripts/tests/simulator-empty-account.ts",
-    "test:simulator-empty-account:ci": "bash scripts/tests/run-simulator-empty-account-ci.sh",
     "test:simulator-settings-exit": "bun scripts/tests/simulator-settings-exit.ts",
     "test:simulator-settings-exit:ci": "bash scripts/tests/run-simulator-settings-exit-ci.sh",
     "test:simulator-chrome-interactivity": "bun scripts/tests/simulator-chrome-interactivity.ts",
