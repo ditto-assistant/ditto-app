@@ -125,6 +125,19 @@ describe("ProfileNameSync", () => {
     expect(mocks.updateUserName).not.toHaveBeenCalled()
   })
 
+  it("preserves an existing backend lastName when displayName has only one word", async () => {
+    mocks.state.setUser({ uid: "user-1", displayName: "Peyton" })
+    setProfile({ firstName: "", lastName: "Spencer" })
+    flush()
+    mount()
+    await waitFor(() =>
+      expect(mocks.updateUserName).toHaveBeenCalledWith({
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+    )
+  })
+
   it("does nothing when auth displayName is absent or a synthetic wallet address", async () => {
     mocks.state.setUser({ uid: "user-1", displayName: "5Grw…utQY" })
     setProfile({ firstName: "", lastName: "" })

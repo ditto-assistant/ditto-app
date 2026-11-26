@@ -36,14 +36,20 @@ function useOptionalUserProfile() {
 export function formatUserDisplayName(
   user: Pick<User, "firstName" | "lastName"> | null | undefined
 ): string {
-  const first = user?.firstName?.trim() ?? ""
-  const last = user?.lastName?.trim() ?? ""
-  return last ? `${first} ${last}` : first
+  return [user?.firstName?.trim() ?? "", user?.lastName?.trim() ?? ""]
+    .filter(Boolean)
+    .join(" ")
 }
 
 export interface SetupNameStepState {
   /** Whether Ditto is waiting for the user to enter or skip their name. */
   awaiting: Accessor<boolean>
+  /**
+   * True while the name step is either actively prompting or waiting on the
+   * user profile / background OAuth name sync to settle before showing
+   * downstream setup steps. Fails open on profile query error.
+   */
+  holding: Accessor<boolean>
   /** Whether the folded name exchange should remain visible above later steps. */
   showCompleted: Accessor<boolean>
   /** Display text for the folded user reply bubble. */
@@ -71,33 +77,48 @@ export function useSetupNameStep(): SetupNameStepState {
   const patch = usePatchOnboardingProfile()
   const userCtx = useOptionalUserProfile()
 
-  const [input, setInput] = createSignal("")
+  const [input, setInputRaw] = createSignal("")
   let seededForUID: string | null = null
+  let userEditedInput = false
   const [saving, setSaving] = createSignal(false)
   const [error, setError] = createSignal(false)
   const [submittedName, setSubmittedName] = createSignal<string | null>(null)
   const [localSkipped, setLocalSkipped] = createSignal(false)
 
-  // Reset local interaction state on account switch, and prefill from the auth
-  // provider displayName when available (if background sync could not persist it).
+  const setInput = (value: string) => {
+    userEditedInput = true
+    setInputRaw(value)
+  }
+
+  // Solid 2.0 createEffect(compute, effect): reset local interaction state on
+  // account switch, and prefill from the auth provider displayName when
+  // available (including if displayName arrives after initial mount before the
+  // user has typed).
   createEffect(
     () => ({ uid: user()?.uid ?? null, displayName: user()?.displayName }),
     ({ uid, displayName }) => {
-      if (uid === seededForUID) return
-      seededForUID = uid
-      setSubmittedName(null)
-      setLocalSkipped(false)
-      setError(false)
       const first = firstNameFromDisplayName(displayName)
       const last = lastNameFromDisplayName(displayName)
-      setInput(first ? (last ? `${first} ${last}` : first) : "")
+      const suggested = [first, last].filter(Boolean).join(" ")
+      if (uid !== seededForUID) {
+        seededForUID = uid
+        userEditedInput = false
+        setSubmittedName(null)
+        setLocalSkipped(false)
+        setError(false)
+        setInputRaw(suggested)
+        return
+      }
+      if (!userEditedInput && suggested) {
+        setInputRaw(suggested)
+      }
     }
   )
 
   const profile = createMemo(() => userCtx?.userQuery.data)
   const persistedName = createMemo(() => formatUserDisplayName(profile()))
 
-  const awaiting = createMemo(() => {
+  const eligibleForPrompt = createMemo(() => {
     if (!userCtx) return false
     const uid = user()?.uid
     if (!uid) return false
@@ -105,12 +126,25 @@ export function useSetupNameStep(): SetupNameStepState {
     const currentSteps = steps()
     if (currentSteps[SETUP_NAME_STEP] !== undefined) return false
     if (currentSteps.inbox !== undefined) return false
-    if (isProfileNameSyncing(uid)) return false
-    if (!userCtx.userQuery.isSuccess || userCtx.userQuery.isPlaceholderData) {
+    return true
+  })
+
+  const pending = createMemo(() => {
+    if (!eligibleForPrompt() || !userCtx) return false
+    const uid = user()?.uid
+    if (isProfileNameSyncing(uid)) return true
+    if (userCtx.userQuery.isError) return false
+    return !userCtx.userQuery.isSuccess || userCtx.userQuery.isPlaceholderData
+  })
+
+  const awaiting = createMemo(() => {
+    if (!eligibleForPrompt() || pending() || !userCtx?.userQuery.isSuccess) {
       return false
     }
     return !profile()?.firstName?.trim()
   })
+
+  const holding = createMemo(() => pending() || awaiting())
 
   const completedName = createMemo(() => submittedName() ?? persistedName())
 
@@ -166,6 +200,7 @@ export function useSetupNameStep(): SetupNameStepState {
 
   return {
     awaiting,
+    holding,
     showCompleted,
     completedName,
     input,

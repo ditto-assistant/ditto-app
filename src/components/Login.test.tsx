@@ -272,6 +272,7 @@ vi.mock("@/api/regionStatus", () => ({
 
 vi.mock("@/api/getUser", () => ({
   getUser: (...args: unknown[]) => mocks.getUser(...args),
+  normalizeUserHandle: (u: unknown) => u,
 }))
 
 vi.mock("@/lib/googleAuthRedirect", () => ({
@@ -769,6 +770,34 @@ describe("Login", () => {
         uid: "social-airdrop-1",
         email: "peyton@example.com",
         displayName: "Peyton Spencer",
+        emailVerified: true,
+        providerData: [],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    })
+
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+    flush()
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    expect(mocks.updateUserName).toHaveBeenCalledWith({
+      firstName: "Peyton",
+      lastName: "Spencer",
+    })
+  })
+
+  it("preserves an existing backend lastName when backfilling a single-word displayName", async () => {
+    mocks.getUser.mockResolvedValue({
+      ok: { firstName: "", lastName: "Spencer" },
+    })
+    mocks.signInWithPopup.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "social-airdrop-2",
+        email: "peyton2@example.com",
+        displayName: "Peyton",
         emailVerified: true,
         providerData: [],
       }

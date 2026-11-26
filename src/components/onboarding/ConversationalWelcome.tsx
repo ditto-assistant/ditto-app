@@ -334,7 +334,7 @@ export default function ConversationalWelcome(props: {
                 </p>
               </div>
               <SetupNameStep state={fallbackNameStep} />
-              <Show when={!fallbackNameStep.awaiting()}>
+              <Show when={!fallbackNameStep.holding()}>
                 <div class="ditto-welcome__group">
                   <span
                     class="ditto-welcome__avatar"

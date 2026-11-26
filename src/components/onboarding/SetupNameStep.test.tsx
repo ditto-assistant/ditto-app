@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import SetupNameStep, { useSetupNameStep } from "./SetupNameStep"
@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   setProfile: (_p: { firstName?: string; lastName?: string } | null) => {},
   isSuccess: () => true as boolean,
   setIsSuccess: (_v: boolean) => {},
+  isError: () => false as boolean,
+  setIsError: (_v: boolean) => {},
   steps: () => ({}) as Readonly<Record<string, OnboardingStepResolution>>,
   setSteps: (_s: Readonly<Record<string, OnboardingStepResolution>>) => {},
   syncing: false,
@@ -45,6 +47,9 @@ vi.mock("@/hooks/useUser", () => ({
     },
     get isSuccess() {
       return mocks.isSuccess()
+    },
+    get isError() {
+      return mocks.isError()
     },
     get isPlaceholderData() {
       return false
@@ -92,6 +97,7 @@ describe("SetupNameStep", () => {
       lastName?: string
     } | null>({ firstName: "", lastName: "" })
     const [isSuccess, setIsSuccess] = createSignal(true)
+    const [isError, setIsError] = createSignal(false)
     const [steps, setSteps] = createSignal<
       Readonly<Record<string, OnboardingStepResolution>>
     >({})
@@ -101,6 +107,8 @@ describe("SetupNameStep", () => {
     mocks.setProfile = setProfile
     mocks.isSuccess = isSuccess
     mocks.setIsSuccess = setIsSuccess
+    mocks.isError = isError
+    mocks.setIsError = setIsError
     mocks.steps = steps
     mocks.setSteps = setSteps
     mocks.syncing = false
@@ -119,7 +127,7 @@ describe("SetupNameStep", () => {
       <>
         <SetupNameStep state={state} />
         <div data-testid="after-name">
-          {state.awaiting() ? "holding" : "ready"}
+          {state.holding() ? "holding" : "ready"}
         </div>
       </>
     )
@@ -216,5 +224,18 @@ describe("SetupNameStep", () => {
       expect(screen.getByTestId("setup-name-error")).toBeInTheDocument()
     )
     expect(screen.getByTestId("after-name")).toHaveTextContent("holding")
+  })
+
+  it("holds downstream setup while profile query is loading and fails open on error", () => {
+    mocks.setIsSuccess(false)
+    mocks.setProfile(null)
+    mount()
+    expect(screen.queryByTestId("setup-name-card")).toBeNull()
+    expect(screen.getByTestId("after-name")).toHaveTextContent("holding")
+
+    mocks.setIsError(true)
+    flush()
+    expect(screen.queryByTestId("setup-name-card")).toBeNull()
+    expect(screen.getByTestId("after-name")).toHaveTextContent("ready")
   })
 })

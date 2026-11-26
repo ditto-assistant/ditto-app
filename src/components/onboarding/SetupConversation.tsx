@@ -45,7 +45,7 @@ export default function SetupConversation(props: { onSkip: () => void }) {
 
       <SetupNameStep state={nameStep} />
 
-      <Show when={!nameStep.awaiting()}>
+      <Show when={!nameStep.holding()}>
         <InboxFirstSetup />
       </Show>
 

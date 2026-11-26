@@ -47,7 +47,8 @@ export function useProfileNameSync(): void {
       if (!profile || profile.firstName?.trim()) return
 
       const firstName = firstNameFromDisplayName(displayName)
-      const lastName = lastNameFromDisplayName(displayName)
+      const lastName =
+        lastNameFromDisplayName(displayName) || (profile.lastName?.trim() ?? "")
       if (!firstName) return
 
       attemptedUIDs.add(uid)

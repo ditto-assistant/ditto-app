@@ -47,7 +47,10 @@ import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { fetchRegionAnswer } from "@/api/regionStatus"
 import { createUser } from "@/api/createUser"
+import { normalizeUserHandle } from "@/api/getUser"
 import { updateUserName } from "@/api/updateUserName"
+import { userQueryKey } from "@/hooks/useUser"
+import { queryClient } from "@/lib/queryClient"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { BittensorSignInButton } from "@/components/auth/BittensorSignInButton"
@@ -747,9 +750,9 @@ const LoginForm = (props: LoginFormProps) => {
       names?.firstName?.trim() || firstNameFromDisplayName(user.displayName)
     const resolvedLastName = resolvedFirstName
       ? names?.lastName?.trim() ||
-        (names?.firstName?.trim()
-          ? ""
-          : lastNameFromDisplayName(user.displayName))
+        lastNameFromDisplayName(user.displayName) ||
+        userResult.ok?.lastName?.trim() ||
+        ""
       : ""
 
     const email = user.email
@@ -773,6 +776,11 @@ const LoginForm = (props: LoginFormProps) => {
       })
       if (updateResult.err) {
         console.error("Error syncing user name to backend:", updateResult.err)
+      } else if (updateResult.ok) {
+        queryClient.setQueryData(
+          userQueryKey(user.uid),
+          normalizeUserHandle(updateResult.ok)
+        )
       }
     }
 
