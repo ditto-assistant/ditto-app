@@ -9905,11 +9905,11 @@ export default function SendMessage(props: SendMessageProps) {
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 data-testid="composer-attach-model-item"
-                                aria-label={t(msg("Model: {{model}}"), {
-                                  model: fusionActive()
+                                aria-label={`${t(msg("Model"))}: ${
+                                  fusionActive()
                                     ? `Fusion · ${fusion.count()}`
-                                    : currentModelDisplayName(),
-                                })}
+                                    : currentModelDisplayName()
+                                }`}
                                 onSelect={() => {
                                   compactAttachAction = toggleModelDrawer
                                 }}
