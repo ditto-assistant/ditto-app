@@ -2441,6 +2441,7 @@ function FileShare(props: {
       setSpecificOpen(false)
       setSpecificShareId("")
       setPendingHandleVisibility(null)
+      setPendingVisibility(null)
       setShareError("")
       setCopiedLink(false)
     }
@@ -2546,13 +2547,18 @@ function FileShare(props: {
       agentId: props.artifact.agentId,
       artifactId: props.artifact.id,
     }
+    const stillCurrent = () =>
+      props.artifact.agentId === input.agentId &&
+      props.artifact.id === input.artifactId
     if (visibility === "private") {
       if (!share()?.published) return
       setPendingVisibility("private")
       try {
         await unpublish.mutate(input)
+        if (!stillCurrent()) return
         setSpecificOpen(false)
       } catch (error) {
+        if (!stillCurrent()) return
         const userError = toUserFacingError(error, t)
         setShareError(userError.message || userError.title)
         notifyError(error, t, {
@@ -2560,7 +2566,7 @@ function FileShare(props: {
           where: "Files › Share",
         })
       } finally {
-        setPendingVisibility(null)
+        if (stillCurrent()) setPendingVisibility(null)
       }
       return
     }
@@ -2588,12 +2594,14 @@ function FileShare(props: {
     setPendingVisibility(visibility)
     try {
       const result = await publish.mutate({ ...input, visibility })
+      if (!stillCurrent()) return
       setPendingHandleVisibility(null)
       if (visibility === "shared" && result.shareId) {
         setSpecificShareId(result.shareId)
         setSpecificOpen(true)
       }
     } catch (error) {
+      if (!stillCurrent()) return
       if (isHandleRequiredError(error)) {
         setPendingHandleVisibility(visibility)
         return
@@ -2605,7 +2613,7 @@ function FileShare(props: {
         where: "Files › Share",
       })
     } finally {
-      setPendingVisibility(null)
+      if (stillCurrent()) setPendingVisibility(null)
     }
   }
 

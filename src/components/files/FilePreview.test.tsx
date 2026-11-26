@@ -3167,6 +3167,98 @@ describe("FilePreview", () => {
     }
   })
 
+  it("ignores stale share mutation completions and rejections after switching artifacts", async () => {
+    const { DittoBackendError } = await import("@/types/errors")
+    const secondArtifact = {
+      ...artifact,
+      id: "artifact-2",
+      path: "notes/other.md",
+      title: "Other note",
+      revision: 1,
+    } as AgentArtifact
+
+    let resolvePublish: ((value: unknown) => void) | undefined
+    let rejectPublish: ((reason?: unknown) => void) | undefined
+
+    for (const outcome of ["resolve", "reject"] as const) {
+      mocks.publishShare.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            resolvePublish = resolve
+            rejectPublish = reject
+          })
+      )
+      const [currentTarget, setCurrentTarget] = createSignal({
+        artifactId: artifact.id,
+        agentId: artifact.agentId,
+        artifact,
+      })
+
+      render(() => (
+        <FilePreview target={currentTarget()} onBack={vi.fn()} focusDocument />
+      ))
+
+      await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^Specific people/ })
+      )
+
+      mocks.read = {
+        data: { artifact: secondArtifact, content: "# Other", revision: 1 },
+        isPending: false,
+        isLoading: false,
+        isError: false,
+      }
+      setCurrentTarget({
+        artifactId: secondArtifact.id,
+        agentId: secondArtifact.agentId,
+        artifact: secondArtifact,
+      })
+      flush()
+
+      if (outcome === "resolve") {
+        resolvePublish?.({
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          shareId: "share-a",
+          published: true,
+          visibility: "shared",
+          publicUrl: "https://share.example.test/s/share-a",
+        })
+      } else {
+        rejectPublish?.(
+          new DittoBackendError({
+            status: 403,
+            message: "username required for public sharing",
+            code: "handle_required",
+            action: "update_settings",
+          })
+        )
+      }
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(screen.queryByText("Claim your Ditto handle")).toBeNull()
+      expect(
+        screen.queryByText("Only the friends you select can open this file.")
+      ).toBeNull()
+      for (const option of document.querySelectorAll<HTMLButtonElement>(
+        ".share-options button"
+      )) {
+        expect(option).not.toBeDisabled()
+      }
+
+      cleanup()
+      mocks.read = {
+        data: { artifact, content: "# Brief", revision: 3 },
+        isPending: false,
+        isLoading: false,
+        isError: false,
+      }
+    }
+  })
+
   it("hides Friends visibility on company graphs", async () => {
     mocks.activeGraphAccessor.mockReturnValue({
       ready: true,
