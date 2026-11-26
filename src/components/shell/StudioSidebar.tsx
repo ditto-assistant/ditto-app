@@ -138,7 +138,7 @@ export default function StudioSidebar(props: {
       </header>
       <Show when={chrome.shows("workspace")}>
         <div class="studio-mobile-space">
-          <SidebarSpaceSwitcher />
+          <SidebarSpaceSwitcher onNavigate={props.onNavigate} />
         </div>
       </Show>
       {/* One chat per agent under fold_threads (DITTO-2110). */}
@@ -271,7 +271,7 @@ function StudioDesktopSidebar(props: {
             fallback={<h2>{panelTitle()}</h2>}
           >
             <h2 class="sr-only">{panelTitle()}</h2>
-            <SidebarSpaceSwitcher />
+            <SidebarSpaceSwitcher onNavigate={props.onNavigate} />
           </Show>
           <button
             type="button"
@@ -392,7 +392,11 @@ function StudioDesktopSidebar(props: {
         <StudioRail
           space={
             chrome.shows("workspace") ? (
-              <SidebarSpaceSwitcher iconOnly placement="right-start" />
+              <SidebarSpaceSwitcher
+                iconOnly
+                placement="right-start"
+                onNavigate={props.onNavigate}
+              />
             ) : undefined
           }
           account={

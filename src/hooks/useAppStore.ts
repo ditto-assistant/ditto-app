@@ -77,19 +77,28 @@ export function useCreateSpace() {
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: (_data, input) => {
-      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
-      // Refresh entitlements usage so the "X of Y graphs" badge + disabled state
-      // update right after a create (prefix-matches the userId-suffixed key).
-      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
+    onSuccess: async (_data, input) => {
+      const invalidations = [
+        queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["accessibleKnowledgeGraphs"],
+        }),
+        // Refresh entitlements usage so the "X of Y graphs" badge + disabled state
+        // update right after a create (prefix-matches the userId-suffixed key).
+        queryClient.invalidateQueries({ queryKey: ["entitlements"] }),
+      ]
       // Company-owned graph also shows under that company's graphs list.
       const companyId = typeof input === "string" ? undefined : input.companyId
       if (companyId) {
-        queryClient.invalidateQueries({
-          queryKey: ["companyGraphs", companyId],
-        })
+        invalidations.push(
+          queryClient.invalidateQueries({
+            queryKey: ["companyGraphs", companyId],
+          })
+        )
       }
+      // Wait for the access list refetch so callers switching into the new Space
+      // can resolve its canonical alias right away.
+      await Promise.all(invalidations)
       toast.success(t(msg("Space created")))
     },
     onError: (e: Error) =>
