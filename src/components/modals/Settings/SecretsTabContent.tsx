@@ -22,7 +22,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
-import { RefreshCw, Trash2 } from "@/components/shell/AppIcons"
+import { KeyRound, RefreshCw, Trash2 } from "@/components/shell/AppIcons"
 import {
   SettingsGroup,
   SettingsIntro,
@@ -41,6 +41,7 @@ import AccessLogSection from "./secrets/AccessLogSection"
 import BrowserLoginsSection from "./secrets/BrowserLoginsSection"
 import GrantsSection from "./secrets/GrantsSection"
 import PassphraseDialog from "./secrets/PassphraseDialog"
+import ReplaceRecoveryKitDialog from "./secrets/ReplaceRecoveryKitDialog"
 import RotatePassphraseDialog from "./secrets/RotatePassphraseDialog"
 import SecretFormDialog from "./secrets/SecretFormDialog"
 import RenameSecretDialog from "./secrets/RenameSecretDialog"
@@ -75,6 +76,7 @@ const SecretsTabContent: Component = () => {
   const [setupActive, setSetupActive] = createSignal(false)
   const [editing, setEditing] = createSignal<SecretMetadata | undefined>()
   const [rotateOpen, setRotateOpen] = createSignal(false)
+  const [replaceKitOpen, setReplaceKitOpen] = createSignal(false)
   const [pendingDelete, setPendingDelete] = createSignal<SecretMetadata | null>(
     null
   )
@@ -251,7 +253,7 @@ const SecretsTabContent: Component = () => {
             title={<T>Vault</T>}
             description={
               <T>
-                Change the passphrase that opens your secrets, or delete
+                Change your passphrase, replace your recovery kit, or delete
                 everything.
               </T>
             }
@@ -278,6 +280,32 @@ const SecretsTabContent: Component = () => {
                   onClick={() => setRotateOpen(true)}
                 >
                   <T>Change</T>
+                </Button>
+              </span>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-icon">
+                <KeyRound class="h-4 w-4" />
+              </span>
+              <span class="settings-row-copy">
+                <span class="settings-row-title">
+                  <T>Replace recovery kit</T>
+                </span>
+                <span class="settings-row-description">
+                  <T>
+                    Creates a new recovery kit and makes your previous recovery
+                    code stop working. Your passphrase and secrets stay the
+                    same.
+                  </T>
+                </span>
+              </span>
+              <span class="settings-row-action">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setReplaceKitOpen(true)}
+                >
+                  <T>Replace</T>
                 </Button>
               </span>
             </div>
@@ -340,6 +368,11 @@ const SecretsTabContent: Component = () => {
       <RotatePassphraseDialog
         open={rotateOpen()}
         onClose={() => setRotateOpen(false)}
+      />
+
+      <ReplaceRecoveryKitDialog
+        open={replaceKitOpen()}
+        onClose={() => setReplaceKitOpen(false)}
       />
 
       <DestroyVaultDialog

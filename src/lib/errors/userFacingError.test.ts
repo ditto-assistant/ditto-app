@@ -41,6 +41,20 @@ describe("toUserFacingError", () => {
       "fix_input",
       false,
     ],
+    [
+      "bad_recovery_code",
+      403,
+      "That recovery code doesn't open this vault",
+      "fix_input",
+      false,
+    ],
+    [
+      "recovery_kit_changed",
+      409,
+      "Another window or device issued a newer recovery kit",
+      "retry",
+      false,
+    ],
     ["vault_locked", 429, "Too many wrong passphrases", "wait", false],
     [
       "discord_token_rejected",

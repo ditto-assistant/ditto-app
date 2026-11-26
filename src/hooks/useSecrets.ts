@@ -17,6 +17,8 @@ import {
   type PutSecretInput,
   recoverPassphrase,
   type RecoverPassphraseResponse,
+  reissueRecoveryKit,
+  type ReissueRecoveryKitResponse,
   revokeGrant,
   type RevokeGrantInput,
   rotatePassphrase,
@@ -125,11 +127,16 @@ export function useInvalidateSecrets() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return () => {
-    queryClient.invalidateQueries({ queryKey: [SECRETS_KEY] })
+    const pending: Promise<void>[] = [
+      queryClient.invalidateQueries({ queryKey: [SECRETS_KEY] }),
+    ]
     const userId = user()?.uid
     if (userId) {
-      queryClient.invalidateQueries({ queryKey: [SECRETS_KEY, userId] })
+      pending.push(
+        queryClient.invalidateQueries({ queryKey: [SECRETS_KEY, userId] })
+      )
     }
+    return Promise.all(pending).then(() => undefined)
   }
 }
 
@@ -204,6 +211,20 @@ export function useRecoverPassphrase() {
         operation: t(msg("Couldn't reset your passphrase")),
         where: "Secrets › recover passphrase",
       }),
+  }))
+}
+
+export function useReissueRecoveryKit() {
+  const invalidate = useInvalidateSecrets()
+  return useMutation<ReissueRecoveryKitResponse, Error, string>(() => ({
+    mutationFn: async (currentPassphrase) => {
+      const result = await reissueRecoveryKit(currentPassphrase)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => invalidate(),
+    // No error toast: callers render failures inline inside the open modal
+    // dialog (DITTO-2321).
   }))
 }
 
