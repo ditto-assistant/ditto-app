@@ -128,12 +128,14 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func update(_ call: CAPPluginCall) {
         let title = call.getString("title") ?? "Ditto Live"
         let status = call.getString("status") ?? "Listening"
-        let muted = call.getBool("muted") ?? self.currentMuted
+        let muted = call.getBool("muted")
 
         DispatchQueue.main.async {
             self.currentTitle = title
             self.currentStatus = status
-            self.currentMuted = muted
+            if let muted {
+                self.currentMuted = muted
+            }
             guard self.isActive else {
                 call.resolve()
                 return

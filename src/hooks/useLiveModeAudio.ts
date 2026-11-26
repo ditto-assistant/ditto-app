@@ -152,6 +152,7 @@ export function useLiveModeAudio(
     recoveringStream: Promise<void> | null
     recoveryTimer: ReturnType<typeof setTimeout> | null
     recoveryTimestamps: number[]
+    captureRecoveryNeeded: boolean
   }
   let capture: CaptureAttempt | null = null
   let disposed = false
@@ -261,12 +262,21 @@ export function useLiveModeAudio(
       attempt.recoveryTimer = null
       if (!isCurrent(attempt) || attempt.recoveringStream) return
       attempt.recoveryTimestamps.push(Date.now())
-      const task = recoverCaptureStream(attempt).finally(() => {
-        if (attempt.recoveringStream === task) attempt.recoveringStream = null
-        if (isCurrent(attempt) && isStreamEnded(attempt.stream)) {
-          scheduleTrackRecovery(attempt)
-        }
-      })
+      const task = recoverCaptureStream(attempt)
+        .then((recovered) => {
+          if (isCurrent(attempt)) {
+            attempt.captureRecoveryNeeded = !recovered
+          }
+        })
+        .finally(() => {
+          if (attempt.recoveringStream === task) attempt.recoveringStream = null
+          if (
+            isCurrent(attempt) &&
+            (attempt.captureRecoveryNeeded || isStreamEnded(attempt.stream))
+          ) {
+            scheduleTrackRecovery(attempt)
+          }
+        })
       attempt.recoveringStream = task
     }
     if (immediate) {
@@ -276,33 +286,65 @@ export function useLiveModeAudio(
     }
   }
 
-  async function recoverCaptureStream(attempt: CaptureAttempt): Promise<void> {
-    if (!isCurrent(attempt)) return
+  async function recoverCaptureStream(
+    attempt: CaptureAttempt
+  ): Promise<boolean> {
+    if (!isCurrent(attempt)) return true
     try {
       if (attempt.vad) {
         await attempt.vadStart?.catch(() => {})
-        if (!isCurrent(attempt) || !attempt.vad) return
+        if (!isCurrent(attempt) || !attempt.vad) return true
         clearTrackListeners(attempt)
         await attempt.vad.pause().catch(() => {})
-        if (!isCurrent(attempt) || !attempt.vad) return
+        if (!isCurrent(attempt) || !attempt.vad) return true
         await attempt.vad.start()
         await resumeAudioContext(attempt.context)
-        return
+        return !isStreamEnded(attempt.stream)
       }
-      if (!attempt.context || attempt.context.state === "closed") return
       const previousStream = attempt.stream
       clearTrackListeners(attempt)
       previousStream?.getTracks().forEach((track) => track.stop())
       const nextStream = await requestCaptureStream(attempt)
-      if (!isCurrent(attempt) || !attempt.context) return
+      if (!isCurrent(attempt)) return true
+      if (!attempt.context || attempt.context.state === "closed") {
+        attempt.detachContextListener?.()
+        attempt.detachContextListener = null
+        if (attempt.processor) attempt.processor.onaudioprocess = null
+        attempt.processor?.disconnect()
+        attempt.source?.disconnect()
+        attempt.analyser?.disconnect()
+        const context = new AudioContext({
+          sampleRate: LIVE_MODE_INPUT_SAMPLE_RATE,
+        })
+        attempt.context = context
+        attempt.detachContextListener = attachAudioContextRecovery(
+          context,
+          () => isCurrent(attempt)
+        )
+        attempt.analyser = context.createAnalyser()
+        attempt.analyser.fftSize = 256
+        attempt.analyserData = new Uint8Array(
+          attempt.analyser.frequencyBinCount
+        )
+        attempt.processor = context.createScriptProcessor(1024, 1, 1)
+        attempt.processor.connect(context.destination)
+        attempt.processor.onaudioprocess = (event) => {
+          if (!isCurrent(attempt) || muted) return
+          attempt.handlers.onAudioChunk(
+            float32FrameToBase64(event.inputBuffer.getChannelData(0))
+          )
+        }
+      }
       attempt.source?.disconnect()
       attempt.source = attempt.context.createMediaStreamSource(nextStream)
       if (attempt.analyser) attempt.source.connect(attempt.analyser)
       if (attempt.processor) attempt.source.connect(attempt.processor)
       await resumeAudioContext(attempt.context)
+      return !isStreamEnded(attempt.stream)
     } catch {
-      // OS may still be mid-interruption (e.g. phone call active); retried on
-      // next ensureActive() when the interruption ends or screen wakes.
+      // OS may still be mid-interruption (e.g. phone call active); retried via
+      // captureRecoveryNeeded on bounded schedule and next ensureActive().
+      return false
     }
   }
 
@@ -650,6 +692,7 @@ export function useLiveModeAudio(
       recoveringStream: null,
       recoveryTimer: null,
       recoveryTimestamps: [],
+      captureRecoveryNeeded: false,
     }
     capture = attempt
     try {
@@ -726,7 +769,8 @@ export function useLiveModeAudio(
     if (
       activeCapture &&
       isCurrent(activeCapture) &&
-      isStreamEnded(activeCapture.stream)
+      (activeCapture.captureRecoveryNeeded ||
+        isStreamEnded(activeCapture.stream))
     ) {
       scheduleTrackRecovery(activeCapture, true)
     }
