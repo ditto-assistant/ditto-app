@@ -14,6 +14,7 @@ import {
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "@/lib/toast"
@@ -706,36 +707,66 @@ export function NewThreadModal() {
                 : undefined
             }
           >
-            {(session) => (
-              <>
-                <AgentModelField
-                  threadId={session().id}
-                  kgId={activeKgID() ?? ""}
-                  onMoved={() => {
-                    const movedAgentId =
-                      sessionAgentId(session()) || session().id
-                    const currentId = activeThreadId()
-                    const currentSession = currentId
-                      ? sessions().find((s) => s.id === currentId)
-                      : undefined
-                    if (
-                      currentId &&
-                      (currentId === session().id ||
-                        (!!movedAgentId &&
-                          (currentId === movedAgentId ||
-                            currentSession?.agentId === movedAgentId)))
-                    ) {
-                      setActiveThreadId(null)
-                    }
-                    handleClose()
-                  }}
-                />
-                {/* Publishing to anyone on Ditto with a fee per message
-                    (DITTO-2182). Renders nothing unless the backend says
-                    it is available for this account. */}
-                <AgentPublishSection agentId={sessionAgentId(session())} />
-              </>
-            )}
+            {(session) => {
+              let lastActiveId = untrack(() => activeThreadId())
+              let lastActiveAgentId = lastActiveId
+                ? untrack(
+                    () => sessions().find((s) => s.id === lastActiveId)?.agentId
+                  )
+                : undefined
+              createEffect(
+                () => {
+                  const id = activeThreadId()
+                  const agentId = id
+                    ? sessions().find((s) => s.id === id)?.agentId
+                    : undefined
+                  return { id, agentId }
+                },
+                ({ id, agentId }) => {
+                  if (id !== lastActiveId) {
+                    lastActiveId = id
+                    lastActiveAgentId = agentId
+                  } else if (agentId !== undefined) {
+                    lastActiveAgentId = agentId
+                  }
+                }
+              )
+              return (
+                <>
+                  <AgentModelField
+                    threadId={session().id}
+                    kgId={activeKgID() ?? ""}
+                    onMoved={() => {
+                      const movedAgentId =
+                        sessionAgentId(session()) || session().id
+                      const currentId = activeThreadId()
+                      const currentSession = currentId
+                        ? sessions().find((s) => s.id === currentId)
+                        : undefined
+                      const currentAgentId =
+                        currentSession?.agentId ??
+                        (currentId === lastActiveId
+                          ? lastActiveAgentId
+                          : undefined)
+                      if (
+                        currentId &&
+                        (currentId === session().id ||
+                          (!!movedAgentId &&
+                            (currentId === movedAgentId ||
+                              currentAgentId === movedAgentId)))
+                      ) {
+                        setActiveThreadId(null)
+                      }
+                      handleClose()
+                    }}
+                  />
+                  {/* Publishing to anyone on Ditto with a fee per message
+                      (DITTO-2182). Renders nothing unless the backend says
+                      it is available for this account. */}
+                  <AgentPublishSection agentId={sessionAgentId(session())} />
+                </>
+              )
+            }}
           </Show>
 
           {/* Notes section */}

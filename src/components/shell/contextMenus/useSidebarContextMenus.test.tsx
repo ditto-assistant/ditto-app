@@ -538,8 +538,20 @@ describe("useSidebarContextMenus", () => {
       screen.queryByRole("menuitem", { name: "Move to another Space…" })
     ).toBeNull()
 
-    // Read-only Space hides Move to another Space… even for custom agents.
+    // Revoking write permission while the context menu is open prevents opening the move modal.
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
     canWriteSpace = false
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to another Space…" })
+    )
+    flush()
+    expect(moveAgentTarget()).toBeNull()
+
+    // Read-only Space hides Move to another Space… even for custom agents.
     fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
       clientX: 40,
       clientY: 260,

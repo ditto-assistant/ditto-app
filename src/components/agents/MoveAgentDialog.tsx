@@ -8,6 +8,7 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
@@ -255,33 +256,62 @@ export function MoveAgentModalHost() {
 
   return (
     <Show when={moveAgentTarget()}>
-      {(current) => (
-        <MoveAgentDialog
-          agent={current().agent}
-          currentKgID={current().currentKgID}
-          open
-          onOpenChange={(open) => {
-            if (!open) closeMoveAgentModal()
-          }}
-          onMoved={(destination) => {
-            const entry = current()
-            const moved = entry.agent
-            const activeId = threads.activeThreadId()
-            const activeSession = activeId
-              ? threads.sessions().find((s) => s.id === activeId)
+      {(current) => {
+        let lastActiveId = untrack(() => threads.activeThreadId())
+        let lastActiveAgentId = lastActiveId
+          ? untrack(
+              () =>
+                threads.sessions().find((s) => s.id === lastActiveId)?.agentId
+            )
+          : undefined
+        createEffect(
+          () => {
+            const id = threads.activeThreadId()
+            const agentId = id
+              ? threads.sessions().find((s) => s.id === id)?.agentId
               : undefined
-            if (
-              activeId &&
-              (activeId === moved.id ||
-                activeId === moved.mainThreadId ||
-                activeSession?.agentId === moved.id)
-            ) {
-              surfaces.openMainAgent()
+            return { id, agentId }
+          },
+          ({ id, agentId }) => {
+            if (id !== lastActiveId) {
+              lastActiveId = id
+              lastActiveAgentId = agentId
+            } else if (agentId !== undefined) {
+              lastActiveAgentId = agentId
             }
-            entry.onMoved?.(destination)
-          }}
-        />
-      )}
+          }
+        )
+        return (
+          <MoveAgentDialog
+            agent={current().agent}
+            currentKgID={current().currentKgID}
+            open
+            onOpenChange={(open) => {
+              if (!open) closeMoveAgentModal()
+            }}
+            onMoved={(destination) => {
+              const entry = current()
+              const moved = entry.agent
+              const activeId = threads.activeThreadId()
+              const activeSession = activeId
+                ? threads.sessions().find((s) => s.id === activeId)
+                : undefined
+              const activeAgentId =
+                activeSession?.agentId ??
+                (activeId === lastActiveId ? lastActiveAgentId : undefined)
+              if (
+                activeId &&
+                (activeId === moved.id ||
+                  activeId === moved.mainThreadId ||
+                  activeAgentId === moved.id)
+              ) {
+                surfaces.openMainAgent()
+              }
+              entry.onMoved?.(destination)
+            }}
+          />
+        )
+      }}
     </Show>
   )
 }

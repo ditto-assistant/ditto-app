@@ -189,7 +189,7 @@ describe("bothInferenceEndpoints", () => {
 })
 
 describe("canWriteAgentSourceSpace", () => {
-  it("normalizes '' and 'main' and checks cached accessible graphs for other Spaces", () => {
+  it("normalizes '' and 'main' and scopes cross-space lookups to the active account", () => {
     const qc = new QueryClient()
     qc.setQueryData(["accessibleKnowledgeGraphs", "u1"], {
       knowledgeGraphs: [
@@ -203,17 +203,35 @@ describe("canWriteAgentSourceSpace", () => {
         graph({ alias: "ro", kgID: "app_ro_u2", canWrite: false }),
       ],
     })
+    // Conflicting snapshot for another account must never bleed into u1 (or vice versa).
+    qc.setQueryData(["accessibleKnowledgeGraphs", "u2"], {
+      knowledgeGraphs: [
+        graph({ alias: "work", kgID: "app_work_u1", canWrite: false }),
+        graph({ alias: "ro", kgID: "app_ro_u2", canWrite: true }),
+      ],
+    })
     // Same Space (including "main" vs "") uses activeCanWrite.
-    expect(canWriteAgentSourceSpace("main", "", true, qc)).toBe(true)
-    expect(canWriteAgentSourceSpace("", "main", false, qc)).toBe(false)
-    // Different Space looks up cached accessible graphs.
-    expect(canWriteAgentSourceSpace("app_work_u1", "", false, qc)).toBe(true)
-    expect(canWriteAgentSourceSpace("app_ro_u2", "", true, qc)).toBe(false)
-    expect(canWriteAgentSourceSpace("main", "app_work_u1", false, qc)).toBe(
+    expect(canWriteAgentSourceSpace("main", "", true, qc, "u1")).toBe(true)
+    expect(canWriteAgentSourceSpace("", "main", false, qc, "u1")).toBe(false)
+    // Different Space reads only the active account's snapshot.
+    expect(canWriteAgentSourceSpace("app_work_u1", "", false, qc, "u1")).toBe(
       true
     )
-    // Unknown Space or missing QueryClient fails closed.
-    expect(canWriteAgentSourceSpace("app_unknown_u3", "", true, qc)).toBe(false)
+    expect(canWriteAgentSourceSpace("app_work_u1", "", false, qc, "u2")).toBe(
+      false
+    )
+    expect(canWriteAgentSourceSpace("app_ro_u2", "", true, qc, "u1")).toBe(
+      false
+    )
+    expect(canWriteAgentSourceSpace("app_ro_u2", "", true, qc, "u2")).toBe(true)
+    expect(
+      canWriteAgentSourceSpace("main", "app_work_u1", false, qc, "u1")
+    ).toBe(true)
+    // Unknown Space, missing uid, or missing QueryClient fails closed.
+    expect(canWriteAgentSourceSpace("app_unknown_u3", "", true, qc, "u1")).toBe(
+      false
+    )
+    expect(canWriteAgentSourceSpace("app_work_u1", "", true, qc)).toBe(false)
     expect(canWriteAgentSourceSpace("app_work_u1", "", true)).toBe(false)
   })
 })

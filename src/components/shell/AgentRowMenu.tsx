@@ -317,7 +317,8 @@ export default function AgentRowMenu(props: {
               props.agent.kgId,
               actions().kg(),
               actions().canWrite(),
-              actions().queryClient
+              actions().queryClient,
+              user()?.uid
             )
               ? props.agent
               : undefined
@@ -326,9 +327,24 @@ export default function AgentRowMenu(props: {
           {(movableAgent) => (
             <DropdownMenuItem
               onSelect={() => {
+                const candidate = movableAgent()
+                if (
+                  !canWriteAgentSourceSpace(
+                    candidate.kgId,
+                    actions().kg(),
+                    actions().canWrite(),
+                    actions().queryClient,
+                    user()?.uid
+                  )
+                ) {
+                  toast.error(
+                    t(msg("You no longer have permission to move this agent."))
+                  )
+                  return
+                }
                 openMoveAgentModal(
-                  movableAgent(),
-                  movableAgent().kgId ?? actions().kg() ?? "",
+                  candidate,
+                  candidate.kgId ?? actions().kg() ?? "",
                   { onMoved: props.onMoved }
                 )
               }}

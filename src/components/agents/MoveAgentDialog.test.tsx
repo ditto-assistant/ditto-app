@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   setActiveGraphAlias: vi.fn(),
   openMainAgent: vi.fn(),
   activeThreadId: "agent-1" as string | null,
+  sessions: [{ id: "agent-1", agentId: "agent-1" }] as Array<{
+    id: string
+    agentId?: string
+  }>,
   graphs: [] as AccessibleKnowledgeGraph[],
 }))
 
@@ -34,7 +38,7 @@ vi.mock("@/hooks/activeGraphParam", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadId,
-    sessions: () => [{ id: "agent-1", agentId: "agent-1" }],
+    sessions: () => mocks.sessions,
   }),
 }))
 
@@ -131,6 +135,7 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     mocks.setActiveGraphAlias.mockReset()
     mocks.openMainAgent.mockReset()
     mocks.activeThreadId = "agent-1"
+    mocks.sessions = [{ id: "agent-1", agentId: "agent-1" }]
     closeMoveAgentModal()
   })
 
@@ -249,6 +254,44 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
 
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(onMoved).toHaveBeenCalledWith(workSpace)
+    expect(moveAgentTarget()).toBeNull()
+  })
+
+  it("still navigates back to Main Agent when a moved secondary child chat has already been removed from sessions() before onMoved runs", async () => {
+    mocks.activeThreadId = "child-chat-99"
+    mocks.sessions = [
+      { id: "agent-1", agentId: "agent-1" },
+      { id: "child-chat-99", agentId: "agent-1" },
+    ]
+    mocks.mutate.mockImplementationOnce(async () => {
+      // Simulate the move mutation's cache refetch pruning moved child chats before onMoved executes.
+      mocks.sessions = []
+      return {
+        agent: { ...customAgent, kgId: workSpace.kgID },
+        moved: {
+          agents: 1,
+          threads: 2,
+          pairs: 4,
+          artifacts: 0,
+          jobs: 0,
+          subjectsMoved: 0,
+          subjectsCloned: 0,
+          endpoints: 0,
+          keys: 0,
+        },
+      }
+    })
+
+    render(() => <MoveAgentModalHost />)
+    openMoveAgentModal(customAgent, "")
+    flush()
+
+    fireEvent.click(await screen.findByTestId("move-agent-destination-work"))
+    flush()
+    fireEvent.click(screen.getByTestId("move-agent-confirm"))
+    flush()
+
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
     expect(moveAgentTarget()).toBeNull()
   })
 })

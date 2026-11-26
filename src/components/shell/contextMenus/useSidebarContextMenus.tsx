@@ -383,7 +383,8 @@ export function useSidebarContextMenus() {
         agent.kgId,
         deps.activeKgID(),
         deps.canWriteSpace(),
-        deps.queryClient
+        deps.queryClient,
+        deps.auth.user()?.uid
       )
     const isMain = agent.kind === "main"
     const name = isMain
@@ -505,12 +506,19 @@ export function useSidebarContextMenus() {
               id: "move-agent-space",
               label: t(msg("Move to another Space…")),
               icon: () => <ArrowRightLeft class="h-4 w-4" />,
-              onSelect: () =>
+              onSelect: () => {
+                if (!canWriteAgentSpace()) {
+                  toast.error(
+                    t(msg("You no longer have permission to move this agent."))
+                  )
+                  return
+                }
                 openMoveAgentModal(
                   agent,
                   agent.kgId ?? deps.activeKgID() ?? "",
                   { onMoved: options?.onMoved ?? options?.onNavigate }
-                ),
+                )
+              },
             },
           ]
         : []),
