@@ -9754,7 +9754,7 @@ async function main() {
             exact: true,
           })
           const send = page.getByRole("button", {
-            name: "Send message",
+            name: "Interrupt and redirect",
             exact: true,
           })
           const composer = page.getByTestId("chat-composer-textarea")
@@ -9783,7 +9783,7 @@ async function main() {
               'button[aria-label="Stop generation"]'
             )
             const sendButton = form?.querySelector(
-              'button[aria-label="Send message"]'
+              'button[aria-label="Interrupt and redirect"]'
             )
             if (!form || !stopButton || !sendButton) {
               throw new Error("composer controls are missing")
