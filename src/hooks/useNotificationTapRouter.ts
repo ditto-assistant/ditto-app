@@ -16,10 +16,12 @@ import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import {
+  type RequestedThread,
   requestFileSuggestionReview,
   requestFriends,
   requestThread,
 } from "@/hooks/useHomeScreen"
+import { notificationGraphId } from "@/lib/notificationPresence"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 import { openFileNotification } from "@/hooks/useNotifications"
 import { suppressForegroundNotification } from "@/lib/foregroundNotifications"
@@ -91,6 +93,8 @@ export function useNotificationTapRouter() {
   } | null>(null)
   const [pendingFileSuggestionTarget, setPendingFileSuggestionTarget] =
     createSignal<{ kgID: string } | null>(null)
+  const [pendingThreadTarget, setPendingThreadTarget] =
+    createSignal<RequestedThread | null>(null)
 
   const jobTargetFromData = (dataValue: unknown) => {
     const data = notificationData(dataValue)
@@ -152,6 +156,26 @@ export function useNotificationTapRouter() {
     }
   }
 
+  // ChatFeed opens a session only inside its own graph, so a reply from
+  // another space switches to that space first; the parked thread request is
+  // then consumed once the active graph matches.
+  const routeToThread = (target: RequestedThread): void => {
+    if (!auth.user()?.uid || (target.graphId && !accessibleGraphs.isSuccess)) {
+      setPendingThreadTarget(target)
+      return
+    }
+    setPendingThreadTarget(null)
+    if (!target.graphId) {
+      setActiveGraphAlias("main")
+    } else {
+      const graph = queryData(accessibleGraphs)?.knowledgeGraphs.find(
+        (item) => item.kgID === target.graphId
+      )
+      if (graph) setActiveGraphAlias(graph.isMain ? "main" : graph.alias)
+    }
+    requestThread(target)
+  }
+
   const routeToFileSuggestions = (target: { kgID: string }): void => {
     if (!auth.user()?.uid || accessibleGraphs.isPending) {
       setPendingFileSuggestionTarget(target)
@@ -204,8 +228,11 @@ export function useNotificationTapRouter() {
     const kind = dataString(data, "kind", "type", "notificationType")
     const agentID = dataString(data, "agentId", "agent_id")
     if (kind === "turn_completed" && agentID) {
-      requestThread({
-        graphId: dataString(data, "kgId", "kg_id"),
+      routeToThread({
+        graphId: notificationGraphId(
+          dataString(data, "kgId", "kg_id"),
+          auth.user()?.uid
+        ),
         sessionId: agentID,
       })
       return true
@@ -285,6 +312,21 @@ export function useNotificationTapRouter() {
         return
       }
       routeToJob(target)
+    }
+  )
+
+  createEffect(
+    () => ({
+      target: pendingThreadTarget(),
+      uid: auth.user()?.uid,
+      success: accessibleGraphs.isSuccess,
+      graphs: accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)
+        : undefined,
+    }),
+    ({ target, uid, success }) => {
+      if (!target || !uid || (target.graphId && !success)) return
+      routeToThread(target)
     }
   )
 

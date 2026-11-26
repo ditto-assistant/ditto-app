@@ -451,7 +451,7 @@ export const NotificationList: Component<{
       return
     }
     if (
-      (entry.taskTarget || entry.fileSuggestionTarget) &&
+      (entry.taskTarget || entry.fileSuggestionTarget || entry.thread) &&
       workspaceDirectory.isPending()
     ) {
       // The graph list is still loading, so an empty workspaces() result does
@@ -533,7 +533,37 @@ export const NotificationList: Component<{
     // ThreadProvider, so assigning the URL would reload the whole app and still
     // land on whichever thread was already active.
     if (entry.thread) {
-      requestThread(entry.thread)
+      const target = entry.thread
+      // ChatFeed only opens a session in the graph it belongs to, so a reply
+      // in another space must switch to that space first; without the switch
+      // the request waited for a graph the person never selected and the tap
+      // did nothing. The request survives the switch, like a task's.
+      if (
+        !workspaceMatchesGraphScope(
+          workspaceDirectory.activeWorkspace(),
+          target.graphId
+        )
+      ) {
+        const targetWorkspace = workspaceDirectory
+          .workspaces()
+          .find((workspace) =>
+            workspaceMatchesGraphScope(workspace, target.graphId)
+          )
+        if (!targetWorkspace) {
+          // A failed directory load proves nothing about access: keep the old
+          // behaviour, which still opens the thread if it is in this space.
+          if (workspaceDirectory.error()) {
+            requestThread(target)
+            return
+          }
+          // Parking the request would open this session later, the next time
+          // the person happens to enter that space. Say why nothing opened.
+          toast.info(t(msg("That conversation's space isn't available")))
+          return
+        }
+        workspaceDirectory.selectWorkspace(targetWorkspace)
+      }
+      requestThread(target)
       return
     }
     if (entry.href) {

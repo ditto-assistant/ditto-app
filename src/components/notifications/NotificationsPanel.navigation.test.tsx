@@ -272,6 +272,146 @@ describe("V2 notification navigation", () => {
     })
   })
 
+  it("switches to a reply's space before opening its conversation", async () => {
+    const thread = { graphId: "graph-b", sessionId: "agent-7" }
+    upsertNotification({
+      id: "srv:reply-in-shared",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "this space is for omni aura",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.activeWorkspace.mockReturnValue(mainWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(screen.getByRole("button", { name: /omni aura/ }))
+
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(sharedWorkspace)
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
+    expect(mocks.selectWorkspace.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.requestThread.mock.invocationCallOrder[0]
+    )
+  })
+
+  it("switches back to Personal Space for a reply on Main", async () => {
+    const thread = { graphId: "", sessionId: "main" }
+    upsertNotification({
+      id: "srv:reply-in-main",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "personal reply",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.activeWorkspace.mockReturnValue(sharedWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /personal reply/ })
+    )
+
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainWorkspace)
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
+  })
+
+  it("opens a reply in the current space without switching", async () => {
+    const thread = { graphId: "graph-b", sessionId: "agent-7" }
+    upsertNotification({
+      id: "srv:reply-here",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "same space reply",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.activeWorkspace.mockReturnValue(sharedWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /same space reply/ })
+    )
+
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
+  })
+
+  it("waits for the workspace directory before routing a reply", async () => {
+    const thread = { graphId: "graph-b", sessionId: "agent-7" }
+    upsertNotification({
+      id: "srv:reply-pending-directory",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "reply while loading",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.workspacePending = true
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /reply while loading/ })
+    )
+
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+  })
+
+  it("does not park a reply whose space is no longer available", async () => {
+    upsertNotification({
+      id: "srv:reply-revoked",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "revoked space reply",
+      timestamp: Date.now(),
+      thread: { graphId: "graph-gone", sessionId: "agent-7" },
+    })
+    mocks.activeWorkspace.mockReturnValue(mainWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /revoked space reply/ })
+    )
+
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+  })
+
+  it("still requests the reply when the workspace directory failed to load", async () => {
+    const thread = { graphId: "", sessionId: "main" }
+    upsertNotification({
+      id: "srv:reply-directory-error",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "reply after directory error",
+      timestamp: Date.now(),
+      thread,
+    })
+    mocks.workspaceError = new Error("offline")
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /reply after directory error/ })
+    )
+
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    expect(mocks.requestThread).toHaveBeenCalledWith(thread)
+  })
+
   it("opens the task list when a live event has no authoritative graph", async () => {
     upsertNotification({
       id: "job:unscoped",
