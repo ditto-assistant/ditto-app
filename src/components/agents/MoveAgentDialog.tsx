@@ -1,6 +1,7 @@
 import { ArrowRightLeft, Check } from "lucide-solid"
 import {
   type Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -11,9 +12,14 @@ import {
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
 import {
+  canMoveChatAgent,
   moveDestinationGroups,
   moveTargetKg,
 } from "@/components/agents/agentMoveMerge"
+import {
+  closeMoveAgentModal,
+  moveAgentTarget,
+} from "@/components/agents/moveAgentModalState"
 import type { GraphSwitcherGroup } from "@/components/graphSwitcherGraphs"
 import { companyGraphParentPath } from "@/components/graphSwitcherGraphs"
 import { Button } from "@/components/ui/button"
@@ -25,8 +31,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useMoveChatAgent } from "@/hooks/useChatAgents"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -41,11 +50,21 @@ export const MoveAgentDialog: Component<{
   currentKgID: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  onMoved?: (destination: AccessibleKnowledgeGraph) => void
 }> = (props) => {
   const t = useT()
   const graphs = useAccessibleKnowledgeGraphs()
   const move = useMoveChatAgent()
   const [targetKg, setTargetKg] = createSignal("")
+
+  createEffect(
+    () => `${props.open}:${props.agent.id}:${props.currentKgID}`,
+    () => {
+      setTargetKg("")
+    }
+  )
+
+  const movable = () => canMoveChatAgent(props.agent)
 
   const agentName = () =>
     chatAgentDisplayName(
@@ -91,20 +110,25 @@ export const MoveAgentDialog: Component<{
 
   const confirm = () => {
     const destination = target()
-    if (!destination || move.isPending) return
+    if (!destination || !movable() || move.isPending) return
     move
       .mutate({
         agentId: props.agent.id,
         input: { targetKg: moveTargetKg(destination) },
         kg: props.currentKgID || undefined,
+        destinationLabel: graphLabel(destination),
+        onOpenDestination: () => setActiveGraphAlias(destination.alias),
       })
-      .then(() => props.onOpenChange(false))
+      .then(() => {
+        props.onMoved?.(destination)
+        props.onOpenChange(false)
+      })
       .catch(() => {})
   }
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="max-w-md">
+      <DialogContent class="max-w-md" data-testid="move-agent-dialog">
         <DialogHeader>
           <DialogTitle>
             <T>
@@ -161,6 +185,7 @@ export const MoveAgentDialog: Component<{
                               type="button"
                               role="radio"
                               aria-checked={selected() ? "true" : "false"}
+                              data-testid={`move-agent-destination-${graph.alias}`}
                               onClick={() => setTargetKg(moveTargetKg(graph))}
                               class={cn(
                                 "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
@@ -197,7 +222,11 @@ export const MoveAgentDialog: Component<{
           <Button variant="outline" onClick={() => props.onOpenChange(false)}>
             <T>Cancel</T>
           </Button>
-          <Button disabled={!target() || move.isPending} onClick={confirm}>
+          <Button
+            data-testid="move-agent-confirm"
+            disabled={!target() || !movable() || move.isPending}
+            onClick={confirm}
+          >
             <ArrowRightLeft class="h-4 w-4" />
             <Show when={move.isPending} fallback={<T>Move agent</T>}>
               <T>Moving…</T>
@@ -206,6 +235,48 @@ export const MoveAgentDialog: Component<{
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * Shell-level host for MoveAgentDialog, opened from AgentRowMenu or sidebar
+ * right-click context menus. Mounts only while a move is open so hundreds of
+ * sidebar rows pay zero idle overhead, and navigates back to Main Agent if
+ * the moved agent was the active conversation.
+ */
+export function MoveAgentModalHost() {
+  const threads = useThreads()
+  const surfaces = useSurfaceCoordinator()
+
+  return (
+    <Show when={moveAgentTarget()}>
+      {(current) => (
+        <MoveAgentDialog
+          agent={current().agent}
+          currentKgID={current().currentKgID}
+          open
+          onOpenChange={(open) => {
+            if (!open) closeMoveAgentModal()
+          }}
+          onMoved={(destination) => {
+            const moved = current().agent
+            const activeId = threads.activeThreadId()
+            const activeSession = activeId
+              ? threads.sessions().find((s) => s.id === activeId)
+              : undefined
+            if (
+              activeId &&
+              (activeId === moved.id ||
+                activeId === moved.mainThreadId ||
+                activeSession?.agentId === moved.id)
+            ) {
+              surfaces.openMainAgent()
+            }
+            current().onMoved?.(destination)
+          }}
+        />
+      )}
+    </Show>
   )
 }
 

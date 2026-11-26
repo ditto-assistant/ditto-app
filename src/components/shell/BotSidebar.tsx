@@ -1362,6 +1362,7 @@ function BotThreads(props: {
                 agentName={title()}
                 mainThreadId={current().mainThreadId || undefined}
                 onNavigate={props.onNavigate}
+                onMoved={props.onBack}
                 newThread={!threadsFolded()}
               />
             </>

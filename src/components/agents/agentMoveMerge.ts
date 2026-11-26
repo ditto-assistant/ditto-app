@@ -12,6 +12,27 @@ export function normalizeKg(kg: string | undefined | null): string {
   return !kg || kg === "main" ? "" : kg
 }
 
+/**
+ * Whether an agent may be moved to another Space, merged away, or transferred.
+ * Main Agents (personal "main" and per-Space "main:<kg>" / kind="main"),
+ * template agents, and synthetic sidebar containers stay put.
+ */
+export function canMoveChatAgent(
+  agent: Pick<ChatAgent, "id" | "kind"> | undefined | null
+): boolean {
+  if (!agent) return false
+  if (
+    agent.kind === "main" ||
+    agent.id === MAIN_AGENT_ID ||
+    agent.id.startsWith("main:")
+  ) {
+    return false
+  }
+  if (agent.id.startsWith("template-")) return false
+  if (agent.id === "other-apps") return false
+  return true
+}
+
 /** The `targetKg` a move / accept sends for a destination graph. */
 export function moveTargetKg(graph: AccessibleKnowledgeGraph): string {
   return graph.isMain ? "main" : graph.kgID

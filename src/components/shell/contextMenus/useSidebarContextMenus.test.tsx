@@ -16,6 +16,10 @@ import {
   closeCustomizeAgentModal,
   customizeAgentTarget,
 } from "@/components/agents/customizeAgentModalState"
+import {
+  closeMoveAgentModal,
+  moveAgentTarget,
+} from "@/components/agents/moveAgentModalState"
 import { useSidebarContextMenus } from "./useSidebarContextMenus"
 
 const markAllSidebarRead = vi.fn(async () => ({
@@ -97,8 +101,17 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 
+let canWriteSpace = true
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    status: "main",
+    label: "Personal Space",
+    canWrite: canWriteSpace,
+    ready: true,
+  }),
 }))
 
 vi.mock("@/lib/clipboard", () => ({
@@ -408,6 +421,48 @@ describe("useSidebarContextMenus", () => {
       focusField: "name",
     })
     closeCustomizeAgentModal()
+  })
+
+  it("offers Move to another Space in right-click menu only for movable agents in writable spaces", () => {
+    closeMoveAgentModal()
+    canWriteSpace = true
+    renderHarness()
+
+    // Main Ditto must NOT offer Move to another Space…
+    fireEvent.contextMenu(screen.getByTestId("main-agent-btn"), {
+      clientX: 40,
+      clientY: 120,
+    })
+    flush()
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to another Space…" })
+    ).toBeNull()
+
+    // Custom agent offers Move to another Space… and opens the modal.
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to another Space…" })
+    )
+    flush()
+    expect(moveAgentTarget()?.agent).toEqual(sampleAgent)
+    expect(moveAgentTarget()?.currentKgID).toBe("")
+    closeMoveAgentModal()
+
+    // Read-only Space hides Move to another Space… even for custom agents.
+    canWriteSpace = false
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to another Space…" })
+    ).toBeNull()
+    canWriteSpace = true
   })
 
   it("reports a pin failure when updateThread rejects before advancing pinWriteSequence", async () => {

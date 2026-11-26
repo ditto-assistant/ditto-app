@@ -3,6 +3,7 @@ import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
   bothInferenceEndpoints,
+  canMoveChatAgent,
   isCurrentGraph,
   mergeCandidates,
   moveDestinationGroups,
@@ -91,6 +92,27 @@ describe("resolveEndpointAgent", () => {
     expect(
       resolveEndpointAgent({ id: "ep-2", kgId: "main" }, [agent("a")], "")
     ).toEqual({ status: "no-turns" })
+  })
+})
+
+describe("canMoveChatAgent", () => {
+  it("allows custom chat and endpoint agents, but blocks main, space-main, template, and synthetic containers", () => {
+    expect(canMoveChatAgent(agent("research"))).toBe(true)
+    expect(
+      canMoveChatAgent(agent("ep-agent", { kind: "inference_endpoint" }))
+    ).toBe(true)
+    expect(canMoveChatAgent(agent("main", { kind: "main" }))).toBe(false)
+    expect(canMoveChatAgent(agent("main", { kind: "chat" }))).toBe(false)
+    expect(
+      canMoveChatAgent(agent("main:app_work_u1", { kind: "main" }))
+    ).toBe(false)
+    expect(
+      canMoveChatAgent(agent("main:app_work_u1", { kind: "chat" }))
+    ).toBe(false)
+    expect(canMoveChatAgent(agent("custom-id", { kind: "main" }))).toBe(false)
+    expect(canMoveChatAgent(agent("template-123"))).toBe(false)
+    expect(canMoveChatAgent(agent("other-apps"))).toBe(false)
+    expect(canMoveChatAgent(undefined)).toBe(false)
   })
 })
 

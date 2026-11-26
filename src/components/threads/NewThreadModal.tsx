@@ -84,11 +84,13 @@ export function NewThreadModal() {
     modal.getModalState(ModalId.newThread)?.openingContext === "agent"
   const { focusMainInput } = useComposeContext()
   const {
+    activeThreadId,
     createThread,
     updateThread,
     editingSession,
     setEditingSession,
     setActiveThreadId,
+    sessions,
     sidebarAgents,
   } = useThreads()
   const isEditingChat = () => {
@@ -709,6 +711,22 @@ export function NewThreadModal() {
                 <AgentModelField
                   threadId={session().id}
                   kgId={activeKgID() ?? ""}
+                  onMoved={() => {
+                    const movedAgentId = sessionAgentId(session())
+                    const currentId = activeThreadId()
+                    const currentSession = currentId
+                      ? sessions().find((s) => s.id === currentId)
+                      : undefined
+                    if (
+                      currentId &&
+                      (currentId === session().id ||
+                        currentId === movedAgentId ||
+                        currentSession?.agentId === movedAgentId)
+                    ) {
+                      setActiveThreadId(null)
+                    }
+                    handleClose()
+                  }}
                 />
                 {/* Publishing to anyone on Ditto with a fee per message
                     (DITTO-2182). Renders nothing unless the backend says
