@@ -57,3 +57,15 @@ it("invalidates real org-credit and usage key shapes only for explicitly affecte
     expect(client.getQueryState(key)?.isInvalidated).toBe(false)
   client.clear()
 })
+
+it("honors excluded root query keys when caller already adopted an authoritative response", async () => {
+  const client = new QueryClient()
+  const balanceKey = ["balance", "me"]
+  const autoTopUpKey = ["autoTopUp", "me", "personal"]
+  client.setQueryData(balanceKey, { value: 0 })
+  client.setQueryData(autoTopUpKey, { enabled: true })
+  await invalidateBillingQueries(client, "me", [], { exclude: ["autoTopUp"] })
+  expect(client.getQueryState(balanceKey)?.isInvalidated).toBe(true)
+  expect(client.getQueryState(autoTopUpKey)?.isInvalidated).toBe(false)
+  client.clear()
+})
