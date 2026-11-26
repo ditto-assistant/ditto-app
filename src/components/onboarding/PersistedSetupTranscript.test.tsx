@@ -1,4 +1,5 @@
 import { render, screen } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OnboardingProfile } from "@/api/onboardingProfile"
 import { setTestFlags } from "@/test/featureFlags"
@@ -16,6 +17,17 @@ const profileState = vi.hoisted(() => ({
   profile: undefined as OnboardingProfile | undefined,
   unavailable: false,
   termsAcceptedAt: null as string | null,
+  user: { firstName: "", lastName: "" } as {
+    firstName?: string
+    lastName?: string
+  },
+}))
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    get data() {
+      return profileState.user
+    },
+  }),
 }))
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   useOnboardingProfile: () => ({
@@ -169,5 +181,26 @@ describe("PersistedSetupTranscript", () => {
       "No, I'm good"
     )
     expect(screen.queryByTestId("persisted-inbox-connected")).toBeNull()
+  })
+
+  it("keeps the persisted name exchange when the name step was completed", () => {
+    const queryClient = new QueryClient()
+    profileState.user = { firstName: "Peyton", lastName: "Spencer" }
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      name: "completed",
+      inbox: "skipped",
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <PersistedSetupTranscript />
+      </QueryClientProvider>
+    ))
+    expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
+      "Before we jump in, what should I call you?"
+    )
+    expect(screen.getByTestId("persisted-name-reply")).toHaveTextContent(
+      "Peyton Spencer"
+    )
   })
 })

@@ -160,4 +160,13 @@ describe("updateUserName", () => {
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body).toEqual({ firstName: "José", lastName: "García" })
   })
+
+  it("defaults omitted lastName to empty string for first-name-only updates", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: makeUserResponse() })
+
+    await updateUserName({ firstName: "Peyton" })
+
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body).toEqual({ firstName: "Peyton", lastName: "" })
+  })
 })

@@ -6,8 +6,13 @@
  * more than two parts, while Settings used the full remainder — so the name a
  * Google account arrived with did not survive a round trip through its own app.
  */
+const SHORT_WALLET_DISPLAY_NAME =
+  /^[1-9A-HJ-NP-Za-km-z]{4}…[1-9A-HJ-NP-Za-km-z]{4}$/
+
 function nameParts(displayName: string | null | undefined): string[] {
-  return (displayName ?? "").trim().split(/\s+/).filter(Boolean)
+  const trimmed = (displayName ?? "").trim()
+  if (!trimmed || SHORT_WALLET_DISPLAY_NAME.test(trimmed)) return []
+  return trimmed.split(/\s+/).filter(Boolean)
 }
 
 export function firstNameFromDisplayName(

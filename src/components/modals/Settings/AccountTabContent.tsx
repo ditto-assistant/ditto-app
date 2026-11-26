@@ -289,8 +289,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     const profileLinks = cleanProfileLinks(profileForm.profileLinks)
     const profileDescription = profileForm.profileDescription
 
-    if (!firstName || !lastName) {
-      toast.error(t(msg("Both first and last name are required")))
+    if (!firstName) {
+      toast.error(t(msg("First name is required")))
       return
     }
     // The reason is already showing under the field; send the person there.
@@ -314,8 +314,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     }
 
     const nameChanged =
-      firstName !== displayFirstName(baseline(), props.authDisplayName) ||
-      lastName !== displayLastName(baseline(), props.authDisplayName)
+      firstName !== (baseline().firstName ?? "").trim() ||
+      lastName !== (baseline().lastName ?? "").trim()
     const handleChanged = handle !== currentHandle()
     const profileDetailsChanged =
       profileDescription !== baseline().profileDescription ||
@@ -449,7 +449,6 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             autocomplete="family-name"
             placeholder={t(msg("Last name"))}
             value={profileForm.lastName}
-            required
             class="h-9"
             onInput={(event) => {
               const value = event.currentTarget.value

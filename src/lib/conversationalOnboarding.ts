@@ -38,6 +38,12 @@ export const CONVERSATIONAL_ONBOARDING_MARKER = "chat-consent"
 export const SETUP_APPS_STEP = "apps"
 
 /**
+ * Optional name-capture step recorded by SetupNameStep when an account enters
+ * conversational onboarding without a persisted first name. Gates no chrome.
+ */
+export const SETUP_NAME_STEP = "name"
+
+/**
  * Whether an account belongs in conversational onboarding.
  *
  * - An account that has never accepted any Terms version is new, and is in.

@@ -545,8 +545,7 @@ export const memoryRoutes: SimulatorRoute[] = [
   route("PATCH", "/api/v2/users/:userId/name", ({ body }) => {
     const firstName = textField(body.firstName)
     const lastName = textField(body.lastName)
-    if (!firstName || !lastName)
-      return failure(400, "First and last name are required")
+    if (!firstName) return failure(400, "First name is required")
     simulatorUser.firstName = firstName
     simulatorUser.lastName = lastName
     return simulatorUserResponse()

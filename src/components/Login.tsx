@@ -47,6 +47,7 @@ import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { fetchRegionAnswer } from "@/api/regionStatus"
 import { createUser } from "@/api/createUser"
+import { updateUserName } from "@/api/updateUserName"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { BittensorSignInButton } from "@/components/auth/BittensorSignInButton"
@@ -742,17 +743,36 @@ const LoginForm = (props: LoginFormProps) => {
       localStorage.removeItem("hasSeenTOS")
     }
 
+    const resolvedFirstName =
+      names?.firstName?.trim() || firstNameFromDisplayName(user.displayName)
+    const resolvedLastName = resolvedFirstName
+      ? names?.lastName?.trim() ||
+        (names?.firstName?.trim()
+          ? ""
+          : lastNameFromDisplayName(user.displayName))
+      : ""
+
     const email = user.email
     if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
-        firstName:
-          names?.firstName || firstNameFromDisplayName(user.displayName),
-        lastName: names?.lastName || lastNameFromDisplayName(user.displayName),
+        firstName: resolvedFirstName,
+        lastName: resolvedLastName,
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
+      }
+    } else if (!userResult.ok?.firstName?.trim() && resolvedFirstName) {
+      // AirdropMiddleware creates the users row on GET /api/v2/users/{uid}
+      // before handlePostSocialSignIn runs, so isNewUser can be false even on
+      // first sign-in. Backfill the name whenever the backend row is blank.
+      const updateResult = await updateUserName({
+        firstName: resolvedFirstName,
+        lastName: resolvedLastName,
+      })
+      if (updateResult.err) {
+        console.error("Error syncing user name to backend:", updateResult.err)
       }
     }
 

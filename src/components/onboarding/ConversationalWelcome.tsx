@@ -23,6 +23,7 @@ import {
 } from "./conversationalOnboardingState"
 import { reportSetupWrite } from "./reportSetupWrite"
 import SetupConversation from "./SetupConversation"
+import SetupNameStep, { useSetupNameStep } from "./SetupNameStep"
 import {
   initialSignupEmailChoices,
   SIGNUP_EMAIL_CARD_NOTICE_VERSION,
@@ -66,6 +67,7 @@ export default function ConversationalWelcome(props: {
     reconsent() || terms.tos.status?.ever_accepted === true
   const terms = useAcceptTerms({ updateOnly })
   const patch = usePatchOnboardingProfile()
+  const fallbackNameStep = useSetupNameStep()
   const [newsletter, setNewsletter] = createSignal(false)
   const [openPanel, setOpenPanel] = createSignal<"terms" | "ai" | null>(null)
   const [failedSaves, setFailedSaves] = createSignal(0)
@@ -331,18 +333,21 @@ export default function ConversationalWelcome(props: {
                   <T>I agree</T>
                 </p>
               </div>
-              <div class="ditto-welcome__group">
-                <span
-                  class="ditto-welcome__avatar"
-                  role="img"
-                  aria-label="Ditto"
-                />
-                <div class="ditto-welcome__bubbles">
-                  <p class="ditto-welcome__bubble is-last">
-                    <T>Thanks! Ask me anything to get started.</T>
-                  </p>
+              <SetupNameStep state={fallbackNameStep} />
+              <Show when={!fallbackNameStep.awaiting()}>
+                <div class="ditto-welcome__group">
+                  <span
+                    class="ditto-welcome__avatar"
+                    role="img"
+                    aria-label="Ditto"
+                  />
+                  <div class="ditto-welcome__bubbles">
+                    <p class="ditto-welcome__bubble is-last">
+                      <T>Thanks! Ask me anything to get started.</T>
+                    </p>
+                  </div>
                 </div>
-              </div>
+              </Show>
               <button
                 type="button"
                 class="ditto-welcome__skip"

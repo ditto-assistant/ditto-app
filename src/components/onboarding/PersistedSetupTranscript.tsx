@@ -1,13 +1,16 @@
 import { Show } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
+import { useUser } from "@/hooks/useUser"
 import { T } from "@/i18n"
 import {
   CONVERSATIONAL_ONBOARDING_MARKER,
+  SETUP_NAME_STEP,
   setupStale,
 } from "@/lib/conversationalOnboarding"
 import {
@@ -15,6 +18,7 @@ import {
   onboardingLocalRevision,
 } from "@/lib/onboardingLocalState"
 import { connectedStarterCopy } from "./InboxFirstSetup"
+import { formatUserDisplayName } from "./SetupNameStep"
 import "./conversationalWelcome.css"
 
 /**
@@ -36,6 +40,13 @@ export default function PersistedSetupTranscript() {
   const profile = useOnboardingProfile()
   const tos = useTermsOfService()
   const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+  let userQuery: ReturnType<typeof useUser> | null = null
+  try {
+    useQueryClient()
+    userQuery = useUser()
+  } catch {
+    userQuery = null
+  }
 
   const effective = () => {
     onboardingLocalRevision()
@@ -47,6 +58,9 @@ export default function PersistedSetupTranscript() {
   }
 
   const steps = () => effective().steps
+  const persistedName = () => formatUserDisplayName(userQuery?.data)
+  const showNameExchange = () =>
+    steps()[SETUP_NAME_STEP] === "completed" && persistedName().length > 0
   const shouldShow = () =>
     steps()[CONVERSATIONAL_ONBOARDING_MARKER] === "completed"
   const inboxAnswer = (): "connected" | "declined" | null => {
@@ -93,6 +107,22 @@ export default function PersistedSetupTranscript() {
             <T>I agree</T>
           </p>
         </div>
+
+        <Show when={showNameExchange()}>
+          <div class="ditto-welcome__group">
+            <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+            <div class="ditto-welcome__bubbles">
+              <p class="ditto-welcome__bubble is-last">
+                <T>Before we jump in, what should I call you?</T>
+              </p>
+            </div>
+          </div>
+          <div class="ditto-welcome__reply" data-testid="persisted-name-reply">
+            <p class="ditto-welcome__bubble is-user is-last">
+              {persistedName()}
+            </p>
+          </div>
+        </Show>
 
         <Show
           when={showInboxAsk()}
