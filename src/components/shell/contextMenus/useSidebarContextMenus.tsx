@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { ArrowRightLeft } from "lucide-solid"
 import { getOwner, runWithOwner } from "solid-js"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
 import { FLAG_FOLD_THREADS } from "@/api/features"
@@ -371,9 +372,26 @@ export function useSidebarContextMenus() {
       onShowHistory?: () => void
       onArchive?: () => void
       onNavigate?: () => void
+      onMoved?: () => void
     }
   ) => {
     const deps = getDeps()
+    const canWriteAgentSpace = (): boolean => {
+      const activeKg = deps.activeKgID() ?? ""
+      if (agent.kgId === undefined || agent.kgId === activeKg) {
+        return deps.canWriteSpace()
+      }
+      const queries = deps.queryClient.getQueriesData<{
+        knowledgeGraphs?: readonly AccessibleKnowledgeGraph[]
+      }>({ queryKey: ["accessibleKnowledgeGraphs"] })
+      for (const [, data] of queries) {
+        const match = data?.knowledgeGraphs?.find((g) =>
+          agent.kgId === "" ? g.isMain : g.kgID === agent.kgId
+        )
+        if (match) return match.canWrite
+      }
+      return false
+    }
     const isMain = agent.kind === "main"
     const name = isMain
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
@@ -487,7 +505,7 @@ export function useSidebarContextMenus() {
         icon: () => <BrandIcon name="sliders" />,
         onSelect: () => editAgent(agent, name),
       },
-      ...(canMoveChatAgent(agent) && deps.canWriteSpace()
+      ...(canMoveChatAgent(agent) && canWriteAgentSpace()
         ? [
             {
               kind: "item" as const,
@@ -498,7 +516,7 @@ export function useSidebarContextMenus() {
                 openMoveAgentModal(
                   agent,
                   agent.kgId ?? deps.activeKgID() ?? "",
-                  { onMoved: options?.onNavigate }
+                  { onMoved: options?.onMoved ?? options?.onNavigate }
                 ),
             },
           ]

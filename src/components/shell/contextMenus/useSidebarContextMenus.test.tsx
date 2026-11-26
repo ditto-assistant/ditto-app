@@ -192,13 +192,35 @@ describe("useSidebarContextMenus", () => {
 
   function renderHarness() {
     const queryClient = new QueryClient()
+    queryClient.setQueryData(["accessibleKnowledgeGraphs", "u1"], {
+      knowledgeGraphs: [
+        {
+          alias: "other",
+          kgID: "app_other_u1",
+          isMain: false,
+          canWrite: true,
+        },
+        {
+          alias: "readonly",
+          kgID: "app_ro_u2",
+          isMain: false,
+          canWrite: false,
+        },
+      ],
+    })
     const onOpenApp = vi.fn()
     const onOpenAgent = vi.fn()
     const onNavigateAgent = vi.fn()
+    const onMovedAgent = vi.fn()
     const otherSpaceAgent: ChatAgent = {
       ...sampleAgent,
       id: "agent-other-space",
       kgId: "app_other_u1",
+    }
+    const readOnlySpaceAgent: ChatAgent = {
+      ...sampleAgent,
+      id: "agent-readonly-space",
+      kgId: "app_ro_u2",
     }
 
     function Harness() {
@@ -257,10 +279,23 @@ describe("useSidebarContextMenus", () => {
               menus.openAgentContextMenu(e, otherSpaceAgent, {
                 onOpen: onOpenAgent,
                 onNavigate: onNavigateAgent,
+                onMoved: onMovedAgent,
               })
             }
           >
             Other Space Agent
+          </button>
+          <button
+            type="button"
+            data-testid="readonly-space-agent-btn"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(e, readOnlySpaceAgent, {
+                onOpen: onOpenAgent,
+                onNavigate: onNavigateAgent,
+              })
+            }
+          >
+            Read-only Space Agent
           </button>
           <button
             type="button"
@@ -286,7 +321,13 @@ describe("useSidebarContextMenus", () => {
     ))
     flush()
 
-    return { onOpenApp, onOpenAgent, onNavigateAgent, otherSpaceAgent }
+    return {
+      onOpenApp,
+      onOpenAgent,
+      onNavigateAgent,
+      onMovedAgent,
+      otherSpaceAgent,
+    }
   }
 
   it("marks a connector provider read from the Slack sidebar item context menu", () => {
@@ -445,7 +486,7 @@ describe("useSidebarContextMenus", () => {
   it("offers Move to another Space in right-click menu only for movable agents in writable spaces", () => {
     closeMoveAgentModal()
     canWriteSpace = true
-    const { onNavigateAgent, otherSpaceAgent } = renderHarness()
+    const { onNavigateAgent, onMovedAgent, otherSpaceAgent } = renderHarness()
 
     // Main Ditto must NOT offer Move to another Space…
     fireEvent.contextMenu(screen.getByTestId("main-agent-btn"), {
@@ -472,7 +513,7 @@ describe("useSidebarContextMenus", () => {
     expect(moveAgentTarget()?.onMoved).toBe(onNavigateAgent)
     closeMoveAgentModal()
 
-    // Prefers the agent's own kgId over activeKgID when they differ.
+    // Prefers the agent's own kgId over activeKgID when writable, and forwards explicit onMoved.
     fireEvent.contextMenu(screen.getByTestId("other-space-agent-btn"), {
       clientX: 40,
       clientY: 260,
@@ -484,7 +525,18 @@ describe("useSidebarContextMenus", () => {
     flush()
     expect(moveAgentTarget()?.agent).toEqual(otherSpaceAgent)
     expect(moveAgentTarget()?.currentKgID).toBe("app_other_u1")
+    expect(moveAgentTarget()?.onMoved).toBe(onMovedAgent)
     closeMoveAgentModal()
+
+    // Agent in a read-only Space hides Move even while the active Space is writable.
+    fireEvent.contextMenu(screen.getByTestId("readonly-space-agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to another Space…" })
+    ).toBeNull()
 
     // Read-only Space hides Move to another Space… even for custom agents.
     canWriteSpace = false

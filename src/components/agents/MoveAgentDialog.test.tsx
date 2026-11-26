@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -45,7 +45,11 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 import { MoveAgentDialog, MoveAgentModalHost } from "./MoveAgentDialog"
-import { closeMoveAgentModal, openMoveAgentModal } from "./moveAgentModalState"
+import {
+  closeMoveAgentModal,
+  moveAgentTarget,
+  openMoveAgentModal,
+} from "./moveAgentModalState"
 
 const customAgent: ChatAgent = {
   id: "agent-1",
@@ -207,9 +211,34 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     errorSpy.mockRestore()
   })
 
-  it("navigates back to Main Agent when MoveAgentModalHost moves the active chat's agent", async () => {
+  it("resets the selected destination when a mounted controlled dialog reopens", () => {
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open={open()}
+        onOpenChange={setOpen}
+      />
+    ))
+
+    const confirm = screen.getByTestId("move-agent-confirm")
+    expect(confirm).toBeDisabled()
+    fireEvent.click(screen.getByTestId("move-agent-destination-work"))
+    flush()
+    expect(confirm).not.toBeDisabled()
+
+    setOpen(false)
+    flush()
+    setOpen(true)
+    flush()
+    expect(screen.getByTestId("move-agent-confirm")).toBeDisabled()
+  })
+
+  it("navigates back to Main Agent, invokes caller onMoved, and closes when MoveAgentModalHost moves the active chat's agent", async () => {
+    const onMoved = vi.fn()
     render(() => <MoveAgentModalHost />)
-    openMoveAgentModal(customAgent, "")
+    openMoveAgentModal(customAgent, "", { onMoved })
     flush()
 
     const dest = await screen.findByTestId("move-agent-destination-work")
@@ -219,5 +248,7 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     flush()
 
     await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(onMoved).toHaveBeenCalledWith(workSpace)
+    expect(moveAgentTarget()).toBeNull()
   })
 })

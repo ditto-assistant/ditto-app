@@ -120,11 +120,12 @@ export const MoveAgentDialog: Component<{
         onOpenDestination: () => setActiveGraphAlias(destination.alias),
       })
       .then(() => {
-        props.onOpenChange(false)
         try {
           props.onMoved?.(destination)
         } catch (error) {
           console.error("onMoved handler failed", error)
+        } finally {
+          props.onOpenChange(false)
         }
       })
       .catch(() => {})
@@ -263,7 +264,8 @@ export function MoveAgentModalHost() {
             if (!open) closeMoveAgentModal()
           }}
           onMoved={(destination) => {
-            const moved = current().agent
+            const entry = current()
+            const moved = entry.agent
             const activeId = threads.activeThreadId()
             const activeSession = activeId
               ? threads.sessions().find((s) => s.id === activeId)
@@ -276,7 +278,7 @@ export function MoveAgentModalHost() {
             ) {
               surfaces.openMainAgent()
             }
-            current().onMoved?.(destination)
+            entry.onMoved?.(destination)
           }}
         />
       )}

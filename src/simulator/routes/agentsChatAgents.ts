@@ -123,6 +123,8 @@ export const agentChatAgentRoutes: SimulatorRoute[] = [
         return failure(400, "Main Ditto stays in its own space.")
       if (agent.id.startsWith("template-"))
         return failure(400, "Template agents cannot be moved yet.")
+      if (agent.id === "other-apps")
+        return failure(400, "The Other-apps container cannot be moved.")
       const targetScope = scopeOf(text(body.targetKg))
       if (targetScope === scopeOf(kg) || (targetScope === "" && kg === ""))
         return failure(400, "This agent is already in that space.")
