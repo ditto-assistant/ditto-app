@@ -1522,5 +1522,24 @@ describe("ToolApprovalCard for a Telegram message", () => {
           Array.isArray(arg?.queryKey) && arg.queryKey[0] === "archivedSpaces"
       )
     ).toBe(true)
+
+    const countSpaceInvalidations = () =>
+      invalidateSpy.mock.calls.filter(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) &&
+          arg.queryKey[0] === "accessibleKnowledgeGraphs"
+      ).length
+    expect(countSpaceInvalidations()).toBe(1)
+
+    // Mounting another card instance for the same already-applied Space
+    // approval within the same QueryClient session must not refetch again.
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    flush()
+    await waitFor(() => expect(api.get).toHaveBeenCalled())
+    expect(countSpaceInvalidations()).toBe(1)
   })
 })
