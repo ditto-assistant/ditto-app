@@ -1,6 +1,6 @@
 import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
-import { simulatorChatAgentRows, simulatorSessions } from "./mockChatState"
+import { simulatorSessions } from "./mockChatState"
 import { SIMULATOR_RECIPE_SEED_TIME } from "./simulatorConfig"
 import {
   DOCS_GUIDE_RECIPE_ID,
@@ -447,12 +447,7 @@ function normalizeRecipeKg(userId: string, rawKg: string): string {
 
 function resolveSourceChatKg(userId: string, sessionId: string): string {
   const session = simulatorSessions.find((s) => s.id === sessionId)
-  const agent = session?.agentId
-    ? simulatorChatAgentRows.find((a) => a.id === session.agentId)
-    : undefined
-  const raw = String(
-    session?.kgID ?? session?.metadata?.kgId ?? agent?.kgId ?? ""
-  )
+  const raw = String(session?.kgID ?? session?.metadata?.kgId ?? "")
   return normalizeRecipeKg(userId, raw)
 }
 

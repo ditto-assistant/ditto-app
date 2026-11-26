@@ -1,5 +1,7 @@
 import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { toast } from "@/lib/toast"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
 import type { Automation } from "@/api/automations"
@@ -165,6 +167,7 @@ export const RecipeDetail: Component<{
           ?.goal?.trim() ?? "")
       : ""
   const runs = useRecipeRuns(() => props.recipe.id)
+  const activeGraph = useActiveGraphState()
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
   const preauthorize = usePreauthorizeRecipeStep()
@@ -232,10 +235,16 @@ export const RecipeDetail: Component<{
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
+    const graph = activeGraph()
+    const kgId = recipe().kgId ?? props.recipe.kgId
+    if (kgId === undefined && !graph.ready) {
+      toast.info(t(msg("This space is still loading. Try again.")))
+      return
+    }
     runNow
       .mutate({
         id: props.recipe.id,
-        kgId: recipe().kgId ?? props.recipe.kgId ?? "",
+        kgId: kgId ?? graph.kgID,
         inputs,
       })
       .then((run) => {

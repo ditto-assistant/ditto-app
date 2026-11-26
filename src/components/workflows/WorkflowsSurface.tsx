@@ -330,7 +330,10 @@ const WorkflowsSurface: Component = () => {
     }
     const graph = activeGraph()
     const kgId = listed?.kgId
-    if (kgId === undefined && !graph.ready) return
+    if (kgId === undefined && !graph.ready) {
+      toast.info(t(msg("This space is still loading. Try again.")))
+      return
+    }
     void runRecipe
       .mutate({ id, kgId: kgId ?? graph.kgID })
       .then((run) => openRecipeRun(id, run.id))
