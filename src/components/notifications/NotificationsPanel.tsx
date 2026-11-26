@@ -41,6 +41,7 @@ import {
   type Notification,
   notificationList,
   notificationPreviewText,
+  notificationScopeUserId,
   notificationsPopoverOpen,
   removeNotification,
   runNotificationAction,
@@ -78,6 +79,7 @@ import { msg, useT } from "@/i18n"
 import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { openMCPReconnect } from "@/lib/mcpReconnect"
+import { notificationGraphId } from "@/lib/notificationPresence"
 import {
   errorPrimaryAction,
   formatErrorDetails,
@@ -534,15 +536,22 @@ export const NotificationList: Component<{
     // ThreadProvider, so assigning the URL would reload the whole app and still
     // land on whichever thread was already active.
     if (entry.thread) {
-      const thread = entry.thread
+      // A row stored before the signed-in uid was known keeps the owner's
+      // canonical `user_memories_<uid>` id; ChatFeed scopes Main as "".
+      // Normalize with the uid the store is bound to (even when the directory
+      // has no Main entry), and again when the id matches the Main workspace.
+      const thread = {
+        ...entry.thread,
+        graphId: notificationGraphId(
+          entry.thread.graphId,
+          notificationScopeUserId() || undefined
+        ),
+      }
       const targetWorkspace = workspaceDirectory
         .workspaces()
         .find((workspace) =>
           workspaceMatchesGraphScope(workspace, thread.graphId)
         )
-      // A row stored before the signed-in uid was known keeps the owner's
-      // canonical `user_memories_<uid>` id, which matches the Main workspace
-      // by kg id; ChatFeed scopes Main as "", so request it under that name.
       const target = targetWorkspace?.isMain
         ? { ...thread, graphId: "" }
         : thread

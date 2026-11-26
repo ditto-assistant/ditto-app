@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   resetNotificationsForTest,
+  setNotificationScope,
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import { NotificationList } from "./NotificationsPanel"
@@ -352,6 +353,34 @@ describe("V2 notification navigation", () => {
     )
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainWorkspace)
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "main",
+    })
+  })
+
+  it("opens a canonical-id Main reply when the directory has no Main entry", async () => {
+    setNotificationScope("simulator")
+    upsertNotification({
+      id: "srv:reply-canonical-main-no-directory",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "canonical main without directory",
+      timestamp: Date.now(),
+      thread: { graphId: "user_memories_simulator", sessionId: "main" },
+    })
+    mocks.workspaceError = new Error("offline")
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /canonical main without directory/ })
+    )
+
+    expect(mocks.toastInfo).not.toHaveBeenCalled()
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
     expect(mocks.requestThread).toHaveBeenCalledWith({
       graphId: "",
       sessionId: "main",
