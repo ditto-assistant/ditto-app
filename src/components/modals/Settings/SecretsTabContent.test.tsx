@@ -51,7 +51,7 @@ vi.mock("@/components/shell/AppIcons", () => {
   }
 })
 vi.mock("@/lib/toast", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({

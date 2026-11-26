@@ -12,10 +12,10 @@ import { DittoBackendError } from "@/types/errors"
 import ReplaceRecoveryKitDialog from "./ReplaceRecoveryKitDialog"
 
 const [uid, setUid] = createSignal<string | undefined>("vault-owner")
+const [isPending, setIsPending] = createSignal(false)
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
-  isPending: false,
   track: vi.fn(),
   sendErrorFeedback: vi.fn(),
   toastWarning: vi.fn(),
@@ -47,7 +47,7 @@ vi.mock("@/hooks/useSecrets", () => ({
   useReissueRecoveryKit: () => ({
     mutate: mocks.mutate,
     get isPending() {
-      return mocks.isPending
+      return isPending()
     },
   }),
 }))
@@ -66,7 +66,7 @@ afterEach(() => {
   mocks.track.mockReset()
   mocks.sendErrorFeedback.mockReset()
   mocks.toastWarning.mockReset()
-  mocks.isPending = false
+  setIsPending(false)
   setUid("vault-owner")
 })
 
@@ -240,6 +240,43 @@ describe("ReplaceRecoveryKitDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it("shows the reissued code when initial auth identity resolves while reissue is in flight", async () => {
+    setUid(undefined)
+    let resolveReissue!: (value: {
+      recoveryCode: string
+      issuedAt: string
+    }) => void
+    mocks.mutate.mockReturnValueOnce(
+      new Promise<{ recoveryCode: string; issuedAt: string }>((resolve) => {
+        resolveReissue = resolve
+      })
+    )
+    render(() => <ReplaceRecoveryKitDialog open onClose={vi.fn()} />)
+    flush()
+
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic vault passphrase" },
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Replace recovery kit" })
+    )
+    flush()
+
+    setUid("vault-owner")
+    flush()
+
+    resolveReissue({
+      recoveryCode: freshCode,
+      issuedAt: "2026-11-26T00:00:00Z",
+    })
+    await screen.findByText("Save your new recovery kit")
+    expect(screen.getByTestId("reissued-recovery-code").textContent).toBe(
+      freshCode
+    )
+    expect(mocks.toastWarning).not.toHaveBeenCalled()
+  })
+
   it("warns the user without rendering the stale code if an account switch happens while reissue is pending", async () => {
     let resolveReissue!: (value: {
       recoveryCode: string
@@ -311,5 +348,25 @@ describe("ReplaceRecoveryKitDialog", () => {
     })
     await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledTimes(1))
     expect(screen.queryByTestId("reissued-recovery-code")).toBeNull()
+  })
+
+  it("registers and cleans up the in-flight beforeunload guard as isPending toggles", () => {
+    const dispatchUnload = () => {
+      const event = new Event("beforeunload", { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+
+    render(() => <ReplaceRecoveryKitDialog open onClose={vi.fn()} />)
+    flush()
+    expect(dispatchUnload()).toBe(false)
+
+    setIsPending(true)
+    flush()
+    expect(dispatchUnload()).toBe(true)
+
+    setIsPending(false)
+    flush()
+    expect(dispatchUnload()).toBe(false)
   })
 })
