@@ -210,11 +210,6 @@ const CapsuleCard: Component<{
             disabled={
               props.locked || props.busy || props.capsule.headGeneration <= 0
             }
-            title={
-              props.capsule.headGeneration <= 0
-                ? t(msg("Push a generation before launching a cloud session"))
-                : undefined
-            }
             aria-label={t(msg("Open {{name}} in Ditto Code"), {
               name: props.capsule.name || props.capsule.id,
             })}
@@ -222,6 +217,14 @@ const CapsuleCard: Component<{
             <Cloud class="h-4 w-4" />
             <T>Open in Ditto Code</T>
           </Button>
+          <Show when={props.capsule.headGeneration <= 0}>
+            <span
+              class="self-center text-xs text-muted-foreground"
+              role="status"
+            >
+              <T>Push a generation before launching a cloud session</T>
+            </span>
+          </Show>
           <Button
             size="sm"
             variant="outline"
@@ -254,8 +257,18 @@ const CapsuleCard: Component<{
           when={mirrors().length > 0}
           fallback={
             <span class="text-xs text-muted-foreground">
-              <Show when={status.isSuccess} fallback={<T>Checking mirrors…</T>}>
-                <T>No mirrors recorded yet.</T>
+              <Show
+                when={props.locked}
+                fallback={
+                  <Show
+                    when={status.isSuccess}
+                    fallback={<T>Checking mirrors…</T>}
+                  >
+                    <T>No mirrors recorded yet.</T>
+                  </Show>
+                }
+              >
+                <T>Mirror status unavailable while locked.</T>
               </Show>
             </span>
           }
@@ -703,10 +716,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
             </Button>
             <Button
               onClick={launch}
-              disabled={
-                launchMutation.isPending ||
-                (endpointsQuery.isSuccess && endpoints().length === 0)
-              }
+              disabled={launchMutation.isPending || endpoints().length === 0}
               aria-label={t(msg("Launch cloud session"))}
             >
               <Show

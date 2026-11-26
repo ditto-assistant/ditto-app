@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   capsuleLimit: -1,
   targetsError: false,
   targetsPending: false,
+  endpointsError: false,
   planTier: 3,
   endpoints: [
     { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
@@ -73,13 +74,22 @@ vi.mock("@/hooks/usePlanTierName", () => ({
 }))
 
 vi.mock("@/hooks/useInferenceEndpoints", () => ({
-  useInferenceEndpoints: () => ({
-    isSuccess: true,
-    isPending: false,
-    data: {
-      endpoints: mocks.endpoints,
-    },
-  }),
+  useInferenceEndpoints: () =>
+    mocks.endpointsError
+      ? {
+          isSuccess: false,
+          isPending: false,
+          isError: true,
+          data: undefined,
+        }
+      : {
+          isSuccess: true,
+          isPending: false,
+          isError: false,
+          data: {
+            endpoints: mocks.endpoints,
+          },
+        },
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -135,7 +145,16 @@ vi.mock("@/lib/useDittoQuery", () => ({
       }
     }
     if (name === "teleportCapsuleStatus") {
-      if (options.enabled) mocks.statusEnabledCalls.push(options.enabled())
+      const enabled = options.enabled ? options.enabled() : true
+      if (options.enabled) mocks.statusEnabledCalls.push(enabled)
+      if (!enabled) {
+        return {
+          isSuccess: false,
+          isPending: false,
+          isError: false,
+          data: undefined,
+        }
+      }
       return {
         isSuccess: true,
         isPending: false,
@@ -283,6 +302,7 @@ describe("TeleportTabContent", () => {
     mocks.capsuleLimit = -1
     mocks.targetsError = false
     mocks.targetsPending = false
+    mocks.endpointsError = false
     mocks.planTier = 3
     mocks.endpoints = [
       { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
@@ -360,6 +380,10 @@ describe("TeleportTabContent", () => {
     expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
     expect(screen.getByLabelText("Delete heyditto-stack")).toBeDisabled()
     expect(mocks.statusEnabledCalls).toContain(false)
+    expect(
+      screen.getByText("Mirror status unavailable while locked.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Checking mirrors…")).toBeNull()
   })
 
   it("unlocks actions for Plus/Pro users when the server grants capsule slots", () => {
@@ -380,6 +404,9 @@ describe("TeleportTabContent", () => {
     expect(
       screen.getByLabelText("Open heyditto-stack in Ditto Code")
     ).toBeDisabled()
+    expect(
+      screen.getByText("Push a generation before launching a cloud session")
+    ).toBeInTheDocument()
     expect(screen.getByLabelText("Verify heyditto-stack")).not.toBeDisabled()
   })
 
@@ -392,6 +419,16 @@ describe("TeleportTabContent", () => {
     await screen.findByText(
       /Create an inference endpoint before launching a cloud session/
     )
+    expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
+  })
+
+  it("keeps Launch disabled when the endpoints query fails", async () => {
+    mocks.capsules = [capsule]
+    mocks.endpointsError = true
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    await screen.findByLabelText("Launch cloud session")
     expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
   })
 
