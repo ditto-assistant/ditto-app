@@ -191,7 +191,13 @@ export function useNotificationTapRouter() {
         toast.info(t(msg("Couldn't open that conversation's space")))
         return
       }
-      setActiveGraphAlias(graph.isMain ? "main" : graph.alias)
+      if (graph.isMain) {
+        // ChatFeed scopes Main as "", whatever id the list gives it.
+        setActiveGraphAlias("main")
+        requestThread({ ...target, graphId: "" })
+        return
+      }
+      setActiveGraphAlias(graph.alias)
     }
     requestThread(target)
   }

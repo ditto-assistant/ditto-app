@@ -109,6 +109,25 @@ describe("useNotificationTapRouter turn replies", () => {
     })
   })
 
+  it("opens a reply under Main's scope when the list marks its graph Main", () => {
+    knowledgeGraphs.push({
+      alias: "main-alt",
+      kgID: "main_alt_qa",
+      isMain: true,
+    })
+    try {
+      mountRouter().openNotificationFromData(reply("main_alt_qa", "main"))
+    } finally {
+      knowledgeGraphs.pop()
+    }
+
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "main",
+    })
+  })
+
   it("does not park a reply whose space is not in the graph list", () => {
     mountRouter().openNotificationFromData(reply("app_gone_owner"))
 
