@@ -128,4 +128,37 @@ describe("AccountMergeRequests", () => {
       )
     ).toBeInTheDocument()
   })
+
+  it("uses role-aware target fallbacks for source-role running and failed rows", () => {
+    state.requests = [
+      makeRequest({
+        id: "req-running",
+        status: "running",
+        stage: "data_moved",
+        role: "source",
+        target: { uid: "", email: "", displayName: "" },
+        completedAt: undefined,
+      }),
+      makeRequest({
+        id: "req-failed",
+        status: "failed",
+        stage: "data_moved",
+        errorCode: "finish_failed",
+        role: "source",
+        target: { uid: "", email: "", displayName: "" },
+        completedAt: undefined,
+      }),
+    ]
+    renderRequests()
+    expect(
+      screen.getByText(
+        /Spaces and credits from christian@gmail\.com are moving into the other account\./
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /Spaces and credits are already in the other account\. Try again to finish copying files and deleting christian@gmail\.com\./
+      )
+    ).toBeInTheDocument()
+  })
 })

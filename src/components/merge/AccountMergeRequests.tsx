@@ -223,8 +223,13 @@ function MergeRequestRow(props: {
     }
     sendErrorFeedback(ue, t, WHERE)
   }
-  const sourceLabel = () => accountName(r().source)
-  const targetLabel = () => accountName(r().target)
+  const rawSource = () => accountName(r().source)
+  const sourceText = () =>
+    rawSource() ||
+    (incoming() ? t(msg("the other account")) : t(msg("this account")))
+  const targetText = () =>
+    accountName(r().target) ||
+    (incoming() ? t(msg("this account")) : t(msg("the other account")))
   return (
     <Show
       when={r().status === "pending"}
@@ -239,19 +244,15 @@ function MergeRequestRow(props: {
                   tone="positive"
                   icon={<CircleCheck class="size-4" aria-hidden="true" />}
                   title={
-                    sourceLabel() ? (
+                    rawSource() ? (
                       <T>
-                        Merged <Var name="source">{sourceLabel()}</Var> into{" "}
-                        <Var name="target">
-                          {targetLabel() || t(msg("this account"))}
-                        </Var>
+                        Merged <Var name="source">{rawSource()}</Var> into{" "}
+                        <Var name="target">{targetText()}</Var>
                       </T>
                     ) : (
                       <T>
                         Merged another account into{" "}
-                        <Var name="target">
-                          {targetLabel() || t(msg("this account"))}
-                        </Var>
+                        <Var name="target">{targetText()}</Var>
                       </T>
                     )
                   }
@@ -282,14 +283,9 @@ function MergeRequestRow(props: {
                   r().errorCode === FINISH_FAILED ? (
                     <T>
                       Spaces and credits are already in{" "}
-                      <Var name="target">
-                        {targetLabel() || t(msg("this account"))}
-                      </Var>
-                      . Try again to finish copying files and deleting{" "}
-                      <Var name="source">
-                        {sourceLabel() || t(msg("the other account"))}
-                      </Var>
-                      .
+                      <Var name="target">{targetText()}</Var>. Try again to
+                      finish copying files and deleting{" "}
+                      <Var name="source">{sourceText()}</Var>.
                     </T>
                   ) : (
                     <T>Send feedback so the team can look at what happened.</T>
@@ -327,19 +323,10 @@ function MergeRequestRow(props: {
             title={<T>Finishing the merge</T>}
             description={
               <T>
-                Spaces and credits from{" "}
-                <Var name="source">
-                  {sourceLabel() || t(msg("the other account"))}
-                </Var>{" "}
-                are moving into{" "}
-                <Var name="target">
-                  {targetLabel() || t(msg("this account"))}
-                </Var>
-                . Ditto is copying files, then deletes{" "}
-                <Var name="source">
-                  {sourceLabel() || t(msg("the other account"))}
-                </Var>
-                .
+                Spaces and credits from <Var name="source">{sourceText()}</Var>{" "}
+                are moving into <Var name="target">{targetText()}</Var>. Ditto
+                is copying files, then deletes{" "}
+                <Var name="source">{sourceText()}</Var>.
               </T>
             }
           />
@@ -352,25 +339,15 @@ function MergeRequestRow(props: {
           <SettingsRow
             title={
               <T>
-                Waiting for{" "}
-                <Var name="target">
-                  {targetLabel() || t(msg("the other account"))}
-                </Var>{" "}
-                to approve
+                Waiting for <Var name="target">{targetText()}</Var> to approve
               </T>
             }
             description={
               <>
                 <T>
-                  Ditto deletes{" "}
-                  <Var name="source">
-                    {sourceLabel() || t(msg("this account"))}
-                  </Var>{" "}
-                  after{" "}
-                  <Var name="target">
-                    {targetLabel() || t(msg("the other account"))}
-                  </Var>{" "}
-                  approves. Nothing moves until then.
+                  Ditto deletes <Var name="source">{sourceText()}</Var> after{" "}
+                  <Var name="target">{targetText()}</Var> approves. Nothing
+                  moves until then.
                 </T>{" "}
                 <ExpiresIn at={r().expiresAt} />
               </>

@@ -31,6 +31,12 @@ const GMAIL = {
 }
 
 const state = vi.hoisted(() => ({
+  me: {
+    uid: "uid-simplish",
+    email: "hello@simplish.ai" as string | null,
+    displayName: "Christian Rodwell",
+    photoURL: null,
+  },
   preview: undefined as AccountMergePreview | undefined,
   previewFor: [] as string[],
   targetSpacesByUid: {} as Record<string, { appID: string; name: string }[]>,
@@ -45,7 +51,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ME,
+    user: () => state.me,
     accountSessions: () => state.sessions,
     activeAccountID: () => "default",
     addAccount: vi.fn(async () => {}),
@@ -207,6 +213,7 @@ async function toSpacesStep() {
 }
 
 beforeEach(() => {
+  state.me = { ...ME }
   state.preview = gmailPreview()
   state.previewFor = []
   state.targetSpacesByUid = {}
@@ -807,5 +814,27 @@ describe("AccountMergeWizard", () => {
     expect(screen.getByTestId("merge-accounts-submit")).not.toHaveTextContent(
       "Approve merge"
     )
+  })
+
+  it("includes the target session email when auth.user().email is null", async () => {
+    state.me = { ...ME, email: null }
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ ok: requestFor("running") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-done")).toBeInTheDocument()
+    )
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      targetUid: ME.uid,
+      targetEmail: ME.email,
+    })
   })
 })

@@ -65,6 +65,8 @@ export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "space_merge_encrypted",
   "space_merge_encryption_unavailable",
   "account_merge_encryption_unavailable",
+  "account_merge_status_unavailable",
+  "account_merge_finishing",
 ])
 
 /**

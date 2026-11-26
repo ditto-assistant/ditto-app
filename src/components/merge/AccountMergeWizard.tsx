@@ -360,8 +360,8 @@ export function AccountMergeWizard(props: {
         let changed = false
         const next: Record<string, SpaceChoice> = {}
         for (const [k, choice] of Object.entries(prev)) {
-          if (choice.into !== "main" && !valid.has(choice.into)) {
-            next[k] = { ...choice, into: "main" }
+          if (choice.into !== MERGE_INTO_MAIN && !valid.has(choice.into)) {
+            next[k] = { ...choice, into: MERGE_INTO_MAIN }
             changed = true
           } else {
             next[k] = choice
@@ -503,10 +503,11 @@ export function AccountMergeWizard(props: {
       return
     }
     const target = targetSide()
+    const resolvedTargetEmail = targetIdentity()?.email || target?.user.email
     const targetRef = target
       ? {
           targetUid: target.uid,
-          ...(target.user.email ? { targetEmail: target.user.email } : {}),
+          ...(resolvedTargetEmail ? { targetEmail: resolvedTargetEmail } : {}),
         }
       : { targetEmail: otherIdentity()?.email ?? "" }
     const outcome = await run.mutate({

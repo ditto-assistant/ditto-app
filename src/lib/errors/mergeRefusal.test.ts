@@ -187,13 +187,37 @@ describe("merge error copy", () => {
 
   it("tells the user to refresh when the merge committed but status could not be read", () => {
     const ue = toUserFacingError(
-      backend(500, "account_merge_status_unavailable")
+      new DittoBackendError({
+        status: 500,
+        code: "account_merge_status_unavailable",
+        action: "retry",
+        retryable: true,
+        message: "internal",
+        ref: "ref-status-unavailable",
+      })
     )
     expect(ue.title).toBe(
       "The merge went through, but its status couldn't be loaded"
     )
     expect(ue.message).toContain("Refresh")
+    expect(ue.action).toBeUndefined()
     expect(ue.retryable).toBe(false)
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("pins account_merge_finishing to wait even when backend flags disagree", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 409,
+        code: "account_merge_finishing",
+        action: "fix_input",
+        retryable: false,
+        message: "internal",
+        ref: "ref-finishing",
+      })
+    )
+    expect(ue.action).toBe("wait")
+    expect(ue.retryable).toBe(true)
     expect(ue.reportable).toBe(false)
   })
 
