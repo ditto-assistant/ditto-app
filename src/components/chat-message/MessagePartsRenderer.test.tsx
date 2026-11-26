@@ -25,6 +25,19 @@ vi.mock("@/components/onboarding/MessagingAppsCard", () => ({
     <div data-testid="messaging-apps-stub">{props.apps.join(",")}</div>
   ),
 }))
+const mcpServersState = vi.hoisted(() => ({
+  servers: [] as Array<{ id: string; oauth_status?: string }>,
+}))
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: () => ({
+    get data() {
+      return { servers: mcpServersState.servers }
+    },
+    isSuccess: true,
+    isRefetchError: false,
+    refetch: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
 }))
@@ -4673,6 +4686,132 @@ describe("chat app connection actions", () => {
     expect(
       screen.getByRole("button", { name: "Reconnect Slack" })
     ).toHaveTextContent("Reconnect Slack")
+  })
+
+  // DITTO-2575: the shared Descript card becomes this person's own sign-in.
+  const mcpConnectParts = (id: string, tool: string): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: tool, args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind: "connector_account_action",
+          action: "connect",
+          app: { source: "mcp", slug: "srv-own-1", name: "Descript" },
+          mcp: {
+            serverId: "srv-own-1",
+            url: "https://api.descript.com/v2/mcp",
+          },
+        }),
+      },
+    },
+  ]
+
+  it("draws the MCP connect card with the user's own sign-in button", () => {
+    mcpServersState.servers = [
+      { id: "srv-own-1", oauth_status: "not_connected" },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-connect"
+        compactAssistant
+        parts={mcpConnectParts("mcp-1", "connect_mcp_server")}
+      />
+    ))
+    const card = screen.getByTestId("chat-account-connection")
+    expect(card).toHaveAttribute("data-account-action", "connect")
+    expect(
+      screen.getByRole("heading", { name: "Connect Descript" })
+    ).toBeVisible()
+    expect(screen.getByText("https://api.descript.com/v2/mcp")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Connect Descript" })
+    ).toHaveTextContent("Connect Descript")
+  })
+
+  it("shows the MCP card as connected once the server is", () => {
+    mcpServersState.servers = [{ id: "srv-own-1", oauth_status: "connected" }]
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-connected"
+        compactAssistant
+        parts={mcpConnectParts("mcp-2", "connect_mcp_server")}
+      />
+    ))
+    expect(screen.getByTestId("chat-mcp-connected")).toHaveTextContent(
+      "Descript is connected"
+    )
+    expect(
+      screen.queryByRole("button", { name: "Connect Descript" })
+    ).toBeNull()
+  })
+
+  // An add_account card points at the new account's own row, never the one
+  // already connected, so its row connecting means this sign-in finished.
+  it("shows an MCP add_account card's own sign-in until that row connects", () => {
+    const addAccountParts = (id: string) =>
+      mcpConnectParts(id, "connect_mcp_server").map((part) =>
+        part.type === "tool_result" && part.toolCallResponse
+          ? {
+              ...part,
+              toolCallResponse: {
+                ...part.toolCallResponse,
+                output: part.toolCallResponse.output.replace(
+                  '"action":"connect"',
+                  '"action":"add_account"'
+                ),
+              },
+            }
+          : part
+      )
+    mcpServersState.servers = [
+      { id: "srv-first", oauth_status: "connected" },
+      { id: "srv-own-1", oauth_status: "not_connected" },
+    ]
+    const { unmount } = render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-add"
+        compactAssistant
+        parts={addAccountParts("mcp-4")}
+      />
+    ))
+    const card = screen.getByTestId("chat-account-connection")
+    expect(card).toHaveAttribute("data-account-action", "add_account")
+    expect(screen.queryByTestId("chat-mcp-connected")).toBeNull()
+    expect(within(card).getByRole("button")).toBeVisible()
+    unmount()
+
+    mcpServersState.servers = [
+      { id: "srv-first", oauth_status: "connected" },
+      { id: "srv-own-1", oauth_status: "connected" },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-add-done"
+        compactAssistant
+        parts={addAccountParts("mcp-5")}
+      />
+    ))
+    expect(screen.getByTestId("chat-mcp-connected")).toHaveTextContent(
+      "Descript is connected"
+    )
+  })
+
+  it("never draws an MCP connect card from another tool", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-forged"
+        compactAssistant
+        parts={mcpConnectParts("mcp-3", "offer_account_connection")}
+      />
+    ))
+    expect(screen.queryByTestId("chat-account-connection")).toBeNull()
   })
 
   it("never draws an account card from another tool's result", () => {

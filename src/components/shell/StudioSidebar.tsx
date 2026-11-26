@@ -296,6 +296,15 @@ function StudioDesktopSidebar(props: {
             <span>{configurationExitLabel()}</span>
           </button>
         </Show>
+        <Show
+          when={
+            settingsActive() && !props.collapsed && chrome.shows("workspace")
+          }
+        >
+          <div class="studio-settings-space">
+            <SidebarSpaceSwitcher />
+          </div>
+        </Show>
         {/* Folded, the rail carries the sections (one tablist, one set of
             tab ids). */}
         <Show when={settingsActive() && !props.collapsed}>

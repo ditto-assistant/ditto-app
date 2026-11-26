@@ -8,8 +8,10 @@ import {
   Match,
   onCleanup,
   Show,
+  snapshot,
   Switch,
 } from "solid-js"
+import { deepData, queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
 import type { OnboardingCredits } from "@/api/onboardingProfile"
@@ -97,10 +99,11 @@ export default function AppsStep(props: {
   // Suspense boundary and tear the whole screen down on a background refetch.
   const [singleApps, setSingleApps] = createSignal<ComposioApp[]>([])
   createEffect(
-    (): ComposioApp[] =>
-      singles.isSuccess
-        ? (singles.data?.pages.flatMap((page) => page.apps) ?? [])
-        : [],
+    (): ComposioApp[] => {
+      if (!singles.isSuccess) return []
+      const data = deepData(queryData(singles))
+      return data ? snapshot(data).pages.flatMap((page) => page.apps) : []
+    },
     (apps) => {
       setSingleApps(apps)
     }

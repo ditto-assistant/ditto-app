@@ -6,6 +6,8 @@ import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
 import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
 import { customizeAgentTarget } from "@/components/agents/customizeAgentModalState"
+import { MoveAgentModalHost } from "@/components/agents/MoveAgentDialog"
+import { moveAgentTarget } from "@/components/agents/moveAgentModalState"
 import { localHeaderSession } from "@/desktop/local-chat-state"
 import {
   createEffect,
@@ -913,6 +915,9 @@ export default function Shell(props: ShellProps) {
       <Show when={customizeAgentTarget()}>
         <CustomizeAgentModal />
       </Show>
+      <Show when={moveAgentTarget()}>
+        <MoveAgentModalHost />
+      </Show>
     </ShellNavigationContext>
   )
 }
@@ -1235,16 +1240,18 @@ function ShellHeader(props: {
   const customizedMainBot = createMemo(() => {
     if (!isThread() || connectorSession() || activeBot()) return undefined
     const threadId = activeThreadId()
-    if (!threadId) return undefined
     const scopeKg = activeKgID() || ""
     const main = sidebarAgents().find(
-      (agent) => agent.kind === "main" && (agent.kgId || "") === scopeKg
+      (agent) =>
+        (agent.kgId || "") === scopeKg &&
+        (agent.kind === "main" || (!!scopeKg && agent.id === `main:${scopeKg}`))
     )
-    return main &&
-      isBotMainThread(main, threadId) &&
-      storedPixelLook(main.metadata.avatar)
-      ? main
-      : undefined
+    if (!main || !storedPixelLook(main.metadata.avatar)) return undefined
+    const matchesMainThread =
+      !threadId ||
+      (scopeKg ? threadId === `main:${scopeKg}` : threadId === "main") ||
+      isBotMainThread(main, threadId)
+    return matchesMainThread ? main : undefined
   })
   const headerTitle = createMemo(() => {
     if (localHeaderSession()) return localHeaderSession()!.title

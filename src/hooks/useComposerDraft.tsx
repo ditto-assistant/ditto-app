@@ -7,6 +7,7 @@ import {
   createSignal,
   onCleanup,
   onSettled,
+  snapshot,
   untrack,
 } from "solid-js"
 import {
@@ -334,7 +335,7 @@ export function useComposerDraft(
     return {
       prompt: data.prompt,
       updatedAt: data.updatedAt ?? 0,
-      ...(data.metadata ? { meta: data.metadata as DraftMeta } : {}),
+      ...(data.metadata ? { meta: snapshot(data.metadata) as DraftMeta } : {}),
     }
   })
 

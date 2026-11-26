@@ -41,7 +41,8 @@ import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
   APP_LABELS,
-  PERSONAL_MAIN_AGENT,
+  isMainAgentActiveThread,
+  mainThreadIdOf,
   setSidebarDrill,
   useAgentPaneDirectory,
   workingAgentIds,
@@ -87,8 +88,8 @@ export default function StudioRail(props: {
   return (
     <nav class="studio-rail" aria-label={t(msg("Collapsed sidebar"))}>
       <div class="studio-rail__tools">
-        {/* The space heads its agents here too. */}
-        <Show when={props.space && !settingsActive()}>
+        {/* The active space stays switchable on the rail across chat and Settings. */}
+        <Show when={props.space}>
           <div class="studio-rail__space">{props.space}</div>
         </Show>
         <RailItem
@@ -143,16 +144,16 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
   const { directory, agents, primary } = pane
   const working = createMemo(() => {
     const main = primary()
+    const list = agents()
     return workingAgentIds(
       streamingThreadIds(),
       threads.sessions(),
-      main === PERSONAL_MAIN_AGENT ? [main, ...agents()] : agents(),
+      main && !list.includes(main) ? [main, ...list] : list,
       threadAgentId
     )
   })
 
-  const mainThreadOf = (agent: ChatAgent): string =>
-    agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
+  const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   // The same rule as the pane's rows, so the rail marks the same agent.
   const isActive = (agent: ChatAgent): boolean => {
     if (
@@ -164,7 +165,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     if (mainSurface() !== "chat") return false
     const active = threads.activeThreadId()
     return agent.kind === "main"
-      ? active === null || active === "main" || active === agent.mainThreadId
+      ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {

@@ -284,12 +284,18 @@ export function applyUpdatedChatAgentToCache(
   updated: ChatAgent
 ): void {
   const targetKg = updated.kgId || ""
+  const isMain =
+    updated.kind === "main" || (!!targetKg && updated.id === `main:${targetKg}`)
+  const normalizedUpdated: ChatAgent =
+    isMain && updated.kind !== "main" ? { ...updated, kind: "main" } : updated
 
   const matchesAgent = (candidate: ChatAgent): boolean => {
     if ((candidate.kgId || "") !== targetKg) return false
     return (
-      candidate.id === updated.id ||
-      (updated.kind === "main" && candidate.kind === "main")
+      candidate.id === normalizedUpdated.id ||
+      (isMain &&
+        (candidate.kind === "main" ||
+          (!!targetKg && candidate.id === `main:${targetKg}`)))
     )
   }
 
@@ -297,11 +303,12 @@ export function applyUpdatedChatAgentToCache(
     matchesAgent(candidate)
       ? {
           ...candidate,
-          name: updated.name,
-          status: updated.status,
-          pinned: updated.pinned,
-          metadata: updated.metadata,
-          updatedAt: updated.updatedAt ?? candidate.updatedAt,
+          kind: isMain ? "main" : candidate.kind,
+          name: normalizedUpdated.name,
+          status: normalizedUpdated.status,
+          pinned: normalizedUpdated.pinned,
+          metadata: normalizedUpdated.metadata,
+          updatedAt: normalizedUpdated.updatedAt ?? candidate.updatedAt,
         }
       : candidate
 
@@ -309,14 +316,14 @@ export function applyUpdatedChatAgentToCache(
     const sessionKg = session.kgID ?? queryKg
     if ((sessionKg || "") !== targetKg) return session
     const isMainMatch =
-      session.id === updated.mainThreadId ||
-      session.id === updated.id ||
-      (updated.kind === "main" &&
+      session.id === normalizedUpdated.mainThreadId ||
+      session.id === normalizedUpdated.id ||
+      (isMain &&
         (targetKg === ""
           ? session.id === "main"
           : session.id === `main:${targetKg}`))
     if (!isMainMatch) return session
-    return { ...session, title: updated.name }
+    return { ...session, title: normalizedUpdated.name }
   }
 
   for (const query of queryClient.getQueryCache().findAll({
@@ -336,12 +343,13 @@ export function applyUpdatedChatAgentToCache(
       })
       return { ...page, agents }
     })
-    if (!found && updated.kind === "main") {
-      // Fresh accounts where Main was virtual until its first customize write:
-      // insert the newly materialized Main into the first page immediately.
+    if (!found && isMain) {
+      // Fresh accounts or fresh Spaces where Main was virtual until its first
+      // customize write: insert the newly materialized Main into the first page
+      // immediately.
       pages[0] = {
         ...pages[0]!,
-        agents: [updated, ...pages[0]!.agents],
+        agents: [normalizedUpdated, ...pages[0]!.agents],
         ...(typeof pages[0]!.agentsTotal === "number"
           ? { agentsTotal: pages[0]!.agentsTotal + 1 }
           : {}),
@@ -391,7 +399,7 @@ export function applyUpdatedChatAgentToCache(
             lane !== "unread" &&
             index === 0 &&
             !hasMain &&
-            updated.kind === "main" &&
+            isMain &&
             Array.isArray(agents)
           return {
             ...page,
@@ -407,7 +415,7 @@ export function applyUpdatedChatAgentToCache(
                     ),
                   }
                 : page.pinned,
-            agents: insertMain ? [updated, ...agents] : agents,
+            agents: insertMain ? [normalizedUpdated, ...agents] : agents,
             ...(insertMain && typeof page.agentsTotal === "number"
               ? { agentsTotal: page.agentsTotal + 1 }
               : {}),
@@ -647,6 +655,10 @@ async function invalidateAfterAgentMove(
     AGENT_TRANSFERS_QUERY_KEY,
     INFERENCE_ENDPOINTS_QUERY_KEY,
     INFERENCE_KEYS_QUERY_KEY,
+    "chat-sections",
+    "agentModel",
+    "agent-projects",
+    "recipes",
     "sessions",
     "conversations",
   ]) {
@@ -690,18 +702,35 @@ export function useMoveChatAgent() {
       input: MoveChatAgentInput
       /** The agent's CURRENT graph (omit for personal main). */
       kg?: string
+      destinationLabel?: string
+      onOpenDestination?: () => void
     }): Promise<ChatAgentMoveResult> =>
       unwrap(
         await moveChatAgent(vars.agentId, vars.input, vars.kg),
         "Failed to move agent"
       ),
-    onSuccess: (result) => {
-      invalidateAfterAgentMove(queryClient)
+    onSuccess: async (result, vars) => {
+      await invalidateAfterAgentMove(queryClient)
       const detail = moveSummaryText(result.moved, t)
-      toast.success(
-        detail
+      const space = vars.destinationLabel?.trim()
+      const message = space
+        ? detail
+          ? t(msg("Moved to {{space}}: {{detail}}"), { space, detail })
+          : t(msg("Moved to {{space}}"), { space })
+        : detail
           ? t(msg("Agent moved: {{detail}}"), { detail })
           : t(msg("Agent moved"))
+      toast.success(
+        message,
+        vars.onOpenDestination
+          ? {
+              duration: 8_000,
+              action: {
+                label: t(msg("Open Space")),
+                onClick: vars.onOpenDestination,
+              },
+            }
+          : undefined
       )
     },
     onError: (error: Error) => {

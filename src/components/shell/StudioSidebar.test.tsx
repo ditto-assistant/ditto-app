@@ -221,6 +221,17 @@ vi.mock("@/hooks/activeGraphParam", () => ({
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => undefined,
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    status: "main" as const,
+    label: "Personal Space",
+    canWrite: true,
+    canAdminister: true,
+    owned: true,
+    mode: "personal" as const,
+    ready: true,
+  }),
 }))
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   useChatAgentDirectory: () => ({
@@ -953,5 +964,24 @@ describe("mobile pane omits deprecated Home row", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ditto home" }))
     expect(mocks.openMainAgent).toHaveBeenCalledTimes(1)
     expect(onNavigate).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows the space switcher in the desktop Settings sidebar and collapsed rail", () => {
+    mocks.surface = "settings"
+    const { unmount } = render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    expect(
+      within(pane).getByRole("heading", { name: "Settings" })
+    ).toBeVisible()
+    expect(
+      within(pane).getByRole("button", { name: "Personal Space" })
+    ).toBeVisible()
+    unmount()
+
+    render(() => <StudioSidebar collapsed rail />)
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    expect(
+      within(rail).getByRole("button", { name: "Personal Space" })
+    ).toBeVisible()
   })
 })
