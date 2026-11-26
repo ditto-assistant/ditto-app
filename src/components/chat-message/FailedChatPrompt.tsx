@@ -85,6 +85,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       isProviderCreditFailure()
   )
   const providerAuthFailure = createMemo(() => {
+    if (isOutOfCreditsFailure() || isProviderCreditFailure()) return false
     const error =
       `${props.message.code ?? ""} ${props.message.error}`.toLowerCase()
     return /\b401\b|invalid[_ ]api[_ ]key|invalid_api_key|provider_auth|unauthorized/.test(
@@ -122,10 +123,10 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     if (copied) toast.success(t(msg("Error details copied")))
   }
   const failureTitle = createMemo(() => {
-    if (providerAuthFailure())
-      return t(msg("Provider connection needs attention"))
     if (isOutOfCreditsFailure()) return t(msg("You're out of credits"))
     if (isProviderCreditFailure()) return t(msg("Provider credits needed"))
+    if (providerAuthFailure())
+      return t(msg("Provider connection needs attention"))
     if (props.message.code === "generation_failed")
       return t(msg("Response failed"))
     return t(msg("Message needs attention"))
@@ -217,24 +218,24 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
               </Show>
 
               <p class="chat-failed-turn-explanation text-sm leading-relaxed text-muted-foreground">
-                {providerAuthFailure()
+                {isOutOfCreditsFailure()
                   ? t(
                       msg(
-                        "{{provider}} rejected the API key. Your message is saved. Review the key or choose another model before retrying."
-                      ),
-                      { provider: providerName() }
+                        "Add credits, upgrade your plan, or connect your own API key to keep going. Your message is saved and ready to retry."
+                      )
                     )
-                  : isOutOfCreditsFailure()
+                  : isProviderCreditFailure()
                     ? t(
                         msg(
-                          "Add credits, upgrade your plan, or connect your own API key to keep going. Your message is saved and ready to retry."
+                          "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
                         )
                       )
-                    : isProviderCreditFailure()
+                    : providerAuthFailure()
                       ? t(
                           msg(
-                            "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
-                          )
+                            "{{provider}} rejected the API key. Your message is saved. Review the key or choose another model before retrying."
+                          ),
+                          { provider: providerName() }
                         )
                       : failure().message}
               </p>

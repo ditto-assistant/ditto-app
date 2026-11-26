@@ -1,1 +1,174 @@
-{"commandId":"cmd_hr75wudh75tm","cwd":".","exitCode":0,"finishedAt":"2026-11-26T10:43:03.126Z","launcherFailed":false,"noticedMs":1,"oomKilled":false,"signal":null,"startMs":1,"startedAt":"2026-11-26T10:43:03.005Z","stderr":"","stderrTruncated":false,"stdout":"import { beforeEach, describe, expect, it, vi } from \"vitest\"\nimport {\n  type ChatSocketEvent,\n  ChatSocketEventSchema,\n  threadTopic,\n  userTopic,\n} from \"@/api/chatSocket\"\nimport type { TranslateFn } from \"@/i18n\"\n\nconst toastErrorMock = vi.fn()\nconst fileErrorNotificationMock = vi.fn()\nconst requestSettingsMock = vi.fn()\nconst openProviderKeysMock = vi.fn()\nconst toggleNotificationsPopoverMock = vi.fn()\n\nvi.mock(\"@/lib/toast\", () => ({\n  toast: {\n    error: (...args: unknown[]) => toastErrorMock(...args),\n  },\n}))\n\nvi.mock(\"@/lib/errors\", async (importOriginal) => {\n  const actual = await importOriginal<typeof import(\"@/lib/errors\")>()\n  return {\n    ...actual,\n    fileErrorNotification: (...args: unknown[]) =>\n      fileErrorNotificationMock(...args),\n  }\n})\n\nvi.mock(\"@/hooks/useHomeScreen\", () => ({\n  requestSettings: (...args: unknown[]) => requestSettingsMock(...args),\n}))\n\nvi.mock(\"@/lib/providerKeys\", () => ({\n  openProviderKeys: (...args: unknown[]) => openProviderKeysMock(...args),\n}))\n\nvi.mock(\n  \"@/components/notifications/notificationList\",\n  async (importOriginal) => {\n    const actual =\n      await importOriginal<\n        typeof import(\"@/components/notifications/notificationList\")\n      >()\n    return {\n      ...actual,\n      toggleNotificationsPopover: (...args: unknown[]) =>\n        toggleNotificationsPopoverMock(...args),\n    }\n  }\n)\n\nimport { surfaceFailedMessageEvent } from \"./ChatSocketContext\"\n\nconst uid = \"self-uid\"\nconst t: TranslateFn = (key) => key\n\nfunction failedFrame(overrides: Record<string, unknown> = {}): ChatSocketEvent {\n  return ChatSocketEventSchema.parse({\n    type: \"message\",\n    topic: userTopic(uid),\n    id: \"msg-1\",\n    messageID: \"msg-1\",\n    status: \"failed\",\n    authorUID: uid,\n    code: \"wallet_funds_exhausted\",\n    failedAt: new Date().toISOString(),\n    ...overrides,\n  })\n}\n\nfunction progressFrame(\n  status: \"queued\" | \"running\",\n  overrides: Record<string, unknown> = {}\n): ChatSocketEvent {\n  return ChatSocketEventSchema.parse({\n    type: \"message\",\n    topic: threadTopic(uid, \"thread-1\"),\n    id: \"msg-1\",\n    messageID: \"msg-1\",\n    status,\n    authorUID: uid,\n    ...overrides,\n  })\n}\n\ndescribe(\"surfaceFailedMessageEvent\", () => {\n  beforeEach(() => {\n    toastErrorMock.mockReset()\n    fileErrorNotificationMock.mockReset()\n    requestSettingsMock.mockReset()\n    openProviderKeysMock.mockReset()\n    toggleNotificationsPopoverMock.mockReset()\n  })\n\n  it(\"attaches Add credits and Connect API key actions for out-of-credits failures\", () => {\n    const seen = new Set<string>()\n    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)\n\n    expect(toastErrorMock).toHaveBeenCalledTimes(1)\n    const [title, options] = toastErrorMock.mock.calls[0] as [\n      string,\n      {\n        description?: string\n        action?: { label: string; onClick: () => void }\n        cancel?: { label: string; onClick: () => void }\n      },\n    ]\n    expect(title).toBe(\"Message not sent\")\n    expect(options.action?.label).toBe(\"Add credits\")\n    expect(options.cancel?.label).toBe(\"Connect API key\")\n\n    options.action?.onClick()\n    expect(toggleNotificationsPopoverMock).toHaveBeenCalledWith(false)\n    expect(requestSettingsMock).toHaveBeenCalledWith(\"usage\")\n\n    options.cancel?.onClick()\n    expect(openProviderKeysMock).toHaveBeenCalledTimes(1)\n\n    expect(fileErrorNotificationMock).toHaveBeenCalledTimes(1)\n    const [, notifOpts] = fileErrorNotificationMock.mock.calls[0] as [\n      unknown,\n      { actions?: Array<{ id: string; label: string; role: string }> },\n    ]\n    expect(notifOpts.actions?.map((a) => a.id)).toEqual([\n      \"add_credits\",\n      \"connect_api_key\",\n    ])\n  })\n\n  it(\"does not let a thread-topic progress frame re-arm a duplicate failure toast\", () => {\n    const seen = new Set<string>()\n\n    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)\n    surfaceFailedMessageEvent(progressFrame(\"queued\"), uid, seen, t)\n    surfaceFailedMessageEvent(progressFrame(\"running\"), uid, seen, t)\n    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)\n\n    expect(toastErrorMock).toHaveBeenCalledTimes(1)\n    expect(fileErrorNotificationMock).toHaveBeenCalledTimes(1)\n  })\n\n  it(\"does not let another author's progress frame re-arm the toast\", () => {\n    const seen = new Set<string>()\n\n    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)\n    surfaceFailedMessageEvent(\n      progressFrame(\"queued\", { topic: userTopic(uid), authorUID: \"other\" }),\n      uid,\n      seen,\n      t\n    )\n    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)\n\n    expect(toastErrorMock).toHaveBeenCalledTimes(1)\n  })\n\n  it(\"re-arms the failure toast when the author retries on their user topic\", () => {\n    const seen = new Set<string>()\n\n    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)\n    surfaceFailedMessageEvent(\n      progressFrame(\"queued\", { topic: userTopic(uid), authorUID: uid }),\n      uid,\n      seen,\n      t\n    )\n    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)\n\n    expect(toastErrorMock).toHaveBeenCalledTimes(2)\n    expect(fileErrorNotificationMock).toHaveBeenCalledTimes(2)\n  })\n})\n","stdoutTruncated":false,"success":true,"timedOut":false}
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  type ChatSocketEvent,
+  ChatSocketEventSchema,
+  threadTopic,
+  userTopic,
+} from "@/api/chatSocket"
+import type { TranslateFn } from "@/i18n"
+
+const toastErrorMock = vi.fn()
+const fileErrorNotificationMock = vi.fn()
+const requestSettingsMock = vi.fn()
+const openProviderKeysMock = vi.fn()
+const toggleNotificationsPopoverMock = vi.fn()
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    error: (...args: unknown[]) => toastErrorMock(...args),
+  },
+}))
+
+vi.mock("@/lib/errors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/errors")>()
+  return {
+    ...actual,
+    fileErrorNotification: (...args: unknown[]) =>
+      fileErrorNotificationMock(...args),
+  }
+})
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: (...args: unknown[]) => requestSettingsMock(...args),
+}))
+
+vi.mock("@/lib/providerKeys", () => ({
+  openProviderKeys: (...args: unknown[]) => openProviderKeysMock(...args),
+}))
+
+vi.mock(
+  "@/components/notifications/notificationList",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/components/notifications/notificationList")
+      >()
+    return {
+      ...actual,
+      toggleNotificationsPopover: (...args: unknown[]) =>
+        toggleNotificationsPopoverMock(...args),
+    }
+  }
+)
+
+import { surfaceFailedMessageEvent } from "./ChatSocketContext"
+
+const uid = "self-uid"
+const t: TranslateFn = (key) => key
+
+function failedFrame(overrides: Record<string, unknown> = {}): ChatSocketEvent {
+  return ChatSocketEventSchema.parse({
+    type: "message",
+    topic: userTopic(uid),
+    id: "msg-1",
+    messageID: "msg-1",
+    status: "failed",
+    authorUID: uid,
+    code: "wallet_funds_exhausted",
+    failedAt: new Date().toISOString(),
+    ...overrides,
+  })
+}
+
+function progressFrame(
+  status: "queued" | "running",
+  overrides: Record<string, unknown> = {}
+): ChatSocketEvent {
+  return ChatSocketEventSchema.parse({
+    type: "message",
+    topic: threadTopic(uid, "thread-1"),
+    id: "msg-1",
+    messageID: "msg-1",
+    status,
+    authorUID: uid,
+    ...overrides,
+  })
+}
+
+describe("surfaceFailedMessageEvent", () => {
+  beforeEach(() => {
+    toastErrorMock.mockReset()
+    fileErrorNotificationMock.mockReset()
+    requestSettingsMock.mockReset()
+    openProviderKeysMock.mockReset()
+    toggleNotificationsPopoverMock.mockReset()
+  })
+
+  it("attaches Add credits and Connect API key actions for out-of-credits failures", () => {
+    const seen = new Set<string>()
+    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
+
+    expect(toastErrorMock).toHaveBeenCalledTimes(1)
+    const [title, options] = toastErrorMock.mock.calls[0] as [
+      string,
+      {
+        description?: string
+        action?: { label: string; onClick: () => void }
+        cancel?: { label: string; onClick: () => void }
+      },
+    ]
+    expect(title).toBe("Message not sent")
+    expect(options.action?.label).toBe("Add credits")
+    expect(options.cancel?.label).toBe("Connect API key")
+
+    options.action?.onClick()
+    expect(toggleNotificationsPopoverMock).toHaveBeenCalledWith(false)
+    expect(requestSettingsMock).toHaveBeenCalledWith("usage")
+
+    options.cancel?.onClick()
+    expect(openProviderKeysMock).toHaveBeenCalledTimes(1)
+
+    expect(fileErrorNotificationMock).toHaveBeenCalledTimes(1)
+    const [, notifOpts] = fileErrorNotificationMock.mock.calls[0] as [
+      unknown,
+      { actions?: Array<{ id: string; label: string; role: string }> },
+    ]
+    expect(notifOpts.actions?.map((a) => a.id)).toEqual([
+      "add_credits",
+      "connect_api_key",
+    ])
+  })
+
+  it("does not let a thread-topic progress frame re-arm a duplicate failure toast", () => {
+    const seen = new Set<string>()
+
+    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
+    surfaceFailedMessageEvent(progressFrame("queued"), uid, seen, t)
+    surfaceFailedMessageEvent(progressFrame("running"), uid, seen, t)
+    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
+
+    expect(toastErrorMock).toHaveBeenCalledTimes(1)
+    expect(fileErrorNotificationMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not let another author's progress frame re-arm the toast", () => {
+    const seen = new Set<string>()
+
+    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
+    surfaceFailedMessageEvent(
+      progressFrame("queued", { topic: userTopic(uid), authorUID: "other" }),
+      uid,
+      seen,
+      t
+    )
+    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
+
+    expect(toastErrorMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("re-arms the failure toast when the author retries on their user topic", () => {
+    const seen = new Set<string>()
+
+    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
+    surfaceFailedMessageEvent(
+      progressFrame("queued", { topic: userTopic(uid), authorUID: uid }),
+      uid,
+      seen,
+      t
+    )
+    surfaceFailedMessageEvent(failedFrame(), uid, seen, t)
+
+    expect(toastErrorMock).toHaveBeenCalledTimes(2)
+    expect(fileErrorNotificationMock).toHaveBeenCalledTimes(2)
+  })
+})

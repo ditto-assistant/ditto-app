@@ -229,6 +229,41 @@ describe("FailedChatPrompt", () => {
     }
   )
 
+  it("keeps out-of-credits classification authoritative even when raw error text mentions 401/unauthorized", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "wallet_funds_exhausted",
+          error: "HTTP 401 unauthorized upstream text",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByText("You're out of credits")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Add credits, upgrade your plan, or connect your own API key to keep going. Your message is saved and ready to retry."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Provider connection needs attention")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Manage API keys" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Add credits" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Connect API key" })
+    ).toBeInTheDocument()
+  })
+
   it("shows the saved prompt, detailed failure, attachment, and retry action", async () => {
     const onRetry = vi.fn(async () => undefined)
     const onDismiss = vi.fn(async () => undefined)

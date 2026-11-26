@@ -27,7 +27,6 @@ import {
   updateSimulatorAgentJob,
 } from "@/simulator/simulatorAgentData"
 import { simulatorSeedMemories } from "@/simulator/mockChatState"
-import { isOutOfCreditsErrorCode } from "@/lib/errors/userFacingError"
 import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
 import type { ContentV2 } from "@/types/memory"
 
@@ -723,9 +722,7 @@ function reply(
                 retryable: timing.failRetryable ?? true,
                 createdAt: ctx.clock.iso(),
                 // Live failure toasts check failedAt against wall-clock Date.now().
-                failedAt: isOutOfCreditsErrorCode(timing.failCode)
-                  ? new Date().toISOString()
-                  : ctx.clock.iso(),
+                failedAt: new Date().toISOString(),
               }
               ctx.streams.publish(userTopic(SIMULATOR_USER_ID), failedEvent)
               ctx.streams.publish(topic, failedEvent)
