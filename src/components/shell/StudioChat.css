@@ -18,7 +18,7 @@
 
 html:is(.dark, :not(.dark))
   .product-shell.product-shell
-  .composer-form-body:not([data-v2-composer-layout="blocked"]) {
+  .composer-form-body {
   --composer-control-hit: 44px;
   --composer-circle-inset: 4px;
   --composer-secondary-bg: color-mix(
@@ -31,6 +31,11 @@ html:is(.dark, :not(.dark))
     var(--app-ink) 18%,
     var(--app-surface)
   );
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"]) {
   display: grid !important;
   grid-template-columns: var(--composer-control-hit) minmax(0, 1fr) auto !important;
   align-items: center;
@@ -566,7 +571,9 @@ html:is(.dark, :not(.dark))
   .product-shell.product-shell
   .composer-form-body
   .composer-send-slot[data-composer-mode="idle"]
-  button.composer-submit-button {
+  button.composer-submit-button.composer-primary-action-button:not(
+    .composer-stop-button
+  ) {
   background: var(--composer-secondary-bg) !important;
   background-clip: padding-box !important;
   color: var(--app-muted) !important;
