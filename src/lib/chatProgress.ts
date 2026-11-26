@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { msg, type TranslateFn } from "@/i18n"
 import { normalizeProgressAppSlug } from "@/lib/progressAppIcons"
 
 /**
@@ -12,6 +13,9 @@ export interface ChatProgressPayload {
   icons: string[]
   phase?: ChatProgressPhase
   seq?: number
+  detail?: string
+  step?: number
+  total?: number
 }
 
 export interface ChatProgressState extends ChatProgressPayload {
@@ -34,6 +38,7 @@ const VALID_PHASES: ReadonlySet<string> = new Set([
 
 const MAX_ICONS = 4
 const MAX_SUMMARY_CHARS = 80
+const MAX_DETAIL_CHARS = 120
 
 export function parseChatProgress(raw: unknown): ChatProgressPayload | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
@@ -72,7 +77,73 @@ export function parseChatProgress(raw: unknown): ChatProgressPayload | null {
       ? Math.floor(record.seq)
       : undefined
 
-  return { summary, icons, phase, seq }
+  let detail: string | undefined
+  if (typeof record.detail === "string") {
+    const collapsed = record.detail.replace(/\s+/g, " ").trim()
+    if (collapsed) {
+      const detailChars = Array.from(collapsed)
+      detail =
+        detailChars.length > MAX_DETAIL_CHARS
+          ? detailChars.slice(0, MAX_DETAIL_CHARS).join("").trim()
+          : collapsed
+    }
+  }
+
+  const rawStep =
+    typeof record.step === "number" &&
+    Number.isFinite(record.step) &&
+    record.step >= 1
+      ? Math.floor(record.step)
+      : undefined
+  const rawTotal =
+    typeof record.total === "number" &&
+    Number.isFinite(record.total) &&
+    record.total >= 1
+      ? Math.floor(record.total)
+      : undefined
+  const total =
+    rawStep !== undefined && rawTotal !== undefined ? rawTotal : undefined
+  const step =
+    rawStep !== undefined && total !== undefined
+      ? Math.min(rawStep, total)
+      : undefined
+
+  return {
+    summary,
+    icons,
+    phase,
+    seq,
+    ...(detail ? { detail } : {}),
+    ...(step !== undefined && total !== undefined ? { step, total } : {}),
+  }
+}
+
+/**
+ * Fallback live progress for an in-flight initial Gmail connection scan before
+ * the first backend `chat.progress` frame arrives (or after a mid-scan reload).
+ */
+export function initialAppConnectedProgress(
+  marker: string | null | undefined,
+  t: TranslateFn
+): ChatProgressState | undefined {
+  if (!marker) return undefined
+  const normalized = marker.trim().toLowerCase()
+  if (
+    normalized !== "connected gmail" &&
+    !normalized.startsWith("connected gmail ")
+  ) {
+    return undefined
+  }
+  return {
+    summary: t(msg("Connecting to your Gmail inbox")),
+    icons: ["gmail"],
+    phase: "tools",
+    detail: t(msg("First inbox scan usually takes 15–30 seconds")),
+    step: 1,
+    total: 4,
+    updateId: 0,
+    at: 0,
+  }
 }
 
 const DEFAULT_SESSION = "main"

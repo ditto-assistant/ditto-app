@@ -129,4 +129,79 @@ describe("AgentProgressLine", () => {
       "https://cdn.example.com/acmecrm-v2.svg"
     )
   })
+
+  it("renders a progress bar, step counter, and time expectation when structured scan fields are present", () => {
+    const [progress, setProgress] = createSignal<ChatProgressState>({
+      summary: "Connecting to your Gmail inbox",
+      detail: "First inbox scan usually takes 15–30 seconds",
+      icons: ["gmail"],
+      phase: "tools",
+      step: 1,
+      total: 4,
+      seq: 1,
+      updateId: 1,
+      at: Date.now(),
+    })
+
+    render(() => <AgentProgressLine progress={progress()} />)
+
+    expect(screen.getByTestId("chat-progress-line")).toHaveClass("has-detail")
+    expect(screen.getByTestId("chat-progress-step")).toHaveTextContent("1/4")
+    const bar = screen.getByTestId("chat-progress-bar")
+    expect(bar).toHaveAttribute("role", "progressbar")
+    expect(bar).toHaveAttribute("aria-valuenow", "1")
+    expect(bar).toHaveAttribute("aria-valuemax", "4")
+    expect(screen.getByTestId("chat-progress-detail")).toHaveTextContent(
+      "First inbox scan usually takes 15–30 seconds"
+    )
+
+    const width1 = parseInt(
+      screen.getByTestId("chat-progress-bar-fill").style.width,
+      10
+    )
+
+    setProgress({
+      summary: "Scanned 184 emails, finding your apps",
+      detail: "First inbox scan usually takes 15–30 seconds",
+      icons: ["gmail"],
+      phase: "tools",
+      step: 3,
+      total: 4,
+      seq: 3,
+      updateId: 3,
+      at: Date.now(),
+    })
+    flush()
+
+    expect(screen.getByTestId("chat-progress-step")).toHaveTextContent("3/4")
+    expect(screen.getByTestId("chat-progress-summary")).toHaveTextContent(
+      "Scanned 184 emails, finding your apps"
+    )
+    const width3 = parseInt(
+      screen.getByTestId("chat-progress-bar-fill").style.width,
+      10
+    )
+    expect(width3).toBeGreaterThan(width1)
+  })
+
+  it("keeps ordinary single-line progress free of progress bar and detail chrome", () => {
+    render(() => (
+      <AgentProgressLine
+        progress={{
+          summary: "Checking your calendar",
+          icons: ["googlecalendar"],
+          phase: "tools",
+          seq: 1,
+          updateId: 1,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.getByTestId("chat-progress-line")).not.toHaveClass(
+      "has-detail"
+    )
+    expect(screen.queryByTestId("chat-progress-bar")).toBeNull()
+    expect(screen.queryByTestId("chat-progress-step")).toBeNull()
+    expect(screen.queryByTestId("chat-progress-detail")).toBeNull()
+  })
 })

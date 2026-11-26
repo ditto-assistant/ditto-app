@@ -149,51 +149,106 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
     if (exitTimer) clearTimeout(exitTimer)
   })
 
+  const hasStructuredProgress = () =>
+    Boolean(
+      props.progress.detail ||
+      (props.progress.step !== undefined && props.progress.total !== undefined)
+    )
+
+  const progressPercent = () => {
+    const { step, total } = props.progress
+    if (step === undefined || total === undefined || total <= 0) return null
+    const clampedStep = Math.max(1, Math.min(step, total))
+    return Math.min(
+      94,
+      Math.max(12, Math.round(((clampedStep - 0.15) / total) * 100))
+    )
+  }
+
   return (
     <div
-      class="chat-progress-line not-prose"
+      class={[
+        "chat-progress-line not-prose",
+        { "has-detail": hasStructuredProgress() },
+      ]}
       data-testid="chat-progress-line"
       data-phase={props.progress.phase ?? "working"}
       role="status"
       aria-live="polite"
       aria-label={props.ariaLabel}
     >
-      <Show when={props.progress.icons.length > 0}>
-        <span
-          class="chat-progress-icons"
-          data-testid="chat-progress-icons"
-          data-count={props.progress.icons.length}
-          aria-hidden="true"
-        >
-          <For each={props.progress.icons}>
-            {(slug, index) => (
-              <IconBadge icon={resolveIcon(slug)} index={index()} />
+      <div class="chat-progress-row">
+        <Show when={props.progress.icons.length > 0}>
+          <span
+            class="chat-progress-icons"
+            data-testid="chat-progress-icons"
+            data-count={props.progress.icons.length}
+            aria-hidden="true"
+          >
+            <For each={props.progress.icons}>
+              {(slug, index) => (
+                <IconBadge icon={resolveIcon(slug)} index={index()} />
+              )}
+            </For>
+          </span>
+        </Show>
+        <span class="chat-progress-text-track">
+          <Show when={exiting()}>
+            {(old) => (
+              <span
+                class="chat-progress-text chat-progress-text-out"
+                aria-hidden="true"
+              >
+                {old().summary}
+              </span>
             )}
-          </For>
+          </Show>
+          <Show when={props.progress} keyed>
+            {(current) => (
+              <span
+                class="chat-progress-text chat-progress-text-in"
+                data-testid="chat-progress-summary"
+              >
+                {current.summary}
+              </span>
+            )}
+          </Show>
         </span>
+        <Show
+          when={
+            props.progress.step !== undefined &&
+            props.progress.total !== undefined
+          }
+        >
+          <span class="chat-progress-step" data-testid="chat-progress-step">
+            {props.progress.step}/{props.progress.total}
+          </span>
+        </Show>
+      </div>
+      <Show when={progressPercent() !== null}>
+        <div
+          class="chat-progress-bar-track"
+          data-testid="chat-progress-bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={props.progress.total}
+          aria-valuenow={props.progress.step}
+          aria-label={props.progress.summary}
+        >
+          <div
+            class="chat-progress-bar-fill"
+            data-testid="chat-progress-bar-fill"
+            style={{ width: `${progressPercent()}%` }}
+          />
+        </div>
       </Show>
-      <span class="chat-progress-text-track">
-        <Show when={exiting()}>
-          {(old) => (
-            <span
-              class="chat-progress-text chat-progress-text-out"
-              aria-hidden="true"
-            >
-              {old().summary}
-            </span>
-          )}
-        </Show>
-        <Show when={props.progress} keyed>
-          {(current) => (
-            <span
-              class="chat-progress-text chat-progress-text-in"
-              data-testid="chat-progress-summary"
-            >
-              {current.summary}
-            </span>
-          )}
-        </Show>
-      </span>
+      <Show when={props.progress.detail}>
+        {(detail) => (
+          <p class="chat-progress-detail" data-testid="chat-progress-detail">
+            {detail()}
+          </p>
+        )}
+      </Show>
     </div>
   )
 }

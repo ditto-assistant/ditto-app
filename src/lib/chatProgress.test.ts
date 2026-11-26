@@ -5,6 +5,7 @@ import {
   applyChatProgressEvent,
   beginChatProgressTurn,
   clearChatProgress,
+  initialAppConnectedProgress,
   parseChatProgress,
   pauseChatProgressForContent,
   resetChatProgress,
@@ -493,5 +494,63 @@ describe("chatProgress store", () => {
     )
     flush()
     expect(activeChatProgress("thread-multi", "kg-1")).toBeUndefined()
+  })
+
+  it("parses optional detail, step, and total fields with safe clamping", () => {
+    expect(
+      parseChatProgress({
+        summary: "Scanning your last 60 days of mail",
+        icons: ["gmail"],
+        phase: "tools",
+        seq: 2,
+        detail: "  First inbox scan usually takes 15–30 seconds  \nignored",
+        step: 2,
+        total: 4,
+      })
+    ).toEqual({
+      summary: "Scanning your last 60 days of mail",
+      icons: ["gmail"],
+      phase: "tools",
+      seq: 2,
+      detail: "First inbox scan usually takes 15–30 seconds ignored",
+      step: 2,
+      total: 4,
+    })
+
+    // Step > total clamps cleanly; half-specified step/total is omitted.
+    expect(
+      parseChatProgress({
+        summary: "Almost done",
+        icons: ["gmail"],
+        step: 9,
+        total: 4,
+      })
+    ).toMatchObject({ step: 4, total: 4 })
+
+    const partial = parseChatProgress({
+      summary: "No total",
+      icons: [],
+      step: 2,
+    })
+    expect(partial?.step).toBeUndefined()
+    expect(partial?.total).toBeUndefined()
+  })
+
+  it("returns initial fallback progress only for Gmail app-connected turns", () => {
+    const t = ((m: { message?: string } | string) =>
+      typeof m === "string" ? m : (m.message ?? "")) as never
+    expect(
+      initialAppConnectedProgress("Connected Gmail · alice@example.com", t)
+    ).toMatchObject({
+      summary: "Connecting to your Gmail inbox",
+      icons: ["gmail"],
+      detail: "First inbox scan usually takes 15–30 seconds",
+      step: 1,
+      total: 4,
+    })
+    expect(
+      initialAppConnectedProgress("Connected Google Calendar · alice@x.com", t)
+    ).toBeUndefined()
+    expect(initialAppConnectedProgress(null, t)).toBeUndefined()
   })
 })
