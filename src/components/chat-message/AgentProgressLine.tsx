@@ -225,20 +225,32 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
           </span>
         </Show>
       </div>
-      <Show when={progressPercent() !== null}>
+      <Show when={hasStructuredProgress()}>
         <div
           class="chat-progress-bar-track"
           data-testid="chat-progress-bar"
+          data-indeterminate={progressPercent() === null ? "true" : undefined}
           role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={props.progress.total}
-          aria-valuenow={props.progress.step}
+          aria-valuemin={progressPercent() !== null ? 0 : undefined}
+          aria-valuemax={
+            progressPercent() !== null ? props.progress.total : undefined
+          }
+          aria-valuenow={
+            progressPercent() !== null ? props.progress.step : undefined
+          }
           aria-label={props.progress.summary}
         >
           <div
-            class="chat-progress-bar-fill"
+            class={[
+              "chat-progress-bar-fill",
+              { "is-indeterminate": progressPercent() === null },
+            ]}
             data-testid="chat-progress-bar-fill"
-            style={{ width: `${progressPercent()}%` }}
+            style={
+              progressPercent() !== null
+                ? { width: `${progressPercent()}%` }
+                : undefined
+            }
           />
         </div>
       </Show>

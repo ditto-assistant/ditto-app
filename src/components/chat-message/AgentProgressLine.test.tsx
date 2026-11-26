@@ -184,6 +184,28 @@ describe("AgentProgressLine", () => {
     expect(width3).toBeGreaterThan(width1)
   })
 
+  it("renders an indeterminate progress bar when detail is present without step/total", () => {
+    render(() => (
+      <AgentProgressLine
+        progress={{
+          summary: "Connecting to your Gmail inbox",
+          detail: "First inbox scan usually takes 15–30 seconds",
+          icons: ["gmail"],
+          phase: "tools",
+          updateId: 0,
+          at: 0,
+        }}
+      />
+    ))
+    const bar = screen.getByTestId("chat-progress-bar")
+    expect(bar).toHaveAttribute("data-indeterminate", "true")
+    expect(bar).not.toHaveAttribute("aria-valuenow")
+    expect(screen.queryByTestId("chat-progress-step")).toBeNull()
+    expect(screen.getByTestId("chat-progress-detail")).toHaveTextContent(
+      "First inbox scan usually takes 15–30 seconds"
+    )
+  })
+
   it("keeps ordinary single-line progress free of progress bar and detail chrome", () => {
     render(() => (
       <AgentProgressLine

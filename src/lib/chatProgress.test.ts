@@ -6,6 +6,7 @@ import {
   beginChatProgressTurn,
   clearChatProgress,
   initialAppConnectedProgress,
+  isChatProgressSuppressed,
   parseChatProgress,
   pauseChatProgressForContent,
   resetChatProgress,
@@ -536,21 +537,53 @@ describe("chatProgress store", () => {
     expect(partial?.total).toBeUndefined()
   })
 
-  it("returns initial fallback progress only for Gmail app-connected turns", () => {
+  it("returns indeterminate fallback progress only for Gmail app-connected turns", () => {
     const t = ((m: { message?: string } | string) =>
       typeof m === "string" ? m : (m.message ?? "")) as never
-    expect(
-      initialAppConnectedProgress("Connected Gmail · alice@example.com", t)
-    ).toMatchObject({
+    const fallback = initialAppConnectedProgress(
+      "Connected Gmail · alice@example.com",
+      t
+    )
+    expect(fallback).toMatchObject({
       summary: "Connecting to your Gmail inbox",
       icons: ["gmail"],
       detail: "First inbox scan usually takes 15–30 seconds",
-      step: 1,
-      total: 4,
     })
+    expect(fallback?.step).toBeUndefined()
+    expect(fallback?.total).toBeUndefined()
     expect(
       initialAppConnectedProgress("Connected Google Calendar · alice@x.com", t)
     ).toBeUndefined()
     expect(initialAppConnectedProgress(null, t)).toBeUndefined()
+  })
+
+  it("tracks suppression separately from pre-first-frame absence", () => {
+    expect(isChatProgressSuppressed("main", "")).toBe(false)
+    beginChatProgressTurn("main", "", ["s1", "t1"])
+    expect(isChatProgressSuppressed("main", "")).toBe(false)
+
+    applyChatProgressEvent(
+      "main",
+      "",
+      { summary: "Scanning inbox", icons: ["gmail"], phase: "tools", seq: 1 },
+      ["s1", "t1"]
+    )
+    pauseChatProgressForContent("main", "", ["s1", "t1"])
+    flush()
+    expect(activeChatProgress("main", "")).toBeUndefined()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
+
+    // Starting a new turn lifts suppression.
+    beginChatProgressTurn("main", "", ["s2", "t2"])
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(false)
+
+    // Terminal completion with suppressUntilStart suppresses fallback too.
+    clearChatProgress("main", "", {
+      suppressUntilStart: true,
+      turnKey: ["s2", "t2"],
+    })
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
   })
 })

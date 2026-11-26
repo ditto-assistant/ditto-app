@@ -43,6 +43,7 @@ import { type AutoDecision } from "@/lib/autoDecision"
 import {
   activeChatProgress,
   initialAppConnectedProgress,
+  isChatProgressSuppressed,
 } from "@/lib/chatProgress"
 import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
@@ -1151,10 +1152,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                             props.sessionId,
                                             props.kgID
                                           ) ??
-                                          initialAppConnectedProgress(
-                                            props.appConnectedLabel,
-                                            t
-                                          ))
+                                          (isChatProgressSuppressed(
+                                            props.sessionId,
+                                            props.kgID
+                                          )
+                                            ? undefined
+                                            : initialAppConnectedProgress(
+                                                props.appConnectedLabel,
+                                                t
+                                              )))
                                         : undefined
                                     }
                                     answerBubble={isAssistantBubble()}

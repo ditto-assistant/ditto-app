@@ -139,11 +139,31 @@ html:not(.dark) .chat-progress-bar-fill {
   animation: chat-progress-bar-sheen 1.8s ease-in-out infinite;
 }
 
+.chat-progress-bar-fill.is-indeterminate {
+  width: 38%;
+  transition: none;
+  animation: chat-progress-bar-indeterminate 1.6s ease-in-out infinite;
+}
+
+.chat-progress-bar-fill.is-indeterminate::after {
+  animation: none;
+  display: none;
+}
+
 .chat-progress-detail {
   margin: 0;
   font-size: 0.75rem;
   line-height: 1.35;
   color: var(--app-muted, var(--muted-foreground));
+}
+
+@keyframes chat-progress-bar-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
 }
 
 @keyframes chat-progress-bar-sheen {
@@ -442,6 +462,12 @@ html:not(.dark) .chat-memory-card-title {
   }
   .chat-progress-bar-fill {
     transition: none;
+  }
+  .chat-progress-bar-fill.is-indeterminate {
+    animation: none;
+    transform: none;
+    width: 100%;
+    opacity: 0.55;
   }
   .chat-progress-bar-fill::after {
     animation: none;
