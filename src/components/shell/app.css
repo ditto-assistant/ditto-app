@@ -7913,7 +7913,7 @@ button.search-result {
 
 .share-popover > header {
   display: flex;
-  min-height: 32px;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -7925,10 +7925,10 @@ button.search-result {
 }
 
 .share-popover > header button {
-  min-height: 32px;
+  min-height: 44px;
   border: 0;
   border-radius: 8px;
-  padding: 0 8px;
+  padding: 0 10px;
   background: transparent;
   color: var(--app-muted);
   font-size: 13px;

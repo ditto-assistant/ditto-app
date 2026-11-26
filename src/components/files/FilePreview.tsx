@@ -607,7 +607,7 @@ export default function FilePreview(props: {
       return shareTrigger
     }
     if (actionsTrigger && actionsTrigger.isConnected) return actionsTrigger
-    return shareTrigger
+    return undefined
   }
   const openShare = (preferredAnchor?: HTMLElement): void => {
     setShareAnchor(
@@ -2509,12 +2509,8 @@ function FileShare(props: {
     return t(msg("Share file"))
   }
 
-  const isHandleRequiredError = (error: unknown): boolean => {
-    if (getErrorCode(error) === "handle_required") return true
-    return (
-      hasErrorStatus(error, 403) && !isCompanyOrDittoShare() && !currentHandle()
-    )
-  }
+  const isHandleRequiredError = (error: unknown): boolean =>
+    getErrorCode(error) === "handle_required"
 
   const copyShareLink = async (url: string): Promise<void> => {
     if (await copyTextToClipboard(url)) {
@@ -2569,6 +2565,7 @@ function FileShare(props: {
     if (
       !options?.skipHandleCheck &&
       !isCompanyOrDittoShare() &&
+      queryData(userQuery) !== undefined &&
       requiresPersonalShareHandle(activeGraph(), currentHandle())
     ) {
       setPendingHandleVisibility(visibility)

@@ -3070,6 +3070,26 @@ describe("FilePreview", () => {
     }
   })
 
+  it("shows the real error instead of the handle prompt on unrelated 403 while profile is pending", async () => {
+    const { DittoBackendError } = await import("@/types/errors")
+    mocks.userProfile = { data: undefined }
+    mocks.publishShare.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 403,
+        message: "share owner is unavailable",
+      })
+    )
+    renderPreview()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+    await fireEvent.click(screen.getByRole("button", { name: /^Public/ }))
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeVisible()
+    })
+    expect(screen.queryByText("Claim your Ditto handle")).toBeNull()
+  })
+
   it("hides Friends visibility on company graphs", async () => {
     mocks.activeGraphAccessor.mockReturnValue({
       ready: true,
