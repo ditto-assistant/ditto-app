@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   authUser: null as {
     uid: string
     email: string
+    displayName?: string | null
     emailVerified: boolean
     providerData: unknown[]
   } | null,
@@ -60,6 +61,7 @@ const mocks = vi.hoisted(() => ({
   shouldFallbackGooglePopupToRedirect: false,
   supportsGoogleRedirectHostname: true,
   createUser: vi.fn(),
+  updateUserName: vi.fn(),
   accountSessions: [] as Array<{
     id: string
     uid: string
@@ -260,12 +262,17 @@ vi.mock("@/api/createUser", () => ({
   createUser: (...args: unknown[]) => mocks.createUser(...args),
 }))
 
+vi.mock("@/api/updateUserName", () => ({
+  updateUserName: (...args: unknown[]) => mocks.updateUserName(...args),
+}))
+
 vi.mock("@/api/regionStatus", () => ({
   fetchRegionAnswer: (...args: unknown[]) => mocks.fetchRegionStatus(...args),
 }))
 
 vi.mock("@/api/getUser", () => ({
   getUser: (...args: unknown[]) => mocks.getUser(...args),
+  normalizeUserHandle: (u: unknown) => u,
 }))
 
 vi.mock("@/lib/googleAuthRedirect", () => ({
@@ -338,6 +345,7 @@ describe("Login", () => {
     mocks.shouldFallbackGooglePopupToRedirect = false
     mocks.supportsGoogleRedirectHostname = true
     mocks.createUser.mockReset()
+    mocks.updateUserName.mockReset().mockResolvedValue({ ok: {} })
     mocks.signOut.mockImplementation(() => {
       mocks.authUser = null
       return Promise.resolve()
@@ -751,6 +759,70 @@ describe("Login", () => {
     expect(
       screen.queryByRole("dialog", { name: "Terms of Service" })
     ).not.toBeInTheDocument()
+  })
+
+  it("backfills Google displayName when AirdropMiddleware already created an empty user row", async () => {
+    mocks.getUser.mockResolvedValue({
+      ok: { firstName: "", lastName: "" },
+    })
+    mocks.signInWithPopup.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "social-airdrop-1",
+        email: "peyton@example.com",
+        displayName: "Peyton Spencer",
+        emailVerified: true,
+        providerData: [],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    })
+
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+    flush()
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    expect(mocks.updateUserName).toHaveBeenCalledWith(
+      {
+        firstName: "Peyton",
+        lastName: "Spencer",
+        onlyIfEmpty: true,
+      },
+      { expectedUserID: "social-airdrop-1" }
+    )
+  })
+
+  it("preserves an existing backend lastName when backfilling a multi-word displayName", async () => {
+    mocks.getUser.mockResolvedValue({
+      ok: { firstName: "", lastName: "ExistingLast" },
+    })
+    mocks.signInWithPopup.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "social-airdrop-2",
+        email: "peyton2@example.com",
+        displayName: "Peyton ProviderLast",
+        emailVerified: true,
+        providerData: [],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    })
+
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+    flush()
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    expect(mocks.updateUserName).toHaveBeenCalledWith(
+      {
+        firstName: "Peyton",
+        lastName: "ExistingLast",
+        onlyIfEmpty: true,
+      },
+      { expectedUserID: "social-airdrop-2" }
+    )
   })
 
   it("keeps a new Google account's deep link instead of forcing onboarding", async () => {

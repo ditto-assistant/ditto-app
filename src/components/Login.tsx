@@ -47,6 +47,10 @@ import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { fetchRegionAnswer } from "@/api/regionStatus"
 import { createUser } from "@/api/createUser"
+import { normalizeUserHandle } from "@/api/getUser"
+import { updateUserName } from "@/api/updateUserName"
+import { userQueryKey } from "@/hooks/useUser"
+import { queryClient } from "@/lib/queryClient"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { BittensorSignInButton } from "@/components/auth/BittensorSignInButton"
@@ -742,17 +746,62 @@ const LoginForm = (props: LoginFormProps) => {
       localStorage.removeItem("hasSeenTOS")
     }
 
+    const resolvedFirstName =
+      names?.firstName?.trim() || firstNameFromDisplayName(user.displayName)
+    const resolvedLastName = resolvedFirstName
+      ? names?.lastName?.trim() ||
+        userResult.ok?.lastName?.trim() ||
+        lastNameFromDisplayName(user.displayName) ||
+        ""
+      : ""
+
     const email = user.email
     if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
-        firstName:
-          names?.firstName || firstNameFromDisplayName(user.displayName),
-        lastName: names?.lastName || lastNameFromDisplayName(user.displayName),
+        firstName: resolvedFirstName,
+        lastName: resolvedLastName,
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
+      }
+    } else if (!userResult.ok?.firstName?.trim() && resolvedFirstName) {
+      // AirdropMiddleware creates the users row on GET /api/v2/users/{uid}
+      // before handlePostSocialSignIn runs, so isNewUser can be false even on
+      // first sign-in. Backfill atomically only into empty fields.
+      const updateResult = await updateUserName(
+        {
+          firstName: resolvedFirstName,
+          lastName: resolvedLastName,
+          onlyIfEmpty: true,
+        },
+        { expectedUserID: user.uid }
+      )
+      if (updateResult.err) {
+        console.error("Error syncing user name to backend:", updateResult.err)
+      } else if (updateResult.ok) {
+        const key = userQueryKey(user.uid)
+        const current = queryClient.getQueryData<{
+          firstName?: string
+          lastName?: string
+        }>(key)
+        const updated = normalizeUserHandle(updateResult.ok)
+        queryClient.setQueryData(
+          key,
+          current
+            ? {
+                ...updated,
+                ...current,
+                firstName: current.firstName?.trim()
+                  ? current.firstName
+                  : updated.firstName,
+                lastName: current.lastName?.trim()
+                  ? current.lastName
+                  : updated.lastName,
+              }
+            : updated
+        )
       }
     }
 

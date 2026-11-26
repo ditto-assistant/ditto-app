@@ -6,6 +6,7 @@ import Layout from "@/components/ui/Layout"
 import ConsentGate from "@/components/onboarding/ConsentGate"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
+import { ProfileNameSync } from "@/hooks/useProfileNameSync"
 
 const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const Login = lazy(() => import("@/components/Login"))
@@ -256,6 +257,7 @@ const OnboardingApp = () => {
   // provider; FullApp mounts its own.
   return (
     <AIDataConsentProvider>
+      <ProfileNameSync />
       <OnboardingRouter />
     </AIDataConsentProvider>
   )
