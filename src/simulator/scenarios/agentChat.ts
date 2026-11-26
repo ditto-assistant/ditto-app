@@ -81,6 +81,12 @@ interface Timing {
   dropAfterChunk: number
   /** Answer enqueue with stream.error instead of a reply. */
   failStream: boolean
+  /** Optional failure code when failStream is true (default: generation_failed). */
+  failCode?: string
+  /** Optional failure message when failStream is true. */
+  failError?: string
+  /** Optional retryable flag when failStream is true (default: true). */
+  failRetryable?: boolean
 }
 
 /** What the backend's queue worker emits when a running turn is cancelled. */
@@ -689,15 +695,15 @@ function reply(
               threadID,
               graphID: "",
               seq: 2,
-              error: "simulated upstream failure",
-              retryable: true,
+              code: timing.failCode,
+              error: timing.failError ?? "simulated upstream failure",
+              retryable: timing.failRetryable ?? true,
             })
             if (turn) publishPromptStatus(ctx.streams, topic, threadID, false)
             // Mirrors failAgentChatQueueMessage: the queue row turns `failed`
-            // with the default retryable failure, which is what renders the
-            // Retry card.
+            // with the configured failure, which is what renders the Retry card.
             if (turn) {
-              ctx.streams.publish(topic, {
+              const failedEvent = {
                 type: "message",
                 id: turn.messageID,
                 messageID: turn.messageID,
@@ -708,13 +714,20 @@ function reply(
                 status: "failed",
                 content: turn.content,
                 authorUID: SIMULATOR_USER_ID,
-                code: "generation_failed",
+                code: timing.failCode ?? "generation_failed",
                 error:
+                  timing.failError ??
                   "Ditto couldn't generate a response. Your message is saved and can be retried.",
-                retryable: true,
+                retryable: timing.failRetryable ?? true,
                 createdAt: ctx.clock.iso(),
-                failedAt: ctx.clock.iso(),
-              })
+                // Live failure toasts check failedAt against wall-clock Date.now().
+                failedAt:
+                  timing.failCode === "wallet_funds_exhausted"
+                    ? new Date().toISOString()
+                    : ctx.clock.iso(),
+              }
+              ctx.streams.publish(userTopic(SIMULATOR_USER_ID), failedEvent)
+              ctx.streams.publish(topic, failedEvent)
             }
           },
           "stream.error"
@@ -1529,6 +1542,21 @@ export const agentChatVariants: AgentChatVariant[] = [
     description:
       "Every first attempt ends in stream.error and a failed queue row; Retry re-runs the same turn, which then streams normally.",
     timing: { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: true },
+  },
+  {
+    name: "agent-chat-out-of-credits",
+    label: "Out of credits",
+    description:
+      "Every first attempt fails with wallet_funds_exhausted (even with legacy retryable: false); Retry re-runs the same turn after credits or an API key are added.",
+    timing: {
+      startMs: 120,
+      chunkMs: 40,
+      dropAfterChunk: 0,
+      failStream: true,
+      failCode: "wallet_funds_exhausted",
+      failError: "You're out of credits. Add credits to keep going.",
+      failRetryable: false,
+    },
   },
   {
     name: "agent-chat-manual",

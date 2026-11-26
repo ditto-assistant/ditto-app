@@ -268,6 +268,15 @@ describe("toUserFacingError", () => {
     expect(exhausted.action).toBe("add_credits")
     expect(exhausted.title).toBe("You're out of credits")
     expect(exhausted.message).not.toContain("billing_ledger")
+
+    // Resource funds exhaustion over WebSocket (no HTTP status) classifies the same way.
+    const resourceExhausted = toUserFacingError({
+      code: "resource_funds_exhausted",
+      ref: "ref-budget",
+    })
+    expect(resourceExhausted.action).toBe("add_credits")
+    expect(resourceExhausted.title).toBe("You're out of credits")
+    expect(resourceExhausted.reportable).toBe(false)
   })
 
   it("offers retry when the provider URL lookup is temporarily unavailable", () => {

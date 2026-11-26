@@ -33,6 +33,19 @@ vi.mock("@/lib/clipboard", async (importOriginal) => ({
   copyTextToClipboard: clipboard.copy,
 }))
 
+const settingsNav = vi.hoisted(() => ({
+  requestSettings: vi.fn(),
+  openProviderKeys: vi.fn(),
+}))
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
+  requestSettings: settingsNav.requestSettings,
+}))
+vi.mock("@/lib/providerKeys", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/providerKeys")>()),
+  openProviderKeys: settingsNav.openProviderKeys,
+}))
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -171,6 +184,50 @@ describe("FailedChatPrompt", () => {
       screen.getByRole("button", { name: "Manage API keys" })
     ).toBeEnabled()
   })
+
+  it.each([
+    "wallet_funds_exhausted",
+    "payment_required",
+    "resource_funds_exhausted",
+  ] as const)(
+    "makes %s failures directly actionable and retryable even on legacy retryable=false rows",
+    async (code) => {
+      const onRetry = vi.fn(async () => undefined)
+      render(() => (
+        <FailedChatPrompt
+          message={{ ...failedMessage(), code, retryable: false }}
+          retryAvailable
+          onRetry={onRetry}
+          onDismiss={vi.fn()}
+        />
+      ))
+
+      expect(screen.getByText("You're out of credits")).toBeInTheDocument()
+      expect(
+        screen.queryByText("Message needs attention")
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText("Retry unavailable")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Send feedback" })
+      ).not.toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole("button", { name: "Add credits" }))
+      expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Connect API key" })
+      )
+      expect(settingsNav.openProviderKeys).toHaveBeenCalledTimes(1)
+
+      const retryButton = screen.getByRole("button", {
+        name: "Retry failed message",
+      })
+      expect(retryButton).toBeEnabled()
+      await fireEvent.click(retryButton)
+      flush()
+      await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1))
+    }
+  )
 
   it("shows the saved prompt, detailed failure, attachment, and retry action", async () => {
     const onRetry = vi.fn(async () => undefined)
