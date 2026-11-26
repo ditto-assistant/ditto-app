@@ -80,10 +80,10 @@ export default function ReplaceRecoveryKitDialog(
     }
   )
 
-  // Once the request is in flight or the replacement code is on screen, a
-  // reload or closed tab would discard the only copy that exists.
+  // While the reissue request is in flight, reloading or closing the tab would
+  // discard the one-time response; once shown, RecoveryKitHandoff owns the guard.
   createEffect(
-    () => props.open && (reissue.isPending || !!recoveryCode()),
+    () => props.open && reissue.isPending,
     (guarded) => {
       if (!guarded) return
       const guard = (e: BeforeUnloadEvent) => {

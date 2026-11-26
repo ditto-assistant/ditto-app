@@ -121,8 +121,9 @@ export default function RotatePassphraseDialog(
     }
   )
 
+  // Guard the in-flight reissue request; RecoveryKitHandoff owns the guard once shown.
   createEffect(
-    () => props.open && (reissue.isPending || step() === "reissued-kit"),
+    () => props.open && reissue.isPending,
     (guarded) => {
       if (!guarded) return
       const guard = (e: BeforeUnloadEvent) => {

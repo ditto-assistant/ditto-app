@@ -1,4 +1,4 @@
-import { createEffect, createSignal } from "solid-js"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   DialogDescription,
@@ -33,6 +33,15 @@ export default function RecoveryKitHandoff(props: RecoveryKitHandoffProps) {
       setSaved(false)
     }
   )
+
+  // The replacement code on screen is the only copy that will ever exist. Ask
+  // before reloading or closing the tab for as long as this handoff is shown.
+  const warnBeforeUnload = (e: BeforeUnloadEvent) => {
+    e.preventDefault()
+    e.returnValue = ""
+  }
+  window.addEventListener("beforeunload", warnBeforeUnload)
+  onCleanup(() => window.removeEventListener("beforeunload", warnBeforeUnload))
 
   const copyCode = async () => {
     try {
