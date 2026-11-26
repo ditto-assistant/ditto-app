@@ -206,6 +206,28 @@ describe("AgentProgressLine", () => {
     )
   })
 
+  it("clamps aria-valuenow and step pill when step exceeds total", () => {
+    render(() => (
+      <AgentProgressLine
+        progress={{
+          summary: "Found 3 apps, reading key threads",
+          detail: "Almost ready — pulling highlights from your inbox",
+          icons: ["gmail", "linear"],
+          phase: "tools",
+          step: 9,
+          total: 4,
+          seq: 5,
+          updateId: 5,
+          at: Date.now(),
+        }}
+      />
+    ))
+    const bar = screen.getByTestId("chat-progress-bar")
+    expect(bar).toHaveAttribute("aria-valuenow", "4")
+    expect(bar).toHaveAttribute("aria-valuemax", "4")
+    expect(screen.getByTestId("chat-progress-step")).toHaveTextContent("4/4")
+  })
+
   it("keeps ordinary single-line progress free of progress bar and detail chrome", () => {
     render(() => (
       <AgentProgressLine

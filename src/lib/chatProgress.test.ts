@@ -585,5 +585,19 @@ describe("chatProgress store", () => {
     })
     flush()
     expect(isChatProgressSuppressed("main", "")).toBe(true)
+
+    // A plain clear (without suppressUntilStart) after progress or pause also
+    // keeps fallback suppressed until a new turn starts.
+    beginChatProgressTurn("main", "", ["s3", "t3"])
+    applyChatProgressEvent(
+      "main",
+      "",
+      { summary: "Scanning inbox", icons: ["gmail"], phase: "tools", seq: 1 },
+      ["s3", "t3"]
+    )
+    pauseChatProgressForContent("main", "", ["s3", "t3"])
+    clearChatProgress("main", "")
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
   })
 })

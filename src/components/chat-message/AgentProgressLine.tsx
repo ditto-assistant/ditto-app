@@ -155,14 +155,17 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
       (props.progress.step !== undefined && props.progress.total !== undefined)
     )
 
-  const progressPercent = () => {
+  const clampedStep = () => {
     const { step, total } = props.progress
     if (step === undefined || total === undefined || total <= 0) return null
-    const clampedStep = Math.max(1, Math.min(step, total))
-    return Math.min(
-      94,
-      Math.max(12, Math.round(((clampedStep - 0.15) / total) * 100))
-    )
+    return Math.max(1, Math.min(step, total))
+  }
+
+  const progressPercent = () => {
+    const step = clampedStep()
+    const { total } = props.progress
+    if (step === null || total === undefined || total <= 0) return null
+    return Math.min(94, Math.max(12, Math.round(((step - 0.15) / total) * 100)))
   }
 
   return (
@@ -214,14 +217,9 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
             )}
           </Show>
         </span>
-        <Show
-          when={
-            props.progress.step !== undefined &&
-            props.progress.total !== undefined
-          }
-        >
+        <Show when={clampedStep() !== null}>
           <span class="chat-progress-step" data-testid="chat-progress-step">
-            {props.progress.step}/{props.progress.total}
+            {clampedStep()}/{props.progress.total}
           </span>
         </Show>
       </div>
@@ -231,13 +229,11 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
           data-testid="chat-progress-bar"
           data-indeterminate={progressPercent() === null ? "true" : undefined}
           role="progressbar"
-          aria-valuemin={progressPercent() !== null ? 0 : undefined}
+          aria-valuemin={clampedStep() !== null ? 0 : undefined}
           aria-valuemax={
-            progressPercent() !== null ? props.progress.total : undefined
+            clampedStep() !== null ? props.progress.total : undefined
           }
-          aria-valuenow={
-            progressPercent() !== null ? props.progress.step : undefined
-          }
+          aria-valuenow={clampedStep() ?? undefined}
           aria-label={props.progress.summary}
         >
           <div

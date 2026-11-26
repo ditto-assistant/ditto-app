@@ -495,7 +495,7 @@ export function clearChatProgress(
   }
 
   contentPausedMinSeqByScope.delete(key)
-  markScopeSuppressed(key, Boolean(options?.suppressUntilStart))
+  markScopeSuppressed(key, options?.suppressUntilStart !== false)
   latestByScope.delete(key)
   setProgressByScope((prev) => {
     if (!(key in prev)) return prev
