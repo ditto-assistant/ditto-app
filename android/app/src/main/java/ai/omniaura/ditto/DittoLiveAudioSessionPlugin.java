@@ -41,7 +41,9 @@ public class DittoLiveAudioSessionPlugin extends Plugin {
             setActivityLiveSessionActive(true);
             call.resolve();
         } catch (RuntimeException exception) {
-            setActivityLiveSessionActive(false);
+            // JS falls back to the web audio keepalive on start rejection; keep
+            // WebView timers running while paused until stop() clears the flag.
+            setActivityLiveSessionActive(true);
             call.reject("Unable to start live audio foreground service", exception);
         }
     }

@@ -59,10 +59,7 @@ public class DittoLiveAudioService extends Service {
 
     private final AudioManager.OnAudioFocusChangeListener audioFocusListener =
         focusChange -> {
-            if (
-                focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
-                focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
-            ) {
+            if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                 focusInterrupted = true;
                 DittoLiveAudioSessionPlugin.dispatchInterruption("began", null);
             } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {

@@ -554,8 +554,11 @@ export function createLiveAudioSession(
     freeWebLock()
     clearMediaSession()
     restoreWebAudioSession()
-    const shouldStopNative = nativeStarted && isNativePlatform()
+    const shouldStopNative =
+      (nativeStarted || nativeFailed) && isNativePlatform()
     nativeStarted = false
+    nativeFailed = false
+    stateUpdatedDuringStart = false
     await removeNativeListeners()
     if (shouldStopNative && generation === stopGeneration) {
       await DittoLiveAudioSession.stop().catch(() => {})
