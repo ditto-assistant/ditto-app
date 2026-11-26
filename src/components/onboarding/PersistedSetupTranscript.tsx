@@ -1,0 +1,197 @@
+import { Show } from "solid-js"
+import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
+import { BrandIcon } from "@/components/shell/Brand"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
+import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
+import { useTermsOfService } from "@/hooks/useTermsOfService"
+import { T } from "@/i18n"
+import {
+  CONVERSATIONAL_ONBOARDING_MARKER,
+  setupStale,
+} from "@/lib/conversationalOnboarding"
+import {
+  effectiveOnboardingProfile,
+  onboardingLocalRevision,
+} from "@/lib/onboardingLocalState"
+import { connectedStarterCopy } from "./InboxFirstSetup"
+import "./conversationalWelcome.css"
+
+/**
+ * Persists the initial conversational onboarding bubbles above real messages
+ * in the personal Main chat once the first real agent message arrives.
+ *
+ * Before any real message lands, EmptyThread renders ConversationalWelcome.
+ * The moment the first real message arrives (e.g. Gmail/Calendar connected,
+ * encryption card, or first prompt), ChatFeed switches from EmptyThread to
+ * MessagesList. Without this transcript header, those opening welcome and
+ * setup bubbles vanished abruptly from the top of the conversation.
+ *
+ * Driven purely from the persisted onboarding profile (`account_onboarding.steps`),
+ * so it survives reloads, setup completion, and device switches without
+ * writing synthetic pairs into the memory graph.
+ */
+export default function PersistedSetupTranscript() {
+  const { user } = useAuth()
+  const profile = useOnboardingProfile()
+  const tos = useTermsOfService()
+  const setupChat = useFeature(FLAG_INBOX_FIRST_SETUP)
+
+  const effective = () => {
+    onboardingLocalRevision()
+    return effectiveOnboardingProfile(
+      user()?.uid ?? "",
+      profile.profile(),
+      profile.unavailable()
+    )
+  }
+
+  const steps = () => effective().steps
+  const shouldShow = () =>
+    steps()[CONVERSATIONAL_ONBOARDING_MARKER] === "completed"
+  const inboxAnswer = (): "connected" | "declined" | null => {
+    const inbox = steps().inbox
+    if (inbox === "completed") return "connected"
+    if (inbox === "skipped") return "declined"
+    return null
+  }
+  const showInboxAsk = () => {
+    if (inboxAnswer() !== null) return true
+    const current = effective()
+    if (!setupChat() || current.finished) return false
+    return !setupStale({
+      startedAt: current.startedAt,
+      termsAcceptedAt: tos.status?.accepted_at,
+      now: Date.now(),
+    })
+  }
+
+  return (
+    <Show when={shouldShow()}>
+      <div
+        class="ditto-welcome is-persisted"
+        data-testid="persisted-setup-transcript"
+      >
+        <div class="ditto-welcome__group">
+          <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+          <div class="ditto-welcome__bubbles">
+            <p class="ditto-welcome__bubble">
+              <T>
+                Hey, I'm Ditto. I remember what matters to you and help in the
+                apps you already use.
+              </T>
+            </p>
+            <p class="ditto-welcome__bubble is-last">
+              <T>First, a quick yes:</T>
+            </p>
+          </div>
+        </div>
+
+        <div class="ditto-welcome__reply" data-testid="persisted-consent-reply">
+          <p class="ditto-welcome__bubble is-user is-last">
+            <BrandIcon name="check" size={16} />
+            <T>I agree</T>
+          </p>
+        </div>
+
+        <Show
+          when={showInboxAsk()}
+          fallback={
+            <div class="ditto-welcome__group">
+              <span
+                class="ditto-welcome__avatar"
+                role="img"
+                aria-label="Ditto"
+              />
+              <div class="ditto-welcome__bubbles">
+                <p class="ditto-welcome__bubble is-last">
+                  <T>Thanks! Ask me anything to get started.</T>
+                </p>
+              </div>
+            </div>
+          }
+        >
+          <div class="ditto-welcome__group">
+            <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+            <div class="ditto-welcome__bubbles">
+              <p class="ditto-welcome__bubble">
+                <T>Thanks! Can I help with your email or calendar?</T>
+              </p>
+              <p class="ditto-welcome__bubble is-last">
+                <T>
+                  If you connect Gmail or Google Calendar, I'll go through your
+                  recent mail or upcoming schedule and tell you what needs you.
+                  I can also search, draft, or schedule when you ask, and I
+                  check with you before I send, delete or change anything.
+                </T>
+              </p>
+            </div>
+          </div>
+
+          <Show when={inboxAnswer() === "declined"}>
+            <div
+              class="ditto-welcome__reply"
+              data-testid="persisted-inbox-declined"
+            >
+              <p class="ditto-welcome__bubble is-user is-last">
+                <T>No, I'm good</T>
+              </p>
+            </div>
+          </Show>
+
+          <Show when={inboxAnswer() === "connected"}>
+            <div
+              class="ditto-welcome__group"
+              data-testid="persisted-inbox-connected"
+            >
+              <span
+                class="ditto-welcome__avatar"
+                role="img"
+                aria-label="Ditto"
+              />
+              <div class="ditto-welcome__bubbles">
+                <p class="ditto-welcome__bubble is-last">
+                  <BrandIcon name="check" size={16} />{" "}
+                  <Show
+                    when={connectedStarterCopy(steps()) === "calendar"}
+                    fallback={
+                      <Show
+                        when={connectedStarterCopy(steps()) === "both"}
+                        fallback={
+                          <Show
+                            when={connectedStarterCopy(steps()) === "gmail"}
+                            fallback={
+                              <T>
+                                Your account is connected. Give me a moment to
+                                look through it.
+                              </T>
+                            }
+                          >
+                            <T>
+                              Gmail is connected. Give me a moment to look
+                              through it.
+                            </T>
+                          </Show>
+                        }
+                      >
+                        <T>
+                          Gmail and Google Calendar are connected. Give me a
+                          moment to look through them.
+                        </T>
+                      </Show>
+                    }
+                  >
+                    <T>
+                      Google Calendar is connected. Give me a moment to look
+                      through it.
+                    </T>
+                  </Show>
+                </p>
+              </div>
+            </div>
+          </Show>
+        </Show>
+      </div>
+    </Show>
+  )
+}

@@ -1,3 +1,4 @@
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -245,6 +246,9 @@ import {
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
+const PersistedSetupTranscript = lazy(
+  () => import("@/components/onboarding/PersistedSetupTranscript")
+)
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ConnectorChatSkeleton } from "@/components/shell/ConnectorChatSkeleton"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
@@ -2444,6 +2448,23 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             moving={props.movingConversationBack}
           />
         )}
+      </Show>
+      {/* Keep the opening conversational onboarding bubbles visible at the top
+          of personal Main after the first real message lands, so they never
+          disappear when EmptyThread switches to MessagesList. */}
+      <Show
+        when={
+          !props.hasEarlierMessages &&
+          !props.kgID &&
+          !props.foldedThreadOrigin &&
+          props.sessionId === MAIN_SESSION_ID
+        }
+      >
+        <OptionalLazyBoundary name="PersistedSetupTranscript">
+          <Loading fallback={null}>
+            <PersistedSetupTranscript />
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
       <ServerMessages
         messages={props.messages}

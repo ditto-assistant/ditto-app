@@ -5584,6 +5584,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   )
 }
 
+export function useOptionalConversationHistory() {
+  return useContext(ConversationContext)
+}
+
 export function useConversationHistory() {
   const context = useContext(ConversationContext)
   if (!context) {

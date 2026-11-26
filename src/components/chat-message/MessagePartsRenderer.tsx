@@ -183,15 +183,21 @@ import {
   FeedTextTail,
   keptIndices,
 } from "./FeedLazy"
-import { messagingAppsCardApps } from "@/lib/systemNotificationEvent"
+import {
+  isEncryptionSetupCard,
+  messagingAppsCardApps,
+} from "@/lib/systemNotificationEvent"
 import { homeTurnCardRecord } from "@/lib/homeTurnCard"
 import { homeAnswerText } from "@/lib/homeAnswerText"
 
-// Drawn only during inbox-first setup (DITTO-2777), so it stays out of the
-// chat bundle.
+// Drawn only during inbox-first setup (DITTO-2777, DITTO-2779), so they stay
+// out of the chat bundle.
 const HomeTurnCards = lazy(() => import("./HomeTurnCards"))
 const MessagingAppsCard = lazy(
   () => import("@/components/onboarding/MessagingAppsCard")
+)
+const EncryptionSetupCard = lazy(
+  () => import("@/components/onboarding/EncryptionSetupCard")
 )
 
 /** User-friendly metadata for each tool */
@@ -1825,6 +1831,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <OptionalLazyBoundary name="HomeTurnCards">
               <Loading fallback={null}>
                 <HomeTurnCards record={home} />
+              </Loading>
+            </OptionalLazyBoundary>
+          )
+        if (isEncryptionSetupCard(part.content))
+          return (
+            <OptionalLazyBoundary name="EncryptionSetupCard">
+              <Loading fallback={null}>
+                <EncryptionSetupCard />
               </Loading>
             </OptionalLazyBoundary>
           )

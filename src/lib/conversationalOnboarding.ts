@@ -12,7 +12,6 @@ export const CONVERSATIONAL_ONBOARDING_STEPS = [
   "terms",
   "inbox",
   "messaging",
-  "ai-apps",
   "encryption",
   "agents",
 ] as const
