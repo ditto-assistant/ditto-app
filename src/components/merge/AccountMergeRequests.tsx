@@ -25,6 +25,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import {
+  isMergeConnectionInterrupted,
   useAccountMergeRequests,
   useApproveAccountMerge,
   useCancelAccountMerge,
@@ -38,7 +39,11 @@ import {
   visibleMergeRequests,
 } from "@/lib/accountMerge"
 import { formatDollarBalance } from "@/lib/billingFormat"
-import { sendErrorFeedback, type UserFacingError } from "@/lib/errors"
+import {
+  sendErrorFeedback,
+  toUserFacingError,
+  type UserFacingError,
+} from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import {
@@ -107,6 +112,17 @@ function AccountMergeRequests() {
   )
   const history = createMemo(() =>
     mergeHistory(queryData(requestsQuery)?.requests ?? [])
+  )
+
+  createEffect(
+    () => [queryData(requestsQuery)?.requests, reviewing()] as const,
+    ([list, open]) => {
+      if (!list || !open) return
+      const live = list.find((req) => req.id === open.id)
+      if (!live || live.status !== "pending") {
+        setReviewing(null)
+      }
+    }
   )
 
   // A failed load is never shown as "no requests": a request waiting on
@@ -218,11 +234,26 @@ function MergeRequestRow(props: {
   const r = () => props.request
   const incoming = () => r().role === "target"
   const gist = useRequestGist(r)
+  const beforeDataMoved = () => r().stage === ""
+  const classifiedFailure = createMemo(() => {
+    const code = r().errorCode
+    if (!code || code === FINISH_FAILED || code === "account_merge_failed") {
+      return undefined
+    }
+    return toUserFacingError({ code }, t)
+  })
+  const canRetry = () =>
+    r().errorCode === FINISH_FAILED ||
+    (beforeDataMoved() &&
+      (r().errorCode === "account_merge_failed" ||
+        r().errorCode === "account_merge_encryption_unavailable"))
   const sendFeedback = () => {
     const ue: UserFacingError = {
       title: t(msg("An account merge didn't finish")),
-      message: t(msg("Finishing stopped after the data moved.")),
-      retryable: r().errorCode === FINISH_FAILED,
+      message: beforeDataMoved()
+        ? t(msg("The merge stopped before moving data."))
+        : t(msg("Finishing stopped after the data moved.")),
+      retryable: canRetry(),
       reportable: true,
       code: r().errorCode ?? "account_merge_failed",
       referenceId: r().id,
@@ -282,6 +313,10 @@ function MergeRequestRow(props: {
                 title={
                   r().errorCode === FINISH_FAILED ? (
                     <T>Finishing the merge stopped</T>
+                  ) : beforeDataMoved() && classifiedFailure() ? (
+                    classifiedFailure()!.title
+                  ) : beforeDataMoved() ? (
+                    <T>The merge didn't go through</T>
                   ) : (
                     <T>The merge didn't finish</T>
                   )
@@ -293,6 +328,13 @@ function MergeRequestRow(props: {
                       <Var name="target">{targetText()}</Var>. Try again to
                       finish copying files and deleting{" "}
                       <Var name="source">{sourceText()}</Var>.
+                    </T>
+                  ) : beforeDataMoved() && classifiedFailure() ? (
+                    classifiedFailure()!.message
+                  ) : beforeDataMoved() ? (
+                    <T>
+                      Nothing was moved. Send feedback so the team can look at
+                      what happened.
                     </T>
                   ) : (
                     <T>Send feedback so the team can look at what happened.</T>
@@ -307,14 +349,18 @@ function MergeRequestRow(props: {
                     >
                       <T>Send feedback</T>
                     </ModalButton>
-                    <Show when={r().errorCode === FINISH_FAILED}>
+                    <Show when={canRetry()}>
                       <ModalButton
                         class={rowButton}
                         disabled={props.busy}
                         onClick={() => props.onRetry()}
                         data-testid="merge-retry"
                       >
-                        <T>Try finishing again</T>
+                        {r().errorCode === FINISH_FAILED ? (
+                          <T>Try finishing again</T>
+                        ) : (
+                          <T>Try again</T>
+                        )}
                       </ModalButton>
                     </Show>
                   </span>
@@ -327,14 +373,29 @@ function MergeRequestRow(props: {
             role="status"
             ariaLive="polite"
             icon={<Loader2 class="size-4 animate-spin" aria-hidden="true" />}
-            title={<T>Finishing the merge</T>}
+            title={
+              beforeDataMoved() ? (
+                <T>Merging accounts</T>
+              ) : (
+                <T>Finishing the merge</T>
+              )
+            }
             description={
-              <T>
-                Spaces and credits from <Var name="source">{sourceText()}</Var>{" "}
-                are moving into <Var name="target">{targetText()}</Var>. Ditto
-                is copying files, then deletes{" "}
-                <Var name="source">{sourceText()}</Var>.
-              </T>
+              beforeDataMoved() ? (
+                <T>
+                  Moving Spaces, memories and credits from{" "}
+                  <Var name="source">{sourceText()}</Var> into{" "}
+                  <Var name="target">{targetText()}</Var>. This happens in the
+                  background — you can keep using Ditto.
+                </T>
+              ) : (
+                <T>
+                  Spaces and credits from{" "}
+                  <Var name="source">{sourceText()}</Var> are moving into{" "}
+                  <Var name="target">{targetText()}</Var>. Ditto is copying
+                  files, then deletes <Var name="source">{sourceText()}</Var>.
+                </T>
+              )
             }
           />
         </Show>
@@ -426,10 +487,14 @@ function ApproveMergeDialog(props: {
   const graphs = useAccessibleKnowledgeGraphs()
   const [typed, setTyped] = createSignal("")
   const [overflowing, setOverflowing] = createSignal(false)
+  const [approveNotice, setApproveNotice] = createSignal<
+    { title: string; message: string } | undefined
+  >()
   createEffect(
     () => props.request?.id,
     () => {
       setTyped("")
+      setApproveNotice(undefined)
     }
   )
   const sourceEmail = () => props.request?.source.email ?? ""
@@ -477,14 +542,35 @@ function ApproveMergeDialog(props: {
   const submit = async () => {
     const request = props.request
     if (!request || !confirmed() || approve.isPending) return
+    setApproveNotice(undefined)
+    let approved: AccountMergeRequest
     try {
-      const approved = await approve.mutate({
+      approved = await approve.mutate({
         id: request.id,
         confirmEmail: typed().trim(),
       })
+    } catch (err) {
+      // Show mutation failures inside this open dialog as well as in the toast,
+      // because a toast can sit behind the drawer.
+      if (isMergeConnectionInterrupted(err)) {
+        setApproveNotice({
+          title: t(msg("Connection interrupted")),
+          message: t(
+            msg(
+              "We couldn't confirm whether the merge started. Check Merge requests before trying again."
+            )
+          ),
+        })
+      } else {
+        const shown = toUserFacingError(err, t)
+        setApproveNotice({ title: shown.title, message: shown.message })
+      }
+      return
+    }
+    try {
       await props.onApproved(approved)
     } catch {
-      // useApproveAccountMerge showed the failure; nothing moved.
+      // Approval succeeded; post-approval cleanup failures are already warned.
     }
   }
   return (
@@ -533,6 +619,18 @@ function ApproveMergeDialog(props: {
                 </T>
               </p>
             </DeletionWarning>
+            <Show when={approveNotice()}>
+              {(notice) => (
+                <div
+                  role="alert"
+                  class="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
+                  data-testid="approve-merge-notice"
+                >
+                  <p class="font-medium text-foreground">{notice().title}</p>
+                  <p class="text-muted-foreground">{notice().message}</p>
+                </div>
+              )}
+            </Show>
             <label class="block space-y-1.5">
               <span class="block text-sm text-foreground">
                 <T>
