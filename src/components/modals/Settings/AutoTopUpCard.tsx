@@ -59,7 +59,7 @@ function baselineLimits(current: AutoTopUp) {
       ? DEFAULT_AMOUNT_CENTS
       : current.amountCents
   const thresholdCents =
-    unconfigured && current.thresholdCents === 0 && current.amountCents === 0
+    unconfigured && current.thresholdCents === 0
       ? DEFAULT_THRESHOLD_CENTS
       : current.thresholdCents
   const monthlyBudgetCents =
@@ -720,7 +720,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                                   <Match
                                     when={
                                       savedFeedback() === "enabled" &&
-                                      current().pending
+                                      (current().pending ||
+                                        current().status === "pending")
                                     }
                                   >
                                     <T>
@@ -750,7 +751,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                                   <Match
                                     when={
                                       savedFeedback() === "saved" &&
-                                      current().pending
+                                      (current().pending ||
+                                        current().status === "pending")
                                     }
                                   >
                                     <T>

@@ -750,4 +750,63 @@ describe("automatic credit top-up controls", () => {
     ).toBeNull()
     expect(mocks.patch).not.toHaveBeenCalled()
   })
+  it("prefills the default threshold for unconfigured accounts with a non-zero server amount and zero threshold", async () => {
+    mocks.get.mockResolvedValue(
+      configuration({
+        enabled: false,
+        amountCents: 2500,
+        thresholdCents: 0,
+        monthlyBudgetCents: 0,
+      })
+    )
+    renderCard()
+    await loaded()
+    expect(
+      (screen.getByLabelText("Balance threshold (USD)") as HTMLInputElement)
+        .value
+    ).toBe("5")
+    expect(
+      (screen.getByLabelText("Top-up amount (USD)") as HTMLInputElement).value
+    ).toBe("25")
+    expect(budgetInput().value).toBe("100")
+  })
+  it("shows payment-in-progress feedback when status is pending even if pending flag is false", async () => {
+    mocks.patch.mockResolvedValueOnce(
+      configuration({
+        enabled: true,
+        status: "pending",
+        pending: false,
+        monthlyBudgetCents: 10_000,
+      })
+    )
+    renderCard()
+    await loaded()
+    fireEvent.click(screen.getByRole("checkbox"))
+    flush()
+    fireEvent.click(enableButton())
+    flush()
+    expect(
+      await screen.findByTestId("auto-top-up-saved-status")
+    ).toHaveTextContent(
+      "Auto-top-up is active and your limits are saved. A top-up payment is now in progress."
+    )
+    mocks.patch.mockResolvedValueOnce(
+      configuration({
+        enabled: true,
+        status: "pending",
+        pending: false,
+        thresholdCents: 1000,
+        monthlyBudgetCents: 10_000,
+      })
+    )
+    fireEvent.input(screen.getByLabelText("Balance threshold (USD)"), {
+      target: { value: "10" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    flush()
+    expect(
+      await screen.findByTestId("auto-top-up-saved-status")
+    ).toHaveTextContent("Changes saved. A top-up payment is now in progress.")
+  })
 })
