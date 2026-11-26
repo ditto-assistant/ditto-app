@@ -810,6 +810,14 @@ describe("AccountMergeWizard", () => {
     expect(notice).toHaveTextContent(
       "The merge went through, but its status couldn't be loaded"
     )
+    // Toast notification keeps the status-unavailable title rather than
+    // overriding it with a contradictory "Couldn't merge the accounts" title.
+    expect(state.notifyError).toHaveBeenCalled()
+    const [notifiedErr, , notifiedOpts] = state.notifyError.mock.calls[0]
+    expect(notifiedOpts?.operation).toBeUndefined()
+    expect(toUserFacingError(notifiedErr, undefined, notifiedOpts).title).toBe(
+      "The merge went through, but its status couldn't be loaded"
+    )
     // Should not stay stuck on "Approve merge" for an already-committed request.
     expect(screen.getByTestId("merge-accounts-submit")).not.toHaveTextContent(
       "Approve merge"
