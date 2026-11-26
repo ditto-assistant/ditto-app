@@ -3098,6 +3098,8 @@ describe("FilePreview", () => {
       title: "Other note",
       revision: 1,
     } as AgentArtifact
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
     const [currentTarget, setCurrentTarget] = createSignal({
       artifactId: artifact.id,
       agentId: artifact.agentId,
@@ -3130,12 +3132,12 @@ describe("FilePreview", () => {
         screen.getByText("Only the friends you select can open this file.")
       ).toBeVisible()
 
-      mocks.read = {
+      setRead({
         data: { artifact: secondArtifact, content: "# Other", revision: 1 },
         isPending: false,
         isLoading: false,
         isError: false,
-      }
+      })
       setShareState({
         artifactId: secondArtifact.id,
         agentId: secondArtifact.agentId,
@@ -3181,6 +3183,8 @@ describe("FilePreview", () => {
     let rejectPublish: ((reason?: unknown) => void) | undefined
 
     for (const outcome of ["resolve", "reject"] as const) {
+      const [read, setRead] = createSignal(mocks.read)
+      mocks.readAccessor.mockImplementation(read)
       mocks.publishShare.mockImplementationOnce(
         () =>
           new Promise((resolve, reject) => {
@@ -3203,12 +3207,12 @@ describe("FilePreview", () => {
         screen.getByRole("button", { name: /^Specific people/ })
       )
 
-      mocks.read = {
+      setRead({
         data: { artifact: secondArtifact, content: "# Other", revision: 1 },
         isPending: false,
         isLoading: false,
         isError: false,
-      }
+      })
       setCurrentTarget({
         artifactId: secondArtifact.id,
         agentId: secondArtifact.agentId,
@@ -3250,12 +3254,6 @@ describe("FilePreview", () => {
       }
 
       cleanup()
-      mocks.read = {
-        data: { artifact, content: "# Brief", revision: 3 },
-        isPending: false,
-        isLoading: false,
-        isError: false,
-      }
     }
   })
 

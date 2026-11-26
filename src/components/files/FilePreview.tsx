@@ -2428,8 +2428,10 @@ function FileShare(props: {
   const [shareError, setShareError] = createSignal("")
   const [copiedLink, setCopiedLink] = createSignal(false)
   let copiedTimer: number | undefined
+  let disposed = false
 
   onCleanup(() => {
+    disposed = true
     if (copiedTimer !== undefined) window.clearTimeout(copiedTimer)
   })
 
@@ -2548,6 +2550,7 @@ function FileShare(props: {
       artifactId: props.artifact.id,
     }
     const stillCurrent = () =>
+      !disposed &&
       props.artifact.agentId === input.agentId &&
       props.artifact.id === input.artifactId
     if (visibility === "private") {
