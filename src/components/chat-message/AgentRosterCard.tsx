@@ -151,7 +151,7 @@ export function AgentRosterCard(props: {
     serverEntries().get(agent.id)?.status ?? "available"
   const loaded = () => !!state()
   const unavailable = () =>
-    !loaded() && roster.isError && isAgentRosterUnavailable(roster.error)
+    roster.isError && isAgentRosterUnavailable(roster.error)
   const available = () =>
     (card()?.agents ?? []).filter((a) => statusOf(a) === "available")
   const addedCount = () =>

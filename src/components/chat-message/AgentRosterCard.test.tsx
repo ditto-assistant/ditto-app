@@ -19,12 +19,7 @@ import {
 } from "@/api/agentRosters"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import { setTestFlags } from "@/test/featureFlags"
-import {
-  DittoBackendError,
-  DittoHTTPError,
-  getErrorCode,
-  hasErrorStatus,
-} from "@/types/errors"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import {
   AgentRosterCard,
   AgentRosterUpdateMarker,
@@ -53,48 +48,54 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
-vi.mock("@/hooks/useAgentRoster", () => ({
-  isAgentRosterUnavailable: (error: unknown) =>
-    hasErrorStatus(error, 404) ||
-    getErrorCode(error) === "agent_roster_not_found",
-  useAgentRoster: () => ({
-    get data() {
-      return serverState()
+vi.mock("@/hooks/useAgentRoster", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useAgentRoster")>(
+    "@/hooks/useAgentRoster"
+  )
+  return {
+    isAgentRosterUnavailable: actual.isAgentRosterUnavailable,
+    useAgentRoster: () => ({
+      get data() {
+        return serverState()
+      },
+      get isSuccess() {
+        return serverState() !== undefined
+      },
+      get isError() {
+        return loadError()
+      },
+      get error() {
+        return loadErrorValue()
+      },
+      refetch,
+      isRefetchError: false,
+    }),
+    useAddRosterAgent: () => ({
+      mutate: async (vars: { rosterId: string; agent: AgentRosterAgent }) => {
+        addCalls.push(vars.agent.id)
+        const next = await addImpl(vars.agent)
+        setServerState(next)
+        return next
+      },
+    }),
+    useAdoptRosterUpdate: () => async (update: AgentRosterUpdate) => {
+      adopted.push(update)
+      setUpdatedCards((all) => ({
+        ...all,
+        [update.card.rosterId]: update.card,
+      }))
     },
-    get isSuccess() {
-      return serverState() !== undefined
-    },
-    get isError() {
-      return loadError()
-    },
-    get error() {
-      return loadErrorValue()
-    },
-    refetch,
-    isRefetchError: false,
-  }),
-  useAddRosterAgent: () => ({
-    mutate: async (vars: { rosterId: string; agent: AgentRosterAgent }) => {
-      addCalls.push(vars.agent.id)
-      const next = await addImpl(vars.agent)
-      setServerState(next)
-      return next
-    },
-  }),
-  useAdoptRosterUpdate: () => async (update: AgentRosterUpdate) => {
-    adopted.push(update)
-    setUpdatedCards((all) => ({ ...all, [update.card.rosterId]: update.card }))
-  },
-  latestUpdatedCard: (rosterId: string) => updatedCards()[rosterId],
-  useDismissAgentRoster: () => ({
-    mutate: async (rosterId: string) => {
-      dismissCalls.push(rosterId)
-      const next = { ...serverState()!, dismissedAt: new Date() }
-      setServerState(next)
-      return next
-    },
-  }),
-}))
+    latestUpdatedCard: (rosterId: string) => updatedCards()[rosterId],
+    useDismissAgentRoster: () => ({
+      mutate: async (rosterId: string) => {
+        dismissCalls.push(rosterId)
+        const next = { ...serverState()!, dismissedAt: new Date() }
+        setServerState(next)
+        return next
+      },
+    }),
+  }
+})
 // Setup's agents answer (DITTO-2985); the hook itself is tested with the
 // setup flow in src/components/onboarding/setupAgentsAnyRoster.test.tsx.
 const recordSetupAgents = vi.hoisted(() => vi.fn())
@@ -498,6 +499,31 @@ describe("AgentRosterCard", () => {
       screen.getByText("This suggested team is no longer available.")
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+  })
+
+  it("hides Add and Create all when a refetch returns 404 even with cached roster data", async () => {
+    setServerState(state())
+    render(() => <AgentRosterCard card={card} />)
+    expect(screen.getByRole("button", { name: "Create all" })).toBeEnabled()
+
+    setLoadError(true)
+    setLoadErrorValue(
+      new DittoBackendError({
+        status: 404,
+        code: "agent_roster_not_found",
+        message: "That suggested team is no longer available.",
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByText("This suggested team is no longer available.")
+      ).toBeInTheDocument()
+    )
+    expect(screen.queryByRole("button", { name: "Create all" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Add Lead Follow-up" })
+    ).toBeNull()
   })
 
   it("says when a team given only its id could not be loaded and offers to try again", () => {
