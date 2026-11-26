@@ -13,7 +13,13 @@ const mocks = vi.hoisted(() => ({
   offloadReady: false,
   capsuleLimit: -1,
   targetsError: false,
+  targetsPending: false,
   planTier: 3,
+  endpoints: [
+    { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
+    { id: "ep-2", slug: "play", model: "z-ai/glm-5.3-flash" },
+  ] as Array<{ id: string; slug: string; model: string }>,
+  statusEnabledCalls: [] as boolean[],
   launch: vi.fn(),
   verify: vi.fn(),
   del: vi.fn(),
@@ -71,10 +77,7 @@ vi.mock("@/hooks/useInferenceEndpoints", () => ({
     isSuccess: true,
     isPending: false,
     data: {
-      endpoints: [
-        { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
-        { id: "ep-2", slug: "play", model: "z-ai/glm-5.3-flash" },
-      ],
+      endpoints: mocks.endpoints,
     },
   }),
 }))
@@ -113,7 +116,11 @@ vi.mock("@/lib/clipboard", () => ({
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: (options: { queryKey: unknown; url: unknown }) => {
+  useDittoQuery: (options: {
+    queryKey: unknown
+    url: unknown
+    enabled?: () => boolean
+  }) => {
     const key =
       typeof options.queryKey === "function"
         ? (options.queryKey as () => unknown)()
@@ -128,6 +135,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
       }
     }
     if (name === "teleportCapsuleStatus") {
+      if (options.enabled) mocks.statusEnabledCalls.push(options.enabled())
       return {
         isSuccess: true,
         isPending: false,
@@ -142,6 +150,14 @@ vi.mock("@/lib/useDittoQuery", () => ({
       }
     }
     if (name === "teleportTargets") {
+      if (mocks.targetsPending) {
+        return {
+          isSuccess: false,
+          isPending: true,
+          isError: false,
+          data: undefined,
+        }
+      }
       if (mocks.targetsError) {
         return {
           isSuccess: false,
@@ -266,7 +282,13 @@ describe("TeleportTabContent", () => {
     mocks.offloadReady = false
     mocks.capsuleLimit = -1
     mocks.targetsError = false
+    mocks.targetsPending = false
     mocks.planTier = 3
+    mocks.endpoints = [
+      { id: "ep-1", slug: "work", model: "openai/gpt-5.6-luna" },
+      { id: "ep-2", slug: "play", model: "z-ai/glm-5.3-flash" },
+    ]
+    mocks.statusEnabledCalls = []
     mocks.launch.mockReset()
     mocks.verify.mockReset()
     mocks.del.mockReset()
@@ -326,9 +348,10 @@ describe("TeleportTabContent", () => {
     expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
   })
 
-  it("locks actions below the required tier and shows the upgrade notice", () => {
+  it("locks actions below the required tier while targets are pending or capsuleLimit is 0", () => {
     mocks.capsules = [capsule]
     mocks.planTier = 1
+    mocks.capsuleLimit = 0
     renderTab()
     expect(screen.getByTestId("teleport-locked-notice")).toBeInTheDocument()
     expect(
@@ -336,6 +359,40 @@ describe("TeleportTabContent", () => {
     ).toBeDisabled()
     expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
     expect(screen.getByLabelText("Delete heyditto-stack")).toBeDisabled()
+    expect(mocks.statusEnabledCalls).toContain(false)
+  })
+
+  it("unlocks actions for Plus/Pro users when the server grants capsule slots", () => {
+    mocks.capsules = [capsule]
+    mocks.planTier = 1
+    mocks.capsuleLimit = 5
+    renderTab()
+    expect(screen.queryByTestId("teleport-locked-notice")).toBeNull()
+    expect(
+      screen.getByLabelText("Open heyditto-stack in Ditto Code")
+    ).not.toBeDisabled()
+    expect(screen.getByLabelText("Verify heyditto-stack")).not.toBeDisabled()
+  })
+
+  it("disables Open in Ditto Code on a capsule with no pushed generations", () => {
+    mocks.capsules = [{ ...capsule, headGeneration: 0 }]
+    renderTab()
+    expect(
+      screen.getByLabelText("Open heyditto-stack in Ditto Code")
+    ).toBeDisabled()
+    expect(screen.getByLabelText("Verify heyditto-stack")).not.toBeDisabled()
+  })
+
+  it("disables Launch and explains endpoint requirement when user has no inference endpoints", async () => {
+    mocks.capsules = [capsule]
+    mocks.endpoints = []
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    flush()
+    await screen.findByText(
+      /Create an inference endpoint before launching a cloud session/
+    )
+    expect(screen.getByLabelText("Launch cloud session")).toBeDisabled()
   })
 
   it("launches a cloud session with the chosen harness, endpoint and prompt, then opens the thread", async () => {
