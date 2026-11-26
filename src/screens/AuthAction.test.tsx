@@ -108,6 +108,9 @@ describe("AuthAction", () => {
       expect.anything(),
       "reset-code-1"
     )
+    expect(mocks.navigate).toHaveBeenCalledWith("/auth/action", {
+      replace: true,
+    })
 
     fireEvent.input(screen.getByLabelText("New password"), {
       target: { value: "new-secret-123" },
@@ -128,9 +131,6 @@ describe("AuthAction", () => {
       "reset-code-1",
       "new-secret-123"
     )
-    expect(mocks.navigate).toHaveBeenCalledWith("/auth/action", {
-      replace: true,
-    })
 
     fireEvent.click(screen.getByRole("button", { name: "Continue to sign in" }))
     expect(mocks.navigate).toHaveBeenCalledWith("/login")

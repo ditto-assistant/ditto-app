@@ -136,6 +136,7 @@ const AuthAction = () => {
         if (mode === "resetPassword") {
           const email = await verifyPasswordResetCode(auth, oobCode)
           if (disposed) return
+          scrubCodeFromURL()
           setAccountEmail(email)
           setState("reset-form")
           return
@@ -190,7 +191,6 @@ const AuthAction = () => {
     try {
       await confirmPasswordReset(auth, initialParams.oobCode, newPassword())
       if (disposed) return
-      scrubCodeFromURL()
       setNewPassword("")
       setConfirmPassword("")
       setState("success")
