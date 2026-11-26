@@ -142,11 +142,77 @@ describe("ThreadRowMenu", () => {
   it("hands the session to the editor when renaming", async () => {
     render(() => <ThreadRowMenu session={session} />)
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    fireEvent.pointerUp(screen.getByRole("menuitem", { name: "Rename" }), {
+      button: 0,
+      pointerType: "mouse",
+    })
     flush()
 
     expect(mocks.setEditingSession).toHaveBeenCalledWith(session)
     expect(mocks.openNewThreadModal).toHaveBeenCalled()
+  })
+
+  it.each(["Enter", " "])("opens Rename with %j", async (key) => {
+    render(() => <ThreadRowMenu session={session} />)
+    await openMenu()
+    const item = screen.getByRole("menuitem", { name: "Rename" })
+    item.focus()
+    const allowedDefault = fireEvent.keyDown(item, { key })
+    flush()
+
+    expect(allowedDefault).toBe(false)
+
+    expect(mocks.setEditingSession).toHaveBeenCalledExactlyOnceWith(session)
+    expect(mocks.openNewThreadModal).toHaveBeenCalledTimes(1)
+    expect(mocks.updateThread).not.toHaveBeenCalled()
+  })
+
+  it.each(["Enter", " "])("opens Archive confirmation with %j", async (key) => {
+    render(() => <ThreadRowMenu session={session} />)
+    await openMenu()
+    const item = screen.getByRole("menuitem", { name: "Archive" })
+    item.focus()
+    const allowedDefault = fireEvent.keyDown(item, { key })
+    flush()
+
+    expect(allowedDefault).toBe(false)
+
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Archive this chat?"
+    )
+    expect(mocks.updateThread).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(mocks.updateThread).not.toHaveBeenCalled()
+  })
+
+  it("opens Rename once for a full pointer activation", async () => {
+    render(() => <ThreadRowMenu session={session} />)
+    await openMenu()
+    const item = screen.getByRole("menuitem", { name: "Rename" })
+    fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+    fireEvent.click(item)
+    flush()
+
+    expect(mocks.setEditingSession).toHaveBeenCalledExactlyOnceWith(session)
+    expect(mocks.openNewThreadModal).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps Archive confirmation for a full pointer activation", async () => {
+    render(() => <ThreadRowMenu session={session} />)
+    const item = await openMenu()
+    fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+    fireEvent.click(item)
+    flush()
+
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Archive this chat?"
+    )
+    expect(mocks.updateThread).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }))
+    flush()
+    await waitFor(() => expect(mocks.updateThread).toHaveBeenCalledTimes(1))
   })
 
   it("toggles pinning against the session's current state", async () => {
@@ -379,7 +445,7 @@ describe("ThreadRowMenu", () => {
   // pointer while scrolling, so it must not fire straight from the menu.
   it("does not archive until the dialog is confirmed", async () => {
     render(() => <ThreadRowMenu session={session} />)
-    fireEvent.click(await openMenu())
+    fireEvent.pointerUp(await openMenu(), { button: 0, pointerType: "mouse" })
     flush()
 
     await screen.findByText("Archive this chat?")
@@ -388,7 +454,7 @@ describe("ThreadRowMenu", () => {
 
   it("names the chat it is about to archive", async () => {
     render(() => <ThreadRowMenu session={session} />)
-    fireEvent.click(await openMenu())
+    fireEvent.pointerUp(await openMenu(), { button: 0, pointerType: "mouse" })
     flush()
 
     expect(await screen.findByText(/Quarterly plan/)).toBeInTheDocument()
@@ -396,7 +462,7 @@ describe("ThreadRowMenu", () => {
 
   it("archives and clears pinning once confirmed", async () => {
     render(() => <ThreadRowMenu session={session} />)
-    fireEvent.click(await openMenu())
+    fireEvent.pointerUp(await openMenu(), { button: 0, pointerType: "mouse" })
     flush()
     await screen.findByText("Archive this chat?")
 
@@ -417,7 +483,7 @@ describe("ThreadRowMenu", () => {
 
   it("cancels without touching the thread", async () => {
     render(() => <ThreadRowMenu session={session} />)
-    fireEvent.click(await openMenu())
+    fireEvent.pointerUp(await openMenu(), { button: 0, pointerType: "mouse" })
     flush()
     await screen.findByText("Archive this chat?")
 
