@@ -40,7 +40,11 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { type AutoDecision } from "@/lib/autoDecision"
-import { activeChatProgress } from "@/lib/chatProgress"
+import {
+  activeChatProgress,
+  initialAppConnectedProgress,
+  isChatProgressSuppressed,
+} from "@/lib/chatProgress"
 import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
@@ -115,6 +119,8 @@ interface ChatMessageProps {
   /** Server-owned delivery origin, separate from caller metadata/source. */
   messageContext?: MessageContext
   messageOrigin?: string
+  /** Optional app-connection marker ("Connected Gmail · ...") for fallback scan progress. */
+  appConnectedLabel?: string
   isOptimistic?: boolean
   /** Whether the reply is still arriving. Defaults to `isOptimistic`; a
    *  pending row the server already finished is optimistic (no durable id for
@@ -1142,10 +1148,19 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                       props.sessionId !== undefined &&
                                       isStreaming() &&
                                       isAssistantBubble()
-                                        ? activeChatProgress(
+                                        ? (activeChatProgress(
+                                            props.sessionId,
+                                            props.kgID
+                                          ) ??
+                                          (isChatProgressSuppressed(
                                             props.sessionId,
                                             props.kgID
                                           )
+                                            ? undefined
+                                            : initialAppConnectedProgress(
+                                                props.appConnectedLabel,
+                                                t
+                                              )))
                                         : undefined
                                     }
                                     answerBubble={isAssistantBubble()}

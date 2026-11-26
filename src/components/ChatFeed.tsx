@@ -2979,6 +2979,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           pendingModerationText={live()?.pendingModerationText}
           timestamp={props.message.timestamp}
           isUser={false}
+          appConnectedLabel={appConnected() ?? undefined}
           isOptimistic={isPending()}
           isStreaming={isLiveStreaming()}
           imagePartial={live()?.generatedImagePartial}

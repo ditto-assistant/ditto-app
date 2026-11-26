@@ -1,5 +1,12 @@
 import { peerMessageFixture } from "@/simulator/peerMessageFixture"
+import {
+  applyChatProgressEvent,
+  beginChatProgressTurn,
+  pauseChatProgressForContent,
+  resetChatProgress,
+} from "@/lib/chatProgress"
 import { cleanup, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import ChatMessage, { AssistantFrameContext } from "./ChatMessage"
@@ -117,12 +124,19 @@ vi.mock("./MessagePartsRenderer", () => ({
     isMessageStreaming?: boolean
     hideToolDetails?: boolean
     answerBubble?: boolean
+    liveProgress?: { summary: string; step?: number; total?: number }
   }) => (
     <div
       data-testid="message-parts"
       data-streaming={String(!!props.isMessageStreaming)}
       data-hide-tool-details={String(!!props.hideToolDetails)}
       data-answer-bubble={String(!!props.answerBubble)}
+      data-live-progress={props.liveProgress?.summary ?? ""}
+      data-live-progress-step={
+        props.liveProgress?.step !== undefined
+          ? String(props.liveProgress.step)
+          : ""
+      }
     >
       {props.header}
       <span data-testid="message-parts-text">
@@ -1345,5 +1359,57 @@ describe("MCP message delivery provenance", () => {
       />
     ))
     expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+  })
+
+  it("shows indeterminate Gmail scan fallback before the first frame and keeps it hidden after content pauses progress", () => {
+    resetChatProgress()
+    beginChatProgressTurn("main", "", ["s1", "t1"])
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        isOptimistic
+        isStreaming
+        sessionId="main"
+        kgID=""
+        appConnectedLabel="Connected Gmail · alice@example.com"
+        outputParts={[]}
+        timestamp={new Date()}
+        menuProps={{ id: "gmail-scan" }}
+      />
+    ))
+
+    const parts = screen.getByTestId("message-parts")
+    expect(parts).toHaveAttribute(
+      "data-live-progress",
+      "Connecting to your Gmail inbox"
+    )
+    expect(parts).toHaveAttribute("data-live-progress-step", "")
+
+    applyChatProgressEvent(
+      "main",
+      "",
+      {
+        summary: "Scanning your last 60 days of mail",
+        icons: ["gmail"],
+        phase: "tools",
+        step: 2,
+        total: 4,
+        seq: 1,
+      },
+      ["s1", "t1"]
+    )
+    flush()
+    expect(parts).toHaveAttribute(
+      "data-live-progress",
+      "Scanning your last 60 days of mail"
+    )
+    expect(parts).toHaveAttribute("data-live-progress-step", "2")
+
+    // Content pauses live progress while streaming remains active: the static
+    // Gmail fallback must stay hidden instead of reappearing.
+    pauseChatProgressForContent("main", "", ["s1", "t1"])
+    flush()
+    expect(parts).toHaveAttribute("data-live-progress", "")
+    resetChatProgress()
   })
 })

@@ -168,15 +168,16 @@ export default function PersistedSetupTranscript() {
                             }
                           >
                             <T>
-                              Gmail is connected. Give me a moment to look
-                              through it.
+                              Gmail is connected. Scanning your recent inbox now
+                              — the first pass usually takes 15–30 seconds.
                             </T>
                           </Show>
                         }
                       >
                         <T>
-                          Gmail and Google Calendar are connected. Give me a
-                          moment to look through them.
+                          Gmail and Google Calendar are connected. Scanning your
+                          inbox and schedule now — the first pass usually takes
+                          15–30 seconds.
                         </T>
                       </Show>
                     }
