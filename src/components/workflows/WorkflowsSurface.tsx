@@ -329,9 +329,10 @@ const WorkflowsSurface: Component = () => {
       return
     }
     const graph = activeGraph()
-    if (!listed && !graph.ready) return
+    const kgId = listed?.kgId
+    if (kgId === undefined && !graph.ready) return
     void runRecipe
-      .mutate({ id, kgId: listed ? listed.kgId : graph.kgID })
+      .mutate({ id, kgId: kgId ?? graph.kgID })
       .then((run) => openRecipeRun(id, run.id))
       .catch(() => {})
   }

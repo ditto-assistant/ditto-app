@@ -2793,4 +2793,64 @@ describe("apps a workflow needs", () => {
       state.graph = { alias: "main", kgID: "", ready: true, canWrite: true }
     }
   })
+
+  it("refuses to schedule into Personal Main when create omits kgId while activeGraph is unresolved, and allows explicit empty kgId", async () => {
+    state.graph = {
+      alias: "work-7e683d",
+      kgID: "",
+      ready: false,
+      canWrite: false,
+    }
+    state.promote.mockResolvedValueOnce({ id: "recipe-missing-kg" })
+    try {
+      render(() => (
+        <WorkflowEditor
+          fromChat
+          source={{ sessionId: "space-chat-2", pairIds: ["p1"] }}
+          seedName="Work Digest"
+          seedSteps={[{ type: "agentic", goal: "Check overdue Jira issues" }]}
+          seedSchedule={{
+            runMode: "cron",
+            cronExpr: "0 9 * * *",
+            timezone: "UTC",
+          }}
+          onDone={vi.fn()}
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
+      await waitFor(() => expect(state.promote).toHaveBeenCalledTimes(1))
+      expect(state.createSchedule).not.toHaveBeenCalled()
+      cleanup()
+
+      state.promote.mockResolvedValueOnce({
+        id: "recipe-explicit-main",
+        kgId: "",
+      })
+      state.createSchedule.mockResolvedValueOnce({ id: "auto-main-1" })
+      render(() => (
+        <WorkflowEditor
+          fromChat
+          source={{ sessionId: "main-chat-1", pairIds: ["p1"] }}
+          seedName="Main Digest"
+          seedSteps={[{ type: "agentic", goal: "Check personal tasks" }]}
+          seedSchedule={{
+            runMode: "cron",
+            cronExpr: "0 9 * * *",
+            timezone: "UTC",
+          }}
+          onDone={vi.fn()}
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
+      await waitFor(() => expect(state.createSchedule).toHaveBeenCalledTimes(1))
+      expect(state.createSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipeId: "recipe-explicit-main",
+          kgId: "",
+        })
+      )
+    } finally {
+      state.graph = { alias: "main", kgID: "", ready: true, canWrite: true }
+    }
+  })
 })

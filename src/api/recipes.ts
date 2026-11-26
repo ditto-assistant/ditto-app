@@ -292,7 +292,9 @@ export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
 export const RecipeSchema = z.object({
   id: z.string(),
   userId: z.string(),
-  kgId: z.string().default(""),
+  // Optional rather than defaulted to "" so callers can distinguish an explicit
+  // Personal Main assignment ("") from an omitted field on older responses.
+  kgId: z.string().optional(),
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),

@@ -235,7 +235,7 @@ export const RecipeDetail: Component<{
     runNow
       .mutate({
         id: props.recipe.id,
-        kgId: props.recipe.kgId ?? "",
+        kgId: recipe().kgId ?? props.recipe.kgId ?? "",
         inputs,
       })
       .then((run) => {
