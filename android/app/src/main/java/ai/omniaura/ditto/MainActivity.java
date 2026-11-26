@@ -1,5 +1,6 @@
 package ai.omniaura.ditto;
 
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Build;
@@ -37,6 +38,7 @@ public class MainActivity extends BridgeActivity {
     private boolean dittoNavigationSurfaceDarkIcons;
     private boolean dittoGestureNavigation;
     private boolean dittoKeyboardMotionEnabled;
+    private boolean dittoLiveAudioSessionActive;
     private View dittoSidebarGestureExclusionView;
     private final View.OnLayoutChangeListener dittoSidebarGestureExclusionLayoutListener =
         (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -47,6 +49,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DittoNativeHttpStreamPlugin.class);
         registerPlugin(DittoAppSettingsPlugin.class);
         registerPlugin(DittoSystemBarsPlugin.class);
+        registerPlugin(DittoLiveAudioSessionPlugin.class);
         super.onCreate(savedInstanceState);
         installDittoNavigationBarInsets();
         getBridge().addWebViewListener(new WebViewListener() {
@@ -61,9 +64,35 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onPause() {
+        super.onPause();
+        if (
+            dittoLiveAudioSessionActive &&
+            getBridge() != null &&
+            getBridge().getWebView() != null
+        ) {
+            // Keep WebView timers and Web Audio / VAD worklets running while
+            // the foreground audio service holds the session alive with screen off.
+            getBridge().getWebView().resumeTimers();
+        }
+    }
+
+    @Override
     public void onDestroy() {
         removeDittoSidebarGestureExclusion();
+        if (dittoLiveAudioSessionActive) {
+            dittoLiveAudioSessionActive = false;
+            try {
+                stopService(new Intent(this, DittoLiveAudioService.class));
+            } catch (RuntimeException ignored) {
+                // Best-effort cleanup on activity teardown.
+            }
+        }
         super.onDestroy();
+    }
+
+    public void setDittoLiveAudioSessionActive(boolean active) {
+        dittoLiveAudioSessionActive = active;
     }
 
     public void applyDittoSystemBarTheme(int backgroundColor, boolean darkIcons) {
