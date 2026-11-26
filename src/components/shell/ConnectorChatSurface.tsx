@@ -474,7 +474,7 @@ export const ConnectorAttachmentView: Component<{
   /** Opens media in the app's viewer instead of navigating away. */
   const openMedia = (url: string): void => {
     if (!url) return
-    setMediaUrl(url)
+    setMediaUrl(url, { filename: props.attachment.name })
     track("media", { action: "view", context: "connector_attachment" })
     modal.createOpenHandler(ModalId.imageViewer)()
   }
