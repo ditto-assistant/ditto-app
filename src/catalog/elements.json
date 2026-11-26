@@ -6037,7 +6037,7 @@
       "Error"
     ],
     "line": 98,
-    "endLine": 827,
+    "endLine": 830,
     "screenId": "onboarding",
     "route": "/onboarding"
   },
@@ -6048,8 +6048,8 @@
     "source": "src/components/onboarding/OnboardingScreen.tsx",
     "kind": "composite",
     "fixture": "{\"localComponent\":\"StepSkeleton\"}",
-    "line": 829,
-    "endLine": 843,
+    "line": 832,
+    "endLine": 846,
     "screenId": "onboarding",
     "route": "/onboarding"
   },
@@ -9287,8 +9287,8 @@
     "source": "src/components/onboarding/OnboardingScreen.tsx",
     "kind": "composite",
     "fixture": "{\"localComponent\":\"StepState\"}",
-    "line": 517,
-    "endLine": 551,
+    "line": 520,
+    "endLine": 554,
     "screenId": "onboarding",
     "route": "/onboarding"
   },

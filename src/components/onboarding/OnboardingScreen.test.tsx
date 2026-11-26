@@ -279,6 +279,16 @@ describe("OnboardingScreen", () => {
       expect(screen.queryByTestId("step-ct-brief")).toBeNull()
     })
 
+    it("redirects a signed-out visitor to / without leaving them on the loader or writing a landing note", () => {
+      const [emptyUid] = createSignal("")
+      mocks.uid = emptyUid
+      visit("?landing=home")
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith("/", {
+        replace: true,
+      })
+      expect(readLanding("")).toBeNull()
+    })
+
     it("waits for the profile to settle before redirecting so unfinished cross-tool setups are not bounced", () => {
       const [settled, setSettled] = createSignal(false)
       mocks.settled = settled
@@ -393,6 +403,25 @@ describe("OnboardingScreen", () => {
       click("template-later")
       expect(mocks.patch).toHaveBeenCalledWith({
         dismissed: true,
+        steps: { template: "skipped" },
+      })
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
+      )
+    })
+
+    it("does not mark an already completed profile as dismissed when clicking finish later on a template", async () => {
+      mocks.tosStatus = { has_accepted: true, ever_accepted: true }
+      mocks.setTosAccepted(true)
+      mocks.profile = {
+        ...EMPTY_ONBOARDING_PROFILE,
+        exists: true,
+        completedAt: "2026-10-01T00:00:00Z",
+      }
+      visit("?template=google-docs-notion")
+      expect(screen.getByTestId("step-template")).toBeInTheDocument()
+      click("template-later")
+      expect(mocks.patch).toHaveBeenCalledWith({
         steps: { template: "skipped" },
       })
       await waitFor(() =>

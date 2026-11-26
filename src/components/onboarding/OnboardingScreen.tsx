@@ -310,9 +310,9 @@ export default function OnboardingScreen() {
         ? uid()
         : null,
     (owner) => {
-      if (!owner || redirectedFor === owner) return
+      if (owner === null || redirectedFor === owner) return
       redirectedFor = owner
-      if (!effective().finished) {
+      if (owner && !effective().finished) {
         rememberLanding(owner, urlAcquisition)
       }
       leave("/")
@@ -509,7 +509,10 @@ export default function OnboardingScreen() {
     setFinishing(false)
   }
   const finishTemplateLater = () => {
-    void saveThenLeave({ dismissed: true, steps: { template: "skipped" } }, "/")
+    const answer: OnboardingProfilePatch = effective().finished
+      ? { steps: { template: "skipped" } }
+      : { dismissed: true, steps: { template: "skipped" } }
+    void saveThenLeave(answer, "/")
   }
 
   const credits = () => effective().credits
