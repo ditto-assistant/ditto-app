@@ -159,9 +159,17 @@ export function useNotificationTapRouter() {
   // ChatFeed opens a session only inside its own graph, so a reply from
   // another space switches to that space first; the parked thread request is
   // then consumed once the active graph matches.
-  const routeToThread = (target: RequestedThread): void => {
-    if (!auth.user()?.uid || (target.graphId && accessibleGraphs.isPending)) {
-      setPendingThreadTarget(target)
+  const routeToThread = (raw: RequestedThread): void => {
+    const uid = auth.user()?.uid
+    if (!uid) {
+      // Park the server's id: Personal Main can only be recognised once the
+      // signed-in uid is known, so normalise on every attempt, not at tap time.
+      setPendingThreadTarget(raw)
+      return
+    }
+    const target = { ...raw, graphId: notificationGraphId(raw.graphId, uid) }
+    if (target.graphId && accessibleGraphs.isPending) {
+      setPendingThreadTarget(raw)
       return
     }
     setPendingThreadTarget(null)
@@ -234,10 +242,7 @@ export function useNotificationTapRouter() {
     const agentID = dataString(data, "agentId", "agent_id")
     if (kind === "turn_completed" && agentID) {
       routeToThread({
-        graphId: notificationGraphId(
-          dataString(data, "kgId", "kg_id"),
-          auth.user()?.uid
-        ),
+        graphId: dataString(data, "kgId", "kg_id"),
         sessionId: agentID,
       })
       return true
@@ -330,7 +335,8 @@ export function useNotificationTapRouter() {
         : undefined,
     }),
     ({ target, uid, pending }) => {
-      if (!target || !uid || (target.graphId && pending)) return
+      if (!target || !uid) return
+      if (pending && notificationGraphId(target.graphId, uid)) return
       routeToThread(target)
     }
   )

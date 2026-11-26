@@ -16,6 +16,7 @@ const knowledgeGraphs = [
   { alias: "omni-aura", kgID: "app_9_owner", isMain: false },
 ]
 const [graphsStatus, setGraphsStatus] = createSignal<GraphsStatus>("success")
+const [uid, setUid] = createSignal<string | undefined>("qa")
 const graphsQuery = {
   get isPending() {
     return graphsStatus() === "pending"
@@ -32,7 +33,7 @@ const graphsQuery = {
 }
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "qa" }) }),
+  useAuth: () => ({ user: () => (uid() ? { uid: uid() } : null) }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => graphsQuery,
@@ -76,6 +77,7 @@ const reply = (kgId: string, agentId = "agent-7") => ({
 describe("useNotificationTapRouter turn replies", () => {
   afterEach(() => {
     setGraphsStatus("success")
+    setUid("qa")
     flush()
     vi.clearAllMocks()
   })
@@ -140,6 +142,24 @@ describe("useNotificationTapRouter turn replies", () => {
     expect(mocks.requestThread).toHaveBeenCalledWith({
       graphId: "app_9_owner",
       sessionId: "agent-7",
+    })
+  })
+
+  it("recognises a Main reply tapped before sign-in finishes", () => {
+    setUid(undefined)
+    flush()
+    const router = mountRouter()
+    router.openNotificationFromData(reply("user_memories_qa", "main"))
+    flush()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+
+    setUid("qa")
+    flush()
+
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "main",
     })
   })
 })
