@@ -76,6 +76,8 @@ describe("applyAccountMergeRealtimeEvent", () => {
 
     for (const data of [
       { requestId: "req-1", status: "running", stage: "data_moved" },
+      { requestId: "req-1", status: "running", stage: "files_copied" },
+      { requestId: "req-1", status: "running", stage: "deletion_requested" },
       { requestId: "req-1", status: "completed", stage: "deletion_requested" },
     ]) {
       spy.mockClear()

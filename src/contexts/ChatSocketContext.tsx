@@ -246,7 +246,7 @@ export function applyAccountMergeRealtimeEvent(
       : undefined
   const status = typeof payload?.status === "string" ? payload.status : ""
   const stage = typeof payload?.stage === "string" ? payload.stage : ""
-  if (stage === "data_moved" || status === "completed") {
+  if (stage !== "" || status === "completed") {
     void invalidateAfterAccountMerge(queryClient as QueryClient)
   } else {
     void queryClient.invalidateQueries({

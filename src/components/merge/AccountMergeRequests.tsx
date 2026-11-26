@@ -143,9 +143,8 @@ function AccountMergeRequests() {
         const nextState = `${req.status}:${req.stage}`
         const prev = seenMergeRequestStates.get(entryKey)
         if (
-          prev !== undefined &&
           prev !== nextState &&
-          (req.stage === "data_moved" || req.status === "completed")
+          (req.stage !== "" || req.status === "completed")
         ) {
           shouldInvalidateAll = true
         }
