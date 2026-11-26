@@ -465,6 +465,17 @@ vi.mock("@/components/shell/ChatContactsSidebar", () => ({
 
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    status: "main" as const,
+    label: "Personal Space",
+    canWrite: true,
+    canAdminister: true,
+    owned: true,
+    mode: "personal" as const,
+    ready: true,
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -1356,6 +1367,38 @@ describe("Shell desktop sidebar", () => {
     expect(draft).toHaveValue("Unsent")
     expect(mocks.activeThreadID).toBe("chat-1")
     expect(mocks.openNewChat).not.toHaveBeenCalled()
+  })
+
+  it("opens this chat's search with Mod+F instead of a top-bar button", async () => {
+    mocks.mainSurface = "chat"
+    mocks.activeThreadID = "chat-1"
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    expect(
+      screen.queryByRole("button", { name: "Search this chat" })
+    ).toBeNull()
+
+    const thisChatHotkey = mocks.createHotkey.mock.calls.find(([binding]) => {
+      const shortcut = (
+        binding as () => { key: string; mod?: boolean; shift?: boolean }
+      )()
+      return shortcut.key === "F" && shortcut.mod && !shortcut.shift
+    })
+    expect(thisChatHotkey).toBeDefined()
+    const options = thisChatHotkey?.[2] as () => {
+      enabled: boolean
+      ignoreInputs: boolean
+    }
+    // Live while typing in the composer, so the browser's find never opens.
+    expect(options()).toEqual({ enabled: true, ignoreInputs: false })
+
+    expect(rightSidebarOpen()).toBe(false)
+    ;(thisChatHotkey?.[1] as () => void)()
+    flush()
+    await waitFor(() => expect(rightSidebarOpen()).toBe(true))
+    expect(
+      screen.getByRole("region", { name: "Chat details" })
+    ).toBeInTheDocument()
+    expect(mocks.activeThreadID).toBe("chat-1")
   })
 
   it("opens a desktop file preview in the header without replacing shell owners", async () => {

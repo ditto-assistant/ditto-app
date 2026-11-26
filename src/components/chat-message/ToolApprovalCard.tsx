@@ -12,9 +12,11 @@ import {
   Show,
 } from "solid-js"
 import { z } from "zod"
+import { searchApprovalContacts } from "@/api/approvalContacts"
 import {
   approveToolApproval,
   rejectToolApproval,
+  type SendEdits,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
 import { Button } from "@/components/ui/button"
@@ -34,9 +36,28 @@ import {
   saveGenUIDraft,
 } from "@/lib/genUIDrafts"
 import { requestRetryReply } from "@/lib/retryReply"
+import {
+  type EmailDraft,
+  emailDraftFromFields,
+  emailDraftToFields,
+  emailEdits,
+} from "@/lib/sendEdit"
 import { toast } from "@/lib/toast"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
-import { TelegramSendApproval } from "./TelegramSendApproval"
+import {
+  type EmailOutcome,
+  EmailSendApproval,
+  emailSendConfirmed,
+} from "./EmailSendApproval"
+import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
+import { CHAT_SEND_APPS, TelegramSendApproval } from "./TelegramSendApproval"
+
+/** The held chat sends a card draws as a message, by tool name. */
+const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
+  telegram_send_message: "telegram",
+  whatsapp_send_message: "whatsapp",
+  slack_personal_send_message: "slack",
+}
 
 /**
  * Envelope the backend returns in place of a held tool call (backend
@@ -220,6 +241,8 @@ export const ToolApprovalCard: Component<{
   // "Always allow" was what landed, for the outcome line.
   const [alwaysAllowed, setAlwaysAllowed] = createSignal(false)
   const [decisionError, setDecisionError] = createSignal("")
+  // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
+  const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
@@ -251,6 +274,26 @@ export const ToolApprovalCard: Component<{
     if (value === undefined) clearGenUIDraft(key)
     else saveGenUIDraft(key, { reply: value })
   }
+  // An email's changes, field by field, in the same store and under the
+  // same key: `fields` holds To, Cc, Bcc, subject and body, each absent
+  // until the person changes it.
+  const [localEmailDraft, setLocalEmailDraft] = createSignal<EmailDraft>({})
+  const emailDraft = (): EmailDraft => {
+    const key = draftKey()
+    return key
+      ? emailDraftFromFields(genUIDraftFor(key)?.fields)
+      : localEmailDraft()
+  }
+  const setEmailDraft = (next: EmailDraft) => {
+    const key = draftKey()
+    const empty = Object.keys(next).length === 0
+    if (!key) {
+      setLocalEmailDraft(next)
+      return
+    }
+    if (empty) clearGenUIDraft(key)
+    else saveGenUIDraft(key, { fields: emailDraftToFields(next) })
+  }
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
 
@@ -265,11 +308,13 @@ export const ToolApprovalCard: Component<{
       setConfirmed(undefined)
       setDeciding(null)
       setDecisionError("")
+      setRefused(false)
       setDecidedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
       setAlwaysAllowed(false)
       setLocalDraft(undefined)
+      setLocalEmailDraft({})
     }
   )
   onCleanup(() => {
@@ -440,28 +485,8 @@ export const ToolApprovalCard: Component<{
   // card can cause (an allowlist; never the wire text), then from the
   // status. A refused edit leaves the row pending and the draft kept.
   const decisionErrorText = (error: unknown): string => {
-    switch (getErrorCode(error)) {
-      case "approval_edit_review_changed":
-        return t(
-          msg("Nothing was sent. Ask Ditto for a new draft of this message.")
-        )
-      case "approval_edit_empty":
-        return t(msg("Write a message to send, or choose Don't send."))
-      case "approval_edit_too_long":
-        return t(
-          msg("This message is too long to send. Shorten it and try again.")
-        )
-      case "approval_edit_not_allowed":
-        return t(
-          msg(
-            "This message can't be changed here. Send it as it is, or choose Don't send."
-          )
-        )
-      case "approval_edit_always":
-        return t(
-          msg("An edited message is sent once. Send it without Always allow.")
-        )
-    }
+    const refusal = sendEditRefusalText(t, getErrorCode(error))
+    if (refusal) return refusal
     switch (getErrorStatus(error)) {
       case 400:
         return t(
@@ -476,15 +501,24 @@ export const ToolApprovalCard: Component<{
       default:
         // A lost response may still have reached Ditto, so the Telegram card
         // promises only what it knows: the person's words are still here.
-        return isTelegramSend()
-          ? t(msg("Couldn't reach Ditto. Your draft is kept — try again."))
+        if (isChatSend() || isEmailSend())
+          return t(msg("Couldn't reach Ditto. Your draft is kept — try again."))
+        // A known send drawn on the generic card (its row has no
+        // presentation) may still have gone out: never say nothing changed
+        // (review f_254a8150147f).
+        return sendIntent()
+          ? t(
+              msg(
+                "Ditto couldn't confirm whether this was sent. Check before trying again."
+              )
+            )
           : t(msg("Couldn't reach Ditto. Nothing was changed — try again."))
     }
   }
 
   const decide = async (
     decision: "approve" | "always" | "reject",
-    text?: string
+    send: { edits?: SendEdits; expectedSender?: string } = {}
   ) => {
     if (decisionInFlight || deciding() || state() !== "pending") return
     const id = approvalId()
@@ -496,7 +530,11 @@ export const ToolApprovalCard: Component<{
     setDeciding(decision)
     const response = await (decision === "reject"
       ? rejectToolApproval(id)
-      : approveToolApproval(id, { always: decision === "always", text }))
+      : approveToolApproval(id, {
+          always: decision === "always",
+          edits: send.edits,
+          expectedSender: send.expectedSender,
+        }))
     // Whatever the outcome, the server row moved (or was already settled), so
     // the agent pane's "needs you" badge is re-read.
     void refreshAgentDirectoryHeads(queryClient)
@@ -526,7 +564,23 @@ export const ToolApprovalCard: Component<{
       setResponseRef(toUserFacingError(response.err, t).referenceId)
       // The server records a failed approved call on the row, so re-reading it
       // below is what decides the card; this line covers everything else.
-      setDecisionError(decisionErrorText(response.err))
+      const status = getErrorStatus(response.err)
+      if (
+        decision === "reject" &&
+        (isChatSend() || isEmailSend()) &&
+        status !== 404 &&
+        status !== 409
+      ) {
+        // A failed dismiss changes nothing about the draft: the edits and
+        // any earlier send refusal stay (review f_99fa5f4a59d3).
+        setDecisionError(t(msg("Couldn't dismiss this draft. Try again.")))
+      } else {
+        setDecisionError(decisionErrorText(response.err))
+        if (decision !== "reject")
+          setRefused(
+            TERMINAL_EDIT_REFUSALS.has(getErrorCode(response.err) ?? "")
+          )
+      }
     }
     // Every card showing this id, here or in another thread, re-reads the row.
     await queryClient
@@ -561,41 +615,75 @@ export const ToolApprovalCard: Component<{
     }
   )
 
-  // A Telegram message the server describes (DITTO-2469). Until the row
-  // loads, the envelope only picks the layout; the draft shown stays read-only
-  // and Send stays off until the server's copy arrives. A row without a
-  // presentation (an older server) keeps the generic card.
-  const telegramPresentation = () => {
+  // A chat message or an email the server describes (DITTO-2469). Until
+  // the row loads, the envelope only picks the layout; what is shown stays
+  // read-only and Send stays off until the server's copy arrives. A row
+  // without a presentation (an older server) keeps the generic card.
+  const chatPresentation = () => {
     const p = row()?.presentation
-    return p?.kind === "connected_send" && p.provider === "telegram"
+    return p?.kind === "connected_send" && CHAT_SEND_APPS[p.provider]
       ? p
       : undefined
   }
-  const isTelegramSend = () =>
-    !!telegramPresentation() ||
-    (!row() && props.proposal.spec.toolName === "telegram_send_message")
+  const emailPresentation = () => {
+    const p = row()?.presentation
+    // Native email is Gmail only; any other provider keeps the generic card.
+    return p?.kind === "email_send" && p.provider === "gmail" ? p : undefined
+  }
+  const envelopeTool = () => props.proposal.spec.toolName
+  // The held call is a known send, whichever card draws it.
+  const sendIntent = () => {
+    const tool = row()?.toolName ?? envelopeTool()
+    return (
+      !!CHAT_SEND_TOOLS[tool] ||
+      tool === "gmail_send" ||
+      GROUPME_SENDS.has(tool)
+    )
+  }
+  const isChatSend = () =>
+    !!chatPresentation() || (!row() && !!CHAT_SEND_TOOLS[envelopeTool()])
+  // An email needs the server's description for everything it shows (who
+  // it is from above all), so it keeps the generic card until that loads.
+  const isEmailSend = () => !!emailPresentation()
   const envelopeText = () => {
     const text = props.proposal.spec.arguments?.text
     return typeof text === "string" ? text.trim() : ""
   }
-  const sendTelegram = () => {
-    const presentation = telegramPresentation()
+  const sendChat = () => {
+    const presentation = chatPresentation()
     const shown = presentation?.text ?? ""
     // A send that is no longer editable (the server says so on a refetch)
     // sends its own text: a kept draft from before would only be refused.
     // The draft stays stored; it is just not offered for this send.
     const typed = presentation?.editable ? draft() : undefined
     // Only a real change travels; the server runs the draft otherwise.
-    // Leading and trailing whitespace is not a change: every Telegram send
+    // Leading and trailing whitespace is not a change: every chat send
     // delivers strings.TrimSpace(text) (backend chatconnect.SendAgentMessage,
     // edited or not), and the approve endpoint trims an edit the same way,
     // so an edit that only adds or removes outer whitespace would deliver
     // exactly the draft's text either way.
     void decide(
       "approve",
-      typed !== undefined && typed.trim() !== shown.trim() ? typed : undefined
+      typed !== undefined && typed.trim() !== shown.trim()
+        ? { edits: { text: typed } }
+        : {}
     )
   }
+  const sendEmail = (draft: EmailDraft) => {
+    const presentation = emailPresentation()
+    if (!presentation) return
+    const edits = presentation.editable
+      ? emailEdits(presentation, draft, presentation.editableFields ?? [])
+      : {}
+    // The sender the card showed travels even with no edit: the server pins
+    // the email to it and refuses rather than send from another account.
+    void decide("approve", {
+      edits,
+      expectedSender: presentation.sender?.trim() || undefined,
+    })
+  }
+  const emailOutcome = (): EmailOutcome =>
+    emailSendConfirmed(row()?.result) ? "sent" : "uncertain"
 
   const showButtons = () =>
     state() === "pending" ||
@@ -604,17 +692,46 @@ export const ToolApprovalCard: Component<{
     state() === "rejecting"
 
   return (
-    <Show when={isTelegramSend()} fallback={genericCard()}>
+    <Show
+      when={isChatSend()}
+      fallback={
+        <Show when={isEmailSend()} fallback={genericCard()}>
+          <EmailSendApproval
+            approvalId={approvalId()}
+            state={state}
+            presentation={emailPresentation}
+            draft={emailDraft}
+            setDraft={setEmailDraft}
+            decisionError={decisionError}
+            refused={refused}
+            outcome={emailOutcome}
+            search={(query, signal) =>
+              searchApprovalContacts(
+                { source: "tool", id: approvalId() },
+                query,
+                signal
+              )
+            }
+            onSend={sendEmail}
+            onDiscard={() => void decide("reject")}
+            onReload={() => void query.refetch()}
+            setStatusRef={(el) => (statusRef = el)}
+          />
+        </Show>
+      }
+    >
       <TelegramSendApproval
         approvalId={approvalId()}
         state={state}
-        presentation={telegramPresentation}
+        presentation={chatPresentation}
+        provider={CHAT_SEND_TOOLS[envelopeTool()]}
         placeholderText={envelopeText}
         result={() => row()?.result}
         draft={draft}
         setDraft={setDraft}
         decisionError={decisionError}
-        onSend={sendTelegram}
+        refused={refused}
+        onSend={sendChat}
         onDiscard={() => void decide("reject")}
         onReload={() => void query.refetch()}
         setStatusRef={(el) => (statusRef = el)}

@@ -111,6 +111,8 @@ describe("useActiveGraphState", () => {
       label: "Personal Space",
       canWrite: true,
       canAdminister: true,
+      owned: true,
+      mode: "personal",
       ready: true,
     })
   })

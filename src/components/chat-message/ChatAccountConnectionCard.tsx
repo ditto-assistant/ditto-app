@@ -1,31 +1,44 @@
-import { createMemo, Match, Show, Switch } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
 import { z } from "zod"
 import AppIcon from "@/components/apps/AppIcon"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
-import { Loader2, Plug } from "@/components/shell/AppIcons"
+import { Check, Loader2, Plug } from "@/components/shell/AppIcons"
+import { startMCPServerOAuth } from "@/api/mcpServers"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
+import { useMCPServersList } from "@/hooks/useMCPServers"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
+import { notifyError } from "@/lib/errors/notifyError"
+import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { toast } from "@/lib/toast"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
-/** The one tool allowed to produce this card (backend trust binding too). */
+/** The tool allowed to produce this card for a built-in app (backend trust binding too). */
 export const OFFER_ACCOUNT_CONNECTION_TOOL = "offer_account_connection"
+/** The one tool allowed to produce this card for a remote MCP server (DITTO-2575). */
+export const CONNECT_MCP_SERVER_TOOL = "connect_mcp_server"
 const KIND = "connector_account_action"
 
 const ConnectorAccountActionSchema = z
   .object({
     kind: z.literal(KIND),
-    action: z.enum(["add_account", "reconnect"]),
+    action: z.enum(["add_account", "reconnect", "connect"]),
     app: z.object({
-      source: z.enum(["google", "composio", "app"]),
+      source: z.enum(["google", "composio", "app", "mcp"]),
       slug: z.string().min(1).max(80),
       name: z.string().trim().min(1).max(200),
       provider: z.string().max(80).optional().default(""),
@@ -38,10 +51,34 @@ const ConnectorAccountActionSchema = z
         email: z.string().max(320).optional().default(""),
       })
       .optional(),
+    // A remote MCP server row the caller owns; the backend created or reused
+    // it for this person (connect_mcp_server).
+    mcp: z
+      .object({
+        serverId: z.string().min(1).max(200),
+        url: z.string().url().max(2048).startsWith("https://"),
+      })
+      .optional(),
   })
-  .refine((card) => card.action === "add_account" || !!card.account, {
-    message: "a reconnect names its account",
-  })
+  // An MCP card may carry any action: connect_mcp_server sends "connect" for
+  // a first sign-in, "reconnect" for a row whose sign-in expired and
+  // "add_account" for a second account. Each one signs in to the card's own
+  // server row (mcp.serverId), so one OAuth start serves all three; only the
+  // copy differs.
+  .refine(
+    (card) =>
+      card.app.source === "mcp" ||
+      card.action === "add_account" ||
+      (card.action === "reconnect" && !!card.account),
+    { message: "a reconnect names its account" }
+  )
+  .refine(
+    (card) =>
+      (card.app.source === "mcp") ===
+        (!!card.mcp && card.mcp.serverId === card.app.slug) &&
+      (card.action !== "connect" || card.app.source === "mcp"),
+    { message: "an MCP card names its own server, and only it connects" }
+  )
   .refine(
     (card) =>
       card.app.source !== "composio" ||
@@ -57,20 +94,29 @@ export type ConnectorAccountAction = z.infer<
 >
 
 /**
- * Parses the card offer_account_connection returns. Only that tool's result
- * may become this card: a lookalike `kind` from any other tool is data.
+ * Parses the card offer_account_connection or connect_mcp_server returns.
+ * Only those tools' results may become this card, and each only its own kind
+ * of account: a lookalike `kind` from any other tool is data.
  */
 export function parseConnectorAccountAction(
   toolName: string | undefined,
   value: unknown
 ): ConnectorAccountAction | undefined {
-  if (toolName !== OFFER_ACCOUNT_CONNECTION_TOOL) return undefined
+  if (
+    toolName !== OFFER_ACCOUNT_CONNECTION_TOOL &&
+    toolName !== CONNECT_MCP_SERVER_TOOL
+  )
+    return undefined
   const record = findStructuredOutputRecord(
     value,
     (record) => record.kind === KIND
   )
   const parsed = ConnectorAccountActionSchema.safeParse(record)
-  return parsed.success ? parsed.data : undefined
+  if (!parsed.success) return undefined
+  const fromMcpTool = toolName === CONNECT_MCP_SERVER_TOOL
+  return (parsed.data.app.source === "mcp") === fromMcpTool
+    ? parsed.data
+    : undefined
 }
 
 /**
@@ -91,28 +137,45 @@ export function ChatAccountConnectionCard(props: {
       return `${account.name} (${account.email})`
     return account.name || account.email
   }
+  const isMcp = () => props.action.app.source === "mcp"
   const title = () =>
-    reconnect()
-      ? accountLabel()
-        ? t(msg("Reconnect {{account}}"), { account: accountLabel() })
-        : t(msg("Reconnect {{appName}}"), { appName: props.action.app.name })
-      : t(msg("Add another {{appName}} account"), {
-          appName: props.action.app.name,
-        })
+    props.action.action === "connect"
+      ? t(msg("Connect {{appName}}"), { appName: props.action.app.name })
+      : reconnect()
+        ? accountLabel()
+          ? t(msg("Reconnect {{account}}"), { account: accountLabel() })
+          : t(msg("Reconnect {{appName}}"), { appName: props.action.app.name })
+        : t(msg("Add another {{appName}} account"), {
+            appName: props.action.app.name,
+          })
   const detail = () =>
-    reconnect()
-      ? t(
-          msg(
-            "Sign in to {{appName}} again so Ditto can use this account. Nothing changes until you finish."
-          ),
-          { appName: props.action.app.name }
-        )
-      : t(
-          msg(
-            "Sign in with the other account. Your current {{appName}} accounts stay connected."
-          ),
-          { appName: props.action.app.name }
-        )
+    isMcp()
+      ? props.action.action === "add_account"
+        ? t(
+            msg(
+              "Sign in to {{appName}} with another account. Your current {{appName}} connection stays connected."
+            ),
+            { appName: props.action.app.name }
+          )
+        : t(
+            msg(
+              "Sign in to {{appName}} with your own account so Ditto can use its tools. Nothing is connected until you finish."
+            ),
+            { appName: props.action.app.name }
+          )
+      : reconnect()
+        ? t(
+            msg(
+              "Sign in to {{appName}} again so Ditto can use this account. Nothing changes until you finish."
+            ),
+            { appName: props.action.app.name }
+          )
+        : t(
+            msg(
+              "Sign in with the other account. Your current {{appName}} accounts stay connected."
+            ),
+            { appName: props.action.app.name }
+          )
   const iconURL = () =>
     props.action.app.source === "composio"
       ? `${getAPIBaseURL()}/api/v2/composio/apps/${encodeURIComponent(props.action.app.slug)}/icon`
@@ -155,6 +218,13 @@ export function ChatAccountConnectionCard(props: {
           <p class="mt-1 text-sm leading-relaxed text-muted-foreground">
             {detail()}
           </p>
+          <Show when={props.action.mcp?.url}>
+            {(url) => (
+              <p class="mt-1 truncate font-mono text-xs text-muted-foreground">
+                {url()}
+              </p>
+            )}
+          </Show>
         </div>
       </div>
       <div class="mt-3 flex">
@@ -178,6 +248,15 @@ export function ChatAccountConnectionCard(props: {
           </Match>
           <Match when={props.action.app.source === "app"}>
             <NativeAccountButton action={props.action} label={buttonLabel()} />
+          </Match>
+          <Match when={props.action.mcp}>
+            {(mcp) => (
+              <McpServerSignInButton
+                serverId={mcp().serverId}
+                appName={props.action.app.name}
+                label={buttonLabel()}
+              />
+            )}
           </Match>
         </Switch>
       </div>
@@ -293,5 +372,101 @@ function NativeAccountButton(props: {
         ? t(msg("Check connection"))
         : props.label}
     </Button>
+  )
+}
+
+/**
+ * Starts this person's own OAuth for the MCP server row connect_mcp_server
+ * created or reused for them (DITTO-2575), the same way the official-app chat
+ * link does: the window opens inside the click, the backend returns the
+ * authorization URL (DCR + PKCE + state stay on the backend), and the card
+ * shows the result once the server list reports the server connected.
+ *
+ * "Connected" is about this card's own row, for every action. An add_account
+ * card never points at the person's already-connected row: the backend makes
+ * or reuses a separate, unfinished row for the second account
+ * (TestConnectMCPServerLifecyclePG). So that row reading connected means this
+ * card's sign-in finished, and the card must say so after a reload too.
+ */
+function McpServerSignInButton(props: {
+  serverId: string
+  appName: string
+  label: string
+}) {
+  const t = useT()
+  const servers = useMCPServersList()
+  const [busy, setBusy] = createSignal(false)
+  const server = () =>
+    queryData(servers)?.servers.find((each) => each.id === props.serverId)
+  const connected = () => server()?.oauth_status === "connected"
+  let stopWatch: (() => void) | undefined
+  onCleanup(() => stopWatch?.())
+
+  const start = async () => {
+    if (busy()) return
+    // Popup blockers allow a window only inside the click.
+    const popup =
+      window.open("about:blank", "_blank", "width=600,height=720") ?? undefined
+    setBusy(true)
+    try {
+      const result = await startMCPServerOAuth(props.serverId)
+      if (result.err || !result.ok) throw result.err ?? new Error("no URL")
+      if (popup && !popup.closed) {
+        popup.location.href = result.ok.authorization_url
+        stopWatch?.()
+        stopWatch = watchOAuthCompletion({
+          refresh: () => void servers.refetch(),
+          isComplete: connected,
+          onComplete: () => {
+            stopWatch = undefined
+            toast.success(t(msg("{{name}} connected"), { name: props.appName }))
+          },
+        })
+      } else {
+        window.location.assign(result.ok.authorization_url)
+      }
+    } catch (error) {
+      popup?.close()
+      notifyError(error, t, {
+        operation: t(msg("Couldn't start the {{appName}} sign-in"), {
+          appName: props.appName,
+        }),
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Show
+      when={!connected()}
+      fallback={
+        <p
+          class="flex min-h-11 items-center gap-2 text-sm"
+          role="status"
+          data-testid="chat-mcp-connected"
+        >
+          <Check size={14} aria-hidden="true" />
+          {t(msg("{{appName}} is connected"), { appName: props.appName })}
+        </p>
+      }
+    >
+      <Button
+        variant="outline"
+        class="min-h-11 gap-2"
+        aria-busy={busy() ? "true" : undefined}
+        disabled={busy()}
+        onClick={() => void start()}
+      >
+        <Show when={busy()} fallback={<Plug size={14} aria-hidden="true" />}>
+          <Loader2
+            size={14}
+            class="animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        </Show>
+        {props.label}
+      </Button>
+    </Show>
   )
 }

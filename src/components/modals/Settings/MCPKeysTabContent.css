@@ -1,0 +1,647 @@
+/* Ditto MCP settings ("Use Ditto in other apps" + standalone /mcp).
+   Operates inside the incumbent Ditto Brand Kit / V2 Settings visual system:
+   neutral hierarchy, one-pixel borders, tonal selection, and a singular
+   commanding MCP Server URL hero placed above the per-app setup guides. */
+
+.mcp-settings-root {
+  display: grid;
+  gap: 32px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* --- 1. Primary Hero: MCP Server URL ------------------------------------- */
+
+.mcp-url-hero {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mcp-url-hero-head {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-inline: 2px;
+}
+
+/* Keep the label visually quiet so the URL bar itself dominates the page. */
+:is(
+  .mcp-settings-root,
+  html
+    .product-shell.studio-shell
+    .studio-settings-layout[data-space="settings"]
+    .mcp-settings-root
+) {
+  & .mcp-url-hero-title {
+    margin: 0;
+    color: var(--app-ink, var(--foreground));
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+  }
+
+  & .mcp-url-hero-subtitle {
+    margin: 0;
+    max-width: 64ch;
+    color: var(--app-muted, var(--muted-foreground));
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.45;
+  }
+
+  & .mcp-url-copy-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px !important;
+    padding: 0 20px;
+    border: 1px solid var(--app-action, var(--primary));
+    border-radius: 10px !important;
+    background: var(--app-action, var(--primary));
+    color: var(--app-action-ink, var(--primary-foreground));
+    font-family: inherit;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--app-motion-fast, 140ms)
+        var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1)),
+      border-color var(--app-motion-fast, 140ms)
+        var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1)),
+      color var(--app-motion-fast, 140ms)
+        var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1)),
+      opacity var(--app-motion-fast, 140ms)
+        var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1));
+
+    &:hover {
+      opacity: 0.92;
+    }
+
+    &:active {
+      opacity: 0.84;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--app-ink, var(--ring));
+      outline-offset: 2px;
+    }
+
+    &[data-copied="true"] {
+      border-color: var(--app-positive, oklch(44% 0.09 160));
+      background: var(--app-positive, oklch(44% 0.09 160));
+      color: var(--app-positive-ink, var(--app-surface, #ffffff));
+    }
+  }
+}
+
+.mcp-url-hero-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  min-height: 76px;
+  padding: 12px 12px 12px 20px;
+  border: 1px solid var(--app-control-border, var(--app-line, var(--border)));
+  border-radius: 14px;
+  background: var(--app-surface, var(--card));
+  transition: border-color var(--app-motion-state, 180ms)
+    var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1));
+
+  &[data-copied="true"] {
+    border-color: var(--app-positive, oklch(44% 0.09 160));
+  }
+}
+
+.mcp-url-hero-code {
+  min-width: 0;
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--app-ink, var(--foreground));
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+/* Quiet single-line spec summary directly under the URL bar */
+.mcp-url-specs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 24px;
+  margin: 0;
+  padding-inline: 4px;
+}
+
+.mcp-url-spec {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+
+  & dt {
+    margin: 0;
+    color: var(--app-muted, var(--muted-foreground));
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  & dd {
+    margin: 0;
+    color: var(--app-ink, var(--foreground));
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+}
+
+/* --- 2. Setup Instructions (Providers) ----------------------------------- */
+
+.mcp-setup-body {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 18px 2px 20px;
+}
+
+.mcp-provider-strip {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  gap: 8px;
+  padding: 2px;
+  margin: -2px;
+}
+
+.mcp-provider-tab {
+  display: inline-flex;
+  min-width: max-content;
+  min-height: 40px;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 10px;
+  background: transparent;
+  color: var(--app-muted, var(--muted-foreground));
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--app-motion-fast, 140ms)
+      var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1)),
+    color var(--app-motion-fast, 140ms)
+      var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1)),
+    border-color var(--app-motion-fast, 140ms)
+      var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1));
+
+  &:hover {
+    background: var(--app-control-hover, var(--muted));
+    color: var(--app-ink, var(--foreground));
+  }
+
+  &[aria-pressed="true"] {
+    border-color: transparent;
+    background: var(--app-control-selected, var(--muted));
+    color: var(--app-control-selected-ink, var(--foreground));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--app-ink, var(--ring));
+    outline-offset: 2px;
+  }
+}
+
+.mcp-guide-panel {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.mcp-surface-tabs {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+  border-bottom: 1px solid var(--app-line, var(--border));
+}
+
+.mcp-guide-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.mcp-guide-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mcp-guide-title {
+  margin: 0;
+  color: var(--app-ink, var(--foreground));
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mcp-guide-description {
+  margin: 0;
+  max-width: 65ch;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.mcp-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: 66ch;
+}
+
+.mcp-step {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  color: var(--app-ink, var(--foreground));
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.mcp-step-num {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--app-raised, var(--muted));
+  color: var(--app-ink, var(--foreground));
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mcp-guidance-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(
+    in srgb,
+    var(--app-raised, var(--muted)) 45%,
+    transparent
+  );
+}
+
+.mcp-guidance-item {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+
+  & dt {
+    margin: 0;
+    color: var(--app-muted, var(--muted-foreground));
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  & dd {
+    margin: 0;
+    color: var(--app-ink, var(--foreground));
+    font-family: var(
+      --font-mono,
+      ui-monospace,
+      SFMono-Regular,
+      Menlo,
+      monospace
+    );
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+}
+
+.mcp-guidance-hint {
+  margin: 2px 0 0;
+  color: var(--app-muted, var(--muted-foreground));
+  font-family: var(--font-brand, inherit);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.mcp-copy-fields-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mcp-copy-fields-heading {
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.mcp-copy-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mcp-copy-field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 10px;
+  background: var(--app-surface, var(--card));
+}
+
+.mcp-copy-field-value {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--app-ink, var(--foreground));
+  user-select: all;
+  overflow-wrap: anywhere;
+
+  &.is-secret {
+    color: var(--app-muted, var(--muted-foreground));
+  }
+}
+
+.mcp-code-block {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 12px;
+  background: var(--app-surface, var(--card));
+}
+
+.mcp-code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--app-line, var(--border));
+  background: color-mix(
+    in srgb,
+    var(--app-raised, var(--muted)) 45%,
+    transparent
+  );
+}
+
+.mcp-code-block-label {
+  min-width: 0;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.mcp-code-block-pre {
+  margin: 0;
+  max-width: 100%;
+  padding: 14px;
+  overflow-x: auto;
+  white-space: pre;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--app-ink, var(--foreground));
+}
+
+.mcp-inline-copy-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-muted, var(--muted-foreground));
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--app-motion-fast, 140ms)
+      var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1)),
+    color var(--app-motion-fast, 140ms)
+      var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1));
+
+  &:hover {
+    background: var(--app-control-hover, var(--muted));
+    color: var(--app-ink, var(--foreground));
+  }
+
+  &[data-copied="true"] {
+    color: var(--app-positive, oklch(44% 0.09 160));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--app-ink, var(--ring));
+    outline-offset: 2px;
+  }
+}
+
+.mcp-key-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 12px;
+  background: color-mix(
+    in srgb,
+    var(--app-raised, var(--muted)) 38%,
+    transparent
+  );
+}
+
+.mcp-advanced-details {
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 12px;
+  background: transparent;
+
+  &[open] .mcp-advanced-chevron {
+    transform: rotate(180deg);
+  }
+}
+
+.mcp-advanced-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.35;
+  list-style: none;
+  cursor: pointer;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &:hover {
+    color: var(--app-ink, var(--foreground));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--app-ink, var(--ring));
+    outline-offset: -2px;
+    border-radius: 11px;
+  }
+}
+
+.mcp-advanced-chevron {
+  flex: none;
+  transition: transform var(--app-motion-state, 180ms)
+    var(--app-ease-out-quart, cubic-bezier(0.25, 1, 0.5, 1));
+}
+
+.mcp-advanced-body {
+  display: grid;
+  gap: 14px;
+  padding: 0 14px 14px;
+}
+
+/* --- Responsive adaptation ----------------------------------------------- */
+
+@media (max-width: 740px) {
+  .mcp-url-hero-code {
+    font-size: 1.25rem;
+  }
+}
+
+@media (max-width: 559px) {
+  .mcp-settings-root {
+    gap: 24px;
+  }
+
+  .mcp-url-hero-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    min-height: 0;
+    padding: 14px;
+  }
+
+  .mcp-url-hero-code {
+    font-size: 1.0625rem;
+    letter-spacing: -0.015em;
+  }
+
+  :is(
+      .mcp-settings-root,
+      html
+        .product-shell.studio-shell
+        .studio-settings-layout[data-space="settings"]
+        .mcp-settings-root
+    )
+    .mcp-url-copy-btn {
+    width: 100%;
+    min-height: 48px !important;
+  }
+
+  .mcp-setup-body {
+    padding: 16px 14px;
+  }
+
+  .mcp-provider-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-inline-end: 24px;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .mcp-guide-header {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .mcp-inline-copy-btn {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+}
+
+@media (max-width: 374px) {
+  .mcp-url-hero-code {
+    font-size: 0.9375rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mcp-url-hero-bar,
+  :is(
+      .mcp-settings-root,
+      html
+        .product-shell.studio-shell
+        .studio-settings-layout[data-space="settings"]
+        .mcp-settings-root
+    )
+    .mcp-url-copy-btn,
+  .mcp-provider-tab,
+  .mcp-inline-copy-btn,
+  .mcp-advanced-chevron {
+    transition: none;
+  }
+}

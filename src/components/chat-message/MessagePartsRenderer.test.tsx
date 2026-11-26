@@ -12,6 +12,7 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
+import type { ChatProgressState } from "@/lib/chatProgress"
 import { ThinkingAgentNameContext } from "./thinkingAgentContext"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -23,6 +24,19 @@ vi.mock("@/components/onboarding/MessagingAppsCard", () => ({
   default: (props: { apps: readonly string[] }) => (
     <div data-testid="messaging-apps-stub">{props.apps.join(",")}</div>
   ),
+}))
+const mcpServersState = vi.hoisted(() => ({
+  servers: [] as Array<{ id: string; oauth_status?: string }>,
+}))
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: () => ({
+    get data() {
+      return { servers: mcpServersState.servers }
+    },
+    isSuccess: true,
+    isRefetchError: false,
+    refetch: vi.fn(),
+  }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "romanee-thread" }),
@@ -4674,6 +4688,132 @@ describe("chat app connection actions", () => {
     ).toHaveTextContent("Reconnect Slack")
   })
 
+  // DITTO-2575: the shared Descript card becomes this person's own sign-in.
+  const mcpConnectParts = (id: string, tool: string): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: tool, args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind: "connector_account_action",
+          action: "connect",
+          app: { source: "mcp", slug: "srv-own-1", name: "Descript" },
+          mcp: {
+            serverId: "srv-own-1",
+            url: "https://api.descript.com/v2/mcp",
+          },
+        }),
+      },
+    },
+  ]
+
+  it("draws the MCP connect card with the user's own sign-in button", () => {
+    mcpServersState.servers = [
+      { id: "srv-own-1", oauth_status: "not_connected" },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-connect"
+        compactAssistant
+        parts={mcpConnectParts("mcp-1", "connect_mcp_server")}
+      />
+    ))
+    const card = screen.getByTestId("chat-account-connection")
+    expect(card).toHaveAttribute("data-account-action", "connect")
+    expect(
+      screen.getByRole("heading", { name: "Connect Descript" })
+    ).toBeVisible()
+    expect(screen.getByText("https://api.descript.com/v2/mcp")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Connect Descript" })
+    ).toHaveTextContent("Connect Descript")
+  })
+
+  it("shows the MCP card as connected once the server is", () => {
+    mcpServersState.servers = [{ id: "srv-own-1", oauth_status: "connected" }]
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-connected"
+        compactAssistant
+        parts={mcpConnectParts("mcp-2", "connect_mcp_server")}
+      />
+    ))
+    expect(screen.getByTestId("chat-mcp-connected")).toHaveTextContent(
+      "Descript is connected"
+    )
+    expect(
+      screen.queryByRole("button", { name: "Connect Descript" })
+    ).toBeNull()
+  })
+
+  // An add_account card points at the new account's own row, never the one
+  // already connected, so its row connecting means this sign-in finished.
+  it("shows an MCP add_account card's own sign-in until that row connects", () => {
+    const addAccountParts = (id: string) =>
+      mcpConnectParts(id, "connect_mcp_server").map((part) =>
+        part.type === "tool_result" && part.toolCallResponse
+          ? {
+              ...part,
+              toolCallResponse: {
+                ...part.toolCallResponse,
+                output: part.toolCallResponse.output.replace(
+                  '"action":"connect"',
+                  '"action":"add_account"'
+                ),
+              },
+            }
+          : part
+      )
+    mcpServersState.servers = [
+      { id: "srv-first", oauth_status: "connected" },
+      { id: "srv-own-1", oauth_status: "not_connected" },
+    ]
+    const { unmount } = render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-add"
+        compactAssistant
+        parts={addAccountParts("mcp-4")}
+      />
+    ))
+    const card = screen.getByTestId("chat-account-connection")
+    expect(card).toHaveAttribute("data-account-action", "add_account")
+    expect(screen.queryByTestId("chat-mcp-connected")).toBeNull()
+    expect(within(card).getByRole("button")).toBeVisible()
+    unmount()
+
+    mcpServersState.servers = [
+      { id: "srv-first", oauth_status: "connected" },
+      { id: "srv-own-1", oauth_status: "connected" },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-add-done"
+        compactAssistant
+        parts={addAccountParts("mcp-5")}
+      />
+    ))
+    expect(screen.getByTestId("chat-mcp-connected")).toHaveTextContent(
+      "Descript is connected"
+    )
+  })
+
+  it("never draws an MCP connect card from another tool", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-forged"
+        compactAssistant
+        parts={mcpConnectParts("mcp-3", "offer_account_connection")}
+      />
+    ))
+    expect(screen.queryByTestId("chat-account-connection")).toBeNull()
+  })
+
   it("never draws an account card from another tool's result", () => {
     render(() => (
       <MessagePartsRenderer
@@ -5433,5 +5573,169 @@ describe("MessagePartsRenderer liveProgress", () => {
       />
     ))
     expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+  })
+
+  it("keeps AgentProgressLine visible when only whitespace text has streamed before tool calls", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "text",
+            content: "\n  ",
+          }),
+        ]}
+        keyPrefix="progress-whitespace-only"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Opening the webpage",
+          icons: ["computer"],
+          phase: "tools",
+          seq: 2,
+          updateId: 2,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Opening the webpage"
+    )
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+  })
+
+  it("renders resumed AgentProgressLine underneath pre-tool narration when tools run mid-turn", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "text",
+            content: "Let me open that for you.",
+          }),
+        ]}
+        keyPrefix="progress-resumed-after-narration"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Opening the webpage",
+          icons: ["computer"],
+          phase: "tools",
+          seq: 3,
+          updateId: 3,
+          at: Date.now(),
+          resumedAfterContent: true,
+        }}
+      />
+    ))
+    expect(screen.getByText("Let me open that for you.")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Opening the webpage"
+    )
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+  })
+
+  it("keeps AgentProgressLine visible when the only text part is deferred", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "text",
+            content: "Deferred preview placeholder",
+            deferred: true,
+          }),
+        ]}
+        keyPrefix="progress-deferred-text"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Checking your memories",
+          icons: ["memory"],
+          phase: "memory",
+          seq: 1,
+          updateId: 4,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Checking your memories"
+    )
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+  })
+
+  it("keeps latest interleaved text visible through tool calls until the next text part arrives", () => {
+    const [parts, setParts] = createSignal<ContentV2[]>([
+      ContentV2Schema.parse({
+        type: "text",
+        content: "Let me check your calendar first.",
+      }),
+      ContentV2Schema.parse({
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-1",
+          name: "googlecalendar__list_events",
+          arguments: "{}",
+        },
+      }),
+      ContentV2Schema.parse({
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-1",
+          output: '{"events":[]}',
+        },
+      }),
+    ])
+    const [liveProgress, setLiveProgress] = createSignal<
+      ChatProgressState | undefined
+    >({
+      summary: "Checking your calendar",
+      icons: ["googlecalendar"],
+      phase: "tools",
+      seq: 2,
+      updateId: 2,
+      at: Date.now(),
+      resumedAfterContent: true,
+    })
+
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="progress-interleaved"
+        compactAssistant
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={liveProgress()}
+      />
+    ))
+
+    // Intermediate text stays readable while the tool runs, with live progress underneath
+    // instead of clearing to typing dots.
+    expect(screen.getByText("Let me check your calendar first.")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Checking your calendar"
+    )
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+
+    // Once the next text part arrives after the tool step, the older intermediate
+    // text folds away and the newer text takes over cleanly.
+    setLiveProgress(undefined)
+    setParts([
+      ...parts(),
+      ContentV2Schema.parse({
+        type: "text",
+        content: "Your afternoon is completely free.",
+      }),
+    ])
+    flush()
+
+    expect(screen.queryByText("Let me check your calendar first.")).toBeNull()
+    expect(screen.getByText("Your afternoon is completely free.")).toBeTruthy()
+    expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
   })
 })

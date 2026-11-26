@@ -6,6 +6,8 @@ import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
 import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
 import { customizeAgentTarget } from "@/components/agents/customizeAgentModalState"
+import { MoveAgentModalHost } from "@/components/agents/MoveAgentDialog"
+import { moveAgentTarget } from "@/components/agents/moveAgentModalState"
 import { localHeaderSession } from "@/desktop/local-chat-state"
 import {
   createEffect,
@@ -913,6 +915,9 @@ export default function Shell(props: ShellProps) {
       <Show when={customizeAgentTarget()}>
         <CustomizeAgentModal />
       </Show>
+      <Show when={moveAgentTarget()}>
+        <MoveAgentModalHost />
+      </Show>
     </ShellNavigationContext>
   )
 }
@@ -977,9 +982,6 @@ function ShellHeader(props: {
   const headerSearchOpen = () => props.quickSearchOpen
   let agentMenuTrigger: HTMLButtonElement | undefined
   const isThread = () => mainSurface() === "chat"
-  const chatComposerSurface = () =>
-    ["chat", "new-chat", "temporary"].includes(mainSurface())
-  const temporaryActive = () => mainSurface() === "temporary"
   const contextDrawerOpen = () =>
     ["chat", "new-chat", "temporary"].includes(mainSurface()) &&
     rightSidebarOpen()
@@ -1215,6 +1217,17 @@ function ShellHeader(props: {
     requestChatSearch()
     if (!rightSidebarOpen()) toggleContextPane(directory.showList)
   }
+  // The top bar keeps only the notification bell, so chat search is reached
+  // from Chat details or this shortcut. It stays live while typing, and it
+  // replaces the browser's find-in-page only inside a chat.
+  createHotkey(
+    () => registerableKeyboardShortcut("search-this-chat"),
+    () => openChatSearch(),
+    () => ({
+      enabled: isThread() && chrome.shows("chat-tools"),
+      ignoreInputs: false,
+    })
+  )
   // A connector chat is named by its own room or contact, not the bridge bot
   // that carries it ("Telegram"); only Ditto's own bots lead the header.
   const activeBot = createMemo(() =>
@@ -1227,16 +1240,18 @@ function ShellHeader(props: {
   const customizedMainBot = createMemo(() => {
     if (!isThread() || connectorSession() || activeBot()) return undefined
     const threadId = activeThreadId()
-    if (!threadId) return undefined
     const scopeKg = activeKgID() || ""
     const main = sidebarAgents().find(
-      (agent) => agent.kind === "main" && (agent.kgId || "") === scopeKg
+      (agent) =>
+        (agent.kgId || "") === scopeKg &&
+        (agent.kind === "main" || (!!scopeKg && agent.id === `main:${scopeKg}`))
     )
-    return main &&
-      isBotMainThread(main, threadId) &&
-      storedPixelLook(main.metadata.avatar)
-      ? main
-      : undefined
+    if (!main || !storedPixelLook(main.metadata.avatar)) return undefined
+    const matchesMainThread =
+      !threadId ||
+      (scopeKg ? threadId === `main:${scopeKg}` : threadId === "main") ||
+      isBotMainThread(main, threadId)
+    return matchesMainThread ? main : undefined
   })
   const headerTitle = createMemo(() => {
     if (localHeaderSession()) return localHeaderSession()!.title
@@ -1395,31 +1410,6 @@ function ShellHeader(props: {
           <BrandIcon name="search" />
         </button>
       </Show>
-      {/* Temporary chat is a header toggle (ChatGPT convention), so the
-        composer's slot beside Send can hold Live mode. Pressed while the
-        Temporary Chats surface is open; pressing it again returns to Chats. */}
-      <Show when={chatComposerSurface() && chrome.shows("tools")}>
-        <button
-          type="button"
-          class="studio-icon-button header-temporary-toggle"
-          data-testid="header-temporary-chat"
-          aria-label={t(msg("Temporary chat"))}
-          title={t(msg("Temporary chat. Not saved to memory."))}
-          aria-pressed={temporaryActive() ? "true" : "false"}
-          data-active={temporaryActive() ? "true" : undefined}
-          onClick={() => {
-            if (temporaryActive()) {
-              track("temporary_chat", { action: "close", entry: "header" })
-              surfaces.openNewChat()
-              return
-            }
-            track("temporary_chat", { action: "view", entry: "header" })
-            surfaces.openTemporaryChats({ focus: true })
-          }}
-        >
-          <BrandIcon name="temporary-chat" />
-        </button>
-      </Show>
       {/* Surfaces without a composer start live mode from here. */}
       <Show when={chrome.shows("tools")}>
         <LiveModeHeaderButton class="studio-icon-button header-live-mode" />
@@ -1466,22 +1456,6 @@ function ShellHeader(props: {
               : undefined
           }
         />
-      </Show>
-      <Show when={isThread() && chrome.shows("chat-tools")}>
-        <button
-          type="button"
-          class="studio-icon-button studio-chat-search-toggle"
-          aria-label={t(msg("Search this chat"))}
-          title={t(msg("Search this chat"))}
-          aria-controls="v2-context-right-pane"
-          aria-expanded={rightSidebarOpen() ? "true" : "false"}
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true })
-            openChatSearch()
-          }}
-        >
-          <BrandIcon name="search" />
-        </button>
       </Show>
     </>
   )

@@ -7,10 +7,15 @@ import {
 } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
 import {
+  ENCRYPTION_OFFER,
+  postOnboardingNotification,
+} from "@/api/onboardingNotifications"
+import {
   type OnboardingStepResolution,
   patchOnboardingProfile,
 } from "@/api/onboardingProfile"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { useOptionalConversationHistory } from "@/hooks/useConversationHistory"
 import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -30,7 +35,12 @@ import {
   setConversationalOnboarding,
   useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
-import { inboxFirstSetupAnswered, SUGGEST_AGENTS_FLAG } from "./inboxFirstSteps"
+import {
+  inboxFirstSetupAnswered,
+  needsEncryptionOffer,
+} from "./inboxFirstSteps"
+import { reportSetupWrite } from "./reportSetupWrite"
+import { claimSetupFollowUp } from "./setupFollowUp"
 
 /** Waits between tries to send the landing context. */
 const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
@@ -66,10 +76,10 @@ export default function ConversationalOnboardingController(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
+  const conversation = useOptionalConversationHistory()
   const aiConsent = useAIDataConsent()
   // The setup chat (and its keys card) ships behind its flag.
   const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
-  const agentsOffered = useFeature(SUGGEST_AGENTS_FLAG)
 
   // Fixed for this mount: the gate decides once.
   const reconsent = untrack(() => props.mode) === "reconsent"
@@ -217,10 +227,60 @@ export default function ConversationalOnboardingController(props: {
     }
   )
 
-  // Inbox-first setup (DITTO-2777) ends once its last answer is in: the
-  // inbox, the chat apps after a no, and the suggested agents when they are
-  // offered. Effects rerun on every change, so a plain flag keeps it to one
-  // write per mount.
+  // Accounts resuming mid-setup in Main (for example, legacy accounts that
+  // answered inbox/messaging before encryption existed and were not offered
+  // agents) no longer have InboxFirstSetup mounted. Deliver the idempotent
+  // encryption offer once so they can either set up/skip encryption or settle
+  // immediately if the notification is unavailable on the server.
+  const askedEncryption = new Set<string>()
+  createEffect(
+    () =>
+      !reconsent &&
+      inboxFirst() &&
+      !props.setupFinished() &&
+      props.termsAccepted() &&
+      (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
+      needsEncryptionOffer(props.steps())
+        ? props.uid
+        : "",
+    (uid) => {
+      if (!uid || askedEncryption.has(uid)) return
+      const release = claimSetupFollowUp(uid, ENCRYPTION_OFFER)
+      if (!release) return
+      askedEncryption.add(uid)
+      void postOnboardingNotification(ENCRYPTION_OFFER)
+        .then((delivery) => {
+          release(true)
+          if (untrack(() => props.uid) !== uid) return
+          conversation?.invalidateConversation(delivery.threadId || "main")
+        })
+        .catch(() => {
+          release(false)
+          // Encryption is optional and can always be turned on later in
+          // Settings. If the offer cannot be delivered (unavailable or
+          // transient error), settle the step as skipped so setup never
+          // stalls waiting on a card the user never received.
+          if (untrack(() => props.uid) !== uid) return
+          const body = { steps: { encryption: "skipped" as const } }
+          reportSetupWrite(
+            patch.mutate(body),
+            body,
+            t,
+            {
+              operation: t(msg("Couldn't save your answer")),
+              where: "Setup chat › Memory encryption",
+            },
+            { uid, current: () => untrack(() => props.uid) }
+          )
+        })
+    }
+  )
+
+  // Inbox-first setup (DITTO-2777, DITTO-2779) ends once its last answer is
+  // in: email/calendar (plus chat apps after a no), then optional memory
+  // encryption (or legacy suggested agents for accounts already mid-setup).
+  // Effects rerun on every change, so a plain flag keeps it to one write per
+  // mount.
   let finishing = false
   createEffect(
     () =>
@@ -229,9 +289,7 @@ export default function ConversationalOnboardingController(props: {
       !props.setupFinished() &&
       props.termsAccepted() &&
       (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
-      inboxFirstSetupAnswered(props.steps(), {
-        agentsOffered: agentsOffered(),
-      }),
+      inboxFirstSetupAnswered(props.steps()),
     (answered) => {
       if (!answered || finishing) return
       finishing = true

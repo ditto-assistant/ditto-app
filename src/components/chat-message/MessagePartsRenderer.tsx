@@ -183,15 +183,21 @@ import {
   FeedTextTail,
   keptIndices,
 } from "./FeedLazy"
-import { messagingAppsCardApps } from "@/lib/systemNotificationEvent"
+import {
+  isEncryptionSetupCard,
+  messagingAppsCardApps,
+} from "@/lib/systemNotificationEvent"
 import { homeTurnCardRecord } from "@/lib/homeTurnCard"
 import { homeAnswerText } from "@/lib/homeAnswerText"
 
-// Drawn only during inbox-first setup (DITTO-2777), so it stays out of the
-// chat bundle.
+// Drawn only during inbox-first setup (DITTO-2777, DITTO-2779), so they stay
+// out of the chat bundle.
 const HomeTurnCards = lazy(() => import("./HomeTurnCards"))
 const MessagingAppsCard = lazy(
   () => import("@/components/onboarding/MessagingAppsCard")
+)
+const EncryptionSetupCard = lazy(
+  () => import("@/components/onboarding/EncryptionSetupCard")
 )
 
 /** User-friendly metadata for each tool */
@@ -233,6 +239,11 @@ const TOOL_META: Record<
     icon: Plug,
     activeLabel: msg("Disconnecting account..."),
     doneLabel: msg("Disconnect account"),
+  },
+  connect_mcp_server: {
+    icon: Plug,
+    activeLabel: msg("Preparing MCP sign-in..."),
+    doneLabel: msg("Offered an MCP sign-in"),
   },
   discover_capabilities: {
     icon: FileText,
@@ -1352,8 +1363,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const answerCandidates = textParts.filter(
       (item) => item.type === "part" && !!item.part.content?.trim()
     )
+    // In consumer chat (hideToolDetails), keep the latest interleaved prose
+    // visible while tools run instead of abruptly clearing it to loading dots;
+    // it swaps out once a newer text part arrives after the tool step.
     const keptAnswer =
-      !props.isMessageStreaming &&
+      (!props.isMessageStreaming || props.hideToolDetails) &&
       !answerCandidates.some(
         (item) => item.type === "part" && item.index > lastDetailAt
       )
@@ -1417,13 +1431,40 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       ? displayItems().find((item) => item.type === "activity")
       : undefined
   )
+  // True while streaming when the latest visible text came BEFORE a later
+  // tool/activity detail step (interleaved prose kept readable while tools run).
+  // Kept unbubbled so only the final reply gets the SMS answer bubble, and
+  // allows liveProgress to stay visible underneath it during tool execution.
+  const hasStreamingIntermediateText = createMemo(() => {
+    if (!props.isMessageStreaming || !props.compactAssistant) return false
+    const details = compactDetails()
+    if (!details || details.type !== "activity") return false
+    const lastDetailAt = details.items.reduce(
+      (latest, entry) => Math.max(latest, entry.index),
+      -1
+    )
+    if (lastDetailAt < 0) return false
+    const items = displayItems()
+    const latestText = items.findLast(
+      (item) =>
+        item.type === "part" &&
+        item.part.type === "text" &&
+        !item.part.deferred &&
+        !!item.part.content?.trim()
+    )
+    return (
+      !!latestText &&
+      latestText.type === "part" &&
+      latestText.index < lastDetailAt
+    )
+  })
   // The answer is the reply's last prose, and in a bubbled chat it is the
   // only thing in a bubble (DITTO-2635). While the turn streams, prose that a
-  // card has already followed may still be an introduction to that card, so
-  // it waits for the turn to settle rather than jumping below the card and
-  // back again when more prose arrives.
+  // card or tool step has already followed is intermediate narration, so it
+  // stays unbubbled rather than jumping in and out of the final answer bubble.
   const answerBubbleKey = createMemo(() => {
     if (!props.answerBubble || !props.compactAssistant) return undefined
+    if (hasStreamingIntermediateText()) return undefined
     const items = displayItems()
     const answer = items.findLast(
       (item) =>
@@ -1458,6 +1499,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     if (at < 0 || at === items.length - 1) return items
     return [...items.slice(0, at), ...items.slice(at + 1), items[at]]
   })
+  const hasVisibleAnswerItem = createMemo(() =>
+    answerItems().some(
+      (item) =>
+        item.type !== "part" ||
+        item.part.type !== "text" ||
+        (!item.part.deferred && !!item.part.content?.trim())
+    )
+  )
   const compactUsageItems = createMemo(() =>
     props.compactAssistant
       ? displayItems().filter(
@@ -1787,6 +1836,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <OptionalLazyBoundary name="HomeTurnCards">
               <Loading fallback={null}>
                 <HomeTurnCards record={home} />
+              </Loading>
+            </OptionalLazyBoundary>
+          )
+        if (isEncryptionSetupCard(part.content))
+          return (
+            <OptionalLazyBoundary name="EncryptionSetupCard">
+              <Loading fallback={null}>
+                <EncryptionSetupCard />
               </Loading>
             </OptionalLazyBoundary>
           )
@@ -4097,7 +4154,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             when={
               props.hideToolDetails &&
               props.isMessageStreaming &&
-              answerItems().length === 0 &&
+              !hasVisibleAnswerItem() &&
               imageParts().length === 0
             }
           >
@@ -4224,6 +4281,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               )
             }}
           </For>
+          <Show
+            when={
+              props.hideToolDetails &&
+              props.isMessageStreaming &&
+              hasVisibleAnswerItem() &&
+              imageParts().length === 0 &&
+              (props.liveProgress?.resumedAfterContent ||
+                hasStreamingIntermediateText())
+                ? props.liveProgress
+                : undefined
+            }
+          >
+            {(progress) => (
+              <AgentProgressLine
+                progress={progress()}
+                ariaLabel={t(msg("Ditto is replying"))}
+              />
+            )}
+          </Show>
           <Show when={viewFallback()}>
             {(fallback) => (
               <div

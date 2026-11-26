@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   audio: {
     startCapture: vi.fn(),
     stopCapture: vi.fn(),
+    preparePlayback: vi.fn(),
+    ensureActive: vi.fn(async () => {}),
     playPCM: vi.fn(),
     flushPlayback: vi.fn(),
     amplitude: () => 0,
@@ -36,6 +38,21 @@ const mocks = vi.hoisted(() => ({
     isMuted: vi.fn(() => false),
     toggleMute: vi.fn(),
   },
+  liveAudioSession: {
+    prime: vi.fn(),
+    start: vi.fn(async () => {}),
+    update: vi.fn(),
+    ensureActive: vi.fn(),
+    stop: vi.fn(async () => {}),
+  },
+  liveAudioSessionCallbacks: undefined as
+    | {
+        onToggleMute: () => void
+        onEndSession: () => void
+        onInterruptionBegan?: () => void
+        onInterruptionEnded?: () => void
+      }
+    | undefined,
   camera: {
     cameraOn: vi.fn(() => false),
     cameraBusy: vi.fn(() => false),
@@ -123,6 +140,18 @@ vi.mock("@/lib/analytics", () => ({
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
+  isNativeIOSPlatform: () => false,
+  isNativeAndroidPlatform: () => false,
+  getPlatformString: () => "web",
+}))
+
+vi.mock("@/lib/liveAudioSession", () => ({
+  createLiveAudioSession: (
+    callbacks: NonNullable<typeof mocks.liveAudioSessionCallbacks>
+  ) => {
+    mocks.liveAudioSessionCallbacks = callbacks
+    return mocks.liveAudioSession
+  },
 }))
 
 vi.mock("@/lib/nativeAppSettings", () => ({
@@ -1430,6 +1459,21 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(url.searchParams.get("activity_detection")).toBe("client_vad")
+  })
+
+  it("sends device, app version and platform on the websocket URL", async () => {
+    // A WebSocket upgrade cannot carry the X-Device-ID / X-App-Version /
+    // X-Platform headers, so Live Mode feedback reached the team without them.
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+
+    flush()
+    expect(webSockets).toHaveLength(1)
+    const url = new URL(webSockets[0].url)
+    expect(url.searchParams.get("device_id")).toBeTruthy()
+    expect(url.searchParams.get("app_version")).toBeTruthy()
+    expect(url.searchParams.get("platform")).toBe("web")
   })
 
   it("omits activity_detection query param for continuous capture", async () => {
@@ -4520,5 +4564,53 @@ describe("live view state", () => {
 
     flush()
     expect(live().actionCaption()).toBeNull()
+  })
+
+  it("keeps live audio session alive across screen-off visibility transitions and handles lock-screen actions", async () => {
+    mocks.liveAudioSession.prime.mockClear()
+    mocks.liveAudioSession.start.mockClear()
+    mocks.liveAudioSession.update.mockClear()
+    mocks.liveAudioSession.ensureActive.mockClear()
+    mocks.liveAudioSession.stop.mockClear()
+    mocks.audio.preparePlayback.mockClear()
+    mocks.audio.ensureActive.mockClear()
+    mocks.audio.toggleMute.mockClear()
+
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    openSession()
+
+    expect(mocks.liveAudioSession.prime).toHaveBeenCalledOnce()
+    expect(mocks.audio.preparePlayback).toHaveBeenCalledOnce()
+    expect(mocks.liveAudioSession.start).toHaveBeenCalledWith({
+      title: "Ditto Live",
+      status: "Connecting",
+      muted: false,
+      mode: "live",
+    })
+
+    // Screen turns off -> document becomes hidden; keepalive and AudioContexts
+    // are immediately re-asserted rather than letting the call suspend.
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    })
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(mocks.liveAudioSession.ensureActive).toHaveBeenCalledTimes(1)
+    expect(mocks.audio.ensureActive).toHaveBeenCalledTimes(1)
+
+    // Native/OS audio interruption ends -> re-assert audio and session.
+    mocks.liveAudioSessionCallbacks?.onInterruptionEnded?.()
+    expect(mocks.liveAudioSession.ensureActive).toHaveBeenCalledTimes(2)
+    expect(mocks.audio.ensureActive).toHaveBeenCalledTimes(2)
+
+    // Lock-screen / notification Mute and End buttons drive the session.
+    mocks.liveAudioSessionCallbacks?.onToggleMute()
+    expect(mocks.audio.toggleMute).toHaveBeenCalledOnce()
+
+    mocks.liveAudioSessionCallbacks?.onEndSession()
+    flush()
+    expect(live().isActive()).toBe(false)
+    expect(mocks.liveAudioSession.stop).toHaveBeenCalled()
   })
 })

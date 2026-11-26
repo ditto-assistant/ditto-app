@@ -61,6 +61,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  snapshot,
   Switch,
   untrack,
 } from "solid-js"
@@ -3800,20 +3801,23 @@ const HippiusBucketWorkspace: Component<{
       return
     }
     if (!item.key) return
-    const sameObject = item.key === selectedObjectKey()
+    const detachedItem = snapshot(item)
+    const sameObject = detachedItem.key === selectedObjectKey()
     let nativeArtifact: AgentArtifact | null =
-      objectArtifactOptions()[item.key]?.artifact ??
-      item.artifact ??
+      objectArtifactOptions()[detachedItem.key]?.artifact ??
+      detachedItem.artifact ??
       (sameObject ? selectedAdoptedArtifact() : null)
 
     setConfirmDeleteObjectKey("")
-    setSelectedObjectItem(item)
+    setSelectedObjectItem(detachedItem)
     if (!sameObject) {
-      const cached = objectArtifactOptions()[item.key] ?? {}
-      setSelectedObjectKey(item.key)
-      nativeArtifact = cached.artifact ?? item.artifact ?? nativeArtifact
+      const cached = objectArtifactOptions()[detachedItem.key] ?? {}
+      setSelectedObjectKey(detachedItem.key)
+      nativeArtifact =
+        cached.artifact ?? detachedItem.artifact ?? nativeArtifact
       if (nativeArtifact) {
-        mergeObjectArtifactOptions(item.key, {
+        nativeArtifact = snapshot(nativeArtifact)
+        mergeObjectArtifactOptions(detachedItem.key, {
           artifact: nativeArtifact,
           content: nativeArtifact.content || cached.content,
           totalLines: nativeArtifact.totalLines || cached.totalLines,
@@ -3833,7 +3837,7 @@ const HippiusBucketWorkspace: Component<{
     }
 
     if (!nativeArtifact) {
-      void loadSelectedObject(item)
+      void loadSelectedObject(detachedItem)
     }
   }
 
@@ -6429,11 +6433,11 @@ ${instruction}`
         const current = selectedArtifact()
         const next =
           current && !versions.some((v) => v.id === current.id)
-            ? [...versions, current]
+            ? [...versions, snapshot(current)]
             : versions
         return next.some((v) => v.id === artifact.id)
           ? next
-          : [...next, artifact]
+          : [...next, snapshot(artifact)]
       })
       setFilter("image_generation")
       setSelectedArtifactId(artifact.id, artifact.agentId)
@@ -7377,10 +7381,11 @@ ${instruction}`
   }
 
   const openRenameFile = (artifact: AgentArtifact) => {
+    const detached = snapshot(artifact)
     setRenameState({
       kind: "file",
-      artifact,
-      currentName: stripMdWrapper(artifact.title || artifact.path),
+      artifact: detached,
+      currentName: stripMdWrapper(detached.title || detached.path),
     })
   }
 
@@ -7967,7 +7972,10 @@ ${instruction}`
                       }
                       onFolderDetails={openFolderDetails}
                       onRequestDeleteFile={
-                        isGraphWritable() ? setDeleteDialogArtifact : undefined
+                        isGraphWritable()
+                          ? (artifact) =>
+                              setDeleteDialogArtifact(snapshot(artifact))
+                          : undefined
                       }
                       onRenameFile={
                         isGraphWritable() ? openRenameFile : undefined
@@ -8858,7 +8866,7 @@ ${instruction}`
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
                                 onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
+                                  setDeleteDialogArtifact(snapshot(artifact))
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
@@ -9489,7 +9497,7 @@ ${instruction}`
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
                                 onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
+                                  setDeleteDialogArtifact(snapshot(artifact))
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
@@ -9887,7 +9895,11 @@ ${instruction}`
     () => [selectedArtifactId(), selectedArtifact()] as const,
     ([selectedId, artifact]) => {
       setImageEditVersions((versions) =>
-        nextImageEditVersionsForSelection(versions, selectedId, artifact)
+        nextImageEditVersionsForSelection(
+          versions,
+          selectedId,
+          artifact && isImageArtifact(artifact) ? snapshot(artifact) : artifact
+        )
       )
     }
   )
@@ -12877,7 +12889,7 @@ function ProjectCardList(props: {
                           <T>View files</T>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onSelect={() => setDetailsProject(project)}
+                          onSelect={() => setDetailsProject(snapshot(project))}
                         >
                           <Info class="h-4 w-4" />
                           <T>Details</T>
@@ -12923,7 +12935,7 @@ function ProjectCardList(props: {
                       <T>View project files</T>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onSelect={() => setDetailsProject(project)}
+                      onSelect={() => setDetailsProject(snapshot(project))}
                     >
                       <Info class="h-4 w-4" />
                       <T>Details</T>

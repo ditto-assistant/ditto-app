@@ -551,7 +551,7 @@ export function finalizedEventScope(
   return { graphID, sessionId }
 }
 
-function eventGraphID(event: ChatSocketEvent): string {
+export function eventGraphID(event: ChatSocketEvent): string {
   if (event.graphID) return event.graphID
   for (const container of [event.data, event.metadata]) {
     if (!container || typeof container !== "object" || Array.isArray(container))
@@ -736,6 +736,7 @@ export interface StreamEventIdentity {
     | "approval_outcome"
     | "workflow_authoring"
     | "system_notification"
+    | "background_task"
   streamID?: string
   turnID?: string
   sourceContext?: string

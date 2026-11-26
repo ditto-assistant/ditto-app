@@ -221,10 +221,21 @@ pre-seeded with fake memories). The sticky comment names which source was used. 
 workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
 with uid `preview-pr<N>-<handle>`, then signs in as each user and calls the
 backend's preview-only `POST /api/v2/users/{uid}/preview-test-account` to set
-the tier, balance and memories. The per-PR password and the account table are
-posted in a sticky PR comment starting with `<!-- preview-test-accounts -->`;
-read it with `gh pr view <N> --comments` or `gh api`. The password is derived
-from the `PREVIEW_TEST_ACCOUNT_SECRET` repository secret and is never stored.
+the tier, balance and memories. The account table (handles, emails, tiers,
+lane and backend commit) is posted in a sticky PR comment starting with
+`<!-- preview-test-accounts -->`; read it with `gh pr view <N> --comments` or
+`gh api`. **This repository is public, so the password is never posted** — not
+in the comment, the job summary, a log or an artifact. All accounts of a
+preview share one password derived from the `PREVIEW_LOGIN_SECRET` Depot CI
+secret (the scripts read it as `PREVIEW_TEST_ACCOUNT_SECRET`). It was renamed
+when it was rotated for the public flip, so a stale branch's workflow finds no
+secret and cannot post a password, and the PR-preview mint step runs the
+default branch's script from `.preview-control`. Staff read it in Backroom → **Preview logins**
+(`https://backroom.heyditto.ai/preview-logins?scope=pr<N>`, which the comment
+links) and agents call the Backroom MCP tool `get_preview_login` with `pr<N>`,
+`be-<N>` or `br-<N>`. Backroom derives it from the same value (its `PREVIEW_TEST_ACCOUNT_SECRET`
+Worker secret), so rotating it means updating both places. Never paste it into a PR,
+issue, commit or public log.
 
 Override the roster for one PR with a body block such as
 `<!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","memories":true}]} -->`
@@ -348,8 +359,8 @@ The sticky `<!-- preview-test-accounts -->` comment is posted on the **backend**
 PR using `BACKEND_REPO_COMMENT_TOKEN` — a fine-grained PAT (or GitHub App
 token) on `ditto-assistant/backend` with _Pull requests: write_. If that secret
 is missing or cannot write the PR, the same markdown lands in the job summary
-(password redacted) and in the `preview-test-accounts-be-N` artifact (full
-text). `destroy` removes the lane and the Firebase users for scope `be<N>`.
+and in the `preview-test-accounts-be-N` artifact. Neither carries the
+password; read it in Backroom (`get_preview_login` with `be-<N>`). `destroy` removes the lane and the Firebase users for scope `be<N>`.
 Concurrency is per backend PR, and a redeploy at the same backend commit keeps
 its database, as with `pr-N`.
 
@@ -396,7 +407,7 @@ the workflow resolves that exact immutable version through the read-only
 in `resolve-preview-services.ts`). The sticky account comment lands on the
 **Backroom** PR via `BACKROOM_REPO_COMMENT_TOKEN` (fine-grained PAT, _Pull
 requests: write_ on `ditto-assistant/backroom`); without it the markdown goes
-to the job summary (password redacted) and the `preview-test-accounts-br-N`
+to the job summary and the `preview-test-accounts-br-N`
 artifact. `scripts/manage-preview-backend.ts --kind backroom` drives the
 coordinator with `{action, kind: "backroom", pr, branch, sha}` and
 `{action: "link", kind: "backroom", pr, services: {backroom: {url, sha}}}`.
@@ -423,7 +434,7 @@ else in this repo can:
 
 ```
 PREVIEW_URL=<preview> QA_EMAIL=prN-hero@preview-test.heyditto.ai \
-  QA_PASSWORD=<per-PR password> bun scripts/tests/preview-draft-durability-smoke.ts
+  QA_PASSWORD=<from Backroom: get_preview_login pr<N>> bun scripts/tests/preview-draft-durability-smoke.ts
 ```
 
 Add `--await-deploy`, then push a commit, to exercise the update path across a
@@ -581,9 +592,25 @@ The app uses Solid 2.0 RC and TanStack Solid Query v6 RC, not Solid 1 resources.
   `Loading`. Retain the last authoritative gate answer for the same uid/access
   scope during a reset; clear it on identity/access changes. Adopt authoritative
   empty results rather than retaining old data indefinitely.
-- **Proxy identity:** `.data` objects/arrays reconcile in place, even across key
-  changes. Compare scope/key or `snapshot()` content, not references. Snapshot
-  retained previous values. `dataUpdatedAt` is not exposed on the v6 result.
+- **Proxy identity & never storing live proxies in signals:** `.data`
+  objects/arrays (and nested items from `queryData()`, `untrackedQueryData()`,
+  or `createProjection`) are live store proxies that reconcile in place, even
+  across key changes. Compare scope/key or `snapshot()` content, not references.
+  **Never store a live query or projection proxy directly into a signal, state,
+  selection, draft, or pagination cursor/anchor** — always detach it with
+  `snapshot()` (non-tracking) or `deep()` / `deepData()` (tracking snapshot;
+  note `deep()` only tracks/unwraps when handed the store proxy itself, not a
+  plain wrapper `{ ...proxy }` or `[proxy]`). Feeding a live proxy back into
+  the same query's reactive options (`queryKey`, `enabled`, `queryFn` args)
+  creates a `dataStore <-> defaultedOptions` feedback cycle in Solid 2 that
+  wedges pagination on page 1 and then spins infinitely in
+  `settlePendingSource` ↔ `settleFamily` until the tab freezes / OOMs
+  (`ReceiptsSection`, PR #4475). Feeding one into another query's options or a
+  retained/edit signal couples consumers to the source query's pending state
+  and in-place mutations. `dataUpdatedAt` is not exposed on the v6 result.
+  Test pagination, retained-data helpers, and cross-query options against a
+  real `QueryClientProvider` + `useQuery`, never mocked hooks that return plain
+  objects.
 - **Cache subscriptions:** direct cache reads remain useful for cache-specific
   semantics, but are not a blanket substitute for `queryData`. Version signals
   bumped by query/mutation-cache subscriptions need `{ ownedWrite: true }`:

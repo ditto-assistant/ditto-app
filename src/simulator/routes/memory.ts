@@ -545,10 +545,18 @@ export const memoryRoutes: SimulatorRoute[] = [
   route("PATCH", "/api/v2/users/:userId/name", ({ body }) => {
     const firstName = textField(body.firstName)
     const lastName = textField(body.lastName)
-    if (!firstName || !lastName)
-      return failure(400, "First and last name are required")
-    simulatorUser.firstName = firstName
-    simulatorUser.lastName = lastName
+    if (!firstName) return failure(400, "First name is required")
+    if (body.onlyIfEmpty === true) {
+      if (!simulatorUser.firstName.trim()) {
+        simulatorUser.firstName = firstName
+        if (!simulatorUser.lastName.trim() && lastName) {
+          simulatorUser.lastName = lastName
+        }
+      }
+    } else {
+      simulatorUser.firstName = firstName
+      simulatorUser.lastName = lastName
+    }
     return simulatorUserResponse()
   }),
   // The simulator streams replies locally, so there is never a server-side

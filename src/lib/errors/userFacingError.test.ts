@@ -41,6 +41,20 @@ describe("toUserFacingError", () => {
       "fix_input",
       false,
     ],
+    [
+      "bad_recovery_code",
+      403,
+      "That recovery code doesn't open this vault",
+      "fix_input",
+      false,
+    ],
+    [
+      "recovery_kit_changed",
+      409,
+      "Another window or device issued a newer recovery kit",
+      "retry",
+      false,
+    ],
     ["vault_locked", 429, "Too many wrong passphrases", "wait", false],
     [
       "discord_token_rejected",
@@ -268,6 +282,15 @@ describe("toUserFacingError", () => {
     expect(exhausted.action).toBe("add_credits")
     expect(exhausted.title).toBe("You're out of credits")
     expect(exhausted.message).not.toContain("billing_ledger")
+
+    // Resource funds exhaustion over WebSocket (no HTTP status) classifies the same way.
+    const resourceExhausted = toUserFacingError({
+      code: "resource_funds_exhausted",
+      ref: "ref-budget",
+    })
+    expect(resourceExhausted.action).toBe("add_credits")
+    expect(resourceExhausted.title).toBe("You're out of credits")
+    expect(resourceExhausted.reportable).toBe(false)
   })
 
   it("offers retry when the provider URL lookup is temporarily unavailable", () => {

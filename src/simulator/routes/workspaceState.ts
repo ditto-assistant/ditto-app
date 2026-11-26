@@ -672,6 +672,27 @@ export const isManager = (company: SimCompany) =>
 export const findApp = (appID: string) =>
   workspace.apps.find((a) => a.appID === appID)
 
+export const isLiveSimulatorSpaceKG = (kgID: string): boolean =>
+  !!kgID &&
+  workspace.apps.some(
+    (app) =>
+      app.kind === "graph" &&
+      !app.archived &&
+      app.kgID === kgID &&
+      !workspace.deletedKnowledgeGraphs.has(app.appID)
+  )
+
+export const isLiveSimulatorPersonalSpaceKG = (kgID: string): boolean =>
+  !!kgID &&
+  workspace.apps.some(
+    (app) =>
+      app.kind === "graph" &&
+      !app.archived &&
+      !app.companyId &&
+      app.kgID === kgID &&
+      !workspace.deletedKnowledgeGraphs.has(app.appID)
+  )
+
 export const companyGraphs = (companyId: string) =>
   workspace.apps
     .filter((a) => a.kind === "graph" && a.companyId === companyId)

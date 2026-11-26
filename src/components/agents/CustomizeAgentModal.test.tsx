@@ -229,4 +229,51 @@ describe("CustomizeAgentModal", () => {
       (screen.getByTestId("customize-agent-save") as HTMLButtonElement).disabled
     ).toBe(true)
   })
+
+  it("customizes a fresh Space fallback Main using its own Space kgId", async () => {
+    const spaceKg = "app_work_user1"
+    const fallbackSpaceMain: ChatAgent = {
+      ...mainAgent,
+      id: "main",
+      name: "",
+      mainThreadId: "",
+      kgId: spaceKg,
+    }
+    mocks.updateChatAgent.mockResolvedValue({
+      ok: {
+        ...fallbackSpaceMain,
+        id: `main:${spaceKg}`,
+        mainThreadId: `main:${spaceKg}`,
+        name: "Work Ditto",
+        metadata: { avatar: { color: "amber", shape: "drop" } },
+      },
+      err: null,
+    })
+
+    mountModal()
+    openCustomizeAgentModal(fallbackSpaceMain, { focusField: "avatar" })
+    flush()
+
+    const nameInput = screen.getByTestId(
+      "customize-agent-name-input"
+    ) as HTMLInputElement
+    expect(nameInput.value).toBe("")
+    fireEvent.input(nameInput, { target: { value: "Work Ditto" } })
+    fireEvent.click(screen.getByTestId("pixel-color-amber"))
+    fireEvent.click(screen.getByTestId("pixel-shape-drop"))
+    flush()
+
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+
+    await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+    expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+      "main",
+      {
+        name: "Work Ditto",
+        avatar: { color: "amber", shape: "drop" },
+      },
+      spaceKg
+    )
+  })
 })

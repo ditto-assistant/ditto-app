@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { msg, type TranslateFn } from "@/i18n"
 import { normalizeProgressAppSlug } from "@/lib/progressAppIcons"
 
 /**
@@ -12,12 +13,20 @@ export interface ChatProgressPayload {
   icons: string[]
   phase?: ChatProgressPhase
   seq?: number
+  detail?: string
+  step?: number
+  total?: number
 }
 
 export interface ChatProgressState extends ChatProgressPayload {
   updateId: number
   at: number
   turnKey?: string
+  /**
+   * True when this update arrived after visible pre-tool narration in the same
+   * turn (e.g. a multi-round tool call resuming progress underneath narration).
+   */
+  resumedAfterContent?: boolean
 }
 
 const VALID_PHASES: ReadonlySet<string> = new Set([
@@ -29,6 +38,7 @@ const VALID_PHASES: ReadonlySet<string> = new Set([
 
 const MAX_ICONS = 4
 const MAX_SUMMARY_CHARS = 80
+const MAX_DETAIL_CHARS = 120
 
 export function parseChatProgress(raw: unknown): ChatProgressPayload | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
@@ -67,7 +77,73 @@ export function parseChatProgress(raw: unknown): ChatProgressPayload | null {
       ? Math.floor(record.seq)
       : undefined
 
-  return { summary, icons, phase, seq }
+  let detail: string | undefined
+  if (typeof record.detail === "string") {
+    const collapsed = record.detail.replace(/\s+/g, " ").trim()
+    if (collapsed) {
+      const detailChars = Array.from(collapsed)
+      detail =
+        detailChars.length > MAX_DETAIL_CHARS
+          ? detailChars.slice(0, MAX_DETAIL_CHARS).join("").trim()
+          : collapsed
+    }
+  }
+
+  const rawStep =
+    typeof record.step === "number" &&
+    Number.isFinite(record.step) &&
+    record.step >= 1
+      ? Math.floor(record.step)
+      : undefined
+  const rawTotal =
+    typeof record.total === "number" &&
+    Number.isFinite(record.total) &&
+    record.total >= 1
+      ? Math.floor(record.total)
+      : undefined
+  const total =
+    rawStep !== undefined && rawTotal !== undefined ? rawTotal : undefined
+  const step =
+    rawStep !== undefined && total !== undefined
+      ? Math.min(rawStep, total)
+      : undefined
+
+  return {
+    summary,
+    icons,
+    phase,
+    seq,
+    ...(detail ? { detail } : {}),
+    ...(step !== undefined && total !== undefined ? { step, total } : {}),
+  }
+}
+
+/**
+ * Fallback live progress for an in-flight initial Gmail connection scan before
+ * the first backend `chat.progress` frame arrives (or after a mid-scan reload).
+ * Leaves `step`/`total` unset so the bar renders indeterminate until real
+ * backend stages arrive.
+ */
+export function initialAppConnectedProgress(
+  marker: string | null | undefined,
+  t: TranslateFn
+): ChatProgressState | undefined {
+  if (!marker) return undefined
+  const normalized = marker.trim().toLowerCase()
+  if (
+    normalized !== "connected gmail" &&
+    !normalized.startsWith("connected gmail ")
+  ) {
+    return undefined
+  }
+  return {
+    summary: t(msg("Connecting to your Gmail inbox")),
+    icons: ["gmail"],
+    phase: "tools",
+    detail: t(msg("First inbox scan usually takes 15–30 seconds")),
+    updateId: 0,
+    at: 0,
+  }
 }
 
 const DEFAULT_SESSION = "main"
@@ -79,6 +155,23 @@ function progressScopeKey(graphId?: string | null, sessionId?: string | null) {
 const [progressByScope, setProgressByScope] = createSignal<
   Record<string, ChatProgressState>
 >({})
+// Reactive mirror of scopes whose live progress was explicitly paused by
+// visible assistant content or cleared on turn completion, so callers can
+// distinguish "no backend frame yet" from "progress was suppressed".
+const [suppressedByScope, setSuppressedByScope] = createSignal<
+  Record<string, true>
+>({})
+
+function markScopeSuppressed(key: string, suppressed: boolean): void {
+  setSuppressedByScope((prev) => {
+    const has = key in prev
+    if (suppressed === has) return prev
+    const next = { ...prev }
+    if (suppressed) next[key] = true
+    else delete next[key]
+    return next
+  })
+}
 
 // Synchronous mirror of the latest entry per scope so rapid same-tick
 // WebSocket frames enforce seq ordering before Solid 2 flushes signals.
@@ -95,6 +188,11 @@ const terminatedTurnsByScope = new Map<string, Set<string>>()
 // Fallback suppression when a turn has no turnKey at all (or after an active
 // keyed turn clears, to reject late turnless frames until the next turn starts).
 const suppressedTurnlessScopes = new Set<string>()
+// When visible assistant text streams mid-turn (e.g. brief narration before a
+// tool call), hide the current progress bar and record the highest seq seen so
+// delayed pre-content frames cannot reappear, while a strictly newer seq from a
+// subsequent tool step can resume progress without terminating the turn.
+const contentPausedMinSeqByScope = new Map<string, number>()
 // Maximum time a live progress entry from a turn whose terminal event was lost
 // can lock out a different incoming turn whose `stream.start` was also missed.
 export const STALE_PROGRESS_LOCK_MS = 60_000
@@ -176,10 +274,13 @@ export function beginChatProgressTurn(
       terminatedTurnsByScope.get(key)?.delete(k)
     }
     suppressedTurnlessScopes.delete(key)
+    if (!contentPausedMinSeqByScope.has(key)) markScopeSuppressed(key, false)
     return
   }
 
   suppressedTurnlessScopes.delete(key)
+  contentPausedMinSeqByScope.delete(key)
+  markScopeSuppressed(key, false)
   if (prevActive && prevActive.size > 0) {
     markTurnsTerminated(key, prevActive)
   }
@@ -244,6 +345,8 @@ export function applyChatProgressEvent(
         markTurnsTerminated(key, activeAliases)
         activeTurnKeysByScope.set(key, new Set(incomingKeys))
         suppressedTurnlessScopes.delete(key)
+        contentPausedMinSeqByScope.delete(key)
+        markScopeSuppressed(key, false)
         latestByScope.delete(key)
       }
     } else {
@@ -251,12 +354,34 @@ export function applyChatProgressEvent(
       // delivered lifts turnless suppression once and binds the turn identity.
       activeTurnKeysByScope.set(key, new Set(incomingKeys))
       suppressedTurnlessScopes.delete(key)
+      contentPausedMinSeqByScope.delete(key)
+      markScopeSuppressed(key, false)
     }
   } else if (suppressedTurnlessScopes.has(key)) {
     return null
   }
 
   const existing = latestByScope.get(key)
+  const pausedMinSeq = contentPausedMinSeqByScope.get(key)
+  let resumedAfterContent = false
+  if (pausedMinSeq !== undefined) {
+    // Reject delayed pre-content, unsequenced, or non-tool frames while
+    // paused on visible text. Only a strictly newer `tools` phase may resume
+    // progress; once resumed by tools, a subsequent `writing` phase (waiting on
+    // the post-tool model round) may follow until new visible text pauses again.
+    const canResumePhase =
+      parsed.phase === "tools" ||
+      (existing?.resumedAfterContent === true && parsed.phase === "writing")
+    if (
+      parsed.seq === undefined ||
+      parsed.seq <= pausedMinSeq ||
+      !canResumePhase
+    ) {
+      return null
+    }
+    resumedAfterContent = true
+  }
+
   // Once a sequenced frame is active for a turn, ignore unsequenced frames so
   // they cannot erase stale-frame protection, and ignore duplicate/older seqs
   // (e.g. when delivered over both WebSocket and SSE).
@@ -272,6 +397,9 @@ export function applyChatProgressEvent(
     turnKey: activePrimary,
     updateId: ++nextUpdateId,
     at: Date.now(),
+    ...(resumedAfterContent || existing?.resumedAfterContent
+      ? { resumedAfterContent: true }
+      : {}),
   }
   latestByScope.set(key, entry)
   setProgressByScope((prev) => ({ ...prev, [key]: entry }))
@@ -279,10 +407,58 @@ export function applyChatProgressEvent(
 }
 
 /**
- * Clear the live progress state for a thread (called when assistant text
- * begins streaming or the turn completes/fails/cancels). Pass `turnKey` when
- * known so a stale completion for an older turn cannot clear or suppress a
- * newer turn already running in the same session.
+ * Hide live progress when visible non-whitespace assistant text begins
+ * streaming, without permanently terminating the turn. Delayed frames at or
+ * below the last seen `seq` stay suppressed, while a strictly newer `seq` from
+ * a subsequent multi-round tool step can resume progress cleanly.
+ */
+export function pauseChatProgressForContent(
+  sessionId: string | null | undefined,
+  graphId: string | null | undefined,
+  turnKey?: ChatProgressTurnIdentity
+): void {
+  const key = progressScopeKey(graphId, sessionId)
+  const targetKeys = normalizeTurnKeys(turnKey)
+  const activeAliases = activeTurnKeysByScope.get(key)
+
+  if (targetKeys.length > 0) {
+    const matchesActive = setsOverlap(activeAliases, targetKeys)
+    const terminated = terminatedTurnsByScope.get(key)
+    if (
+      !matchesActive &&
+      terminated &&
+      targetKeys.some((k) => terminated.has(k))
+    ) {
+      return
+    }
+    if (activeAliases && activeAliases.size > 0 && !matchesActive) {
+      return
+    }
+    if (!activeAliases || activeAliases.size === 0) {
+      activeTurnKeysByScope.set(key, new Set(targetKeys))
+    }
+  }
+
+  const existing = latestByScope.get(key)
+  const prevMin = contentPausedMinSeqByScope.get(key) ?? 0
+  const nextMin = Math.max(prevMin, existing?.seq ?? 0)
+  contentPausedMinSeqByScope.set(key, nextMin)
+  markScopeSuppressed(key, true)
+
+  latestByScope.delete(key)
+  setProgressByScope((prev) => {
+    if (!(key in prev)) return prev
+    const next = { ...prev }
+    delete next[key]
+    return next
+  })
+}
+
+/**
+ * Clear the live progress state for a thread (called when a turn completes,
+ * fails, or cancels). Pass `turnKey` when known so a stale completion for an
+ * older turn cannot clear or suppress a newer turn already running in the same
+ * session.
  */
 export function clearChatProgress(
   sessionId: string | null | undefined,
@@ -318,6 +494,12 @@ export function clearChatProgress(
     suppressedTurnlessScopes.add(key)
   }
 
+  const wasPausedForContent = contentPausedMinSeqByScope.has(key)
+  contentPausedMinSeqByScope.delete(key)
+  markScopeSuppressed(
+    key,
+    options?.suppressUntilStart !== false || wasPausedForContent
+  )
   latestByScope.delete(key)
   setProgressByScope((prev) => {
     if (!(key in prev)) return prev
@@ -335,11 +517,25 @@ export function activeChatProgress(
   return progressByScope()[progressScopeKey(graphId, sessionId)]
 }
 
+/**
+ * True when live progress for `(sessionId, graphId)` was explicitly paused by
+ * streamed assistant content or cleared on turn completion, distinguishing it
+ * from a fresh/reloaded turn waiting on its first backend `chat.progress` frame.
+ */
+export function isChatProgressSuppressed(
+  sessionId?: string | null,
+  graphId?: string | null
+): boolean {
+  return Boolean(suppressedByScope()[progressScopeKey(graphId, sessionId)])
+}
+
 /** Test / sign-out reset helper. Keep nextUpdateId monotonic so rapid resets never collide keys. */
 export function resetChatProgress(): void {
   suppressedTurnlessScopes.clear()
+  contentPausedMinSeqByScope.clear()
   terminatedTurnsByScope.clear()
   activeTurnKeysByScope.clear()
   latestByScope.clear()
   setProgressByScope({})
+  setSuppressedByScope({})
 }

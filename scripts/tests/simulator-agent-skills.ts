@@ -49,7 +49,7 @@ async function palette(query: string) {
     .getByRole("textbox", { name: "Message Ditto", exact: true })
     .fill(query)
   await page
-    .getByRole("listbox", { name: "Agent skills", exact: true })
+    .getByRole("listbox", { name: "Skills and workflows", exact: true })
     .waitFor()
 }
 let passed = false
@@ -141,7 +141,7 @@ try {
   )
   await palette("/hidden")
   await page
-    .getByText("No matching enabled skills for this Ditto", { exact: true })
+    .getByText("No matching skills or workflows", { exact: true })
     .waitFor()
   check(
     (await page.getByRole("option").count()) === 0,
@@ -165,7 +165,7 @@ try {
     .click()
   await palette("/release")
   await page
-    .getByText("No matching enabled skills for this Ditto", { exact: true })
+    .getByText("No matching skills or workflows", { exact: true })
     .waitFor()
   check(
     (await page.getByRole("option").count()) === 0,

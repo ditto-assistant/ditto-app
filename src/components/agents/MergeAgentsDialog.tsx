@@ -4,6 +4,7 @@ import {
   createMemo,
   createSignal,
   Show,
+  snapshot,
   untrack,
 } from "solid-js"
 import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
@@ -140,7 +141,8 @@ export const MergeAgentsDialog: Component<{
                 value={targetId()}
                 options={options()}
                 onChange={(id) => {
-                  setSelectedTarget(candidates().find((item) => item.id === id))
+                  const found = candidates().find((item) => item.id === id)
+                  setSelectedTarget(found ? snapshot(found) : undefined)
                   setTargetId(id)
                 }}
               />

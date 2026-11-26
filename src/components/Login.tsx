@@ -47,7 +47,12 @@ import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { fetchRegionAnswer } from "@/api/regionStatus"
 import { createUser } from "@/api/createUser"
-import { getUser } from "@/api/getUser"
+import {
+  type User as DittoUser,
+  getUser,
+  normalizeUserHandle,
+} from "@/api/getUser"
+import { updateUserName } from "@/api/updateUserName"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { BittensorSignInButton } from "@/components/auth/BittensorSignInButton"
 import { DesktopInstantStart } from "@/components/auth/DesktopInstantStart"
@@ -66,6 +71,8 @@ import { Wordmark } from "@/components/shell/Brand"
 import RegionBlocked from "@/screens/RegionBlocked"
 import "@/components/shell/auth.css"
 import { useAuth } from "@/hooks/useAuth"
+import { userQueryKey } from "@/hooks/useUser"
+import { queryClient } from "@/lib/queryClient"
 import { msg, T, useT, Var } from "@/i18n"
 import { deviceFunnelIntent, deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
@@ -700,10 +707,36 @@ const LoginForm = (props: LoginFormProps) => {
     setVerificationMessage("")
   }
 
+  // onAuthStateChanged prefetches GET /api/v2/users/{uid} immediately upon
+  // sign-in, which can race ahead of POST /api/v2/users and cache the blank
+  // middleware-created profile for USER_PROFILE_STALE_TIME_MS. Cancel any
+  // stale in-flight fetch, patch the cached name immediately, and revalidate.
+  const refreshCachedUserProfile = async (
+    uid: string,
+    savedFirstName: string,
+    savedLastName: string
+  ) => {
+    const key = userQueryKey(uid)
+    await queryClient.cancelQueries({ queryKey: key })
+    if (savedFirstName || savedLastName) {
+      queryClient.setQueryData<DittoUser>(key, (current) =>
+        current
+          ? {
+              ...current,
+              ...(savedFirstName ? { firstName: savedFirstName } : {}),
+              ...(savedLastName ? { lastName: savedLastName } : {}),
+            }
+          : current
+      )
+    }
+    void queryClient.invalidateQueries({ queryKey: key })
+  }
+
   // Shared post-signin logic for social providers and email links. `names`
   // are the ones typed at sign-up, for providers that carry no display name.
-  // `newAccount` is the server's own answer for sign-ins whose users row it
-  // already created (a Bittensor wallet), where getUser cannot tell.
+  // `newAccount` is the auth/server answer for sign-ins whose users row the
+  // backend already created (AirdropMiddleware, UpsertUserEmailVerified, or
+  // Bittensor wallet), where getUser returns 200 and cannot tell on its own.
   // `signal` (Desktop instant start's cancel) aborted before the sign-in is
   // used signs it out instead.
   const handlePostSocialSignIn = async (
@@ -747,24 +780,94 @@ const LoginForm = (props: LoginFormProps) => {
       await prepareProviderLink(user, pending)
       return
     }
+    const existingProfile = userResult.ok
     const isNewUser =
-      options?.newAccount ?? (userResult.err !== undefined || !userResult.ok)
+      options?.newAccount ?? (userResult.err !== undefined || !existingProfile)
 
     if (isNewUser) {
       localStorage.removeItem("hasSeenTOS")
     }
 
     const email = user.email
+    const firstNameToSave =
+      names?.firstName?.trim() || firstNameFromDisplayName(user.displayName)
+    const lastNameToSave =
+      names?.lastName?.trim() || lastNameFromDisplayName(user.displayName)
+    const savedFirstName = existingProfile?.firstName?.trim() ?? ""
+    const savedLastName = existingProfile?.lastName?.trim() ?? ""
+    const profileMissingName =
+      existingProfile !== undefined && (!savedFirstName || !savedLastName)
+
+    let createdUser = false
     if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
-        firstName:
-          names?.firstName || firstNameFromDisplayName(user.displayName),
-        lastName: names?.lastName || lastNameFromDisplayName(user.displayName),
+        firstName: firstNameToSave,
+        lastName: lastNameToSave,
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
+      } else {
+        createdUser = true
+        await refreshCachedUserProfile(
+          user.uid,
+          firstNameToSave,
+          lastNameToSave
+        )
+      }
+    }
+
+    if (
+      !createdUser &&
+      (profileMissingName || (isNewUser && !email && Boolean(firstNameToSave)))
+    ) {
+      // AirdropMiddleware creates the users row on GET /api/v2/users/{uid}
+      // before handlePostSocialSignIn runs, and an existing Firebase account
+      // (e.g. an unverified password signup replaced by an email link) is not
+      // reported as isNewUser. Fill any blank field atomically via
+      // onlyIfEmpty while preserving already-saved names and without
+      // re-running signup provisioning. Also falls back here if createUser
+      // fails on an existing blank row or for email-less new accounts.
+      const fillsFirstName = !savedFirstName && Boolean(firstNameToSave)
+      const fillsLastName = !savedLastName && Boolean(lastNameToSave)
+      const firstName = savedFirstName || firstNameToSave
+      const lastName = savedLastName || lastNameToSave
+      if ((fillsFirstName || fillsLastName) && firstName) {
+        const updateResult = await updateUserName(
+          {
+            firstName,
+            lastName,
+            onlyIfEmpty: true,
+          },
+          { expectedUserID: user.uid }
+        )
+        if (updateResult.err) {
+          console.error("Error saving user name to backend:", updateResult.err)
+        } else if (updateResult.ok) {
+          const key = userQueryKey(user.uid)
+          await queryClient.cancelQueries({ queryKey: key })
+          const current = queryClient.getQueryData<{
+            firstName?: string
+            lastName?: string
+          }>(key)
+          const updated = normalizeUserHandle(updateResult.ok)
+          queryClient.setQueryData(
+            key,
+            current
+              ? {
+                  ...updated,
+                  ...current,
+                  firstName: current.firstName?.trim()
+                    ? current.firstName
+                    : updated.firstName,
+                  lastName: current.lastName?.trim()
+                    ? current.lastName
+                    : updated.lastName,
+                }
+              : updated
+          )
+        }
       }
     }
 
@@ -1184,11 +1287,14 @@ const LoginForm = (props: LoginFormProps) => {
         activePendingLink && isSameEmail(activePendingLink.email, trimmed)
           ? activePendingLink.method
           : undefined
+      const includeNames =
+        via === "signup" ||
+        (via === "resend" && emailLinkSentFor() === "signup")
       await sendEmailSignInLink(auth, trimmed, {
         returnTo:
           postLoginDestination === "/" ? undefined : postLoginDestination,
-        firstName: firstName(),
-        lastName: lastName(),
+        firstName: includeNames ? firstName() : undefined,
+        lastName: includeNames ? lastName() : undefined,
         linkMethod,
       })
       track("email_link_sent", { via })
@@ -1216,7 +1322,7 @@ const LoginForm = (props: LoginFormProps) => {
   const handleEmailLinkSignUp = async (e?: Event) => {
     if (e) e.preventDefault()
     if (isAuthBusy()) return
-    if (!email() || !firstName() || !lastName()) {
+    if (!email().trim() || !firstName().trim() || !lastName().trim()) {
       toast.error(t(msg("Please fill out all fields before signing up.")))
       return
     }
@@ -1324,7 +1430,10 @@ const LoginForm = (props: LoginFormProps) => {
           firstName: result.firstName,
           lastName: result.lastName,
         },
-        { pendingLink: restoredPendingLink }
+        {
+          ...(result.isNewUser ? { newAccount: true } : {}),
+          pendingLink: restoredPendingLink,
+        }
       )
     } catch (error) {
       console.error("Error finishing sign-in after an email link:", error)
@@ -1979,13 +2088,16 @@ const LoginForm = (props: LoginFormProps) => {
   const handleSignUpClick = async (e?: Event) => {
     if (e) e.preventDefault()
     if (isAuthBusy()) return
+    const signupEmail = email().trim()
+    const signupFirstName = firstName().trim()
+    const signupLastName = lastName().trim()
     // Validate form fields before creating account
     if (
-      !email() ||
+      !signupEmail ||
       !password() ||
       !retypePassword() ||
-      !firstName() ||
-      !lastName()
+      !signupFirstName ||
+      !signupLastName
     ) {
       toast.error(t(msg("Please fill out all fields before signing up.")))
       return
@@ -1998,10 +2110,6 @@ const LoginForm = (props: LoginFormProps) => {
 
     setIsSubmitting(true)
     try {
-      const signupEmail = email()
-      const signupFirstName = firstName()
-      const signupLastName = lastName()
-
       // Create the user account first
       const userCredential = await createUserWithEmailAndPassword(
         auth,
@@ -2010,9 +2118,9 @@ const LoginForm = (props: LoginFormProps) => {
       )
       const user = userCredential.user
 
-      await sendVerificationEmail(user)
-
-      // Call the function to save user data to backend
+      // Save user data to backend before sending verification email so a
+      // rate-limited or failed verification send cannot leave the account
+      // without its first and last name.
       const createUserResult = await createUser({
         userID: user.uid,
         email: signupEmail,
@@ -2022,7 +2130,15 @@ const LoginForm = (props: LoginFormProps) => {
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
         // Continue with the flow even if backend save fails
+      } else {
+        await refreshCachedUserProfile(
+          user.uid,
+          signupFirstName,
+          signupLastName
+        )
       }
+
+      await sendVerificationEmail(user)
 
       // Track successful email signup
       track("signup_completed", { method: "email", ...campaign })

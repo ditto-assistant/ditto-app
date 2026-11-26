@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   search: "",
   navigate: vi.fn(),
   refreshUser: vi.fn(),
-  remintActiveSession: vi.fn(async () => true),
+  remintActiveSession: vi.fn(async (..._args: unknown[]) => true),
   applyActionCode: vi.fn(),
   checkActionCode: vi.fn(),
   confirmPasswordReset: vi.fn(),

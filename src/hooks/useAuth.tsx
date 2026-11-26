@@ -6,6 +6,7 @@ import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
 import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
 import { resetChatEmotes } from "@/lib/chatEmote"
 import { resetChatProgress } from "@/lib/chatProgress"
+import { resetBackgroundTaskStatus } from "@/lib/backgroundTaskStatus"
 import { runAccountTransition } from "@/lib/accountTransition"
 import {
   admitPrincipal,
@@ -483,6 +484,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       clearPendingAgentThread()
       resetChatEmotes()
       resetChatProgress()
+      resetBackgroundTaskStatus()
     }
   }
 

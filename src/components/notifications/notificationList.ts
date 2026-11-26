@@ -723,6 +723,11 @@ function persistSeen(): void {
   }
 }
 
+/** The signed-in uid the store is bound to; "" before an account is known. */
+export function notificationScopeUserId(): string {
+  return seenScope
+}
+
 /** Bind read-state to a user. Switching accounts swaps the seen set. */
 export function setNotificationScope(scope: string): void {
   if (scope === seenScope) return

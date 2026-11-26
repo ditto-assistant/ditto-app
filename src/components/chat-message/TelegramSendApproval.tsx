@@ -1,24 +1,37 @@
 import { Check, CornerUpLeft, Info, Loader2, Paperclip, X } from "lucide-solid"
 import { createEffect, createMemo, createUniqueId, Show } from "solid-js"
 import type { Accessor, Component } from "solid-js"
-import type { ToolApproval } from "@/api/chatToolApprovals"
+import type { SendPresentation } from "@/api/sendPresentation"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
+import {
+  chatTooLong,
+  isComposingKey,
+  sendBytes,
+  sendLength,
+} from "@/lib/sendEdit"
 import { cn } from "@/lib/utils"
 
 /**
- * A Telegram message Ditto drafted and is holding for the person
- * (DITTO-2469). It reads as the message it is — who it goes to and what it
- * says — not as a security prompt: the person can change the wording in
- * place and send it, or not send it.
+ * A Telegram, WhatsApp or Slack message Ditto drafted and is holding for the
+ * person (DITTO-2469). It reads as the message it is — who it goes to and
+ * what it says — not as a security prompt: the person can change the
+ * wording in place and send it, or not send it.
  *
  * Everything shown comes from the server row's `presentation`, never the
  * chat envelope. The draft and decision state live in ToolApprovalCard, so a
  * refetch or a remount of this view never loses what the person typed.
  */
 
-export type TelegramPresentation = NonNullable<ToolApproval["presentation"]>
+export type TelegramPresentation = SendPresentation
+
+/** The chat apps this view draws, by the presentation's provider. */
+export const CHAT_SEND_APPS: Readonly<Record<string, string>> = {
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  slack: "Slack",
+}
 
 export type TelegramCardState =
   | "loading"
@@ -33,7 +46,7 @@ export type TelegramCardState =
   | "load-error"
 
 /** Characters as the server counts them (Unicode code points, trimmed). */
-export const telegramLength = (text: string) => [...text.trim()].length
+export const telegramLength = sendLength
 
 /** A confirmed receipt: Telegram returned the sent message as the account's own. */
 export function telegramSendConfirmed(result: unknown): boolean {
@@ -50,12 +63,18 @@ export function telegramSendConfirmed(result: unknown): boolean {
 export const TelegramSendApproval: Component<{
   state: Accessor<TelegramCardState>
   presentation: Accessor<TelegramPresentation | undefined>
+  /** The app, until the presentation says (from the held tool's name). */
+  provider?: string
   /** The envelope's draft, shown read-only until the server row loads. */
   placeholderText: Accessor<string>
   result: Accessor<unknown>
+  /** Whether the app confirmed the send; defaults to the native receipt. */
+  confirmed?: Accessor<boolean>
   draft: Accessor<string | undefined>
   setDraft: (value: string | undefined) => void
   decisionError: Accessor<string>
+  /** The server refused this send for good (a new draft is needed). */
+  refused?: Accessor<boolean>
   onSend: () => void
   onDiscard: () => void
   onReload: () => void
@@ -66,6 +85,9 @@ export const TelegramSendApproval: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textarea!: HTMLTextAreaElement
 
+  const provider = () =>
+    props.presentation()?.provider ?? props.provider ?? "telegram"
+  const app = () => CHAT_SEND_APPS[provider()] ?? "Telegram"
   const serverText = () =>
     props.presentation()?.text ?? props.placeholderText() ?? ""
   // A row the server no longer lets the person edit shows and sends its own
@@ -81,9 +103,12 @@ export const TelegramSendApproval: Component<{
   const maxLength = () => props.presentation()?.maxLength ?? 4096
   const length = createMemo(() => telegramLength(value()))
   const empty = () => length() === 0
-  const tooLong = () => length() > maxLength()
+  const maxBytes = () => props.presentation()?.maxBytes ?? 0
+  const tooLong = () => chatTooLong(value(), maxLength(), maxBytes())
   // Count only once it starts to matter, so a short note stays uncluttered.
-  const showCount = () => length() >= Math.floor(maxLength() * 0.8)
+  const showCount = () =>
+    length() >= Math.floor(maxLength() * 0.8) ||
+    (maxBytes() > 0 && sendBytes(value()) >= Math.floor(maxBytes() * 0.8))
 
   const canEdit = () =>
     props.state() === "pending" && !!props.presentation()?.editable
@@ -104,6 +129,7 @@ export const TelegramSendApproval: Component<{
   const recipientMissing = () => !!props.presentation() && !recipientKnown()
   const canSend = () =>
     props.state() === "pending" &&
+    !props.refused?.() &&
     !empty() &&
     !tooLong() &&
     !!props.presentation() &&
@@ -111,11 +137,33 @@ export const TelegramSendApproval: Component<{
 
   const recipient = () => {
     const p = props.presentation()
-    if (p?.recipientIsSelf) return t(msg("Saved Messages"))
+    if (p?.recipientIsSelf) {
+      switch (provider()) {
+        case "whatsapp":
+          return t(msg("Message yourself"))
+        case "slack":
+          return t(msg("Your direct message to yourself"))
+        default:
+          return t(msg("Saved Messages"))
+      }
+    }
     return p?.recipient?.trim() || t(msg("Recipient not confirmed"))
   }
   const sent = () =>
-    props.state() === "applied" && telegramSendConfirmed(props.result())
+    props.state() === "applied" &&
+    (props.confirmed
+      ? props.confirmed()
+      : telegramSendConfirmed(props.result()))
+  // The message itself can't be changed here (Slack blocks or attachments);
+  // it is shown and sent exactly as drafted.
+  const readOnlyReason = () =>
+    props.state() === "pending" && props.presentation()?.readOnly
+      ? t(
+          msg(
+            "This message has formatting that can't be edited here. It's sent exactly as drafted."
+          )
+        )
+      : ""
 
   const statusLine = () => {
     switch (props.state()) {
@@ -130,9 +178,14 @@ export const TelegramSendApproval: Component<{
       case "expired":
         return t(msg("Expired"))
       case "failed":
-        return t(msg("Not sent"))
+        // The footer says to check the chat: a failed row carries no
+        // receipt proving nothing went out.
+        return t(msg("Delivery not confirmed"))
       default:
-        return t(msg("Draft · Telegram message"))
+        // Telegram keeps its existing, already translated strings.
+        return provider() === "telegram"
+          ? t(msg("Draft · Telegram message"))
+          : t(msg("Draft · {{app}} message"), { app: app() })
     }
   }
 
@@ -202,10 +255,10 @@ export const TelegramSendApproval: Component<{
     <div
       class="my-2 rounded-lg border border-border bg-card p-4"
       data-tool-approval={props.approvalId}
-      data-tool-approval-kind="telegram"
+      data-tool-approval-kind={provider()}
     >
       <div class="flex items-center gap-3">
-        <ConnectorLogo provider="telegram" size={28} class="shrink-0" />
+        <ConnectorLogo provider={provider()} size={28} class="shrink-0" />
         <div class="min-w-0 flex-1">
           <h3
             class="font-medium leading-tight [overflow-wrap:anywhere]"
@@ -286,6 +339,7 @@ export const TelegramSendApproval: Component<{
               resize()
             }}
             onKeyDown={(event) => {
+              if (isComposingKey(event)) return
               if (event.key === "Escape" && edited()) {
                 event.preventDefault()
                 props.setDraft(undefined)
@@ -301,7 +355,7 @@ export const TelegramSendApproval: Component<{
             aria-describedby={hintId}
             aria-invalid={empty() || tooLong() ? "true" : undefined}
             spellcheck
-            class="block field-sizing-content max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-[15px] leading-snug text-foreground caret-foreground transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            class="block field-sizing-content max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-snug text-foreground caret-foreground sm:text-[15px] transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
             data-telegram-message
           />
         </Show>
@@ -345,7 +399,20 @@ export const TelegramSendApproval: Component<{
                         }
                       >
                         <span class="text-destructive">
-                          <T>Too long for Telegram. Shorten it to send.</T>
+                          {provider() === "telegram"
+                            ? t(
+                                msg(
+                                  "Too long for Telegram. Shorten it to send."
+                                )
+                              )
+                            : t(
+                                msg(
+                                  "Too long for {{app}}. Shorten it to send."
+                                ),
+                                {
+                                  app: app(),
+                                }
+                              )}
                         </span>
                       </Show>
                     }
@@ -374,12 +441,28 @@ export const TelegramSendApproval: Component<{
                 class={cn("tabular-nums", tooLong() && "text-destructive")}
                 aria-live="polite"
               >
-                {length()} / {maxLength()}
+                {/* Bytes whenever they are the limit that matters: more
+                    bytes than characters, or over the byte cap. */}
+                {maxBytes() > 0 &&
+                (sendBytes(value()) > length() ||
+                  sendBytes(value()) > maxBytes())
+                  ? t(msg("{{used}} / {{max}} bytes"), {
+                      used: sendBytes(value()),
+                      max: maxBytes(),
+                    })
+                  : `${length()} / ${maxLength()}`}
               </span>
             </Show>
           </div>
         </Show>
       </div>
+
+      <Show when={readOnlyReason()}>
+        <p class="mt-2 flex items-start gap-1 text-xs text-muted-foreground">
+          <Info size={12} class="mt-0.5 shrink-0" aria-hidden="true" />
+          {readOnlyReason()}
+        </p>
+      </Show>
 
       <Show when={recipientMissing() && props.state() === "pending"}>
         <div
@@ -387,10 +470,18 @@ export const TelegramSendApproval: Component<{
           data-telegram-recipient-missing
         >
           <p class="min-w-0 flex-1">
-            <T>
-              Ditto couldn't confirm which Telegram chat this goes to, so it
-              can't be sent yet. Check that Telegram is still connected.
-            </T>
+            {provider() === "telegram"
+              ? t(
+                  msg(
+                    "Ditto couldn't confirm which Telegram chat this goes to, so it can't be sent yet. Check that Telegram is still connected."
+                  )
+                )
+              : t(
+                  msg(
+                    "Ditto couldn't confirm which {{app}} conversation this goes to, so it can't be sent yet. Check that {{app}} is still connected."
+                  ),
+                  { app: app() }
+                )}
           </p>
           <Button
             size="sm"
@@ -490,19 +581,31 @@ export const TelegramSendApproval: Component<{
                     />
                   </Show>
                   {props.state() === "applied"
-                    ? t(
-                        msg(
-                          "Telegram didn't confirm delivery. Check the chat before sending again."
+                    ? provider() === "telegram"
+                      ? t(
+                          msg(
+                            "Telegram didn't confirm delivery. Check the chat before sending again."
+                          )
                         )
-                      )
+                      : t(
+                          msg(
+                            "{{app}} didn't confirm delivery. Check the chat before sending again."
+                          ),
+                          { app: app() }
+                        )
                     : props.state() === "rejected"
-                      ? t(msg("Not sent. Nothing went to Telegram."))
+                      ? provider() === "telegram"
+                        ? t(msg("Not sent. Nothing went to Telegram."))
+                        : t(msg("Not sent. Nothing went to {{app}}."), {
+                            app: app(),
+                          })
                       : props.state() === "expired"
                         ? t(msg("This draft expired. Nothing was sent."))
                         : t(
                             msg(
-                              "Couldn't send this message. Nothing new was sent to Telegram."
-                            )
+                              "Couldn't confirm this message was sent. Check {{app}} before sending it again."
+                            ),
+                            { app: app() }
                           )}
                 </>
               }

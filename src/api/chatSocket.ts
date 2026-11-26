@@ -110,6 +110,8 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.error",
   "prompt.status",
   "compaction.status",
+  "background.task.status",
+  "account_merge.updated",
   "connector.messages.updated",
   "connector.threads.updated",
   "connector.connection.updated",
@@ -166,6 +168,7 @@ export const ChatSocketEventSchema = z.object({
       "approval_outcome",
       "workflow_authoring",
       "system_notification",
+      "background_task",
     ])
     .optional()
     .catch(undefined),

@@ -52,14 +52,24 @@
   cursor: not-allowed;
 }
 
-/* In the send slot it must not borrow Send's state colours (muted when the
-   field is empty, red while streaming): repeat the class to outrank them. */
+/* In the send slot it shares the agent-colored primary action button rather
+   than borrowing Send's muted/destructive states: repeat the class to outrank
+   generic composer resets. */
 .product-shell
   .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button {
-  background: var(--app-raised) !important;
-  color: var(--app-ink) !important;
+  background: var(--composer-agent-bg, var(--app-ink)) !important;
+  color: var(--composer-agent-ink, var(--app-surface, var(--app-bg))) !important;
   opacity: 1 !important;
+}
+
+.product-shell
+  .composer-send-slot
+  .live-mode-button.live-mode-button.live-mode-button:hover {
+  background: var(
+    --composer-agent-bg-hover,
+    var(--composer-agent-bg, var(--app-ink))
+  ) !important;
 }
 
 .product-shell
@@ -72,8 +82,17 @@
   .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button[data-active="true"],
 .live-mode-button.studio-icon-button[data-active="true"] {
-  background: var(--app-ink) !important;
-  color: var(--app-surface, var(--app-bg)) !important;
+  background: var(--composer-agent-bg, var(--app-ink)) !important;
+  color: var(
+    --composer-agent-ink,
+    var(--app-surface, var(--app-bg))
+  ) !important;
+  box-shadow: 0 0 0 2px
+    color-mix(
+      in oklch,
+      var(--composer-agent-bg, var(--app-ink)) 38%,
+      transparent
+    ) !important;
 }
 
 .live-dock-kbd {

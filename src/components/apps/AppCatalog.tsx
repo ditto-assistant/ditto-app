@@ -546,7 +546,7 @@ export const AppCatalog: Component<{
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : undefined
-    setReviewApp(app)
+    setReviewApp(snapshot(app))
     queueMicrotask(() => {
       connectionReview?.scrollIntoView?.({
         block: "nearest",

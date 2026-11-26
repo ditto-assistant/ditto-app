@@ -741,19 +741,17 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
     }
   )
   createEffect(
-    () => [
-      settingsQuery.error,
-      settingsQuery.isSuccess,
-      deepData(queryData(settingsQuery)),
-    ],
-    () => {
-      if (
-        hasErrorStatus(settingsQuery.error, 401) ||
-        hasErrorStatus(settingsQuery.error, 403)
-      )
+    () =>
+      [
+        settingsQuery.error,
+        settingsQuery.isSuccess,
+        deepData(queryData(settingsQuery)),
+      ] as const,
+    ([error, isSuccess, data]) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
         setRetainedPublic(false)
-      else if (settingsQuery.isSuccess && settingsQuery.data)
-        setRetainedPublic(settingsQuery.data.publicSubscriptionsEnabled)
+      else if (isSuccess && data)
+        setRetainedPublic(data.publicSubscriptionsEnabled)
     }
   )
   const shares = () => retainedShares

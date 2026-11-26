@@ -9,6 +9,7 @@ import {
   takeSetupAsideFocus,
 } from "@/lib/setupAside"
 import InboxFirstSetup from "./InboxFirstSetup"
+import SetupNameStep, { useSetupNameStep } from "./SetupNameStep"
 
 // Only a provider-key request in setup loads the keys form.
 const APIKeysTabContent = lazy(
@@ -31,6 +32,7 @@ export default function SetupConversation(props: { onSkip: () => void }) {
   // verification is this chat's to finish: this keeps checking the attempt
   // (it polls only while one is pending), after the card folds away too.
   useComposioConnectionCompletion()
+  const nameStep = useSetupNameStep()
 
   return (
     <>
@@ -41,7 +43,11 @@ export default function SetupConversation(props: { onSkip: () => void }) {
         </p>
       </div>
 
-      <InboxFirstSetup />
+      <SetupNameStep state={nameStep} />
+
+      <Show when={!nameStep.holding()}>
+        <InboxFirstSetup />
+      </Show>
 
       <Show when={setupAside()?.kind === "provider-keys" && setupAside()}>
         {(aside) => (
