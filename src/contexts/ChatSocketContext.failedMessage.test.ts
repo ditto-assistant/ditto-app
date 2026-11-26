@@ -185,4 +185,36 @@ describe("surfaceFailedMessageEvent", () => {
     expect(toastErrorMock).toHaveBeenCalledTimes(2)
     expect(fileErrorNotificationMock).toHaveBeenCalledTimes(2)
   })
+
+  it("shows provider-specific guidance on toast and drawer for provider_insufficient_credits", () => {
+    const seen = new Set<string>()
+    surfaceFailedMessageEvent(
+      failedFrame({ code: "provider_insufficient_credits" }),
+      uid,
+      seen,
+      t
+    )
+
+    const expected =
+      "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+    expect(toastErrorMock).toHaveBeenCalledTimes(1)
+    const [title, options] = toastErrorMock.mock.calls[0] as [
+      string,
+      {
+        description?: string
+        action?: { label: string; onClick: () => void }
+      },
+    ]
+    expect(title).toBe("Message not sent")
+    expect(options.description).toBe(expected)
+    expect(options.action?.label).toBe("Manage API keys")
+
+    expect(fileErrorNotificationMock).toHaveBeenCalledTimes(1)
+    const [filedError, notifOpts] = fileErrorNotificationMock.mock.calls[0] as [
+      { message?: string },
+      { actions?: Array<{ id: string }> },
+    ]
+    expect(filedError.message).toBe(expected)
+    expect(notifOpts.actions?.map((a) => a.id)).toEqual(["manage_keys"])
+  })
 })

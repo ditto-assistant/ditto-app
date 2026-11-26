@@ -223,13 +223,24 @@ export function surfaceFailedMessageEvent(
     event.code === "provider_authentication_failed"
   ) {
     const manageKeysLabel = t(msg("Manage API keys"))
+    const notificationFailure =
+      event.code === "provider_insufficient_credits"
+        ? {
+            ...failure,
+            message: t(
+              msg(
+                "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+              )
+            ),
+          }
+        : failure
     toast.error(title, {
-      description: failure.message,
+      description: notificationFailure.message,
       duration: 10_000,
       action: { label: manageKeysLabel, onClick: openKeys },
     })
     fileErrorNotification(
-      { ...failure, title },
+      { ...notificationFailure, title },
       {
         where: "Chat",
         actions: [
