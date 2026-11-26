@@ -20,6 +20,12 @@ import {
 import { ChatAgentSchema } from "@/api/chatAgents"
 import { setTestFlags } from "@/test/featureFlags"
 import {
+  DittoBackendError,
+  DittoHTTPError,
+  getErrorCode,
+  hasErrorStatus,
+} from "@/types/errors"
+import {
   AgentRosterCard,
   AgentRosterUpdateMarker,
   resetAgentRosterRows,
@@ -34,6 +40,7 @@ const addCalls: string[] = []
 let addImpl: (agent: AgentRosterAgent) => Promise<AgentRosterState>
 const dismissCalls: string[] = []
 const [loadError, setLoadError] = createSignal(false)
+const [loadErrorValue, setLoadErrorValue] = createSignal<unknown>(undefined)
 const refetch = vi.fn()
 const openThread = vi.fn()
 const registerThreadMetadata = vi.fn()
@@ -47,6 +54,9 @@ vi.mock(
   async () => (await import("@/test/featureFlags")).featuresMock
 )
 vi.mock("@/hooks/useAgentRoster", () => ({
+  isAgentRosterUnavailable: (error: unknown) =>
+    hasErrorStatus(error, 404) ||
+    getErrorCode(error) === "agent_roster_not_found",
   useAgentRoster: () => ({
     get data() {
       return serverState()
@@ -56,6 +66,9 @@ vi.mock("@/hooks/useAgentRoster", () => ({
     },
     get isError() {
       return loadError()
+    },
+    get error() {
+      return loadErrorValue()
     },
     refetch,
     isRefetchError: false,
@@ -157,6 +170,7 @@ beforeEach(() => {
   setTestFlags({ suggest_agents: true })
   setServerState(undefined)
   setLoadError(false)
+  setLoadErrorValue(undefined)
   refetch.mockReset()
   addCalls.length = 0
   dismissCalls.length = 0
@@ -447,6 +461,7 @@ describe("AgentRosterCard", () => {
 
   it("says when the team could not be loaded and offers to try again", () => {
     setLoadError(true)
+    setLoadErrorValue(new DittoHTTPError(500, "internal error"))
     render(() => <AgentRosterCard card={card} />)
     expect(screen.getByText("Couldn't load this team.")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Create all" })).toBeNull()
@@ -454,8 +469,40 @@ describe("AgentRosterCard", () => {
     expect(refetch).toHaveBeenCalledOnce()
   })
 
+  it("hides Add and Try again when the server confirms the roster is gone (404)", () => {
+    setLoadError(true)
+    setLoadErrorValue(
+      new DittoBackendError({
+        status: 404,
+        code: "agent_roster_not_found",
+        message: "That suggested team is no longer available.",
+      })
+    )
+    render(() => <AgentRosterCard card={card} />)
+    expect(screen.getByText("Your sales crew")).toBeInTheDocument()
+    expect(
+      screen.getByText("This suggested team is no longer available.")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Create all" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Add Lead Follow-up" })
+    ).toBeNull()
+  })
+
+  it("shows unavailable without Try again when a rosterId-only card returns 404", () => {
+    setLoadError(true)
+    setLoadErrorValue(new DittoHTTPError(404, "not found"))
+    render(() => <AgentRosterCard rosterId={ROSTER_ID} />)
+    expect(
+      screen.getByText("This suggested team is no longer available.")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+  })
+
   it("says when a team given only its id could not be loaded and offers to try again", () => {
     setLoadError(true)
+    setLoadErrorValue(new DittoHTTPError(503, "unavailable"))
     render(() => <AgentRosterCard rosterId={ROSTER_ID} />)
     expect(screen.getByText("Couldn't load this team.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
