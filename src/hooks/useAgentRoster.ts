@@ -12,13 +12,13 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { CHAT_AGENTS_QUERY_KEY } from "@/hooks/useChatAgents"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { getErrorCode, hasErrorStatus } from "@/types/errors"
+import { getErrorCode } from "@/types/errors"
 
 const AGENT_ROSTER_QUERY_KEY = "agentRoster"
 
 /** True when the server confirmed this roster no longer exists. */
 export const isAgentRosterUnavailable = (error: unknown): boolean =>
-  hasErrorStatus(error, 404) || getErrorCode(error) === "agent_roster_not_found"
+  getErrorCode(error) === "agent_roster_not_found"
 
 /**
  * A suggested team's server state: which entries already became agents and,

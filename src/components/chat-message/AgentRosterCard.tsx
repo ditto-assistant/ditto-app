@@ -354,7 +354,14 @@ export function AgentRosterCard(props: {
                       <p class="mt-1 text-xs leading-4 text-muted-foreground">
                         {agent().why}
                       </p>
-                      <Show when={!unavailable() || status() !== "available"}>
+                      <Show
+                        when={
+                          !unavailable() ||
+                          status() !== "available" ||
+                          current().pending ||
+                          current().queued
+                        }
+                      >
                         <div class="mt-2 flex flex-wrap items-center gap-2">
                           <Switch>
                             <Match when={status() === "added" && inSetup()}>

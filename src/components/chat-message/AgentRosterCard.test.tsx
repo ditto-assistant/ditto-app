@@ -491,14 +491,64 @@ describe("AgentRosterCard", () => {
     ).toBeNull()
   })
 
-  it("shows unavailable without Try again when a rosterId-only card returns 404", () => {
+  it("shows unavailable without Try again when a rosterId-only card returns agent_roster_not_found", () => {
     setLoadError(true)
-    setLoadErrorValue(new DittoHTTPError(404, "not found"))
+    setLoadErrorValue(
+      new DittoBackendError({
+        status: 404,
+        code: "agent_roster_not_found",
+        message: "That suggested team is no longer available.",
+      })
+    )
     render(() => <AgentRosterCard rosterId={ROSTER_ID} />)
     expect(
       screen.getByText("This suggested team is no longer available.")
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+  })
+
+  it("keeps Try again for a bare HTTP 404 without agent_roster_not_found", () => {
+    setLoadError(true)
+    setLoadErrorValue(new DittoHTTPError(404, "not found"))
+    render(() => <AgentRosterCard card={card} />)
+    expect(screen.getByText("Couldn't load this team.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(refetch).toHaveBeenCalledOnce()
+  })
+
+  it("keeps Adding visible for an in-flight add when a refetch returns agent_roster_not_found", async () => {
+    setServerState(state())
+    let release!: () => void
+    addImpl = (a) =>
+      new Promise((resolve) => {
+        release = () => resolve(state(added([a.id])))
+      })
+    render(() => <AgentRosterCard card={card} />)
+    fireEvent.click(screen.getByRole("button", { name: "Add Lead Follow-up" }))
+    await waitFor(() =>
+      expect(row("Lead Follow-up").dataset.entryStatus).toBe("adding")
+    )
+
+    setLoadError(true)
+    setLoadErrorValue(
+      new DittoBackendError({
+        status: 404,
+        code: "agent_roster_not_found",
+        message: "That suggested team is no longer available.",
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByText("This suggested team is no longer available.")
+      ).toBeInTheDocument()
+    )
+    expect(
+      within(row("Lead Follow-up")).getByText("Adding")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Add Pipeline Watch" })
+    ).toBeNull()
+    release()
   })
 
   it("hides Add and Create all while keeping Added and Removed status when a refetch returns 404 with cached data", async () => {
