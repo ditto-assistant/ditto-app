@@ -696,7 +696,7 @@ function reply(
               threadID,
               graphID: "",
               seq: 2,
-              code: timing.failCode,
+              code: timing.failCode ?? "generation_failed",
               error: timing.failError ?? "simulated upstream failure",
               retryable: timing.failRetryable ?? true,
             })
