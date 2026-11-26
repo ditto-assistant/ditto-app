@@ -21,6 +21,7 @@ import {
   lazy,
   Loading,
   Show,
+  snapshot,
 } from "solid-js"
 import {
   formatTeleportBytes,
@@ -344,7 +345,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
     )
     setEndpointId(endpoints()[0]?.id ?? "")
     setPrompt("")
-    setCloudCapsule(capsule)
+    setCloudCapsule(snapshot(capsule))
   }
 
   const openThread = (session: TeleportCloudSession) => {

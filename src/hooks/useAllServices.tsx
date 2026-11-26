@@ -4,8 +4,9 @@ import {
   createMemo,
   createProjection,
   createSignal,
-  deep,
+  untrack,
 } from "solid-js"
+import { deepData } from "@/lib/queryData"
 import { useAuth } from "./useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
@@ -124,19 +125,22 @@ function retainQueryData<TData>(
   const [value, setValue] = createSignal<TData>()
   let currentUID = uid()
   let dataUID = currentUID
-  let lastData: TData | undefined
+  let previousAccountData: string | undefined
   createEffect(
     () => ({
       nextUID: uid(),
       error: query.error,
       data:
         uid() && !query.isPending && !query.isError && !query.isPlaceholderData
-          ? deep(query.data)
+          ? deepData(query.data)
           : undefined,
     }),
     ({ nextUID, error, data }) => {
       if (!nextUID || nextUID !== currentUID) {
         currentUID = nextUID
+        const shown = untrack(value)
+        previousAccountData =
+          shown === undefined ? undefined : JSON.stringify(shown)
         setValue(undefined)
       }
       if (!nextUID) return
@@ -144,9 +148,14 @@ function retainQueryData<TData>(
         setValue(undefined)
         return
       }
-      if (data === undefined || (data === lastData && nextUID !== dataUID))
-        return
-      lastData = data
+      if (data === undefined) return
+      // Reconciled query data can momentarily still hold the previous account's
+      // value right after an account switch; compare serialized content because
+      // `deep()` returns a fresh snapshot copy when the backing was reconciled.
+      if (nextUID !== dataUID && previousAccountData !== undefined) {
+        if (JSON.stringify(data) === previousAccountData) return
+        previousAccountData = undefined
+      }
       dataUID = nextUID
       setValue(() => data)
     }

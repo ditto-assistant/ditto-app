@@ -925,6 +925,129 @@ const noUnstableKeyedShowRule = {
   },
 }
 
+const QUERY_DATA_HELPERS = new Set([
+  "queryData",
+  "untrackedQueryData",
+  "latestQueryData",
+])
+
+const DETACH_HELPERS = new Set([
+  "snapshot",
+  "deep",
+  "deepData",
+  "structuredClone",
+])
+
+function isDirectQueryDataExpr(node, queryNames) {
+  node = unwrapExpression(node)
+  if (!node) return false
+  if (node.type === "CallExpression") {
+    const name = calleeName(node.callee)
+    if (DETACH_HELPERS.has(name)) return false
+    return QUERY_DATA_HELPERS.has(name)
+  }
+  if (
+    node.type === "MemberExpression" &&
+    !node.computed &&
+    nodeName(node.property) === "data"
+  ) {
+    const obj = unwrapExpression(node.object)
+    return (
+      (obj?.type === "Identifier" || obj?.type === "IdentifierReference") &&
+      queryNames.has(obj.name)
+    )
+  }
+  if (node.type === "ConditionalExpression") {
+    return (
+      isDirectQueryDataExpr(node.consequent, queryNames) ||
+      isDirectQueryDataExpr(node.alternate, queryNames)
+    )
+  }
+  if (
+    node.type === "LogicalExpression" &&
+    (node.operator === "||" || node.operator === "??")
+  ) {
+    return (
+      isDirectQueryDataExpr(node.left, queryNames) ||
+      isDirectQueryDataExpr(node.right, queryNames)
+    )
+  }
+  return false
+}
+
+const noUnsnapshottedQuerySignalRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow storing live Solid Query .data/queryData() projection proxies directly in signals without snapshot() or deep()/deepData().",
+    },
+    messages: {
+      unsnapshottedQuerySignal:
+        "Do not store live Solid Query data directly in a signal. Wrap it with snapshot() (or deep()/deepData() in an effect compute) to detach the projection proxy and prevent in-place mutation or reactive feedback cycles (OOM).",
+    },
+  },
+  create(context) {
+    const queryNames = new Set()
+    const signalSetters = new Set()
+    return {
+      VariableDeclarator(node) {
+        const init = unwrapExpression(node.init)
+        if (init?.type === "CallExpression") {
+          const callee = calleeName(init.callee)
+          const name = nodeName(node.id)
+          if (
+            name &&
+            (isQueryHookCall(init) ||
+              (HOOK_RESULT_CALLEE.test(callee) && QUERY_RESULT_NAME.test(name)))
+          ) {
+            queryNames.add(name)
+          }
+          if (callee === "createSignal" && node.id?.type === "ArrayPattern") {
+            const setter = node.id.elements?.[1]
+            const setterName = nodeName(setter)
+            if (setterName) signalSetters.add(setterName)
+          }
+        }
+      },
+      CallExpression(node) {
+        const callee = calleeName(node.callee)
+        if (callee === "createSignal") {
+          const firstArg = node.arguments?.[0]
+          if (firstArg && isDirectQueryDataExpr(firstArg, queryNames)) {
+            context.report({
+              node: firstArg,
+              messageId: "unsnapshottedQuerySignal",
+            })
+          }
+          return
+        }
+        if (!signalSetters.has(callee)) return
+        const firstArg = unwrapExpression(node.arguments?.[0])
+        if (!firstArg) return
+        if (isDirectQueryDataExpr(firstArg, queryNames)) {
+          context.report({
+            node: firstArg,
+            messageId: "unsnapshottedQuerySignal",
+          })
+          return
+        }
+        if (
+          FUNCTION_TYPES.has(firstArg.type) &&
+          firstArg.body &&
+          firstArg.body.type !== "BlockStatement" &&
+          isDirectQueryDataExpr(firstArg.body, queryNames)
+        ) {
+          context.report({
+            node: firstArg.body,
+            messageId: "unsnapshottedQuerySignal",
+          })
+        }
+      },
+    }
+  },
+}
+
 export const rules = {
   "no-query-result-destructure": {
     meta: {
@@ -955,6 +1078,8 @@ export const rules = {
   "no-static-accessor-query-key": noStaticAccessorQueryKeyRule,
 
   "no-unstable-keyed-show": noUnstableKeyedShowRule,
+
+  "no-unsnapshotted-query-signal": noUnsnapshottedQuerySignalRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

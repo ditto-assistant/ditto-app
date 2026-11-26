@@ -592,9 +592,25 @@ The app uses Solid 2.0 RC and TanStack Solid Query v6 RC, not Solid 1 resources.
   `Loading`. Retain the last authoritative gate answer for the same uid/access
   scope during a reset; clear it on identity/access changes. Adopt authoritative
   empty results rather than retaining old data indefinitely.
-- **Proxy identity:** `.data` objects/arrays reconcile in place, even across key
-  changes. Compare scope/key or `snapshot()` content, not references. Snapshot
-  retained previous values. `dataUpdatedAt` is not exposed on the v6 result.
+- **Proxy identity & never storing live proxies in signals:** `.data`
+  objects/arrays (and nested items from `queryData()`, `untrackedQueryData()`,
+  or `createProjection`) are live store proxies that reconcile in place, even
+  across key changes. Compare scope/key or `snapshot()` content, not references.
+  **Never store a live query or projection proxy directly into a signal, state,
+  selection, draft, or pagination cursor/anchor** — always detach it with
+  `snapshot()` (non-tracking) or `deep()` / `deepData()` (tracking snapshot;
+  note `deep()` only tracks/unwraps when handed the store proxy itself, not a
+  plain wrapper `{ ...proxy }` or `[proxy]`). Feeding a live proxy back into
+  the same query's reactive options (`queryKey`, `enabled`, `queryFn` args)
+  creates a `dataStore <-> defaultedOptions` feedback cycle in Solid 2 that
+  wedges pagination on page 1 and then spins infinitely in
+  `settlePendingSource` ↔ `settleFamily` until the tab freezes / OOMs
+  (`ReceiptsSection`, PR #4475). Feeding one into another query's options or a
+  retained/edit signal couples consumers to the source query's pending state
+  and in-place mutations. `dataUpdatedAt` is not exposed on the v6 result.
+  Test pagination, retained-data helpers, and cross-query options against a
+  real `QueryClientProvider` + `useQuery`, never mocked hooks that return plain
+  objects.
 - **Cache subscriptions:** direct cache reads remain useful for cache-specific
   semantics, but are not a blanket substitute for `queryData`. Version signals
   bumped by query/mutation-cache subscriptions need `{ ownedWrite: true }`:

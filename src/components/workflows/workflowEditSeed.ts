@@ -1,3 +1,4 @@
+import { snapshot } from "solid-js"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import type { InputParam, Recipe, RecipeWriteSpec } from "@/api/recipes"
 import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
@@ -160,9 +161,11 @@ export function simpleSeedSteps(recipe: Recipe): SimpleSeedStep[] | undefined {
  * a step that only runs when a condition holds is still part of that list.
  */
 export function workflowEditSeed(
-  recipe: Recipe,
-  automation?: Automation
+  rawRecipe: Recipe,
+  rawAutomation?: Automation
 ): WorkflowEditSeed {
+  const recipe = snapshot(rawRecipe)
+  const automation = rawAutomation ? snapshot(rawAutomation) : undefined
   const base = {
     name: automation?.name || recipe.name,
     runsInChat: recipe.runsInChat === true,

@@ -1,5 +1,5 @@
 import { openURLForCurrentPlatform } from "@/lib/desktop"
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import "./UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
@@ -18,6 +18,7 @@ import {
   For,
   onSettled,
   Show,
+  snapshot,
   untrack,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -104,10 +105,15 @@ const WebBillingTabContent: Component<{
   const userQuery = useUser()
   let retainedUserID = authUser()?.uid
   const [retainedUser, setRetainedUser] = createSignal<User | undefined>(
-    userQuery.isPending || userQuery.isError ? undefined : queryData(userQuery)
+    userQuery.isPending || userQuery.isError
+      ? undefined
+      : snapshot(queryData(userQuery))
   )
   createEffect(
-    () => ({ nextUserID: authUser()?.uid, currentUser: queryData(userQuery) }),
+    () => ({
+      nextUserID: authUser()?.uid,
+      currentUser: deepData(queryData(userQuery)),
+    }),
     ({ nextUserID, currentUser }) => {
       if (retainedUserID !== nextUserID) {
         retainedUserID = nextUserID
