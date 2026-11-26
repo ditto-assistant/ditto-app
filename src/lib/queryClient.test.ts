@@ -117,6 +117,12 @@ describe("queryClient", () => {
     const defaults = queryClient.getDefaultOptions()
     expect(defaults.queries?.retry).toBe(1)
   })
+
+  it("disables index-based structuralSharing so Solid projections never alias sibling arrays", async () => {
+    const { queryClient } = await freshImport()
+    const defaults = queryClient.getDefaultOptions()
+    expect(defaults.queries?.structuralSharing).toBe(false)
+  })
 })
 
 // ============================================================================

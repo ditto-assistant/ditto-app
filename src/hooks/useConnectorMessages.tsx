@@ -336,6 +336,14 @@ function connectorMessagesQueryOptions(
           chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
         ),
     staleTime: 5_000,
+    // TanStack Query's default index-based `replaceEqualDeep` compares shifted
+    // newest-first messages by array position and aliases empty `reactions: []`
+    // (and `attachments: []`) onto one shared array reference across unrelated
+    // messages. Solid Query's `createProjection` tracks raw objects 1-to-1 in
+    // its family map, so a reaction on one message then updates every sibling
+    // sharing that reference — and any newly sent message aliased onto it.
+    // `createProjection` already reconciles rows by `id`, so disable it here.
+    structuralSharing: false,
   }
 }
 
