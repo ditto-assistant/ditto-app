@@ -497,7 +497,8 @@ export function useSidebarContextMenus() {
               onSelect: () =>
                 openMoveAgentModal(
                   agent,
-                  deps.activeKgID() ?? agent.kgId ?? ""
+                  agent.kgId ?? deps.activeKgID() ?? "",
+                  { onMoved: options?.onNavigate }
                 ),
             },
           ]

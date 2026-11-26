@@ -312,7 +312,7 @@ export default function AgentRowMenu(props: {
               onSelect={() => {
                 openMoveAgentModal(
                   movableAgent(),
-                  actions().kg() ?? movableAgent().kgId ?? "",
+                  movableAgent().kgId ?? actions().kg() ?? "",
                   { onMoved: props.onMoved }
                 )
               }}

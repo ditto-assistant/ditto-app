@@ -120,8 +120,12 @@ export const MoveAgentDialog: Component<{
         onOpenDestination: () => setActiveGraphAlias(destination.alias),
       })
       .then(() => {
-        props.onMoved?.(destination)
         props.onOpenChange(false)
+        try {
+          props.onMoved?.(destination)
+        } catch (error) {
+          console.error("onMoved handler failed", error)
+        }
       })
       .catch(() => {})
   }

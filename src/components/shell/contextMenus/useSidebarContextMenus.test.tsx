@@ -194,6 +194,12 @@ describe("useSidebarContextMenus", () => {
     const queryClient = new QueryClient()
     const onOpenApp = vi.fn()
     const onOpenAgent = vi.fn()
+    const onNavigateAgent = vi.fn()
+    const otherSpaceAgent: ChatAgent = {
+      ...sampleAgent,
+      id: "agent-other-space",
+      kgId: "app_other_u1",
+    }
 
     function Harness() {
       const menus = useSidebarContextMenus()
@@ -238,10 +244,23 @@ describe("useSidebarContextMenus", () => {
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, sampleAgent, {
                 onOpen: onOpenAgent,
+                onNavigate: onNavigateAgent,
               })
             }
           >
             Agent
+          </button>
+          <button
+            type="button"
+            data-testid="other-space-agent-btn"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(e, otherSpaceAgent, {
+                onOpen: onOpenAgent,
+                onNavigate: onNavigateAgent,
+              })
+            }
+          >
+            Other Space Agent
           </button>
           <button
             type="button"
@@ -267,7 +286,7 @@ describe("useSidebarContextMenus", () => {
     ))
     flush()
 
-    return { onOpenApp, onOpenAgent }
+    return { onOpenApp, onOpenAgent, onNavigateAgent, otherSpaceAgent }
   }
 
   it("marks a connector provider read from the Slack sidebar item context menu", () => {
@@ -426,7 +445,7 @@ describe("useSidebarContextMenus", () => {
   it("offers Move to another Space in right-click menu only for movable agents in writable spaces", () => {
     closeMoveAgentModal()
     canWriteSpace = true
-    renderHarness()
+    const { onNavigateAgent, otherSpaceAgent } = renderHarness()
 
     // Main Ditto must NOT offer Move to another Space…
     fireEvent.contextMenu(screen.getByTestId("main-agent-btn"), {
@@ -438,7 +457,7 @@ describe("useSidebarContextMenus", () => {
       screen.queryByRole("menuitem", { name: "Move to another Space…" })
     ).toBeNull()
 
-    // Custom agent offers Move to another Space… and opens the modal.
+    // Custom agent offers Move to another Space…, opens the modal, and forwards onNavigate as onMoved.
     fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
       clientX: 40,
       clientY: 260,
@@ -450,6 +469,21 @@ describe("useSidebarContextMenus", () => {
     flush()
     expect(moveAgentTarget()?.agent).toEqual(sampleAgent)
     expect(moveAgentTarget()?.currentKgID).toBe("")
+    expect(moveAgentTarget()?.onMoved).toBe(onNavigateAgent)
+    closeMoveAgentModal()
+
+    // Prefers the agent's own kgId over activeKgID when they differ.
+    fireEvent.contextMenu(screen.getByTestId("other-space-agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to another Space…" })
+    )
+    flush()
+    expect(moveAgentTarget()?.agent).toEqual(otherSpaceAgent)
+    expect(moveAgentTarget()?.currentKgID).toBe("app_other_u1")
     closeMoveAgentModal()
 
     // Read-only Space hides Move to another Space… even for custom agents.

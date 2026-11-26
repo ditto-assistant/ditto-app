@@ -179,6 +179,34 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it("closes the dialog even if onMoved throws after the move succeeds", async () => {
+    const onOpenChange = vi.fn()
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={onOpenChange}
+        onMoved={() => {
+          throw new Error("boom")
+        }}
+      />
+    ))
+
+    fireEvent.click(screen.getByTestId("move-agent-destination-work"))
+    flush()
+    fireEvent.click(screen.getByTestId("move-agent-confirm"))
+    flush()
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(errorSpy).toHaveBeenCalledWith(
+      "onMoved handler failed",
+      expect.any(Error)
+    )
+    errorSpy.mockRestore()
+  })
+
   it("navigates back to Main Agent when MoveAgentModalHost moves the active chat's agent", async () => {
     render(() => <MoveAgentModalHost />)
     openMoveAgentModal(customAgent, "")
