@@ -68,7 +68,7 @@ describe("buildDesktopMenuTemplate", () => {
 
     expect(commands).toEqual(["new-chat", "settings"])
     expect(child(template, "File", "New Chat").accelerator).toBe("CmdOrCtrl+N")
-    expect(child(template, "File", "Settings").accelerator).toBe("CmdOrCtrl+,")
+    expect(child(template, "File", "Settings").accelerator).toBeUndefined()
   })
 
   it("keeps reload and devtools out of packaged app menus", () => {
@@ -100,7 +100,7 @@ describe("buildDesktopMenuTemplate", () => {
     const { commands, template } = buildMenu({ isMac: true })
 
     expect(template[0]?.label).toBe("Ditto")
-    expect(child(template, "Ditto", "Settings").accelerator).toBe("CmdOrCtrl+,")
+    expect(child(template, "Ditto", "Settings").accelerator).toBeUndefined()
     expect(
       submenu(topLevel(template, "File")).some(
         (item) => item.label === "Settings"

@@ -1,3 +1,9 @@
+import {
+  detectPlatform,
+  matchesKeyboardEvent,
+  parseHotkey,
+  type RawHotkeyChord,
+} from "@tanstack/hotkeys"
 import { createSignal } from "solid-js"
 import { getPlatformInfo } from "@/lib/platform"
 
@@ -21,15 +27,6 @@ export interface KeyboardShortcutDefinition {
   description: string
   group: KeyboardShortcutGroup
   defaultBinding: string
-}
-
-export interface RegisterableShortcut {
-  key: string
-  mod?: boolean
-  ctrl?: boolean
-  shift?: boolean
-  alt?: boolean
-  meta?: boolean
 }
 
 export const KEYBOARD_SHORTCUT_DEFINITIONS: KeyboardShortcutDefinition[] = [
@@ -266,12 +263,17 @@ export function isKeyboardShortcutCustomized(
 
 export function findKeyboardShortcutConflict(
   action: KeyboardShortcutAction,
-  binding: string
+  event: KeyboardEvent
 ): KeyboardShortcutDefinition | undefined {
-  const normalized = normalizeBinding(binding)
+  const platform = detectPlatform()
   return KEYBOARD_SHORTCUT_DEFINITIONS.find(
-    (shortcut) =>
-      shortcut.id !== action && keyboardShortcut(shortcut.id) === normalized
+    ({ id }) =>
+      id !== action &&
+      matchesKeyboardEvent(
+        event,
+        parseHotkey(registerableKeyboardShortcut(id), platform),
+        platform
+      )
   )
 }
 
@@ -333,16 +335,19 @@ export function shortcutAriaKeyShortcuts(
 
 export function registerableKeyboardShortcut(
   action: KeyboardShortcutAction
-): RegisterableShortcut {
+): RawHotkeyChord {
   const parts = keyboardShortcut(action).split("+")
   const key = parts.at(-1) ?? ""
+  const code = /^\[([A-Za-z][A-Za-z0-9]*)\]$/.exec(key)?.[1]
   const modifiers = new Set(parts.slice(0, -1))
-  return {
-    key: shortcutRegistrationKeys[key] ?? key,
+  const flags = {
     mod: modifiers.has("Mod"),
     ctrl: modifiers.has("Control"),
     shift: modifiers.has("Shift"),
     alt: modifiers.has("Alt"),
     meta: modifiers.has("Meta"),
   }
+  return code
+    ? { ...flags, code }
+    : { ...flags, key: shortcutRegistrationKeys[key] ?? key }
 }

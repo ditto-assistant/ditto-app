@@ -1,3 +1,4 @@
+import { normalizeHotkey } from "@tanstack/hotkeys"
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -56,12 +57,32 @@ describe("keyboard shortcuts", () => {
   })
 
   it("finds conflicts with another active action", () => {
-    expect(findKeyboardShortcutConflict("quick-search", "Alt+N")?.id).toBe(
-      "new-chat"
-    )
     expect(
-      findKeyboardShortcutConflict("quick-search", "Mod+J")
+      findKeyboardShortcutConflict(
+        "quick-search",
+        new KeyboardEvent("keydown", { key: "n", code: "KeyN", altKey: true })
+      )?.id
+    ).toBe("new-chat")
+    expect(
+      findKeyboardShortcutConflict(
+        "quick-search",
+        new KeyboardEvent("keydown", { key: "j", code: "KeyJ", altKey: true })
+      )
     ).toBeUndefined()
+  })
+
+  it("detects a conflict with a recorded position on another layout", () => {
+    setKeyboardShortcut("open-settings", "Alt+[KeyY]")
+    flush()
+
+    const event = new KeyboardEvent("keydown", {
+      key: "z",
+      code: "KeyY",
+      altKey: true,
+    })
+    expect(findKeyboardShortcutConflict("quick-search", event)?.id).toBe(
+      "open-settings"
+    )
   })
 
   it("converts stored punctuation into a registerable hotkey", () => {
@@ -73,6 +94,15 @@ describe("keyboard shortcuts", () => {
       alt: false,
       meta: false,
     })
+  })
+
+  it("registers a recorded physical key as a code", () => {
+    setKeyboardShortcut("open-settings", "Mod+Shift+[KeyY]")
+    flush()
+
+    expect(
+      normalizeHotkey(registerableKeyboardShortcut("open-settings"), "mac")
+    ).toBe("Mod+Shift+[KeyY]")
   })
 
   it("uses Option and comma to open settings in Safari", () => {

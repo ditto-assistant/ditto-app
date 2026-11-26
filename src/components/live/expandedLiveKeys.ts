@@ -15,22 +15,30 @@ const OWN_KEYS = new Set([
   "ArrowRight",
 ])
 
+function matchesLogicalKey(event: KeyboardEvent, key: string): boolean {
+  const normalizedKey = key.toLowerCase()
+  // Option/Alt changes event.key on macOS (Alt+L types "¬"), so fall back to
+  // the physical key for letters and digits.
+  const code = /^[a-z]$/.test(normalizedKey)
+    ? `Key${normalizedKey.toUpperCase()}`
+    : /^[0-9]$/.test(normalizedKey)
+      ? `Digit${normalizedKey}`
+      : undefined
+  return (
+    event.key.toLowerCase() === normalizedKey ||
+    (code !== undefined && event.code === code)
+  )
+}
+
 export function matchesShortcut(
   event: KeyboardEvent,
   action: KeyboardShortcutAction
 ): boolean {
   const shortcut = registerableKeyboardShortcut(action)
-  const key = shortcut.key.toLowerCase()
-  // Option/Alt changes event.key on macOS (Alt+L types "¬"), so fall back to
-  // the physical key for letters and digits.
-  const code = /^[a-z]$/.test(key)
-    ? `Key${key.toUpperCase()}`
-    : /^[0-9]$/.test(key)
-      ? `Digit${key}`
-      : undefined
   const keyMatches =
-    event.key.toLowerCase() === key ||
-    (code !== undefined && event.code === code)
+    shortcut.code === undefined
+      ? matchesLogicalKey(event, shortcut.key)
+      : event.code === shortcut.code
   if (!keyMatches) return false
   // "Mod" is Command on macOS and Control elsewhere; an explicit Control or
   // Meta binding must match that exact key.
