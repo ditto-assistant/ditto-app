@@ -1281,13 +1281,56 @@ describe("Login", () => {
 
       await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
       expect(mocks.createUser).not.toHaveBeenCalled()
-      expect(mocks.updateUserName).toHaveBeenCalledWith({
-        firstName: "Peyton",
-        lastName: "Spencer",
-      })
+      expect(mocks.updateUserName).toHaveBeenCalledWith(
+        {
+          firstName: "Peyton",
+          lastName: "Spencer",
+        },
+        { expectedUserID: "link-user" }
+      )
       expect(queryClient.getQueryData(userQueryKey("link-user"))).toMatchObject(
         {
           firstName: "Peyton",
+          lastName: "Spencer",
+        }
+      )
+    })
+
+    it("backfills a single missing name field while preserving the already-saved name", async () => {
+      mocks.getUser.mockResolvedValue({
+        ok: { email: "partial@example.com", firstName: "Alice", lastName: "" },
+      })
+      mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: false })
+      mocks.updateUserName.mockResolvedValue({
+        ok: {
+          email: "partial@example.com",
+          firstName: "Alice",
+          lastName: "Spencer",
+          username: "",
+          handle: "",
+        },
+      })
+      rememberSentLink("partial@example.com", {
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+      signInFromLink("partial@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.createUser).not.toHaveBeenCalled()
+      expect(mocks.updateUserName).toHaveBeenCalledWith(
+        {
+          firstName: "Alice",
+          lastName: "Spencer",
+        },
+        { expectedUserID: "link-user" }
+      )
+      expect(queryClient.getQueryData(userQueryKey("link-user"))).toMatchObject(
+        {
+          firstName: "Alice",
           lastName: "Spencer",
         }
       )

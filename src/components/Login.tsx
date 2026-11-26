@@ -781,10 +781,10 @@ const LoginForm = (props: LoginFormProps) => {
       names?.firstName?.trim() || firstNameFromDisplayName(user.displayName)
     const lastNameToSave =
       names?.lastName?.trim() || lastNameFromDisplayName(user.displayName)
+    const savedFirstName = existingProfile?.firstName?.trim() ?? ""
+    const savedLastName = existingProfile?.lastName?.trim() ?? ""
     const profileMissingName =
-      existingProfile !== undefined &&
-      !existingProfile.firstName?.trim() &&
-      !existingProfile.lastName?.trim()
+      existingProfile !== undefined && (!savedFirstName || !savedLastName)
 
     if (isNewUser && email) {
       const createUserResult = await createUser({
@@ -802,28 +802,28 @@ const LoginForm = (props: LoginFormProps) => {
           lastNameToSave
         )
       }
-    } else if (
-      !isNewUser &&
-      profileMissingName &&
-      firstNameToSave &&
-      lastNameToSave
-    ) {
-      // An existing Firebase account without a saved Ditto profile name (e.g.
+    } else if (!isNewUser && profileMissingName) {
+      // An existing Firebase account missing a saved Ditto profile name (e.g.
       // an unverified password signup replaced by an email link) is not
-      // reported as isNewUser. Backfill the blank name without overwriting an
-      // existing one or re-running signup provisioning. Both names are required
-      // because PATCH /api/v2/users/{user_id}/name rejects an empty firstName
-      // or lastName with HTTP 400 (see src/api/updateUserName.ts).
-      const updateResult = await updateUserName({
-        firstName: firstNameToSave,
-        lastName: lastNameToSave,
-      })
-      if (updateResult.err) {
-        console.error("Error saving user name to backend:", updateResult.err)
-      } else if (updateResult.ok) {
-        const key = userQueryKey(user.uid)
-        await queryClient.cancelQueries({ queryKey: key })
-        queryClient.setQueryData(key, normalizeUserHandle(updateResult.ok))
+      // reported as isNewUser. Fill any blank field while preserving an
+      // already-saved name and without re-running signup provisioning. Both
+      // names are required because PATCH /api/v2/users/{user_id}/name rejects
+      // an empty firstName or lastName with HTTP 400 (see
+      // src/api/updateUserName.ts).
+      const firstName = savedFirstName || firstNameToSave
+      const lastName = savedLastName || lastNameToSave
+      if (firstName && lastName) {
+        const updateResult = await updateUserName(
+          { firstName, lastName },
+          { expectedUserID: user.uid }
+        )
+        if (updateResult.err) {
+          console.error("Error saving user name to backend:", updateResult.err)
+        } else if (updateResult.ok) {
+          const key = userQueryKey(user.uid)
+          await queryClient.cancelQueries({ queryKey: key })
+          queryClient.setQueryData(key, normalizeUserHandle(updateResult.ok))
+        }
       }
     }
 

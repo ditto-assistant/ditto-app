@@ -160,4 +160,20 @@ describe("updateUserName", () => {
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body).toEqual({ firstName: "José", lastName: "García" })
   })
+
+  it("forwards expectedUserID when provided", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: makeUserResponse() })
+
+    await updateUserName(
+      { firstName: "Peyton", lastName: "Spencer" },
+      { expectedUserID: "user-123" }
+    )
+
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options).toEqual({
+      method: "PATCH",
+      body: { firstName: "Peyton", lastName: "Spencer" },
+      expectedUserID: "user-123",
+    })
+  })
 })

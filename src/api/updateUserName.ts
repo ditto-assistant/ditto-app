@@ -11,11 +11,20 @@ const UpdateUserNameRequestSchema = z.object({
 
 type UpdateUserNameRequest = z.infer<typeof UpdateUserNameRequestSchema>
 
+export interface UpdateUserNameOptions {
+  /** Drop the request if the active account no longer matches its captured scope. */
+  expectedUserID?: string
+}
+
 export function updateUserName(
-  nameData: UpdateUserNameRequest
+  nameData: UpdateUserNameRequest,
+  options?: UpdateUserNameOptions
 ): Promise<Result<User>> {
   return fetchDittoAPI((userId) => `/api/v2/users/${userId}/name`, UserSchema, {
     method: "PATCH",
     body: nameData,
+    ...(options?.expectedUserID
+      ? { expectedUserID: options.expectedUserID }
+      : {}),
   })
 }
