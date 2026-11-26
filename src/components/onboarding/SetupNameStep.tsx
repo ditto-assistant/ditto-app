@@ -84,6 +84,7 @@ export function useSetupNameStep(): SetupNameStepState {
   const [input, setInputRaw] = createSignal("")
   let seededForUID: string | null = null
   let userEditedInput = false
+  let activeSubmitId = 0
   const [saving, setSaving] = createSignal(false)
   const [error, setError] = createSignal(false)
   const [submittedName, setSubmittedName] = createSignal<string | null>(null)
@@ -107,6 +108,8 @@ export function useSetupNameStep(): SetupNameStepState {
       if (uid !== seededForUID) {
         seededForUID = uid
         userEditedInput = false
+        activeSubmitId += 1
+        setSaving(false)
         setSubmittedName(null)
         setLocalSkipped(false)
         setError(false)
@@ -170,6 +173,7 @@ export function useSetupNameStep(): SetupNameStepState {
     const lastName = lastNameFromDisplayName(trimmed)
     if (!firstName) return
 
+    const runId = ++activeSubmitId
     setSaving(true)
     setError(false)
     try {
@@ -177,7 +181,7 @@ export function useSetupNameStep(): SetupNameStepState {
         { firstName, lastName },
         { expectedUserID: submitUID }
       )
-      if (user()?.uid !== submitUID) return
+      if (user()?.uid !== submitUID || activeSubmitId !== runId) return
       if (result.err || !result.ok) {
         setError(true)
         return
@@ -193,9 +197,9 @@ export function useSetupNameStep(): SetupNameStepState {
         .mutate({ steps: { [SETUP_NAME_STEP]: "completed" } })
         .catch(() => undefined)
     } catch {
-      if (user()?.uid === submitUID) setError(true)
+      if (user()?.uid === submitUID && activeSubmitId === runId) setError(true)
     } finally {
-      if (user()?.uid === submitUID) setSaving(false)
+      if (activeSubmitId === runId) setSaving(false)
     }
   }
 

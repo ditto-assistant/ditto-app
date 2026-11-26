@@ -283,5 +283,18 @@ describe("SetupNameStep", () => {
     expect(queryClient.getQueryData(["user", "u2"])).toBeUndefined()
     expect(mocks.patchMutate).not.toHaveBeenCalled()
     expect(screen.queryByTestId("setup-name-answer")).toBeNull()
+    // The new account's form must not remain stuck in saving state.
+    const nextInput = screen.getByTestId("setup-name-input") as HTMLInputElement
+    expect(nextInput.disabled).toBe(false)
+    mocks.updateUserName.mockResolvedValue({
+      ok: { firstName: "Jordan", lastName: "" },
+    })
+    await fireEvent.input(nextInput, { target: { value: "Jordan" } })
+    await fireEvent.click(screen.getByTestId("setup-name-submit"))
+    await waitFor(() =>
+      expect(screen.getByTestId("setup-name-answer")).toHaveTextContent(
+        "Jordan"
+      )
+    )
   })
 })

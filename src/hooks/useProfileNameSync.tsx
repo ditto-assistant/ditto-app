@@ -61,9 +61,22 @@ export function useProfileNameSync(): void {
           if (result.ok) {
             const key = userQueryKey(uid)
             const current = queryClient.getQueryData<User>(key)
-            if (!current?.firstName?.trim()) {
-              queryClient.setQueryData(key, normalizeUserHandle(result.ok))
-            }
+            const updated = normalizeUserHandle(result.ok)
+            queryClient.setQueryData(
+              key,
+              current
+                ? {
+                    ...updated,
+                    ...current,
+                    firstName: current.firstName?.trim()
+                      ? current.firstName
+                      : updated.firstName,
+                    lastName: current.lastName?.trim()
+                      ? current.lastName
+                      : updated.lastName,
+                  }
+                : updated
+            )
           }
         })
         .catch(() => {

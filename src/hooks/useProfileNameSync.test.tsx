@@ -169,6 +169,29 @@ describe("ProfileNameSync", () => {
     })
   })
 
+  it("fills a missing cached lastName from a late response without overwriting a newer cached firstName", async () => {
+    let resolveUpdate!: (value: unknown) => void
+    mocks.updateUserName.mockReturnValue(
+      new Promise((resolve) => {
+        resolveUpdate = resolve
+      })
+    )
+    setProfile({ firstName: "", lastName: "" })
+    flush()
+    mount()
+    await waitFor(() => expect(isProfileNameSyncing("user-1")).toBe(true))
+    queryClient.setQueryData(["user", "user-1"], {
+      firstName: "Preferred",
+      lastName: "",
+    })
+    resolveUpdate({ ok: { firstName: "Peyton", lastName: "Spencer" } })
+    await waitFor(() => expect(isProfileNameSyncing("user-1")).toBe(false))
+    expect(queryClient.getQueryData(["user", "user-1"])).toEqual({
+      firstName: "Preferred",
+      lastName: "Spencer",
+    })
+  })
+
   it("does nothing when auth displayName is absent or a synthetic wallet address", async () => {
     mocks.state.setUser({ uid: "user-1", displayName: "5Grw…utQY" })
     setProfile({ firstName: "", lastName: "" })

@@ -782,10 +782,26 @@ const LoginForm = (props: LoginFormProps) => {
         console.error("Error syncing user name to backend:", updateResult.err)
       } else if (updateResult.ok) {
         const key = userQueryKey(user.uid)
-        const current = queryClient.getQueryData<{ firstName?: string }>(key)
-        if (!current?.firstName?.trim()) {
-          queryClient.setQueryData(key, normalizeUserHandle(updateResult.ok))
-        }
+        const current = queryClient.getQueryData<{
+          firstName?: string
+          lastName?: string
+        }>(key)
+        const updated = normalizeUserHandle(updateResult.ok)
+        queryClient.setQueryData(
+          key,
+          current
+            ? {
+                ...updated,
+                ...current,
+                firstName: current.firstName?.trim()
+                  ? current.firstName
+                  : updated.firstName,
+                lastName: current.lastName?.trim()
+                  ? current.lastName
+                  : updated.lastName,
+              }
+            : updated
+        )
       }
     }
 
