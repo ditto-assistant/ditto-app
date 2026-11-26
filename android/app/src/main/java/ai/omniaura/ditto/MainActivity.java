@@ -39,6 +39,8 @@ public class MainActivity extends BridgeActivity {
     private boolean dittoGestureNavigation;
     private boolean dittoKeyboardMotionEnabled;
     private boolean dittoLiveAudioSessionActive;
+    private boolean dittoActivityResumed;
+    private boolean dittoResumedTimersInBackground;
     private View dittoSidebarGestureExclusionView;
     private final View.OnLayoutChangeListener dittoSidebarGestureExclusionLayoutListener =
         (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -65,6 +67,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onPause() {
+        dittoActivityResumed = false;
         super.onPause();
         if (
             dittoLiveAudioSessionActive &&
@@ -74,6 +77,7 @@ public class MainActivity extends BridgeActivity {
             // Keep WebView timers and Web Audio / VAD worklets running while
             // the foreground audio service holds the session alive with screen off.
             getBridge().getWebView().resumeTimers();
+            dittoResumedTimersInBackground = true;
         }
     }
 
@@ -93,6 +97,16 @@ public class MainActivity extends BridgeActivity {
 
     public void setDittoLiveAudioSessionActive(boolean active) {
         dittoLiveAudioSessionActive = active;
+        if (
+            !active &&
+            !dittoActivityResumed &&
+            dittoResumedTimersInBackground &&
+            getBridge() != null &&
+            getBridge().getWebView() != null
+        ) {
+            dittoResumedTimersInBackground = false;
+            getBridge().getWebView().pauseTimers();
+        }
     }
 
     public void applyDittoSystemBarTheme(int backgroundColor, boolean darkIcons) {
@@ -115,6 +129,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onResume() {
+        dittoActivityResumed = true;
+        dittoResumedTimersInBackground = false;
         super.onResume();
         applyStoredDittoSystemBarTheme();
     }

@@ -95,12 +95,15 @@ public class DittoLiveAudioSessionPlugin extends Plugin {
         plugin.notifyListeners("action", payload);
     }
 
-    public static void dispatchInterruption(String state) {
+    public static void dispatchInterruption(String state, Boolean shouldResume) {
         DittoLiveAudioSessionPlugin plugin = activeInstance.get();
         if (plugin == null) {
             return;
         }
         JSObject payload = new JSObject().put("state", state);
+        if (shouldResume != null) {
+            payload.put("shouldResume", shouldResume);
+        }
         plugin.notifyListeners("interruption", payload);
     }
 

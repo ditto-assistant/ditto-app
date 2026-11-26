@@ -282,6 +282,7 @@ describe("createLiveAudioSession", () => {
 
     session.prime()
     expect(createdAudioElements).toHaveLength(0)
+    expect(mockAudioSession.type).toBe("auto")
 
     await session.start({
       title: "Ditto Live",
@@ -297,6 +298,10 @@ describe("createLiveAudioSession", () => {
       mode: "live",
     })
     expect(mockMediaSession.setActionHandler).not.toHaveBeenCalled()
+    expect(mockAudioSession.type).toBe("auto")
+
+    session.ensureActive()
+    expect(mockAudioSession.type).toBe("auto")
 
     session.update({
       title: "Ditto Live",
@@ -313,14 +318,50 @@ describe("createLiveAudioSession", () => {
 
     mocks.listeners.get("action")?.({ action: "toggleMute" })
     expect(onToggleMute).toHaveBeenCalledOnce()
-    mocks.listeners.get("interruption")?.({ state: "ended" })
-    expect(onInterruptionEnded).toHaveBeenCalledOnce()
+    mocks.listeners.get("interruption")?.({
+      state: "ended",
+      shouldResume: false,
+    })
+    expect(onInterruptionEnded).toHaveBeenCalledWith({ shouldResume: false })
+    mocks.listeners.get("interruption")?.({
+      state: "ended",
+      shouldResume: true,
+    })
+    expect(onInterruptionEnded).toHaveBeenLastCalledWith({ shouldResume: true })
     mocks.listeners.get("action")?.({ action: "endSession" })
     expect(onEndSession).toHaveBeenCalledOnce()
 
     await session.stop()
     expect(mocks.plugin.stop).toHaveBeenCalledOnce()
     expect(mocks.listeners.size).toBe(0)
+    expect(mockAudioSession.type).toBe("auto")
+  })
+
+  it("removes the registered action listener if interruption listener registration fails", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    const removeActionListener = vi.fn(async () => {})
+    mocks.plugin.addListener
+      .mockReset()
+      .mockImplementationOnce(async () => ({ remove: removeActionListener }))
+      .mockImplementationOnce(async () => {
+        throw new Error("interruption registration failed")
+      })
+
+    const session = createLiveAudioSession({
+      onToggleMute: vi.fn(),
+      onEndSession: vi.fn(),
+    })
+
+    await session.start({
+      title: "Ditto Live",
+      status: "Listening",
+      muted: false,
+      mode: "live",
+    })
+
+    expect(removeActionListener).toHaveBeenCalledOnce()
+    expect(mocks.plugin.start).not.toHaveBeenCalled()
   })
 
   it("keeps web keepalive audio running on native Android while letting the native foreground service own notification controls", async () => {

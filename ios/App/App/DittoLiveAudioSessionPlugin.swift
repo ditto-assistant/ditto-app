@@ -15,6 +15,8 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     private var isActive = false
+    private var currentTitle = "Ditto Live"
+    private var currentStatus = "Listening"
     private var keepalivePlayer: AVAudioPlayer?
     private var observers: [NSObjectProtocol] = []
     private var remoteCommandTargetsRegistered = false
@@ -35,6 +37,8 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
 
         DispatchQueue.main.async {
             do {
+                self.currentTitle = title
+                self.currentStatus = status
                 try self.configureAndActivateAudioSession()
                 self.startKeepalivePlayer()
                 self.isActive = true
@@ -58,6 +62,8 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve()
                 return
             }
+            self.currentTitle = title
+            self.currentStatus = status
             self.updateNowPlaying(title: title, status: status)
             self.ensureKeepalivePlaying()
             call.resolve()
@@ -160,6 +166,16 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
 
         observers.append(
             center.addObserver(
+                forName: AVAudioSession.mediaServicesWereResetNotification,
+                object: AVAudioSession.sharedInstance(),
+                queue: .main
+            ) { [weak self] _ in
+                self?.handleMediaServicesReset()
+            }
+        )
+
+        observers.append(
+            center.addObserver(
                 forName: UIApplication.willEnterForegroundNotification,
                 object: nil,
                 queue: .main
@@ -175,6 +191,20 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         )
     }
 
+    private func handleMediaServicesReset() {
+        guard isActive else { return }
+        keepalivePlayer?.stop()
+        keepalivePlayer = nil
+        do {
+            try configureAndActivateAudioSession()
+        } catch {
+            // Best-effort reinitialization after media services reset.
+        }
+        startKeepalivePlayer()
+        updateNowPlaying(title: currentTitle, status: currentStatus)
+        notifyListeners("interruption", data: ["state": "ended", "shouldResume": true])
+    }
+
     private func handleAudioInterruption(_ notification: Notification) {
         guard isActive,
               let userInfo = notification.userInfo,
@@ -188,13 +218,21 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         case .began:
             notifyListeners("interruption", data: ["state": "began"])
         case .ended:
-            do {
-                try configureAndActivateAudioSession()
-            } catch {
-                // Best-effort re-activation after system interruption (call/Siri).
+            let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
+            let shouldResume = options.contains(.shouldResume)
+            if shouldResume {
+                do {
+                    try configureAndActivateAudioSession()
+                } catch {
+                    // Best-effort re-activation after system interruption (call/Siri).
+                }
+                ensureKeepalivePlaying()
             }
-            ensureKeepalivePlaying()
-            notifyListeners("interruption", data: ["state": "ended"])
+            notifyListeners("interruption", data: [
+                "state": "ended",
+                "shouldResume": shouldResume,
+            ])
         @unknown default:
             break
         }

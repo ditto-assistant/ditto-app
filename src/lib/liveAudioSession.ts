@@ -27,7 +27,10 @@ interface DittoLiveAudioSessionPlugin {
   ): Promise<PluginListenerHandle>
   addListener(
     eventName: "interruption",
-    listenerFunc: (event: { state: LiveAudioSessionInterruptionState }) => void
+    listenerFunc: (event: {
+      state: LiveAudioSessionInterruptionState
+      shouldResume?: boolean
+    }) => void
   ): Promise<PluginListenerHandle>
 }
 
@@ -148,7 +151,7 @@ export interface LiveAudioSessionCallbacks {
   onToggleMute: () => void
   onEndSession: () => void
   onInterruptionBegan?: () => void
-  onInterruptionEnded?: () => void
+  onInterruptionEnded?: (options?: { shouldResume?: boolean }) => void
 }
 
 export interface LiveAudioSessionController {
@@ -275,7 +278,10 @@ export function createLiveAudioSession(
   }
 
   function activateWebAudioSession(): void {
-    if (typeof navigator === "undefined") return
+    // On native iOS, DittoLiveAudioSessionPlugin owns AVAudioSession with
+    // .playAndRecord, .voiceChat mode, and Bluetooth HFP/A2DP options; setting
+    // WKWebView's navigator.audioSession.type would overwrite that configuration.
+    if (typeof navigator === "undefined" || isNativeIOSPlatform()) return
     const nav = navigator as NavigatorWithAudioSession
     if (!nav.audioSession || typeof nav.audioSession.type !== "string") return
     try {
@@ -289,7 +295,11 @@ export function createLiveAudioSession(
   }
 
   function restoreWebAudioSession(): void {
-    if (previousAudioSessionType === null || typeof navigator === "undefined") {
+    if (
+      previousAudioSessionType === null ||
+      typeof navigator === "undefined" ||
+      isNativeIOSPlatform()
+    ) {
       previousAudioSessionType = null
       return
     }
@@ -425,6 +435,12 @@ export function createLiveAudioSession(
           }
         }
       )
+      // Record immediately so a failure or stop during the next await still cleans it up.
+      nativeListeners.push(actionHandle)
+      if (!active || generation !== expectedGeneration) {
+        await removeNativeListeners()
+        return
+      }
       const interruptionHandle = await DittoLiveAudioSession.addListener(
         "interruption",
         (event) => {
@@ -432,18 +448,19 @@ export function createLiveAudioSession(
           if (event?.state === "began") {
             callbacks.onInterruptionBegan?.()
           } else if (event?.state === "ended") {
-            callbacks.onInterruptionEnded?.()
+            callbacks.onInterruptionEnded?.(
+              typeof event.shouldResume === "boolean"
+                ? { shouldResume: event.shouldResume }
+                : undefined
+            )
           }
         }
       )
+      nativeListeners.push(interruptionHandle)
       if (!active || generation !== expectedGeneration) {
-        await Promise.all([
-          actionHandle.remove().catch(() => {}),
-          interruptionHandle.remove().catch(() => {}),
-        ])
+        await removeNativeListeners()
         return
       }
-      nativeListeners = [actionHandle, interruptionHandle]
       await DittoLiveAudioSession.start(state)
       if (!active || generation !== expectedGeneration) {
         await DittoLiveAudioSession.stop().catch(() => {})

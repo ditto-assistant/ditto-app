@@ -585,8 +585,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         stopLiveMode()
       }
     },
-    onInterruptionEnded: () => {
-      if (!isActive() || state() === "resume_unavailable") return
+    onInterruptionEnded: (options) => {
+      if (
+        !isActive() ||
+        state() === "resume_unavailable" ||
+        options?.shouldResume === false
+      ) {
+        return
+      }
       liveAudioSession.ensureActive()
       void audio.ensureActive?.()
       if (state() === "reconnecting" && !ws) {

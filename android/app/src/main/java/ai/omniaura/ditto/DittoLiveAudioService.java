@@ -14,7 +14,9 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -39,13 +41,21 @@ public class DittoLiveAudioService extends Service {
     private static final String CHANNEL_ID = "ditto_live_session";
     private static final int NOTIFICATION_ID = 4101;
     private static final long WAKE_LOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L;
+    private static final long WAKE_LOCK_RENEW_INTERVAL_MS = 3L * 60L * 60L * 1000L;
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
     private boolean hasAudioFocus;
     private boolean focusInterrupted;
     private boolean foregroundStarted;
+
+    private final Runnable wakeLockRenewRunnable = () -> {
+        if (foregroundStarted) {
+            acquireWakeLock();
+        }
+    };
 
     private final AudioManager.OnAudioFocusChangeListener audioFocusListener =
         focusChange -> {
@@ -54,15 +64,17 @@ public class DittoLiveAudioService extends Service {
                 focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
             ) {
                 focusInterrupted = true;
-                DittoLiveAudioSessionPlugin.dispatchInterruption("began");
+                DittoLiveAudioSessionPlugin.dispatchInterruption("began", null);
             } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                hasAudioFocus = true;
                 if (focusInterrupted) {
                     focusInterrupted = false;
-                    DittoLiveAudioSessionPlugin.dispatchInterruption("ended");
+                    DittoLiveAudioSessionPlugin.dispatchInterruption("ended", true);
                 }
             } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                abandonAudioFocus();
                 focusInterrupted = true;
-                DittoLiveAudioSessionPlugin.dispatchInterruption("began");
+                DittoLiveAudioSessionPlugin.dispatchInterruption("began", null);
             }
         };
 
@@ -267,15 +279,21 @@ public class DittoLiveAudioService extends Service {
             wakeLock.setReferenceCounted(false);
         }
         wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
+        mainHandler.removeCallbacks(wakeLockRenewRunnable);
+        if (foregroundStarted) {
+            mainHandler.postDelayed(wakeLockRenewRunnable, WAKE_LOCK_RENEW_INTERVAL_MS);
+        }
     }
 
     private void releaseWakeLock() {
+        mainHandler.removeCallbacks(wakeLockRenewRunnable);
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
         }
         wakeLock = null;
     }
 
+    @SuppressWarnings("deprecation")
     private void requestAudioFocus() {
         if (audioManager == null || hasAudioFocus) {
             return;
@@ -292,16 +310,28 @@ public class DittoLiveAudioService extends Service {
                 .build();
             int result = audioManager.requestAudioFocus(audioFocusRequest);
             hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        } else {
+            int result = audioManager.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_VOICE_CALL,
+                AudioManager.AUDIOFOCUS_GAIN
+            );
+            hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         }
     }
 
+    @SuppressWarnings("deprecation")
     private void abandonAudioFocus() {
         if (audioManager == null) {
             return;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-            audioManager.abandonAudioFocusRequest(audioFocusRequest);
-            audioFocusRequest = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (audioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(audioFocusRequest);
+                audioFocusRequest = null;
+            }
+        } else if (hasAudioFocus) {
+            audioManager.abandonAudioFocus(audioFocusListener);
         }
         hasAudioFocus = false;
         focusInterrupted = false;
