@@ -1,3 +1,5 @@
+import { App as CapacitorApp } from "@capacitor/app"
+import type { PluginListenerHandle } from "@capacitor/core"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
@@ -31,6 +33,10 @@ import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { getPlatformString, isNativePlatform } from "@/lib/platform"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
+import {
+  createLiveAudioSession,
+  type LiveAudioSessionState,
+} from "@/lib/liveAudioSession"
 import {
   createLiveClientActions,
   liveActionDriver,
@@ -509,6 +515,109 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     },
   })
 
+  function buildLiveAudioSessionState(): LiveAudioSessionState {
+    const currentMode = mode()
+    const currentMuted = audio.isMuted()
+    const currentState = state()
+    let status: string
+    if (currentMuted) {
+      status = "Muted"
+    } else {
+      switch (currentState) {
+        case "speaking":
+          status = "Speaking"
+          break
+        case "tool_calling":
+          status = "Thinking"
+          break
+        case "reconnecting":
+          status = "Reconnecting"
+          break
+        case "connecting":
+          status = "Connecting"
+          break
+        default:
+          status = "Listening"
+          break
+      }
+    }
+    return {
+      title: currentMode === "meeting" ? "Ditto Meeting" : "Ditto Live",
+      status,
+      muted: currentMuted,
+      mode: currentMode,
+    }
+  }
+
+  function handleToggleMute(): void {
+    if (
+      currentConnection?.captureMode === "continuous" &&
+      recoveryAwaitingSpeech &&
+      audio.isMuted()
+    ) {
+      if (providerRecoveryStatus === "reconnecting") {
+        toast.info(
+          t(msg("Reconnecting — you can unmute once the call recovers."))
+        )
+        return
+      }
+      // This explicit gesture arms capture only. It is never an utterance or
+      // a transcription completion, and must precede any new PCM.
+      sendLiveMessage({
+        type: "recovery_input_ready",
+        id: providerRecoveryId,
+      })
+      recoveryAwaitingSpeech = false
+      setRecoveryNeedsUnmute(false)
+    }
+    recoveryAutoMuted = false
+    audio.toggleMute()
+  }
+
+  const liveAudioSession = createLiveAudioSession({
+    onToggleMute: () => {
+      if (isActive() && state() !== "resume_unavailable") {
+        handleToggleMute()
+      }
+    },
+    onEndSession: () => {
+      if (isActive()) {
+        stopLiveMode()
+      }
+    },
+    onInterruptionBegan: () => {
+      if (!isActive() || state() === "resume_unavailable") return
+      resetInterruptedPlayback()
+    },
+    onInterruptionEnded: (options) => {
+      if (
+        !isActive() ||
+        state() === "resume_unavailable" ||
+        options?.shouldResume === false
+      ) {
+        return
+      }
+      liveAudioSession.ensureActive()
+      void audio.ensureActive?.()
+      if (state() === "reconnecting" && !ws) {
+        clearReconnectTimer()
+        void connectLiveModeWebSocket(true)
+      }
+    },
+  })
+
+  createEffect(
+    () => ({
+      active: isActive(),
+      sessionState: buildLiveAudioSessionState(),
+      unavailable: state() === "resume_unavailable",
+    }),
+    ({ active, sessionState, unavailable }) => {
+      if (!active || unavailable) return
+      liveAudioSession.update(sessionState)
+    }
+  )
+
   let lastApprovalFeedback:
     | { id: string; status: ApprovalResolutionStatus }
     | undefined
@@ -656,6 +765,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
+  let nativeAppStateListener: PluginListenerHandle | null = null
   let sessionStartedAt = 0
   let startupGeneration = 0
   let activeStartup: number | null = null
@@ -1130,6 +1240,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     camera.stopCamera()
     audio.stopCapture()
     audio.flushPlayback()
+    void liveAudioSession.stop()
+    removeNativeAppStateListener()
     setRecoveryNeedsInput(false)
     setRecoveryNeedsUnmute(false)
     setCallControlNotice(false)
@@ -1646,6 +1758,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       reconnectAttempts = 0
       connectionGeneration += 1
 
+      // Prime web audio keepalive early in the start gesture before async
+      // setup awaits can consume user activation on mobile browsers.
+      liveAudioSession.prime()
+
       await acquireWakeLock(generation)
       if (!isCurrentStart()) return
 
@@ -1728,6 +1844,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       if (!isCurrentStart()) return
 
+      // Unlock playback AudioContext before the screen can turn off and start
+      // the OS/browser background audio session (after mic permission is
+      // granted so Android's microphone foreground service satisfies API 34+).
+      audio.preparePlayback?.()
+      void liveAudioSession.start(buildLiveAudioSessionState())
+
       // Build WebSocket URL with the call thread's session ID so the backend
       // persists the voice-session memory to the agent that was called.
       // Reconnects reuse currentConnection, so navigation never rebinds it.
@@ -1741,10 +1863,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       await connectLiveModeWebSocket(false, token)
       if (!isCurrentStart()) return
 
-      // Re-acquire wake lock when screen turns back on (browser releases it on screen lock)
+      // Keep audio alive across screen-off / screen-on transitions and
+      // re-acquire the screen wake lock when the page becomes visible again.
       document.addEventListener("visibilitychange", handleVisibilityChange)
+      window.addEventListener("pageshow", handleLifecycleResume)
+      window.addEventListener("focus", handleLifecycleResume)
       window.addEventListener("online", handleOnline)
       window.addEventListener("offline", handleOffline)
+      installNativeAppStateListener(generation)
     } catch (err) {
       if (!isCurrentStart()) return
       console.error("[LiveMode] Startup failed", err)
@@ -1886,8 +2012,69 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
+  function installNativeAppStateListener(generation: number): void {
+    if (!isNativePlatform() || state() === "resume_unavailable") return
+    removeNativeAppStateListener()
+    void CapacitorApp.addListener(
+      "appStateChange",
+      ({ isActive: appActive }) => {
+        if (
+          providerDisposed ||
+          startupGeneration !== generation ||
+          !isActive() ||
+          state() === "resume_unavailable"
+        ) {
+          return
+        }
+        liveAudioSession.ensureActive()
+        void audio.ensureActive?.()
+        if (appActive && state() === "reconnecting" && !ws) {
+          clearReconnectTimer()
+          void connectLiveModeWebSocket(true)
+        }
+      }
+    )
+      .then((handle) => {
+        if (
+          providerDisposed ||
+          startupGeneration !== generation ||
+          !isActive() ||
+          state() === "resume_unavailable"
+        ) {
+          void handle.remove().catch(() => {})
+          return
+        }
+        nativeAppStateListener = handle
+      })
+      .catch(() => {
+        // Non-fatal if native App plugin is unavailable.
+      })
+  }
+
+  function removeNativeAppStateListener(): void {
+    const handle = nativeAppStateListener
+    nativeAppStateListener = null
+    if (handle) {
+      void handle.remove().catch(() => {})
+    }
+  }
+
+  function handleLifecycleResume(): void {
+    if (!isActive() || state() === "resume_unavailable") return
+    liveAudioSession.ensureActive()
+    void audio.ensureActive?.()
+  }
+
   async function handleVisibilityChange() {
-    if (document.visibilityState === "visible" && isActive()) {
+    if (!isActive()) return
+    if (state() !== "resume_unavailable") {
+      // Run on both hidden (screen turned off) and visible (screen turned back
+      // on) so any AudioContext or keepalive element the browser suspended on
+      // lock is resumed immediately.
+      liveAudioSession.ensureActive()
+      void audio.ensureActive?.()
+    }
+    if (document.visibilityState === "visible") {
       if (state() === "reconnecting" && !ws) {
         clearReconnectTimer()
         void connectLiveModeWebSocket(true)
@@ -1959,7 +2146,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (recoveryAutoMuted && audio.isMuted()) audio.toggleMute()
     recoveryAutoMuted = false
     audio.flushPlayback()
+    void liveAudioSession.stop()
+    removeNativeAppStateListener()
     document.removeEventListener("visibilitychange", handleVisibilityChange)
+    window.removeEventListener("pageshow", handleLifecycleResume)
+    window.removeEventListener("focus", handleLifecycleResume)
     window.removeEventListener("online", handleOnline)
     window.removeEventListener("offline", handleOffline)
 
@@ -2166,30 +2357,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     stopLiveMode,
     sendText,
     isMuted: audio.isMuted,
-    toggleMute: () => {
-      if (
-        currentConnection?.captureMode === "continuous" &&
-        recoveryAwaitingSpeech &&
-        audio.isMuted()
-      ) {
-        if (providerRecoveryStatus === "reconnecting") {
-          toast.info(
-            t(msg("Reconnecting — you can unmute once the call recovers."))
-          )
-          return
-        }
-        // This explicit gesture arms capture only. It is never an utterance or
-        // a transcription completion, and must precede any new PCM.
-        sendLiveMessage({
-          type: "recovery_input_ready",
-          id: providerRecoveryId,
-        })
-        recoveryAwaitingSpeech = false
-        setRecoveryNeedsUnmute(false)
-      }
-      recoveryAutoMuted = false
-      audio.toggleMute()
-    },
+    toggleMute: handleToggleMute,
     cameraOn: camera.cameraOn,
     cameraBusy: camera.cameraBusy,
     cameraAvailable,
