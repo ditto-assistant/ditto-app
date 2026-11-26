@@ -501,12 +501,17 @@ describe("AgentRosterCard", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
   })
 
-  it("hides Add and Create all while keeping Added controls when a refetch returns 404 with cached data", async () => {
-    setServerState(state(added(["aaaa1111"])))
+  it("hides Add and Create all while keeping Added and Removed status when a refetch returns 404 with cached data", async () => {
+    const cached = state(added(["aaaa1111"]))
+    cached.entries[1] = { entryId: "bbbb2222", status: "removed" }
+    setServerState(cached)
     render(() => <AgentRosterCard card={card} />)
     expect(screen.getByRole("button", { name: "Add the rest" })).toBeEnabled()
     expect(
       screen.getByRole("button", { name: "Open Lead Follow-up" })
+    ).toBeInTheDocument()
+    expect(
+      within(row("Pipeline Watch")).getByText("Removed")
     ).toBeInTheDocument()
 
     setLoadError(true)
@@ -525,11 +530,12 @@ describe("AgentRosterCard", () => {
     expect(screen.queryByRole("button", { name: "Add the rest" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Create all" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Add Pipeline Watch" })
-    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Add Deal Notes" })).toBeNull()
     expect(
       screen.getByRole("button", { name: "Open Lead Follow-up" })
+    ).toBeInTheDocument()
+    expect(
+      within(row("Pipeline Watch")).getByText("Removed")
     ).toBeInTheDocument()
   })
 
