@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/solid-query"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { agentInferenceEndpointId, type ChatAgent } from "@/api/chatAgents"
 import type { InferenceEndpoint } from "@/api/inferenceEndpoints"
@@ -31,6 +32,35 @@ export function canMoveChatAgent(
   if (agent.id.startsWith("template-")) return false
   if (agent.id === "other-apps") return false
   return true
+}
+
+/**
+ * Whether the caller can write to an agent's source Space. When the agent
+ * belongs to the active Space (treating "" and "main" as equivalent), reuse
+ * the active Space's `canWrite`; otherwise check the cached accessible graphs
+ * for the agent's own Space and fail closed if read-only or unknown.
+ */
+export function canWriteAgentSourceSpace(
+  agentKgId: string | undefined | null,
+  activeKgId: string | undefined | null,
+  activeCanWrite: boolean,
+  queryClient?: QueryClient
+): boolean {
+  if (agentKgId == null) return activeCanWrite
+  const agentKg = normalizeKg(agentKgId)
+  const activeKg = normalizeKg(activeKgId)
+  if (agentKg === activeKg) return activeCanWrite
+  if (!queryClient) return false
+  const queries = queryClient.getQueriesData<{
+    knowledgeGraphs?: readonly AccessibleKnowledgeGraph[]
+  }>({ queryKey: ["accessibleKnowledgeGraphs"] })
+  for (const [, data] of queries) {
+    const match = data?.knowledgeGraphs?.find((g) =>
+      agentKg === "" ? g.isMain : g.kgID === agentKg
+    )
+    if (match) return match.canWrite
+  }
+  return false
 }
 
 /** The `targetKg` a move / accept sends for a destination graph. */

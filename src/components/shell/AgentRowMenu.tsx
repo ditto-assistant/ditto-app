@@ -1,3 +1,4 @@
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import { ArrowRightLeft } from "lucide-solid"
 import {
   type Accessor,
@@ -12,7 +13,10 @@ import {
 import { toast } from "@/lib/toast"
 import type { ChatAgent } from "@/api/chatAgents"
 import { SessionSchema } from "@/api/sessions"
-import { canMoveChatAgent } from "@/components/agents/agentMoveMerge"
+import {
+  canMoveChatAgent,
+  canWriteAgentSourceSpace,
+} from "@/components/agents/agentMoveMerge"
 import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import { openMoveAgentModal } from "@/components/agents/moveAgentModalState"
 import { isMainThread } from "@/components/threads/agentFolders"
@@ -87,6 +91,7 @@ export default function AgentRowMenu(props: {
   let scope: {
     kg: Accessor<string | undefined>
     canWrite: Accessor<boolean>
+    queryClient: QueryClient | undefined
     surfaces: SurfaceCoordinator
   }
   let scoped = false
@@ -100,13 +105,19 @@ export default function AgentRowMenu(props: {
           ? useActiveGraphState()
           : undefined
       const canWrite = () => (graphState ? graphState().canWrite : true)
+      let queryClient: QueryClient | undefined
+      try {
+        queryClient = useQueryClient()
+      } catch {
+        queryClient = undefined
+      }
       createEffect(
         () => [user()?.uid, kg()],
         (_, previous) => {
           if (previous !== undefined) cancel()
         }
       )
-      return { kg, canWrite, surfaces: useSurfaceCoordinator() }
+      return { kg, canWrite, queryClient, surfaces: useSurfaceCoordinator() }
     })
     return scope
   }
@@ -302,7 +313,12 @@ export default function AgentRowMenu(props: {
             hasOpened() &&
             props.agent &&
             canMoveChatAgent(props.agent) &&
-            actions().canWrite()
+            canWriteAgentSourceSpace(
+              props.agent.kgId,
+              actions().kg(),
+              actions().canWrite(),
+              actions().queryClient
+            )
               ? props.agent
               : undefined
           }

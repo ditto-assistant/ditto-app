@@ -712,7 +712,8 @@ export function NewThreadModal() {
                   threadId={session().id}
                   kgId={activeKgID() ?? ""}
                   onMoved={() => {
-                    const movedAgentId = sessionAgentId(session())
+                    const movedAgentId =
+                      sessionAgentId(session()) || session().id
                     const currentId = activeThreadId()
                     const currentSession = currentId
                       ? sessions().find((s) => s.id === currentId)
@@ -720,8 +721,9 @@ export function NewThreadModal() {
                     if (
                       currentId &&
                       (currentId === session().id ||
-                        currentId === movedAgentId ||
-                        currentSession?.agentId === movedAgentId)
+                        (!!movedAgentId &&
+                          (currentId === movedAgentId ||
+                            currentSession?.agentId === movedAgentId)))
                     ) {
                       setActiveThreadId(null)
                     }
