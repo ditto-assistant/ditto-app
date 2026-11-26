@@ -364,6 +364,92 @@ describe("createLiveAudioSession", () => {
     expect(mocks.plugin.start).not.toHaveBeenCalled()
   })
 
+  it("flushes native state updates received while native start is still in flight", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    const startCalled = Promise.withResolvers<void>()
+    const finishStart = Promise.withResolvers<void>()
+    mocks.plugin.start.mockImplementationOnce(() => {
+      startCalled.resolve()
+      return finishStart.promise
+    })
+
+    const session = createLiveAudioSession({
+      onToggleMute: vi.fn(),
+      onEndSession: vi.fn(),
+    })
+
+    const startPromise = session.start({
+      title: "Ditto Live",
+      status: "Connecting",
+      muted: false,
+      mode: "live",
+    })
+
+    await startCalled.promise
+    session.update({
+      title: "Ditto Live",
+      status: "Listening",
+      muted: true,
+      mode: "live",
+    })
+    expect(mocks.plugin.update).not.toHaveBeenCalled()
+
+    finishStart.resolve()
+    await startPromise
+
+    expect(mocks.plugin.update).toHaveBeenCalledWith({
+      title: "Ditto Live",
+      status: "Listening",
+      muted: true,
+      mode: "live",
+    })
+  })
+
+  it("does not let a stale stop tear down a retried native session started while removing listeners", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    const removeCalled = Promise.withResolvers<void>()
+    const finishRemove = Promise.withResolvers<void>()
+    const slowRemove = vi.fn(() => {
+      removeCalled.resolve()
+      return finishRemove.promise
+    })
+    mocks.plugin.addListener
+      .mockReset()
+      .mockImplementationOnce(async () => ({ remove: slowRemove }))
+      .mockImplementationOnce(async () => ({ remove: vi.fn(async () => {}) }))
+      .mockImplementation(async () => ({ remove: vi.fn(async () => {}) }))
+
+    const session = createLiveAudioSession({
+      onToggleMute: vi.fn(),
+      onEndSession: vi.fn(),
+    })
+
+    await session.start({
+      title: "Ditto Live",
+      status: "Listening",
+      muted: false,
+      mode: "live",
+    })
+
+    const stopPromise = session.stop()
+    await removeCalled.promise
+
+    const restartPromise = session.start({
+      title: "Ditto Live",
+      status: "Listening",
+      muted: false,
+      mode: "live",
+    })
+
+    finishRemove.resolve()
+    await Promise.all([stopPromise, restartPromise])
+
+    expect(mocks.plugin.stop).not.toHaveBeenCalled()
+    expect(mocks.plugin.start).toHaveBeenCalledTimes(2)
+  })
+
   it("keeps web keepalive audio running on native Android while letting the native foreground service own notification controls", async () => {
     mocks.isNative = true
     mocks.isNativeAndroid = true

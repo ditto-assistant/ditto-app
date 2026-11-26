@@ -17,6 +17,7 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
     private var isActive = false
     private var currentTitle = "Ditto Live"
     private var currentStatus = "Listening"
+    private var currentMuted = false
     private var keepalivePlayer: AVAudioPlayer?
     private var observers: [NSObjectProtocol] = []
     private var remoteCommandTargetsRegistered = false
@@ -34,20 +35,24 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func start(_ call: CAPPluginCall) {
         let title = call.getString("title") ?? "Ditto Live"
         let status = call.getString("status") ?? "Listening"
+        let muted = call.getBool("muted") ?? false
 
         DispatchQueue.main.async {
+            var audioSessionActivated = false
             do {
                 self.currentTitle = title
                 self.currentStatus = status
+                self.currentMuted = muted
                 try self.configureAndActivateAudioSession()
-                self.startKeepalivePlayer()
+                audioSessionActivated = true
+                try self.startKeepalivePlayer()
                 self.isActive = true
                 self.installObservers()
                 self.installRemoteCommands()
                 self.updateNowPlaying(title: title, status: status)
                 call.resolve()
             } catch {
-                self.tearDownSession()
+                self.tearDownSession(deactivateAudioSession: audioSessionActivated)
                 call.reject("Unable to start live audio session", nil, error)
             }
         }
@@ -56,6 +61,7 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func update(_ call: CAPPluginCall) {
         let title = call.getString("title") ?? "Ditto Live"
         let status = call.getString("status") ?? "Listening"
+        let muted = call.getBool("muted") ?? self.currentMuted
 
         DispatchQueue.main.async {
             guard self.isActive else {
@@ -64,6 +70,7 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             self.currentTitle = title
             self.currentStatus = status
+            self.currentMuted = muted
             self.updateNowPlaying(title: title, status: status)
             self.ensureKeepalivePlaying()
             call.resolve()
@@ -79,41 +86,52 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func configureAndActivateAudioSession() throws {
         let session = AVAudioSession.sharedInstance()
+        // Use HFP (bidirectional voice headset) without A2DP, which is
+        // incompatible with HFP on .playAndRecord.
         #if compiler(>=6.2)
         let options: AVAudioSession.CategoryOptions = [
             .defaultToSpeaker,
             .allowBluetoothHFP,
-            .allowBluetoothA2DP,
         ]
         #else
         let options: AVAudioSession.CategoryOptions = [
             .defaultToSpeaker,
             .allowBluetooth,
-            .allowBluetoothA2DP,
         ]
         #endif
         try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
         try session.setActive(true, options: [])
     }
 
-    private func startKeepalivePlayer() {
+    private func startKeepalivePlayer() throws {
         if let player = keepalivePlayer {
-            if !player.isPlaying {
-                player.play()
+            if !player.isPlaying && !player.play() {
+                throw NSError(
+                    domain: "DittoLiveAudioSession",
+                    code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "Failed to start keepalive audio player"]
+                )
             }
             return
         }
-        guard let wavData = Self.makeSilentWavData() else { return }
-        do {
-            let player = try AVAudioPlayer(data: wavData, fileTypeHint: AVFileType.wav.rawValue)
-            player.numberOfLoops = -1
-            player.volume = 0.01
-            player.prepareToPlay()
-            player.play()
-            keepalivePlayer = player
-        } catch {
-            // Best-effort keepalive; AVAudioSession remains active.
+        guard let wavData = Self.makeSilentWavData() else {
+            throw NSError(
+                domain: "DittoLiveAudioSession",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Failed to build keepalive audio buffer"]
+            )
         }
+        let player = try AVAudioPlayer(data: wavData, fileTypeHint: AVFileType.wav.rawValue)
+        player.numberOfLoops = -1
+        player.volume = 0.01
+        guard player.prepareToPlay(), player.play() else {
+            throw NSError(
+                domain: "DittoLiveAudioSession",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Failed to start keepalive audio player"]
+            )
+        }
+        keepalivePlayer = player
     }
 
     private func ensureKeepalivePlaying() {
@@ -123,7 +141,7 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
                 player.play()
             }
         } else {
-            startKeepalivePlayer()
+            try? startKeepalivePlayer()
         }
     }
 
@@ -197,10 +215,10 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         keepalivePlayer = nil
         do {
             try configureAndActivateAudioSession()
+            try startKeepalivePlayer()
         } catch {
             // Best-effort reinitialization after media services reset.
         }
-        startKeepalivePlayer()
         updateNowPlaying(title: currentTitle, status: currentStatus)
         notifyListeners("interruption", data: ["state": "ended", "shouldResume": true])
     }
@@ -251,13 +269,13 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         commandCenter.pauseCommand.isEnabled = true
         commandCenter.pauseCommand.addTarget(
             self,
-            action: #selector(handleToggleMuteCommand(_:))
+            action: #selector(handlePauseCommand(_:))
         )
 
         commandCenter.playCommand.isEnabled = true
         commandCenter.playCommand.addTarget(
             self,
-            action: #selector(handleToggleMuteCommand(_:))
+            action: #selector(handlePlayCommand(_:))
         )
 
         commandCenter.stopCommand.isEnabled = true
@@ -290,6 +308,24 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         return .success
     }
 
+    @objc private func handlePauseCommand(_ event: MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
+        guard isActive else { return .noActionableNowPlayingItem }
+        if !currentMuted {
+            notifyListeners("action", data: ["action": "toggleMute"])
+        }
+        ensureKeepalivePlaying()
+        return .success
+    }
+
+    @objc private func handlePlayCommand(_ event: MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
+        guard isActive else { return .noActionableNowPlayingItem }
+        if currentMuted {
+            notifyListeners("action", data: ["action": "toggleMute"])
+        }
+        ensureKeepalivePlaying()
+        return .success
+    }
+
     @objc private func handleEndSessionCommand(_ event: MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
         guard isActive else { return .noActionableNowPlayingItem }
         notifyListeners("action", data: ["action": "endSession"])
@@ -309,9 +345,10 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
-    private func tearDownSession() {
+    private func tearDownSession(deactivateAudioSession: Bool = false) {
         let wasActive = isActive
         isActive = false
+        currentMuted = false
 
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
@@ -324,7 +361,7 @@ public class DittoLiveAudioSessionPlugin: CAPPlugin, CAPBridgedPlugin {
         keepalivePlayer?.stop()
         keepalivePlayer = nil
 
-        if wasActive {
+        if wasActive || deactivateAudioSession {
             try? AVAudioSession.sharedInstance().setActive(
                 false,
                 options: [.notifyOthersOnDeactivation]

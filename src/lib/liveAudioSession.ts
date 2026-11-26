@@ -468,6 +468,9 @@ export function createLiveAudioSession(
         return
       }
       nativeStarted = true
+      if (currentState && currentState !== state) {
+        void DittoLiveAudioSession.update(currentState).catch(() => {})
+      }
     } catch {
       // Older native shells that predate DittoLiveAudioSession keep working via web keepalive.
       await removeNativeListeners()
@@ -509,7 +512,7 @@ export function createLiveAudioSession(
   }
 
   async function stop(): Promise<void> {
-    generation += 1
+    const stopGeneration = ++generation
     active = false
     currentState = null
     stopKeepaliveAudio()
@@ -519,7 +522,7 @@ export function createLiveAudioSession(
     const shouldStopNative = nativeStarted && isNativePlatform()
     nativeStarted = false
     await removeNativeListeners()
-    if (shouldStopNative) {
+    if (shouldStopNative && generation === stopGeneration) {
       await DittoLiveAudioSession.stop().catch(() => {})
     }
   }

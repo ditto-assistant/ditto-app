@@ -1237,6 +1237,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     audio.stopCapture()
     audio.flushPlayback()
     void liveAudioSession.stop()
+    removeNativeAppStateListener()
     setRecoveryNeedsInput(false)
     setRecoveryNeedsUnmute(false)
     setCallControlNotice(false)
@@ -2008,7 +2009,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function installNativeAppStateListener(generation: number): void {
-    if (!isNativePlatform()) return
+    if (!isNativePlatform() || state() === "resume_unavailable") return
     removeNativeAppStateListener()
     void CapacitorApp.addListener(
       "appStateChange",
@@ -2033,7 +2034,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         if (
           providerDisposed ||
           startupGeneration !== generation ||
-          !isActive()
+          !isActive() ||
+          state() === "resume_unavailable"
         ) {
           void handle.remove().catch(() => {})
           return

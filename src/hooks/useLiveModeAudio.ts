@@ -203,6 +203,14 @@ export function useLiveModeAudio(
     }
   }
 
+  function isStreamEnded(stream: MediaStream | null): boolean {
+    if (!stream) return false
+    const tracks = stream.getAudioTracks()
+    return (
+      tracks.length > 0 && tracks.every((track) => track.readyState === "ended")
+    )
+  }
+
   function clearTrackListeners(attempt: CaptureAttempt): void {
     attempt.detachTrackListeners?.()
     attempt.detachTrackListeners = null
@@ -255,6 +263,9 @@ export function useLiveModeAudio(
       attempt.recoveryTimestamps.push(Date.now())
       const task = recoverCaptureStream(attempt).finally(() => {
         if (attempt.recoveringStream === task) attempt.recoveringStream = null
+        if (isCurrent(attempt) && isStreamEnded(attempt.stream)) {
+          scheduleTrackRecovery(attempt)
+        }
       })
       attempt.recoveringStream = task
     }
@@ -701,14 +712,12 @@ export function useLiveModeAudio(
       resumeAudioContext(activeCapture?.context ?? null),
       resumeAudioContext(playbackContext),
     ])
-    if (activeCapture && isCurrent(activeCapture) && activeCapture.stream) {
-      const tracks = activeCapture.stream.getAudioTracks()
-      if (
-        tracks.length > 0 &&
-        tracks.every((track) => track.readyState === "ended")
-      ) {
-        scheduleTrackRecovery(activeCapture, true)
-      }
+    if (
+      activeCapture &&
+      isCurrent(activeCapture) &&
+      isStreamEnded(activeCapture.stream)
+    ) {
+      scheduleTrackRecovery(activeCapture, true)
     }
   }
 

@@ -129,6 +129,8 @@ type MockVadOptions = {
     env: { wasm: { wasmPaths?: string | { mjs?: string; wasm?: string } } }
   }) => void
   getStream: () => Promise<MediaStream>
+  pauseStream?: (stream: MediaStream) => Promise<void>
+  resumeStream?: (stream: MediaStream) => Promise<MediaStream>
   onFrameProcessed: (
     probabilities: unknown,
     frame: Float32Array
@@ -211,12 +213,25 @@ function mockSuccessfulVad(): () => MockVadOptions {
 
   mocks.micVadNew.mockImplementation(async (newOptions: MockVadOptions) => {
     options = newOptions
+    let activeStream: MediaStream | null = null
+    let paused = false
     lastMockVad = {
       resetSpeech: vi.fn(),
       start: vi.fn(async () => {
-        await options.getStream()
+        if (paused && activeStream && options.resumeStream) {
+          paused = false
+          activeStream = await options.resumeStream(activeStream)
+          return
+        }
+        paused = false
+        activeStream = await options.getStream()
       }),
-      pause: vi.fn(async () => {}),
+      pause: vi.fn(async () => {
+        paused = true
+        if (activeStream && options.pauseStream) {
+          await options.pauseStream(activeStream)
+        }
+      }),
       destroy: vi.fn(async () => {}),
     }
     return lastMockVad
@@ -921,19 +936,52 @@ describe("useLiveModeAudio", () => {
     await vi.waitFor(() => expect(captureCtx.close).toHaveBeenCalledOnce())
   })
 
-  it("recovers the microphone stream when the OS ends the audio track during an active session", async () => {
-    mockSuccessfulVad()
+  it("recovers the microphone stream via VAD pauseStream/resumeStream when the OS ends the audio track", async () => {
+    const getOptions = mockSuccessfulVad()
     const audio = renderLiveModeAudio()
 
     await audio().startCapture({ onAudioChunk: vi.fn() })
     expect(getUserMedia).toHaveBeenCalledTimes(1)
+    const firstTrack = lastAudioTracks[0]
+    const resumeSpy = vi.spyOn(getOptions(), "resumeStream")
 
     // Simulate OS killing the mic track on screen lock / interruption.
-    lastAudioTracks[0].emitEnded()
+    firstTrack.emitEnded()
     await audio().ensureActive()
 
     await vi.waitFor(() => expect(lastMockVad?.pause).toHaveBeenCalledOnce())
     await vi.waitFor(() => expect(lastMockVad?.start).toHaveBeenCalledTimes(2))
+    expect(resumeSpy).toHaveBeenCalledOnce()
+    expect(firstTrack.stop).toHaveBeenCalled()
     expect(getUserMedia).toHaveBeenCalledTimes(2)
+  })
+
+  it("retries track recovery automatically when a transient getUserMedia rejection leaves the stream ended", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+    try {
+      mocks.micVadNew.mockRejectedValueOnce(
+        new Error("Synthetic VAD unavailable")
+      )
+      const audio = renderLiveModeAudio()
+
+      await audio().startCapture({ onAudioChunk: vi.fn() })
+      expect(getUserMedia).toHaveBeenCalledTimes(1)
+
+      // First recovery attempt fails (e.g. OS still mid-interruption); second succeeds.
+      getUserMedia
+        .mockRejectedValueOnce(new Error("Temporary mic unavailable"))
+        .mockImplementationOnce(async () => createMockMediaStream())
+
+      lastAudioTracks[0].emitEnded()
+      await vi.advanceTimersByTimeAsync(350)
+      expect(getUserMedia).toHaveBeenCalledTimes(2)
+
+      // Automatic bounded retry runs after the first rejection settles.
+      await vi.advanceTimersByTimeAsync(350)
+      expect(getUserMedia).toHaveBeenCalledTimes(3)
+      expect(lastAudioTracks[0].readyState).toBe("live")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

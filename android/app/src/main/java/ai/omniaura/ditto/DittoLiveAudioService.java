@@ -72,9 +72,8 @@ public class DittoLiveAudioService extends Service {
                     DittoLiveAudioSessionPlugin.dispatchInterruption("ended", true);
                 }
             } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-                abandonAudioFocus();
-                focusInterrupted = true;
-                DittoLiveAudioSessionPlugin.dispatchInterruption("began", null);
+                DittoLiveAudioSessionPlugin.dispatchAction("endSession");
+                stopServiceCleanly();
             }
         };
 

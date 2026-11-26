@@ -97,12 +97,17 @@ public class MainActivity extends BridgeActivity {
 
     public void setDittoLiveAudioSessionActive(boolean active) {
         dittoLiveAudioSessionActive = active;
-        if (
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            return;
+        }
+        if (active && !dittoActivityResumed) {
+            // Session started while already backgrounded; keep WebView timers running.
+            getBridge().getWebView().resumeTimers();
+            dittoResumedTimersInBackground = true;
+        } else if (
             !active &&
             !dittoActivityResumed &&
-            dittoResumedTimersInBackground &&
-            getBridge() != null &&
-            getBridge().getWebView() != null
+            dittoResumedTimersInBackground
         ) {
             dittoResumedTimersInBackground = false;
             getBridge().getWebView().pauseTimers();
@@ -132,6 +137,11 @@ public class MainActivity extends BridgeActivity {
         dittoActivityResumed = true;
         dittoResumedTimersInBackground = false;
         super.onResume();
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            // Ensure WebView timers are always resumed after returning to foreground,
+            // including when a background session ended and paused timers earlier.
+            getBridge().getWebView().resumeTimers();
+        }
         applyStoredDittoSystemBarTheme();
     }
 
