@@ -3750,7 +3750,7 @@ const handleSimulatorRequest = (
         defaultModel: "",
         limits: {
           minCronIntervalSeconds: 600,
-          maxAutomationsPerUser: 100,
+          maxAutomationsPerUser: 10000,
           maxTimeoutSeconds: 1800,
           maxToolCalls: 200,
           maxTurns: 30,
