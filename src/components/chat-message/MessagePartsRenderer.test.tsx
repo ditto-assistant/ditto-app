@@ -4752,6 +4752,57 @@ describe("chat app connection actions", () => {
     ).toBeNull()
   })
 
+  // An add_account card points at the new account's own row, never the one
+  // already connected, so its row connecting means this sign-in finished.
+  it("shows an MCP add_account card's own sign-in until that row connects", () => {
+    const addAccountParts = (id: string) =>
+      mcpConnectParts(id, "connect_mcp_server").map((part) =>
+        part.type === "tool_result" && part.toolCallResponse
+          ? {
+              ...part,
+              toolCallResponse: {
+                ...part.toolCallResponse,
+                output: part.toolCallResponse.output.replace(
+                  '"action":"connect"',
+                  '"action":"add_account"'
+                ),
+              },
+            }
+          : part
+      )
+    mcpServersState.servers = [
+      { id: "srv-first", oauth_status: "connected" },
+      { id: "srv-own-1", oauth_status: "not_connected" },
+    ]
+    const { unmount } = render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-add"
+        compactAssistant
+        parts={addAccountParts("mcp-4")}
+      />
+    ))
+    const card = screen.getByTestId("chat-account-connection")
+    expect(card).toHaveAttribute("data-account-action", "add_account")
+    expect(screen.queryByTestId("chat-mcp-connected")).toBeNull()
+    expect(within(card).getByRole("button")).toBeVisible()
+    unmount()
+
+    mcpServersState.servers = [
+      { id: "srv-first", oauth_status: "connected" },
+      { id: "srv-own-1", oauth_status: "connected" },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="mcp-add-done"
+        compactAssistant
+        parts={addAccountParts("mcp-5")}
+      />
+    ))
+    expect(screen.getByTestId("chat-mcp-connected")).toHaveTextContent(
+      "Descript is connected"
+    )
+  })
+
   it("never draws an MCP connect card from another tool", () => {
     render(() => (
       <MessagePartsRenderer

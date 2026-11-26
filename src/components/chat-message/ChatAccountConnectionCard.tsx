@@ -60,6 +60,11 @@ const ConnectorAccountActionSchema = z
       })
       .optional(),
   })
+  // An MCP card may carry any action: connect_mcp_server sends "connect" for
+  // a first sign-in, "reconnect" for a row whose sign-in expired and
+  // "add_account" for a second account. Each one signs in to the card's own
+  // server row (mcp.serverId), so one OAuth start serves all three; only the
+  // copy differs.
   .refine(
     (card) =>
       card.app.source === "mcp" ||
@@ -376,6 +381,12 @@ function NativeAccountButton(props: {
  * link does: the window opens inside the click, the backend returns the
  * authorization URL (DCR + PKCE + state stay on the backend), and the card
  * shows the result once the server list reports the server connected.
+ *
+ * "Connected" is about this card's own row, for every action. An add_account
+ * card never points at the person's already-connected row: the backend makes
+ * or reuses a separate, unfinished row for the second account
+ * (TestConnectMCPServerLifecyclePG). So that row reading connected means this
+ * card's sign-in finished, and the card must say so after a reload too.
  */
 function McpServerSignInButton(props: {
   serverId: string

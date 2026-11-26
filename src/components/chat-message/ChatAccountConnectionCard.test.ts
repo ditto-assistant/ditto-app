@@ -114,6 +114,17 @@ describe("parseConnectorAccountAction for MCP servers", () => {
     }
   })
 
+  it("accepts MCP reconnect and add_account cards for the card's own row", () => {
+    for (const action of ["reconnect", "add_account"] as const) {
+      const card = parseConnectorAccountAction(CONNECT_MCP_SERVER_TOOL, {
+        ...mcpConnect,
+        action,
+      })
+      expect(card?.action).toBe(action)
+      expect(card?.mcp?.serverId).toBe(card?.app.slug)
+    }
+  })
+
   it("rejects malformed MCP cards", () => {
     const bad = [
       // the server it signs in to must be the card's own
