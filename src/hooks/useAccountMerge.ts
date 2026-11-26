@@ -189,7 +189,9 @@ export interface RunAccountMergeVars {
   /** The account that keeps everything, when signed in on this device. */
   target: MergeSide | null
   /** How the request names the target. */
-  targetRef: { targetUid: string } | { targetEmail: string }
+  targetRef:
+    | { targetUid: string; targetEmail?: string }
+    | { targetEmail: string }
   /** The source account's email as the person typed it. */
   confirmEmail: string
   plan: MergePlan

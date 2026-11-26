@@ -139,6 +139,20 @@ export function mergeRefusal(
         t(msg("Ditto is still saving this account's latest memories")),
         t(msg("Wait a minute for them to finish saving, then try again."))
       )
+    case "account_merge_finishing":
+      return wait(
+        t(msg("A merge is still finishing")),
+        t(
+          msg(
+            "Wait for the account merge to finish before deleting this account."
+          )
+        )
+      )
+    case "account_merge_status_unavailable":
+      return refused(
+        t(msg("The merge went through, but its status couldn't be loaded")),
+        t(msg("Refresh the page to see the updated merge status."))
+      )
     case "space_merge_team_space":
       return refused(
         t(msg("Team Spaces can't be merged here")),
