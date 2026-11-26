@@ -13120,6 +13120,15 @@ html:not(.dark) .portal-scope .message-dialog button {
   grid-row: 1;
 }
 
+.product-shell .composer-trailing-group {
+  display: flex !important;
+  position: relative;
+  z-index: 2;
+  grid-column: 3;
+  grid-row: 1;
+  align-items: center;
+}
+
 .product-shell .composer-plus-slot {
   grid-column: 1;
 }

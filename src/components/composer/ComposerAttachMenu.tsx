@@ -247,10 +247,7 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           data-testid={props.testId ?? "composer-attach"}
           onPointerDown={vibrateLight}
         >
-          <Switch fallback={<BrandIcon name="chat-plus" />}>
-            <Match when={props.trigger === "plain-plus"}>
-              <BrandIcon name="plus" />
-            </Match>
+          <Switch fallback={<BrandIcon name="plus" />}>
             <Match when={props.trigger === "paperclip"}>
               <BrandIcon name="paperclip" size={18} />
             </Match>
