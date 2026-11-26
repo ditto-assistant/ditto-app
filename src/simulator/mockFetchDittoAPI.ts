@@ -7490,7 +7490,12 @@ const handleSimulatorRequest = (
         return {
           handled: true,
           status: 403,
-          body: { error: "handle required" },
+          body: {
+            status: 403,
+            message: "username required for public sharing",
+            code: "handle_required",
+            action: "update_settings",
+          },
         }
       }
 
