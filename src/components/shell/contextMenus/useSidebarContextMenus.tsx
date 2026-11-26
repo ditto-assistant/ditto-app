@@ -1,10 +1,16 @@
 import { useQueryClient } from "@tanstack/solid-query"
+import { ArrowRightLeft } from "lucide-solid"
 import { getOwner, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { type Session, SessionSchema } from "@/api/sessions"
+import {
+  canMoveChatAgent,
+  canWriteAgentSourceSpace,
+} from "@/components/agents/agentMoveMerge"
 import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
+import { openMoveAgentModal } from "@/components/agents/moveAgentModalState"
 import { BrandIcon } from "@/components/shell/Brand"
 import { APP_LABELS } from "@/components/shell/agentPane"
 import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
@@ -13,7 +19,7 @@ import {
   type ContextMenuEntry,
   useContextMenu,
 } from "@/components/ui/context-menu"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { isConnectedChatSession } from "@/hooks/useChatMemorySaving"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -73,22 +79,30 @@ export function useSidebarContextMenus() {
     threadsFolded: ReturnType<typeof useFeature>
     auth: ReturnType<typeof useAuth>
     activeKgID: ReturnType<typeof useActiveGraphKgID>
+    canWriteSpace: () => boolean
     queryClient: ReturnType<typeof useQueryClient>
   }
 
   let cachedDeps: ResolvedDeps | undefined
   const getDeps = (): ResolvedDeps => {
     if (cachedDeps) return cachedDeps
-    cachedDeps = runWithOwner(owner, () => ({
-      threads: useThreads(),
-      surfaces: useSurfaceCoordinator(),
-      modal: useModal(),
-      confirm: useConfirmationDialog(),
-      threadsFolded: useFeature(FLAG_FOLD_THREADS),
-      auth: useAuth(),
-      activeKgID: useActiveGraphKgID(),
-      queryClient: useQueryClient(),
-    }))
+    cachedDeps = runWithOwner(owner, () => {
+      const graphState =
+        typeof useActiveGraphState === "function"
+          ? useActiveGraphState()
+          : undefined
+      return {
+        threads: useThreads(),
+        surfaces: useSurfaceCoordinator(),
+        modal: useModal(),
+        confirm: useConfirmationDialog(),
+        threadsFolded: useFeature(FLAG_FOLD_THREADS),
+        auth: useAuth(),
+        activeKgID: useActiveGraphKgID(),
+        canWriteSpace: () => (graphState ? graphState().canWrite : true),
+        queryClient: useQueryClient(),
+      }
+    })
     return cachedDeps
   }
 
@@ -360,9 +374,18 @@ export function useSidebarContextMenus() {
       onShowHistory?: () => void
       onArchive?: () => void
       onNavigate?: () => void
+      onMoved?: () => void
     }
   ) => {
     const deps = getDeps()
+    const canWriteAgentSpace = () =>
+      canWriteAgentSourceSpace(
+        agent.kgId,
+        deps.activeKgID(),
+        deps.canWriteSpace(),
+        deps.queryClient,
+        deps.auth.user()?.uid
+      )
     const isMain = agent.kind === "main"
     const name = isMain
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
@@ -476,6 +499,29 @@ export function useSidebarContextMenus() {
         icon: () => <BrandIcon name="sliders" />,
         onSelect: () => editAgent(agent, name),
       },
+      ...(canMoveChatAgent(agent) && canWriteAgentSpace()
+        ? [
+            {
+              kind: "item" as const,
+              id: "move-agent-space",
+              label: t(msg("Move to another Space…")),
+              icon: () => <ArrowRightLeft class="h-4 w-4" />,
+              onSelect: () => {
+                if (!canWriteAgentSpace()) {
+                  toast.error(
+                    t(msg("You no longer have permission to move this agent."))
+                  )
+                  return
+                }
+                openMoveAgentModal(
+                  agent,
+                  agent.kgId ?? deps.activeKgID() ?? "",
+                  { onMoved: options?.onMoved ?? options?.onNavigate }
+                )
+              },
+            },
+          ]
+        : []),
       {
         kind: "item",
         id: "open-memory",

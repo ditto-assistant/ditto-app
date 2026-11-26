@@ -6,6 +6,8 @@ import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
 import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
 import { customizeAgentTarget } from "@/components/agents/customizeAgentModalState"
+import { MoveAgentModalHost } from "@/components/agents/MoveAgentDialog"
+import { moveAgentTarget } from "@/components/agents/moveAgentModalState"
 import { localHeaderSession } from "@/desktop/local-chat-state"
 import {
   createEffect,
@@ -912,6 +914,9 @@ export default function Shell(props: ShellProps) {
       <FileSuggestionsReviewDialog />
       <Show when={customizeAgentTarget()}>
         <CustomizeAgentModal />
+      </Show>
+      <Show when={moveAgentTarget()}>
+        <MoveAgentModalHost />
       </Show>
     </ShellNavigationContext>
   )
