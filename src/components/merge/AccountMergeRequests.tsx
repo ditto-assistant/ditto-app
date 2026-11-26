@@ -70,6 +70,11 @@ const rowButton = "min-h-11 md:min-h-9"
 /** The finish job gave up after the data moved; retrying it is safe. */
 const FINISH_FAILED = "finish_failed"
 
+// Tracks last observed "${status}:${stage}" per "${uid}:${requestId}" across
+// mounts so navigating away from Settings while a merge moves data still
+// triggers target-account cache invalidation when returning.
+const seenMergeRequestStates = new Map<string, string>()
+
 /**
  * One line naming what a request moves, from the summary the source saw:
  * "Moves here: Personal Space and Clients, plus $42.50 in credits."
@@ -118,25 +123,38 @@ function AccountMergeRequests() {
   )
 
   // Refresh all target-account caches (Spaces, memories, credits, files) if a
-  // background merge transitions into data_moved or completed via polling (in
-  // case a realtime WebSocket frame was missed).
-  const seenStates = new Map<string, string>()
+  // background merge transitions into data_moved or completed via polling
+  // (including across unmount/remount while the user visited another page).
   createEffect(
-    () => [queryData(requestsQuery)?.requests, reviewing()] as const,
-    ([list, open]) => {
+    () =>
+      [
+        auth.user()?.uid ?? "",
+        queryData(requestsQuery)?.requests,
+        reviewing(),
+      ] as const,
+    ([uid, list, open]) => {
       if (!list) return
+      const prefix = `${uid}:`
+      const activeKeys = new Set<string>()
       let shouldInvalidateAll = false
       for (const req of list) {
-        const key = `${req.status}:${req.stage}`
-        const prev = seenStates.get(req.id)
+        const entryKey = `${prefix}${req.id}`
+        activeKeys.add(entryKey)
+        const nextState = `${req.status}:${req.stage}`
+        const prev = seenMergeRequestStates.get(entryKey)
         if (
           prev !== undefined &&
-          prev !== key &&
+          prev !== nextState &&
           (req.stage === "data_moved" || req.status === "completed")
         ) {
           shouldInvalidateAll = true
         }
-        seenStates.set(req.id, key)
+        seenMergeRequestStates.set(entryKey, nextState)
+      }
+      for (const key of seenMergeRequestStates.keys()) {
+        if (key.startsWith(prefix) && !activeKeys.has(key)) {
+          seenMergeRequestStates.delete(key)
+        }
       }
       if (shouldInvalidateAll) {
         void invalidateAfterAccountMerge(queryClient)

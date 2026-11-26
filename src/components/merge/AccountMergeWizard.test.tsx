@@ -894,4 +894,29 @@ describe("AccountMergeWizard", () => {
     expect(notice).toHaveTextContent("Connection interrupted")
     expect(notice).not.toHaveTextContent("You're offline")
   })
+
+  it("keeps moved items visible when a merge fails after moving data", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({
+      ok: {
+        ...requestFor("running"),
+        status: "failed",
+        stage: "data_moved",
+        errorCode: "finish_failed",
+      },
+    })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-done-failed")).toBeInTheDocument()
+    )
+    expect(screen.getByTestId("merge-done-moved")).toHaveTextContent("$42.50")
+  })
 })

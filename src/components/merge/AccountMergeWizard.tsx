@@ -735,6 +735,7 @@ export function AccountMergeWizard(props: {
         if (req?.status === "running") return t(msg("Merge started"))
         if (req?.status === "cancelled")
           return t(msg("Merge request cancelled"))
+        if (req?.status === "expired") return t(msg("Merge request expired"))
         if (req?.status === "failed") return t(msg("The merge didn't finish"))
         return t(msg("Merge requested"))
       case "done":
@@ -1729,6 +1730,15 @@ function WaitingStep(props: {
             </T>
           </p>
         </Match>
+        <Match when={status() === "expired"}>
+          <p class="text-sm text-foreground">
+            <T>
+              This merge request expired and can no longer be approved. Nothing
+              was moved and <Var name="source">{props.sourceEmail}</Var> was not
+              changed.
+            </T>
+          </p>
+        </Match>
         <Match when={status() === "failed"}>
           <p class="text-sm text-foreground">
             <T>
@@ -1822,14 +1832,25 @@ function DoneStep(props: {
       <Show
         when={!failed()}
         fallback={
-          <div
-            role="alert"
-            class="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
-            data-testid="merge-done-failed"
-          >
-            <p class="font-medium text-foreground">{failureSummary()?.title}</p>
-            <p class="text-muted-foreground">{failureSummary()?.message}</p>
-          </div>
+          <>
+            <div
+              role="alert"
+              class="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
+              data-testid="merge-done-failed"
+            >
+              <p class="font-medium text-foreground">
+                {failureSummary()?.title}
+              </p>
+              <p class="text-muted-foreground">{failureSummary()?.message}</p>
+            </div>
+            <Show when={movedItems().length > 0}>
+              <ReviewList
+                title={<T>Moved</T>}
+                items={movedItems()}
+                testId="merge-done-moved"
+              />
+            </Show>
+          </>
         }
       >
         <p class="text-sm text-foreground" role="status">

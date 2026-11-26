@@ -237,4 +237,30 @@ describe("AccountMergeRequests", () => {
     expect(notice).toHaveTextContent("Connection interrupted")
     expect(notice).not.toHaveTextContent("You're offline")
   })
+
+  it("invalidates target caches even if a running merge completes while unmounted", () => {
+    state.requests = [
+      makeRequest({
+        id: "req-remount",
+        status: "running",
+        stage: "",
+        role: "target",
+        completedAt: undefined,
+      }),
+    ]
+    const first = renderRequests()
+    expect(state.invalidateAfterAccountMerge).not.toHaveBeenCalled()
+    first.unmount()
+
+    state.requests = [
+      makeRequest({
+        id: "req-remount",
+        status: "completed",
+        stage: "deletion_requested",
+        role: "target",
+      }),
+    ]
+    renderRequests()
+    expect(state.invalidateAfterAccountMerge).toHaveBeenCalledTimes(1)
+  })
 })
