@@ -10018,7 +10018,9 @@ export default function SendMessage(props: SendMessageProps) {
                                 data-testid="composer-interrupt-cue"
                                 class="composer-interrupt-cue inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors"
                                 aria-label={t(
-                                  msg("Interrupt current response")
+                                  msg(
+                                    "Focus composer to type a message to interrupt and redirect"
+                                  )
                                 )}
                                 onClick={() => {
                                   textAreaRef?.focus()
@@ -10118,7 +10120,7 @@ export default function SendMessage(props: SendMessageProps) {
                                                       "Interrupt and redirect"
                                                     )
                                                   )
-                                                : "Send message"
+                                                : t(msg("Send message"))
                                 }
                                 class={cn(
                                   "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",

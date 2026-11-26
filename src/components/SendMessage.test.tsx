@@ -6355,7 +6355,10 @@ describe("SendMessage", () => {
         "Type to interrupt or redirect..."
       )
       const cue = screen.getByTestId("composer-interrupt-cue")
-      expect(cue).toHaveAttribute("aria-label", "Interrupt current response")
+      expect(cue).toHaveAttribute(
+        "aria-label",
+        "Focus composer to type a message to interrupt and redirect"
+      )
       expect(within(cue).getByText("Interrupt")).toBeInTheDocument()
       expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
     })
