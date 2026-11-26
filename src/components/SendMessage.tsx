@@ -2549,7 +2549,9 @@ export default function SendMessage(props: SendMessageProps) {
   )
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.
-  const savedWorkflows = useRecipesList({ enabled: contextPickerActive })
+  const workflowPickerActive = () =>
+    mentionActive() && !codeChromeActive() && !temporaryComposerActive()
+  const savedWorkflows = useRecipesList({ enabled: workflowPickerActive })
   const githubRepos = useGitHubRepos({ enabled: contextPickerActive })
   const githubStatus = useGitHubStatus({ enabled: contextPickerActive })
   const googleStatus = useGoogleStatus({ enabled: contextPickerActive })
@@ -2824,6 +2826,7 @@ export default function SendMessage(props: SendMessageProps) {
     // sending starts it in this chat. Not in Code mode or a temporary chat:
     // a prompt there goes to a code task, or is sent as plain text with no
     // mentions, and neither runs a workflow.
+    void savedWorkflows.dataUpdatedAt
     const workflows: MentionOption[] =
       savedWorkflows.status !== "success" ||
       codeChromeActive() ||
@@ -2859,46 +2862,53 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const mentionFiltered = createMemo(() => {
-    if (skillPickerActive()) {
-      if (
-        skillCatalog.status !== "success" ||
-        threadPolicyPending() ||
-        skillPolicyError()
-      )
-        return []
-      const allowed = activeAllowedTools()
-      if (allowed?.length && !allowed.includes("get_skill")) return []
-      const view = untrackedQueryData(skillCatalog)
-      // Personal Main uses an empty request alias; the server returns its
-      // concrete graph ID. Query keys already bind results to the account,
-      // requested graph and owning target. Compare concrete IDs only.
-      const requestedKg = activeKgID() ?? ""
-      if (!view || (requestedKg && view.scope.kgId !== requestedKg)) return []
-      const q = mentionQuery().toLowerCase()
-      return view.skills
-        .filter(
-          (skill) =>
-            skill.enabled &&
-            (!q ||
-              skill.name.toLowerCase().includes(q) ||
-              skill.description.toLowerCase().includes(q))
-        )
-        .map(
-          (skill): MentionOption => ({
-            key: `skill:${skill.name}`,
-            kind: "artifact",
-            label: `/${skill.name}`,
-            detail: skill.description,
-            token: `/${skill.name} `,
-          })
-        )
-    }
     const q = mentionQuery().trim().toLowerCase()
     const matches = (item: MentionOption) =>
       !q ||
       item.label.toLowerCase().includes(q) ||
       item.detail.toLowerCase().includes(q) ||
       item.token.slice(1).toLowerCase().includes(q)
+    if (skillPickerActive()) {
+      if (threadPolicyPending() || skillPolicyError()) return []
+      const allowed = activeAllowedTools()
+      const skillsAllowed = !allowed?.length || allowed.includes("get_skill")
+      const view =
+        skillsAllowed && skillCatalog.status === "success"
+          ? untrackedQueryData(skillCatalog)
+          : undefined
+      // Personal Main uses an empty request alias; the server returns its
+      // concrete graph ID. Query keys already bind results to the account,
+      // requested graph and owning target. Compare concrete IDs only.
+      const requestedKg = activeKgID() ?? ""
+      const skills: MentionOption[] =
+        !view || (requestedKg && view.scope.kgId !== requestedKg)
+          ? []
+          : view.skills
+              .filter(
+                (skill) =>
+                  skill.enabled &&
+                  (!q ||
+                    skill.name.toLowerCase().includes(q) ||
+                    skill.description.toLowerCase().includes(q))
+              )
+              .map(
+                (skill): MentionOption => ({
+                  key: `skill:${skill.name}`,
+                  kind: "skill",
+                  label: `/${skill.name}`,
+                  detail: skill.description,
+                  token: `/${skill.name} `,
+                })
+              )
+      const workflows = mentionItems().filter(
+        (item) =>
+          item.kind === "workflow" &&
+          (!q ||
+            item.label.toLowerCase().includes(q) ||
+            item.detail.toLowerCase().includes(q))
+      )
+      return [...skills, ...workflows]
+    }
     const maxPerGroup = q ? 6 : 4
     const kinds: MentionOption["kind"][] = [
       // Connected apps come first, including when files or workflows also match.
@@ -2974,6 +2984,13 @@ export default function SendMessage(props: SendMessageProps) {
     })
   })
 
+  createEffect(
+    () => mentionFiltered().length,
+    (count) => {
+      setMentionIndex((index) => (count === 0 ? 0 : Math.min(index, count - 1)))
+    }
+  )
+
   const contextMentionsForMessage = (
     value: string,
     selectedMentions = composerMentions(),
@@ -3039,7 +3056,7 @@ export default function SendMessage(props: SendMessageProps) {
     const replacementLength = mentionOpenedFromMenu()
       ? 0
       : skillPickerActive()
-        ? (msg.slice(start).match(/^\/[a-z0-9-]*/)?.[0].length ?? 1)
+        ? (msg.slice(start).match(/^\/[^\s/]*/)?.[0].length ?? 1)
         : mentionQuery().length + 1 // +1 for @
     const after = msg.slice(start + replacementLength)
     const insertedToken = item.contextMention
@@ -3063,6 +3080,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Apply the controlled value before placing the caret during a touch gesture.
     flush()
     setMentionActive(false)
+    setSkillPickerActive(false)
     setMentionQuery("")
     setMentionOpenedFromMenu(false)
     if (isPhoneComposer()) {
@@ -3092,6 +3110,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const closeMobileMentionMenu = () => {
     setMentionActive(false)
+    setSkillPickerActive(false)
     setMentionQuery("")
     setMentionIndex(0)
     setMentionOpenedFromMenu(false)
@@ -7451,9 +7470,9 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
-    // A skill command starts the message. Arguments remain plain user text.
+    // A slash command starts the message (skills or saved workflows). Arguments remain plain user text.
     const cursor = e.currentTarget.selectionStart ?? val.length
-    const command = val.slice(0, cursor).match(/^\s*\/([a-z0-9-]*)$/)
+    const command = val.slice(0, cursor).match(/^\s*\/([^\s/]*)$/)
     if (command && !codeChromeActive()) {
       setSkillPickerActive(true)
       setMentionActive(true)
@@ -8911,13 +8930,17 @@ export default function SendMessage(props: SendMessageProps) {
                     skillMode={skillPickerActive()}
                     filesError={
                       skillPickerActive()
-                        ? skillCatalog.isError || skillPolicyError()
+                        ? skillCatalog.isError ||
+                          savedWorkflows.isError ||
+                          skillPolicyError()
                         : mentionFiles.isError
                     }
                     isLoading={
                       skillPickerActive()
                         ? !skillPolicyError() &&
-                          (skillCatalog.isPending || threadPolicyPending())
+                          (skillCatalog.isPending ||
+                            savedWorkflows.isPending ||
+                            threadPolicyPending())
                         : githubRepos.isPending ||
                           mcpServers.isPending ||
                           composioApps.isPending ||
@@ -8926,6 +8949,7 @@ export default function SendMessage(props: SendMessageProps) {
                     onRetryFiles={() => {
                       if (skillPickerActive()) {
                         void skillCatalog.refetch()
+                        void savedWorkflows.refetch()
                         if (pendingAgentThread()) {
                           void pendingSkillAgent.refetch()
                         }
