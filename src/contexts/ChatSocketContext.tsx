@@ -53,6 +53,10 @@ import type { ChatSidebarList } from "@/api/chatSidebar"
 import type { ConnectorMessagesPage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  ACCOUNT_MERGE_REQUESTS_KEY,
+  invalidateAfterAccountMerge,
+} from "@/hooks/useAccountMerge"
 import { msg, useT } from "@/i18n"
 import {
   fileErrorNotification,
@@ -219,6 +223,36 @@ export function applyConnectorRealtimeEvent(
   }
   if (event.topic !== userTopic(uid)) return false
   publishConnectorProjectionUpdated()
+  return true
+}
+
+/**
+ * Apply account-merge realtime frames on the user's own topic (DITTO-3163).
+ * Pending requests, approvals, stage advances, cancellations and failures
+ * refresh the active Merge requests query immediately without a manual reload;
+ * once data has moved (stage === "data_moved") or the merge completes, all
+ * target-account caches (Spaces, memories, files, credits) invalidate too.
+ */
+export function applyAccountMergeRealtimeEvent(
+  event: ChatSocketEvent,
+  uid: string,
+  queryClient: Pick<QueryClient, "invalidateQueries">
+): boolean {
+  if (event.type !== "account_merge.updated") return false
+  if (event.topic !== userTopic(uid)) return false
+  const payload =
+    event.data && typeof event.data === "object" && !Array.isArray(event.data)
+      ? (event.data as Record<string, unknown>)
+      : undefined
+  const status = typeof payload?.status === "string" ? payload.status : ""
+  const stage = typeof payload?.stage === "string" ? payload.stage : ""
+  if (stage === "data_moved" || status === "completed") {
+    void invalidateAfterAccountMerge(queryClient as QueryClient)
+  } else {
+    void queryClient.invalidateQueries({
+      queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+    })
+  }
   return true
 }
 
@@ -526,6 +560,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
 
+        if (applyAccountMergeRealtimeEvent(event, uid, queryClient)) {
+          return
+        }
+
         // Normal connector events carry committed canonical rows; merge them
         // directly into already-hydrated message caches so live traffic needs no
         // REST GET. Initial history, an old-server event, an oversized payload,
@@ -536,7 +574,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         const ownUserSubscriptionReady =
           event.type === "subscribed" && event.topic === userTopic(uid)
         if (ownUserSubscriptionReady && connectorUserTopicHydrated) return
-        if (ownUserSubscriptionReady) connectorUserTopicHydrated = true
+        if (ownUserSubscriptionReady) {
+          connectorUserTopicHydrated = true
+          // Catch up any merge request created or updated while disconnected.
+          void queryClient.invalidateQueries({
+            queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+            refetchType: "active",
+          })
+        }
 
         // Connector events have their own serialized invalidation queue. Do not
         // route their sessions refresh through the 1.5s queued-turn debounce:

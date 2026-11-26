@@ -1,12 +1,21 @@
 /// <reference lib="dom" />
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AccountMergeRequest } from "@/api/accountMerge"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 const state = vi.hoisted(() => ({
   requests: [] as AccountMergeRequest[],
+  approveMutate: vi.fn(),
+  invalidateAfterAccountMerge: vi.fn(async () => {}),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -16,18 +25,21 @@ vi.mock("@/hooks/useAuth", () => ({
       email: "hello@simplish.ai",
       displayName: "Christian",
     }),
+    accountSessions: () => [],
+    removeAccount: vi.fn(async () => {}),
   }),
 }))
 
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => ({
-    data: [],
+    data: { knowledgeGraphs: [] },
     isSuccess: true,
     isError: false,
   }),
 }))
 
-vi.mock("@/hooks/useAccountMerge", () => ({
+vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useAccountMerge")>()),
   useAccountMergeRequests: () => ({
     get data() {
       return { requests: state.requests }
@@ -35,9 +47,13 @@ vi.mock("@/hooks/useAccountMerge", () => ({
     isSuccess: true,
     isError: false,
   }),
-  useApproveAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
+  useApproveAccountMerge: () => ({
+    isPending: false,
+    mutate: state.approveMutate,
+  }),
   useCancelAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
   useRetryAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
+  invalidateAfterAccountMerge: state.invalidateAfterAccountMerge,
 }))
 
 vi.mock("@/lib/errors", async (importOriginal) => ({
@@ -78,6 +94,8 @@ function renderRequests() {
 
 beforeEach(() => {
   state.requests = []
+  state.approveMutate.mockReset()
+  state.invalidateAfterAccountMerge.mockClear()
 })
 
 afterEach(() => {
@@ -160,5 +178,63 @@ describe("AccountMergeRequests", () => {
         /Spaces and credits are already in the other account\. Try again to finish copying files and deleting christian@gmail\.com\./
       )
     ).toBeInTheDocument()
+  })
+
+  it("distinguishes background execution (stage '') from file-copy finishing and pre-move failures", () => {
+    state.requests = [
+      makeRequest({
+        id: "req-exec",
+        status: "running",
+        stage: "",
+        role: "target",
+        completedAt: undefined,
+      }),
+      makeRequest({
+        id: "req-failed-pre",
+        status: "failed",
+        stage: "",
+        errorCode: "account_merge_failed",
+        role: "target",
+        completedAt: undefined,
+      }),
+    ]
+    renderRequests()
+    expect(screen.getByText("Merging accounts")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /Moving Spaces, memories and credits from christian@gmail\.com/
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByText("The merge didn't go through")).toBeInTheDocument()
+    expect(screen.getByText(/Nothing was moved\./)).toBeInTheDocument()
+    expect(screen.queryByTestId("merge-retry")).toBeNull()
+  })
+
+  it("shows an inline Connection interrupted notice inside ApproveMergeDialog on network drop while online", async () => {
+    state.requests = [
+      makeRequest({
+        id: "req-pending",
+        status: "pending",
+        stage: "",
+        role: "target",
+        completedAt: undefined,
+      }),
+    ]
+    state.approveMutate.mockRejectedValue(new TypeError("Failed to fetch"))
+
+    renderRequests()
+    await fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    flush()
+    await fireEvent.input(screen.getByTestId("approve-merge-email"), {
+      target: { value: "christian@gmail.com" },
+    })
+    flush()
+    await fireEvent.click(screen.getByTestId("approve-merge-submit"))
+
+    const notice = await waitFor(() =>
+      screen.getByTestId("approve-merge-notice")
+    )
+    expect(notice).toHaveTextContent("Connection interrupted")
+    expect(notice).not.toHaveTextContent("You're offline")
   })
 })

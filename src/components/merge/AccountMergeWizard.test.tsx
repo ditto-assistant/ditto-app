@@ -103,6 +103,11 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
     isError: false,
     isRefetchError: false,
   }),
+  useAccountMergeRequests: () => ({
+    data: { requests: [] },
+    isSuccess: true,
+    isError: false,
+  }),
 }))
 // The real dialog stack, not a stand-in: the "Delete …?" confirmation has to
 // win the top drawer from the open wizard, which a mocked Dialog cannot show
@@ -844,5 +849,49 @@ describe("AccountMergeWizard", () => {
       targetUid: ME.uid,
       targetEmail: ME.email,
     })
+  })
+
+  it("shows planned items under Moving when async approve returns stage '' without result", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({
+      ok: {
+        ...requestFor("running"),
+        stage: "",
+        result: undefined,
+      },
+    })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-done")).toBeInTheDocument()
+    )
+    expect(screen.getByTestId("merge-done-moving")).toHaveTextContent(
+      "Personal Space"
+    )
+    expect(screen.queryByTestId("merge-done-moved")).toBeNull()
+  })
+
+  it("shows Connection interrupted instead of You're offline on fetch failure while online", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ err: new TypeError("Failed to fetch") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    const notice = await screen.findByTestId("merge-run-notice")
+    expect(notice).toHaveTextContent("Connection interrupted")
+    expect(notice).not.toHaveTextContent("You're offline")
   })
 })

@@ -16,6 +16,7 @@ import {
   type AccessibleKnowledgeGraph,
   AccessibleKnowledgeGraphsResponseSchema,
 } from "@/api/accessibleKnowledgeGraphs"
+import { chatSocketConnected } from "@/api/chatSocket"
 import { msg, useT } from "@/i18n"
 import { type MergeRunOutcome, runAccountMerge } from "@/lib/accountMerge"
 import { notifyError, toUserFacingError } from "@/lib/errors"
@@ -23,12 +24,30 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import type { Result } from "@/types/common"
-import { getErrorCode } from "@/types/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 
-const ACCOUNT_MERGE_REQUESTS_KEY = "accountMergeRequests"
+export const ACCOUNT_MERGE_REQUESTS_KEY = "accountMergeRequests"
 const PREVIEW_KEY = "accountMergePreview"
 const TARGET_SPACES_KEY = "accountMergeTargetSpaces"
 const WHERE = "Settings › Account › Merge accounts"
+
+const FETCH_NETWORK_PATTERN =
+  /failed to fetch|networkerror|load failed|network request failed/i
+
+/**
+ * True when a merge request dropped at the network/proxy layer while the
+ * browser still reports an online connection (e.g. a gateway interruption).
+ * Avoids falsely claiming "You're offline" when the user is online.
+ */
+export function isMergeConnectionInterrupted(error: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return false
+  }
+  if (getErrorCode(error) || getErrorStatus(error) !== undefined) {
+    return false
+  }
+  return error instanceof Error && FETCH_NETWORK_PATTERN.test(error.message)
+}
 
 function unwrap<T>(result: Result<T>): T {
   if (result.err) throw result.err
@@ -42,18 +61,27 @@ export interface MergeSide {
 }
 
 /** Live and recent merge requests this account is part of. */
-export function useAccountMergeRequests() {
+export function useAccountMergeRequests(options?: {
+  enabled?: boolean | Accessor<boolean>
+}) {
   return useDittoQuery({
     queryKey: ACCOUNT_MERGE_REQUESTS_KEY,
     url: ACCOUNT_MERGE_PATH,
     schema: AccountMergeRequestsSchema,
+    enabled: options?.enabled,
     staleTime: 15 * 1000,
-    // While files copy and the source is deleted, the request moves on its
-    // own; poll so "Finishing" turns into "Merged" without a reload.
-    refetchInterval: (query) =>
-      query.state.data?.requests.some((r) => r.status === "running")
-        ? 5000
-        : false,
+    refetchOnWindowFocus: true,
+    refetchOnMount: true,
+    // Realtime updates arrive over the user's ChatSocket topic
+    // ("account_merge.updated"). Keep a lightweight fallback poll while Merge
+    // settings are open so incoming approvals and background progress appear
+    // without a manual refresh even if a socket frame was missed.
+    refetchInterval: (query) => {
+      if (query.state.data?.requests.some((r) => r.status === "running")) {
+        return 3_000
+      }
+      return chatSocketConnected() ? 10_000 : 5_000
+    },
   })
 }
 
@@ -121,7 +149,7 @@ export function useMergeTargetSpaces(target: Accessor<MergeSide | null>) {
  * misses one (DITTO-2945: the Files list kept its pre-merge contents).
  * Invalidating marks every query stale; only the ones on screen refetch now.
  */
-async function invalidateAfterAccountMerge(
+export async function invalidateAfterAccountMerge(
   queryClient: ReturnType<typeof useQueryClient>
 ): Promise<void> {
   // Except the preview: it reads as the account that was just merged away,
@@ -132,8 +160,9 @@ async function invalidateAfterAccountMerge(
 }
 
 /**
- * Approve an incoming request as the target (the active account). The
- * backend moves everything in one transaction; a refusal changes nothing.
+ * Approve an incoming request as the target (the active account). The backend
+ * runs prechecks and queues the move in a worker so approval answers quickly
+ * without hitting gateway timeouts; a refusal changes nothing.
  */
 export function useApproveAccountMerge() {
   const t = useT()
@@ -145,10 +174,29 @@ export function useApproveAccountMerge() {
   >(() => ({
     mutationFn: async ({ id, confirmEmail }) =>
       unwrap(await approveAccountMerge(undefined, id, confirmEmail)),
-    onSuccess: async () => {
-      await invalidateAfterAccountMerge(queryClient)
+    onSuccess: async (approved) => {
+      if (approved.stage !== "" || approved.status === "completed") {
+        await invalidateAfterAccountMerge(queryClient)
+        return
+      }
+      await queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+      })
     },
     onError: (error) => {
+      void queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+      })
+      if (isMergeConnectionInterrupted(error)) {
+        toast.error(t(msg("Connection interrupted")), {
+          description: t(
+            msg(
+              "We couldn't confirm whether the merge started. Check Merge requests before trying again."
+            )
+          ),
+        })
+        return
+      }
       notifyError(error, t, {
         operation: t(msg("Couldn't merge the accounts")),
         where: WHERE,
@@ -226,13 +274,32 @@ export function useRunAccountMerge() {
       }),
     onSuccess: async (outcome) => {
       if (outcome.ok && outcome.outcome === "merged") {
-        await invalidateAfterAccountMerge(queryClient)
+        if (
+          outcome.request?.stage !== "" ||
+          outcome.request?.status === "completed"
+        ) {
+          await invalidateAfterAccountMerge(queryClient)
+          return
+        }
+        await queryClient.invalidateQueries({
+          queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+        })
         return
       }
       await queryClient.invalidateQueries({
         queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
       })
       if (!outcome.ok) {
+        if (isMergeConnectionInterrupted(outcome.error)) {
+          toast.error(t(msg("Connection interrupted")), {
+            description: t(
+              msg(
+                "We couldn't confirm whether that went through. Check Merge requests before trying again."
+              )
+            ),
+          })
+          return
+        }
         const statusUnavailable =
           getErrorCode(outcome.error) === "account_merge_status_unavailable"
         notifyError(outcome.error, t, {
@@ -251,6 +318,19 @@ export function useRunAccountMerge() {
     // A request that threw rather than answering (offline, a crash in the
     // client) is reported too.
     onError: (error) => {
+      void queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+      })
+      if (isMergeConnectionInterrupted(error)) {
+        toast.error(t(msg("Connection interrupted")), {
+          description: t(
+            msg(
+              "We couldn't confirm whether that went through. Check Merge requests before trying again."
+            )
+          ),
+        })
+        return
+      }
       notifyError(error, t, {
         operation: t(msg("Couldn't merge the accounts")),
         where: WHERE,

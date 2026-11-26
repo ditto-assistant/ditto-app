@@ -111,6 +111,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "prompt.status",
   "compaction.status",
   "background.task.status",
+  "account_merge.updated",
   "connector.messages.updated",
   "connector.threads.updated",
   "connector.connection.updated",
