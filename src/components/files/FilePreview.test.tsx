@@ -3090,6 +3090,83 @@ describe("FilePreview", () => {
     expect(screen.queryByText("Claim your Ditto handle")).toBeNull()
   })
 
+  it("resets specific-friend sharing when the preview switches to another artifact", async () => {
+    const secondArtifact = {
+      ...artifact,
+      id: "artifact-2",
+      path: "notes/other.md",
+      title: "Other note",
+      revision: 1,
+    } as AgentArtifact
+    const [currentTarget, setCurrentTarget] = createSignal({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      artifact,
+    })
+    const [shareState, setShareState] = createSignal<unknown>({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      shareId: "share-a",
+      published: true,
+      visibility: "shared",
+      publicUrl: "https://share.example.test/s/share-a",
+    })
+    const shareDescriptor = Object.getOwnPropertyDescriptor(mocks.share, "data")
+    Object.defineProperty(mocks.share, "data", {
+      configurable: true,
+      get: () => shareState(),
+    })
+
+    try {
+      render(() => (
+        <FilePreview target={currentTarget()} onBack={vi.fn()} focusDocument />
+      ))
+
+      await fireEvent.click(screen.getByRole("button", { name: "Share" }))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^Specific people/ })
+      )
+      expect(
+        screen.getByText("Only the friends you select can open this file.")
+      ).toBeVisible()
+
+      mocks.read = {
+        data: { artifact: secondArtifact, content: "# Other", revision: 1 },
+        isPending: false,
+        isLoading: false,
+        isError: false,
+      }
+      setShareState({
+        artifactId: secondArtifact.id,
+        agentId: secondArtifact.agentId,
+        shareId: "",
+        published: false,
+        visibility: "",
+        publicUrl: "",
+      })
+      setCurrentTarget({
+        artifactId: secondArtifact.id,
+        agentId: secondArtifact.agentId,
+        artifact: secondArtifact,
+      })
+      flush()
+
+      await waitFor(() => {
+        expect(
+          screen.queryByText("Only the friends you select can open this file.")
+        ).toBeNull()
+      })
+      expect(screen.getByRole("button", { name: /^Private/ })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      )
+    } finally {
+      if (shareDescriptor) {
+        Object.defineProperty(mocks.share, "data", shareDescriptor)
+      }
+    }
+  })
+
   it("hides Friends visibility on company graphs", async () => {
     mocks.activeGraphAccessor.mockReturnValue({
       ready: true,

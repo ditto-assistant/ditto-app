@@ -2433,6 +2433,19 @@ function FileShare(props: {
     if (copiedTimer !== undefined) window.clearTimeout(copiedTimer)
   })
 
+  // Switching the preview to another artifact must never reuse the previous
+  // artifact's specific-share state, pending handle prompt, or errors.
+  createEffect(
+    () => [props.artifact.agentId, props.artifact.id] as const,
+    () => {
+      setSpecificOpen(false)
+      setSpecificShareId("")
+      setPendingHandleVisibility(null)
+      setShareError("")
+      setCopiedLink(false)
+    }
+  )
+
   onSettled(() => {
     const handleResize = () => props.onUpdateAnchor()
     window.addEventListener("resize", handleResize)
@@ -2739,9 +2752,15 @@ function FileShare(props: {
                 }}
               />
             </Match>
-            <Match when={specificOpen()}>
+            <Match
+              when={
+                specificOpen() &&
+                !!share()?.shareId &&
+                specificShareId() === share()?.shareId
+              }
+            >
               <SpecificFriendsShare
-                shareId={specificShareId() || share()?.shareId || ""}
+                shareId={share()?.shareId || ""}
                 publicUrl={share()?.publicUrl || ""}
                 onCopyLink={(url) => void copyShareLink(url)}
                 copiedLink={copiedLink()}
