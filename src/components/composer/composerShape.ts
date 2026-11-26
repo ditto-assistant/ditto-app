@@ -163,9 +163,10 @@ export function estimateCompactInlineSlotWidth(
   composerOuterWidth: number,
   hasMicButton: boolean
 ): number {
-  // 44px leading (+) + 44px primary action + optional 44px mic + paddings/gaps.
+  // 44px leading (+) + 44px primary action + optional 44px mic, plus compact
+  // grid chrome (8px horizontal padding + 2px border + two 2px column gaps = 14px).
   const controlsWidth = hasMicButton ? 44 * 3 : 44 * 2
-  const chromePadding = 28
+  const chromePadding = 14
   return Math.max(
     COMPOSER_MIN_COMPACT_SLOT_PX,
     composerOuterWidth - controlsWidth - chromePadding

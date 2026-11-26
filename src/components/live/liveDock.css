@@ -59,7 +59,7 @@
   .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button {
   background: var(--composer-agent-bg, var(--app-ink)) !important;
-  color: var(--composer-agent-ink, var(--app-surface)) !important;
+  color: var(--composer-agent-ink, var(--app-surface, var(--app-bg))) !important;
   opacity: 1 !important;
 }
 

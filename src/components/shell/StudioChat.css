@@ -539,7 +539,7 @@ html:is(.dark, :not(.dark))
   button.composer-primary-action-button:not(.composer-stop-button) {
   background: var(--composer-agent-bg, var(--app-ink)) !important;
   background-clip: padding-box !important;
-  color: var(--composer-agent-ink, var(--app-surface)) !important;
+  color: var(--composer-agent-ink, var(--app-surface, var(--app-bg))) !important;
 }
 
 html:is(.dark, :not(.dark))
@@ -635,11 +635,39 @@ html:is(.dark, :not(.dark))
 @media (prefers-reduced-motion: reduce) {
   html:is(.dark, :not(.dark))
     .product-shell.product-shell
+    .composer-form-body:not([data-v2-composer-layout="blocked"]) {
+    transition: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
     .composer-form-body
     .composer-send-slot
     button
     > :is(.brand-icon, svg) {
     animation: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell.product-shell
+    .composer-form-body.composer-form-body.composer-form-body
+    :is(
+      .composer-plus-slot button,
+      .composer-dictation-button,
+      .composer-send-slot button
+    ) {
+    transition: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell.product-shell
+    .composer-form-body.composer-form-body.composer-form-body
+    :is(
+      .composer-plus-slot button,
+      .composer-dictation-button,
+      .composer-send-slot button
+    ):active {
+    transform: none !important;
   }
 }
 
@@ -697,7 +725,7 @@ html:is(.dark, :not(.dark))
   border-radius: 9999px !important;
   padding: 0 14px !important;
   background: var(--composer-agent-bg, var(--app-ink)) !important;
-  color: var(--composer-agent-ink, var(--app-surface)) !important;
+  color: var(--composer-agent-ink, var(--app-surface, var(--app-bg))) !important;
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1;
@@ -716,7 +744,7 @@ html:is(.dark, :not(.dark))
     --composer-agent-bg-hover,
     color-mix(in srgb, var(--app-ink) 88%, var(--app-surface))
   ) !important;
-  color: var(--composer-agent-ink, var(--app-surface)) !important;
+  color: var(--composer-agent-ink, var(--app-surface, var(--app-bg))) !important;
 }
 
 html:is(.dark, :not(.dark))

@@ -128,8 +128,8 @@ describe("composerShape", () => {
   it("estimates compact inline slot widths with and without a mic button", () => {
     const withMic = estimateCompactInlineSlotWidth(358, true)
     const withoutMic = estimateCompactInlineSlotWidth(358, false)
+    expect(withMic).toBe(212)
     expect(withoutMic - withMic).toBe(44)
-    expect(withMic).toBeGreaterThan(150)
   })
 
   it("falls back cleanly when measuring text width without canvas", () => {
