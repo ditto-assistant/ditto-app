@@ -17,6 +17,11 @@ import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { resetInstantStartAutoForTests } from "@/lib/desktopInstantStart"
 import { toast } from "@/lib/toast"
 
+vi.mock("@/lib/verificationEmail", () => ({
+  sendBrandedVerificationEmail: (...args: unknown[]) =>
+    mocks.sendEmailVerification(...args),
+}))
+
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
   resolve(repoRoot, "src/components/shell/auth.css"),
@@ -878,6 +883,57 @@ describe("Login", () => {
     ).toBeInTheDocument()
   })
 
+  it.each(["auth/network-request-failed", "auth/too-many-requests"])(
+    "preserves the created account when verification mail fails (%s)",
+    async (code) => {
+      mocks.sendEmailVerification.mockRejectedValueOnce(
+        new FirebaseError(code, "Email unavailable", {
+          retryAfterSeconds: 7200,
+        })
+      )
+      render(() => <Login />)
+      fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Use a password instead" })
+      )
+      flush()
+      fillInput("First Name", "New")
+      fillInput("Last Name", "User")
+      fillInput("Email", "new@example.com")
+      fillInput("Password", "secret123")
+      fillInput("Confirm password", "secret123")
+      fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+      flush()
+      expect(
+        await screen.findByRole("heading", { name: "Account created" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getAllByText(/Your account was created, but we couldn't send/)
+          .length
+      ).toBeGreaterThan(0)
+      expect(mocks.createUser).toHaveBeenCalledOnce()
+      expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledOnce()
+      if (code === "auth/too-many-requests") {
+        expect(
+          screen.getAllByText(/Try again once the resend option is available/)
+            .length
+        ).toBeGreaterThan(0)
+        expect(
+          screen.getByRole("button", { name: "Try again later" })
+        ).toBeDisabled()
+      } else {
+        expect(
+          screen.getByRole("button", { name: "Resend email" })
+        ).toBeEnabled()
+      }
+    }
+  )
+
   it("shows a verification screen after email signup instead of opening terms", async () => {
     render(() => <Login />)
 
@@ -933,10 +989,7 @@ describe("Login", () => {
       screen.queryByRole("dialog", { name: "Terms of Service" })
     ).not.toBeInTheDocument()
     expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
-    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(mocks.authUser, {
-      url: `${window.location.origin}/login`,
-      handleCodeInApp: false,
-    })
+    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(mocks.authUser)
     expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith(
       expect.anything(),
       "new@example.com",
