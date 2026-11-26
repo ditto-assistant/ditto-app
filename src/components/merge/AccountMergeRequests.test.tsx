@@ -208,6 +208,14 @@ describe("AccountMergeRequests", () => {
         completedAt: undefined,
       }),
       makeRequest({
+        id: "req-failed-enc",
+        status: "failed",
+        stage: "",
+        errorCode: "account_merge_encryption_unavailable",
+        role: "target",
+        completedAt: undefined,
+      }),
+      makeRequest({
         id: "req-failed-blocked",
         status: "failed",
         stage: "",
@@ -226,8 +234,9 @@ describe("AccountMergeRequests", () => {
     expect(screen.getByText("The merge didn't go through")).toBeInTheDocument()
     expect(screen.getByText(/Nothing was moved\./)).toBeInTheDocument()
     const retryButtons = screen.getAllByTestId("merge-retry")
-    expect(retryButtons).toHaveLength(1)
+    expect(retryButtons).toHaveLength(2)
     expect(retryButtons[0]).toHaveTextContent("Try again")
+    expect(retryButtons[1]).toHaveTextContent("Try again")
   })
 
   it("shows an inline Connection interrupted notice inside ApproveMergeDialog on network drop while online", async () => {
@@ -338,7 +347,7 @@ describe("useAccountMerge reconciliation and error classification", () => {
     expect(spy).toHaveBeenCalledTimes(1)
   })
 
-  it("prunes stale keys from another account when reconciling", () => {
+  it("preserves another account's running state across account switches while pruning stale keys for the active account", () => {
     const client = new QueryClient()
     const spy = vi
       .spyOn(client, "invalidateQueries")
@@ -349,13 +358,32 @@ describe("useAccountMerge reconciliation and error classification", () => {
       status: "running",
       stage: "",
     })
-    // Switching to account-b prunes account-a's tracked entry.
+    recordAccountMergeRequestState("account-b", {
+      id: "req-b-old",
+      status: "running",
+      stage: "",
+    })
+    // Reconciling account-b prunes account-b's missing req-b-old without
+    // discarding account-a's in-flight state.
     expect(reconcileAccountMergeRequests("account-b", [], client)).toBe(false)
-    // Returning to account-a with an already-completed row does not see stale running state.
+    // Switching back to account-a after its merge completes still detects the
+    // transition and invalidates target caches.
     expect(
       reconcileAccountMergeRequests(
         "account-a",
         [makeRequest({ id: "req-1", status: "completed" })],
+        client
+      )
+    ).toBe(true)
+    expect(spy).toHaveBeenCalledTimes(1)
+
+    // Meanwhile account-b's pruned req-b-old is treated as first sight if seen
+    // later as completed, so it does not trigger spurious broad invalidation.
+    spy.mockClear()
+    expect(
+      reconcileAccountMergeRequests(
+        "account-b",
+        [makeRequest({ id: "req-b-old", status: "completed" })],
         client
       )
     ).toBe(false)

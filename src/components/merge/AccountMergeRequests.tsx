@@ -244,7 +244,9 @@ function MergeRequestRow(props: {
   })
   const canRetry = () =>
     r().errorCode === FINISH_FAILED ||
-    (beforeDataMoved() && r().errorCode === "account_merge_failed")
+    (beforeDataMoved() &&
+      (r().errorCode === "account_merge_failed" ||
+        r().errorCode === "account_merge_encryption_unavailable"))
   const sendFeedback = () => {
     const ue: UserFacingError = {
       title: t(msg("An account merge didn't finish")),

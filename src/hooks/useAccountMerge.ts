@@ -109,7 +109,7 @@ export function reconcileAccountMergeRequests(
     seenMergeRequestStates.set(entryKey, nextState)
   }
   for (const key of seenMergeRequestStates.keys()) {
-    if (!activeKeys.has(key)) {
+    if (key.startsWith(prefix) && !activeKeys.has(key)) {
       seenMergeRequestStates.delete(key)
     }
   }
