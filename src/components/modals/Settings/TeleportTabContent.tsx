@@ -142,8 +142,10 @@ const CapsuleCard: Component<{
 }> = (props) => {
   const t = useT()
   // Mirrors live on the status endpoint, not the list, and settle in the
-  // background; the status hook polls while the card is mounted.
-  const status = useTeleportCapsuleStatus(() => props.capsule.id)
+  // background; the status hook polls while the card is mounted and unlocked.
+  const status = useTeleportCapsuleStatus(() => props.capsule.id, {
+    enabled: () => !props.locked,
+  })
   const mirrors = createMemo(() =>
     status.isSuccess ? (queryData(status)?.mirrors ?? []) : []
   )
@@ -205,7 +207,9 @@ const CapsuleCard: Component<{
           <Button
             size="sm"
             onClick={props.onOpenCloud}
-            disabled={props.locked || props.busy}
+            disabled={
+              props.locked || props.busy || props.capsule.headGeneration <= 0
+            }
             aria-label={t(msg("Open {{name}} in Ditto Code"), {
               name: props.capsule.name || props.capsule.id,
             })}
@@ -213,6 +217,14 @@ const CapsuleCard: Component<{
             <Cloud class="h-4 w-4" />
             <T>Open in Ditto Code</T>
           </Button>
+          <Show when={props.capsule.headGeneration <= 0}>
+            <span
+              class="self-center text-xs text-muted-foreground"
+              role="status"
+            >
+              <T>Push a generation before launching a cloud session</T>
+            </span>
+          </Show>
           <Button
             size="sm"
             variant="outline"
@@ -245,8 +257,18 @@ const CapsuleCard: Component<{
           when={mirrors().length > 0}
           fallback={
             <span class="text-xs text-muted-foreground">
-              <Show when={status.isSuccess} fallback={<T>Checking mirrors…</T>}>
-                <T>No mirrors recorded yet.</T>
+              <Show
+                when={props.locked}
+                fallback={
+                  <Show
+                    when={status.isSuccess}
+                    fallback={<T>Checking mirrors…</T>}
+                  >
+                    <T>No mirrors recorded yet.</T>
+                  </Show>
+                }
+              >
+                <T>Mirror status unavailable while locked.</T>
               </Show>
             </span>
           }
@@ -305,17 +327,19 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const userTier = createMemo(() =>
     userQuery.isSuccess ? (queryData(userQuery)?.planTier ?? 0) : 0
   )
-  // Locked below the teleport tier, or when the server reports no capsule
-  // allowance for this plan (capsuleLimit 0; -1 is unlimited).
+  // Authoritative lock state comes from the server's capsuleLimit (Plus/Pro
+  // usage-billing plans grant capsule slots at tiers below the legacy Hero
+  // tier). Fall back to the legacy tier gate only while targets are loading.
   // An API without the teleport routes (targets fails) disables every action
   // instead of surfacing raw request errors.
   const unavailable = createMemo(() => targetsQuery.isError)
-  const locked = createMemo(
-    () =>
-      unavailable() ||
-      (userQuery.isSuccess && userTier() < TELEPORT_TIER) ||
-      (targetsQuery.isSuccess && queryData(targetsQuery)?.capsuleLimit === 0)
-  )
+  const locked = createMemo(() => {
+    if (unavailable()) return true
+    if (targetsQuery.isSuccess) {
+      return (queryData(targetsQuery)?.capsuleLimit ?? 0) === 0
+    }
+    return userQuery.isSuccess && userTier() < TELEPORT_TIER
+  })
   const targets = createMemo(() =>
     targetsQuery.isSuccess ? (queryData(targetsQuery)?.targets ?? []) : []
   )
@@ -650,7 +674,24 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                   when={endpoints().length > 0}
                   fallback={
                     <span class="text-xs text-muted-foreground">
-                      <T>No endpoints yet; one is created for you on launch.</T>
+                      <Show
+                        when={endpointsQuery.isError}
+                        fallback={
+                          <Show
+                            when={endpointsQuery.isPending}
+                            fallback={
+                              <T>
+                                Create an inference endpoint before launching a
+                                cloud session.
+                              </T>
+                            }
+                          >
+                            <T>Loading inference endpoints…</T>
+                          </Show>
+                        }
+                      >
+                        <T>Could not load inference endpoints.</T>
+                      </Show>
                     </span>
                   }
                 >
@@ -689,7 +730,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
             </Button>
             <Button
               onClick={launch}
-              disabled={launchMutation.isPending}
+              disabled={launchMutation.isPending || endpoints().length === 0}
               aria-label={t(msg("Launch cloud session"))}
             >
               <Show
