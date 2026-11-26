@@ -380,7 +380,9 @@ html:is(.dark, :not(.dark))
   html:is(.dark, :not(.dark))
     .product-shell.product-shell
     .mobile-command-region
-    .composer-form-body[data-composer-expanded="false"]
+    .composer-form-body[data-composer-expanded="false"]:not(
+      [data-v2-composer-layout="model"]
+    ):not([data-v2-composer-layout="picker"])
     .composer-context-deck {
     display: none !important;
   }

@@ -13120,7 +13120,9 @@ html:not(.dark) .portal-scope .message-dialog button {
   grid-row: 1;
 }
 
-.product-shell .composer-trailing-group {
+.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"])
+  .composer-trailing-group {
   display: flex !important;
   position: relative;
   z-index: 2;
