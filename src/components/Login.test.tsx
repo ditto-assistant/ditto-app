@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
     isMac: false,
     isMobile: false,
     isPWA: false,
+    isSafari: false,
     isTablet: false,
   },
   signInWithEmailAndPassword: vi.fn(),
@@ -324,6 +325,7 @@ describe("Login", () => {
       isMac: false,
       isMobile: false,
       isPWA: false,
+      isSafari: false,
       isTablet: false,
     })
     mocks.signInWithEmailAndPassword.mockReset()
@@ -1400,8 +1402,65 @@ describe("Login", () => {
       toastError.mockRestore()
     })
 
-    it("keeps the password form in an installed web app", () => {
+    it("offers email sign-in links in a desktop or Android Chromium PWA", async () => {
       mocks.platform.isPWA = true
+      mocks.platform.isMac = true
+      render(() => <Login />)
+
+      expect(
+        screen.getByRole("button", { name: "Email me a sign-in link" })
+      ).toBeInTheDocument()
+
+      fillInput("Email", "pwa@example.com")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Email me a sign-in link" })
+      )
+      flush()
+
+      expect(
+        await screen.findByRole("heading", { name: "Check your email" })
+      ).toBeInTheDocument()
+      expect(mocks.sendSignInLinkToEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        "pwa@example.com",
+        expect.objectContaining({ handleCodeInApp: true })
+      )
+    })
+
+    it("defaults to passwordless email signup and completes opened links in a Chromium PWA", async () => {
+      mocks.platform.isPWA = true
+      mocks.pathname = "/signup"
+      const view = render(() => <Login />)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sign up with email" })
+      )
+      flush()
+
+      expect(screen.queryByLabelText(/^Password$/i)).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Continue with email" })
+      ).toBeInTheDocument()
+      view.unmount()
+
+      mocks.pathname = "/login"
+      rememberSentLink("pwa@example.com")
+      signInFromLink("pwa@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.signInWithEmailLink).toHaveBeenCalledWith(
+        expect.anything(),
+        "pwa@example.com",
+        expect.stringContaining("oobCode=one-time-code")
+      )
+    })
+
+    it("keeps the password form in an iOS home-screen web app", () => {
+      mocks.platform.isPWA = true
+      mocks.platform.isIOS = true
       mocks.pathname = "/signup"
       render(() => <Login />)
 
@@ -1413,6 +1472,17 @@ describe("Login", () => {
       expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument()
       expect(
         screen.queryByRole("button", { name: "Use a password instead" })
+      ).not.toBeInTheDocument()
+    })
+
+    it("does not offer a sign-in link in a macOS Safari installed web app", () => {
+      mocks.platform.isPWA = true
+      mocks.platform.isMac = true
+      mocks.platform.isSafari = true
+      render(() => <Login />)
+
+      expect(
+        screen.queryByRole("button", { name: "Email me a sign-in link" })
       ).not.toBeInTheDocument()
     })
 

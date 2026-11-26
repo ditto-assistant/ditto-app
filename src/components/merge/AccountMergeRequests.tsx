@@ -223,6 +223,13 @@ function MergeRequestRow(props: {
     }
     sendErrorFeedback(ue, t, WHERE)
   }
+  const rawSource = () => accountName(r().source)
+  const sourceText = () =>
+    rawSource() ||
+    (incoming() ? t(msg("the other account")) : t(msg("this account")))
+  const targetText = () =>
+    accountName(r().target) ||
+    (incoming() ? t(msg("this account")) : t(msg("the other account")))
   return (
     <Show
       when={r().status === "pending"}
@@ -237,10 +244,17 @@ function MergeRequestRow(props: {
                   tone="positive"
                   icon={<CircleCheck class="size-4" aria-hidden="true" />}
                   title={
-                    <T>
-                      Merged <Var name="source">{accountName(r().source)}</Var>{" "}
-                      into <Var name="target">{accountName(r().target)}</Var>
-                    </T>
+                    rawSource() ? (
+                      <T>
+                        Merged <Var name="source">{rawSource()}</Var> into{" "}
+                        <Var name="target">{targetText()}</Var>
+                      </T>
+                    ) : (
+                      <T>
+                        Merged another account into{" "}
+                        <Var name="target">{targetText()}</Var>
+                      </T>
+                    )
                   }
                   description={
                     <T>
@@ -269,9 +283,9 @@ function MergeRequestRow(props: {
                   r().errorCode === FINISH_FAILED ? (
                     <T>
                       Spaces and credits are already in{" "}
-                      <Var name="target">{accountName(r().target)}</Var>. Try
-                      again to finish copying files and deleting{" "}
-                      <Var name="source">{accountName(r().source)}</Var>.
+                      <Var name="target">{targetText()}</Var>. Try again to
+                      finish copying files and deleting{" "}
+                      <Var name="source">{sourceText()}</Var>.
                     </T>
                   ) : (
                     <T>Send feedback so the team can look at what happened.</T>
@@ -309,11 +323,10 @@ function MergeRequestRow(props: {
             title={<T>Finishing the merge</T>}
             description={
               <T>
-                Spaces and credits from{" "}
-                <Var name="source">{accountName(r().source)}</Var> are moving
-                into <Var name="target">{accountName(r().target)}</Var>. Ditto
+                Spaces and credits from <Var name="source">{sourceText()}</Var>{" "}
+                are moving into <Var name="target">{targetText()}</Var>. Ditto
                 is copying files, then deletes{" "}
-                <Var name="source">{accountName(r().source)}</Var>.
+                <Var name="source">{sourceText()}</Var>.
               </T>
             }
           />
@@ -326,17 +339,15 @@ function MergeRequestRow(props: {
           <SettingsRow
             title={
               <T>
-                Waiting for <Var name="target">{accountName(r().target)}</Var>{" "}
-                to approve
+                Waiting for <Var name="target">{targetText()}</Var> to approve
               </T>
             }
             description={
               <>
                 <T>
-                  Ditto deletes{" "}
-                  <Var name="source">{accountName(r().source)}</Var> after{" "}
-                  <Var name="target">{accountName(r().target)}</Var> approves.
-                  Nothing moves until then.
+                  Ditto deletes <Var name="source">{sourceText()}</Var> after{" "}
+                  <Var name="target">{targetText()}</Var> approves. Nothing
+                  moves until then.
                 </T>{" "}
                 <ExpiresIn at={r().expiresAt} />
               </>

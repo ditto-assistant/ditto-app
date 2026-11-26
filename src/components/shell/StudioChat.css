@@ -120,6 +120,200 @@
     height: 22px !important;
   }
 }
+
+/* Streaming interrupt affordance: keep the empty-state Interrupt cue distinct
+   from the red Stop circle, and turn the draft submit button into a clear
+   Interrupt pill while a turn is running. */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-send-slot
+  button.composer-interrupt-cue {
+  width: auto !important;
+  min-width: var(--app-target-min, 44px);
+  height: var(--app-composer-control) !important;
+  min-height: var(--app-composer-control) !important;
+  flex-direction: row !important;
+  gap: 6px;
+  border: 1px solid var(--app-line) !important;
+  border-radius: 9999px !important;
+  padding: 0 14px !important;
+  background: var(--app-raised) !important;
+  color: var(--app-ink) !important;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-send-slot
+  button.composer-interrupt-cue:is(:hover, :focus-visible, :active) {
+  border-color: color-mix(
+    in srgb,
+    var(--app-ink) 28%,
+    var(--app-line)
+  ) !important;
+  background: color-mix(
+    in srgb,
+    var(--app-ink) 7%,
+    var(--app-raised)
+  ) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-send-slot
+  button.composer-submit-button[data-composer-interrupt="true"] {
+  width: auto !important;
+  min-width: var(--app-composer-control);
+  height: var(--app-composer-control) !important;
+  min-height: var(--app-composer-control) !important;
+  flex-direction: row !important;
+  gap: 6px !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  padding: 0 14px !important;
+  background: var(--app-ink) !important;
+  color: var(--app-surface) !important;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-send-slot
+  button.composer-submit-button[data-composer-interrupt="true"]:is(
+    :hover,
+    :focus-visible,
+    :active
+  ) {
+  background: color-mix(
+    in srgb,
+    var(--app-ink) 88%,
+    var(--app-surface)
+  ) !important;
+  color: var(--app-surface) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-send-slot
+  button:is(
+    .composer-interrupt-cue,
+    .composer-submit-button[data-composer-interrupt="true"]
+  )
+  > :is(.brand-icon, svg) {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+@media (max-width: 1023px) {
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot
+    button.composer-interrupt-cue {
+    border: 1px solid var(--app-line) !important;
+    background: var(--app-raised) !important;
+    color: var(--app-ink) !important;
+    padding: 0 12px !important;
+    font-size: 13px;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot
+    button.composer-submit-button[data-composer-interrupt="true"] {
+    padding: 0 12px !important;
+    font-size: 13px;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot
+    button:is(
+      .composer-interrupt-cue,
+      .composer-submit-button[data-composer-interrupt="true"]
+    )
+    > :is(.brand-icon, svg) {
+    width: 16px !important;
+    height: 16px !important;
+  }
+}
+
+@media (max-width: 389px) {
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot
+    button.composer-interrupt-cue {
+    padding: 0 10px !important;
+    gap: 0;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot
+    button.composer-interrupt-cue
+    > .composer-interrupt-icon {
+    display: none;
+  }
+
+  /* On very narrow 320px viewports where Stop + Interrupt sit beside Add,
+     model and mic, keep Interrupt submit as a crisp 44px icon button while
+     preserving its accessible label so no control clips or shrinks below 44px. */
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot
+    button.composer-submit-button[data-composer-interrupt="true"] {
+    width: var(--app-composer-control) !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    border-radius: 50% !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot
+    button.composer-submit-button[data-composer-interrupt="true"]
+    > .composer-interrupt-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-compact-mobile="true"]
+    .composer-send-slot
+    button.composer-submit-button[data-composer-interrupt="true"]
+    > :is(.brand-icon, svg) {
+    width: 20px !important;
+    height: 20px !important;
+  }
+}
 html .product-shell.studio-shell {
   --app-chat-gutter: 24px;
 }

@@ -281,6 +281,16 @@ export function AccountMergeWizard(props: {
     }
   )
 
+  // Clear the typed confirmation and any half-finished request id whenever the
+  // direction or chosen other account changes.
+  createEffect(
+    () => [direction(), otherChoice()] as const,
+    () => {
+      setConfirmText("")
+      setPendingRequestId(undefined)
+    }
+  )
+
   const sourceEmail = () => previewData()?.account.email ?? ""
   const issues = createMemo(() => {
     const data = previewData()
@@ -337,6 +347,30 @@ export function AccountMergeWizard(props: {
     if (queryData(targetSpacesQuery)) return "ready"
     return targetSpacesQuery.isError ? "error" : "loading"
   }
+
+  // When switching between target accounts (or to an email-only target) while
+  // keeping the same source, reset any `into` Space ID the new target doesn't
+  // own back to "main" so the Spaces step and the submitted plan stay in sync.
+  createEffect(
+    () => [pastAccounts(), targetSpacesState(), targetSpaceIDs()] as const,
+    ([past, state, ids]) => {
+      if (!past || (state !== "none" && state !== "ready")) return
+      const valid = new Set(ids)
+      setChoices((prev) => {
+        let changed = false
+        const next: Record<string, SpaceChoice> = {}
+        for (const [k, choice] of Object.entries(prev)) {
+          if (choice.into !== MERGE_INTO_MAIN && !valid.has(choice.into)) {
+            next[k] = { ...choice, into: MERGE_INTO_MAIN }
+            changed = true
+          } else {
+            next[k] = choice
+          }
+        }
+        return changed ? next : prev
+      })
+    }
+  )
 
   const sourceName = () => {
     const source = sourceIdentity()
@@ -418,7 +452,13 @@ export function AccountMergeWizard(props: {
       .accountSessions()
       .find((account) => account.id === draft.otherChoice)
     if (session) {
-      const user = await restoreOther(session)
+      setRestoring(true)
+      let user: User | null
+      try {
+        user = await restoreOther(session)
+      } finally {
+        setRestoring(false)
+      }
       if (!user) {
         setPhase("accounts")
         return
@@ -463,8 +503,12 @@ export function AccountMergeWizard(props: {
       return
     }
     const target = targetSide()
+    const resolvedTargetEmail = targetIdentity()?.email || target?.user.email
     const targetRef = target
-      ? { targetUid: target.uid }
+      ? {
+          targetUid: target.uid,
+          ...(resolvedTargetEmail ? { targetEmail: resolvedTargetEmail } : {}),
+        }
       : { targetEmail: otherIdentity()?.email ?? "" }
     const outcome = await run.mutate({
       source,
@@ -475,10 +519,14 @@ export function AccountMergeWizard(props: {
       existingRequestId: pendingRequestId(),
     })
     if (!outcome.ok) {
-      // A request that no longer exists (it expired, or was cancelled) is
-      // not retried; the next submission asks again.
-      const gone = getErrorCode(outcome.error) === "account_merge_not_found"
-      setPendingRequestId(gone ? undefined : outcome.requestId)
+      // A request that no longer exists (it expired, or was cancelled), or one
+      // whose status couldn't be read back after committing, is not retried
+      // with a stale request id.
+      const code = getErrorCode(outcome.error)
+      const clearId =
+        code === "account_merge_not_found" ||
+        code === "account_merge_status_unavailable"
+      setPendingRequestId(clearId ? undefined : outcome.requestId)
       // Also said here, not only in a toast: the toast can sit behind this
       // drawer. The classifier picks the copy from the error's code, so its
       // own title ("still saving", "can't be merged yet") is kept.

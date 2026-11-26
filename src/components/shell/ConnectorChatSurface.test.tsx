@@ -45,6 +45,8 @@ const mocks = vi.hoisted(() => ({
     customAllowed: false,
   },
   participants: [] as Array<Record<string, unknown>>,
+  participantsPending: false,
+  participantsFetching: false,
   participantsEnabled: undefined as (() => boolean) | undefined,
   connection: {
     id: "conn-1",
@@ -284,13 +286,20 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorParticipants: (_session: unknown, enabled: () => boolean) => {
     mocks.participantsEnabled = enabled
     return {
-      isSuccess: true,
-      isPending: false,
+      get isSuccess() {
+        return !mocks.participantsPending
+      },
+      get isPending() {
+        return mocks.participantsPending
+      },
+      get isFetching() {
+        return mocks.participantsFetching
+      },
       get dataUpdatedAt() {
-        return enabled() ? 1 : 0
+        return enabled() && !mocks.participantsPending ? 1 : 0
       },
       get data() {
-        return enabled() ? mocks.participants : []
+        return enabled() && !mocks.participantsPending ? mocks.participants : []
       },
     }
   },
@@ -399,6 +408,8 @@ beforeEach(() => {
   mocks.threadRefresh.mockClear()
   mocks.backfillWhatsAppThread.mockReset()
   mocks.backfillWhatsAppThread.mockResolvedValue({ ok: { imported: 0 } })
+  mocks.participantsPending = false
+  mocks.participantsFetching = false
   mocks.participants = [
     {
       id: "1",
@@ -3590,6 +3601,111 @@ describe("ConnectorChatSurface @mentions", () => {
     render(() => <ConnectorChatSurface session={session()} />)
     typeWithCaret("mail me@example.com")
     expect(screen.queryByTestId("mention-picker")).toBeNull()
+  })
+
+  it("pre-warms participants on composer focus without fetching for read-only opens or GroupMe DMs", () => {
+    const [active, setActive] = createSignal(
+      session({
+        id: "external:telegram-group-1",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    render(() => <ConnectorChatSurface session={active()} />)
+    expect(mocks.participantsEnabled?.()).toBe(false)
+
+    fireEvent.focus(field())
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(true)
+
+    // Switching to another thread resets participantsEnabled until the user
+    // focuses or types "@" in the new conversation.
+    setActive(
+      session({
+        id: "external:telegram-group-2",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
+
+    // GroupMe DMs never fetch a roster even on focus.
+    mocks.connection.provider = "groupme"
+    setActive(
+      session({
+        id: "external:groupme-dm-1",
+        metadata: { provider: "groupme", connectorThreadKind: "dm" },
+      })
+    )
+    flush()
+    fireEvent.focus(field())
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
+
+    // Read-only / disabled composers never warm the roster either.
+    mocks.connection.provider = "telegram"
+    mocks.connection.capabilities.canSend = false
+    setActive(
+      session({
+        id: "external:telegram-readonly-1",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
+  })
+
+  it("closes the mention picker synchronously and supports consecutive mentions", () => {
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("hey @ma")
+    const picker = screen.getByTestId("mention-picker")
+    fireEvent.mouseDown(picker.querySelectorAll("button")[0])
+    flush()
+    expect(field().value).toBe("hey @maya ")
+    // Synchronously closed before any animation frame so double-clicks cannot re-enter.
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+
+    typeWithCaret("hey @maya and @bri")
+    const secondPicker = screen.getByTestId("mention-picker")
+    fireEvent.mouseDown(secondPicker.querySelectorAll("button")[0])
+    flush()
+    expect(field().value).toBe("hey @maya and Brian White ")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith("hey @maya and Brian White", {
+      files: [],
+      retryActionId: expect.any(String),
+      replyToMessageId: "",
+      mentions: [
+        { userId: "1", label: "@maya" },
+        { userId: "2", label: "Brian White" },
+      ],
+    })
+  })
+
+  it("shows a loading row while participants are still fetching for an active @ query", () => {
+    mocks.participantsPending = true
+    mocks.participantsFetching = true
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("@ma")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+    expect(screen.getByTestId("mention-picker-loading").textContent).toContain(
+      "Loading"
+    )
+  })
+
+  it("shows the loading row during cached refetches when no cached match exists", () => {
+    mocks.participantsPending = false
+    mocks.participantsFetching = true
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("@zzz")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+    expect(screen.getByTestId("mention-picker-loading").textContent).toContain(
+      "Loading"
+    )
   })
 })
 

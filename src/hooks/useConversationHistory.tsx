@@ -304,6 +304,7 @@ interface SessionStreamState {
     | "approval_outcome"
     | "workflow_authoring"
     | "system_notification"
+    | "background_task"
   sourceContext?: string
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
@@ -364,6 +365,7 @@ export interface StreamingAssistant {
     | "approval_outcome"
     | "workflow_authoring"
     | "system_notification"
+    | "background_task"
   pendingMessageId: string // temp ID of message in cache
   output: ContentV2[]
   pendingModerationText?: string
@@ -388,6 +390,7 @@ export interface RemoteStreamIdentity {
     | "approval_outcome"
     | "workflow_authoring"
     | "system_notification"
+    | "background_task"
   streamID?: string
   turnID?: string
   sourceContext?: string
@@ -5579,6 +5582,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   return (
     <ConversationContext value={value}>{props.children}</ConversationContext>
   )
+}
+
+export function useOptionalConversationHistory() {
+  return useContext(ConversationContext)
 }
 
 export function useConversationHistory() {

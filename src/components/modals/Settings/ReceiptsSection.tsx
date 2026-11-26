@@ -13,6 +13,7 @@ import {
   type ReceiptLeg,
   type ReceiptPageAnchor,
   type ReceiptSummaryLine,
+  snapshotReceiptAnchor,
 } from "@/api/receipts"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -172,10 +173,8 @@ const ReceiptsSection: Component = () => {
   const goNext = () => {
     const shown = data()
     if (loadingPage() || !shown?.hasNext) return
-    setAnchors((current) => [
-      ...current.slice(0, shown.page + 1),
-      shown.nextAnchor,
-    ])
+    const nextAnchor = snapshotReceiptAnchor(shown.nextAnchor)
+    setAnchors((current) => [...current.slice(0, shown.page + 1), nextAnchor])
     tableTop?.scrollIntoView?.({ block: "nearest" })
   }
   const goPrevious = () => {

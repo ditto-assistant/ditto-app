@@ -1,0 +1,173 @@
+import { render, screen } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { OnboardingProfile } from "@/api/onboardingProfile"
+import { setTestFlags } from "@/test/featureFlags"
+import PersistedSetupTranscript from "./PersistedSetupTranscript"
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+
+const profileState = vi.hoisted(() => ({
+  profile: undefined as OnboardingProfile | undefined,
+  unavailable: false,
+  termsAcceptedAt: null as string | null,
+}))
+vi.mock("@/hooks/useOnboardingProfile", () => ({
+  useOnboardingProfile: () => ({
+    profile: () => profileState.profile,
+    unavailable: () => profileState.unavailable,
+  }),
+}))
+vi.mock("@/hooks/useTermsOfService", () => ({
+  useTermsOfService: () => ({
+    get status() {
+      return profileState.termsAcceptedAt
+        ? { accepted_at: profileState.termsAcceptedAt }
+        : undefined
+    },
+  }),
+}))
+
+function makeProfile(steps: OnboardingProfile["steps"]): OnboardingProfile {
+  return {
+    exists: true,
+    role: "",
+    roleDetail: "",
+    acquisition: {},
+    lastTouch: {},
+    steps,
+    startedAt: new Date().toISOString(),
+    completedAt: null,
+    dismissedAt: null,
+    revision: 1,
+    credits: null,
+  }
+}
+
+describe("PersistedSetupTranscript", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setTestFlags({ inbox_first_setup: true })
+    profileState.profile = undefined
+    profileState.unavailable = false
+    profileState.termsAcceptedAt = null
+  })
+
+  it("renders nothing for accounts that did not go through conversational chat consent", () => {
+    profileState.profile = makeProfile({ terms: "completed" })
+    render(() => <PersistedSetupTranscript />)
+    expect(screen.queryByTestId("persisted-setup-transcript")).toBeNull()
+  })
+
+  it("keeps the welcome, consent, and Gmail connection receipt visible in Main", () => {
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      terms: "completed",
+      inbox: "completed",
+      "inbox-gmail": "completed",
+    })
+    render(() => <PersistedSetupTranscript />)
+    const root = screen.getByTestId("persisted-setup-transcript")
+    expect(root).toHaveTextContent("Hey, I'm Ditto.")
+    expect(screen.getByTestId("persisted-consent-reply")).toHaveTextContent(
+      "I agree"
+    )
+    expect(root).toHaveTextContent(
+      "Thanks! Can I help with your email or calendar?"
+    )
+    expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
+      "Gmail is connected. Scanning your recent inbox now — the first pass usually takes 15–30 seconds."
+    )
+  })
+
+  it("shows Google Calendar or both-connected copy when appropriate", () => {
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      inbox: "completed",
+      "inbox-calendar": "completed",
+    })
+    const first = render(() => <PersistedSetupTranscript />)
+    expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
+      "Google Calendar is connected. Give me a moment to look through it."
+    )
+    first.unmount()
+
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      inbox: "completed",
+      "inbox-gmail": "completed",
+      "inbox-calendar": "completed",
+    })
+    render(() => <PersistedSetupTranscript />)
+    expect(screen.getByTestId("persisted-inbox-connected")).toHaveTextContent(
+      "Gmail and Google Calendar are connected. Scanning your inbox and schedule now — the first pass usually takes 15–30 seconds."
+    )
+  })
+
+  it("uses neutral copy when inbox is completed without an app-specific step", () => {
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      inbox: "completed",
+    })
+    render(() => <PersistedSetupTranscript />)
+    const receipt = screen.getByTestId("persisted-inbox-connected")
+    expect(receipt).toHaveTextContent(
+      "Your account is connected. Give me a moment to look through it."
+    )
+    expect(receipt.textContent).not.toContain("Gmail")
+    expect(receipt.textContent).not.toContain("Google Calendar")
+  })
+
+  it("hides the unanswered inbox prompt when onboarding is already finished or stale", () => {
+    const finishedProfile = makeProfile({ "chat-consent": "completed" })
+    finishedProfile.completedAt = new Date().toISOString()
+    profileState.profile = finishedProfile
+    const first = render(() => <PersistedSetupTranscript />)
+    expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
+      "Thanks! Ask me anything to get started."
+    )
+    expect(
+      screen.getByTestId("persisted-setup-transcript").textContent
+    ).not.toContain("Can I help with your email or calendar?")
+    first.unmount()
+
+    const staleProfile = makeProfile({ "chat-consent": "completed" })
+    staleProfile.startedAt = new Date(
+      Date.now() - 48 * 60 * 60 * 1000
+    ).toISOString()
+    profileState.profile = staleProfile
+    const second = render(() => <PersistedSetupTranscript />)
+    expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
+      "Thanks! Ask me anything to get started."
+    )
+    expect(
+      screen.getByTestId("persisted-setup-transcript").textContent
+    ).not.toContain("Can I help with your email or calendar?")
+    second.unmount()
+
+    // A recent Terms acceptance keeps a freshly started setup non-stale even if
+    // the profile row was created earlier by a landing visit.
+    profileState.termsAcceptedAt = new Date().toISOString()
+    render(() => <PersistedSetupTranscript />)
+    expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
+      "Thanks! Can I help with your email or calendar?"
+    )
+  })
+
+  it("keeps the user's No, I'm good reply when email/calendar was declined", () => {
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      inbox: "skipped",
+    })
+    render(() => <PersistedSetupTranscript />)
+    expect(screen.getByTestId("persisted-inbox-declined")).toHaveTextContent(
+      "No, I'm good"
+    )
+    expect(screen.queryByTestId("persisted-inbox-connected")).toBeNull()
+  })
+})

@@ -39,8 +39,27 @@ export function systemNotificationMarker(
  * know draws nothing; the text part before it carries the message.
  */
 const MESSAGING_APPS_CARD = "messaging_apps"
+const ENCRYPTION_SETUP_CARD = "encryption_setup"
 const CONNECTOR_ID = /^[a-z0-9_]{1,40}$/
 const MAX_MESSAGING_APPS = 5
+
+/**
+ * Whether a `ditto_card` content payload is the optional memory encryption
+ * setup card (DITTO-2779).
+ */
+export function isEncryptionSetupCard(content: string): boolean {
+  let card: unknown
+  try {
+    card = JSON.parse(content)
+  } catch {
+    return false
+  }
+  return (
+    !!card &&
+    typeof card === "object" &&
+    (card as { kind?: unknown }).kind === ENCRYPTION_SETUP_CARD
+  )
+}
 
 /**
  * The chat apps of a `messaging_apps` card (inbox-first setup, DITTO-2777),

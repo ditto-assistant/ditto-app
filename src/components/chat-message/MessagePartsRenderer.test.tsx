@@ -12,6 +12,7 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
+import type { ChatProgressState } from "@/lib/chatProgress"
 import { ThinkingAgentNameContext } from "./thinkingAgentContext"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -5433,5 +5434,169 @@ describe("MessagePartsRenderer liveProgress", () => {
       />
     ))
     expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+  })
+
+  it("keeps AgentProgressLine visible when only whitespace text has streamed before tool calls", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "text",
+            content: "\n  ",
+          }),
+        ]}
+        keyPrefix="progress-whitespace-only"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Opening the webpage",
+          icons: ["computer"],
+          phase: "tools",
+          seq: 2,
+          updateId: 2,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Opening the webpage"
+    )
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+  })
+
+  it("renders resumed AgentProgressLine underneath pre-tool narration when tools run mid-turn", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "text",
+            content: "Let me open that for you.",
+          }),
+        ]}
+        keyPrefix="progress-resumed-after-narration"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Opening the webpage",
+          icons: ["computer"],
+          phase: "tools",
+          seq: 3,
+          updateId: 3,
+          at: Date.now(),
+          resumedAfterContent: true,
+        }}
+      />
+    ))
+    expect(screen.getByText("Let me open that for you.")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Opening the webpage"
+    )
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+  })
+
+  it("keeps AgentProgressLine visible when the only text part is deferred", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ContentV2Schema.parse({
+            type: "text",
+            content: "Deferred preview placeholder",
+            deferred: true,
+          }),
+        ]}
+        keyPrefix="progress-deferred-text"
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={{
+          summary: "Checking your memories",
+          icons: ["memory"],
+          phase: "memory",
+          seq: 1,
+          updateId: 4,
+          at: Date.now(),
+        }}
+      />
+    ))
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Checking your memories"
+    )
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+  })
+
+  it("keeps latest interleaved text visible through tool calls until the next text part arrives", () => {
+    const [parts, setParts] = createSignal<ContentV2[]>([
+      ContentV2Schema.parse({
+        type: "text",
+        content: "Let me check your calendar first.",
+      }),
+      ContentV2Schema.parse({
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-1",
+          name: "googlecalendar__list_events",
+          arguments: "{}",
+        },
+      }),
+      ContentV2Schema.parse({
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-1",
+          output: '{"events":[]}',
+        },
+      }),
+    ])
+    const [liveProgress, setLiveProgress] = createSignal<
+      ChatProgressState | undefined
+    >({
+      summary: "Checking your calendar",
+      icons: ["googlecalendar"],
+      phase: "tools",
+      seq: 2,
+      updateId: 2,
+      at: Date.now(),
+      resumedAfterContent: true,
+    })
+
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="progress-interleaved"
+        compactAssistant
+        isMessageStreaming
+        hideToolDetails
+        liveProgress={liveProgress()}
+      />
+    ))
+
+    // Intermediate text stays readable while the tool runs, with live progress underneath
+    // instead of clearing to typing dots.
+    expect(screen.getByText("Let me check your calendar first.")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-line")).toBeTruthy()
+    expect(screen.getByTestId("chat-progress-summary").textContent).toBe(
+      "Checking your calendar"
+    )
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
+
+    // Once the next text part arrives after the tool step, the older intermediate
+    // text folds away and the newer text takes over cleanly.
+    setLiveProgress(undefined)
+    setParts([
+      ...parts(),
+      ContentV2Schema.parse({
+        type: "text",
+        content: "Your afternoon is completely free.",
+      }),
+    ])
+    flush()
+
+    expect(screen.queryByText("Let me check your calendar first.")).toBeNull()
+    expect(screen.getByText("Your afternoon is completely free.")).toBeTruthy()
+    expect(screen.queryByTestId("chat-progress-line")).toBeNull()
+    expect(container.querySelector(".chat-typing-dots")).toBeNull()
   })
 })

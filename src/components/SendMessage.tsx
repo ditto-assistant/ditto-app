@@ -207,6 +207,7 @@ import {
   applyChatProgressEvent,
   beginChatProgressTurn,
   clearChatProgress,
+  pauseChatProgressForContent,
 } from "@/lib/chatProgress"
 import {
   agentHasKnownMessages,
@@ -2548,7 +2549,9 @@ export default function SendMessage(props: SendMessageProps) {
   )
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.
-  const savedWorkflows = useRecipesList({ enabled: contextPickerActive })
+  const workflowPickerActive = () =>
+    mentionActive() && !codeChromeActive() && !temporaryComposerActive()
+  const savedWorkflows = useRecipesList({ enabled: workflowPickerActive })
   const githubRepos = useGitHubRepos({ enabled: contextPickerActive })
   const githubStatus = useGitHubStatus({ enabled: contextPickerActive })
   const googleStatus = useGoogleStatus({ enabled: contextPickerActive })
@@ -2823,6 +2826,7 @@ export default function SendMessage(props: SendMessageProps) {
     // sending starts it in this chat. Not in Code mode or a temporary chat:
     // a prompt there goes to a code task, or is sent as plain text with no
     // mentions, and neither runs a workflow.
+    void savedWorkflows.dataUpdatedAt
     const workflows: MentionOption[] =
       savedWorkflows.status !== "success" ||
       codeChromeActive() ||
@@ -2858,46 +2862,53 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const mentionFiltered = createMemo(() => {
-    if (skillPickerActive()) {
-      if (
-        skillCatalog.status !== "success" ||
-        threadPolicyPending() ||
-        skillPolicyError()
-      )
-        return []
-      const allowed = activeAllowedTools()
-      if (allowed?.length && !allowed.includes("get_skill")) return []
-      const view = untrackedQueryData(skillCatalog)
-      // Personal Main uses an empty request alias; the server returns its
-      // concrete graph ID. Query keys already bind results to the account,
-      // requested graph and owning target. Compare concrete IDs only.
-      const requestedKg = activeKgID() ?? ""
-      if (!view || (requestedKg && view.scope.kgId !== requestedKg)) return []
-      const q = mentionQuery().toLowerCase()
-      return view.skills
-        .filter(
-          (skill) =>
-            skill.enabled &&
-            (!q ||
-              skill.name.toLowerCase().includes(q) ||
-              skill.description.toLowerCase().includes(q))
-        )
-        .map(
-          (skill): MentionOption => ({
-            key: `skill:${skill.name}`,
-            kind: "artifact",
-            label: `/${skill.name}`,
-            detail: skill.description,
-            token: `/${skill.name} `,
-          })
-        )
-    }
     const q = mentionQuery().trim().toLowerCase()
     const matches = (item: MentionOption) =>
       !q ||
       item.label.toLowerCase().includes(q) ||
       item.detail.toLowerCase().includes(q) ||
       item.token.slice(1).toLowerCase().includes(q)
+    if (skillPickerActive()) {
+      if (threadPolicyPending() || skillPolicyError()) return []
+      const allowed = activeAllowedTools()
+      const skillsAllowed = !allowed?.length || allowed.includes("get_skill")
+      const view =
+        skillsAllowed && skillCatalog.status === "success"
+          ? untrackedQueryData(skillCatalog)
+          : undefined
+      // Personal Main uses an empty request alias; the server returns its
+      // concrete graph ID. Query keys already bind results to the account,
+      // requested graph and owning target. Compare concrete IDs only.
+      const requestedKg = activeKgID() ?? ""
+      const skills: MentionOption[] =
+        !view || (requestedKg && view.scope.kgId !== requestedKg)
+          ? []
+          : view.skills
+              .filter(
+                (skill) =>
+                  skill.enabled &&
+                  (!q ||
+                    skill.name.toLowerCase().includes(q) ||
+                    skill.description.toLowerCase().includes(q))
+              )
+              .map(
+                (skill): MentionOption => ({
+                  key: `skill:${skill.name}`,
+                  kind: "skill",
+                  label: `/${skill.name}`,
+                  detail: skill.description,
+                  token: `/${skill.name} `,
+                })
+              )
+      const workflows = mentionItems().filter(
+        (item) =>
+          item.kind === "workflow" &&
+          (!q ||
+            item.label.toLowerCase().includes(q) ||
+            item.detail.toLowerCase().includes(q))
+      )
+      return [...skills, ...workflows]
+    }
     const maxPerGroup = q ? 6 : 4
     const kinds: MentionOption["kind"][] = [
       // Connected apps come first, including when files or workflows also match.
@@ -2973,6 +2984,13 @@ export default function SendMessage(props: SendMessageProps) {
     })
   })
 
+  createEffect(
+    () => mentionFiltered().length,
+    (count) => {
+      setMentionIndex((index) => (count === 0 ? 0 : Math.min(index, count - 1)))
+    }
+  )
+
   const contextMentionsForMessage = (
     value: string,
     selectedMentions = composerMentions(),
@@ -3038,7 +3056,7 @@ export default function SendMessage(props: SendMessageProps) {
     const replacementLength = mentionOpenedFromMenu()
       ? 0
       : skillPickerActive()
-        ? (msg.slice(start).match(/^\/[a-z0-9-]*/)?.[0].length ?? 1)
+        ? (msg.slice(start).match(/^\/[^\s/]*/)?.[0].length ?? 1)
         : mentionQuery().length + 1 // +1 for @
     const after = msg.slice(start + replacementLength)
     const insertedToken = item.contextMention
@@ -3062,6 +3080,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Apply the controlled value before placing the caret during a touch gesture.
     flush()
     setMentionActive(false)
+    setSkillPickerActive(false)
     setMentionQuery("")
     setMentionOpenedFromMenu(false)
     if (isPhoneComposer()) {
@@ -3091,6 +3110,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const closeMobileMentionMenu = () => {
     setMentionActive(false)
+    setSkillPickerActive(false)
     setMentionQuery("")
     setMentionIndex(0)
     setMentionOpenedFromMenu(false)
@@ -3670,6 +3690,26 @@ export default function SendMessage(props: SendMessageProps) {
   const showStopInSendSlot = () => composerSendControl().action === "stop"
   const showSeparateStop = () =>
     turnIsBusy(composerTurnState()) && composerDraftState() !== "empty"
+  // Active turns in writable chats can be steered mid-flight by typing and
+  // sending a new message (backend auto-steers turn.submit; temporary chats
+  // supersede the running turn). Surface this explicitly in the composer so
+  // users see they can redirect a running agent without stopping first.
+  const canInterruptRunningTurn = () =>
+    turnIsBusy(composerTurnState()) &&
+    composerTurnState() !== "submitting" &&
+    !stoppingHere() &&
+    !showSalesPitch() &&
+    !isUploading() &&
+    !isAuthLoading() &&
+    !codeComposerActive() &&
+    !editingMessage() &&
+    !composerWriteBlockedReason() &&
+    !codeThreadReplyBlockedReason() &&
+    (temporaryComposerActive() || canUseThreadQueue())
+  const showInterruptCue = () =>
+    canInterruptRunningTurn() && showStopInSendSlot()
+  const isInterruptSubmit = () =>
+    canInterruptRunningTurn() && !showStopInSendSlot()
   // What the device capture and the stylesheet read: a projection of the
   // two machines, with the values they had before the machines existed.
   const composerVisualMode = () => composerModeFor(composerSendControl())
@@ -3862,9 +3902,11 @@ export default function SendMessage(props: SendMessageProps) {
     return mainCustomName()
   })
   const typingPlaceholder = (): string =>
-    activeBotName()
-      ? t(msg("{{name}} is typing..."), { name: activeBotName() })
-      : t(msg("Ditto is typing..."))
+    canInterruptRunningTurn()
+      ? t(msg("Type to interrupt or redirect..."))
+      : activeBotName()
+        ? t(msg("{{name}} is typing..."), { name: activeBotName() })
+        : t(msg("Ditto is typing..."))
   const defaultComposerPlaceholder = (): string =>
     codeComposerActive()
       ? t(msg("What should Ditto Code do?"))
@@ -6119,6 +6161,10 @@ export default function SendMessage(props: SendMessageProps) {
             handOffSubmittingTurn(submittingToken, result.command.turnID)
           }
           if (result.command.disposition === "starting") {
+            beginChatProgressTurn(targetAgentID, target.kgID, [
+              result.command.turnID,
+              interactiveClientMessageID,
+            ])
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true, undefined, target.kgID)
             setIsWaitingForResponse(true)
@@ -6198,10 +6244,13 @@ export default function SendMessage(props: SendMessageProps) {
             },
             textCallback: (chunk) => {
               if (!sameSubmissionAccount()) return
-              clearChatProgress(targetThreadId, target.kgID, {
-                suppressUntilStart: true,
-                turnKey: interactiveClientMessageID,
-              })
+              if (chunk.trim().length > 0) {
+                pauseChatProgressForContent(
+                  targetThreadId,
+                  target.kgID,
+                  interactiveClientMessageID
+                )
+              }
               updateOptimisticResponse(chunk)
             },
             pendingTextCallback: (chunk) => {
@@ -7443,9 +7492,9 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
-    // A skill command starts the message. Arguments remain plain user text.
+    // A slash command starts the message (skills or saved workflows). Arguments remain plain user text.
     const cursor = e.currentTarget.selectionStart ?? val.length
-    const command = val.slice(0, cursor).match(/^\s*\/([a-z0-9-]*)$/)
+    const command = val.slice(0, cursor).match(/^\s*\/([^\s/]*)$/)
     if (command && !codeChromeActive()) {
       setSkillPickerActive(true)
       setMentionActive(true)
@@ -8903,13 +8952,17 @@ export default function SendMessage(props: SendMessageProps) {
                     skillMode={skillPickerActive()}
                     filesError={
                       skillPickerActive()
-                        ? skillCatalog.isError || skillPolicyError()
+                        ? skillCatalog.isError ||
+                          savedWorkflows.isError ||
+                          skillPolicyError()
                         : mentionFiles.isError
                     }
                     isLoading={
                       skillPickerActive()
                         ? !skillPolicyError() &&
-                          (skillCatalog.isPending || threadPolicyPending())
+                          (skillCatalog.isPending ||
+                            savedWorkflows.isPending ||
+                            threadPolicyPending())
                         : githubRepos.isPending ||
                           mcpServers.isPending ||
                           composioApps.isPending ||
@@ -8918,6 +8971,7 @@ export default function SendMessage(props: SendMessageProps) {
                     onRetryFiles={() => {
                       if (skillPickerActive()) {
                         void skillCatalog.refetch()
+                        void savedWorkflows.refetch()
                         if (pendingAgentThread()) {
                           void pendingSkillAgent.refetch()
                         }
@@ -9049,7 +9103,9 @@ export default function SendMessage(props: SendMessageProps) {
                   placeholder={
                     !accountTransitionMasked() && promptSuggestions.suggestion()
                       ? ""
-                      : isVisibleAgentStreaming() && !composerHasText()
+                      : (canInterruptRunningTurn() ||
+                            isVisibleAgentStreaming()) &&
+                          !composerHasText()
                         ? typingPlaceholder()
                         : defaultComposerPlaceholder()
                   }
@@ -9074,7 +9130,9 @@ export default function SendMessage(props: SendMessageProps) {
                           : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isVisibleAgentStreaming() && !composerHasText()
+                      : isVisibleAgentStreaming() &&
+                          !canInterruptRunningTurn() &&
+                          !composerHasText()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -9928,6 +9986,9 @@ export default function SendMessage(props: SendMessageProps) {
                         data-composer-mode={composerVisualMode()}
                         data-composer-draft={composerDraftState()}
                         data-composer-turn={composerTurnState()}
+                        data-composer-interrupt={
+                          canInterruptRunningTurn() ? "true" : undefined
+                        }
                         data-has-separate-stop={
                           showSeparateStop() ? "true" : undefined
                         }
@@ -9950,13 +10011,54 @@ export default function SendMessage(props: SendMessageProps) {
                               </TooltipContent>
                             </Tooltip>
                           </Show>
+                          <Show when={showInterruptCue()}>
+                            <Tooltip>
+                              <TooltipTrigger
+                                type="button"
+                                data-testid="composer-interrupt-cue"
+                                class="composer-interrupt-cue inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors"
+                                aria-label={t(
+                                  msg(
+                                    "Focus composer to type a message to interrupt and redirect"
+                                  )
+                                )}
+                                onClick={() => {
+                                  textAreaRef?.focus()
+                                  scheduleTextareaFocusBurst()
+                                }}
+                                onPointerDown={vibrateLight}
+                              >
+                                <svg
+                                  class="composer-interrupt-icon h-4 w-4 shrink-0"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  stroke-width="2"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <polyline points="15 10 20 15 15 20" />
+                                  <path d="M4 4v7a4 4 0 0 0 4 4h12" />
+                                </svg>
+                                <span class="composer-interrupt-label">
+                                  <T>Interrupt</T>
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <T>Type a message to interrupt and redirect</T>
+                              </TooltipContent>
+                            </Tooltip>
+                          </Show>
                           {/* Live mode sits just left of Send (temporary
                               chat moved to the header). It steps aside for a
-                              separate Stop so the row never holds three. */}
+                              separate Stop or the Interrupt cue so the row
+                              never holds three. */}
                           <Show
                             when={
                               !codeChromeActive() &&
                               !showSeparateStop() &&
+                              !showInterruptCue() &&
                               hasAudioInput() &&
                               (!compactMobileComposer() ||
                                 showCompactLiveAction())
@@ -9979,6 +10081,9 @@ export default function SendMessage(props: SendMessageProps) {
                             <Tooltip>
                               <TooltipTrigger
                                 type="button"
+                                data-composer-interrupt={
+                                  isInterruptSubmit() ? "true" : undefined
+                                }
                                 onClick={() => {
                                   if (showStopInSendSlot()) {
                                     handleStopGeneration()
@@ -10009,7 +10114,13 @@ export default function SendMessage(props: SendMessageProps) {
                                             ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
                                             : editingMessage()
                                               ? "Save message edit"
-                                              : "Send message"
+                                              : isInterruptSubmit()
+                                                ? t(
+                                                    msg(
+                                                      "Interrupt and redirect"
+                                                    )
+                                                  )
+                                                : t(msg("Send message"))
                                 }
                                 class={cn(
                                   "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
@@ -10031,22 +10142,43 @@ export default function SendMessage(props: SendMessageProps) {
                                     <Show
                                       when={codeTaskStartPending()}
                                       fallback={
-                                        compactMobileComposer() ? (
+                                        <Show
+                                          when={isInterruptSubmit()}
+                                          fallback={
+                                            compactMobileComposer() ? (
+                                              <svg
+                                                class="brand-icon"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                stroke-width="1.7"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                aria-hidden="true"
+                                              >
+                                                <path d="M12 19V5M6 11l6-6 6 6" />
+                                              </svg>
+                                            ) : (
+                                              <BrandIcon name="send" />
+                                            )
+                                          }
+                                        >
                                           <svg
-                                            class="brand-icon"
+                                            class="composer-interrupt-icon h-4 w-4 shrink-0"
                                             viewBox="0 0 24 24"
                                             fill="none"
                                             stroke="currentColor"
-                                            stroke-width="1.7"
+                                            stroke-width="2"
                                             stroke-linecap="round"
                                             stroke-linejoin="round"
                                             aria-hidden="true"
                                           >
                                             <path d="M12 19V5M6 11l6-6 6 6" />
                                           </svg>
-                                        ) : (
-                                          <BrandIcon name="send" />
-                                        )
+                                          <span class="composer-interrupt-label">
+                                            <T>Interrupt</T>
+                                          </span>
+                                        </Show>
                                       }
                                     >
                                       <Loader2
@@ -10078,6 +10210,9 @@ export default function SendMessage(props: SendMessageProps) {
                                   </Match>
                                   <Match when={editingMessage()}>
                                     <T>Save message edit</T>
+                                  </Match>
+                                  <Match when={isInterruptSubmit()}>
+                                    <T>Interrupt and redirect</T>
                                   </Match>
                                 </Switch>
                               </TooltipContent>

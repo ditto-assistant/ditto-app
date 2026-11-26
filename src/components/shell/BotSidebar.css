@@ -223,6 +223,25 @@
     box-shadow var(--app-motion-state) var(--app-ease-out-quart);
 }
 
+.bot-thread {
+  flex-wrap: wrap;
+}
+
+.bot-thread:hover .thread-row-menu,
+.bot-thread:focus-within .thread-row-menu {
+  opacity: 1;
+}
+
+.bot-thread:has(.thread-row-pin-error) > .thread-row-menu {
+  top: 2px;
+  transform: none;
+}
+
+.bot-threads .bot-thread:has(.thread-row-pin-error) > .thread-row-menu {
+  top: 8px;
+  transform: none;
+}
+
 .bot-row__line:hover,
 .bot-thread:hover {
   background: var(--app-control-hover);
@@ -351,7 +370,7 @@
   align-items: center;
   gap: 6px;
   min-height: 32px;
-  padding: 6px 10px;
+  padding: 6px 36px 6px 10px;
   color: var(--app-muted);
   font-size: 13px;
 }
@@ -721,7 +740,7 @@
   flex: 1;
   min-width: 0;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: 8px 36px 8px 12px;
   color: var(--app-ink);
   font-size: 14px;
   text-align: left;
@@ -783,6 +802,13 @@
   align-items: center;
   gap: 10px;
   padding: 4px 8px 8px;
+}
+
+.bot-thread__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--app-muted);
 }
 
 .bot-thread__when {

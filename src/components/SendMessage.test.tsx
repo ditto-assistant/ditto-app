@@ -986,6 +986,7 @@ type MockUseGitHubReposResult = {
 type MockRepoMentionPopoverProps = {
   items: MentionOption[]
   isLoading: boolean
+  skillMode?: boolean
   filesError?: boolean
   onRetryFiles?: () => void
   visible: boolean
@@ -1489,6 +1490,8 @@ vi.mock("@/components/ui/tooltip", () => ({
     as?: string | ((props: Record<string, unknown>) => JSX.Element)
     disabled?: boolean
     "aria-label"?: string
+    "data-testid"?: string
+    "data-composer-interrupt"?: string
     class?: string
     onClick?: () => void
     onPointerDown?: () => void
@@ -1503,6 +1506,8 @@ vi.mock("@/components/ui/tooltip", () => ({
       <button
         disabled={props.disabled}
         aria-label={props["aria-label"]}
+        data-testid={props["data-testid"]}
+        data-composer-interrupt={props["data-composer-interrupt"]}
         class={props.class}
         onClick={props.onClick}
         onPointerDown={props.onPointerDown}
@@ -2238,7 +2243,7 @@ describe("prompt autocomplete in the real composer", () => {
     mockThreadWaiting[1]({ main: true })
     mockMessage[1]("Summarize the decisions.")
     renderSendMessage()
-    fireEvent.click(screen.getByLabelText("Send message"))
+    fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
     await waitFor(() => expect(mockSocketExecuteCommand).toHaveBeenCalledOnce())
     await waitFor(() => expect(mockAddCommandMessage).toHaveBeenCalledOnce())
     await waitFor(() => expect(mockMessage[0]()).toBe(""))
@@ -3935,6 +3940,219 @@ describe("SendMessage", () => {
         expect(mockPrompt).not.toHaveBeenCalled()
       }
     )
+
+    it("surfaces skills and active workflows under /, supports mixed-case filtering and keyboard navigation, and sends identical workflow mentions as @", async () => {
+      const workflowId = "1a2b3c4d-0000-4000-8000-000000000000"
+      const draftId = "2b3c4d5e-0000-4000-8000-000000000000"
+      const retryWorkflows = vi.fn(async () => {})
+      realComposerQueries.set("threadSkills", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: { kgId: "" },
+          skills: [
+            {
+              name: "review",
+              description: "Review recent code",
+              enabled: true,
+            },
+          ],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("recipes", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          recipes: [
+            {
+              id: workflowId,
+              name: "Weekly Review",
+              description: "Summarize the week",
+              status: "active",
+            },
+            {
+              id: "3c4d5e6f-0000-4000-8000-000000000000",
+              name: "Daily Digest",
+              description: "Compile headlines",
+              status: "active",
+            },
+            {
+              id: draftId,
+              name: "Draft Review",
+              description: "Not active yet",
+              status: "draft",
+            },
+          ],
+        },
+        refetch: retryWorkflows,
+      }))
+
+      renderSendMessage()
+      const recipesOptions = capturedUseQueryOptions.find(
+        (options) => options().queryKey[0] === "recipes"
+      )
+      expect(recipesOptions?.().enabled).toBe(false)
+
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "/rev" } })
+      expect(recipesOptions?.().enabled).toBe(true)
+
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.skillMode).toBe(true)
+        expect(picker()?.items.map((item) => [item.kind, item.key])).toEqual([
+          ["skill", "skill:review"],
+          ["workflow", `workflow:${workflowId}`],
+        ])
+      })
+
+      // ArrowDown moves selection from skill (0) to workflow (1), Enter inserts workflow mention
+      fireEvent.keyDown(textarea, { key: "ArrowDown" })
+      expect(picker()?.selectedIndex).toBe(1)
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(textarea).toHaveValue("@Weekly Review "))
+      expect(mockPrompt).not.toHaveBeenCalled()
+
+      // Send and capture the payload produced by picking the workflow via "/"
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      const slashPayload = mockPrompt.mock.calls[0]?.[0]
+
+      // Mixed-case filtering ("/Weekly") and single-letter "/w" match label/detail only (not "@workflow:" token prefix)
+      fireEvent.input(textarea, { target: { value: "/w" } })
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          "skill:review",
+          `workflow:${workflowId}`,
+        ])
+      })
+      fireEvent.input(textarea, { target: { value: "/Weekly" } })
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          `workflow:${workflowId}`,
+        ])
+      })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(textarea).toHaveValue("@Weekly Review "))
+
+      // Reset and pick the same workflow via "@" to verify identical payload
+      fireEvent.input(textarea, { target: { value: "@Weekly" } })
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.skillMode).toBe(false)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          `workflow:${workflowId}`,
+        ])
+      })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(textarea).toHaveValue("@Weekly Review "))
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(2))
+      const atPayload = mockPrompt.mock.calls[1]?.[0]
+
+      expect(slashPayload.contextMentions).toEqual([
+        {
+          type: "workflow",
+          id: workflowId,
+          token: "@workflow:weekly-review-1a2b3c4d",
+        },
+      ])
+      expect(slashPayload.contextMentions).toEqual(atPayload.contextMentions)
+      expect(slashPayload.input).toEqual(atPayload.input)
+
+      // Retry in slash mode also retries recipes
+      fireEvent.input(textarea, { target: { value: "/" } })
+      picker()?.onRetryFiles?.()
+      expect(retryWorkflows).toHaveBeenCalledTimes(1)
+    })
+
+    it("hides workflows under / on restricted agents and when policy fails", async () => {
+      const workflowId = "1a2b3c4d-0000-4000-8000-000000000000"
+      mockActiveThreadId[1]("restricted-thread")
+      const [policyState, setPolicyState] = createSignal<
+        "error" | "restricted"
+      >("error")
+      realComposerQueries.set("thread-tool-policy", () => ({
+        get status() {
+          return policyState() === "error" ? "error" : "success"
+        },
+        get isSuccess() {
+          return policyState() !== "error"
+        },
+        get dataUpdatedAt() {
+          return policyState() === "error" ? 1 : 2
+        },
+        data: ["get_skill"],
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("agent-tools", () => ({
+        status: "success",
+        isSuccess: true,
+        dataUpdatedAt: 1,
+        data: {
+          tools: [{ name: "get_skill", group: "skills", connectionId: "" }],
+        },
+      }))
+      realComposerQueries.set("threadSkills", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: { kgId: "" },
+          skills: [{ name: "review", description: "Review", enabled: true }],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("recipes", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          recipes: [
+            {
+              id: workflowId,
+              name: "Weekly Review",
+              description: "Summarize the week",
+              status: "active",
+            },
+          ],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.input(textarea, { target: { value: "/" } })
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+
+      // Failed policy hides both skills and workflows
+      await waitFor(() => {
+        expect(picker()?.filesError).toBe(true)
+        expect(picker()?.items).toEqual([])
+      })
+
+      // Restricted agent with get_skill shows the skill but still hides workflows
+      setPolicyState("restricted")
+      await waitFor(() => {
+        expect(picker()?.filesError).toBe(false)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          "skill:review",
+        ])
+      })
+    })
 
     it.each(["", "app"])(
       "expands matching apps for @%s without changing the draft or other groups",
@@ -6128,11 +6346,92 @@ describe("SendMessage", () => {
   // Placeholder States
   // --------------------------------------------------------------------------
   describe("placeholder states", () => {
-    it("shows 'Ditto is typing...' when waiting for response", () => {
+    it("shows interrupt placeholder and cue when waiting for response in a writable chat", () => {
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(textarea).toHaveAttribute(
+        "placeholder",
+        "Type to interrupt or redirect..."
+      )
+      const cue = screen.getByTestId("composer-interrupt-cue")
+      expect(cue).toHaveAttribute(
+        "aria-label",
+        "Focus composer to type a message to interrupt and redirect"
+      )
+      expect(within(cue).getByText("Interrupt")).toBeInTheDocument()
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+    })
+
+    it("focuses the composer when clicking the streaming Interrupt cue", () => {
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      const focusSpy = vi.spyOn(textarea, "focus")
+      fireEvent.click(screen.getByTestId("composer-interrupt-cue"))
+      expect(focusSpy).toHaveBeenCalled()
+    })
+
+    it("does not advertise interruption while a turn is still submitting before server acceptance", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockMessage[1]("Pending prompt")
+      const pendingAck = createDeferred<unknown>()
+      mockSocketExecuteCommand.mockReturnValueOnce(pendingAck.promise)
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() =>
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+      )
+      await waitFor(() =>
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "submitting"
+        )
+      )
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
+
+      fireEvent.input(textarea, { target: { value: "Draft while submitting" } })
+      await waitFor(() =>
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      )
+      expect(
+        screen.queryByLabelText("Interrupt and redirect")
+      ).not.toBeInTheDocument()
+
+      pendingAck.resolve({
+        type: "command.ack",
+        data: {
+          turnID: "turn-1",
+          messageID: "turn-1",
+          disposition: "starting",
+        },
+      })
+    })
+
+    it("falls back to 'Ditto is typing...' and hides Interrupt cue in read-only workspaces", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company-space",
+        kgID: "app_company_original-owner",
+        status: "resolved",
+        label: "Company Space",
+        canWrite: false,
+        ready: true,
+      })
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
     })
 
     it("keeps the composer prompt visible when auth is loading", () => {
@@ -6146,6 +6445,9 @@ describe("SendMessage", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -8206,7 +8508,7 @@ describe("SendMessage", () => {
         mockImages[1]([createTestFile("original.png", "image/png")])
         mockDocuments[1]([createTestFile("original.pdf", "application/pdf")])
         renderSendMessage()
-        fireEvent.click(screen.getByLabelText("Send message"))
+        fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
         await waitFor(() =>
           expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce()
         )
@@ -8260,7 +8562,11 @@ describe("SendMessage", () => {
         mockDocuments[1]([document])
         mockAudios[1]([audio])
         renderSendMessage()
-        fireEvent.click(screen.getByLabelText("Send message"))
+        fireEvent.click(
+          screen.getByLabelText(
+            useCommands ? "Interrupt and redirect" : "Send message"
+          )
+        )
         await waitFor(() =>
           expect(
             useCommands ? mockSocketExecuteCommand : mockPrompt
@@ -8304,15 +8610,19 @@ describe("SendMessage", () => {
       ...over,
     })
 
-    it("keeps Stop beside a plain Send action while streaming with a follow-up (no queue label or placeholder)", () => {
+    it("keeps Stop beside an Interrupt submit action while streaming with a follow-up (no queue label or placeholder)", () => {
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("follow up")
       renderSendMessage()
 
-      const send = screen.getByLabelText("Send message")
+      const send = screen.getByLabelText("Interrupt and redirect")
       const stop = screen.getByLabelText("Stop generation")
       expect(send).toBeEnabled()
+      expect(within(send).getByText("Interrupt")).toBeInTheDocument()
       expect(within(send).queryByText("Queue")).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
       expect(stop).toBeEnabled()
       expect(stop).not.toBe(send)
       expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
@@ -8322,7 +8632,7 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
     })
 
-    it("keeps Send enabled for a writable company workspace while streaming", () => {
+    it("keeps Interrupt enabled for a writable company workspace while streaming", () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company-space",
         kgID: "app_company_original-owner",
@@ -8336,7 +8646,7 @@ describe("SendMessage", () => {
       mockMessage[1]("must not shadow into main")
       renderSendMessage()
 
-      expect(screen.getByLabelText("Send message")).toBeEnabled()
+      expect(screen.getByLabelText("Interrupt and redirect")).toBeEnabled()
       expect(mockSocketEnqueue).not.toHaveBeenCalled()
       expect(mockPrompt).not.toHaveBeenCalled()
     })
@@ -8556,7 +8866,7 @@ describe("SendMessage", () => {
         writable: true,
       })
       fireEvent.input(documentInput)
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
       await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
 
       mockActiveThreadId[1]("thread-b")
@@ -8598,15 +8908,16 @@ describe("SendMessage", () => {
         () => mockAudios[1]([createTestFile("follow-up.mp3", "audio/mpeg")]),
       ],
     ] as const)(
-      "shows separate Stop and Send for an attachment-only %s draft",
+      "shows separate Stop and Interrupt for an attachment-only %s draft",
       (_kind, attach) => {
         mockIsThreadWaiting.mockReturnValue(true)
         attach()
         renderSendMessage()
 
         expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
-        const send = screen.getByLabelText("Send message")
+        const send = screen.getByLabelText("Interrupt and redirect")
         expect(send).toBeEnabled()
+        expect(within(send).getByText("Interrupt")).toBeInTheDocument()
         expect(within(send).queryByText("Queue")).not.toBeInTheDocument()
         expect(send.closest(".composer-send-slot")).toHaveAttribute(
           "data-composer-mode",
@@ -8622,7 +8933,7 @@ describe("SendMessage", () => {
       mockDocuments[1]([createTestFile("follow-up.pdf", "application/pdf")])
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await waitFor(() =>
         expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
@@ -8640,7 +8951,7 @@ describe("SendMessage", () => {
       mockMessage[1]("queued follow-up")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await vi.waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
@@ -8676,8 +8987,10 @@ describe("SendMessage", () => {
       mockMessage[1]("stream-slot follow-up")
       renderSendMessage()
 
-      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
-      fireEvent.click(screen.getByLabelText("Send message"))
+      expect(
+        screen.getByLabelText("Interrupt and redirect")
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
@@ -8715,7 +9028,7 @@ describe("SendMessage", () => {
       mockMessage[1]("legacy busy follow-up")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
@@ -8782,7 +9095,7 @@ describe("SendMessage", () => {
       mockMessage[1]("main direct send")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
@@ -8802,7 +9115,7 @@ describe("SendMessage", () => {
       mockMessage[1]("agent direct send")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
@@ -8832,7 +9145,9 @@ describe("SendMessage", () => {
 
       await waitFor(() => {
         expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
-        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+        expect(
+          screen.getByLabelText("Interrupt and redirect")
+        ).toBeInTheDocument()
       })
 
       emitSocketEvent({
@@ -8848,7 +9163,7 @@ describe("SendMessage", () => {
           ""
         )
       })
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
@@ -8914,7 +9229,7 @@ describe("SendMessage", () => {
       mockMessage[1]("queued without automatic recall")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await vi.waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
@@ -8940,7 +9255,7 @@ describe("SendMessage", () => {
       )
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await vi.waitFor(() => {
         expect(filedErrors().length).toBeGreaterThan(0)
@@ -9028,7 +9343,7 @@ describe("SendMessage", () => {
       )
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
 
       await waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
@@ -9539,9 +9854,11 @@ describe("SendMessage", () => {
           // A newer send starts before the first turn is named.
           mockMessage[1]("Second question")
           await waitFor(() =>
-            expect(screen.queryByLabelText("Send message")).not.toBeNull()
+            expect(
+              screen.queryByLabelText("Interrupt and redirect")
+            ).not.toBeNull()
           )
-          fireEvent.click(screen.getByLabelText("Send message"))
+          fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
           await waitFor(() =>
             expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
           )
@@ -9604,9 +9921,11 @@ describe("SendMessage", () => {
           await new Promise((resolve) => setTimeout(resolve, 20))
           mockMessage[1]("Second question")
           await waitFor(() =>
-            expect(screen.queryByLabelText("Send message")).not.toBeNull()
+            expect(
+              screen.queryByLabelText("Interrupt and redirect")
+            ).not.toBeNull()
           )
-          fireEvent.click(screen.getByLabelText("Send message"))
+          fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
           await waitFor(() =>
             expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
           )

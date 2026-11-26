@@ -49,6 +49,10 @@ export interface ActiveGraphState {
    * edit it. Personal Main is the viewer's own graph.
    */
   canAdminister?: boolean
+  /** True for the caller's personal Space or a Space they own directly. */
+  owned?: boolean
+  /** Ownership mode from accessible knowledge graphs (personal/company/shared). */
+  mode?: "personal" | "company" | "shared"
   // Convenience: true only when the kgID is authoritative (main or resolved).
   ready: boolean
   companyID?: string
@@ -167,6 +171,8 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
           label: "Personal Space",
           canWrite: true,
           canAdminister: true,
+          owned: true,
+          mode: "personal",
           ready: true,
         }
       }
@@ -231,6 +237,8 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         label: match.name?.trim() || match.alias,
         canWrite: match.canWrite,
         canAdminister: match.role === "owner" || match.role === "admin",
+        owned: match.owned,
+        mode: match.mode,
         ready: true,
         companyID: match.companyID,
         companySlug: match.companySlug,
@@ -262,6 +270,8 @@ const sameActiveGraphState = (
   a.label === b.label &&
   a.canWrite === b.canWrite &&
   a.canAdminister === b.canAdminister &&
+  a.owned === b.owned &&
+  a.mode === b.mode &&
   a.ready === b.ready &&
   a.companyID === b.companyID &&
   a.companySlug === b.companySlug &&

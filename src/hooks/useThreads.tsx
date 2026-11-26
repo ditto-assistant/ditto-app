@@ -10,6 +10,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   onCleanup,
   useContext,
 } from "solid-js"
@@ -51,6 +52,7 @@ import {
 } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { optimisticMutate } from "@/lib/optimisticMutate"
 import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { notifyError } from "@/lib/errors"
 import { msg, useT } from "@/i18n"
@@ -77,6 +79,10 @@ const MAIN_SESSION_ID = "main"
 const SELECTED_METADATA_MAX_ATTEMPTS = 3
 const RECONCILE_RETRY_DELAY_MS = 3_000
 const RECONCILE_MAX_RETRIES = 2
+const PIN_ERROR_AUTO_CLEAR_MS = 8_000
+const supersededPinErrors = new WeakSet<object>()
+export const isSupersededPinError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && supersededPinErrors.has(error)
 export const CONNECTOR_SESSIONS_RECOVERY_POLL_MS = 60_000
 
 export const connectorSessionsRecoveryInterval = (
@@ -235,6 +241,12 @@ interface ThreadContextType {
     sessionId: string,
     params: UpdateSessionParams
   ) => Promise<void>
+  /** In-place pin failure message for a sidebar row, cleared on retry or scope switch. */
+  pinErrorFor: (sessionId: string) => string | undefined
+  /** Clear any visible in-place pin failure message for a sidebar row. */
+  clearPinError: (sessionId: string) => void
+  /** Monotonic per-thread pin write sequence in the active scope. */
+  pinWriteSequence: (sessionId: string) => number
   deleteThread: (sessionId: string) => Promise<void>
   /**
    * Drop every loaded copy of a thread the server has already retired (moving
@@ -276,6 +288,58 @@ export function ThreadProvider(props: {
   const resetTitleState = () => {
     titleState = { revisions: new Map(), pending: new Map() }
   }
+  let graphScopeVersion = 0
+  type PinFlight = {
+    confirmedPinned: boolean
+    seq: number
+    inFlight: number
+    anySucceeded: boolean
+    tail: Promise<void> | undefined
+  }
+  let pinFlights = new Map<string, PinFlight>()
+  let pinWriteSeqs = new Map<string, number>()
+  const pinWriteSequence = (sessionId: string): number =>
+    pinWriteSeqs.get(sessionId) ?? 0
+  const [pinErrors, setPinErrors] = createSignal<Record<string, string>>({})
+  const pinErrorTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const clearPinError = (sessionId: string) => {
+    const timer = pinErrorTimers.get(sessionId)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      pinErrorTimers.delete(sessionId)
+    }
+    setPinErrors((prev) => {
+      if (!(sessionId in prev)) return prev
+      const next = { ...prev }
+      delete next[sessionId]
+      return next
+    })
+  }
+  const clearAllPinErrors = () => {
+    for (const timer of pinErrorTimers.values()) clearTimeout(timer)
+    pinErrorTimers.clear()
+    setPinErrors({})
+  }
+  const setPinError = (sessionId: string, message: string) => {
+    const prevTimer = pinErrorTimers.get(sessionId)
+    if (prevTimer !== undefined) clearTimeout(prevTimer)
+    setPinErrors((prev) => ({ ...prev, [sessionId]: message }))
+    pinErrorTimers.set(
+      sessionId,
+      setTimeout(() => {
+        pinErrorTimers.delete(sessionId)
+        setPinErrors((prev) => {
+          if (!(sessionId in prev)) return prev
+          const next = { ...prev }
+          delete next[sessionId]
+          return next
+        })
+      }, PIN_ERROR_AUTO_CLEAR_MS)
+    )
+  }
+  const pinErrorFor = (sessionId: string): string | undefined =>
+    pinErrors()[sessionId]
+  onCleanup(clearAllPinErrors)
   let settledLaneScope = ""
   const settledLanes = new Map<string, unknown>()
   const queryClient = useQueryClient()
@@ -334,6 +398,9 @@ export function ThreadProvider(props: {
     accountScopedStateVersion,
     () => {
       resetTitleState()
+      pinFlights = new Map()
+      pinWriteSeqs = new Map()
+      clearAllPinErrors()
       staleLaneRows.clear()
       agentUnreadReconciled.clear()
       clearReconcileRetry()
@@ -606,7 +673,11 @@ export function ThreadProvider(props: {
 
   onCleanup(
     registerGraphScopedStateReset(() => {
+      graphScopeVersion += 1
       resetTitleState()
+      pinFlights = new Map()
+      pinWriteSeqs = new Map()
+      clearAllPinErrors()
       staleLaneRows.clear()
       agentUnreadReconciled.clear()
       clearReconcileRetry()
@@ -662,10 +733,12 @@ export function ThreadProvider(props: {
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return undefined
     const accountVersion = accountScopedStateVersion()
+    const graphVersion = graphScopeVersion
     const inScope = () =>
       user()?.uid === uid &&
       activeKgID() === kgID &&
-      accountScopedStateVersion() === accountVersion
+      accountScopedStateVersion() === accountVersion &&
+      graphScopeVersion === graphVersion
     return {
       uid,
       kgID,
@@ -716,6 +789,33 @@ export function ThreadProvider(props: {
     }
   }
 
+  const cachedPinnedFor = (
+    kgID: string,
+    uid: string,
+    sessionId: string,
+    fallback: boolean
+  ): boolean => {
+    const direct = cachedSessionById(sessionId)
+    if (direct) return Boolean(direct.pinned)
+    const lanes = queryClient.getQueriesData<InfiniteData<ChatSidebarList>>({
+      queryKey: ["sessions", kgID, uid],
+      predicate: (query) =>
+        ["recent", "pinned", "search", "app-scoped"].includes(
+          String(query.queryKey[3])
+        ),
+    })
+    for (const [, data] of lanes) {
+      if (!data) continue
+      for (const page of data.pages) {
+        const hit =
+          page.pinned.items.find((s) => s.id === sessionId) ??
+          page.items.find((s) => s.id === sessionId)
+        if (hit) return Boolean(hit.pinned)
+      }
+    }
+    return fallback
+  }
+
   const updateThread = async (
     sessionId: string,
     params: UpdateSessionParams
@@ -724,6 +824,121 @@ export function ThreadProvider(props: {
     if (!uid) throw new Error("Not authenticated")
     const kgID = activeKgID()
     if (kgID === undefined) throw new Error("Workspace scope is not resolved")
+    const isPinOnly =
+      params.pinned !== undefined &&
+      params.title === undefined &&
+      params.status === undefined &&
+      params.allowedTools === undefined &&
+      params.metadata === undefined
+    if (isPinOnly) {
+      const scope = captureThreadWriteScope()
+      if (!scope) throw new Error("Workspace scope is not resolved")
+      const nextPinned = Boolean(params.pinned)
+      clearPinError(sessionId)
+      const flights = pinFlights
+      const seqs = pinWriteSeqs
+      let flight = flights.get(sessionId)
+      if (!flight) {
+        flight = {
+          confirmedPinned: cachedPinnedFor(
+            scope.kgID,
+            scope.uid,
+            sessionId,
+            !nextPinned
+          ),
+          seq: 0,
+          inFlight: 0,
+          anySucceeded: false,
+          tail: undefined,
+        }
+        flights.set(sessionId, flight)
+      }
+      const mySeq = ++flight.seq
+      seqs.set(sessionId, (seqs.get(sessionId) ?? 0) + 1)
+      flight.inFlight += 1
+      const prevTail = flight.tail
+      let releaseTail!: () => void
+      flight.tail = new Promise<void>((resolve) => {
+        releaseTail = resolve
+      })
+      let rolledBackOutOfScope = false
+      try {
+        await optimisticMutate(
+          () => {
+            // Cancel in-flight sidebar reads so stale server data cannot overwrite
+            // the optimistic pin state before this PATCH settles.
+            void queryClient.cancelQueries({
+              queryKey: ["sessions", scope.kgID, scope.uid],
+            })
+            scope.patch(sessionId, { pinned: nextPinned })
+            return () => {
+              if (flight.seq !== mySeq) return
+              if (scope.inScope()) {
+                scope.patch(sessionId, { pinned: flight.confirmedPinned })
+                setPinError(
+                  sessionId,
+                  nextPinned
+                    ? t(msg("Pin did not stick. Try again."))
+                    : t(msg("Unpin did not stick. Try again."))
+                )
+                flush()
+              } else {
+                // Scope changed while the PATCH was in flight: restore the
+                // captured scope's own cached sidebar entries without touching
+                // the active scope's UI, registered rows, or error banner.
+                rolledBackOutOfScope = true
+                patchSidebarCacheForScope(scope.kgID, scope.uid, sessionId, {
+                  pinned: flight.confirmedPinned,
+                })
+              }
+            }
+          },
+          async () => {
+            if (prevTail) await prevTail
+            const res = await fetchWithDittoHeaders(
+              sessionEndpoint(scope.uid, scope.kgID, sessionId),
+              {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(params),
+              }
+            )
+            if (!res.ok) throw new Error("Failed to update thread")
+            flight.confirmedPinned = nextPinned
+            flight.anySucceeded = true
+            if (flight.seq !== mySeq || !scope.inScope()) return
+            await queryClient.cancelQueries({
+              queryKey: selectedSessionKey(scope.kgID, scope.uid, sessionId),
+              exact: true,
+            })
+            if (flight.seq !== mySeq || !scope.inScope()) return
+            scope.patch(sessionId, { pinned: nextPinned })
+          }
+        )
+      } catch (error) {
+        if (
+          flight.seq !== mySeq &&
+          typeof error === "object" &&
+          error !== null
+        ) {
+          supersededPinErrors.add(error)
+        }
+        throw error
+      } finally {
+        releaseTail()
+        flight.inFlight -= 1
+        if (flight.inFlight === 0) {
+          if (flights.get(sessionId) === flight) flights.delete(sessionId)
+          if (flight.anySucceeded || rolledBackOutOfScope) {
+            queryClient.invalidateQueries({
+              queryKey: ["sessions", scope.kgID, scope.uid],
+              refetchType: scope.inScope() ? "active" : "none",
+            })
+          }
+        }
+      }
+      return
+    }
     const accountVersion = accountScopedStateVersion()
     // These fields are persisted directly by PATCH. Keep the same snapshot
     // for the request and the local metadata update after it succeeds.
@@ -976,10 +1191,12 @@ export function ThreadProvider(props: {
     ])
   }
 
-  function patchSidebarSession(sessionId: string, patch: Partial<Session>) {
-    const uid = user()?.uid
-    const kgID = activeKgID()
-    if (!uid || kgID === undefined) return
+  function patchSidebarCacheForScope(
+    kgID: string,
+    uid: string,
+    sessionId: string,
+    patch: Partial<Session>
+  ) {
     const applyListPatch = (old: InfiniteData<ChatSidebarList> | undefined) => {
       // Returning unchanged data still marks a TanStack query fresh. Leave
       // unrelated lanes untouched so a newly created, not-yet-loaded child
@@ -1022,6 +1239,13 @@ export function ThreadProvider(props: {
       selectedSessionKey(kgID, uid, sessionId),
       (old) => (old ? { ...old, item: { ...old.item, ...patch } } : old)
     )
+  }
+
+  function patchSidebarSession(sessionId: string, patch: Partial<Session>) {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) return
+    patchSidebarCacheForScope(kgID, uid, sessionId, patch)
     setRegisteredSessions((sessions) =>
       sessions.map((session) =>
         session.id === sessionId ? { ...session, ...patch } : session
@@ -1959,6 +2183,9 @@ export function ThreadProvider(props: {
         captureThreadWriteScope,
         captureDirectoryTitleUpdate,
         updateThread,
+        pinErrorFor,
+        clearPinError,
+        pinWriteSequence,
         deleteThread,
         forgetThread,
         touchSession,
