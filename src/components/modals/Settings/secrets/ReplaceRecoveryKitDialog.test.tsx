@@ -240,7 +240,7 @@ describe("ReplaceRecoveryKitDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("shows the reissued code when initial auth identity resolves while reissue is in flight", async () => {
+  it("treats a pre-auth mutation token as stale and warns once auth identity resolves while reissue is in flight", async () => {
     setUid(undefined)
     let resolveReissue!: (value: {
       recoveryCode: string
@@ -270,11 +270,12 @@ describe("ReplaceRecoveryKitDialog", () => {
       recoveryCode: freshCode,
       issuedAt: "2026-11-26T00:00:00Z",
     })
-    await screen.findByText("Save your new recovery kit")
-    expect(screen.getByTestId("reissued-recovery-code").textContent).toBe(
-      freshCode
+    await waitFor(() =>
+      expect(mocks.toastWarning).toHaveBeenCalledWith(
+        "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code."
+      )
     )
-    expect(mocks.toastWarning).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("reissued-recovery-code")).toBeNull()
   })
 
   it("warns the user without rendering the stale code if an account switch happens while reissue is pending", async () => {

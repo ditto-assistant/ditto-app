@@ -84,7 +84,7 @@ export function useVaultDialogSession(options: {
       if (token.session !== session) return false
       const currentUid = untrack(options.uid)
       if (token.owner === undefined) {
-        return !ownerSeen || currentUid === activeOwner
+        return !ownerSeen && currentUid === undefined
       }
       return token.owner === currentUid
     },
