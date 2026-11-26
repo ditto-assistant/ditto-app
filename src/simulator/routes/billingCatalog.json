@@ -6,7 +6,7 @@
   "creditUnitsPerUSD": 1000000000,
   "decimalGBBytes": 1000000000,
   "inferenceLandedMarkupBasisPoints": 1500,
-  "minimumWalletPurchaseCents": 2500,
+  "minimumWalletPurchaseCents": 500,
   "plans": [
     {
       "planKey": "free",

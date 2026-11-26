@@ -28,6 +28,7 @@ import {
   getSubscriptionTiers,
   type SubscriptionTier,
 } from "@/api/subscriptions"
+import { MIN_TOKEN_TOPUP_USD } from "@/api/buyTokens"
 import type { User } from "@/api/getUser"
 import { getResourceSubscription } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
@@ -421,9 +422,15 @@ const WebBillingTabContent: Component<{
           {/* The alternative to a plan only reads right before someone has one. */}
           <Show
             when={hasStripeResourceSubscription()}
-            fallback={<T>Or buy credits without a subscription</T>}
+            fallback={
+              <T>
+                Or buy one-time credits (from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>)
+              </T>
+            }
           >
-            <T>Buy more credits</T>
+            <T>
+              Buy more credits (from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>)
+            </T>
           </Show>
         </summary>
         <CreditTopUpCard showBalance={props.showBalance} />
