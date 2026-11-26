@@ -292,6 +292,7 @@ export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
 export const RecipeSchema = z.object({
   id: z.string(),
   userId: z.string(),
+  kgId: z.string().default(""),
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
@@ -623,9 +624,11 @@ const userBase = (userId: string) =>
 const base = (userId: string) => `${userBase(userId)}/recipes`
 
 export function listRecipes(
-  userId: string
+  userId: string,
+  kg?: string
 ): Promise<Result<z.infer<typeof RecipeListResponseSchema>>> {
-  return fetchDittoAPI(base(userId), RecipeListResponseSchema)
+  const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
+  return fetchDittoAPI(`${base(userId)}${suffix}`, RecipeListResponseSchema)
 }
 
 export function getRecipe(userId: string, id: string): Promise<Result<Recipe>> {
@@ -740,9 +743,15 @@ export function createRecipe(
     // Ask for a notification that this draft is kept, with a link to it. The
     // backend sends one only for a draft made from a chat.
     notifyDraft?: boolean
+    // Scope a non-chat workflow create to the active space (omitted for main).
+    kgId?: string
   } = {}
 ): Promise<Result<Recipe>> {
-  return fetchDittoAPI(base(userId), RecipeSchema, {
+  const suffix =
+    opts.kgId && opts.kgId !== "main"
+      ? `?kg=${encodeURIComponent(opts.kgId)}`
+      : ""
+  return fetchDittoAPI(`${base(userId)}${suffix}`, RecipeSchema, {
     method: "POST",
     body: opts.notifyDraft ? { ...spec, notifyDraft: true } : spec,
   })

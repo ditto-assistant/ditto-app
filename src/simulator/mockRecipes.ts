@@ -103,7 +103,8 @@ function writeRecipe(
   userId: string,
   id: string,
   spec: RecipeWriteSpec,
-  at = writeTime()
+  at = writeTime(),
+  kgId?: string
 ) {
   const existing = recipes.get(id)
   const steps = spec.steps.map((step, index) => ({
@@ -132,6 +133,7 @@ function writeRecipe(
       : {}),
     id,
     userId,
+    kgId: existing?.kgId ?? kgId ?? "",
     // Every write stores the plan it was given, or none: a plan never
     // outlives the steps it was assembled into.
     plan: spec.plan ?? null,
@@ -454,6 +456,15 @@ export function handleMockRecipes(
   hydrate()
   const userId = decodeURIComponent(match[1])
   const id = match[2] ? decodeURIComponent(match[2]) : undefined
+  const queryIndex = path.indexOf("?")
+  const rawKg =
+    queryIndex >= 0
+      ? (new URLSearchParams(path.slice(queryIndex + 1)).get("kg") ?? "").trim()
+      : ""
+  const kg =
+    rawKg === "" || rawKg === "main" || rawKg === `user_memories_${userId}`
+      ? ""
+      : rawKg
   const method = options.method ?? "GET"
   seedRecipes(userId)
   if (!id && method === "GET")
@@ -462,7 +473,7 @@ export function handleMockRecipes(
       status: 200,
       body: {
         recipes: [...recipes.values()].filter(
-          (recipe) => recipe.userId === userId
+          (recipe) => recipe.userId === userId && (recipe.kgId ?? "") === kg
         ),
       },
     }
@@ -482,7 +493,7 @@ export function handleMockRecipes(
     return {
       handled: true,
       status: 200,
-      body: writeRecipe(userId, newId, spec),
+      body: writeRecipe(userId, newId, spec, undefined, kg),
     }
   }
   const recipe = id ? recipes.get(id) : undefined

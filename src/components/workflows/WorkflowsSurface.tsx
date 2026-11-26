@@ -24,7 +24,6 @@ import type {
 } from "@/api/automations"
 import {
   type InputParam,
-  PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
   type RecipeWriteSpec,
   type WorkflowPlan,
@@ -161,12 +160,21 @@ const WorkflowsSurface: Component = () => {
     string | null
   >(null)
 
+  const spaceScopeKey = () => {
+    const uid = authUser()?.uid
+    if (!uid) return undefined
+    const graph = activeGraph()
+    return `${uid}:${graph.ready ? graph.kgID : `pending:${graph.alias}`}`
+  }
   const retained = <D,>(query: Parameters<typeof retainedQueryData<D>>[1]) =>
     retainedQueryData(() => authUser()?.uid, query)
-  const automationsData = retained(automationsQ)
+  const retainedSpace = <D,>(
+    query: Parameters<typeof retainedQueryData<D>>[1]
+  ) => retainedQueryData(spaceScopeKey, query)
+  const automationsData = retainedSpace(automationsQ)
   const mainAutomationsData = retained(mainAutomationsQ)
-  const recipesData = retained(recipesQ)
-  const approvalsData = retained(approvalsInbox.query)
+  const recipesData = retainedSpace(recipesQ)
+  const approvalsData = retainedSpace(approvalsInbox.query)
   const toolsData = retained(tools)
 
   const setEnabled = useSetAutomationEnabled()
@@ -193,7 +201,7 @@ const WorkflowsSurface: Component = () => {
   // Solid's keyed <For> preserve a focused row while their reactive source is
   // updated in place.
   const rowCache = new Map<string, { row: WorkflowRow }>()
-  let rowCacheUID = authUser()?.uid
+  let rowCacheScope = spaceScopeKey()
   const stableRow = (next: WorkflowRow): WorkflowRow => {
     const id = next.kind === "automation" ? next.automation.id : next.recipe.id
     const key = `${next.kind}:${id}`
@@ -246,9 +254,9 @@ const WorkflowsSurface: Component = () => {
     )
   )
   const rows = createMemo<WorkflowRow[]>(() => {
-    const nextUID = authUser()?.uid
-    if (nextUID !== rowCacheUID) {
-      rowCacheUID = nextUID
+    const nextScope = spaceScopeKey()
+    if (nextScope !== rowCacheScope) {
+      rowCacheScope = nextScope
       rowCache.clear()
     }
     const next = joinedRows().map(stableRow)
@@ -314,16 +322,14 @@ const WorkflowsSurface: Component = () => {
   // with only a toast: watching it work is the point of pressing it.
   const startGuide = useStartGuide()
   const startRecipeRun = (id: string) => {
+    const listed = (recipesData()?.recipes ?? []).find((r) => r.id === id)
     // A guide runs as a conversation: starting it opens the chat on it.
-    const guide = (recipesData()?.recipes ?? []).find(
-      (r) => r.id === id && r.runsInChat
-    )
-    if (guide) {
-      startGuide(guide.name)
+    if (listed?.runsInChat) {
+      startGuide(listed.name)
       return
     }
     void runRecipe
-      .mutate({ id, kgId: PERSONAL_MAIN_RECIPE_KG_ID })
+      .mutate({ id, kgId: listed?.kgId ?? activeGraph().kgID })
       .then((run) => openRecipeRun(id, run.id))
       .catch(() => {})
   }
@@ -425,6 +431,7 @@ const WorkflowsSurface: Component = () => {
     existing?: {
       automationId?: string
       recipeId?: string
+      kgId?: string
       keepAutomation?: AutomationWriteSpec
     }
     n: number
@@ -507,6 +514,7 @@ const WorkflowsSurface: Component = () => {
           existing: {
             automationId: el.automationId,
             recipeId: el.recipeId,
+            kgId: r.kgId,
             keepAutomation: el.keepAutomation,
             draft: r.status === "draft",
           },
@@ -529,6 +537,7 @@ const WorkflowsSurface: Component = () => {
         existing: {
           automationId: el.automationId,
           recipeId: el.recipeId,
+          kgId: r.kgId,
           keepAutomation: el.keepAutomation,
           draft: r.status === "draft",
         },

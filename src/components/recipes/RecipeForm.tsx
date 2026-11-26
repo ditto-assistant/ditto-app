@@ -54,6 +54,7 @@ import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import {
   useCreateRecipe,
@@ -1228,6 +1229,7 @@ export const RecipeForm: Component<{
   const update = useUpdateRecipe()
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
   // Recipe authoring is actor-global/Personal Main (RecipeWriteSpec has no workspace binding).
   // Match allowRecipeManualModels, which resolves the personal payer via WithoutPayer.
   const modelBilling = useResourceBilling()
@@ -1292,7 +1294,19 @@ export const RecipeForm: Component<{
   // Draft autosave: persist in-progress work as a status:'draft' recipe so it's
   // never lost and shows up in the list to resume later.
   const draft = useFormDraft({
-    create: createRecipe,
+    create: (uid, spec) => {
+      const graph = activeGraph()
+      if (!spec.source?.sessionId && !graph.ready) {
+        return Promise.resolve({
+          err: new Error(t(msg("This space is still loading. Try again."))),
+        })
+      }
+      return createRecipe(
+        uid,
+        spec,
+        graph.kgID ? { kgId: graph.kgID } : undefined
+      )
+    },
     update: updateRecipe,
     onDraftCreated: (id) => {
       // The raw create bypasses the mutation hook's cache invalidation, so

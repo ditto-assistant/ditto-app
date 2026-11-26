@@ -150,6 +150,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
@@ -297,6 +298,7 @@ export const WorkflowEditor: Component<{
   // carries the existing schedule row's full spec so a save preserves its
   // advanced settings (budget, tools, limits) the simple editor doesn't expose.
   existing?: WorkflowBacking & {
+    kgId?: string
     keepAutomation?: AutomationWriteSpec
     // Still a draft: saving it is what creates it.
     draft?: boolean
@@ -426,6 +428,7 @@ export const WorkflowEditor: Component<{
   // Review shows each input as one line; Edit opens the full form.
   const [inputsOpen, setInputsOpen] = createSignal(!reviewing)
   const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
   const editorUserID = user()?.uid
   const [leaving, setLeaving] = createSignal(false)
   const [submitting, setSubmitting] = createSignal(false)
@@ -494,7 +497,19 @@ export const WorkflowEditor: Component<{
   // persist the step flow as a status:'draft' recipe so progress is never lost,
   // in the simple list AND the graph editor. On save the same row is promoted.
   const draft = useFormDraft({
-    create: apiCreateRecipe,
+    create: (uid, spec) => {
+      const graph = activeGraph()
+      if (!spec.source?.sessionId && !graph.ready) {
+        return Promise.resolve({
+          err: new Error(t(msg("This space is still loading. Try again."))),
+        })
+      }
+      return apiCreateRecipe(
+        uid,
+        spec,
+        graph.kgID ? { kgId: graph.kgID } : undefined
+      )
+    },
     update: apiUpdateRecipe,
     onDraftCreated: () =>
       queryClient.invalidateQueries({ queryKey: ["recipes"] }),
@@ -1289,6 +1304,10 @@ export const WorkflowEditor: Component<{
     // Preserve the existing schedule row's advanced settings, then override the
     // fields this editor owns.
     ...props.existing?.keepAutomation,
+    kgId:
+      props.existing?.keepAutomation?.kgId ??
+      props.existing?.kgId ??
+      activeGraph().kgID,
     name: f.name.trim(),
     executionMode: "recipe",
     recipeId,

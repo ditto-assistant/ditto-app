@@ -22,7 +22,6 @@ import {
 import {
   foundNothing,
   type InputParam,
-  PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
   type StepCondition,
 } from "@/api/recipes"
@@ -236,7 +235,7 @@ export const RecipeDetail: Component<{
     runNow
       .mutate({
         id: props.recipe.id,
-        kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+        kgId: props.recipe.kgId ?? "",
         inputs,
       })
       .then((run) => {
