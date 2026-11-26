@@ -23,6 +23,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import type { Result } from "@/types/common"
+import { getErrorCode } from "@/types/errors"
 
 const ACCOUNT_MERGE_REQUESTS_KEY = "accountMergeRequests"
 const PREVIEW_KEY = "accountMergePreview"
@@ -189,7 +190,9 @@ export interface RunAccountMergeVars {
   /** The account that keeps everything, when signed in on this device. */
   target: MergeSide | null
   /** How the request names the target. */
-  targetRef: { targetUid: string } | { targetEmail: string }
+  targetRef:
+    | { targetUid: string; targetEmail?: string }
+    | { targetEmail: string }
   /** The source account's email as the person typed it. */
   confirmEmail: string
   plan: MergePlan
@@ -229,14 +232,21 @@ export function useRunAccountMerge() {
       await queryClient.invalidateQueries({
         queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
       })
-      if (!outcome.ok)
+      if (!outcome.ok) {
+        const statusUnavailable =
+          getErrorCode(outcome.error) === "account_merge_status_unavailable"
         notifyError(outcome.error, t, {
-          operation:
-            outcome.phase === "create"
-              ? t(msg("Couldn't start the merge"))
-              : t(msg("Couldn't merge the accounts")),
+          ...(statusUnavailable
+            ? {}
+            : {
+                operation:
+                  outcome.phase === "create"
+                    ? t(msg("Couldn't start the merge"))
+                    : t(msg("Couldn't merge the accounts")),
+              }),
           where: WHERE,
         })
+      }
     },
     // A request that threw rather than answering (offline, a crash in the
     // client) is reported too.
