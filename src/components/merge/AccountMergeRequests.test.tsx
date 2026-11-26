@@ -15,7 +15,8 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 const state = vi.hoisted(() => ({
   requests: [] as AccountMergeRequest[],
   approveMutate: vi.fn(),
-  invalidateAfterAccountMerge: vi.fn(async () => {}),
+  removeAccount: vi.fn(async () => {}),
+  accountSessions: [] as { id: string; uid: string }[],
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -25,8 +26,8 @@ vi.mock("@/hooks/useAuth", () => ({
       email: "hello@simplish.ai",
       displayName: "Christian",
     }),
-    accountSessions: () => [],
-    removeAccount: vi.fn(async () => {}),
+    accountSessions: () => state.accountSessions,
+    removeAccount: state.removeAccount,
   }),
 }))
 
@@ -53,7 +54,6 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
   }),
   useCancelAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
   useRetryAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
-  invalidateAfterAccountMerge: state.invalidateAfterAccountMerge,
 }))
 
 vi.mock("@/lib/errors", async (importOriginal) => ({
@@ -61,6 +61,14 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
   sendErrorFeedback: vi.fn(),
 }))
 
+import {
+  clearSeenMergeRequestStatesForTest,
+  isMergeConnectionInterrupted,
+  isPostMoveMergeState,
+  reconcileAccountMergeRequests,
+  recordAccountMergeRequestState,
+} from "@/hooks/useAccountMerge"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import AccountMergeRequests from "./AccountMergeRequests"
 
 const makeRequest = (
@@ -94,8 +102,10 @@ function renderRequests() {
 
 beforeEach(() => {
   state.requests = []
+  state.accountSessions = []
   state.approveMutate.mockReset()
-  state.invalidateAfterAccountMerge.mockClear()
+  state.removeAccount.mockReset().mockResolvedValue(undefined)
+  clearSeenMergeRequestStatesForTest()
 })
 
 afterEach(() => {
@@ -180,7 +190,7 @@ describe("AccountMergeRequests", () => {
     ).toBeInTheDocument()
   })
 
-  it("distinguishes background execution (stage '') from file-copy finishing and pre-move failures", () => {
+  it("distinguishes background execution (stage ''), retryable pre-move failures, and permanent refusals", () => {
     state.requests = [
       makeRequest({
         id: "req-exec",
@@ -197,6 +207,14 @@ describe("AccountMergeRequests", () => {
         role: "target",
         completedAt: undefined,
       }),
+      makeRequest({
+        id: "req-failed-blocked",
+        status: "failed",
+        stage: "",
+        errorCode: "account_merge_blocked",
+        role: "target",
+        completedAt: undefined,
+      }),
     ]
     renderRequests()
     expect(screen.getByText("Merging accounts")).toBeInTheDocument()
@@ -207,7 +225,9 @@ describe("AccountMergeRequests", () => {
     ).toBeInTheDocument()
     expect(screen.getByText("The merge didn't go through")).toBeInTheDocument()
     expect(screen.getByText(/Nothing was moved\./)).toBeInTheDocument()
-    expect(screen.queryByTestId("merge-retry")).toBeNull()
+    const retryButtons = screen.getAllByTestId("merge-retry")
+    expect(retryButtons).toHaveLength(1)
+    expect(retryButtons[0]).toHaveTextContent("Try again")
   })
 
   it("shows an inline Connection interrupted notice inside ApproveMergeDialog on network drop while online", async () => {
@@ -238,29 +258,137 @@ describe("AccountMergeRequests", () => {
     expect(notice).not.toHaveTextContent("You're offline")
   })
 
-  it("invalidates target caches even if a running merge completes while unmounted", () => {
+  it("does not show an approval failure notice when post-approval cleanup throws", async () => {
+    const approved = makeRequest({
+      id: "req-pending",
+      status: "running",
+      stage: "",
+      role: "target",
+      completedAt: undefined,
+    })
     state.requests = [
       makeRequest({
-        id: "req-remount",
-        status: "running",
+        id: "req-pending",
+        status: "pending",
         stage: "",
         role: "target",
         completedAt: undefined,
       }),
     ]
-    const first = renderRequests()
-    expect(state.invalidateAfterAccountMerge).not.toHaveBeenCalled()
-    first.unmount()
+    state.accountSessions = [{ id: "slot-src", uid: "src" }]
+    state.approveMutate.mockResolvedValue(approved)
+    state.removeAccount.mockRejectedValue(new Error("storage unavailable"))
 
-    state.requests = [
-      makeRequest({
-        id: "req-remount",
-        status: "completed",
-        stage: "deletion_requested",
-        role: "target",
-      }),
-    ]
     renderRequests()
-    expect(state.invalidateAfterAccountMerge).toHaveBeenCalledTimes(1)
+    await fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    flush()
+    await fireEvent.input(screen.getByTestId("approve-merge-email"), {
+      target: { value: "christian@gmail.com" },
+    })
+    flush()
+    await fireEvent.click(screen.getByTestId("approve-merge-submit"))
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("approve-merge-dialog")).toBeNull()
+    )
+    expect(screen.queryByTestId("approve-merge-notice")).toBeNull()
+  })
+})
+
+describe("useAccountMerge reconciliation and error classification", () => {
+  it("does not invalidate all caches on initial load of historical completed merges", () => {
+    const client = new QueryClient()
+    const spy = vi
+      .spyOn(client, "invalidateQueries")
+      .mockResolvedValue(undefined)
+
+    const triggered = reconcileAccountMergeRequests(
+      "dst",
+      [makeRequest({ id: "req-old", status: "completed" })],
+      client
+    )
+    expect(triggered).toBe(false)
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it("invalidates all target caches when a recorded running merge transitions to completed", () => {
+    const client = new QueryClient()
+    const spy = vi
+      .spyOn(client, "invalidateQueries")
+      .mockResolvedValue(undefined)
+
+    recordAccountMergeRequestState("dst", {
+      id: "req-remount",
+      status: "running",
+      stage: "",
+    })
+
+    const triggered = reconcileAccountMergeRequests(
+      "dst",
+      [
+        makeRequest({
+          id: "req-remount",
+          status: "completed",
+          stage: "deletion_requested",
+        }),
+      ],
+      client
+    )
+    expect(triggered).toBe(true)
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+
+  it("prunes stale keys from another account when reconciling", () => {
+    const client = new QueryClient()
+    const spy = vi
+      .spyOn(client, "invalidateQueries")
+      .mockResolvedValue(undefined)
+
+    recordAccountMergeRequestState("account-a", {
+      id: "req-1",
+      status: "running",
+      stage: "",
+    })
+    // Switching to account-b prunes account-a's tracked entry.
+    expect(reconcileAccountMergeRequests("account-b", [], client)).toBe(false)
+    // Returning to account-a with an already-completed row does not see stale running state.
+    expect(
+      reconcileAccountMergeRequests(
+        "account-a",
+        [makeRequest({ id: "req-1", status: "completed" })],
+        client
+      )
+    ).toBe(false)
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it("classifies 502/504 and fetch drops as connection interrupted, but not backend error codes", () => {
+    expect(isMergeConnectionInterrupted(new TypeError("Failed to fetch"))).toBe(
+      true
+    )
+    expect(
+      isMergeConnectionInterrupted(new DittoHTTPError(502, "Bad Gateway"))
+    ).toBe(true)
+    expect(
+      isMergeConnectionInterrupted(new DittoHTTPError(504, "Gateway Timeout"))
+    ).toBe(true)
+    expect(
+      isMergeConnectionInterrupted(
+        new DittoHTTPError(500, "Internal Server Error")
+      )
+    ).toBe(false)
+    expect(
+      isMergeConnectionInterrupted(
+        new DittoBackendError({
+          status: 504,
+          code: "account_merge_saving",
+          message: "still saving",
+        })
+      )
+    ).toBe(false)
+    expect(isPostMoveMergeState("running", "")).toBe(false)
+    expect(isPostMoveMergeState("running", "requested")).toBe(false)
+    expect(isPostMoveMergeState("running", "data_moved")).toBe(true)
+    expect(isPostMoveMergeState("completed", "deletion_requested")).toBe(true)
   })
 })

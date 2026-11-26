@@ -56,6 +56,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   ACCOUNT_MERGE_REQUESTS_KEY,
   invalidateAfterAccountMerge,
+  isPostMoveMergeState,
 } from "@/hooks/useAccountMerge"
 import { msg, useT } from "@/i18n"
 import {
@@ -246,7 +247,7 @@ export function applyAccountMergeRealtimeEvent(
       : undefined
   const status = typeof payload?.status === "string" ? payload.status : ""
   const stage = typeof payload?.stage === "string" ? payload.stage : ""
-  if (stage !== "" || status === "completed") {
+  if (isPostMoveMergeState(status, stage)) {
     void invalidateAfterAccountMerge(queryClient as QueryClient)
   } else {
     void queryClient.invalidateQueries({

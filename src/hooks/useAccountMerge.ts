@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import type { User } from "firebase/auth"
-import type { Accessor } from "solid-js"
+import { type Accessor, createEffect } from "solid-js"
 import {
   ACCOUNT_MERGE_PATH,
   type AccountMergeRequest,
@@ -17,10 +17,12 @@ import {
   AccessibleKnowledgeGraphsResponseSchema,
 } from "@/api/accessibleKnowledgeGraphs"
 import { chatSocketConnected } from "@/api/chatSocket"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { type MergeRunOutcome, runAccountMerge } from "@/lib/accountMerge"
 import { notifyError, toUserFacingError } from "@/lib/errors"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import type { Result } from "@/types/common"
@@ -35,18 +37,90 @@ const FETCH_NETWORK_PATTERN =
   /failed to fetch|networkerror|load failed|network request failed/i
 
 /**
- * True when a merge request dropped at the network/proxy layer while the
- * browser still reports an online connection (e.g. a gateway interruption).
- * Avoids falsely claiming "You're offline" when the user is online.
+ * True once a merge has moved data into the target account (or completed),
+ * meaning target-account caches (Spaces, memories, credits, files) must be
+ * refreshed. Excludes pre-move stages such as "" or "requested".
+ */
+export function isPostMoveMergeState(status: string, stage: string): boolean {
+  return (
+    status === "completed" ||
+    stage === "data_moved" ||
+    stage === "files_copied" ||
+    stage === "deletion_requested"
+  )
+}
+
+/**
+ * True when a merge request dropped at the network/proxy layer or timed out at
+ * a gateway (502/504 without a backend error code) while the browser still
+ * reports an online connection, leaving the outcome unconfirmed.
  */
 export function isMergeConnectionInterrupted(error: unknown): boolean {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return false
   }
-  if (getErrorCode(error) || getErrorStatus(error) !== undefined) {
+  if (getErrorCode(error)) {
     return false
   }
+  const status = getErrorStatus(error)
+  if (status !== undefined) {
+    return status === 502 || status === 504
+  }
   return error instanceof Error && FETCH_NETWORK_PATTERN.test(error.message)
+}
+
+// Tracks last observed "${status}:${stage}" per "${uid}:${requestId}" across
+// mounts and components so polling / reconnect catch-up invalidates all target
+// caches when an in-flight merge transitions to a post-move or completed state,
+// without refetching everything when viewing pre-existing merge history.
+const seenMergeRequestStates = new Map<string, string>()
+
+export function recordAccountMergeRequestState(
+  uid: string,
+  request: Pick<AccountMergeRequest, "id" | "status" | "stage">
+) {
+  if (!uid || !request.id) return
+  seenMergeRequestStates.set(
+    `${uid}:${request.id}`,
+    `${request.status}:${request.stage}`
+  )
+}
+
+export function reconcileAccountMergeRequests(
+  uid: string,
+  requests: readonly AccountMergeRequest[],
+  queryClient: ReturnType<typeof useQueryClient>
+): boolean {
+  const prefix = `${uid}:`
+  const activeKeys = new Set<string>()
+  let shouldInvalidateAll = false
+  for (const req of requests) {
+    const entryKey = `${prefix}${req.id}`
+    activeKeys.add(entryKey)
+    const nextState = `${req.status}:${req.stage}`
+    const prev = seenMergeRequestStates.get(entryKey)
+    if (
+      prev !== undefined &&
+      prev !== nextState &&
+      isPostMoveMergeState(req.status, req.stage)
+    ) {
+      shouldInvalidateAll = true
+    }
+    seenMergeRequestStates.set(entryKey, nextState)
+  }
+  for (const key of seenMergeRequestStates.keys()) {
+    if (!activeKeys.has(key)) {
+      seenMergeRequestStates.delete(key)
+    }
+  }
+  if (shouldInvalidateAll) {
+    void invalidateAfterAccountMerge(queryClient)
+  }
+  return shouldInvalidateAll
+}
+
+export function clearSeenMergeRequestStatesForTest() {
+  seenMergeRequestStates.clear()
 }
 
 function unwrap<T>(result: Result<T>): T {
@@ -64,7 +138,9 @@ export interface MergeSide {
 export function useAccountMergeRequests(options?: {
   enabled?: boolean | Accessor<boolean>
 }) {
-  return useDittoQuery({
+  const auth = useAuth()
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
     queryKey: ACCOUNT_MERGE_REQUESTS_KEY,
     url: ACCOUNT_MERGE_PATH,
     schema: AccountMergeRequestsSchema,
@@ -76,13 +152,21 @@ export function useAccountMergeRequests(options?: {
     // ("account_merge.updated"). Keep a lightweight fallback poll while Merge
     // settings are open so incoming approvals and background progress appear
     // without a manual refresh even if a socket frame was missed.
-    refetchInterval: (query) => {
-      if (query.state.data?.requests.some((r) => r.status === "running")) {
+    refetchInterval: (q) => {
+      if (q.state.data?.requests.some((r) => r.status === "running")) {
         return 3_000
       }
       return chatSocketConnected() ? 10_000 : 5_000
     },
   })
+  createEffect(
+    () => [auth.user()?.uid ?? "", queryData(query)?.requests] as const,
+    ([uid, list]) => {
+      if (!uid || !list) return
+      reconcileAccountMergeRequests(uid, list, queryClient)
+    }
+  )
+  return query
 }
 
 /**
@@ -166,6 +250,7 @@ export async function invalidateAfterAccountMerge(
  */
 export function useApproveAccountMerge() {
   const t = useT()
+  const auth = useAuth()
   const queryClient = useQueryClient()
   const mutation = useMutation<
     AccountMergeRequest,
@@ -175,7 +260,8 @@ export function useApproveAccountMerge() {
     mutationFn: async ({ id, confirmEmail }) =>
       unwrap(await approveAccountMerge(undefined, id, confirmEmail)),
     onSuccess: async (approved) => {
-      if (approved.stage !== "" || approved.status === "completed") {
+      recordAccountMergeRequestState(auth.user()?.uid ?? "", approved)
+      if (isPostMoveMergeState(approved.status, approved.stage)) {
         await invalidateAfterAccountMerge(queryClient)
         return
       }
@@ -256,6 +342,7 @@ export interface RunAccountMergeVars {
  */
 export function useRunAccountMerge() {
   const t = useT()
+  const auth = useAuth()
   const queryClient = useQueryClient()
   return useMutation<MergeRunOutcome, Error, RunAccountMergeVars>(() => ({
     mutationFn: (vars) =>
@@ -273,10 +360,13 @@ export function useRunAccountMerge() {
           : null,
       }),
     onSuccess: async (outcome) => {
+      if (outcome.ok && outcome.request) {
+        recordAccountMergeRequestState(auth.user()?.uid ?? "", outcome.request)
+      }
       if (outcome.ok && outcome.outcome === "merged") {
         if (
-          outcome.request?.stage !== "" ||
-          outcome.request?.status === "completed"
+          outcome.request &&
+          isPostMoveMergeState(outcome.request.status, outcome.request.stage)
         ) {
           await invalidateAfterAccountMerge(queryClient)
           return
@@ -339,15 +429,23 @@ export function useRunAccountMerge() {
   }))
 }
 
-/** Run a failed finish again (the data already moved; copying is idempotent). */
+/** Run a failed merge or finish again (the backend refuses permanent blocks). */
 export function useRetryAccountMerge() {
   const t = useT()
+  const auth = useAuth()
   const queryClient = useQueryClient()
   const mutation = useMutation<AccountMergeRequest, Error, { id: string }>(
     () => ({
       mutationFn: async ({ id }) => unwrap(await retryAccountMerge(id)),
-      onSuccess: async () => {
-        await invalidateAfterAccountMerge(queryClient)
+      onSuccess: async (retried) => {
+        recordAccountMergeRequestState(auth.user()?.uid ?? "", retried)
+        if (isPostMoveMergeState(retried.status, retried.stage)) {
+          await invalidateAfterAccountMerge(queryClient)
+          return
+        }
+        await queryClient.invalidateQueries({
+          queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+        })
       },
       onError: (error, vars) => {
         notifyError(error, t, {

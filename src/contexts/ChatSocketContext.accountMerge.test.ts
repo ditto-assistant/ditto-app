@@ -46,26 +46,36 @@ describe("applyAccountMergeRealtimeEvent", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  it("invalidates accountMergeRequests immediately on pending or stage='' updates", () => {
+  it("invalidates accountMergeRequests immediately on pending, requested, or stage='' updates", () => {
     const queryClient = new QueryClient()
     const spy = vi
       .spyOn(queryClient, "invalidateQueries")
       .mockResolvedValue(undefined)
 
-    const handled = applyAccountMergeRealtimeEvent(
-      ChatSocketEventSchema.parse({
-        type: "account_merge.updated",
-        topic: userTopic(uid),
-        data: { requestId: "req-1", status: "pending", stage: "" },
-      }),
-      uid,
-      queryClient
-    )
+    for (const data of [
+      { requestId: "req-1", status: "pending", stage: "" },
+      { requestId: "req-1", status: "pending", stage: "requested" },
+      { requestId: "req-1", status: "running", stage: "" },
+      { requestId: "req-1", status: "running", stage: "requested" },
+      { requestId: "req-1", status: "failed", stage: "" },
+    ]) {
+      spy.mockClear()
+      const handled = applyAccountMergeRealtimeEvent(
+        ChatSocketEventSchema.parse({
+          type: "account_merge.updated",
+          topic: userTopic(uid),
+          data,
+        }),
+        uid,
+        queryClient
+      )
 
-    expect(handled).toBe(true)
-    expect(spy).toHaveBeenCalledWith({
-      queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
-    })
+      expect(handled).toBe(true)
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(spy).toHaveBeenCalledWith({
+        queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+      })
+    }
   })
 
   it("invalidates all non-preview queries when data_moved or completed arrives", () => {

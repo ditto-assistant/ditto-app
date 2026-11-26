@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/solid-query"
 import { CircleCheck, Inbox, Loader2, TriangleAlert } from "lucide-solid"
 import {
   createEffect,
@@ -26,7 +25,6 @@ import {
 import { Input } from "@/components/ui/input"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import {
-  invalidateAfterAccountMerge,
   isMergeConnectionInterrupted,
   useAccountMergeRequests,
   useApproveAccountMerge,
@@ -70,11 +68,6 @@ const rowButton = "min-h-11 md:min-h-9"
 /** The finish job gave up after the data moved; retrying it is safe. */
 const FINISH_FAILED = "finish_failed"
 
-// Tracks last observed "${status}:${stage}" per "${uid}:${requestId}" across
-// mounts so navigating away from Settings while a merge moves data still
-// triggers target-account cache invalidation when returning.
-const seenMergeRequestStates = new Map<string, string>()
-
 /**
  * One line naming what a request moves, from the summary the source saw:
  * "Moves here: Personal Space and Clients, plus $42.50 in credits."
@@ -108,7 +101,6 @@ function useRequestGist(request: () => AccountMergeRequest) {
 function AccountMergeRequests() {
   const t = useT()
   const auth = useAuth()
-  const queryClient = useQueryClient()
   const requestsQuery = useAccountMergeRequests()
   const cancel = useCancelAccountMerge()
   const retry = useRetryAccountMerge()
@@ -122,47 +114,13 @@ function AccountMergeRequests() {
     mergeHistory(queryData(requestsQuery)?.requests ?? [])
   )
 
-  // Refresh all target-account caches (Spaces, memories, credits, files) if a
-  // background merge transitions into data_moved or completed via polling
-  // (including across unmount/remount while the user visited another page).
   createEffect(
-    () =>
-      [
-        auth.user()?.uid ?? "",
-        queryData(requestsQuery)?.requests,
-        reviewing(),
-      ] as const,
-    ([uid, list, open]) => {
-      if (!list) return
-      const prefix = `${uid}:`
-      const activeKeys = new Set<string>()
-      let shouldInvalidateAll = false
-      for (const req of list) {
-        const entryKey = `${prefix}${req.id}`
-        activeKeys.add(entryKey)
-        const nextState = `${req.status}:${req.stage}`
-        const prev = seenMergeRequestStates.get(entryKey)
-        if (
-          prev !== nextState &&
-          (req.stage !== "" || req.status === "completed")
-        ) {
-          shouldInvalidateAll = true
-        }
-        seenMergeRequestStates.set(entryKey, nextState)
-      }
-      for (const key of seenMergeRequestStates.keys()) {
-        if (key.startsWith(prefix) && !activeKeys.has(key)) {
-          seenMergeRequestStates.delete(key)
-        }
-      }
-      if (shouldInvalidateAll) {
-        void invalidateAfterAccountMerge(queryClient)
-      }
-      if (open) {
-        const live = list.find((req) => req.id === open.id)
-        if (!live || live.status !== "pending") {
-          setReviewing(null)
-        }
+    () => [queryData(requestsQuery)?.requests, reviewing()] as const,
+    ([list, open]) => {
+      if (!list || !open) return
+      const live = list.find((req) => req.id === open.id)
+      if (!live || live.status !== "pending") {
+        setReviewing(null)
       }
     }
   )
@@ -284,13 +242,16 @@ function MergeRequestRow(props: {
     }
     return toUserFacingError({ code }, t)
   })
+  const canRetry = () =>
+    r().errorCode === FINISH_FAILED ||
+    (beforeDataMoved() && r().errorCode === "account_merge_failed")
   const sendFeedback = () => {
     const ue: UserFacingError = {
       title: t(msg("An account merge didn't finish")),
       message: beforeDataMoved()
         ? t(msg("The merge stopped before moving data."))
         : t(msg("Finishing stopped after the data moved.")),
-      retryable: r().errorCode === FINISH_FAILED,
+      retryable: canRetry(),
       reportable: true,
       code: r().errorCode ?? "account_merge_failed",
       referenceId: r().id,
@@ -386,14 +347,18 @@ function MergeRequestRow(props: {
                     >
                       <T>Send feedback</T>
                     </ModalButton>
-                    <Show when={r().errorCode === FINISH_FAILED}>
+                    <Show when={canRetry()}>
                       <ModalButton
                         class={rowButton}
                         disabled={props.busy}
                         onClick={() => props.onRetry()}
                         data-testid="merge-retry"
                       >
-                        <T>Try finishing again</T>
+                        {r().errorCode === FINISH_FAILED ? (
+                          <T>Try finishing again</T>
+                        ) : (
+                          <T>Try again</T>
+                        )}
                       </ModalButton>
                     </Show>
                   </span>
@@ -576,14 +541,14 @@ function ApproveMergeDialog(props: {
     const request = props.request
     if (!request || !confirmed() || approve.isPending) return
     setApproveNotice(undefined)
+    let approved: AccountMergeRequest
     try {
-      const approved = await approve.mutate({
+      approved = await approve.mutate({
         id: request.id,
         confirmEmail: typed().trim(),
       })
-      await props.onApproved(approved)
     } catch (err) {
-      // Show the failure inside this open dialog as well as in the toast,
+      // Show mutation failures inside this open dialog as well as in the toast,
       // because a toast can sit behind the drawer.
       if (isMergeConnectionInterrupted(err)) {
         setApproveNotice({
@@ -598,6 +563,12 @@ function ApproveMergeDialog(props: {
         const shown = toUserFacingError(err, t)
         setApproveNotice({ title: shown.title, message: shown.message })
       }
+      return
+    }
+    try {
+      await props.onApproved(approved)
+    } catch {
+      // Approval succeeded; post-approval cleanup failures are already warned.
     }
   }
   return (
