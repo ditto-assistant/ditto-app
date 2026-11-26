@@ -1402,6 +1402,105 @@ describe("Login", () => {
       )
     })
 
+    it("falls back to onlyIfEmpty name backfill when createUser fails on a middleware-created blank profile", async () => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {})
+      mocks.getUser.mockResolvedValue({
+        ok: { email: "new@example.com", firstName: "", lastName: "" },
+      })
+      mocks.getAdditionalUserInfo.mockReturnValue({ isNewUser: true })
+      mocks.createUser.mockResolvedValue({ err: "temporary error" })
+      mocks.updateUserName.mockResolvedValue({
+        ok: {
+          email: "new@example.com",
+          firstName: "Peyton",
+          lastName: "Spencer",
+          username: "",
+          handle: "",
+        },
+      })
+      queryClient.setQueryData(userQueryKey("link-user"), {
+        email: "new@example.com",
+        firstName: "",
+        lastName: "",
+      })
+      rememberSentLink("new@example.com", {
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+      signInFromLink("new@example.com")
+      openLink()
+
+      render(() => <Login />)
+
+      try {
+        await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+        expect(mocks.createUser).toHaveBeenCalledOnce()
+        expect(mocks.updateUserName).toHaveBeenCalledWith(
+          {
+            firstName: "Peyton",
+            lastName: "Spencer",
+            onlyIfEmpty: true,
+          },
+          { expectedUserID: "link-user" }
+        )
+        expect(
+          queryClient.getQueryData(userQueryKey("link-user"))
+        ).toMatchObject({
+          firstName: "Peyton",
+          lastName: "Spencer",
+        })
+      } finally {
+        consoleError.mockRestore()
+      }
+    })
+
+    it("backfills names for an email-less new account when displayName is available", async () => {
+      mocks.getUser.mockResolvedValue({ err: "not found" })
+      mocks.signInWithPopup.mockImplementation(() => {
+        mocks.authUser = {
+          uid: "emailless-new-1",
+          email: "",
+          displayName: "Peyton Spencer",
+          emailVerified: false,
+          providerData: [],
+        }
+        return Promise.resolve({ user: mocks.authUser })
+      })
+      mocks.updateUserName.mockResolvedValue({
+        ok: {
+          firstName: "Peyton",
+          lastName: "Spencer",
+          username: "",
+          handle: "",
+        },
+      })
+
+      render(() => <Login />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      flush()
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.createUser).not.toHaveBeenCalled()
+      expect(mocks.updateUserName).toHaveBeenCalledWith(
+        {
+          firstName: "Peyton",
+          lastName: "Spencer",
+          onlyIfEmpty: true,
+        },
+        { expectedUserID: "emailless-new-1" }
+      )
+      expect(
+        queryClient.getQueryData(userQueryKey("emailless-new-1"))
+      ).toMatchObject({
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+    })
+
     it("keeps an existing saved name instead of overwriting it on email-link sign-in", async () => {
       mocks.getUser.mockResolvedValue({
         ok: {

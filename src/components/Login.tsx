@@ -786,6 +786,7 @@ const LoginForm = (props: LoginFormProps) => {
     const profileMissingName =
       existingProfile !== undefined && (!savedFirstName || !savedLastName)
 
+    let createdUser = false
     if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
@@ -796,19 +797,26 @@ const LoginForm = (props: LoginFormProps) => {
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
       } else {
+        createdUser = true
         await refreshCachedUserProfile(
           user.uid,
           firstNameToSave,
           lastNameToSave
         )
       }
-    } else if (!isNewUser && profileMissingName) {
+    }
+
+    if (
+      !createdUser &&
+      (profileMissingName || (isNewUser && !email && Boolean(firstNameToSave)))
+    ) {
       // AirdropMiddleware creates the users row on GET /api/v2/users/{uid}
       // before handlePostSocialSignIn runs, and an existing Firebase account
       // (e.g. an unverified password signup replaced by an email link) is not
       // reported as isNewUser. Fill any blank field atomically via
       // onlyIfEmpty while preserving already-saved names and without
-      // re-running signup provisioning.
+      // re-running signup provisioning. Also falls back here if createUser
+      // fails on an existing blank row or for email-less new accounts.
       const fillsFirstName = !savedFirstName && Boolean(firstNameToSave)
       const fillsLastName = !savedLastName && Boolean(lastNameToSave)
       const firstName = savedFirstName || firstNameToSave
