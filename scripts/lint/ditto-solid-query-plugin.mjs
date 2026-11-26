@@ -931,23 +931,82 @@ const QUERY_DATA_HELPERS = new Set([
   "latestQueryData",
 ])
 
-const DETACH_HELPERS = new Set(["snapshot", "deep", "deepData"])
+const DEEP_DETACH_HELPERS = new Set(["deep", "deepData"])
+
+const PRIMITIVE_RETURNING_METHODS = new Set([
+  "some",
+  "every",
+  "includes",
+  "indexOf",
+  "lastIndexOf",
+  "findIndex",
+  "findLastIndex",
+  "join",
+  "toString",
+  "valueOf",
+  "trim",
+  "trimStart",
+  "trimEnd",
+  "toLowerCase",
+  "toUpperCase",
+  "startsWith",
+  "endsWith",
+  "charAt",
+  "charCodeAt",
+  "codePointAt",
+  "localeCompare",
+  "toFixed",
+  "toPrecision",
+  "toExponential",
+  "has",
+])
 
 function isDirectQueryDataExpr(node, queryNames) {
   node = unwrapExpression(node)
   if (!node) return false
   if (node.type === "CallExpression") {
     const name = calleeName(node.callee)
-    if (DETACH_HELPERS.has(name)) return false
+    if (name === "snapshot") return false
+    if (DEEP_DETACH_HELPERS.has(name)) {
+      const arg = unwrapExpression(node.arguments?.[0])
+      if (arg?.type === "ArrayExpression" || arg?.type === "ObjectExpression") {
+        return isDirectQueryDataExpr(arg, queryNames)
+      }
+      return false
+    }
     if (name === "structuredClone") {
       return isDirectQueryDataExpr(node.arguments?.[0], queryNames)
     }
-    return QUERY_DATA_HELPERS.has(name)
+    if (QUERY_DATA_HELPERS.has(name)) return true
+    const callee = unwrapExpression(node.callee)
+    if (callee?.type === "MemberExpression" && !callee.computed) {
+      const methodName = nodeName(callee.property)
+      if (PRIMITIVE_RETURNING_METHODS.has(methodName)) return false
+      return isDirectQueryDataExpr(callee.object, queryNames)
+    }
+    return false
+  }
+  if (node.type === "ArrayExpression") {
+    return (node.elements ?? []).some((element) =>
+      element
+        ? isDirectQueryDataExpr(
+            element.type === "SpreadElement" ? element.argument : element,
+            queryNames
+          )
+        : false
+    )
+  }
+  if (node.type === "ObjectExpression") {
+    return (node.properties ?? []).some((property) =>
+      isDirectQueryDataExpr(property.value ?? property.argument, queryNames)
+    )
   }
   if (node.type === "MemberExpression" && !node.computed) {
+    const propName = nodeName(node.property)
+    if (propName === "length" || propName === "size") return false
     const obj = unwrapExpression(node.object)
     if (
-      nodeName(node.property) === "data" &&
+      propName === "data" &&
       (obj?.type === "Identifier" || obj?.type === "IdentifierReference") &&
       queryNames.has(obj.name)
     ) {

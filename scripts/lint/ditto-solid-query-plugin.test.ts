@@ -496,6 +496,21 @@ tester.run(
         const [value, setValue] = createSignal(plain.data)
         return <button onClick={() => setValue(plain.data)}>{value()}</button>
       }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [count, setCount] = createSignal(0)
+        return <button onClick={() => setCount(query.data.length)}>{count()}</button>
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [retained, setRetained] = createSignal()
+        return <button onClick={() => setRetained(deep(queryData(query)))} />
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [retained, setRetained] = createSignal()
+        return <button onClick={() => setRetained(snapshot([queryData(query)]))} />
+      }`,
     ],
     invalid: [
       {
@@ -551,6 +566,46 @@ tester.run(
           const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
           const [items, setItems] = createSignal()
           return <button onClick={() => setItems(query.data.items)} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(deep([queryData(query)]))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(deepData({ data: query.data }))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [items, setItems] = createSignal()
+          return <button onClick={() => setItems(queryData(query).map((item) => item))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [items, setItems] = createSignal()
+          return <button onClick={() => setItems([...query.data])} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained({ data: queryData(query) })} />
         }`,
         errors: [{ messageId: "unsnapshottedQuerySignal" }],
       },

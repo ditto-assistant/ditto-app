@@ -9898,7 +9898,7 @@ ${instruction}`
         nextImageEditVersionsForSelection(
           versions,
           selectedId,
-          artifact ? snapshot(artifact) : artifact
+          artifact && isImageArtifact(artifact) ? snapshot(artifact) : artifact
         )
       )
     }

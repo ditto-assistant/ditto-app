@@ -112,7 +112,7 @@ const WebBillingTabContent: Component<{
   createEffect(
     () => ({
       nextUserID: authUser()?.uid,
-      currentUser: deepData(queryData(userQuery)),
+      currentUser: snapshot(deepData(queryData(userQuery))),
     }),
     ({ nextUserID, currentUser }) => {
       if (retainedUserID !== nextUserID) {

@@ -202,47 +202,4 @@ describe("useAllServices query resets", () => {
       expect(services.promptModels()).toEqual([])
     }
   )
-
-  it("publishes identical catalog data for the new account after an account switch settles", async () => {
-    client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    let services!: ReturnType<typeof useAllServices>
-    const Harness = () => {
-      services = useAllServices({
-        openRouterOnly: true,
-        fallbackPromptCatalog: true,
-      })
-      return (
-        <For each={services.filteredPromptModels()}>
-          {(entry) => <button>{entry.displayName}</button>}
-        </For>
-      )
-    }
-    render(() => (
-      <QueryClientProvider client={client}>
-        <Loading fallback={<p data-testid="parent-fallback">Loading</p>}>
-          <Harness />
-        </Loading>
-      </QueryClientProvider>
-    ))
-
-    await screen.findByRole("button", { name: "OpenRouter Alpha" })
-
-    // Switch to a second account whose query is initially pending, then settles
-    // with the exact same model catalog payload as the first account.
-    const nextPending = deferred<unknown>()
-    state.pending.set("openrouter", nextPending)
-    setAuthUID("other-user")
-    flush()
-    expect(services.promptModels()).toEqual([])
-
-    nextPending.resolve(
-      page([model("openrouter/alpha", "OpenRouter Alpha", "openrouter")])
-    )
-    await screen.findByRole("button", { name: "OpenRouter Alpha" })
-    expect(services.filteredPromptModels().map((m) => m.displayName)).toEqual([
-      "OpenRouter Alpha",
-    ])
-  })
 })

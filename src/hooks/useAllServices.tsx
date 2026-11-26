@@ -4,9 +4,8 @@ import {
   createMemo,
   createProjection,
   createSignal,
-  untrack,
+  deep,
 } from "solid-js"
-import { deepData } from "@/lib/queryData"
 import { useAuth } from "./useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
@@ -112,7 +111,6 @@ interface QueryDataGuard<TData> {
   readonly isPending: boolean
   readonly isError?: boolean
   readonly isPlaceholderData?: boolean
-  readonly dataUpdatedAt?: number
   readonly error?: unknown
 }
 
@@ -123,87 +121,37 @@ function retainQueryData<TData>(
   query: QueryDataGuard<TData>,
   uid: Accessor<string | undefined>
 ) {
-  const [retained, setRetained] = createSignal<{ uid: string; data: TData }>()
+  const [value, setValue] = createSignal<TData>()
   let currentUID = uid()
-  let awaitingNewAccountSettlement = false
-  let previousAccountData: string | undefined
-  let previousUpdatedAt: number | undefined
+  let dataUID = currentUID
+  let lastData: TData | undefined
   createEffect(
     () => ({
       nextUID: uid(),
-      isPending: query?.isPending === true,
-      isPlaceholderData: query?.isPlaceholderData === true,
-      isError: query?.isError === true,
-      dataUpdatedAt: query?.dataUpdatedAt,
-      error: query?.error,
+      error: query.error,
       data:
-        uid() &&
-        query &&
-        !query.isPending &&
-        !query.isError &&
-        !query.isPlaceholderData
-          ? deepData(query.data)
+        uid() && !query.isPending && !query.isError && !query.isPlaceholderData
+          ? deep(query.data)
           : undefined,
     }),
-    ({
-      nextUID,
-      isPending,
-      isPlaceholderData,
-      isError,
-      dataUpdatedAt,
-      error,
-      data,
-    }) => {
+    ({ nextUID, error, data }) => {
       if (!nextUID || nextUID !== currentUID) {
         currentUID = nextUID
-        const shown = untrack(retained)?.data
-        previousAccountData =
-          shown === undefined ? undefined : JSON.stringify(shown)
-        awaitingNewAccountSettlement = !!nextUID
-        setRetained(undefined)
+        setValue(undefined)
       }
       if (!nextUID) return
       if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
-        setRetained(undefined)
+        setValue(undefined)
         return
       }
-      if (isPending || isPlaceholderData || isError || data === undefined) {
-        // Once the query enters pending/placeholder/error for the new account,
-        // the next settled response belongs to `nextUID` even if its content
-        // matches the previous account's payload.
-        if (awaitingNewAccountSettlement) {
-          previousAccountData = undefined
-          awaitingNewAccountSettlement = false
-        }
+      if (data === undefined || (data === lastData && nextUID !== dataUID))
         return
-      }
-      if (awaitingNewAccountSettlement) {
-        // Right on the account-switch tick, a reconciled query can momentarily
-        // still expose the previous account's data before switching to pending.
-        // Reject only an unchanged-timestamp identical holdover; accept a
-        // freshly settled or warm-cached entry with a distinct timestamp.
-        const sameTimestamp =
-          dataUpdatedAt !== undefined &&
-          previousUpdatedAt !== undefined &&
-          dataUpdatedAt === previousUpdatedAt
-        if (
-          previousAccountData !== undefined &&
-          (sameTimestamp || dataUpdatedAt === undefined) &&
-          JSON.stringify(data) === previousAccountData
-        ) {
-          return
-        }
-        previousAccountData = undefined
-        awaitingNewAccountSettlement = false
-      }
-      previousUpdatedAt = dataUpdatedAt
-      setRetained({ uid: nextUID, data })
+      lastData = data
+      dataUID = nextUID
+      setValue(() => data)
     }
   )
-  return () => {
-    const entry = retained()
-    return entry && entry.uid === uid() ? entry.data : undefined
-  }
+  return () => (uid() === dataUID ? value() : undefined)
 }
 
 function hasPageItems(

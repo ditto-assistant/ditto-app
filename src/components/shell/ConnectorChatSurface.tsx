@@ -3305,12 +3305,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
   createEffect(
-    () => thread.messages().map((message) => snapshot(message)),
-    (messages) => {
-      if (!pendingReplyToMessageId) return
+    () => {
+      const messages = thread.messages()
+      if (!pendingReplyToMessageId) return undefined
       const found = messages.find(
         (message) => message.messageId === pendingReplyToMessageId
       )
+      return found ? snapshot(found) : undefined
+    },
+    (found) => {
       if (!found) return
       pendingReplyToMessageId = ""
       untrack(() => {
@@ -4527,7 +4530,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       if (!target) return
       // A newly loaded provider row supersedes the retained snapshot, including
       // its ownership and send time; never replace the user's edit text.
-      if (canonical && JSON.stringify(canonical) !== JSON.stringify(target))
+      if (
+        canonical &&
+        (canonical.messageId !== target.messageId ||
+          canonical.id !== target.id ||
+          canonical.isFromSelf !== target.isFromSelf ||
+          canonical.sentAt !== target.sentAt ||
+          canonical.text !== target.text)
+      )
         setEditing(canonical)
       const current = canonical ?? target
       const now = Date.now()
