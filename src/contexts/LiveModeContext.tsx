@@ -585,6 +585,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         stopLiveMode()
       }
     },
+    onInterruptionBegan: () => {
+      if (!isActive() || state() === "resume_unavailable") return
+      resetInterruptedPlayback()
+    },
     onInterruptionEnded: (options) => {
       if (
         !isActive() ||

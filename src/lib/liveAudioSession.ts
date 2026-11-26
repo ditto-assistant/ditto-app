@@ -202,16 +202,18 @@ export function createLiveAudioSession(
   let previousAudioSessionType: string | null = null
   let releaseWebLock: (() => void) | null = null
   let nativeStarted = false
+  let nativeFailed = false
+  let stateUpdatedDuringStart = false
   let nativeListeners: PluginListenerHandle[] = []
 
   // Native iOS owns MPNowPlayingInfoCenter and AVAudioPlayer keepalive via
   // DittoLiveAudioSessionPlugin; running a competing <audio> element inside
-  // WKWebView would overwrite lock-screen metadata.
+  // WKWebView would overwrite lock-screen metadata unless native startup failed.
   function shouldUseWebKeepaliveAudio(): boolean {
     if (typeof document === "undefined" || typeof Audio === "undefined") {
       return false
     }
-    return !isNativeIOSPlatform()
+    return !isNativeIOSPlatform() || nativeFailed
   }
 
   // Native iOS and Android each provide OS-native lock-screen/notification
@@ -409,20 +411,27 @@ export function createLiveAudioSession(
     }
   }
 
-  async function removeNativeListeners(): Promise<void> {
-    const handles = nativeListeners
-    nativeListeners = []
+  async function removeListenerHandles(
+    handles: PluginListenerHandle[]
+  ): Promise<void> {
     await Promise.all(handles.map((handle) => handle.remove().catch(() => {})))
   }
 
+  async function removeNativeListeners(): Promise<void> {
+    const handles = nativeListeners
+    nativeListeners = []
+    await removeListenerHandles(handles)
+  }
+
   async function startNative(
-    state: LiveAudioSessionState,
+    initialState: LiveAudioSessionState,
     expectedGeneration: number
   ): Promise<void> {
     if (!isNativePlatform()) return
     await removeNativeListeners()
     if (!active || generation !== expectedGeneration) return
 
+    const localHandles: PluginListenerHandle[] = []
     try {
       const actionHandle = await DittoLiveAudioSession.addListener(
         "action",
@@ -435,10 +444,9 @@ export function createLiveAudioSession(
           }
         }
       )
-      // Record immediately so a failure or stop during the next await still cleans it up.
-      nativeListeners.push(actionHandle)
+      localHandles.push(actionHandle)
       if (!active || generation !== expectedGeneration) {
-        await removeNativeListeners()
+        await removeListenerHandles(localHandles)
         return
       }
       const interruptionHandle = await DittoLiveAudioSession.addListener(
@@ -456,24 +464,43 @@ export function createLiveAudioSession(
           }
         }
       )
-      nativeListeners.push(interruptionHandle)
+      localHandles.push(interruptionHandle)
       if (!active || generation !== expectedGeneration) {
-        await removeNativeListeners()
+        await removeListenerHandles(localHandles)
         return
       }
-      await DittoLiveAudioSession.start(state)
+      nativeListeners = [...localHandles]
+      await DittoLiveAudioSession.start(initialState)
       if (!active || generation !== expectedGeneration) {
-        await DittoLiveAudioSession.stop().catch(() => {})
-        await removeNativeListeners()
+        // Only tear down the shared native service if no newer session took over.
+        if (!active) {
+          await DittoLiveAudioSession.stop().catch(() => {})
+        }
+        if (nativeListeners.some((h) => localHandles.includes(h))) {
+          nativeListeners = nativeListeners.filter(
+            (h) => !localHandles.includes(h)
+          )
+        }
+        await removeListenerHandles(localHandles)
         return
       }
       nativeStarted = true
-      if (currentState && currentState !== state) {
-        void DittoLiveAudioSession.update(currentState).catch(() => {})
+      if (currentState && stateUpdatedDuringStart) {
+        stateUpdatedDuringStart = false
+        void DittoLiveAudioSession.update({ ...currentState }).catch(() => {})
       }
     } catch {
-      // Older native shells that predate DittoLiveAudioSession keep working via web keepalive.
-      await removeNativeListeners()
+      if (nativeListeners.some((h) => localHandles.includes(h))) {
+        nativeListeners = nativeListeners.filter(
+          (h) => !localHandles.includes(h)
+        )
+      }
+      await removeListenerHandles(localHandles)
+      if (active && generation === expectedGeneration) {
+        // Older native shells or failed native startup fall back to web keepalive.
+        nativeFailed = true
+        playKeepaliveAudio()
+      }
     }
   }
 
@@ -484,21 +511,29 @@ export function createLiveAudioSession(
 
   async function start(state: LiveAudioSessionState): Promise<void> {
     const nextGeneration = ++generation
+    const snapshot: LiveAudioSessionState = { ...state }
     active = true
-    currentState = state
+    nativeFailed = false
+    stateUpdatedDuringStart = false
+    currentState = snapshot
     activateWebAudioSession()
     playKeepaliveAudio()
     acquireWebLock(nextGeneration)
-    applyMediaSession(state)
-    await startNative(state, nextGeneration)
+    applyMediaSession(snapshot)
+    await startNative(snapshot, nextGeneration)
   }
 
   function update(state: LiveAudioSessionState): void {
     if (!active) return
-    currentState = state
-    applyMediaSession(state)
-    if (nativeStarted && isNativePlatform()) {
-      void DittoLiveAudioSession.update(state).catch(() => {})
+    const snapshot: LiveAudioSessionState = { ...state }
+    currentState = snapshot
+    applyMediaSession(snapshot)
+    if (isNativePlatform()) {
+      if (nativeStarted) {
+        void DittoLiveAudioSession.update(snapshot).catch(() => {})
+      } else {
+        stateUpdatedDuringStart = true
+      }
     }
   }
 

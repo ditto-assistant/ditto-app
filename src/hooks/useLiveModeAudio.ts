@@ -472,13 +472,19 @@ export function useLiveModeAudio(
       getStream: async () => {
         const stream = await requestCaptureStream(attempt)
         if (!attempt.context && typeof AudioContext !== "undefined") {
-          const context = new AudioContext()
+          // @ricky0123/vad-web's MicVAD.new() initializes _audioContext = null
+          // and MicVAD.start() awaits getStream() BEFORE reading
+          // this.options.audioContext. Reuse any pre-existing context if
+          // supplied; otherwise allocate after mic grant so canceled/failed
+          // starts never create an AudioContext.
+          const existingContext = attempt.vad?.options?.audioContext ?? null
+          const context = existingContext ?? new AudioContext()
           attempt.context = context
           attempt.detachContextListener = attachAudioContextRecovery(
             context,
             () => isCurrent(attempt)
           )
-          if (attempt.vad?.options) {
+          if (!existingContext && attempt.vad?.options) {
             attempt.vad.options.audioContext = context
           }
           void resumeAudioContext(context)
@@ -565,6 +571,11 @@ export function useLiveModeAudio(
     attempt: CaptureAttempt,
     ownedContext: AudioContext | null = null
   ): Promise<void> {
+    if (attempt.recoveryTimer !== null) {
+      clearTimeout(attempt.recoveryTimer)
+      attempt.recoveryTimer = null
+    }
+    clearTrackListeners(attempt)
     const vad = attempt.vad
     attempt.vad = null
     attempt.gate = null

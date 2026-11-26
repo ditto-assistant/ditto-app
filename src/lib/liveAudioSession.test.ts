@@ -450,6 +450,129 @@ describe("createLiveAudioSession", () => {
     expect(mocks.plugin.start).toHaveBeenCalledTimes(2)
   })
 
+  it("does not let a stale native start tear down a newer active session or its listeners", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    const firstStartCalled = Promise.withResolvers<void>()
+    const finishFirstStart = Promise.withResolvers<void>()
+    const firstActionRemove = vi.fn(async () => {})
+    const firstInterruptionRemove = vi.fn(async () => {})
+    const secondActionRemove = vi.fn(async () => {})
+    const secondInterruptionRemove = vi.fn(async () => {})
+
+    mocks.plugin.addListener
+      .mockReset()
+      .mockImplementationOnce(async () => ({ remove: firstActionRemove }))
+      .mockImplementationOnce(async () => ({ remove: firstInterruptionRemove }))
+      .mockImplementationOnce(async () => ({ remove: secondActionRemove }))
+      .mockImplementationOnce(async () => ({
+        remove: secondInterruptionRemove,
+      }))
+
+    mocks.plugin.start
+      .mockReset()
+      .mockImplementationOnce(() => {
+        firstStartCalled.resolve()
+        return finishFirstStart.promise
+      })
+      .mockResolvedValueOnce(undefined)
+
+    const session = createLiveAudioSession({
+      onToggleMute: vi.fn(),
+      onEndSession: vi.fn(),
+    })
+
+    const firstStart = session.start({
+      title: "Ditto Live",
+      status: "Connecting",
+      muted: false,
+      mode: "live",
+    })
+    await firstStartCalled.promise
+
+    await session.stop()
+    await session.start({
+      title: "Ditto Live",
+      status: "Listening",
+      muted: false,
+      mode: "live",
+    })
+
+    finishFirstStart.resolve()
+    await firstStart
+
+    expect(mocks.plugin.stop).not.toHaveBeenCalled()
+    expect(firstActionRemove).toHaveBeenCalled()
+    expect(firstInterruptionRemove).toHaveBeenCalled()
+    expect(secondActionRemove).not.toHaveBeenCalled()
+    expect(secondInterruptionRemove).not.toHaveBeenCalled()
+  })
+
+  it("flushes startup updates even when the caller mutates and reuses the same state object", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    const startCalled = Promise.withResolvers<void>()
+    const finishStart = Promise.withResolvers<void>()
+    mocks.plugin.start.mockImplementationOnce(() => {
+      startCalled.resolve()
+      return finishStart.promise
+    })
+
+    const session = createLiveAudioSession({
+      onToggleMute: vi.fn(),
+      onEndSession: vi.fn(),
+    })
+
+    const state = {
+      title: "Ditto Live",
+      status: "Connecting",
+      muted: false,
+      mode: "live" as const,
+    }
+    const startPromise = session.start(state)
+    await startCalled.promise
+
+    state.status = "Muted"
+    state.muted = true
+    session.update(state)
+
+    finishStart.resolve()
+    await startPromise
+
+    expect(mocks.plugin.update).toHaveBeenCalledWith({
+      title: "Ditto Live",
+      status: "Muted",
+      muted: true,
+      mode: "live",
+    })
+  })
+
+  it("falls back to web keepalive audio on native iOS when DittoLiveAudioSession.start rejects", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    mocks.plugin.start.mockRejectedValueOnce(
+      new Error("AVAudioPlayer failed to start")
+    )
+
+    const session = createLiveAudioSession({
+      onToggleMute: vi.fn(),
+      onEndSession: vi.fn(),
+    })
+
+    await session.start({
+      title: "Ditto Live",
+      status: "Listening",
+      muted: false,
+      mode: "live",
+    })
+
+    expect(createdAudioElements).toHaveLength(1)
+    expect(createdAudioElements[0].play).toHaveBeenCalledOnce()
+
+    await session.stop()
+    expect(createdAudioElements[0].pause).toHaveBeenCalledOnce()
+  })
+
   it("keeps web keepalive audio running on native Android while letting the native foreground service own notification controls", async () => {
     mocks.isNative = true
     mocks.isNativeAndroid = true
