@@ -20,6 +20,7 @@ import {
   For,
   Match,
   Show,
+  snapshot,
   Switch,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -471,7 +472,9 @@ export default function PersonalitySidebarContent() {
                             "border-0 shadow-surface pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
                             config?.bgColor
                           )}
-                          onClick={() => setSelectedAssessment(assessment)}
+                          onClick={() =>
+                            setSelectedAssessment(snapshot(assessment))
+                          }
                         >
                           {/* Gradient accent bar */}
                           <div

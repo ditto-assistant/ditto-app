@@ -23,6 +23,7 @@ import {
   createSignal,
   createUniqueId,
   deep,
+  snapshot,
   For,
   onSettled,
   Show,
@@ -233,7 +234,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const handleErrorId = createUniqueId()
   // A successful field write advances the baseline without replacing the
   // mounted form or overwriting other unsaved fields.
-  const [baseline, setBaseline] = createSignal(props.user)
+  const [baseline, setBaseline] = createSignal(snapshot(props.user))
   const [profileForm, setProfileForm] = createStore<{
     firstName: string
     lastName: string
@@ -961,7 +962,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
 
     setEditingProfile({
       user: {
-        ...profile,
+        ...snapshot(profile),
         uid: auth.uid,
       },
       authDisplayName: auth.displayName,

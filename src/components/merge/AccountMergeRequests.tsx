@@ -1,5 +1,12 @@
 import { CircleCheck, Inbox, Loader2, TriangleAlert } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  snapshot,
+} from "solid-js"
 import type { AccountMergeRequest } from "@/api/accountMerge"
 import { MERGE_INTO_MAIN } from "@/api/spaceMerge"
 import {
@@ -162,7 +169,7 @@ function AccountMergeRequests() {
               <MergeRequestRow
                 request={request()}
                 busy={cancel.isPending || retry.isPending}
-                onReview={() => setReviewing(request())}
+                onReview={() => setReviewing(snapshot(request()))}
                 onCancel={(decline) =>
                   void cancel
                     .mutate({ id: request().id, decline })

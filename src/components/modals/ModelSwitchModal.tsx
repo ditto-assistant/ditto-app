@@ -7,7 +7,14 @@ import {
   ShieldCheck,
   X,
 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  snapshot,
+} from "solid-js"
 import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { LLMModel } from "@/api/services"
@@ -1069,7 +1076,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                 }
                                 onLongPress={(model, returnFocusTarget) => {
                                   setDetailReturnFocusTo(returnFocusTarget)
-                                  setDetailModel(model)
+                                  setDetailModel(snapshot(model))
                                 }}
                               />
                             )}
