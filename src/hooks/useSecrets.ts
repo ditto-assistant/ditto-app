@@ -17,6 +17,8 @@ import {
   type PutSecretInput,
   recoverPassphrase,
   type RecoverPassphraseResponse,
+  reissueRecoveryKit,
+  type ReissueRecoveryKitResponse,
   revokeGrant,
   type RevokeGrantInput,
   rotatePassphrase,
@@ -204,6 +206,22 @@ export function useRecoverPassphrase() {
         operation: t(msg("Couldn't reset your passphrase")),
         where: "Secrets › recover passphrase",
       }),
+  }))
+}
+
+export function useReissueRecoveryKit() {
+  const invalidate = useInvalidateSecrets()
+  return useMutation<ReissueRecoveryKitResponse, Error, string>(() => ({
+    mutationFn: async (currentPassphrase) => {
+      const result = await reissueRecoveryKit(currentPassphrase)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      invalidate()
+    },
+    // No error toast: callers render failures inline inside the open modal
+    // dialog (DITTO-2321).
   }))
 }
 

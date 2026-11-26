@@ -1021,6 +1021,30 @@ function vaultRefusal(
         retryable: false,
         reportable: false,
       }
+    case "bad_recovery_code":
+      return {
+        title: t(msg("Check your recovery code")),
+        message: t(
+          msg(
+            "That recovery code doesn't open this vault. Check it and try again."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "recovery_kit_changed":
+      return {
+        title: t(msg("Recovery kit already replaced")),
+        message: t(
+          msg(
+            "Another window or device issued a newer recovery kit. Use that code, or try again to create a new one."
+          )
+        ),
+        action: "retry",
+        retryable: true,
+        reportable: false,
+      }
     case "vault_locked":
       return {
         title: t(msg("Your vault is locked for now")),

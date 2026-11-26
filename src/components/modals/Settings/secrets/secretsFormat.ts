@@ -129,6 +129,12 @@ export function outcomeLabel(outcome: string): string {
       return msg("No such secret")
     case "failed_unlock":
       return msg("Failed unlock attempt")
+    case "failed_recovery":
+      return msg("Failed recovery attempt")
+    case "passphrase_recovered":
+      return msg("Passphrase recovered")
+    case "recovery_kit_reissued":
+      return msg("Recovery kit replaced")
     case "created":
       return msg("Saved")
     case "rotated":
@@ -169,6 +175,7 @@ export function isNotableOutcome(entry: AccessLogEntry): boolean {
     entry.outcome === "denied_host" ||
     entry.outcome === "denied_sealed" ||
     entry.outcome === "failed_unlock" ||
+    entry.outcome === "failed_recovery" ||
     entry.outcome.startsWith("validation_failed")
   )
 }
@@ -181,8 +188,10 @@ export function outcomeVariant(
       return "success"
     case "denied_host":
     case "failed_unlock":
+    case "failed_recovery":
       return "destructive"
     case "denied_not_found":
+    case "passphrase_recovered":
       return "outline"
     default:
       return "secondary"
