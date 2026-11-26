@@ -16,6 +16,10 @@ import {
   closeCustomizeAgentModal,
   customizeAgentTarget,
 } from "@/components/agents/customizeAgentModalState"
+import {
+  closeMoveAgentModal,
+  moveAgentTarget,
+} from "@/components/agents/moveAgentModalState"
 import { useSidebarContextMenus } from "./useSidebarContextMenus"
 
 const markAllSidebarRead = vi.fn(async () => ({
@@ -97,8 +101,17 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 
+let canWriteSpace = true
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    status: "main",
+    label: "Personal Space",
+    canWrite: canWriteSpace,
+    ready: true,
+  }),
 }))
 
 vi.mock("@/lib/clipboard", () => ({
@@ -179,8 +192,36 @@ describe("useSidebarContextMenus", () => {
 
   function renderHarness() {
     const queryClient = new QueryClient()
+    queryClient.setQueryData(["accessibleKnowledgeGraphs", "u1"], {
+      knowledgeGraphs: [
+        {
+          alias: "other",
+          kgID: "app_other_u1",
+          isMain: false,
+          canWrite: true,
+        },
+        {
+          alias: "readonly",
+          kgID: "app_ro_u2",
+          isMain: false,
+          canWrite: false,
+        },
+      ],
+    })
     const onOpenApp = vi.fn()
     const onOpenAgent = vi.fn()
+    const onNavigateAgent = vi.fn()
+    const onMovedAgent = vi.fn()
+    const otherSpaceAgent: ChatAgent = {
+      ...sampleAgent,
+      id: "agent-other-space",
+      kgId: "app_other_u1",
+    }
+    const readOnlySpaceAgent: ChatAgent = {
+      ...sampleAgent,
+      id: "agent-readonly-space",
+      kgId: "app_ro_u2",
+    }
 
     function Harness() {
       const menus = useSidebarContextMenus()
@@ -225,10 +266,36 @@ describe("useSidebarContextMenus", () => {
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, sampleAgent, {
                 onOpen: onOpenAgent,
+                onNavigate: onNavigateAgent,
               })
             }
           >
             Agent
+          </button>
+          <button
+            type="button"
+            data-testid="other-space-agent-btn"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(e, otherSpaceAgent, {
+                onOpen: onOpenAgent,
+                onNavigate: onNavigateAgent,
+                onMoved: onMovedAgent,
+              })
+            }
+          >
+            Other Space Agent
+          </button>
+          <button
+            type="button"
+            data-testid="readonly-space-agent-btn"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(e, readOnlySpaceAgent, {
+                onOpen: onOpenAgent,
+                onNavigate: onNavigateAgent,
+              })
+            }
+          >
+            Read-only Space Agent
           </button>
           <button
             type="button"
@@ -254,7 +321,13 @@ describe("useSidebarContextMenus", () => {
     ))
     flush()
 
-    return { onOpenApp, onOpenAgent }
+    return {
+      onOpenApp,
+      onOpenAgent,
+      onNavigateAgent,
+      onMovedAgent,
+      otherSpaceAgent,
+    }
   }
 
   it("marks a connector provider read from the Slack sidebar item context menu", () => {
@@ -408,6 +481,86 @@ describe("useSidebarContextMenus", () => {
       focusField: "name",
     })
     closeCustomizeAgentModal()
+  })
+
+  it("offers Move to another Space in right-click menu only for movable agents in writable spaces", () => {
+    closeMoveAgentModal()
+    canWriteSpace = true
+    const { onNavigateAgent, onMovedAgent, otherSpaceAgent } = renderHarness()
+
+    // Main Ditto must NOT offer Move to another Space…
+    fireEvent.contextMenu(screen.getByTestId("main-agent-btn"), {
+      clientX: 40,
+      clientY: 120,
+    })
+    flush()
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to another Space…" })
+    ).toBeNull()
+
+    // Custom agent offers Move to another Space…, opens the modal, and forwards onNavigate as onMoved.
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to another Space…" })
+    )
+    flush()
+    expect(moveAgentTarget()?.agent).toEqual(sampleAgent)
+    expect(moveAgentTarget()?.currentKgID).toBe("")
+    expect(moveAgentTarget()?.onMoved).toBe(onNavigateAgent)
+    closeMoveAgentModal()
+
+    // Prefers the agent's own kgId over activeKgID when writable, and forwards explicit onMoved.
+    fireEvent.contextMenu(screen.getByTestId("other-space-agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to another Space…" })
+    )
+    flush()
+    expect(moveAgentTarget()?.agent).toEqual(otherSpaceAgent)
+    expect(moveAgentTarget()?.currentKgID).toBe("app_other_u1")
+    expect(moveAgentTarget()?.onMoved).toBe(onMovedAgent)
+    closeMoveAgentModal()
+
+    // Agent in a read-only Space hides Move even while the active Space is writable.
+    fireEvent.contextMenu(screen.getByTestId("readonly-space-agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to another Space…" })
+    ).toBeNull()
+
+    // Revoking write permission while the context menu is open prevents opening the move modal.
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    canWriteSpace = false
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to another Space…" })
+    )
+    flush()
+    expect(moveAgentTarget()).toBeNull()
+
+    // Read-only Space hides Move to another Space… even for custom agents.
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to another Space…" })
+    ).toBeNull()
+    canWriteSpace = true
   })
 
   it("reports a pin failure when updateThread rejects before advancing pinWriteSequence", async () => {

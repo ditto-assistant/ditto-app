@@ -30,8 +30,10 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import {
+  isMergeConnectionInterrupted,
   type MergeSide,
   useAccountMergePreview,
+  useAccountMergeRequests,
   useMergeTargetSpaces,
   useRunAccountMerge,
 } from "@/hooks/useAccountMerge"
@@ -141,6 +143,16 @@ export function AccountMergeWizard(props: {
   const [pendingRequestId, setPendingRequestId] = createSignal<string>()
   const [finished, setFinished] = createSignal<AccountMergeRequest | null>(null)
   const [switching, setSwitching] = createSignal(false)
+  const liveRequestsQuery = useAccountMergeRequests({
+    enabled: () => props.open && (phase() === "waiting" || phase() === "done"),
+  })
+  const liveFinished = createMemo<AccountMergeRequest | null>(() => {
+    const req = finished()
+    if (!req) return null
+    return (
+      queryData(liveRequestsQuery)?.requests.find((r) => r.id === req.id) ?? req
+    )
+  })
 
   // Every opening starts over, unless the person left to export a copy:
   // then the plan they made comes back, at the review step.
@@ -528,8 +540,19 @@ export function AccountMergeWizard(props: {
         code === "account_merge_status_unavailable"
       setPendingRequestId(clearId ? undefined : outcome.requestId)
       // Also said here, not only in a toast: the toast can sit behind this
-      // drawer. The classifier picks the copy from the error's code, so its
-      // own title ("still saving", "can't be merged yet") is kept.
+      // drawer. Avoid falsely blaming "You're offline" when a request dropped
+      // at the network/proxy layer while the browser is online.
+      if (isMergeConnectionInterrupted(outcome.error)) {
+        setRunNotice({
+          title: t(msg("Connection interrupted")),
+          message: t(
+            msg(
+              "We couldn't confirm whether that went through. Check Merge requests before trying again."
+            )
+          ),
+        })
+        return
+      }
       const shown = toUserFacingError(outcome.error, t)
       setRunNotice({ title: shown.title, message: shown.message })
       return
@@ -699,6 +722,7 @@ export function AccountMergeWizard(props: {
   }
 
   const stepTitle = () => {
+    const req = liveFinished()
     switch (phase()) {
       case "accounts":
         return t(msg("Merge accounts"))
@@ -707,11 +731,17 @@ export function AccountMergeWizard(props: {
       case "review":
         return t(msg("Review and confirm"))
       case "waiting":
+        if (req?.status === "completed") return t(msg("Accounts merged"))
+        if (req?.status === "running") return t(msg("Merge started"))
+        if (req?.status === "cancelled")
+          return t(msg("Merge request cancelled"))
+        if (req?.status === "expired") return t(msg("Merge request expired"))
+        if (req?.status === "failed") return t(msg("The merge didn't finish"))
         return t(msg("Merge requested"))
       case "done":
-        return finished()?.status === "completed"
-          ? t(msg("Accounts merged"))
-          : t(msg("Merge started"))
+        if (req?.status === "completed") return t(msg("Accounts merged"))
+        if (req?.status === "failed") return t(msg("The merge didn't finish"))
+        return t(msg("Merge started"))
     }
   }
 
@@ -857,7 +887,7 @@ export function AccountMergeWizard(props: {
             </Match>
             <Match when={phase() === "waiting"}>
               <WaitingStep
-                request={finished()}
+                request={liveFinished()}
                 sourceEmail={sourceEmail()}
                 targetEmail={otherIdentity()?.email ?? ""}
                 onSignIn={() => void addAccount()}
@@ -865,7 +895,7 @@ export function AccountMergeWizard(props: {
             </Match>
             <Match when={phase() === "done"}>
               <DoneStep
-                request={finished()}
+                request={liveFinished()}
                 preview={previewData()}
                 sourceEmail={sourceEmail()}
                 targetName={targetName()}
@@ -1634,33 +1664,90 @@ function WaitingStep(props: {
   onSignIn: () => void
 }) {
   const target = () => props.request?.target.email || props.targetEmail
+  const status = () => props.request?.status ?? "pending"
   return (
     <div class="space-y-3" role="status" data-testid="merge-step-waiting">
-      <p class="text-sm text-foreground">
-        <T>
-          Waiting for <Var name="email">{target()}</Var> to approve. Sign in to
-          that account, open Settings › Account › Merge or delete account, and
-          approve the request.
-        </T>
-      </p>
-      <p class="text-sm text-muted-foreground">
-        <T>
-          Ditto deletes <Var name="source">{props.sourceEmail}</Var> after{" "}
-          <Var name="target">{target()}</Var> approves. Nothing moves until
-          then, and you can cancel the request from the same page.
-        </T>{" "}
-        <Show when={props.request?.expiresAt}>
-          {(at) => <ExpiresIn at={at()} />}
-        </Show>
-      </p>
-      <Button
-        variant="outline"
-        class="min-h-11 md:min-h-9"
-        onClick={() => props.onSignIn()}
+      <Switch
+        fallback={
+          <>
+            <p class="text-sm text-foreground">
+              <T>
+                Waiting for <Var name="email">{target()}</Var> to approve. Sign
+                in to that account, open Settings › Account › Merge or delete
+                account, and approve the request.
+              </T>
+            </p>
+            <p class="text-sm text-muted-foreground">
+              <T>
+                Ditto deletes <Var name="source">{props.sourceEmail}</Var> after{" "}
+                <Var name="target">{target()}</Var> approves. Nothing moves
+                until then, and you can cancel the request from the same page.
+              </T>{" "}
+              <Show when={props.request?.expiresAt}>
+                {(at) => <ExpiresIn at={at()} />}
+              </Show>
+            </p>
+            <Button
+              variant="outline"
+              class="min-h-11 md:min-h-9"
+              onClick={() => props.onSignIn()}
+            >
+              <UserPlus class="size-4" aria-hidden="true" />
+              <T>Sign in to approve here</T>
+            </Button>
+          </>
+        }
       >
-        <UserPlus class="size-4" aria-hidden="true" />
-        <T>Sign in to approve here</T>
-      </Button>
+        <Match when={status() === "running"}>
+          <p class="flex items-center gap-2 text-sm text-foreground">
+            <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+            <T>
+              <Var name="target">{target()}</Var> approved the merge. Moving
+              Spaces, memories and credits now.
+            </T>
+          </p>
+          <p class="text-sm text-muted-foreground">
+            <T>
+              This runs in the background. Once finished,{" "}
+              <Var name="source">{props.sourceEmail}</Var> will be deleted.
+            </T>
+          </p>
+        </Match>
+        <Match when={status() === "completed"}>
+          <p class="text-sm text-foreground">
+            <T>
+              Done. Everything that moves is in{" "}
+              <Var name="target">{target()}</Var>, and Ditto deleted{" "}
+              <Var name="source">{props.sourceEmail}</Var>.
+            </T>
+          </p>
+        </Match>
+        <Match when={status() === "cancelled"}>
+          <p class="text-sm text-foreground">
+            <T>
+              This merge request was cancelled. Nothing was moved and{" "}
+              <Var name="source">{props.sourceEmail}</Var> was not changed.
+            </T>
+          </p>
+        </Match>
+        <Match when={status() === "expired"}>
+          <p class="text-sm text-foreground">
+            <T>
+              This merge request expired and can no longer be approved. Nothing
+              was moved and <Var name="source">{props.sourceEmail}</Var> was not
+              changed.
+            </T>
+          </p>
+        </Match>
+        <Match when={status() === "failed"}>
+          <p class="text-sm text-foreground">
+            <T>
+              The merge didn't finish. Check Settings › Account › Merge requests
+              for details.
+            </T>
+          </p>
+        </Match>
+      </Switch>
     </div>
   )
 }
@@ -1685,72 +1772,172 @@ function DoneStep(props: {
       : (props.preview?.spaces.find((s) => s.source === source)?.name ??
         fallback)
   const completed = () => props.request?.status === "completed"
+  const failed = () => props.request?.status === "failed"
+  const movingInWorker = () =>
+    props.request?.status === "running" && props.request?.stage === ""
+  const failureSummary = createMemo(() => {
+    if (!failed()) return undefined
+    const code = props.request?.errorCode
+    return code
+      ? toUserFacingError({ code }, t)
+      : {
+          title: t(msg("The merge didn't finish")),
+          message: t(
+            msg("Check Settings › Account › Merge requests for details.")
+          ),
+        }
+  })
+  const movedItems = createMemo(() => [
+    ...spaces().map((space) => ({
+      key: space.source,
+      title: nameFor(space.source, space.into, space.name),
+      detail: space.moved
+        ? summaryParts(t, space.moved).join(" · ") || t(msg("Empty"))
+        : undefined,
+    })),
+    ...((props.request?.result?.credits ?? 0) > 0
+      ? [
+          {
+            key: "credits",
+            title: t(msg("{{amount}} in purchased credits"), {
+              amount: formatDollarBalance(props.request?.result?.credits ?? 0),
+            }),
+          },
+        ]
+      : []),
+  ])
+  const plannedItems = createMemo(() => {
+    const preview = props.preview
+    if (!preview) return []
+    return [
+      ...preview.spaces.map((space) => ({
+        key: space.source,
+        title: space.main ? t(msg("Personal Space")) : space.name,
+        detail: summaryParts(t, space.summary).join(" · ") || t(msg("Empty")),
+      })),
+      ...(preview.credits > 0
+        ? [
+            {
+              key: "credits",
+              title: t(msg("{{amount}} in purchased credits"), {
+                amount: formatDollarBalance(preview.credits),
+              }),
+            },
+          ]
+        : []),
+    ]
+  })
   return (
     <div class="space-y-3" data-testid="merge-step-done">
-      <p class="text-sm text-foreground" role="status">
-        <Show
-          when={completed()}
-          fallback={
-            <Show
-              when={props.keepsThisAccount}
-              fallback={
-                <T>
-                  Spaces and credits from{" "}
-                  <Var name="email">{props.sourceEmail}</Var> are moving to{" "}
-                  <Var name="target">{props.targetName}</Var>. Ditto is copying
-                  files, then deletes{" "}
-                  <Var name="email">{props.sourceEmail}</Var>.
-                </T>
-              }
+      <Show
+        when={!failed()}
+        fallback={
+          <>
+            <div
+              role="alert"
+              class="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
+              data-testid="merge-done-failed"
             >
-              <T>
-                Spaces and credits from{" "}
-                <Var name="email">{props.sourceEmail}</Var> are moving into this
-                account. Ditto is copying files, then deletes{" "}
-                <Var name="email">{props.sourceEmail}</Var>.
-              </T>
+              <p class="font-medium text-foreground">
+                {failureSummary()?.title}
+              </p>
+              <p class="text-muted-foreground">{failureSummary()?.message}</p>
+            </div>
+            <Show when={movedItems().length > 0}>
+              <ReviewList
+                title={<T>Moved</T>}
+                items={movedItems()}
+                testId="merge-done-moved"
+              />
+            </Show>
+          </>
+        }
+      >
+        <p class="text-sm text-foreground" role="status">
+          <Show
+            when={completed()}
+            fallback={
+              <Show
+                when={movingInWorker()}
+                fallback={
+                  <Show
+                    when={props.keepsThisAccount}
+                    fallback={
+                      <T>
+                        Spaces and credits from{" "}
+                        <Var name="email">{props.sourceEmail}</Var> are moving
+                        to <Var name="target">{props.targetName}</Var>. Ditto is
+                        copying files, then deletes{" "}
+                        <Var name="email">{props.sourceEmail}</Var>.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Spaces and credits from{" "}
+                      <Var name="email">{props.sourceEmail}</Var> are moving
+                      into this account. Ditto is copying files, then deletes{" "}
+                      <Var name="email">{props.sourceEmail}</Var>.
+                    </T>
+                  </Show>
+                }
+              >
+                <Show
+                  when={props.keepsThisAccount}
+                  fallback={
+                    <T>
+                      Moving Spaces, memories and credits from{" "}
+                      <Var name="email">{props.sourceEmail}</Var> to{" "}
+                      <Var name="target">{props.targetName}</Var>. Ditto will
+                      copy files and delete{" "}
+                      <Var name="email">{props.sourceEmail}</Var> once the move
+                      finishes.
+                    </T>
+                  }
+                >
+                  <T>
+                    Moving Spaces, memories and credits from{" "}
+                    <Var name="email">{props.sourceEmail}</Var> into this
+                    account. Ditto will copy files and delete{" "}
+                    <Var name="email">{props.sourceEmail}</Var> once the move
+                    finishes.
+                  </T>
+                </Show>
+              </Show>
+            }
+          >
+            <T>
+              Done. Everything that moves is in{" "}
+              <Var name="target">{props.targetName}</Var>, and Ditto deleted{" "}
+              <Var name="email">{props.sourceEmail}</Var>.
+            </T>
+          </Show>
+        </p>
+        <Show
+          when={movedItems().length > 0}
+          fallback={
+            <Show when={movingInWorker() && plannedItems().length > 0}>
+              <ReviewList
+                title={<T>Moving</T>}
+                items={plannedItems()}
+                testId="merge-done-moving"
+              />
             </Show>
           }
         >
-          <T>
-            Done. Everything that moves is in{" "}
-            <Var name="target">{props.targetName}</Var>, and Ditto deleted{" "}
-            <Var name="email">{props.sourceEmail}</Var>.
-          </T>
+          <ReviewList
+            title={<T>Moved</T>}
+            items={movedItems()}
+            testId="merge-done-moved"
+          />
         </Show>
-      </p>
-      <ReviewList
-        title={<T>Moved</T>}
-        items={[
-          ...spaces().map((space) => ({
-            key: space.source,
-            title: nameFor(space.source, space.into, space.name),
-            detail: space.moved
-              ? summaryParts(t, space.moved).join(" · ") || t(msg("Empty"))
-              : undefined,
-          })),
-          ...((props.request?.result?.credits ?? 0) > 0
-            ? [
-                {
-                  key: "credits",
-                  title: t(msg("{{amount}} in purchased credits"), {
-                    amount: formatDollarBalance(
-                      props.request?.result?.credits ?? 0
-                    ),
-                  }),
-                },
-              ]
-            : []),
-        ]}
-        testId="merge-done-moved"
-      />
-      <Show when={!completed()}>
-        <p class="text-sm text-muted-foreground">
-          <T>
-            Finishing takes a few minutes. You can keep using Ditto, and
-            Settings › Account shows when it's done.
-          </T>
-        </p>
+        <Show when={!completed()}>
+          <p class="text-sm text-muted-foreground">
+            <T>
+              Finishing takes a few minutes. You can keep using Ditto, and
+              Settings › Account shows when it's done.
+            </T>
+          </p>
+        </Show>
       </Show>
     </div>
   )

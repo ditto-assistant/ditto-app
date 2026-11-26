@@ -803,18 +803,23 @@ const LoginForm = (props: LoginFormProps) => {
         )
       }
     } else if (!isNewUser && profileMissingName) {
-      // An existing Firebase account missing a saved Ditto profile name (e.g.
-      // an unverified password signup replaced by an email link) is not
-      // reported as isNewUser. Fill any blank field while preserving an
-      // already-saved name and without re-running signup provisioning. Both
-      // names are required because PATCH /api/v2/users/{user_id}/name rejects
-      // an empty firstName or lastName with HTTP 400 (see
-      // src/api/updateUserName.ts).
+      // AirdropMiddleware creates the users row on GET /api/v2/users/{uid}
+      // before handlePostSocialSignIn runs, and an existing Firebase account
+      // (e.g. an unverified password signup replaced by an email link) is not
+      // reported as isNewUser. Fill any blank field atomically via
+      // onlyIfEmpty while preserving already-saved names and without
+      // re-running signup provisioning.
+      const fillsFirstName = !savedFirstName && Boolean(firstNameToSave)
+      const fillsLastName = !savedLastName && Boolean(lastNameToSave)
       const firstName = savedFirstName || firstNameToSave
       const lastName = savedLastName || lastNameToSave
-      if (firstName && lastName) {
+      if ((fillsFirstName || fillsLastName) && firstName) {
         const updateResult = await updateUserName(
-          { firstName, lastName },
+          {
+            firstName,
+            lastName,
+            onlyIfEmpty: true,
+          },
           { expectedUserID: user.uid }
         )
         if (updateResult.err) {
@@ -822,7 +827,26 @@ const LoginForm = (props: LoginFormProps) => {
         } else if (updateResult.ok) {
           const key = userQueryKey(user.uid)
           await queryClient.cancelQueries({ queryKey: key })
-          queryClient.setQueryData(key, normalizeUserHandle(updateResult.ok))
+          const current = queryClient.getQueryData<{
+            firstName?: string
+            lastName?: string
+          }>(key)
+          const updated = normalizeUserHandle(updateResult.ok)
+          queryClient.setQueryData(
+            key,
+            current
+              ? {
+                  ...updated,
+                  ...current,
+                  firstName: current.firstName?.trim()
+                    ? current.firstName
+                    : updated.firstName,
+                  lastName: current.lastName?.trim()
+                    ? current.lastName
+                    : updated.lastName,
+                }
+              : updated
+          )
         }
       }
     }

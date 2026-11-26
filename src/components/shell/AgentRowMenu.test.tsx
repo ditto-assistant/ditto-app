@@ -6,7 +6,12 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
 import { SessionSchema } from "@/api/sessions"
+import {
+  closeMoveAgentModal,
+  moveAgentTarget,
+} from "@/components/agents/moveAgentModalState"
 
 const mocks = vi.hoisted(() => ({
   fetchSession: vi.fn(),
@@ -16,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
   activeGraphHooks: vi.fn(),
   surfaceHooks: vi.fn(),
+  canWriteSpace: true,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -26,6 +32,14 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     mocks.activeGraphHooks()
     return () => "graph-a"
   },
+  useActiveGraphState: () => () => ({
+    alias: "graph-a",
+    kgID: "graph-a",
+    status: "resolved",
+    label: "Work",
+    canWrite: mocks.canWriteSpace,
+    ready: true,
+  }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -173,5 +187,93 @@ describe("AgentRowMenu", () => {
     expect(mocks.setEditingSession).toHaveBeenCalledWith(session)
     expect(mocks.fetchSession.mock.calls[0]?.[0]).toContain("research-main")
     expect(mocks.fetchSession.mock.calls[0]?.[0]).toContain("kg=graph-a")
+  })
+
+  it("offers Move to another Space for custom agents when writable, hides it for main/space-main and read-only spaces", async () => {
+    closeMoveAgentModal()
+    mocks.canWriteSpace = true
+    const customAgent: ChatAgent = {
+      id: "research",
+      kind: "chat",
+      name: "Research",
+      mainThreadId: "research",
+      kgId: "graph-a",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: null,
+      metadata: {},
+      connections: [],
+    }
+    const spaceMainAgent: ChatAgent = {
+      ...customAgent,
+      id: "main:graph-a",
+      kind: "main",
+      name: "Space Main",
+      mainThreadId: "main:graph-a",
+    }
+
+    const onMoved = vi.fn()
+    render(() => (
+      <>
+        <AgentRowMenu
+          agent={customAgent}
+          agentId="research"
+          agentName="Research"
+          onMoved={onMoved}
+        />
+        <AgentRowMenu
+          agent={spaceMainAgent}
+          agentId="main"
+          agentName="Space Main"
+        />
+      </>
+    ))
+
+    // Custom agent shows Move to another Space… and opens move modal.
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Ditto actions for Research" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    const moveItem = await screen.findByTestId("agent-move-space-menu-item")
+    fireEvent.pointerDown(moveItem, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(moveItem, { button: 0, pointerType: "mouse" })
+    await waitFor(() => expect(moveAgentTarget()?.agent).toEqual(customAgent))
+    expect(moveAgentTarget()?.currentKgID).toBe("graph-a")
+    closeMoveAgentModal()
+
+    // Space Main agent must NOT show Move to another Space….
+    cleanup()
+    render(() => (
+      <AgentRowMenu
+        agent={spaceMainAgent}
+        agentId="main"
+        agentName="Space Main"
+      />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Ditto actions for Space Main" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    await screen.findByRole("menuitem", { name: "Edit agent" })
+    expect(screen.queryByTestId("agent-move-space-menu-item")).toBeNull()
+
+    // Read-only space must NOT show Move to another Space….
+    cleanup()
+    mocks.canWriteSpace = false
+    render(() => (
+      <AgentRowMenu
+        agent={customAgent}
+        agentId="research"
+        agentName="Research"
+      />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Ditto actions for Research" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    await screen.findByRole("menuitem", { name: "Edit agent" })
+    expect(screen.queryByTestId("agent-move-space-menu-item")).toBeNull()
+    mocks.canWriteSpace = true
   })
 })

@@ -245,6 +245,7 @@ import {
   type ConversationStart,
 } from "@/lib/conversationStart"
 import { isAutoModel } from "@/lib/autoModel"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
 import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
 import {
@@ -381,6 +382,14 @@ import {
 } from "@/components/composer/AttachmentUploadStatus"
 import { summarizeAttachmentUploads } from "@/lib/attachmentUploadSummary"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
+import {
+  captureComposerMorph,
+  composerAgentActionColors,
+  estimateCompactInlineSlotWidth,
+  measureComposerTextWidth,
+  playComposerMorph,
+  resolveComposerExpanded,
+} from "@/components/composer/composerShape"
 import {
   type AttachmentRouting,
   type AttachmentRoutingCapabilities,
@@ -2321,7 +2330,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleAddApiKey = () => {
     setUsageLimitDialogOpen(false)
     track("usage_limit_action", { action: "add_api_key" })
-    openUsageTab()
+    openProviderKeys()
   }
   const handleReconnectProviderKey = () => {
     setProviderKeyRecoveryDialogOpen(false)
@@ -3690,34 +3699,64 @@ export default function SendMessage(props: SendMessageProps) {
   const showStopInSendSlot = () => composerSendControl().action === "stop"
   const showSeparateStop = () =>
     turnIsBusy(composerTurnState()) && composerDraftState() !== "empty"
+  // Active turns in writable chats can be steered mid-flight by typing and
+  // sending a new message (backend auto-steers turn.submit; temporary chats
+  // supersede the running turn). Surface this explicitly in the composer so
+  // users see they can redirect a running agent without stopping first.
+  const canInterruptRunningTurn = () =>
+    turnIsBusy(composerTurnState()) &&
+    composerTurnState() !== "submitting" &&
+    !stoppingHere() &&
+    !showSalesPitch() &&
+    !isUploading() &&
+    !isAuthLoading() &&
+    !codeComposerActive() &&
+    !editingMessage() &&
+    !composerWriteBlockedReason() &&
+    !codeThreadReplyBlockedReason() &&
+    (temporaryComposerActive() || canUseThreadQueue())
+  const showInterruptCue = () =>
+    canInterruptRunningTurn() && showStopInSendSlot()
+  const isInterruptSubmit = () =>
+    canInterruptRunningTurn() && !showStopInSendSlot()
   // What the device capture and the stylesheet read: a projection of the
   // two machines, with the values they had before the machines existed.
   const composerVisualMode = () => composerModeFor(composerSendControl())
   let compactAttachAction: (() => void) | undefined
   const compactMobileComposer = () =>
     !isDesktopViewport() && !codeChromeActive()
-  // A minimized call's dock already mutes, reopens and ends it, so on the
-  // compact composer the dictation mic (unusable mid-call) and the Live
-  // button would be a second set of voice controls beside it (DITTO-3042).
-  // Send takes the slot: texting during a call stays possible.
+  // A minimized call's dock already mutes, reopens and ends it, so while the
+  // orb is on screen we avoid duplicating Live and dictation controls inside
+  // the composer (DITTO-3042). Send takes the slot so texting during a call
+  // stays possible.
   const liveDockView = useLiveDockView()
   const liveDockOwnsVoice = () =>
-    compactMobileComposer() && liveDockView() === "orb"
-  // A draft (including attachments or edits) always owns Send. While busy,
-  // keep the existing Stop/queue machine in charge rather than offering Live.
-  const showCompactLiveAction = () =>
-    compactMobileComposer() &&
+    !codeChromeActive() && liveDockView() === "orb"
+  const showDictationButton = () =>
+    !codeChromeActive() && hasAudioInput() && !liveDockOwnsVoice()
+  // Multipurpose primary action button: when the draft is empty and idle, it
+  // renders LiveModeButton ("Start live mode" when idle, or "Show live mode" to
+  // return to an active call/meeting when no minimized orb owns voice per
+  // DITTO-3042); the moment text or an attachment is added (or an edit,
+  // blocked state, or busy turn is active), it becomes Send (or Stop/Interrupt).
+  const showComposerLiveAction = () =>
+    !codeChromeActive() &&
     !liveDockOwnsVoice() &&
     hasAudioInput() &&
     composerDraftState() === "empty" &&
     composerTurnState() === "idle" &&
-    !editingMessage()
+    !editingMessage() &&
+    !isAuthLoading() &&
+    !showSalesPitch() &&
+    !composerWriteBlockedReason() &&
+    !codeThreadReplyBlockedReason() &&
+    !codeTaskStartPending()
   // Keep ownership in the composer when its Live button becomes Send. The
   // header otherwise mistakes the unmounted button for a missing composer
   // and adds another Live control while the user is typing.
   registerComposerLiveEntry(
     () =>
-      compactMobileComposer() &&
+      !codeChromeActive() &&
       hasAudioInput() &&
       !showUsageLimitCard() &&
       ["chat", "new-chat", "temporary"].includes(mainSurface())
@@ -3761,6 +3800,7 @@ export default function SendMessage(props: SendMessageProps) {
       const mainPalette = PIXEL_PALETTES[mainLook.color]
       return {
         agentKey: "main",
+        color: mainLook.color,
         shape: mainLook.shape,
         tint: mainPalette.accent,
         rimColor: mainLook.color === "tide" ? "#B9F6F8" : mainPalette.rim,
@@ -3781,12 +3821,16 @@ export default function SendMessage(props: SendMessageProps) {
     const palette = PIXEL_PALETTES[look.color]
     return {
       agentKey: pixelStageKeyFor(bot),
+      color: look.color,
       shape: look.shape,
       tint: palette.accent,
       rimColor: palette.rim,
       coreColor: palette.core,
     }
   })
+  const composerActionPalette = createMemo(() =>
+    composerAgentActionColors(activePixelStage().color)
+  )
   const cachedFeedHasMessages = (
     sessionId: string,
     kgID = resolvedActiveKgID()
@@ -3882,9 +3926,11 @@ export default function SendMessage(props: SendMessageProps) {
     return mainCustomName()
   })
   const typingPlaceholder = (): string =>
-    activeBotName()
-      ? t(msg("{{name}} is typing..."), { name: activeBotName() })
-      : t(msg("Ditto is typing..."))
+    canInterruptRunningTurn()
+      ? t(msg("Type to interrupt or redirect..."))
+      : activeBotName()
+        ? t(msg("{{name}} is typing..."), { name: activeBotName() })
+        : t(msg("Ditto is typing..."))
   const defaultComposerPlaceholder = (): string =>
     codeComposerActive()
       ? t(msg("What should Ditto Code do?"))
@@ -4792,15 +4838,133 @@ export default function SendMessage(props: SendMessageProps) {
     updateComposerWidth()
     return () => observer.disconnect()
   })
+  // Adaptive SMS-pill <-> expanded two-row card shape.
+  // Stays a single ultra-compact pill while empty or holding a short single-line
+  // draft, then morphs smoothly (via FLIP) to a full-width textarea over the
+  // bottom button bar once the draft approaches the inline buttons or media is
+  // attached.
+  const [composerExpanded, setComposerExpanded] = createSignal(false)
+  let measuredCompactSlotWidth: number | null = null
+  let measuredCompactFormHeight: number | null = null
+  const hasComposerAttachments = () =>
+    !accountTransitionMasked() &&
+    (images().length > 0 || documents().length > 0 || audios().length > 0)
+  const visibleArtifactMentions = createMemo(() =>
+    accountTransitionMasked()
+      ? []
+      : activeComposerContextMentions(
+          composerText(),
+          composerMentions()
+        ).filter(({ mention }) => mention.type === "artifact")
+  )
+  const composerForceExpanded = createMemo(() => {
+    if (isVoiceRecording() || showUsageLimitCard()) return false
+    return (
+      hasComposerAttachments() ||
+      visibleArtifactMentions().length > 0 ||
+      (!accountTransitionMasked() && !!editingMessage()) ||
+      (!accountTransitionMasked() && !!uploadProgress()) ||
+      !!stopRequestHere() ||
+      (!accountTransitionMasked() && failedSubmissionsHere().length > 0) ||
+      !!composerWriteBlockedReason() ||
+      !!codeThreadReplyBlockedReason() ||
+      showSeparateStop() ||
+      showInterruptCue() ||
+      codeComposerActive() ||
+      (!isDesktopViewport() &&
+        (isContextMenuOpen() || isMobileModelPickerOpen()))
+    )
+  })
+  const sampleCompactSlotWidth = (
+    textarea: HTMLTextAreaElement | undefined
+  ) => {
+    if (!textarea || untrack(composerExpanded)) return
+    const rect = textarea.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const style = getComputedStyle(textarea)
+    const padInline =
+      (Number.parseFloat(style.paddingLeft) || 0) +
+      (Number.parseFloat(style.paddingRight) || 0)
+    const inner = rect.width - padInline
+    if (inner > 40) measuredCompactSlotWidth = inner
+  }
+  createEffect(
+    () => [composerWidth(), showDictationButton()] as const,
+    () => {
+      measuredCompactSlotWidth = null
+      sampleCompactSlotWidth(untrack(composerFieldElement))
+    }
+  )
+  createEffect(
+    () =>
+      [
+        composerText(),
+        composerWidth(),
+        composerFieldElement(),
+        showDictationButton(),
+        composerForceExpanded(),
+        isVoiceRecording(),
+      ] as const,
+    ([text, width, textarea, hasMic, forced, recording]) => {
+      if (recording) {
+        if (untrack(composerExpanded)) setComposerExpanded(false)
+        return
+      }
+      if (!untrack(composerExpanded)) {
+        sampleCompactSlotWidth(textarea)
+      }
+      const compactSlotWidth =
+        measuredCompactSlotWidth ??
+        estimateCompactInlineSlotWidth(width ?? 358, hasMic)
+      const measuredTextWidth = measureComposerTextWidth(text, textarea)
+      const prev = untrack(composerExpanded)
+      const next = resolveComposerExpanded({
+        text,
+        measuredTextWidth,
+        compactSlotWidth,
+        wasExpanded: prev,
+        forceExpanded: forced,
+      })
+      if (next === prev) return
+      const snap = captureComposerMorph(composerBodyRef)
+      setComposerExpanded(next)
+      queueMicrotask(() => {
+        playComposerMorph(snap)
+        if (!next) sampleCompactSlotWidth(textAreaRef)
+        if (
+          textAreaRef &&
+          !untrack(showUsageLimitCard) &&
+          !untrack(isDesktopViewport)
+        ) {
+          publishComposerGrowth(textAreaRef)
+        }
+      })
+    }
+  )
   // A growing draft rises over the bottom of the feed instead of shrinking it
   // (DITTO-2180): the phone stylesheet lifts the command region by this much
   // and adds it to the feed's bottom reserve, so .messages-scroll-view keeps
-  // its clientHeight and the latest row still ends above the composer. The
-  // observer only fires when the field changes height (a new line), never
-  // per keystroke.
+  // its clientHeight and the latest row still ends above the composer.
   const publishComposerGrowth = (textarea: HTMLTextAreaElement) => {
     const feed = textarea.closest<HTMLElement>(".chat-feed-container")
     if (!feed) return
+    const form = composerBodyRef
+    if (form && form.offsetHeight > 0) {
+      if (
+        !untrack(composerExpanded) &&
+        !untrack(isVoiceRecording) &&
+        !untrack(composerText)
+      ) {
+        measuredCompactFormHeight = form.offsetHeight
+      }
+      const restForm =
+        measuredCompactFormHeight ??
+        (Number.parseFloat(getComputedStyle(textarea).minHeight) || 44) + 8
+      const growth = `${Math.max(0, Math.round(form.offsetHeight - restForm))}px`
+      if (feed.style.getPropertyValue("--composer-growth") !== growth)
+        feed.style.setProperty("--composer-growth", growth)
+      return
+    }
     const rest = Number.parseFloat(getComputedStyle(textarea).minHeight) || 0
     const growth = `${Math.max(0, Math.round(textarea.offsetHeight - rest))}px`
     if (feed.style.getPropertyValue("--composer-growth") !== growth)
@@ -4822,6 +4986,7 @@ export default function SendMessage(props: SendMessageProps) {
               if (!isDesktopViewport()) publishComposerGrowth(textarea)
             })
       observer?.observe(textarea)
+      if (composerBodyRef) observer?.observe(composerBodyRef)
       return () => {
         observer?.disconnect()
         feed.style.removeProperty("--composer-growth")
@@ -4835,7 +5000,13 @@ export default function SendMessage(props: SendMessageProps) {
   // region, so a desktop skips the forced layout.
   createEffect(
     () =>
-      [composerFieldElement(), composerText(), showUsageLimitCard()] as const,
+      [
+        composerFieldElement(),
+        composerText(),
+        showUsageLimitCard(),
+        composerExpanded(),
+        hasComposerAttachments(),
+      ] as const,
     ([textarea, , blocked]) => {
       if (textarea && !blocked && !isDesktopViewport())
         publishComposerGrowth(textarea)
@@ -8575,6 +8746,8 @@ export default function SendMessage(props: SendMessageProps) {
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
           data-compact-mobile={compactMobileComposer() ? "true" : undefined}
+          data-composer-expanded={composerExpanded() ? "true" : "false"}
+          data-composer-shape={composerExpanded() ? "expanded" : "compact"}
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
           data-v2-composer-flow={composerFlowLayout()}
@@ -8583,6 +8756,15 @@ export default function SendMessage(props: SendMessageProps) {
             "--app-picker-viewport-height": composerDrawerViewportHeight()
               ? `${composerDrawerViewportHeight()}px`
               : undefined,
+            "--composer-agent-bg": codeChromeActive()
+              ? "var(--app-ink)"
+              : composerActionPalette().bg,
+            "--composer-agent-bg-hover": codeChromeActive()
+              ? "color-mix(in oklch, var(--app-ink) 88%, var(--app-surface))"
+              : composerActionPalette().hoverBg,
+            "--composer-agent-ink": codeChromeActive()
+              ? "var(--app-surface)"
+              : composerActionPalette().ink,
           }}
         >
           <Show
@@ -8903,26 +9085,136 @@ export default function SendMessage(props: SendMessageProps) {
                   </Show>
                 </div>
               </Show>
-              <div class="flex flex-wrap gap-2" aria-label="Attached files">
-                <For
-                  each={
-                    accountTransitionMasked()
-                      ? []
-                      : activeComposerContextMentions(
-                          composerText(),
-                          composerMentions()
-                        ).filter(({ mention }) => mention.type === "artifact")
-                  }
+              {/* In-card attachment previews (shown inside the expanded composer card) */}
+              <Show when={hasComposerAttachments()}>
+                <div
+                  class="composer-attachments-tray"
+                  data-testid="composer-attachments"
                 >
-                  {(item) => (
-                    <ArtifactMentionPreview
-                      id={item.mention.id}
-                      label={item.displayToken.slice(1)}
-                      showFile
-                    />
-                  )}
-                </For>
-              </div>
+                  {/* Image previews */}
+                  <For each={images()}>
+                    {(img, idx) => {
+                      const imageUrl = () => imageUrls()[idx()]
+                      return (
+                        <div
+                          class="composer-attachment-thumb composer-attachment-thumb--image"
+                          onClick={() => handleImagePreviewClick(imageUrl())}
+                        >
+                          <img
+                            src={imageUrl()}
+                            alt={t(msg("Preview"))}
+                            class="composer-attachment-img"
+                          />
+                          <AttachmentUploadStatus
+                            state={attachmentUploadState(img)}
+                            deferred={attachmentUploadsDeferred()}
+                            name={getUploadLabel(
+                              img,
+                              t(msg("Image {{n}}"), { n: idx() + 1 })
+                            )}
+                            onRetry={() => composerAttachmentUploads.retry(img)}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            type="button"
+                            aria-label={t(msg("Remove image"))}
+                            class="composer-attachment-remove"
+                            onClick={createImageClearHandler(img)}
+                          >
+                            <X class="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      )
+                    }}
+                  </For>
+
+                  {/* Document previews */}
+                  <For each={documents()}>
+                    {(doc) => (
+                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                        <FileText class="w-5 h-5 text-muted-foreground" />
+                        <AttachmentUploadStatus
+                          state={attachmentUploadState(doc)}
+                          deferred={attachmentUploadsDeferred()}
+                          name={doc.name}
+                          onRetry={() => composerAttachmentUploads.retry(doc)}
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          type="button"
+                          aria-label={t(msg("Remove document"))}
+                          class="composer-attachment-remove"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            setDocuments((prev) => removeAttachment(prev, doc))
+                            // Reset input to allow re-attaching the same file
+                            resetFileInput("pdf-upload")
+                          }}
+                        >
+                          <X class="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    )}
+                  </For>
+
+                  {/* Audio previews */}
+                  <For each={audios()}>
+                    {(audio) => (
+                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                        <AudioLines class="w-5 h-5 text-muted-foreground" />
+                        <AttachmentUploadStatus
+                          state={attachmentUploadState(audio)}
+                          deferred={attachmentUploadsDeferred()}
+                          name={audio.name}
+                          onRetry={() => composerAttachmentUploads.retry(audio)}
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          type="button"
+                          aria-label={t(msg("Remove audio"))}
+                          class="composer-attachment-remove"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            setAudios((prev) => removeAttachment(prev, audio))
+                            // Reset input to allow re-attaching the same file
+                            resetFileInput("audio-upload")
+                          }}
+                        >
+                          <X class="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    )}
+                  </For>
+
+                  <AttachmentUploadSummaryLine
+                    summary={attachmentUploadSummary()}
+                    onRetryFailed={() =>
+                      composerAttachmentUploads.retryAllFailed()
+                    }
+                  />
+                </div>
+              </Show>
+              <Show when={visibleArtifactMentions().length > 0}>
+                <div
+                  class="composer-artifact-mentions flex flex-wrap gap-2"
+                  aria-label="Attached files"
+                >
+                  <For each={visibleArtifactMentions()}>
+                    {(item) => (
+                      <ArtifactMentionPreview
+                        id={item.mention.id}
+                        label={item.displayToken.slice(1)}
+                        showFile
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
               <div class="composer-message-box-row relative w-full mb-2">
                 <Loading fallback={null}>
                   <RepoMentionPopover
@@ -9081,7 +9373,9 @@ export default function SendMessage(props: SendMessageProps) {
                   placeholder={
                     !accountTransitionMasked() && promptSuggestions.suggestion()
                       ? ""
-                      : isVisibleAgentStreaming() && !composerHasText()
+                      : (canInterruptRunningTurn() ||
+                            isVisibleAgentStreaming()) &&
+                          !composerHasText()
                         ? typingPlaceholder()
                         : defaultComposerPlaceholder()
                   }
@@ -9106,7 +9400,9 @@ export default function SendMessage(props: SendMessageProps) {
                           : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isVisibleAgentStreaming() && !composerHasText()
+                      : isVisibleAgentStreaming() &&
+                          !canInterruptRunningTurn() &&
+                          !composerHasText()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -9570,9 +9866,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 ? fileInputDisabledReason()
                                 : imageInputDisabledReason()
                             }
-                            trigger={
-                              compactMobileComposer() ? "plain-plus" : "plus"
-                            }
+                            trigger="plain-plus"
                             triggerLabel={t(msg("Add"))}
                             triggerAriaLabel={t(msg("Add context or action"))}
                             triggerClass="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
@@ -9609,6 +9903,27 @@ export default function SendMessage(props: SendMessageProps) {
                               >
                                 <AtSign class="brand-icon" />
                                 <T>Add connected source</T>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                data-testid="composer-attach-model-item"
+                                aria-label={currentModelAriaLabel()}
+                                onSelect={() => {
+                                  compactAttachAction = toggleModelDrawer
+                                }}
+                                disabled={isUploading()}
+                                class="composer-menu-item"
+                              >
+                                <BrandIcon name="models" />
+                                <span>
+                                  <Show
+                                    when={fusionActive()}
+                                    fallback={currentModelDisplayName()}
+                                  >
+                                    <T>
+                                      Fusion · <Var>{fusion.count()}</Var>
+                                    </T>
+                                  </Show>
+                                </span>
                               </DropdownMenuItem>
                             </Show>
                             <Show when={hasAudioInput()}>
@@ -9927,194 +10242,265 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      <Show
-                        when={
-                          compactMobileComposer() &&
-                          hasAudioInput() &&
-                          !liveDockOwnsVoice()
-                        }
-                      >
-                        <Tooltip>
-                          <TooltipTrigger
-                            type="button"
-                            class="composer-dictation-button"
-                            aria-label={t(msg("Dictate message"))}
-                            disabled={isUploading() || liveMode.isActive()}
-                            onClick={startDictation}
-                            onPointerDown={vibrateLight}
-                          >
-                            <Mic class="brand-icon" aria-hidden="true" />
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {liveMode.isActive()
-                              ? t(msg("End the live call to dictate a message"))
-                              : t(msg("Dictate message"))}
-                          </TooltipContent>
-                        </Tooltip>
-                      </Show>
-
-                      {/* Keep Stop reachable beside a follow-up or file draft.
-                          An empty streaming composer retains its single Stop. */}
                       <div
-                        class="composer-send-slot"
-                        data-composer-mode={composerVisualMode()}
-                        data-composer-draft={composerDraftState()}
-                        data-composer-turn={composerTurnState()}
-                        data-has-separate-stop={
-                          showSeparateStop() ? "true" : undefined
-                        }
+                        class="composer-trailing-group"
+                        data-testid="composer-trailing-group"
                       >
-                        <div class="composer-submit-actions flex items-center gap-2">
-                          <Show when={showSeparateStop()}>
-                            <Tooltip>
-                              <TooltipTrigger
-                                type="button"
-                                class="composer-stop-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-destructive p-0 text-destructive-foreground transition-colors"
-                                aria-label={stopButtonLabel()}
-                                disabled={stoppingHere()}
-                                onClick={handleStopGeneration}
-                                onPointerDown={vibrateLight}
-                              >
-                                <Square class="h-5 w-5" />
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                <T>Stop generation</T>
-                              </TooltipContent>
-                            </Tooltip>
-                          </Show>
-                          {/* Live mode sits just left of Send (temporary
-                              chat moved to the header). It steps aside for a
-                              separate Stop so the row never holds three. */}
-                          <Show
-                            when={
-                              !codeChromeActive() &&
-                              !showSeparateStop() &&
-                              hasAudioInput() &&
-                              (!compactMobileComposer() ||
-                                showCompactLiveAction())
-                            }
-                          >
-                            {/* Live may start mid-reply: voice prompts queue
-                                until the composer is free. Not mid-upload: a
-                                voice prompt sets the draft and attachments
-                                aside, which would race the upload. */}
-                            <LiveModeButton
-                              placement="composer"
-                              disabledReason={
-                                isUploading()
-                                  ? t(msg("Uploading files..."))
-                                  : undefined
-                              }
-                            />
-                          </Show>
-                          <Show when={!showCompactLiveAction()}>
-                            <Tooltip>
-                              <TooltipTrigger
-                                type="button"
-                                onClick={() => {
-                                  if (showStopInSendSlot()) {
-                                    handleStopGeneration()
-                                    return
-                                  }
-                                  handleSubmit()
-                                }}
-                                disabled={
-                                  (showStopInSendSlot() && stoppingHere()) ||
-                                  (!showStopInSendSlot() &&
-                                    (showSalesPitch() ||
-                                      isUploading() ||
-                                      isAuthLoading() ||
-                                      codeTaskStartPending() ||
-                                      !!composerWriteBlockedReason() ||
-                                      !!codeThreadReplyBlockedReason()))
-                                }
-                                aria-label={
-                                  showStopInSendSlot()
-                                    ? stopButtonLabel()
-                                    : isAuthLoading()
-                                      ? "Signing in..."
-                                      : codeTaskStartPending()
-                                        ? "Starting task..."
-                                        : isUploading()
-                                          ? "Uploading files..."
-                                          : composerWriteBlockedReason()
-                                            ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                            : editingMessage()
-                                              ? "Save message edit"
-                                              : "Send message"
-                                }
-                                class={cn(
-                                  "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
-                                  showStopInSendSlot()
-                                    ? "bg-destructive text-destructive-foreground"
-                                    : "bg-card ring-1 ring-border"
-                                )}
-                                onPointerDown={(event) => {
-                                  if (showStopInSendSlot()) {
-                                    vibrateLight()
-                                    return
-                                  }
-                                  handleSendPointerDown(event)
-                                }}
-                              >
-                                <Show
-                                  when={showStopInSendSlot()}
-                                  fallback={
-                                    <Show
-                                      when={codeTaskStartPending()}
-                                      fallback={
-                                        compactMobileComposer() ? (
-                                          <svg
-                                            class="brand-icon"
-                                            viewBox="0 0 24 24"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            stroke-width="1.7"
-                                            stroke-linecap="round"
-                                            stroke-linejoin="round"
-                                            aria-hidden="true"
-                                          >
-                                            <path d="M12 19V5M6 11l6-6 6 6" />
-                                          </svg>
-                                        ) : (
-                                          <BrandIcon name="send" />
-                                        )
-                                      }
-                                    >
-                                      <Loader2
-                                        class="h-5 w-5 animate-spin"
-                                        aria-hidden="true"
-                                      />
-                                    </Show>
-                                  }
+                        <Show when={showDictationButton()}>
+                          <Tooltip>
+                            <TooltipTrigger
+                              type="button"
+                              class="composer-dictation-button"
+                              aria-label={t(msg("Dictate message"))}
+                              disabled={isUploading() || liveMode.isActive()}
+                              onClick={startDictation}
+                              onPointerDown={vibrateLight}
+                            >
+                              <Mic class="brand-icon" aria-hidden="true" />
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {liveMode.isActive()
+                                ? t(
+                                    msg(
+                                      "End the live call to dictate a message"
+                                    )
+                                  )
+                                : t(msg("Dictate message"))}
+                            </TooltipContent>
+                          </Tooltip>
+                        </Show>
+
+                        {/* Keep Stop reachable beside a follow-up or file draft.
+                            An empty streaming composer retains its single Stop. */}
+                        <div
+                          class="composer-send-slot"
+                          data-composer-mode={composerVisualMode()}
+                          data-composer-draft={composerDraftState()}
+                          data-composer-turn={composerTurnState()}
+                          data-composer-interrupt={
+                            canInterruptRunningTurn() ? "true" : undefined
+                          }
+                          data-has-separate-stop={
+                            showSeparateStop() ? "true" : undefined
+                          }
+                        >
+                          <div class="composer-submit-actions flex items-center gap-2">
+                            <Show when={showSeparateStop()}>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  type="button"
+                                  class="composer-stop-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-destructive p-0 text-destructive-foreground transition-colors"
+                                  aria-label={stopButtonLabel()}
+                                  disabled={stoppingHere()}
+                                  onClick={handleStopGeneration}
+                                  onPointerDown={vibrateLight}
                                 >
                                   <Square class="h-5 w-5" />
-                                </Show>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                <Switch fallback={<T>Send message</T>}>
-                                  <Match when={showStopInSendSlot()}>
-                                    <T>Stop generation</T>
-                                  </Match>
-                                  <Match when={showSalesPitch()}>
-                                    <T>Buy credits or add an API key</T>
-                                  </Match>
-                                  <Match when={isAuthLoading()}>
-                                    <T>Signing in...</T>
-                                  </Match>
-                                  <Match when={codeTaskStartPending()}>
-                                    <T>Starting task...</T>
-                                  </Match>
-                                  <Match when={isUploading()}>
-                                    <T>Uploading files...</T>
-                                  </Match>
-                                  <Match when={editingMessage()}>
-                                    <T>Save message edit</T>
-                                  </Match>
-                                </Switch>
-                              </TooltipContent>
-                            </Tooltip>
-                          </Show>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <T>Stop generation</T>
+                                </TooltipContent>
+                              </Tooltip>
+                            </Show>
+                            <Show when={showInterruptCue()}>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  type="button"
+                                  data-testid="composer-interrupt-cue"
+                                  class="composer-interrupt-cue inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors"
+                                  aria-label={t(
+                                    msg(
+                                      "Focus composer to type a message to interrupt and redirect"
+                                    )
+                                  )}
+                                  onClick={() => {
+                                    textAreaRef?.focus()
+                                    scheduleTextareaFocusBurst()
+                                  }}
+                                  onPointerDown={vibrateLight}
+                                >
+                                  <svg
+                                    class="composer-interrupt-icon h-4 w-4 shrink-0"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <polyline points="15 10 20 15 15 20" />
+                                    <path d="M4 4v7a4 4 0 0 0 4 4h12" />
+                                  </svg>
+                                  <span class="composer-interrupt-label">
+                                    <T>Interrupt</T>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <T>
+                                    Type a message to interrupt and redirect
+                                  </T>
+                                </TooltipContent>
+                              </Tooltip>
+                            </Show>
+                            {/* Multipurpose primary action: Live Mode while the
+                                draft is empty and idle, morphing into Send the
+                                moment text or an attachment is present. */}
+                            <Show
+                              when={
+                                !showSeparateStop() &&
+                                !showInterruptCue() &&
+                                showComposerLiveAction()
+                              }
+                            >
+                              <LiveModeButton
+                                placement="composer"
+                                class="composer-primary-action-button"
+                                disabledReason={
+                                  isUploading()
+                                    ? t(msg("Uploading files..."))
+                                    : undefined
+                                }
+                              />
+                            </Show>
+                            <Show when={!showComposerLiveAction()}>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  type="button"
+                                  data-composer-interrupt={
+                                    isInterruptSubmit() ? "true" : undefined
+                                  }
+                                  onClick={() => {
+                                    if (showStopInSendSlot()) {
+                                      handleStopGeneration()
+                                      return
+                                    }
+                                    handleSubmit()
+                                  }}
+                                  disabled={
+                                    (showStopInSendSlot() && stoppingHere()) ||
+                                    (!showStopInSendSlot() &&
+                                      (showSalesPitch() ||
+                                        isUploading() ||
+                                        isAuthLoading() ||
+                                        codeTaskStartPending() ||
+                                        !!composerWriteBlockedReason() ||
+                                        !!codeThreadReplyBlockedReason()))
+                                  }
+                                  aria-label={
+                                    showStopInSendSlot()
+                                      ? stopButtonLabel()
+                                      : isAuthLoading()
+                                        ? "Signing in..."
+                                        : codeTaskStartPending()
+                                          ? "Starting task..."
+                                          : isUploading()
+                                            ? "Uploading files..."
+                                            : composerWriteBlockedReason()
+                                              ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                              : editingMessage()
+                                                ? "Save message edit"
+                                                : isInterruptSubmit()
+                                                  ? t(
+                                                      msg(
+                                                        "Interrupt and redirect"
+                                                      )
+                                                    )
+                                                  : t(msg("Send message"))
+                                  }
+                                  class={cn(
+                                    "composer-submit-button composer-primary-action-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+                                    showStopInSendSlot()
+                                      ? "bg-destructive text-destructive-foreground"
+                                      : "bg-card ring-1 ring-border"
+                                  )}
+                                  onPointerDown={(event) => {
+                                    if (showStopInSendSlot()) {
+                                      vibrateLight()
+                                      return
+                                    }
+                                    handleSendPointerDown(event)
+                                  }}
+                                >
+                                  <Show
+                                    when={showStopInSendSlot()}
+                                    fallback={
+                                      <Show
+                                        when={codeTaskStartPending()}
+                                        fallback={
+                                          <Show
+                                            when={isInterruptSubmit()}
+                                            fallback={
+                                              <svg
+                                                class="brand-icon composer-send-arrow"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                stroke-width="2.2"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                aria-hidden="true"
+                                              >
+                                                <path d="M12 19V5M6 11l6-6 6 6" />
+                                              </svg>
+                                            }
+                                          >
+                                            <svg
+                                              class="composer-interrupt-icon h-4 w-4 shrink-0"
+                                              viewBox="0 0 24 24"
+                                              fill="none"
+                                              stroke="currentColor"
+                                              stroke-width="2"
+                                              stroke-linecap="round"
+                                              stroke-linejoin="round"
+                                              aria-hidden="true"
+                                            >
+                                              <path d="M12 19V5M6 11l6-6 6 6" />
+                                            </svg>
+                                            <span class="composer-interrupt-label">
+                                              <T>Interrupt</T>
+                                            </span>
+                                          </Show>
+                                        }
+                                      >
+                                        <Loader2
+                                          class="h-5 w-5 animate-spin"
+                                          aria-hidden="true"
+                                        />
+                                      </Show>
+                                    }
+                                  >
+                                    <Square class="h-5 w-5" />
+                                  </Show>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <Switch fallback={<T>Send message</T>}>
+                                    <Match when={showStopInSendSlot()}>
+                                      <T>Stop generation</T>
+                                    </Match>
+                                    <Match when={showSalesPitch()}>
+                                      <T>Buy credits or add an API key</T>
+                                    </Match>
+                                    <Match when={isAuthLoading()}>
+                                      <T>Signing in...</T>
+                                    </Match>
+                                    <Match when={codeTaskStartPending()}>
+                                      <T>Starting task...</T>
+                                    </Match>
+                                    <Match when={isUploading()}>
+                                      <T>Uploading files...</T>
+                                    </Match>
+                                    <Match when={editingMessage()}>
+                                      <T>Save message edit</T>
+                                    </Match>
+                                    <Match when={isInterruptSubmit()}>
+                                      <T>Interrupt and redirect</T>
+                                    </Match>
+                                  </Switch>
+                                </TooltipContent>
+                              </Tooltip>
+                            </Show>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -10157,123 +10543,6 @@ export default function SendMessage(props: SendMessageProps) {
                 />
               </Loading>
             </>
-          </Show>
-
-          {/* Media previews */}
-          <Show
-            when={
-              !accountTransitionMasked() &&
-              (images().length > 0 ||
-                documents().length > 0 ||
-                audios().length > 0)
-            }
-          >
-            <div class="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">
-              {/* Image previews */}
-              <For each={images()}>
-                {(img, idx) => {
-                  const imageUrl = () => imageUrls()[idx()]
-                  return (
-                    <div
-                      class="bg-background/85 backdrop-blur-md rounded-md flex items-center shadow-md border border-border overflow-hidden cursor-pointer relative"
-                      onClick={() => handleImagePreviewClick(imageUrl())}
-                    >
-                      <img
-                        src={imageUrl()}
-                        alt={t(msg("Preview"))}
-                        class="w-24 h-24 object-cover"
-                      />
-                      <AttachmentUploadStatus
-                        state={attachmentUploadState(img)}
-                        deferred={attachmentUploadsDeferred()}
-                        name={getUploadLabel(
-                          img,
-                          t(msg("Image {{n}}"), { n: idx() + 1 })
-                        )}
-                        onRetry={() => composerAttachmentUploads.retry(img)}
-                      />
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        type="button"
-                        aria-label={t(msg("Remove image"))}
-                        class="absolute right-0 top-0 h-7 w-7 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                        onClick={createImageClearHandler(img)}
-                      >
-                        <X class="h-4 w-4" />
-                      </Button>
-                    </div>
-                  )
-                }}
-              </For>
-
-              {/* Document previews */}
-              <For each={documents()}>
-                {(doc) => (
-                  <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
-                    <FileText class="w-6 h-6 text-muted-foreground" />
-                    <AttachmentUploadStatus
-                      state={attachmentUploadState(doc)}
-                      deferred={attachmentUploadsDeferred()}
-                      name={doc.name}
-                      onRetry={() => composerAttachmentUploads.retry(doc)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      type="button"
-                      aria-label={t(msg("Remove document"))}
-                      class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                      onClick={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setDocuments((prev) => removeAttachment(prev, doc))
-                        // Reset input to allow re-attaching the same file
-                        resetFileInput("pdf-upload")
-                      }}
-                    >
-                      <X class="h-3 w-3" />
-                    </Button>
-                  </div>
-                )}
-              </For>
-
-              {/* Audio previews */}
-              <For each={audios()}>
-                {(audio) => (
-                  <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
-                    <AudioLines class="w-6 h-6 text-muted-foreground" />
-                    <AttachmentUploadStatus
-                      state={attachmentUploadState(audio)}
-                      deferred={attachmentUploadsDeferred()}
-                      name={audio.name}
-                      onRetry={() => composerAttachmentUploads.retry(audio)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      type="button"
-                      aria-label={t(msg("Remove audio"))}
-                      class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                      onClick={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setAudios((prev) => removeAttachment(prev, audio))
-                        // Reset input to allow re-attaching the same file
-                        resetFileInput("audio-upload")
-                      }}
-                    >
-                      <X class="h-3 w-3" />
-                    </Button>
-                  </div>
-                )}
-              </For>
-
-              <AttachmentUploadSummaryLine
-                summary={attachmentUploadSummary()}
-                onRetryFailed={() => composerAttachmentUploads.retryAllFailed()}
-              />
-            </div>
           </Show>
         </ComposerFrame>
       </div>

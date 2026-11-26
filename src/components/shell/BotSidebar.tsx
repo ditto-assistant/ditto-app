@@ -1078,6 +1078,16 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                       }),
                                     onArchive: () => archiveAgent(agent()),
                                     onNavigate: props.onNavigate,
+                                    onMoved: () => {
+                                      const drill = sidebarDrill()
+                                      if (
+                                        drill?.kind === "agent" &&
+                                        drill.agent.id === agent().id
+                                      ) {
+                                        setSidebarDrill(null)
+                                      }
+                                      props.onNavigate?.()
+                                    },
                                   }
                                 )
                               }
@@ -1362,6 +1372,7 @@ function BotThreads(props: {
                 agentName={title()}
                 mainThreadId={current().mainThreadId || undefined}
                 onNavigate={props.onNavigate}
+                onMoved={props.onBack}
                 newThread={!threadsFolded()}
               />
             </>

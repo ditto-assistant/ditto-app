@@ -1,12 +1,22 @@
 /// <reference lib="dom" />
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AccountMergeRequest } from "@/api/accountMerge"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 const state = vi.hoisted(() => ({
   requests: [] as AccountMergeRequest[],
+  approveMutate: vi.fn(),
+  removeAccount: vi.fn(async () => {}),
+  accountSessions: [] as { id: string; uid: string }[],
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -16,18 +26,21 @@ vi.mock("@/hooks/useAuth", () => ({
       email: "hello@simplish.ai",
       displayName: "Christian",
     }),
+    accountSessions: () => state.accountSessions,
+    removeAccount: state.removeAccount,
   }),
 }))
 
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => ({
-    data: [],
+    data: { knowledgeGraphs: [] },
     isSuccess: true,
     isError: false,
   }),
 }))
 
-vi.mock("@/hooks/useAccountMerge", () => ({
+vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useAccountMerge")>()),
   useAccountMergeRequests: () => ({
     get data() {
       return { requests: state.requests }
@@ -35,7 +48,10 @@ vi.mock("@/hooks/useAccountMerge", () => ({
     isSuccess: true,
     isError: false,
   }),
-  useApproveAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
+  useApproveAccountMerge: () => ({
+    isPending: false,
+    mutate: state.approveMutate,
+  }),
   useCancelAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
   useRetryAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
 }))
@@ -45,6 +61,14 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
   sendErrorFeedback: vi.fn(),
 }))
 
+import {
+  clearSeenMergeRequestStatesForTest,
+  isMergeConnectionInterrupted,
+  isPostMoveMergeState,
+  reconcileAccountMergeRequests,
+  recordAccountMergeRequestState,
+} from "@/hooks/useAccountMerge"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import AccountMergeRequests from "./AccountMergeRequests"
 
 const makeRequest = (
@@ -78,6 +102,10 @@ function renderRequests() {
 
 beforeEach(() => {
   state.requests = []
+  state.accountSessions = []
+  state.approveMutate.mockReset()
+  state.removeAccount.mockReset().mockResolvedValue(undefined)
+  clearSeenMergeRequestStatesForTest()
 })
 
 afterEach(() => {
@@ -160,5 +188,235 @@ describe("AccountMergeRequests", () => {
         /Spaces and credits are already in the other account\. Try again to finish copying files and deleting christian@gmail\.com\./
       )
     ).toBeInTheDocument()
+  })
+
+  it("distinguishes background execution (stage ''), retryable pre-move failures, and permanent refusals", () => {
+    state.requests = [
+      makeRequest({
+        id: "req-exec",
+        status: "running",
+        stage: "",
+        role: "target",
+        completedAt: undefined,
+      }),
+      makeRequest({
+        id: "req-failed-pre",
+        status: "failed",
+        stage: "",
+        errorCode: "account_merge_failed",
+        role: "target",
+        completedAt: undefined,
+      }),
+      makeRequest({
+        id: "req-failed-enc",
+        status: "failed",
+        stage: "",
+        errorCode: "account_merge_encryption_unavailable",
+        role: "target",
+        completedAt: undefined,
+      }),
+      makeRequest({
+        id: "req-failed-blocked",
+        status: "failed",
+        stage: "",
+        errorCode: "account_merge_blocked",
+        role: "target",
+        completedAt: undefined,
+      }),
+    ]
+    renderRequests()
+    expect(screen.getByText("Merging accounts")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /Moving Spaces, memories and credits from christian@gmail\.com/
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByText("The merge didn't go through")).toBeInTheDocument()
+    expect(screen.getByText(/Nothing was moved\./)).toBeInTheDocument()
+    const retryButtons = screen.getAllByTestId("merge-retry")
+    expect(retryButtons).toHaveLength(2)
+    expect(retryButtons[0]).toHaveTextContent("Try again")
+    expect(retryButtons[1]).toHaveTextContent("Try again")
+  })
+
+  it("shows an inline Connection interrupted notice inside ApproveMergeDialog on network drop while online", async () => {
+    state.requests = [
+      makeRequest({
+        id: "req-pending",
+        status: "pending",
+        stage: "",
+        role: "target",
+        completedAt: undefined,
+      }),
+    ]
+    state.approveMutate.mockRejectedValue(new TypeError("Failed to fetch"))
+
+    renderRequests()
+    await fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    flush()
+    await fireEvent.input(screen.getByTestId("approve-merge-email"), {
+      target: { value: "christian@gmail.com" },
+    })
+    flush()
+    await fireEvent.click(screen.getByTestId("approve-merge-submit"))
+
+    const notice = await waitFor(() =>
+      screen.getByTestId("approve-merge-notice")
+    )
+    expect(notice).toHaveTextContent("Connection interrupted")
+    expect(notice).not.toHaveTextContent("You're offline")
+  })
+
+  it("does not show an approval failure notice when post-approval cleanup throws", async () => {
+    const approved = makeRequest({
+      id: "req-pending",
+      status: "running",
+      stage: "",
+      role: "target",
+      completedAt: undefined,
+    })
+    state.requests = [
+      makeRequest({
+        id: "req-pending",
+        status: "pending",
+        stage: "",
+        role: "target",
+        completedAt: undefined,
+      }),
+    ]
+    state.accountSessions = [{ id: "slot-src", uid: "src" }]
+    state.approveMutate.mockResolvedValue(approved)
+    state.removeAccount.mockRejectedValue(new Error("storage unavailable"))
+
+    renderRequests()
+    await fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    flush()
+    await fireEvent.input(screen.getByTestId("approve-merge-email"), {
+      target: { value: "christian@gmail.com" },
+    })
+    flush()
+    await fireEvent.click(screen.getByTestId("approve-merge-submit"))
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("approve-merge-dialog")).toBeNull()
+    )
+    expect(screen.queryByTestId("approve-merge-notice")).toBeNull()
+  })
+})
+
+describe("useAccountMerge reconciliation and error classification", () => {
+  it("does not invalidate all caches on initial load of historical completed merges", () => {
+    const client = new QueryClient()
+    const spy = vi
+      .spyOn(client, "invalidateQueries")
+      .mockResolvedValue(undefined)
+
+    const triggered = reconcileAccountMergeRequests(
+      "dst",
+      [makeRequest({ id: "req-old", status: "completed" })],
+      client
+    )
+    expect(triggered).toBe(false)
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it("invalidates all target caches when a recorded running merge transitions to completed", () => {
+    const client = new QueryClient()
+    const spy = vi
+      .spyOn(client, "invalidateQueries")
+      .mockResolvedValue(undefined)
+
+    recordAccountMergeRequestState("dst", {
+      id: "req-remount",
+      status: "running",
+      stage: "",
+    })
+
+    const triggered = reconcileAccountMergeRequests(
+      "dst",
+      [
+        makeRequest({
+          id: "req-remount",
+          status: "completed",
+          stage: "deletion_requested",
+        }),
+      ],
+      client
+    )
+    expect(triggered).toBe(true)
+    expect(spy).toHaveBeenCalledTimes(1)
+  })
+
+  it("preserves another account's running state across account switches while pruning stale keys for the active account", () => {
+    const client = new QueryClient()
+    const spy = vi
+      .spyOn(client, "invalidateQueries")
+      .mockResolvedValue(undefined)
+
+    recordAccountMergeRequestState("account-a", {
+      id: "req-1",
+      status: "running",
+      stage: "",
+    })
+    recordAccountMergeRequestState("account-b", {
+      id: "req-b-old",
+      status: "running",
+      stage: "",
+    })
+    // Reconciling account-b prunes account-b's missing req-b-old without
+    // discarding account-a's in-flight state.
+    expect(reconcileAccountMergeRequests("account-b", [], client)).toBe(false)
+    // Switching back to account-a after its merge completes still detects the
+    // transition and invalidates target caches.
+    expect(
+      reconcileAccountMergeRequests(
+        "account-a",
+        [makeRequest({ id: "req-1", status: "completed" })],
+        client
+      )
+    ).toBe(true)
+    expect(spy).toHaveBeenCalledTimes(1)
+
+    // Meanwhile account-b's pruned req-b-old is treated as first sight if seen
+    // later as completed, so it does not trigger spurious broad invalidation.
+    spy.mockClear()
+    expect(
+      reconcileAccountMergeRequests(
+        "account-b",
+        [makeRequest({ id: "req-b-old", status: "completed" })],
+        client
+      )
+    ).toBe(false)
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it("classifies 502/504 and fetch drops as connection interrupted, but not backend error codes", () => {
+    expect(isMergeConnectionInterrupted(new TypeError("Failed to fetch"))).toBe(
+      true
+    )
+    expect(
+      isMergeConnectionInterrupted(new DittoHTTPError(502, "Bad Gateway"))
+    ).toBe(true)
+    expect(
+      isMergeConnectionInterrupted(new DittoHTTPError(504, "Gateway Timeout"))
+    ).toBe(true)
+    expect(
+      isMergeConnectionInterrupted(
+        new DittoHTTPError(500, "Internal Server Error")
+      )
+    ).toBe(false)
+    expect(
+      isMergeConnectionInterrupted(
+        new DittoBackendError({
+          status: 504,
+          code: "account_merge_saving",
+          message: "still saving",
+        })
+      )
+    ).toBe(false)
+    expect(isPostMoveMergeState("running", "")).toBe(false)
+    expect(isPostMoveMergeState("running", "requested")).toBe(false)
+    expect(isPostMoveMergeState("running", "data_moved")).toBe(true)
+    expect(isPostMoveMergeState("completed", "deletion_requested")).toBe(true)
   })
 })

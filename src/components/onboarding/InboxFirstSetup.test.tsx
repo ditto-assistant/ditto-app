@@ -259,7 +259,7 @@ describe("inbox-first setup (DITTO-2777)", () => {
     })
     expect(mocks.post).toHaveBeenCalledExactlyOnceWith(ENCRYPTION_OFFER)
     expect(screen.getByTestId("setup-inbox-connected")).toHaveTextContent(
-      "Gmail is connected."
+      "Gmail is connected. Scanning your recent inbox now — the first pass usually takes 15–30 seconds."
     )
   })
 

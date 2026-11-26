@@ -6,13 +6,14 @@ import { Result } from "@/types/common"
 // Define the request schema for updating user name
 const UpdateUserNameRequestSchema = z.object({
   firstName: z.string().min(1, "First name is required"),
-  lastName: z.string().min(1, "Last name is required"),
+  lastName: z.string().optional(),
+  onlyIfEmpty: z.boolean().optional(),
 })
 
 type UpdateUserNameRequest = z.infer<typeof UpdateUserNameRequestSchema>
 
 export interface UpdateUserNameOptions {
-  /** Drop the request if the active account no longer matches its captured scope. */
+  /** Pin the write to the submitting account so an account switch drops it. */
   expectedUserID?: string
 }
 
@@ -22,7 +23,10 @@ export function updateUserName(
 ): Promise<Result<User>> {
   return fetchDittoAPI((userId) => `/api/v2/users/${userId}/name`, UserSchema, {
     method: "PATCH",
-    body: nameData,
+    body:
+      nameData.lastName === undefined
+        ? { ...nameData, firstName: nameData.firstName, lastName: "" }
+        : nameData,
     ...(options?.expectedUserID
       ? { expectedUserID: options.expectedUserID }
       : {}),

@@ -64,6 +64,7 @@ import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
+import { ProfileNameSync } from "@/hooks/useProfileNameSync"
 import { BrowserEnvironmentSync } from "@/hooks/useBrowserEnvironmentSync"
 import TermsSendHoldSync from "@/components/onboarding/TermsSendHoldSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
@@ -779,6 +780,7 @@ const FullApp = () => {
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
+                              <ProfileNameSync />
                               <BrowserEnvironmentSync />
                               <TermsSendHoldSync />
                               <ReferralClaimSync />

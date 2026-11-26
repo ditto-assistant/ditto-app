@@ -3305,12 +3305,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
   createEffect(
-    () => thread.messages().map((message) => ({ ...message })),
-    (messages) => {
-      if (!pendingReplyToMessageId) return
+    () => {
+      const messages = thread.messages()
+      if (!pendingReplyToMessageId) return undefined
       const found = messages.find(
         (message) => message.messageId === pendingReplyToMessageId
       )
+      return found ? snapshot(found) : undefined
+    },
+    (found) => {
       if (!found) return
       pendingReplyToMessageId = ""
       untrack(() => {
@@ -3355,17 +3358,17 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         ])
         const messageId = resolvedEdit.meta?.editingMessageId
         // Track canonical hydration even when the local editor draft arrives first.
-        const snapshot = resolvedEdit.meta?.editingMessage
+        const savedEditing = resolvedEdit.meta?.editingMessage
         const restored =
           canonical ??
-          (snapshot &&
-          snapshot.messageId === messageId &&
-          snapshot.isFromSelf === true &&
-          typeof snapshot.id === "string" &&
-          typeof snapshot.sentAt === "string" &&
-          Number.isFinite(Date.parse(snapshot.sentAt))
+          (savedEditing &&
+          savedEditing.messageId === messageId &&
+          savedEditing.isFromSelf === true &&
+          typeof savedEditing.id === "string" &&
+          typeof savedEditing.sentAt === "string" &&
+          Number.isFinite(Date.parse(savedEditing.sentAt))
             ? {
-                ...snapshot,
+                ...savedEditing,
                 text: resolvedEdit.prompt,
                 clientActionId: "",
                 senderAvatarUrl: "",
@@ -3387,7 +3390,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                 editFlight = null
               }
             } else if ((switching || !editing()) && restored) {
-              setEditing(restored)
+              setEditing(snapshot(restored))
               setEditText(resolvedEdit.prompt)
               setEditIntent(resolvedEdit.meta?.connectorSend)
             }
@@ -4509,13 +4512,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   createEffect(
     () => {
       const target = editing()
+      const found = target
+        ? thread
+            .messages()
+            .find((message) => message.messageId === target.messageId)
+        : undefined
       return {
         target,
-        canonical: target
-          ? thread
-              .messages()
-              .find((message) => message.messageId === target.messageId)
-          : undefined,
+        canonical: found ? snapshot(found) : undefined,
         provider: platform(),
         threadKind:
           props.session.metadata?.connectorThreadKind ??
@@ -4526,7 +4530,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       if (!target) return
       // A newly loaded provider row supersedes the retained snapshot, including
       // its ownership and send time; never replace the user's edit text.
-      if (canonical && canonical !== target) setEditing(canonical)
+      if (
+        canonical &&
+        (canonical.messageId !== target.messageId ||
+          canonical.id !== target.id ||
+          canonical.isFromSelf !== target.isFromSelf ||
+          canonical.sentAt !== target.sentAt ||
+          canonical.text !== target.text)
+      )
+        setEditing(canonical)
       const current = canonical ?? target
       const now = Date.now()
       setEditClock(now)
@@ -4629,13 +4641,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     if (editing()) cancelEdit()
     bumpComposerRevision()
     setEditing(null)
-    setReplyTo(message)
+    setReplyTo(snapshot(message))
     fieldRef?.focus()
   }
 
   const beginEdit = (message: ConnectorMessage): void => {
     bumpComposerRevision(false)
-    setEditing(message)
+    setEditing(snapshot(message))
     setEditText(message.text)
     setEditIntent(undefined)
     editFlight = null

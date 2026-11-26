@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { msg, type TranslateFn } from "@/i18n"
 import { normalizeProgressAppSlug } from "@/lib/progressAppIcons"
 
 /**
@@ -12,6 +13,9 @@ export interface ChatProgressPayload {
   icons: string[]
   phase?: ChatProgressPhase
   seq?: number
+  detail?: string
+  step?: number
+  total?: number
 }
 
 export interface ChatProgressState extends ChatProgressPayload {
@@ -34,6 +38,7 @@ const VALID_PHASES: ReadonlySet<string> = new Set([
 
 const MAX_ICONS = 4
 const MAX_SUMMARY_CHARS = 80
+const MAX_DETAIL_CHARS = 120
 
 export function parseChatProgress(raw: unknown): ChatProgressPayload | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
@@ -72,7 +77,73 @@ export function parseChatProgress(raw: unknown): ChatProgressPayload | null {
       ? Math.floor(record.seq)
       : undefined
 
-  return { summary, icons, phase, seq }
+  let detail: string | undefined
+  if (typeof record.detail === "string") {
+    const collapsed = record.detail.replace(/\s+/g, " ").trim()
+    if (collapsed) {
+      const detailChars = Array.from(collapsed)
+      detail =
+        detailChars.length > MAX_DETAIL_CHARS
+          ? detailChars.slice(0, MAX_DETAIL_CHARS).join("").trim()
+          : collapsed
+    }
+  }
+
+  const rawStep =
+    typeof record.step === "number" &&
+    Number.isFinite(record.step) &&
+    record.step >= 1
+      ? Math.floor(record.step)
+      : undefined
+  const rawTotal =
+    typeof record.total === "number" &&
+    Number.isFinite(record.total) &&
+    record.total >= 1
+      ? Math.floor(record.total)
+      : undefined
+  const total =
+    rawStep !== undefined && rawTotal !== undefined ? rawTotal : undefined
+  const step =
+    rawStep !== undefined && total !== undefined
+      ? Math.min(rawStep, total)
+      : undefined
+
+  return {
+    summary,
+    icons,
+    phase,
+    seq,
+    ...(detail ? { detail } : {}),
+    ...(step !== undefined && total !== undefined ? { step, total } : {}),
+  }
+}
+
+/**
+ * Fallback live progress for an in-flight initial Gmail connection scan before
+ * the first backend `chat.progress` frame arrives (or after a mid-scan reload).
+ * Leaves `step`/`total` unset so the bar renders indeterminate until real
+ * backend stages arrive.
+ */
+export function initialAppConnectedProgress(
+  marker: string | null | undefined,
+  t: TranslateFn
+): ChatProgressState | undefined {
+  if (!marker) return undefined
+  const normalized = marker.trim().toLowerCase()
+  if (
+    normalized !== "connected gmail" &&
+    !normalized.startsWith("connected gmail ")
+  ) {
+    return undefined
+  }
+  return {
+    summary: t(msg("Connecting to your Gmail inbox")),
+    icons: ["gmail"],
+    phase: "tools",
+    detail: t(msg("First inbox scan usually takes 15–30 seconds")),
+    updateId: 0,
+    at: 0,
+  }
 }
 
 const DEFAULT_SESSION = "main"
@@ -84,6 +155,23 @@ function progressScopeKey(graphId?: string | null, sessionId?: string | null) {
 const [progressByScope, setProgressByScope] = createSignal<
   Record<string, ChatProgressState>
 >({})
+// Reactive mirror of scopes whose live progress was explicitly paused by
+// visible assistant content or cleared on turn completion, so callers can
+// distinguish "no backend frame yet" from "progress was suppressed".
+const [suppressedByScope, setSuppressedByScope] = createSignal<
+  Record<string, true>
+>({})
+
+function markScopeSuppressed(key: string, suppressed: boolean): void {
+  setSuppressedByScope((prev) => {
+    const has = key in prev
+    if (suppressed === has) return prev
+    const next = { ...prev }
+    if (suppressed) next[key] = true
+    else delete next[key]
+    return next
+  })
+}
 
 // Synchronous mirror of the latest entry per scope so rapid same-tick
 // WebSocket frames enforce seq ordering before Solid 2 flushes signals.
@@ -186,11 +274,13 @@ export function beginChatProgressTurn(
       terminatedTurnsByScope.get(key)?.delete(k)
     }
     suppressedTurnlessScopes.delete(key)
+    if (!contentPausedMinSeqByScope.has(key)) markScopeSuppressed(key, false)
     return
   }
 
   suppressedTurnlessScopes.delete(key)
   contentPausedMinSeqByScope.delete(key)
+  markScopeSuppressed(key, false)
   if (prevActive && prevActive.size > 0) {
     markTurnsTerminated(key, prevActive)
   }
@@ -256,6 +346,7 @@ export function applyChatProgressEvent(
         activeTurnKeysByScope.set(key, new Set(incomingKeys))
         suppressedTurnlessScopes.delete(key)
         contentPausedMinSeqByScope.delete(key)
+        markScopeSuppressed(key, false)
         latestByScope.delete(key)
       }
     } else {
@@ -264,6 +355,7 @@ export function applyChatProgressEvent(
       activeTurnKeysByScope.set(key, new Set(incomingKeys))
       suppressedTurnlessScopes.delete(key)
       contentPausedMinSeqByScope.delete(key)
+      markScopeSuppressed(key, false)
     }
   } else if (suppressedTurnlessScopes.has(key)) {
     return null
@@ -351,6 +443,7 @@ export function pauseChatProgressForContent(
   const prevMin = contentPausedMinSeqByScope.get(key) ?? 0
   const nextMin = Math.max(prevMin, existing?.seq ?? 0)
   contentPausedMinSeqByScope.set(key, nextMin)
+  markScopeSuppressed(key, true)
 
   latestByScope.delete(key)
   setProgressByScope((prev) => {
@@ -401,7 +494,12 @@ export function clearChatProgress(
     suppressedTurnlessScopes.add(key)
   }
 
+  const wasPausedForContent = contentPausedMinSeqByScope.has(key)
   contentPausedMinSeqByScope.delete(key)
+  markScopeSuppressed(
+    key,
+    options?.suppressUntilStart !== false || wasPausedForContent
+  )
   latestByScope.delete(key)
   setProgressByScope((prev) => {
     if (!(key in prev)) return prev
@@ -419,6 +517,18 @@ export function activeChatProgress(
   return progressByScope()[progressScopeKey(graphId, sessionId)]
 }
 
+/**
+ * True when live progress for `(sessionId, graphId)` was explicitly paused by
+ * streamed assistant content or cleared on turn completion, distinguishing it
+ * from a fresh/reloaded turn waiting on its first backend `chat.progress` frame.
+ */
+export function isChatProgressSuppressed(
+  sessionId?: string | null,
+  graphId?: string | null
+): boolean {
+  return Boolean(suppressedByScope()[progressScopeKey(graphId, sessionId)])
+}
+
 /** Test / sign-out reset helper. Keep nextUpdateId monotonic so rapid resets never collide keys. */
 export function resetChatProgress(): void {
   suppressedTurnlessScopes.clear()
@@ -427,4 +537,5 @@ export function resetChatProgress(): void {
   activeTurnKeysByScope.clear()
   latestByScope.clear()
   setProgressByScope({})
+  setSuppressedByScope({})
 }

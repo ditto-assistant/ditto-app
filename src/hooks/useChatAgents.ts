@@ -655,6 +655,10 @@ async function invalidateAfterAgentMove(
     AGENT_TRANSFERS_QUERY_KEY,
     INFERENCE_ENDPOINTS_QUERY_KEY,
     INFERENCE_KEYS_QUERY_KEY,
+    "chat-sections",
+    "agentModel",
+    "agent-projects",
+    "recipes",
     "sessions",
     "conversations",
   ]) {
@@ -698,18 +702,35 @@ export function useMoveChatAgent() {
       input: MoveChatAgentInput
       /** The agent's CURRENT graph (omit for personal main). */
       kg?: string
+      destinationLabel?: string
+      onOpenDestination?: () => void
     }): Promise<ChatAgentMoveResult> =>
       unwrap(
         await moveChatAgent(vars.agentId, vars.input, vars.kg),
         "Failed to move agent"
       ),
-    onSuccess: (result) => {
-      invalidateAfterAgentMove(queryClient)
+    onSuccess: async (result, vars) => {
+      await invalidateAfterAgentMove(queryClient)
       const detail = moveSummaryText(result.moved, t)
-      toast.success(
-        detail
+      const space = vars.destinationLabel?.trim()
+      const message = space
+        ? detail
+          ? t(msg("Moved to {{space}}: {{detail}}"), { space, detail })
+          : t(msg("Moved to {{space}}"), { space })
+        : detail
           ? t(msg("Agent moved: {{detail}}"), { detail })
           : t(msg("Agent moved"))
+      toast.success(
+        message,
+        vars.onOpenDestination
+          ? {
+              duration: 8_000,
+              action: {
+                label: t(msg("Open Space")),
+                onClick: vars.onOpenDestination,
+              },
+            }
+          : undefined
       )
     },
     onError: (error: Error) => {

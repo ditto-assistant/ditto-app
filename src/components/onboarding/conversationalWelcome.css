@@ -221,6 +221,12 @@
 }
 
 /* Right-sized and left-aligned: a reply, not a modal's full-width CTA. */
+.ditto-welcome__input {
+  min-height: 44px;
+  border-radius: 10px;
+  background: var(--app-surface, var(--background));
+}
+
 .ditto-welcome__actions {
   display: flex;
   flex-wrap: wrap;
