@@ -240,6 +240,11 @@ const TOOL_META: Record<
     activeLabel: msg("Disconnecting account..."),
     doneLabel: msg("Disconnect account"),
   },
+  connect_mcp_server: {
+    icon: Plug,
+    activeLabel: msg("Preparing MCP sign-in..."),
+    doneLabel: msg("Offered an MCP sign-in"),
+  },
   discover_capabilities: {
     icon: FileText,
     activeLabel: msg("Looking up Ditto features..."),
