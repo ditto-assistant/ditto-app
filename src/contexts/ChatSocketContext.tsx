@@ -53,7 +53,7 @@ import type { ChatSidebarList } from "@/api/chatSidebar"
 import type { ConnectorMessagesPage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import { msg, useT } from "@/i18n"
+import { msg, type TranslateFn, useT } from "@/i18n"
 import {
   errorPrimaryAction,
   fileErrorNotification,
@@ -145,6 +145,118 @@ export function useChatSocket(): ChatSocketContextValue {
 
 interface ChatSocketProviderProps {
   children: JSX.Element
+}
+
+/**
+ * Surface a live durable message failure (toast + notification drawer) and
+ * deduplicate user/thread-topic deliveries per message ID.
+ *
+ * Re-arming on a retried turn (`queued` / `running`) is scoped to the author's
+ * own user topic so an interleaved thread-topic progress frame cannot clear
+ * deduplication between duplicate deliveries of the same failure.
+ */
+export function surfaceFailedMessageEvent(
+  event: ChatSocketEvent,
+  uid: string,
+  failedMessageToasts: Set<string>,
+  t: TranslateFn
+): void {
+  const messageID = event.messageID || event.id || event.clientMessageID
+  if (
+    event.type === "message" &&
+    (event.status === "queued" || event.status === "running") &&
+    event.topic === userTopic(uid) &&
+    (!event.authorUID || event.authorUID === uid) &&
+    messageID
+  ) {
+    // A retried turn can fail again on a new attempt; re-arm its toast.
+    failedMessageToasts.delete(messageID)
+    return
+  }
+  if (!shouldToastFailedMessage(event, uid)) return
+  if (!messageID || failedMessageToasts.has(messageID)) return
+  failedMessageToasts.add(messageID)
+  const failure = toUserFacingError(
+    { code: event.code ?? "generation_failed", ref: event.ref },
+    t
+  )
+  const title = t(msg("Message not sent"))
+  const openBilling = () => {
+    toggleNotificationsPopover(false)
+    requestSettings("usage")
+  }
+  const openKeys = () => {
+    toggleNotificationsPopover(false)
+    openProviderKeys()
+  }
+  if (isOutOfCreditsErrorCode(event.code)) {
+    const addCreditsLabel = t(msg("Add credits"))
+    const connectKeyLabel = t(msg("Connect API key"))
+    toast.error(title, {
+      description: failure.message,
+      duration: 10_000,
+      action: { label: addCreditsLabel, onClick: openBilling },
+      cancel: { label: connectKeyLabel, onClick: openKeys },
+    })
+    fileErrorNotification(
+      { ...failure, title },
+      {
+        where: "Chat",
+        actions: [
+          { id: "add_credits", label: addCreditsLabel, role: "primary" },
+          {
+            id: "connect_api_key",
+            label: connectKeyLabel,
+            role: "secondary",
+          },
+        ],
+        runtime: {
+          actions: {
+            add_credits: openBilling,
+            connect_api_key: openKeys,
+          },
+        },
+      }
+    )
+    return
+  }
+  if (
+    event.code === "provider_insufficient_credits" ||
+    event.code === "provider_authentication_failed"
+  ) {
+    const manageKeysLabel = t(msg("Manage API keys"))
+    toast.error(title, {
+      description: failure.message,
+      duration: 10_000,
+      action: { label: manageKeysLabel, onClick: openKeys },
+    })
+    fileErrorNotification(
+      { ...failure, title },
+      {
+        where: "Chat",
+        actions: [
+          { id: "manage_keys", label: manageKeysLabel, role: "primary" },
+        ],
+        runtime: {
+          actions: {
+            manage_keys: openKeys,
+          },
+        },
+      }
+    )
+    return
+  }
+  const primary =
+    failure.action && failure.action !== "retry" && failure.action !== "wait"
+      ? errorPrimaryAction(failure, t, { where: "Chat" })
+      : undefined
+  toast.error(title, {
+    description: failure.message,
+    duration: 10_000,
+    ...(primary ? { action: primary } : {}),
+  })
+  // The toast is brief; the drawer keeps it, with its reference.
+  fileErrorNotification({ ...failure, title }, { where: "Chat" })
 }
 
 /**
@@ -425,100 +537,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   }
 
   function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
-    const messageID = event.messageID || event.id || event.clientMessageID
-    if (
-      event.type === "message" &&
-      (event.status === "queued" || event.status === "running") &&
-      messageID
-    ) {
-      // A retried turn can fail again on a new attempt; re-arm its toast.
-      failedMessageToasts.delete(messageID)
-      return
-    }
-    if (!shouldToastFailedMessage(event, uid)) return
-    if (!messageID || failedMessageToasts.has(messageID)) return
-    failedMessageToasts.add(messageID)
-    const failure = toUserFacingError(
-      { code: event.code ?? "generation_failed", ref: event.ref },
-      t
-    )
-    const title = t(msg("Message not sent"))
-    const openBilling = () => {
-      toggleNotificationsPopover(false)
-      requestSettings("usage")
-    }
-    const openKeys = () => {
-      toggleNotificationsPopover(false)
-      openProviderKeys()
-    }
-    if (isOutOfCreditsErrorCode(event.code)) {
-      const addCreditsLabel = t(msg("Add credits"))
-      const connectKeyLabel = t(msg("Connect API key"))
-      toast.error(title, {
-        description: failure.message,
-        duration: 10_000,
-        action: { label: addCreditsLabel, onClick: openBilling },
-        cancel: { label: connectKeyLabel, onClick: openKeys },
-      })
-      fileErrorNotification(
-        { ...failure, title },
-        {
-          where: "Chat",
-          actions: [
-            { id: "add_credits", label: addCreditsLabel, role: "primary" },
-            {
-              id: "connect_api_key",
-              label: connectKeyLabel,
-              role: "secondary",
-            },
-          ],
-          runtime: {
-            actions: {
-              add_credits: openBilling,
-              connect_api_key: openKeys,
-            },
-          },
-        }
-      )
-      return
-    }
-    if (
-      event.code === "provider_insufficient_credits" ||
-      event.code === "provider_authentication_failed"
-    ) {
-      const manageKeysLabel = t(msg("Manage API keys"))
-      toast.error(title, {
-        description: failure.message,
-        duration: 10_000,
-        action: { label: manageKeysLabel, onClick: openKeys },
-      })
-      fileErrorNotification(
-        { ...failure, title },
-        {
-          where: "Chat",
-          actions: [
-            { id: "manage_keys", label: manageKeysLabel, role: "primary" },
-          ],
-          runtime: {
-            actions: {
-              manage_keys: openKeys,
-            },
-          },
-        }
-      )
-      return
-    }
-    const primary =
-      failure.action && failure.action !== "retry" && failure.action !== "wait"
-        ? errorPrimaryAction(failure, t, { where: "Chat" })
-        : undefined
-    toast.error(title, {
-      description: failure.message,
-      duration: 10_000,
-      ...(primary ? { action: primary } : {}),
-    })
-    // The toast is brief; the drawer keeps it, with its reference.
-    fileErrorNotification({ ...failure, title }, { where: "Chat" })
+    surfaceFailedMessageEvent(event, uid, failedMessageToasts, t)
   }
 
   function teardownClient() {

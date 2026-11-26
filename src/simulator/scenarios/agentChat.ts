@@ -27,6 +27,7 @@ import {
   updateSimulatorAgentJob,
 } from "@/simulator/simulatorAgentData"
 import { simulatorSeedMemories } from "@/simulator/mockChatState"
+import { isOutOfCreditsErrorCode } from "@/lib/errors/userFacingError"
 import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
 import type { ContentV2 } from "@/types/memory"
 
@@ -343,6 +344,7 @@ function agentChatStreams(timing: Timing) {
                 authorUID: SIMULATOR_USER_ID,
                 createdAt: ctx.clock.iso(),
               }
+              ctx.streams.publish(userTopic(SIMULATOR_USER_ID), requeued)
               const published = ctx.streams.publish(turn.topic, requeued) as {
                 eventID?: string
               }
@@ -721,10 +723,9 @@ function reply(
                 retryable: timing.failRetryable ?? true,
                 createdAt: ctx.clock.iso(),
                 // Live failure toasts check failedAt against wall-clock Date.now().
-                failedAt:
-                  timing.failCode === "wallet_funds_exhausted"
-                    ? new Date().toISOString()
-                    : ctx.clock.iso(),
+                failedAt: isOutOfCreditsErrorCode(timing.failCode)
+                  ? new Date().toISOString()
+                  : ctx.clock.iso(),
               }
               ctx.streams.publish(userTopic(SIMULATOR_USER_ID), failedEvent)
               ctx.streams.publish(topic, failedEvent)
