@@ -333,6 +333,31 @@ describe("V2 notification navigation", () => {
     expect(mocks.requestThread).toHaveBeenCalledWith(thread)
   })
 
+  it("opens a Main reply stored under the owner's canonical graph id", async () => {
+    upsertNotification({
+      id: "srv:reply-canonical-main",
+      kind: "agent_job",
+      serverKind: "turn_completed",
+      title: "Ditto replied",
+      body: "canonical main reply",
+      timestamp: Date.now(),
+      thread: { graphId: "user_memories_simulator", sessionId: "main" },
+    })
+    mocks.activeWorkspace.mockReturnValue(sharedWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /canonical main reply/ })
+    )
+
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainWorkspace)
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "main",
+    })
+  })
+
   it("opens a reply in the current space without switching", async () => {
     const thread = { graphId: "graph-b", sessionId: "agent-7" }
     upsertNotification({

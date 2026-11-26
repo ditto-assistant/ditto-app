@@ -534,7 +534,18 @@ export const NotificationList: Component<{
     // ThreadProvider, so assigning the URL would reload the whole app and still
     // land on whichever thread was already active.
     if (entry.thread) {
-      const target = entry.thread
+      const thread = entry.thread
+      const targetWorkspace = workspaceDirectory
+        .workspaces()
+        .find((workspace) =>
+          workspaceMatchesGraphScope(workspace, thread.graphId)
+        )
+      // A row stored before the signed-in uid was known keeps the owner's
+      // canonical `user_memories_<uid>` id, which matches the Main workspace
+      // by kg id; ChatFeed scopes Main as "", so request it under that name.
+      const target = targetWorkspace?.isMain
+        ? { ...thread, graphId: "" }
+        : thread
       // ChatFeed only opens a session in the graph it belongs to, so a reply
       // in another space must switch to that space first; without the switch
       // the request waited for a graph the person never selected and the tap
@@ -545,11 +556,6 @@ export const NotificationList: Component<{
           target.graphId
         )
       ) {
-        const targetWorkspace = workspaceDirectory
-          .workspaces()
-          .find((workspace) =>
-            workspaceMatchesGraphScope(workspace, target.graphId)
-          )
         if (!targetWorkspace) {
           // Personal Space needs no directory entry to switch to, so a reply
           // on Main still opens when the directory failed to load.
