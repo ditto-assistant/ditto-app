@@ -1143,10 +1143,25 @@ body.platform-native.native-keyboard-animating
 }
 
 .workspace-menu {
+  display: flex;
+  flex-direction: column;
   max-height: min(60vh, 420px);
   min-width: min(280px, calc(100vw - 32px));
-  overflow-y: auto;
+  overflow: hidden;
   padding: 6px;
+}
+
+.workspace-menu-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+.workspace-menu-actions {
+  flex: 0 0 auto;
+  margin-top: 4px;
+  border-top: 1px solid var(--app-line);
+  padding-top: 4px;
 }
 
 .workspace-menu-group + .workspace-menu-group {
@@ -1218,6 +1233,26 @@ body.platform-native.native-keyboard-animating
   height: 16px;
   flex: 0 0 auto;
   color: var(--app-ink);
+}
+
+.workspace-menu-action {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 9px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--app-ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.workspace-menu-action > .brand-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--app-muted);
 }
 
 /* The drawer stays inert until the later header-card rules establish its
