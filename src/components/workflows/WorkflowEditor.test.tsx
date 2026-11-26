@@ -34,17 +34,13 @@ const state = vi.hoisted(() => ({
   synthesizeFromThread: vi.fn(),
   uid: "workflow-user",
   copied: [] as string[],
+  graph: { alias: "main", kgID: "", ready: true, canWrite: true },
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: state.uid }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({
-    alias: "main",
-    kgID: "",
-    ready: true,
-    canWrite: true,
-  }),
+  useActiveGraphState: () => () => state.graph,
 }))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -2756,5 +2752,45 @@ describe("apps a workflow needs", () => {
     renderWithSlack()
     expect(document.querySelector("[data-connect-app]")).toBeNull()
     expect(document.querySelector("[data-missing-apps]")).toBeNull()
+  })
+
+  it("schedules a chat-originated workflow in the created recipe's space even before activeGraph resolves", async () => {
+    state.graph = {
+      alias: "work-7e683d",
+      kgID: "",
+      ready: false,
+      canWrite: false,
+    }
+    state.promote.mockResolvedValueOnce({
+      id: "recipe-from-space-chat",
+      kgId: "app_work_workflow-user",
+    })
+    state.createSchedule.mockResolvedValueOnce({ id: "auto-space-1" })
+    try {
+      render(() => (
+        <WorkflowEditor
+          fromChat
+          source={{ sessionId: "space-chat-1", pairIds: ["p1"] }}
+          seedName="Work Digest"
+          seedSteps={[{ type: "agentic", goal: "Check overdue Jira issues" }]}
+          seedSchedule={{
+            runMode: "cron",
+            cronExpr: "0 9 * * *",
+            timezone: "UTC",
+          }}
+          onDone={vi.fn()}
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
+      await waitFor(() => expect(state.createSchedule).toHaveBeenCalledTimes(1))
+      expect(state.createSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipeId: "recipe-from-space-chat",
+          kgId: "app_work_workflow-user",
+        })
+      )
+    } finally {
+      state.graph = { alias: "main", kgID: "", ready: true, canWrite: true }
+    }
   })
 })

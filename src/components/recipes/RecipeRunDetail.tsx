@@ -278,7 +278,7 @@ export const RecipeRunDetail: Component<{
   const rerun = useRunRecipeNow()
   const runAgain = () => {
     const r = run()
-    if (!r || rerun.isPending) return
+    if (!r || rerun.isPending || (!r.kgId && !recipeData())) return
     rerun
       .mutate({
         id: r.recipeId,

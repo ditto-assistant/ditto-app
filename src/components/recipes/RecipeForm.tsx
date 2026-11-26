@@ -1294,7 +1294,7 @@ export const RecipeForm: Component<{
   // Draft autosave: persist in-progress work as a status:'draft' recipe so it's
   // never lost and shows up in the list to resume later.
   const draft = useFormDraft({
-    create: (uid, spec) => {
+    create: (uid, spec, opts?: Parameters<typeof createRecipe>[2]) => {
       const graph = activeGraph()
       if (!spec.source?.sessionId && !graph.ready) {
         return Promise.resolve({
@@ -1304,7 +1304,7 @@ export const RecipeForm: Component<{
       return createRecipe(
         uid,
         spec,
-        graph.kgID ? { kgId: graph.kgID } : undefined
+        graph.kgID ? { ...opts, kgId: graph.kgID } : opts
       )
     },
     update: updateRecipe,
