@@ -6433,11 +6433,11 @@ ${instruction}`
         const current = selectedArtifact()
         const next =
           current && !versions.some((v) => v.id === current.id)
-            ? [...versions, current]
+            ? [...versions, snapshot(current)]
             : versions
         return next.some((v) => v.id === artifact.id)
           ? next
-          : [...next, artifact]
+          : [...next, snapshot(artifact)]
       })
       setFilter("image_generation")
       setSelectedArtifactId(artifact.id, artifact.agentId)
@@ -7972,7 +7972,10 @@ ${instruction}`
                       }
                       onFolderDetails={openFolderDetails}
                       onRequestDeleteFile={
-                        isGraphWritable() ? setDeleteDialogArtifact : undefined
+                        isGraphWritable()
+                          ? (artifact) =>
+                              setDeleteDialogArtifact(snapshot(artifact))
+                          : undefined
                       }
                       onRenameFile={
                         isGraphWritable() ? openRenameFile : undefined

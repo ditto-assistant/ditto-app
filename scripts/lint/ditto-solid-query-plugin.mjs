@@ -931,12 +931,7 @@ const QUERY_DATA_HELPERS = new Set([
   "latestQueryData",
 ])
 
-const DETACH_HELPERS = new Set([
-  "snapshot",
-  "deep",
-  "deepData",
-  "structuredClone",
-])
+const DETACH_HELPERS = new Set(["snapshot", "deep", "deepData"])
 
 function isDirectQueryDataExpr(node, queryNames) {
   node = unwrapExpression(node)
@@ -944,18 +939,21 @@ function isDirectQueryDataExpr(node, queryNames) {
   if (node.type === "CallExpression") {
     const name = calleeName(node.callee)
     if (DETACH_HELPERS.has(name)) return false
+    if (name === "structuredClone") {
+      return isDirectQueryDataExpr(node.arguments?.[0], queryNames)
+    }
     return QUERY_DATA_HELPERS.has(name)
   }
-  if (
-    node.type === "MemberExpression" &&
-    !node.computed &&
-    nodeName(node.property) === "data"
-  ) {
+  if (node.type === "MemberExpression" && !node.computed) {
     const obj = unwrapExpression(node.object)
-    return (
+    if (
+      nodeName(node.property) === "data" &&
       (obj?.type === "Identifier" || obj?.type === "IdentifierReference") &&
       queryNames.has(obj.name)
-    )
+    ) {
+      return true
+    }
+    return isDirectQueryDataExpr(obj, queryNames)
   }
   if (node.type === "ConditionalExpression") {
     return (
@@ -965,7 +963,7 @@ function isDirectQueryDataExpr(node, queryNames) {
   }
   if (
     node.type === "LogicalExpression" &&
-    (node.operator === "||" || node.operator === "??")
+    (node.operator === "||" || node.operator === "??" || node.operator === "&&")
   ) {
     return (
       isDirectQueryDataExpr(node.left, queryNames) ||
@@ -973,6 +971,37 @@ function isDirectQueryDataExpr(node, queryNames) {
     )
   }
   return false
+}
+
+function directReturnExpressions(fnNode) {
+  const body = fnNode?.body
+  if (!body) return []
+  if (body.type !== "BlockStatement") return [body]
+  const returns = []
+  const stack = [...(body.body ?? [])]
+  while (stack.length > 0) {
+    const current = stack.pop()
+    if (!current || typeof current !== "object") continue
+    if (FUNCTION_TYPES.has(current.type)) continue
+    if (current.type === "ReturnStatement") {
+      if (current.argument) returns.push(current.argument)
+      continue
+    }
+    for (const key of Object.keys(current)) {
+      if (key === "parent") continue
+      const child = current[key]
+      if (Array.isArray(child)) {
+        for (const item of child) stack.push(item)
+      } else if (
+        child &&
+        typeof child === "object" &&
+        typeof child.type === "string"
+      ) {
+        stack.push(child)
+      }
+    }
+  }
+  return returns
 }
 
 const noUnsnapshottedQuerySignalRule = {
@@ -1032,16 +1061,15 @@ const noUnsnapshottedQuerySignalRule = {
           })
           return
         }
-        if (
-          FUNCTION_TYPES.has(firstArg.type) &&
-          firstArg.body &&
-          firstArg.body.type !== "BlockStatement" &&
-          isDirectQueryDataExpr(firstArg.body, queryNames)
-        ) {
-          context.report({
-            node: firstArg.body,
-            messageId: "unsnapshottedQuerySignal",
-          })
+        if (FUNCTION_TYPES.has(firstArg.type)) {
+          for (const returnedExpr of directReturnExpressions(firstArg)) {
+            if (isDirectQueryDataExpr(returnedExpr, queryNames)) {
+              context.report({
+                node: returnedExpr,
+                messageId: "unsnapshottedQuerySignal",
+              })
+            }
+          }
         }
       },
     }

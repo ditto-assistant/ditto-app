@@ -112,6 +112,7 @@ interface QueryDataGuard<TData> {
   readonly isPending: boolean
   readonly isError?: boolean
   readonly isPlaceholderData?: boolean
+  readonly dataUpdatedAt?: number
   readonly error?: unknown
 }
 
@@ -122,45 +123,87 @@ function retainQueryData<TData>(
   query: QueryDataGuard<TData>,
   uid: Accessor<string | undefined>
 ) {
-  const [value, setValue] = createSignal<TData>()
+  const [retained, setRetained] = createSignal<{ uid: string; data: TData }>()
   let currentUID = uid()
-  let dataUID = currentUID
+  let awaitingNewAccountSettlement = false
   let previousAccountData: string | undefined
+  let previousUpdatedAt: number | undefined
   createEffect(
     () => ({
       nextUID: uid(),
-      error: query.error,
+      isPending: query?.isPending === true,
+      isPlaceholderData: query?.isPlaceholderData === true,
+      isError: query?.isError === true,
+      dataUpdatedAt: query?.dataUpdatedAt,
+      error: query?.error,
       data:
-        uid() && !query.isPending && !query.isError && !query.isPlaceholderData
+        uid() &&
+        query &&
+        !query.isPending &&
+        !query.isError &&
+        !query.isPlaceholderData
           ? deepData(query.data)
           : undefined,
     }),
-    ({ nextUID, error, data }) => {
+    ({
+      nextUID,
+      isPending,
+      isPlaceholderData,
+      isError,
+      dataUpdatedAt,
+      error,
+      data,
+    }) => {
       if (!nextUID || nextUID !== currentUID) {
         currentUID = nextUID
-        const shown = untrack(value)
+        const shown = untrack(retained)?.data
         previousAccountData =
           shown === undefined ? undefined : JSON.stringify(shown)
-        setValue(undefined)
+        awaitingNewAccountSettlement = !!nextUID
+        setRetained(undefined)
       }
       if (!nextUID) return
       if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
-        setValue(undefined)
+        setRetained(undefined)
         return
       }
-      if (data === undefined) return
-      // Reconciled query data can momentarily still hold the previous account's
-      // value right after an account switch; compare serialized content because
-      // `deep()` returns a fresh snapshot copy when the backing was reconciled.
-      if (nextUID !== dataUID && previousAccountData !== undefined) {
-        if (JSON.stringify(data) === previousAccountData) return
-        previousAccountData = undefined
+      if (isPending || isPlaceholderData || isError || data === undefined) {
+        // Once the query enters pending/placeholder/error for the new account,
+        // the next settled response belongs to `nextUID` even if its content
+        // matches the previous account's payload.
+        if (awaitingNewAccountSettlement) {
+          previousAccountData = undefined
+          awaitingNewAccountSettlement = false
+        }
+        return
       }
-      dataUID = nextUID
-      setValue(() => data)
+      if (awaitingNewAccountSettlement) {
+        // Right on the account-switch tick, a reconciled query can momentarily
+        // still expose the previous account's data before switching to pending.
+        // Reject only an unchanged-timestamp identical holdover; accept a
+        // freshly settled or warm-cached entry with a distinct timestamp.
+        const sameTimestamp =
+          dataUpdatedAt !== undefined &&
+          previousUpdatedAt !== undefined &&
+          dataUpdatedAt === previousUpdatedAt
+        if (
+          previousAccountData !== undefined &&
+          (sameTimestamp || dataUpdatedAt === undefined) &&
+          JSON.stringify(data) === previousAccountData
+        ) {
+          return
+        }
+        previousAccountData = undefined
+        awaitingNewAccountSettlement = false
+      }
+      previousUpdatedAt = dataUpdatedAt
+      setRetained({ uid: nextUID, data })
     }
   )
-  return () => (uid() === dataUID ? value() : undefined)
+  return () => {
+    const entry = retained()
+    return entry && entry.uid === uid() ? entry.data : undefined
+  }
 }
 
 function hasPageItems(

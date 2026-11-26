@@ -522,6 +522,38 @@ tester.run(
         }`,
         errors: [{ messageId: "unsnapshottedQuerySignal" }],
       },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(() => { return queryData(query) })} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(structuredClone(queryData(query)))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal(ready && queryData(query))
+          return <div />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [items, setItems] = createSignal()
+          return <button onClick={() => setItems(query.data.items)} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
     ],
   }
 )
