@@ -190,3 +190,20 @@ export function compactChatTime(
       : { year: "2-digit" }),
   }).format(at)
 }
+
+/**
+ * Milliseconds for a timestamp that should be a Date but may arrive as an
+ * ISO string or a number: query data restored by the persisted cache is not
+ * re-parsed by its Zod schema, so a `z.coerce.date()` field can come back as
+ * a string. Null when it is missing or not a real time.
+ */
+export const timestampMs = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === "") return null
+  const ms =
+    value instanceof Date
+      ? value.getTime()
+      : typeof value === "number" || typeof value === "string"
+        ? new Date(value).getTime()
+        : Number.NaN
+  return Number.isFinite(ms) ? ms : null
+}

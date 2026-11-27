@@ -43,7 +43,11 @@ import {
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { msg, T, useAppLocale, useT } from "@/i18n"
-import { compactChatTime, formatChatTimeDistance } from "@/lib/chatTimeDistance"
+import {
+  compactChatTime,
+  formatChatTimeDistance,
+  timestampMs,
+} from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
 import {
   isDittoCodeSession,
@@ -689,8 +693,9 @@ export default function BotSidebar(props: {
   }
   const lastMessageTime = (agent: ChatAgent): string => {
     if (!props.mobile) return ""
-    const at = agent.lastMessage?.at?.getTime()
-    if (at === undefined || !Number.isFinite(at)) return ""
+    // `at` may be a string when the agent list comes from the persisted cache.
+    const at = timestampMs(agent.lastMessage?.at)
+    if (at === null) return ""
     return compactChatTime(at, clockNow(), t, locale())
   }
   const needsYouOf = (agent: ChatAgent): number => agent.pendingApprovals ?? 0

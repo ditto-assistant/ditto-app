@@ -6,6 +6,7 @@ import {
   formatChatDayLabel,
   formatChatTimeDistance,
   localDayKey,
+  timestampMs,
 } from "./chatTimeDistance"
 
 const t = (key: string) => key
@@ -167,5 +168,16 @@ describe("compactChatTime", () => {
 
   it("never shows a time for a timestamp it cannot read", () => {
     expect(compact(Number.NaN)).toBe("")
+  })
+})
+
+describe("timestampMs", () => {
+  it("reads a Date, an ISO string or a number, and rejects anything else", () => {
+    const ms = Date.parse("2026-10-30T10:00:00Z")
+    expect(timestampMs(new Date(ms))).toBe(ms)
+    expect(timestampMs("2026-10-30T10:00:00Z")).toBe(ms)
+    expect(timestampMs(ms)).toBe(ms)
+    for (const bad of [undefined, null, "", "not a date", {}, new Date("x")])
+      expect(timestampMs(bad)).toBeNull()
   })
 })

@@ -1626,6 +1626,43 @@ describe("BotSidebar", () => {
     }
   })
 
+  it("renders a phone-home row whose time came back from the persisted cache as a string", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    try {
+      vi.setSystemTime(new Date("2026-10-30T10:05:00Z"))
+      mocks.agents = () => [
+        agent("ops", {
+          name: "Ops agent",
+          lastMessage: {
+            // Restored query data is not re-parsed, so the Date is a string.
+            at: "2026-10-30T10:00:00Z" as unknown as Date,
+            threadId: "ops-main",
+            text: "Deploy finished",
+            senderName: "",
+            fromSelf: false,
+          },
+        }),
+        agent("quiet", {
+          name: "Quiet agent",
+          lastMessage: {
+            at: "not a date" as unknown as Date,
+            threadId: "quiet-main",
+            text: "Hello",
+            senderName: "",
+            fromSelf: false,
+          },
+        }),
+      ]
+      render(() => <BotSidebar mobile />)
+      const ops = screen.getByText("Deploy finished").closest("button")!
+      expect(ops.querySelector(".bot-row__time")).toHaveTextContent("5m")
+      const quiet = screen.getByText("Hello").closest("button")!
+      expect(quiet.querySelector(".bot-row__time")).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("keeps the desktop pane free of row times", () => {
     mocks.agents = () => [
       agent("ops", {

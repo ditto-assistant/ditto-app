@@ -22,6 +22,7 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { timestampMs } from "@/lib/chatTimeDistance"
 
 /**
  * Agents per directory page. The first page stays small: it is what the pane
@@ -234,8 +235,9 @@ const snapshotOf = (agent: {
 }): AgentSnapshot => ({
   unreadChats: agent.unreadChats ?? 0,
   unreadMessages: agent.unreadMessages ?? 0,
-  lastActivityAt: agent.lastActivityAt?.getTime() ?? null,
-  lastMessageAt: agent.lastMessage?.at.getTime() ?? null,
+  // Dates restored from the persisted cache can be strings.
+  lastActivityAt: timestampMs(agent.lastActivityAt),
+  lastMessageAt: timestampMs(agent.lastMessage?.at),
 })
 const sameSnapshot = (a: AgentSnapshot, b: AgentSnapshot): boolean =>
   a.unreadChats === b.unreadChats &&
