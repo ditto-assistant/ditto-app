@@ -116,6 +116,24 @@ names now appear in Depot. Values were not printed or rotated. Presence does
 not prove remote access: the canary preview must still publish and mint accounts.
 Recheck with `depot ci secrets list --repo ditto-assistant/ditto-app`.
 
+### Repository variables
+
+Depot CI variables (`vars.*`) are also separate from GitHub Actions repository
+variables. An unset variable silently evaluates to empty in Depot expressions
+and env blocks, which skips `Configure production consent redirects`, bakes an
+empty `VITE_GOOGLE_REDIRECT_HOSTS`, skips `desktop_release`, and disables the
+automatic `ios-release.yml` dispatch. Keep these non-secret repository-scoped
+variables synced with GitHub (`gh variable list --repo ditto-assistant/ditto-app`):
+
+- `AUTH_CONSENT_ENABLED` (enables the production `/oauth/consent` and `/apps/consent/:id` redirects to `auth.heyditto.ai`)
+- `GOOGLE_REDIRECT_HOSTS` (baked into `VITE_GOOGLE_REDIRECT_HOSTS` on production builds)
+- `DESKTOP_RELEASE_AUTOMATION_ENABLED` (enables `desktop_release` dispatch on new releases)
+- `IOS_RELEASE_ENABLED`, `IOS_TESTFLIGHT_UPLOAD_ENABLED`, `IOS_AUTOMATIC_RELEASE_ENABLED` (match `ios-release.yml`'s automatic path in `mobile_release`)
+- `MICROSOFT_SIGN_IN` (passed as `VITE_MICROSOFT_SIGN_IN` to `build:auth` in PR previews)
+
+Inspect with `depot ci vars list --repo ditto-assistant/ditto-app` and update
+with `depot ci vars set <NAME> --repo ditto-assistant/ditto-app --value <VALUE>`.
+
 ### Test one PR on Depot
 
 First ensure the PR head includes **both** guarded workflows. Wait for all of
