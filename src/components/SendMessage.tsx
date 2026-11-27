@@ -101,6 +101,7 @@ import {
   CHAT_PROGRESS_CAPABILITY,
   type ChatSocketClient,
   type ChatSocketEvent,
+  CHAT_DRAFT_EMOTE_CAPABILITY,
   chatSocketCapabilities,
   chatSocketRoutesAvailable,
   isCommandInProgress,
@@ -193,6 +194,7 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
@@ -8089,6 +8091,34 @@ export default function SendMessage(props: SendMessageProps) {
     skipMemories: () => !memoryRecallEnabled(),
     memorySourceProviders,
   })
+  const pixelEmoteSessionId = () =>
+    activeThreadId() ?? newThreadDraftAgentID() ?? MAIN_SESSION_ID
+  const pixelEmoteStreaming = () => {
+    if (pendingAgentThread()) return false
+    const kg = resolvedActiveKgID()
+    if (kg === undefined) return false
+    return isSessionStreaming(activeThreadId() ?? MAIN_SESSION_ID, kg)
+  }
+  useDraftEmote({
+    userId: () => authUser()?.uid,
+    graphId: resolvedActiveKgID,
+    sessionId: pixelEmoteSessionId,
+    agentId: () =>
+      pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID,
+    text: composerText,
+    enabled: () =>
+      aiDataConsentAccepted() &&
+      !accountTransitionMasked() &&
+      !codeChromeActive() &&
+      !temporaryComposerActive() &&
+      resolvedActiveKgID() !== undefined,
+    isStreaming: pixelEmoteStreaming,
+    composing: promptComposing,
+    socketClient: chatSocket.client,
+    socketStatus: chatSocket.status,
+    socketSupportsDraftEmote: () =>
+      chatSocket.supports(CHAT_DRAFT_EMOTE_CAPABILITY),
+  })
   const acceptPromptSuggestion = () => {
     const accepted = promptSuggestions.accept()
     if (accepted === null) return false
@@ -8776,7 +8806,7 @@ export default function SendMessage(props: SendMessageProps) {
           >
             <PixelCompanion
               graphId={resolvedActiveKgID()!}
-              sessionId={activeThreadId() ?? MAIN_SESSION_ID}
+              sessionId={pixelEmoteSessionId()}
               agentKey={activePixelStage().agentKey}
               shape={activePixelStage().shape}
               tint={activePixelStage().tint}
@@ -8784,10 +8814,7 @@ export default function SendMessage(props: SendMessageProps) {
               coreColor={activePixelStage().coreColor}
               composerFocused={isTextareaFocused()}
               draftText={composerText()}
-              isStreaming={isSessionStreaming(
-                activeThreadId() ?? MAIN_SESSION_ID,
-                resolvedActiveKgID()!
-              )}
+              isStreaming={pixelEmoteStreaming()}
               hasMessages={pixelCompanionHasMessages()}
             />
           </Show>

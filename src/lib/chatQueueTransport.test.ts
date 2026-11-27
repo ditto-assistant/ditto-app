@@ -52,6 +52,7 @@ function makeClient(status: "open" | "degraded" = "open") {
     executeCommand: vi.fn(),
     enqueue: vi.fn(() => true),
     sendStatus: vi.fn(() => true),
+    sendDraftEmote: vi.fn(() => false),
   }
 }
 
