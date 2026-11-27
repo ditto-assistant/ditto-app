@@ -449,4 +449,51 @@ describe("useDraftEmote", () => {
 
     dispose()
   })
+
+  it("retries a transient REST failure once without looping infinitely", async () => {
+    let calls = 0
+    const classifyREST = vi.fn(async () => {
+      calls += 1
+      return { ok: null, err: { status: 503, message: "temporary error" } }
+    })
+    const [text, setText] = createSignal("")
+
+    const dispose = createRoot((d) => {
+      useDraftEmote({
+        userId: () => "user-1",
+        graphId: () => "graph-1",
+        sessionId: () => "main",
+        text,
+        enabled: () => true,
+        isStreaming: () => false,
+        socketClient: () => null,
+        socketStatus: () => "degraded",
+        socketSupportsDraftEmote: () => false,
+        classifyREST:
+          classifyREST as unknown as typeof import("@/api/userDrafts").classifyAgentDraftEmote,
+      })
+      return d
+    })
+
+    setText("I am feeling quite sad right now")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(calls).toBe(1)
+
+    // After maxWaitMs, performs one bounded retry for the unchanged draft.
+    vi.advanceTimersByTime(DRAFT_EMOTE_MAX_WAIT_MS)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(calls).toBe(2)
+
+    // Does not loop endlessly if the retry also fails.
+    vi.advanceTimersByTime(DRAFT_EMOTE_MAX_WAIT_MS * 3)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(calls).toBe(2)
+
+    dispose()
+  })
 })

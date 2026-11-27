@@ -331,4 +331,52 @@ describe("PixelCompanion", () => {
       "happy"
     )
   })
+
+  it("re-arms the 7.5s turn hold when a second stream finishes without a new emote seq", () => {
+    vi.useFakeTimers()
+    const [streaming, setStreaming] = createSignal(false)
+
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={streaming()}
+        hasMessages={true}
+      />
+    ))
+
+    applyChatEmoteEvent("main", "", { mood: "proud", phase: "response" })
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "proud"
+    )
+
+    // First turn hold expires after 7.5s.
+    vi.advanceTimersByTime(7600)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "happy"
+    )
+
+    // Next stream starts and finishes without emitting a new emote seq -> hold
+    // must still expire after 7.5s rather than staying stuck on "proud".
+    setStreaming(true)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "proud"
+    )
+    setStreaming(false)
+    flush()
+    vi.advanceTimersByTime(7600)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "happy"
+    )
+  })
 })

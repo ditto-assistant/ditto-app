@@ -87,6 +87,7 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
   let maxWaitTimer: ReturnType<typeof setTimeout> | undefined
   let activeController: AbortController | undefined
   let lastClassifiedText = ""
+  let restRetryAttemptedForText = ""
   let latestText = ""
   let prevScope: {
     graphId: string
@@ -168,6 +169,50 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
     abortInFlight()
     const controller = new AbortController()
     activeController = controller
+    const handleRestFailure = (statusCode?: number) => {
+      if (lastClassifiedText === trimmed) lastClassifiedText = ""
+      if (
+        disposed ||
+        restEndpointUnsupported ||
+        statusCode === 404 ||
+        statusCode === 405 ||
+        statusCode === 429 ||
+        trimmed !== latestText ||
+        restRetryAttemptedForText === trimmed ||
+        trailingTimer !== undefined
+      ) {
+        return
+      }
+      restRetryAttemptedForText = trimmed
+      trailingTimer = setTimeout(() => {
+        trailingTimer = undefined
+        if (
+          disposed ||
+          !options.enabled() ||
+          options.isStreaming() ||
+          !visible() ||
+          (options.composing?.() ?? false) ||
+          latestText !== trimmed
+        ) {
+          return
+        }
+        const currentUserId = options.userId()
+        const currentGraphId = options.graphId()
+        if (!currentUserId || currentGraphId === undefined) return
+        const currentSessionId = options.sessionId()
+        dispatch(
+          currentUserId,
+          currentGraphId,
+          currentSessionId,
+          options.agentId?.() ?? currentSessionId,
+          latestText,
+          options.socketClient(),
+          options.socketStatus(),
+          options.socketSupportsDraftEmote()
+        )
+      }, maxWaitMs)
+    }
+
     void classifyREST(agentId, trimmed, userId, controller.signal)
       .then((result) => {
         if (controller.signal.aborted || disposed) return
@@ -176,7 +221,7 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
           if (code === 404 || code === 405) {
             restEndpointUnsupported = true
           }
-          if (lastClassifiedText === trimmed) lastClassifiedText = ""
+          handleRestFailure(code)
           return
         }
         if (!result.ok?.decided || !result.ok.mood) return
@@ -194,7 +239,8 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
         )
       })
       .catch(() => {
-        if (lastClassifiedText === trimmed) lastClassifiedText = ""
+        if (controller.signal.aborted || disposed) return
+        handleRestFailure()
         // Best-effort interactive polish; never disrupt typing.
       })
   }
@@ -251,6 +297,7 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
         abortInFlight()
         invalidateDraftEmote(prevScope.graphId, prevScope.sessionId)
         lastClassifiedText = ""
+        restRetryAttemptedForText = ""
         restEndpointUnsupported = false
         pendingWS = null
       }
@@ -279,6 +326,9 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
       }
 
       const trimmed = text.trim()
+      if (trimmed !== latestText) {
+        restRetryAttemptedForText = ""
+      }
       latestText = trimmed
 
       if (!enabled || !userId || graphId === undefined || isStreaming) {

@@ -1557,6 +1557,7 @@ export function createChatSocketClient(
       activeStreams.clear()
       backgrounded = false
       flushPersist()
+      setCapabilities([])
       setStatus("idle")
     },
     status: () => status,

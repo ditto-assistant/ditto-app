@@ -8103,7 +8103,8 @@ export default function SendMessage(props: SendMessageProps) {
     userId: () => authUser()?.uid,
     graphId: resolvedActiveKgID,
     sessionId: pixelEmoteSessionId,
-    agentId: pixelEmoteSessionId,
+    agentId: () =>
+      pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID,
     text: composerText,
     enabled: () =>
       aiDataConsentAccepted() &&

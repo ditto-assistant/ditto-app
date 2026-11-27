@@ -252,9 +252,13 @@ export function PixelCompanion(props: PixelCompanionProps) {
       ] as const,
     ([seq, phase, streaming]) => {
       if (phase === "draft") return
-      const turnHoldKey = `${seq}:${streaming}`
-      if (turnHoldKey === lastTurnHoldKey) return
-      lastTurnHoldKey = turnHoldKey
+      if (streaming) {
+        lastTurnHoldKey = undefined
+      } else {
+        const turnHoldKey = `${seq}:${streaming}`
+        if (turnHoldKey === lastTurnHoldKey) return
+        lastTurnHoldKey = turnHoldKey
+      }
       if (holdTimer !== undefined) clearTimeout(holdTimer)
       setServerHoldExpired(false)
       if (!seq || streaming) return

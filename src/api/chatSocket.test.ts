@@ -632,6 +632,21 @@ describe("createChatSocketClient", () => {
     })
 
     client.close()
+    expect(client.supports(CHAT_DRAFT_EMOTE_CAPABILITY)).toBe(false)
+
+    // Reconnecting must not reuse the closed session's capabilities before ready.
+    client.connect()
+    await flush()
+    sockets[1].open()
+    expect(
+      client.sendDraftEmote({
+        graphID: "graph-1",
+        threadID: "thread-2",
+        content: "I am furious about this!",
+        draftSeq: 5,
+      })
+    ).toBe(false)
+    client.close()
   })
 
   it("rejects a correlated command.nack without retrying it", async () => {

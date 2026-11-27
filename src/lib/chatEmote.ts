@@ -244,8 +244,9 @@ export function applyChatEmoteEvent(
     appliedDraftSeqByScope.set(key, expected)
   } else {
     // A real turn emote supersedes any pre-send draft classification in flight.
+    // Preserve appliedDraftSeqByScope so WS disconnect recovery can still tell
+    // whether an earlier draft frame was already answered.
     activeDraftSeqByScope.delete(key)
-    appliedDraftSeqByScope.delete(key)
   }
   const entry: ChatEmoteState = {
     ...parsed,
