@@ -1,4 +1,4 @@
-import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
+import { navigationCommand } from "@/lib/surfaceNavigation"
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
 import {
@@ -12,14 +12,6 @@ import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { DEFAULT_SETTINGS_TAB, isSettingsTab } from "@/lib/navigationSpaces"
-
-const announcing =
-  <Args extends unknown[], R>(request: (...args: Args) => R) =>
-  (...args: Args): R => {
-    const result = request(...args)
-    announceSurfaceNavigation()
-    return result
-  }
 
 export type MainSurface =
   | "new-chat"
@@ -249,7 +241,7 @@ const openAgentTasksView = (view: AgentTasksView) => {
   setMainSurface("agent-tasks")
 }
 const requestAgentTasksRaw = () => {
-  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasks))
+  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasksRaw))
     return
   openAgentTasksView("tasks")
 }
@@ -257,7 +249,7 @@ const requestAgentTasksRaw = () => {
 const requestCodeRaw = () => {
   if (
     (mainSurface() !== "agent-tasks" || agentTasksView() !== "code") &&
-    deferSurfaceLeave(requestCode)
+    deferSurfaceLeave(requestCodeRaw)
   )
     return
   openAgentTasksView("code")
@@ -276,7 +268,7 @@ const requestAutomationsRaw = () => {
 // Entering Memories from another primary surface starts at its requested tab.
 // In-surface tab changes and Settings return preserve the subject being read.
 const requestMemoriesRaw = () => {
-  if (deferSurfaceLeave(requestMemories)) return
+  if (deferSurfaceLeave(requestMemoriesRaw)) return
   if (mainSurface() !== "memories") setActiveSubjectData(null)
   setMainSurface("memories")
 }
@@ -348,23 +340,23 @@ const requestSubjectViewRaw = (subject: ActiveSubjectData) => {
   setMainSurface("memories")
 }
 
-// Explicit navigation requests announce themselves, so the phone home
+// Explicit navigation requests are commands that announce once, so the phone home
 // (DITTO-3169) steps aside for a notification, live action or quick search.
 // requestBrowser is left out: Ditto opens the browser by itself during runs.
-const requestNewChat = announcing(requestNewChatRaw)
-const requestMainAgent = announcing(requestMainAgentRaw)
-const requestFriends = announcing(requestFriendsRaw)
-const requestStudio = announcing(requestStudioRaw)
-const requestTemporaryChats = announcing(requestTemporaryChatsRaw)
-const requestFiles = announcing(requestFilesRaw)
-const requestArchive = announcing(requestArchiveRaw)
-const requestSettings = announcing(requestSettingsRaw)
-const requestAgentTasks = announcing(requestAgentTasksRaw)
-const requestCode = announcing(requestCodeRaw)
-const requestAutomations = announcing(requestAutomationsRaw)
-const requestMemories = announcing(requestMemoriesRaw)
-const requestThread = announcing(requestThreadRaw)
-const requestSubjectView = announcing(requestSubjectViewRaw)
+const requestNewChat = navigationCommand(requestNewChatRaw)
+const requestMainAgent = navigationCommand(requestMainAgentRaw)
+const requestFriends = navigationCommand(requestFriendsRaw)
+const requestStudio = navigationCommand(requestStudioRaw)
+const requestTemporaryChats = navigationCommand(requestTemporaryChatsRaw)
+const requestFiles = navigationCommand(requestFilesRaw)
+const requestArchive = navigationCommand(requestArchiveRaw)
+const requestSettings = navigationCommand(requestSettingsRaw)
+const requestAgentTasks = navigationCommand(requestAgentTasksRaw)
+const requestCode = navigationCommand(requestCodeRaw)
+const requestAutomations = navigationCommand(requestAutomationsRaw)
+const requestMemories = navigationCommand(requestMemoriesRaw)
+const requestThread = navigationCommand(requestThreadRaw)
+const requestSubjectView = navigationCommand(requestSubjectViewRaw)
 
 // Select a subject without leaving the current surface (used by the Memories
 // "Subjects" subtab, where the browser is embedded rather than full-screen).

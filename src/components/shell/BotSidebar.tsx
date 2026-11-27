@@ -331,17 +331,34 @@ export default function BotSidebar(props: {
   // Rows are kept by agent id, not position: the directory reorders by
   // activity, and a positional slice would swap a built row out for a new
   // one when an agent moves up while the list is still filling in. New rows
-  // fill whatever budget is left, in directory order.
+  // fill whatever budget is left, in directory order. A new agent that sorts
+  // above the last built row (one just created, or one that just moved up)
+  // is always built: otherwise it would be missing from the list the reader
+  // is looking at until they scrolled to the end of it.
   const mountedAgentIds = new Set<string>()
   const mountedGroups = createMemo(() => {
     const groups = groupedAgents()
     let left = agentRowBudget()
+    let lastMounted = -1
+    let position = 0
     for (const group of groups)
-      for (const agent of group.agents)
-        if (mountedAgentIds.has(agent.id)) left -= 1
+      for (const agent of group.agents) {
+        if (mountedAgentIds.has(agent.id)) {
+          left -= 1
+          lastMounted = position
+        }
+        position += 1
+      }
+    position = 0
     return groups.map((group) => {
       const agents = group.agents.filter((agent) => {
+        const at = position
+        position += 1
         if (mountedAgentIds.has(agent.id)) return true
+        if (at < lastMounted) {
+          mountedAgentIds.add(agent.id)
+          return true
+        }
         if (left <= 0) return false
         left -= 1
         mountedAgentIds.add(agent.id)

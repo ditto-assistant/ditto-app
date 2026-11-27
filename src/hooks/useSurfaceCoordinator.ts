@@ -47,7 +47,7 @@ import {
 import type { ParsedView } from "@/lib/viewRoutes"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
-  announceSurfaceNavigation,
+  navigationCommand,
   withoutAnnouncing,
 } from "@/lib/surfaceNavigation"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
@@ -130,7 +130,12 @@ export interface SurfaceCoordinator {
   /** Ditto Code mode: the agent-tasks surface's Code view (`/code`). */
   openCode: () => void
   openBrowser: () => void
-  applyView: (view: ParsedView) => void
+  /**
+   * Mirror a parsed view onto the surfaces. Quiet by default (URL syncing);
+   * a caller acting on a command (Live Mode) passes `announce` so the phone
+   * home steps aside, after any leave-guard deferral has run.
+   */
+  applyView: (view: ParsedView, options?: { announce?: boolean }) => void
 }
 
 /**
@@ -449,11 +454,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   // it stays on plain `guarded` and never announces.
   const navigation = <Args extends unknown[]>(
     action: (...args: Args) => void
-  ) =>
-    guarded((...args: Args): void => {
-      action(...args)
-      announceSurfaceNavigation()
-    })
+  ) => guarded(navigationCommand(action))
 
   return {
     surface: mainSurface,
@@ -491,8 +492,12 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openAgentTasks: navigation(openAgentTasks),
     openCode: navigation(openCode),
     openBrowser,
-    applyView: guarded((view: ParsedView) =>
-      withoutAnnouncing(() => applyView(view))
+    applyView: guarded(
+      (view: ParsedView, options?: { announce?: boolean }): void => {
+        const apply = () => withoutAnnouncing(() => applyView(view))
+        if (options?.announce) navigationCommand(apply)()
+        else apply()
+      }
     ),
   }
 }

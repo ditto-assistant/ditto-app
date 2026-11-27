@@ -1,3 +1,4 @@
+import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
 import { useLocation, useNavigate } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, onSettled, untrack } from "solid-js"
@@ -349,8 +350,10 @@ export default function LiveActionBridge() {
       ) {
         // A fresh shell mount hydrates its surface from the path itself.
         navigate(path)
+        // A Live Mode command, not URL syncing: the phone home steps aside.
+        announceSurfaceNavigation()
       } else {
-        surfaces.applyView(parsePathToView(path))
+        surfaces.applyView(parsePathToView(path), { announce: true })
       }
       await settle()
       return true

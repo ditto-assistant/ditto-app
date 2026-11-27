@@ -119,6 +119,21 @@ describe("useSurfaceCoordinator", () => {
       flush()
       flush()
       expect(surfaceNavigationRequests()).toBe(start + 3)
+      // A Live Mode view command asks to be announced.
+      runWithOwner(null, () =>
+        surfaces.applyView(
+          {
+            surface: "chat",
+            threadId: "chat-3",
+            settingsTab: null,
+            memoriesTab: null,
+          },
+          { announce: true }
+        )
+      )
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 4)
       dispose()
     })
   })

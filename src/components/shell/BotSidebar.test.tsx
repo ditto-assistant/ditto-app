@@ -493,6 +493,30 @@ describe("BotSidebar", () => {
     ).toEqual(order().map((a) => a.name))
   })
 
+  it("shows an agent created above the built rows without waiting for a scroll", () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const names = () =>
+      [...document.querySelectorAll(".bot-list .bot-row__name")].map(
+        (el) => el.textContent
+      )
+    expect(names()).toEqual(many.slice(0, 16).map((a) => a.name))
+    // Creating an agent puts it first while the first screenful is in use.
+    setOrder([agent("just-made"), ...many])
+    flush()
+    expect(names()[0]).toBe("just-made")
+    expect(names().slice(1)).toEqual(many.slice(0, 16).map((a) => a.name))
+  })
+
   it("requests a section and agent placement in one action", () => {
     mocks.agentsAvailable = true
     mocks.createForAgent.mockResolvedValue({
