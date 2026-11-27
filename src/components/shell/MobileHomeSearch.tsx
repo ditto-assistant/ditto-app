@@ -118,7 +118,12 @@ export default function MobileHomeSearch(props: {
 
   const open = (row: MobileHomeSearchResult): void => {
     if (row.kind === "app") {
-      // The app's chat list replaces the agents list on home.
+      // The app's chat list replaces the agents list on home; open it at its
+      // header, not at the offset home was scrolled to (as ChatAppsSection).
+      const scroller = document.querySelector<HTMLElement>(
+        ".studio-sidebar.is-mobile-home .studio-sidebar-scroll"
+      )
+      if (scroller) scroller.scrollTop = 0
       setSidebarDrill({ kind: "app", provider: row.provider })
       props.onClose()
       return

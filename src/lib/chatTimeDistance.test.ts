@@ -153,6 +153,18 @@ describe("compactChatTime", () => {
     expect(compact(at(2025, 9, 2, 9, 0))).toBe("Sep 2, 25")
   })
 
+  it("keeps a short gap across midnight in hours", () => {
+    const justAfterMidnight = at(2026, 10, 3, 0, 30)
+    expect(
+      compactChatTime(
+        at(2026, 10, 2, 23, 0),
+        justAfterMidnight,
+        t as never,
+        "en-US"
+      )
+    ).toBe("1h")
+  })
+
   it("never shows a time for a timestamp it cannot read", () => {
     expect(compact(Number.NaN)).toBe("")
   })

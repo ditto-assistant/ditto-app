@@ -651,12 +651,18 @@ export default function BotSidebar(props: {
       ? t(msg("{{count}} chats"), { count: agent.threadCount })
       : "")
   const unreadOf = (agent: ChatAgent): number => agent.unreadMessages ?? 0
-  // When the newest message arrived ("2m", "Tue"); home rows only.
+  // When the newest message arrived ("2m", "Tue"); home rows only. A
+  // half-minute clock keeps "now" and "5m" moving while home stays open.
+  const [clockNow, setClockNow] = createSignal(Date.now())
+  if (props.mobile) {
+    const timer = setInterval(() => setClockNow(Date.now()), 30_000)
+    onCleanup(() => clearInterval(timer))
+  }
   const lastMessageTime = (agent: ChatAgent): string => {
     if (!props.mobile) return ""
     const at = agent.lastMessage?.at?.getTime()
     if (at === undefined || !Number.isFinite(at)) return ""
-    return compactChatTime(at, Date.now(), t, locale())
+    return compactChatTime(at, clockNow(), t, locale())
   }
   const needsYouOf = (agent: ChatAgent): number => agent.pendingApprovals ?? 0
 

@@ -1484,6 +1484,51 @@ describe("BotSidebar", () => {
     )
   })
 
+  it("gives phone-home rows a compact time that advances while home stays open", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    try {
+      vi.setSystemTime(new Date("2026-10-30T10:00:20Z"))
+      mocks.agents = () => [
+        agent("ops", {
+          name: "Ops agent",
+          lastMessage: {
+            at: new Date("2026-10-30T10:00:00Z"),
+            threadId: "ops-main",
+            text: "Deploy finished",
+            senderName: "",
+            fromSelf: false,
+          },
+        }),
+      ]
+      render(() => <BotSidebar mobile />)
+      const ops = screen.getByText("Deploy finished").closest("button")!
+      expect(ops.querySelector(".bot-row__time")).toHaveTextContent("now")
+      // No refetch, no new message: only time passes.
+      vi.advanceTimersByTime(5 * 60 * 1000)
+      flush()
+      expect(ops.querySelector(".bot-row__time")).toHaveTextContent("5m")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps the desktop pane free of row times", () => {
+    mocks.agents = () => [
+      agent("ops", {
+        name: "Ops agent",
+        lastMessage: {
+          at: new Date("2026-10-30T10:00:00Z"),
+          threadId: "ops-main",
+          text: "Deploy finished",
+          senderName: "",
+          fromSelf: false,
+        },
+      }),
+    ]
+    render(() => <BotSidebar />)
+    expect(document.querySelector(".bot-row__time")).toBeNull()
+  })
+
   it("marks an agent waiting on your approval apart from unread replies", () => {
     mocks.agents = () => [
       agent("main", {

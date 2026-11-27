@@ -175,9 +175,12 @@ export function compactChatTime(
       .format(value)
       .replace(/\s+/g, "")
   if (age < HOUR_MS) return narrow(Math.floor(age / MINUTE_MS), "minute")
-  if (calendarDaysBetween(at, now) === 0)
+  // Same rule as chatTimeDistance: a short gap across midnight stays in
+  // hours rather than jumping to yesterday's weekday.
+  const days = calendarDaysBetween(at, now)
+  if (days <= 0 || age < HOURS_ACROSS_MIDNIGHT_MS)
     return narrow(Math.floor(age / HOUR_MS), "hour")
-  if (calendarDaysBetween(at, now) < 7)
+  if (days < 7)
     return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(at)
   return new Intl.DateTimeFormat(locale, {
     month: "short",
