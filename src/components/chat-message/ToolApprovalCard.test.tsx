@@ -1443,4 +1443,103 @@ describe("ToolApprovalCard for a Telegram message", () => {
     expect(screen.getByText("Review exact arguments")).toBeInTheDocument()
     expect(screen.queryByRole("textbox")).toBeNull()
   })
+
+  it("invalidates Space caches when an applied Space approval remounts after applying", async () => {
+    const spaceProposal = parseToolApprovalProposal(
+      envelope({
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      })
+    ) as ToolApprovalProposal
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+
+    api.get.mockResolvedValueOnce(
+      row("pending", {
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      })
+    )
+    api.approve.mockResolvedValueOnce({
+      ok: row("applying", {
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      }),
+      err: undefined,
+    })
+
+    const firstRender = render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+
+    // Unmount while the approval is still applying; Space caches must not have
+    // been invalidated yet.
+    expect(
+      invalidateSpy.mock.calls.some(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) &&
+          arg.queryKey[0] === "accessibleKnowledgeGraphs"
+      )
+    ).toBe(false)
+    firstRender.unmount()
+
+    // Remount after the server finishes applying the Space mutation.
+    api.get.mockResolvedValue(
+      row("applied", {
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      })
+    )
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() =>
+      expect(
+        invalidateSpy.mock.calls.some(
+          ([arg]) =>
+            Array.isArray(arg?.queryKey) &&
+            arg.queryKey[0] === "accessibleKnowledgeGraphs"
+        )
+      ).toBe(true)
+    )
+    expect(
+      invalidateSpy.mock.calls.some(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) && arg.queryKey[0] === "archivedSpaces"
+      )
+    ).toBe(true)
+
+    const countSpaceInvalidations = () =>
+      invalidateSpy.mock.calls.filter(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) &&
+          arg.queryKey[0] === "accessibleKnowledgeGraphs"
+      ).length
+    expect(countSpaceInvalidations()).toBe(1)
+
+    // Mounting another card instance for the same already-applied Space
+    // approval within the same QueryClient session must not refetch again.
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    flush()
+    await waitFor(() => expect(api.get).toHaveBeenCalled())
+    expect(countSpaceInvalidations()).toBe(1)
+  })
 })

@@ -1,5 +1,5 @@
 import { queryData } from "@/lib/queryData"
-import { useQueryClient } from "@tanstack/solid-query"
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import { Check, Copy, Loader2, RotateCcw, ShieldAlert, X } from "lucide-solid"
 import {
   Component,
@@ -42,6 +42,7 @@ import {
   emailDraftToFields,
   emailEdits,
 } from "@/lib/sendEdit"
+import { invalidateSpaceQueries, isSpaceMutationTool } from "@/lib/spaceTools"
 import { toast } from "@/lib/toast"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
@@ -58,6 +59,13 @@ const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
   whatsapp_send_message: "whatsapp",
   slack_personal_send_message: "slack",
 }
+
+/**
+ * Applied Space approvals already invalidated for a QueryClient session, keyed
+ * by `${uid}:${approvalId}` so multiple cards or remounts for the same
+ * historical approval do not trigger repeated Space query refetches.
+ */
+const invalidatedSpaceApprovals = new WeakMap<QueryClient, Set<string>>()
 
 /**
  * Envelope the backend returns in place of a held tool call (backend
@@ -590,6 +598,30 @@ export const ToolApprovalCard: Component<{
     setDecidedHere(true)
     setDeciding(null)
   }
+
+  // Refresh Space switcher/settings caches when an approval reaches confirmed
+  // completion ("applied"), including when the card remounts after the row was
+  // applied while unmounted. Deduplicated per QueryClient + user + approval ID
+  // so multiple or remounted cards do not refetch repeatedly.
+  createEffect(
+    () =>
+      [state(), approvalId(), row()?.toolName, auth.user()?.uid ?? ""] as const,
+    ([currentState, id, rowToolName, uid]) => {
+      if (currentState !== "applied") return
+      if (!id) return
+      const toolName = rowToolName ?? props.proposal.spec.toolName
+      if (!isSpaceMutationTool(toolName)) return
+      let seen = invalidatedSpaceApprovals.get(queryClient)
+      if (!seen) {
+        seen = new Set()
+        invalidatedSpaceApprovals.set(queryClient, seen)
+      }
+      const key = `${uid}:${id}`
+      if (seen.has(key)) return
+      seen.add(key)
+      invalidateSpaceQueries(queryClient)
+    }
+  )
 
   // A decided approval has nothing left to edit. Its draft is dropped only
   // once the row says so (sent, not sent, expired or failed), never on a
