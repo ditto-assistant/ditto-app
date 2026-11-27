@@ -345,7 +345,8 @@ jobs:
             if [ "$IOS_AUTOMATIC" = true ]; then
               echo "  gh workflow run ios-release.yml -R $GITHUB_REPOSITORY --ref main -f ref=$GITHUB_SHA -f publish=true"
             else
-              echo "  (Automatic iOS releases are off: ios-release.yml was never dispatched, so it needs no recovery.)"
+              # The switches are read now, not as they were on attempt 1.
+              echo "  (Automatic iOS releases are currently off. If they were on for attempt 1, check whether ios-release.yml was dispatched before recovering it by hand.)"
             fi
             exit 1
           fi
