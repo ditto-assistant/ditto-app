@@ -70,7 +70,9 @@ archive, preserving merged notes. See [release notes and backfill](docs/release-
 for planning, manual reruns and publication checks.
 
 - **semantic-release**: every merge to main runs the `release` job in
-  `.github/workflows/firebase-hosting-merge.yml`, which calculates the next
+  `.depot/workflows/firebase-hosting-merge.yml` (on Depot since DITTO-3174,
+  when the GitHub Actions budget stopped GitHub-hosted jobs; the GitHub copy
+  is manual-dispatch only), which calculates the next
   version from conventional-commit headers (feat → minor, fix/perf → patch,
   `!`/BREAKING CHANGE → major) and publishes the `vX.Y.Z` tag + GitHub
   Release. It never pushes to main (the org ruleset requires reviewed PRs).
@@ -199,7 +201,7 @@ uses the newest certified production-replica snapshot without a preview login.
 
 **The QA lane (`staging-api`) may still hold a full production clone.**
 DITTO-2772 trims it like every preview, but only once the backend coordinator
-change is installed on preview-1 (infra `preview-controller.yml`) *and* the
+change is installed on preview-1 (infra `preview-controller.yml`) _and_ the
 lane is then redeployed; until both have happened, treat its data as real user
 data. Do not infer the lane's state from this paragraph: the workflow reads
 the scope the lane's last deploy recorded (a read-only coordinator `status`),

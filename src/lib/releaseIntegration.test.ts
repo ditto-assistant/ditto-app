@@ -10,6 +10,10 @@ const deployWorkflow = readFileSync(
   resolve(root, ".github/workflows/firebase-hosting-merge.yml"),
   "utf8"
 )
+const depotDeployWorkflow = readFileSync(
+  resolve(root, ".depot/workflows/firebase-hosting-merge.yml"),
+  "utf8"
+)
 const notesWorkflow = readFileSync(
   resolve(root, ".github/workflows/release-notes.yml"),
   "utf8"
@@ -100,19 +104,46 @@ describe("semantic-release integration", () => {
     expect(releaseJob).not.toMatch(/runs-on: \[?self-hosted/)
   })
 
-  it("pins the deploy job's third-party actions to commit SHAs", () => {
-    // build_and_deploy holds the Firebase deploy secrets; a moved tag must not
-    // be able to change the setup-bun or checkout code it runs.
-    const deployJob = deployWorkflow.slice(
-      deployWorkflow.indexOf("  build_and_deploy:")
-    )
-    for (const action of ["oven-sh/setup-bun", "actions/checkout"]) {
-      const uses = [
-        ...deployJob.matchAll(new RegExp(`uses: ${action}@(\\S+)`, "g")),
-      ].map((m) => m[1])
-      expect(uses.length, action).toBeGreaterThan(0)
-      for (const ref of uses) expect(ref, action).toMatch(/^[0-9a-f]{40}$/)
+  it.each([
+    [".github", () => deployWorkflow],
+    [".depot", () => depotDeployWorkflow],
+  ])(
+    "pins the %s deploy job's third-party actions to commit SHAs",
+    (_copy, workflow) => {
+      // build_and_deploy holds the Firebase deploy secrets; a moved tag must
+      // not be able to change the code it runs, the deploy action (which
+      // receives the service account) above all.
+      const source = workflow()
+      const deployJob = source.slice(source.indexOf("  build_and_deploy:"))
+      for (const action of [
+        "oven-sh/setup-bun",
+        "actions/checkout",
+        "actions/setup-node",
+        "omniaura/firebase-action-hosting-deploy",
+      ]) {
+        const uses = [
+          ...deployJob.matchAll(new RegExp(`uses: ${action}@(\\S+)`, "g")),
+        ].map((m) => m[1])
+        expect(uses.length, action).toBeGreaterThan(0)
+        for (const ref of uses) expect(ref, action).toMatch(/^[0-9a-f]{40}$/)
+      }
     }
+  )
+
+  it("deploys only main, from exactly one push-triggered copy (DITTO-3174)", () => {
+    for (const source of [deployWorkflow, depotDeployWorkflow]) {
+      const release = source.slice(
+        source.indexOf("  release:"),
+        source.indexOf("\n  desktop_release:")
+      )
+      const deploy = source.slice(source.indexOf("  build_and_deploy:"))
+      expect(release).toContain("if: ${{ github.ref == 'refs/heads/main' }}")
+      expect(deploy).toContain(
+        "if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}"
+      )
+    }
+    expect(deployWorkflow).not.toMatch(/^  push:/m)
+    expect(depotDeployWorkflow).toMatch(/^  push:/m)
   })
 
   it("starts release notes only after release completes on main", () => {
