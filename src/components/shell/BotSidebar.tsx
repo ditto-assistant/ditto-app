@@ -332,42 +332,44 @@ export default function BotSidebar(props: {
   // activity, and a positional slice would swap a built row out for a new
   // one when an agent moves up while the list is still filling in. New rows
   // fill whatever budget is left, in directory order. A new agent that sorts
-  // above the last built row (one just created, or one that just moved up)
-  // is always built: otherwise it would be missing from the list the reader
-  // is looking at until they scrolled to the end of it.
+  // inside the stretch already built (one just created, or one that just
+  // moved up) is always built: otherwise it would be missing from the list
+  // the reader is looking at until they scrolled to the end of it. The
+  // stretch only grows as rows are built, so a built row moving down does
+  // not pull every row above its new place in at once.
   const mountedAgentIds = new Set<string>()
+  let builtThrough = -1
   const mountedGroups = createMemo(() => {
     const groups = groupedAgents()
     let left = agentRowBudget()
-    let lastMounted = -1
-    let position = 0
+    let present = 0
     for (const group of groups)
-      for (const agent of group.agents) {
-        if (mountedAgentIds.has(agent.id)) {
-          left -= 1
-          lastMounted = position
-        }
-        position += 1
-      }
-    position = 0
-    return groups.map((group) => {
+      for (const agent of group.agents)
+        if (mountedAgentIds.has(agent.id)) present += 1
+    left -= present
+    // A directory that shares no built rows (another Space) starts over.
+    const boundary = Math.min(builtThrough, present - 1)
+    let reached = boundary
+    let position = 0
+    const result = groups.map((group) => {
       const agents = group.agents.filter((agent) => {
         const at = position
         position += 1
         if (mountedAgentIds.has(agent.id)) return true
-        if (at < lastMounted) {
-          mountedAgentIds.add(agent.id)
-          return true
+        if (at > boundary) {
+          if (left <= 0) return false
+          left -= 1
         }
-        if (left <= 0) return false
-        left -= 1
         mountedAgentIds.add(agent.id)
+        reached = Math.max(reached, at)
         return true
       })
       return agents.length === group.agents.length
         ? group
         : { ...group, agents }
     })
+    builtThrough = reached
+    return result
   })
   const [editingSection, setEditingSection] = createSignal("")
   const [sectionName, setSectionName] = createSignal("")

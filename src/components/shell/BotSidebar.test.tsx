@@ -517,6 +517,26 @@ describe("BotSidebar", () => {
     expect(names().slice(1)).toEqual(many.slice(0, 16).map((a) => a.name))
   })
 
+  it("keeps building a slice at a time when a built row moves far down", () => {
+    const many = Array.from({ length: 200 }, (_, i) =>
+      agent(`agent-${String(i).padStart(3, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const count = () => document.querySelectorAll(".bot-list .bot-row").length
+    expect(count()).toBe(16)
+    // A built agent goes quiet and sinks below every unbuilt one.
+    setOrder([...many.slice(1), many[0]])
+    flush()
+    expect(count()).toBeLessThanOrEqual(17)
+  })
+
   it("requests a section and agent placement in one action", () => {
     mocks.agentsAvailable = true
     mocks.createForAgent.mockResolvedValue({
