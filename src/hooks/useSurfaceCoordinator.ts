@@ -46,7 +46,10 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
-import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
+import {
+  announceSurfaceNavigation,
+  withoutAnnouncing,
+} from "@/lib/surfaceNavigation"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { settingsHeld } from "@/lib/settingsHold"
 
@@ -488,6 +491,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openAgentTasks: navigation(openAgentTasks),
     openCode: navigation(openCode),
     openBrowser,
-    applyView: guarded(applyView),
+    applyView: guarded((view: ParsedView) =>
+      withoutAnnouncing(() => applyView(view))
+    ),
   }
 }

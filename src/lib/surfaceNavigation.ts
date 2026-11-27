@@ -16,6 +16,22 @@ const [requests, setRequests] = createSignal(0, { ownedWrite: true })
 
 export const surfaceNavigationRequests: Accessor<number> = requests
 
+let quiet = 0
+
 export function announceSurfaceNavigation(): void {
+  if (quiet > 0) return
   setRequests((count) => count + 1)
+}
+
+/**
+ * Runs a surface change that mirrors state rather than answering a command
+ * (URL syncing on first load and back/forward), so it does not announce.
+ */
+export function withoutAnnouncing<T>(run: () => T): T {
+  quiet += 1
+  try {
+    return run()
+  } finally {
+    quiet -= 1
+  }
 }
