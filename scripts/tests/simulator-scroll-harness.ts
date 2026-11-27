@@ -527,7 +527,26 @@ async function prepareSimulatorContext(page: Page) {
   }, APP_VERSION)
 }
 
+/**
+ * Phones and tablets open on the agents home (DITTO-3169) when launched at
+ * the app root, which covers the chat these scenarios measure. Leave it the
+ * way a keyboard user would (Escape), so the scenario starts in Main's chat
+ * exactly as it did before the home screen existed. A no-op on desktop.
+ */
+async function leaveMobileHome(page: Page) {
+  const home = page.locator('#mobile-sidebar[data-sidebar-state="app-menu"]')
+  const opened = await home
+    .waitFor({ state: "visible", timeout: 2_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!opened) return
+  trace("leaveMobileHome: closing the agents home")
+  await page.keyboard.press("Escape")
+  await home.waitFor({ state: "detached", timeout: 5_000 })
+}
+
 async function dismissBlockingOverlays(page: Page) {
+  await leaveMobileHome(page)
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const tosDialog = page.getByRole("alertdialog").filter({
       hasText: "Terms of Service",
@@ -11450,6 +11469,7 @@ async function main() {
           qaUrl.searchParams.set("whatsappQA", "1")
           await page.goto(qaUrl.toString())
           await page.waitForFunction(() => !!window.__dittoSimulator)
+          await leaveMobileHome(page)
           const providers = [
             ["Telegram", "external:telegram-sim-1"],
             ["Slack", "external:slack-sim-frontend"],
