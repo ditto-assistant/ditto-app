@@ -96,7 +96,7 @@ export default function StudioRail(props: {
           class="studio-rail__search"
           label={searchLabel()}
           ariaLabel={t(msg("Search"))}
-          onClick={navigation.openQuickSearch}
+          onClick={() => navigation.openQuickSearch()}
         >
           <BrandIcon name="search" />
         </RailItem>

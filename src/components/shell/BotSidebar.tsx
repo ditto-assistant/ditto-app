@@ -43,7 +43,7 @@ import {
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { msg, T, useAppLocale, useT } from "@/i18n"
-import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
+import { compactChatTime, formatChatTimeDistance } from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
 import {
   isDittoCodeSession,
@@ -149,8 +149,16 @@ const AGENT_ROW_SLICE_MAX = 48
  * started on purpose from the agent's ··· menu, and its full history is in the
  * same menu. Messaging apps and coding clients are in the launcher, not here.
  */
-export default function BotSidebar(props: { onNavigate?: () => void }) {
+export default function BotSidebar(props: {
+  onNavigate?: () => void
+  /**
+   * The phone home screen (option A inbox): Ditto and every agent show their
+   * newest message and when it arrived, like a messaging app's chat list.
+   */
+  mobile?: boolean
+}) {
   const t = useT()
+  const { locale } = useAppLocale()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
@@ -643,6 +651,13 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       ? t(msg("{{count}} chats"), { count: agent.threadCount })
       : "")
   const unreadOf = (agent: ChatAgent): number => agent.unreadMessages ?? 0
+  // When the newest message arrived ("2m", "Tue"); home rows only.
+  const lastMessageTime = (agent: ChatAgent): string => {
+    if (!props.mobile) return ""
+    const at = agent.lastMessage?.at?.getTime()
+    if (at === undefined || !Number.isFinite(at)) return ""
+    return compactChatTime(at, Date.now(), t, locale())
+  }
   const needsYouOf = (agent: ChatAgent): number => agent.pendingApprovals ?? 0
 
   // An agent waiting on a decision outranks unread replies: it cannot go on
@@ -852,7 +867,17 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     />
                     <span class="bot-primary__copy">
                       <span class="bot-primary__name">{agentName(main())}</span>
+                      <Show when={props.mobile && lastMessageLine(main())}>
+                        <span class="bot-row__subtitle">
+                          {lastMessageLine(main())}
+                        </span>
+                      </Show>
                     </span>
+                    <Show when={lastMessageTime(main())}>
+                      <span class="bot-row__time">
+                        {lastMessageTime(main())}
+                      </span>
+                    </Show>
                     <NeedsYou agent={main()} />
                     <UnreadCount agent={main()} />
                     <Show when={isThreadStreaming(mainThreadOf(main()))}>
@@ -1113,6 +1138,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                   </span>
                                 </Show>
                               </span>
+                              <Show when={lastMessageTime(agent())}>
+                                <span class="bot-row__time">
+                                  {lastMessageTime(agent())}
+                                </span>
+                              </Show>
                               <NeedsYou agent={agent()} />
                               <UnreadCount agent={agent()} />
                               <Show

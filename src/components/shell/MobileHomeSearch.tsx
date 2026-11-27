@@ -1,0 +1,285 @@
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import type { ChatAgent } from "@/api/chatAgents"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
+import { msg, T, useT } from "@/i18n"
+import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
+import AgentAvatar from "./AgentAvatar"
+import { BrandIcon } from "./Brand"
+import { APP_LABELS, setSidebarDrill, useAgentPaneDirectory } from "./agentPane"
+import { useShellNavigation } from "./ShellNavigationContext"
+
+export type MobileHomeSearchFilter = "all" | "unread" | "agents" | "apps"
+
+interface AgentResult {
+  kind: "agent"
+  key: string
+  agent: ChatAgent
+  name: string
+  detail: string
+  unread: number
+}
+interface AppResult {
+  kind: "app"
+  key: string
+  provider: string
+  name: string
+  detail: string
+  unread: number
+}
+export type MobileHomeSearchResult = AgentResult | AppResult
+
+/**
+ * Filters the home list for the search sheet. Pure so the chips and the
+ * matching can be tested without a directory: a term matches a name or the
+ * newest message, and "Unread" keeps only rows with something new.
+ */
+export function filterMobileHomeResults(
+  rows: readonly MobileHomeSearchResult[],
+  query: string,
+  filter: MobileHomeSearchFilter
+): MobileHomeSearchResult[] {
+  const term = query.trim().toLocaleLowerCase()
+  return rows.filter((row) => {
+    if (filter === "agents" && row.kind !== "agent") return false
+    if (filter === "apps" && row.kind !== "app") return false
+    if (filter === "unread" && row.unread <= 0) return false
+    if (!term) return true
+    return (
+      row.name.toLocaleLowerCase().includes(term) ||
+      row.detail.toLocaleLowerCase().includes(term)
+    )
+  })
+}
+
+/**
+ * The phone home's search (DITTO mobile home, option A): a sheet over the
+ * agents list with filter chips (All, Unread, Agents, Apps) that narrows the
+ * list as you type, and a way into the full search for chats, files and
+ * memories with the same term.
+ */
+export default function MobileHomeSearch(props: {
+  onClose: () => void
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const threads = useThreads()
+  const navigation = useShellNavigation()
+  const pane = useAgentPaneDirectory()
+  const [query, setQuery] = createSignal("")
+  const [filter, setFilter] = createSignal<MobileHomeSearchFilter>("all")
+  let sheetRef: HTMLDivElement | undefined
+  let inputRef: HTMLInputElement | undefined
+
+  onSettled(() => {
+    if (!sheetRef) return
+    return activateModalFocusTrap({
+      modalElement: sheetRef,
+      initialFocusTarget: inputRef ?? sheetRef,
+      onClose: props.onClose,
+    })
+  })
+
+  const rows = createMemo<MobileHomeSearchResult[]>(() => {
+    const main = pane.primary()
+    const agents: AgentResult[] = [main, ...pane.others()]
+      .filter((agent): agent is ChatAgent => !!agent)
+      .map((agent) => ({
+        kind: "agent",
+        key: `agent:${agent.id}`,
+        agent,
+        name:
+          agent.kind === "main"
+            ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+            : agent.name,
+        detail: agent.lastMessage?.text.trim() ?? "",
+        unread: agent.unreadMessages ?? 0,
+      }))
+    const apps: AppResult[] = pane.apps().map((app) => ({
+      kind: "app",
+      key: `app:${app.provider}`,
+      provider: app.provider,
+      name: APP_LABELS[app.provider] ?? app.provider,
+      detail: "",
+      unread: app.unread ?? 0,
+    }))
+    return [...agents, ...apps]
+  })
+  const results = createMemo(() =>
+    filterMobileHomeResults(rows(), query(), filter())
+  )
+  const unreadTotal = createMemo(() =>
+    rows().reduce((total, row) => total + (row.unread > 0 ? 1 : 0), 0)
+  )
+
+  const open = (row: MobileHomeSearchResult): void => {
+    if (row.kind === "app") {
+      // The app's chat list replaces the agents list on home.
+      setSidebarDrill({ kind: "app", provider: row.provider })
+      props.onClose()
+      return
+    }
+    const agent = row.agent
+    if (agent.kind === "main") surfaces.openMainAgent()
+    else {
+      threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
+      surfaces.openThread(agent.mainThreadId || agent.id)
+    }
+    props.onClose()
+    props.onNavigate?.()
+  }
+
+  const searchEverything = (): void => {
+    const term = query()
+    props.onClose()
+    navigation.openQuickSearch(term)
+  }
+
+  const chips: { id: MobileHomeSearchFilter; label: string }[] = [
+    { id: "all", label: msg("All") },
+    { id: "unread", label: msg("Unread") },
+    { id: "agents", label: msg("Agents") },
+    { id: "apps", label: msg("Apps") },
+  ]
+
+  return (
+    <div class="mobile-home-search" data-testid="mobile-home-search">
+      <div
+        ref={(element) => {
+          sheetRef = element
+        }}
+        class="mobile-home-search__sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t(msg("Search agents and chats"))}
+        data-modal-root="true"
+        data-modal-z-index="130"
+        tabindex="-1"
+      >
+        <div class="mobile-home-search__field-row">
+          <label class="mobile-home-search__field">
+            <BrandIcon name="search" aria-hidden="true" />
+            <input
+              ref={(element) => {
+                inputRef = element
+              }}
+              type="search"
+              enterkeyhint="search"
+              autocomplete="off"
+              placeholder={t(msg("Search agents and chats"))}
+              aria-label={t(msg("Search agents and chats"))}
+              value={query()}
+              onInput={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && query().trim()) searchEverything()
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            class="mobile-home-search__cancel"
+            onClick={props.onClose}
+          >
+            <T>Cancel</T>
+          </button>
+        </div>
+        <div
+          class="mobile-home-search__chips"
+          role="group"
+          aria-label={t(msg("Show"))}
+        >
+          <For each={chips}>
+            {(chip) => (
+              <button
+                type="button"
+                class="mobile-home-search__chip"
+                aria-pressed={filter() === chip.id ? "true" : "false"}
+                onClick={() => setFilter(chip.id)}
+              >
+                {t(chip.label)}
+                <Show when={chip.id === "unread" && unreadTotal() > 0}>
+                  <span class="mobile-home-search__chip-count">
+                    {unreadTotal()}
+                  </span>
+                </Show>
+              </button>
+            )}
+          </For>
+        </div>
+        <ul class="mobile-home-search__results" aria-label={t(msg("Results"))}>
+          <For each={results()} keyed={(row) => row.key}>
+            {(row) => (
+              <li>
+                <button
+                  type="button"
+                  class="mobile-home-search__row"
+                  onClick={() => open(row())}
+                >
+                  <Show
+                    when={
+                      row().kind === "agent" ? (row() as AgentResult) : null
+                    }
+                    fallback={
+                      <span class="mobile-home-search__logo">
+                        <ConnectorLogo
+                          provider={(row() as AppResult).provider}
+                          decorative
+                          size={24}
+                        />
+                      </span>
+                    }
+                  >
+                    {(agentRow) => (
+                      <AgentAvatar agent={agentRow().agent} size={40} />
+                    )}
+                  </Show>
+                  <span class="mobile-home-search__copy">
+                    <span class="mobile-home-search__name">{row().name}</span>
+                    <Show when={row().detail}>
+                      <span class="mobile-home-search__detail">
+                        {row().detail}
+                      </span>
+                    </Show>
+                  </span>
+                  <Show when={row().unread > 0}>
+                    <span class="bot-row__count" aria-hidden="true">
+                      {row().unread > 99 ? "99+" : row().unread}
+                    </span>
+                  </Show>
+                </button>
+              </li>
+            )}
+          </For>
+        </ul>
+        <Show when={results().length === 0}>
+          <p class="mobile-home-search__empty" role="status">
+            <Show
+              when={filter() === "unread" && !query().trim()}
+              fallback={<T>No agents or apps match.</T>}
+            >
+              <T>You're all caught up.</T>
+            </Show>
+          </p>
+        </Show>
+        <Show when={query().trim()}>
+          <button
+            type="button"
+            class="mobile-home-search__everything"
+            onClick={searchEverything}
+          >
+            <BrandIcon name="search" aria-hidden="true" />
+            <span>
+              {t(msg("Search chats, files and memories for “{{query}}”"), {
+                query: query().trim(),
+              })}
+            </span>
+          </button>
+        </Show>
+      </div>
+    </div>
+  )
+}

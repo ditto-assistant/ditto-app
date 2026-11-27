@@ -857,13 +857,17 @@ describe("Studio sidebar: the agents pane", () => {
       screen.getByRole("tablist", { name: "Settings sections" })
     ).toBeVisible()
   })
-  it("gives the phone drawer the same agents, launcher and footer", async () => {
+  it("gives the phone home the same agents and launcher, with search docked and no New chat", async () => {
     mocks.surface = "settings"
     render(() => <StudioSidebar mobile />)
     expect(
       screen.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
-    expect(screen.getByRole("button", { name: "New chat" })).toBeVisible()
+    // Option A home: one list, no separate New chat command.
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Search agents and chats" })
+    ).toBeVisible()
     expect(
       screen.getByRole("button", { name: "Apps, code and tools" })
     ).toBeVisible()
@@ -871,7 +875,9 @@ describe("Studio sidebar: the agents pane", () => {
     await openMenu(screen.getByRole("button", { name: "Apps, code and tools" }))
     await choose(await screen.findByRole("menuitem", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
-    expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
+    // No footer gear on home: Settings is in the account menu, and Settings
+    // itself leaves from its header.
+    expect(screen.queryByRole("button", { name: "Exit settings" })).toBeNull()
     expect(
       screen.queryByRole("tablist", { name: "Settings sections" })
     ).toBeNull()
@@ -957,13 +963,31 @@ describe("mobile pane omits deprecated Home row", () => {
     expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
   })
 
-  it("opens Main Ditto from the mobile brand header and closes the pane", () => {
-    mocks.surface = "files"
-    const onNavigate = vi.fn()
-    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
-    fireEvent.click(screen.getByRole("button", { name: "Ditto home" }))
-    expect(mocks.openMainAgent).toHaveBeenCalledTimes(1)
-    expect(onNavigate).toHaveBeenCalledTimes(1)
+  it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile />)
+    expect(
+      screen.getByRole("heading", { name: "Agents", level: 1 })
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Personal Space" })).toBeVisible()
+    const dock = screen.getByRole("button", { name: "Search agents and chats" })
+    expect(dock).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(dock)
+    flush()
+    const sheet = await screen.findByRole("dialog", {
+      name: "Search agents and chats",
+    })
+    for (const chip of ["All", "Unread", "Agents", "Apps"])
+      expect(within(sheet).getByRole("button", { name: chip })).toBeVisible()
+    expect(within(sheet).getByRole("button", { name: "All" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }))
+    flush()
+    expect(
+      screen.queryByRole("dialog", { name: "Search agents and chats" })
+    ).toBeNull()
   })
 
   it("shows the space switcher in the desktop Settings sidebar and collapsed rail", () => {

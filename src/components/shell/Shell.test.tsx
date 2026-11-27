@@ -1290,8 +1290,24 @@ describe("Shell desktop sidebar", () => {
       const drawer = await screen.findByRole("dialog", {
         name: "App menu",
       })
+      // The phone home has no header Search button: search lives in the
+      // bottom dock, whose sheet hands a typed term to the header search.
       await fireEvent.click(
-        within(drawer).getByRole("button", { name: /^Search$/ })
+        within(drawer).getByRole("button", { name: "Search agents and chats" })
+      )
+      const sheet = await screen.findByRole("dialog", {
+        name: "Search agents and chats",
+      })
+      await fireEvent.input(
+        within(sheet).getByRole("searchbox", {
+          name: "Search agents and chats",
+        }),
+        { target: { value: "roadmap" } }
+      )
+      await fireEvent.click(
+        within(sheet).getByRole("button", {
+          name: "Search chats, files and memories for “roadmap”",
+        })
       )
 
       const palette = screen.getByTestId("quick-search-palette")
@@ -1302,8 +1318,14 @@ describe("Shell desktop sidebar", () => {
       await waitFor(() =>
         expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
       )
-      const input = within(palette).getByRole("textbox")
+      expect(
+        screen.queryByRole("dialog", { name: "Search agents and chats" })
+      ).toBeNull()
+      const input = header.querySelector<HTMLInputElement>(
+        ".quick-search.is-header input"
+      )!
       expect(input).toHaveFocus()
+      expect(input).toHaveValue("roadmap")
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => resolve())
       )
@@ -2123,8 +2145,13 @@ describe("Shell desktop sidebar", () => {
       })
       await fireEvent.click(opener)
       const menu = await screen.findByRole("dialog", { name: "App menu" })
+      // The phone home is headed by the space switcher, not a "Ditto home"
+      // brand button; search sits in the bottom dock.
       expect(
-        within(menu).getByRole("button", { name: "Ditto home" })
+        within(menu).queryByRole("button", { name: "Ditto home" })
+      ).toBeNull()
+      expect(
+        within(menu).getByRole("button", { name: "Search agents and chats" })
       ).toBeVisible()
       expect(within(menu).queryByRole("region", { name: "Spaces" })).toBeNull()
       expect(
@@ -2134,14 +2161,16 @@ describe("Shell desktop sidebar", () => {
         within(menu).getByRole("button", {
           name: /Account menu for Alan/,
         })
-      ).toHaveTextContent("Alan")
-      expect(
-        within(menu).getByRole("button", {
-          name: surface === "settings" ? "Exit settings" : "Settings",
-        })
       ).toBeVisible()
-      // No rail in the drawer either: the launcher in its header carries the
-      // destinations, and New chat stays one tap away.
+      // Settings lives in the account menu now: no gear or "Exit settings"
+      // footer on the home.
+      expect(
+        within(menu).queryByRole("button", {
+          name: /^(Exit settings|Settings)$/,
+        })
+      ).toBeNull()
+      // No rail on the home either: the launcher in its header carries the
+      // destinations.
       expect(
         within(menu).queryByRole("navigation", { name: "Primary navigation" })
       ).toBeNull()
@@ -2150,10 +2179,10 @@ describe("Shell desktop sidebar", () => {
         name: "Apps, code and tools",
       })
       expect(launcher).toBeVisible()
-      expect(launcher.closest(".studio-brand-row")).not.toBeNull()
+      expect(launcher.closest(".mobile-home__bar")).not.toBeNull()
       expect(
-        within(menu).getByRole("button", { name: "New chat" })
-      ).toBeVisible()
+        within(menu).queryByRole("button", { name: "New chat" })
+      ).toBeNull()
       expect(
         within(menu).queryByRole("button", { name: /^Connect apps/ })
       ).toBeNull()
@@ -2170,39 +2199,47 @@ describe("Shell desktop sidebar", () => {
         "aria-hidden",
         "true"
       )
-      await fireEvent.click(
-        within(menu).getByRole("button", { name: "Close app menu" })
-      )
+      // The home has no close button; Escape leaves it without picking.
+      expect(
+        within(menu).queryByRole("button", { name: "Close app menu" })
+      ).toBeNull()
+      await fireEvent.keyDown(window, { key: "Escape" })
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       expect(document.getElementById("main-content")).toBe(main)
       expect(header.querySelector(".workspace-context")).toBeNull()
     }
   )
 
-  it("keeps one New chat command and an account footer in the mobile menu", async () => {
+  it("has no New chat command and a compact account trigger in the mobile home", async () => {
     setIsDesktop(false)
     flush()
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
+    // The agents home is the list itself: no New chat button and no footer.
     expect(
-      within(drawer).getAllByRole("button", { name: "New chat" })
-    ).toHaveLength(1)
-    const footer = drawer.querySelector<HTMLElement>(".studio-sidebar-footer")!
-    expect(within(footer).queryByRole("button", { name: "Create" })).toBeNull()
+      within(drawer).queryByRole("button", { name: "New chat" })
+    ).toBeNull()
+    expect(drawer.querySelector(".studio-sidebar-footer")).toBeNull()
+    expect(within(drawer).queryByRole("button", { name: "Create" })).toBeNull()
+    // The account is a compact avatar in the header, beside the launcher.
+    const header = drawer.querySelector<HTMLElement>(".mobile-home__bar")!
+    const account = within(header).getByRole("button", {
+      name: /Account menu for Alan/,
+    })
+    expect(account).toBeVisible()
+    expect(account).toHaveClass("is-compact")
     expect(
-      within(footer).getByRole("button", {
-        name: /Account menu for Alan/,
-      })
+      within(drawer).getByRole("heading", { level: 1, name: "Agents" })
     ).toBeVisible()
+    // Appearance and Settings live in the account menu, not on the home.
     expect(
-      within(footer).getByRole("button", {
-        name: mocks.mainSurface === "settings" ? "Exit settings" : "Settings",
+      within(drawer).queryByRole("button", { name: "Switch to light theme" })
+    ).toBeNull()
+    expect(
+      within(drawer).queryByRole("button", {
+        name: /^(Exit settings|Settings)$/,
       })
-    ).toBeVisible()
-    // Appearance moved into the account menu; the footer is account + gear.
-    expect(
-      within(footer).queryByRole("button", { name: "Switch to light theme" })
     ).toBeNull()
   })
 
@@ -2616,11 +2653,14 @@ describe("Shell desktop sidebar", () => {
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
+    // The agents home replaces New chat and the Settings gear with the
+    // agents list, the bottom search dock and the compact account menu.
+    expect(drawerQueries.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(
-      drawerQueries.getByRole("button", { name: "New chat" })
+      drawerQueries.getByRole("button", { name: "Search agents and chats" })
     ).toBeVisible()
     expect(
-      drawerQueries.getByRole("button", { name: "Settings" })
+      drawerQueries.getByRole("button", { name: /Account menu for Alan/ })
     ).toBeVisible()
     // The space heads the drawer's agents, as it heads the desktop pane.
     expect(
@@ -2628,9 +2668,10 @@ describe("Shell desktop sidebar", () => {
     ).toBeVisible()
     expect(drawer).toHaveAttribute("data-sidebar-state", "app-menu")
     expect(drawer).toHaveAttribute("id", "mobile-sidebar")
+    // The home is headed by the space switcher, not a "Ditto home" brand.
     expect(
-      drawerQueries.getByRole("button", { name: "Ditto home" })
-    ).toBeVisible()
+      drawerQueries.queryByRole("button", { name: "Ditto home" })
+    ).toBeNull()
     expect(profileTrigger).toHaveAttribute("aria-expanded", "true")
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(stage).toHaveAttribute("inert")
@@ -2644,9 +2685,11 @@ describe("Shell desktop sidebar", () => {
       drawerQueries.getByRole("button", { name: "Apps, code and tools" })
     ).toBeVisible()
 
-    await fireEvent.click(
-      drawerQueries.getByRole("button", { name: "Close app menu" })
-    )
+    // No close button on the home: Escape leaves it without picking.
+    expect(
+      drawerQueries.queryByRole("button", { name: "Close app menu" })
+    ).toBeNull()
+    await fireEvent.keyDown(window, { key: "Escape" })
     expect(shell).not.toHaveClass("is-mobile-sidebar-open")
     expect(drawer).toBeInTheDocument()
     expect(drawer.closest(".sidebar-overlay")).toHaveClass("is-closing")
@@ -2702,10 +2745,18 @@ describe("Shell desktop sidebar", () => {
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
-    await fireEvent.click(
-      within(drawer).getByRole("button", { name: "Settings" })
+    // No gear on the phone home: Settings opens from the account menu's
+    // Account item, straight onto the full surface.
+    await fireEvent.pointerDown(
+      within(drawer).getByRole("button", { name: /Account menu for Alan/ }),
+      { pointerType: "mouse", button: 0 }
     )
-    expect(mocks.openSettings).toHaveBeenCalledWith()
+    // Kobalte selects on pointer up, not on click.
+    const item = await screen.findByRole("menuitem", { name: "Account" })
+    await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+    await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+    await fireEvent.click(item)
+    expect(mocks.openSettings).toHaveBeenCalledWith("general")
     expect(
       within(drawer).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
@@ -2874,8 +2925,11 @@ describe("Shell desktop sidebar", () => {
     expect(container.querySelector("#main-content")).toBe(main)
   })
 
-  it.each(["Escape", "Close app menu"])(
-    "returns focus to pending Main app menu after %s even when touch did not focus the trigger",
+  // The agents home has no "Close app menu" button: Escape is the way out
+  // without picking an agent. The focus trap listens on window, so cover
+  // Escape from inside the home and from window itself.
+  it.each(["drawer", "window"] as const)(
+    "returns focus to pending Main app menu after Escape on %s even when touch did not focus the trigger",
     async (close) => {
       setIsDesktop(false)
       flush()
@@ -2903,11 +2957,9 @@ describe("Shell desktop sidebar", () => {
       // Mobile Safari can deliver click without moving focus onto the button.
       await fireEvent.click(back)
       const drawer = await screen.findByRole("dialog", { name: "App menu" })
-      if (close === "Escape") await fireEvent.keyDown(drawer, { key: "Escape" })
-      else
-        await fireEvent.click(
-          within(drawer).getByRole("button", { name: close })
-        )
+      await fireEvent.keyDown(close === "drawer" ? drawer : window, {
+        key: "Escape",
+      })
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       await waitFor(() => expect(back).toHaveFocus())
       expect(
@@ -3429,17 +3481,33 @@ describe("Shell desktop sidebar", () => {
       setMainSurface("settings")
       flush()
       render(() => <Shell chatFeed={<div>Configuration canvas</div>} />)
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Open app menu" })
-      )
+      const opener = screen.getByRole("button", { name: "Open app menu" })
+      // Focus only returns to a laid-out trigger; jsdom has no layout.
+      vi.spyOn(opener, "getBoundingClientRect").mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 44,
+        bottom: 44,
+        width: 44,
+        height: 44,
+        toJSON: () => ({}),
+      })
+      opener.focus()
+      await fireEvent.click(opener)
       const drawer = await screen.findByRole("dialog", { name: "App menu" })
-      expect(
-        within(drawer).getByRole("button", { name: "Close app menu" })
-      ).toBeVisible()
+      // The home keeps its launcher on Settings; with no close button,
+      // Escape leaves it and hands focus back to the header opener.
       expect(
         within(drawer).getByRole("button", { name: "Apps, code and tools" })
       ).toBeVisible()
       expect(within(drawer).queryByRole("link")).toBeNull()
+      await fireEvent.keyDown(window, { key: "Escape" })
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      await waitFor(() => expect(opener).toHaveFocus())
     }
   )
 

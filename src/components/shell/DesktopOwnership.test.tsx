@@ -1302,11 +1302,10 @@ describe("V2 desktop content ownership", () => {
     expect(
       drawerQueries.getByRole("button", { name: "Apps, code and tools" })
     ).toBeInTheDocument()
+    // The phone home: one list, search docked at the bottom, no New chat.
+    expect(drawerQueries.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(
-      drawerQueries.getByRole("button", { name: "New chat" })
-    ).toBeInTheDocument()
-    expect(
-      drawerQueries.getByRole("button", { name: "Settings" })
+      drawerQueries.getByRole("button", { name: "Search agents and chats" })
     ).toBeInTheDocument()
     expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
     expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
@@ -1315,9 +1314,8 @@ describe("V2 desktop content ownership", () => {
     ).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
-    await fireEvent.click(
-      drawerQueries.getByRole("button", { name: "Close app menu" })
-    )
+    // Home has no close button; Escape leaves it for the surface beneath.
+    await fireEvent.keyDown(window, { key: "Escape" })
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
     )
