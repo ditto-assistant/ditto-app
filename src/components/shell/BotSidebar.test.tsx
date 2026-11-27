@@ -537,6 +537,49 @@ describe("BotSidebar", () => {
     expect(count()).toBeLessThanOrEqual(17)
   })
 
+  it("builds at most one stretch row past budget when unbuilt agents move above built ones", () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const count = () => document.querySelectorAll(".bot-list .bot-row").length
+    expect(count()).toBe(16)
+    // A refetch puts sixteen unbuilt agents ahead of every built one.
+    setOrder([...many.slice(16, 32), ...many.slice(0, 16), ...many.slice(32)])
+    flush()
+    expect(count()).toBe(17)
+  })
+
+  it("shows two agents created one after another without a scroll", () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const names = () =>
+      [...document.querySelectorAll(".bot-list .bot-row__name")].map(
+        (el) => el.textContent
+      )
+    setOrder([agent("first-made"), ...many])
+    flush()
+    setOrder([agent("second-made"), agent("first-made"), ...many])
+    flush()
+    expect(names().slice(0, 2)).toEqual(["second-made", "first-made"])
+  })
+
   it("requests a section and agent placement in one action", () => {
     mocks.agentsAvailable = true
     mocks.createForAgent.mockResolvedValue({

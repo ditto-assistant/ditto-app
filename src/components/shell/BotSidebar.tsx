@@ -336,30 +336,36 @@ export default function BotSidebar(props: {
   // moved up) is always built: otherwise it would be missing from the list
   // the reader is looking at until they scrolled to the end of it. The
   // stretch only grows as rows are built, so a built row moving down does
-  // not pull every row above its new place in at once.
+  // not pull every row above its new place in at once. Stretch rows still
+  // spend the slice budget; past it, one per pass may be built (and is added
+  // to an allowance, so the next new agent is not crowded out by it), which
+  // keeps a large reorder from mounting the whole stretch in one frame.
   const mountedAgentIds = new Set<string>()
   let builtThrough = -1
+  let stretchAllowance = 0
   const mountedGroups = createMemo(() => {
     const groups = groupedAgents()
-    let left = agentRowBudget()
     let present = 0
     for (const group of groups)
       for (const agent of group.agents)
         if (mountedAgentIds.has(agent.id)) present += 1
-    left -= present
     // A directory that shares no built rows (another Space) starts over.
+    if (present === 0) stretchAllowance = 0
+    let left = agentRowBudget() + stretchAllowance - present
     const boundary = Math.min(builtThrough, present - 1)
     let reached = boundary
+    let overBudget = false
     let position = 0
     const result = groups.map((group) => {
       const agents = group.agents.filter((agent) => {
         const at = position
         position += 1
         if (mountedAgentIds.has(agent.id)) return true
-        if (at > boundary) {
-          if (left <= 0) return false
-          left -= 1
-        }
+        if (left > 0) left -= 1
+        else if (at <= boundary && !overBudget) {
+          overBudget = true
+          stretchAllowance += 1
+        } else return false
         mountedAgentIds.add(agent.id)
         reached = Math.max(reached, at)
         return true
