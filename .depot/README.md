@@ -32,7 +32,13 @@ lifecycle to Depot CI: change detection, exact-head builds, Firebase publication
 backend selection/linking, deterministic test accounts, and shared-session QA.
 `.depot/workflows/preview-cleanup.yml` owns cleanup after close or stack merge. Builds use 4 CPU / 16 GB; routing, changes, and cleanup use
 2 CPU / 8 GB. Fresh Linux workers install Chromium's system dependencies.
-Production deploys and the daily orphan sweep remain on GitHub.
+The production web deploy also runs on Depot
+(`.depot/workflows/firebase-hosting-merge.yml`, DITTO-3174): GitHub-hosted jobs
+stopped starting once the organisation's Actions budget ran out. The GitHub copy
+(`.github/workflows/firebase-hosting-merge.yml`) is kept for manual dispatch only;
+never give both a push trigger. GitHub workflows that wait on its `workflow_run`
+(release notes, Android, iOS) do not see Depot runs, so dispatch them by hand.
+The daily orphan sweep remains on GitHub.
 
 ### Deployment gate
 
