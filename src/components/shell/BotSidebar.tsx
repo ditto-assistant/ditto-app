@@ -339,18 +339,22 @@ export default function BotSidebar(props: {
   // not pull every row above its new place in at once. Stretch rows still
   // spend the slice budget; past it, one per pass may be built (and is added
   // to an allowance, so the next new agent is not crowded out by it), which
-  // keeps a large reorder from mounting the whole stretch in one frame.
+  // keeps a large reorder from mounting the whole stretch in one frame. The
+  // allowance counts only such rows still in the directory, so creating and
+  // deleting agents, or switching Space, cannot inflate it.
   const mountedAgentIds = new Set<string>()
+  const stretchChargedIds = new Set<string>()
   let builtThrough = -1
-  let stretchAllowance = 0
   const mountedGroups = createMemo(() => {
     const groups = groupedAgents()
     let present = 0
+    let stretchAllowance = 0
     for (const group of groups)
       for (const agent of group.agents)
-        if (mountedAgentIds.has(agent.id)) present += 1
-    // A directory that shares no built rows (another Space) starts over.
-    if (present === 0) stretchAllowance = 0
+        if (mountedAgentIds.has(agent.id)) {
+          present += 1
+          if (stretchChargedIds.has(agent.id)) stretchAllowance += 1
+        }
     let left = agentRowBudget() + stretchAllowance - present
     const boundary = Math.min(builtThrough, present - 1)
     let reached = boundary
@@ -364,7 +368,7 @@ export default function BotSidebar(props: {
         if (left > 0) left -= 1
         else if (at <= boundary && !overBudget) {
           overBudget = true
-          stretchAllowance += 1
+          stretchChargedIds.add(agent.id)
         } else return false
         mountedAgentIds.add(agent.id)
         reached = Math.max(reached, at)

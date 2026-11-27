@@ -580,6 +580,33 @@ describe("BotSidebar", () => {
     expect(names().slice(0, 2)).toEqual(["second-made", "first-made"])
   })
 
+  it("does not bank allowance for created agents that are deleted again", () => {
+    const many = Array.from({ length: 60 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const count = () => document.querySelectorAll(".bot-list .bot-row").length
+    expect(count()).toBe(16)
+    for (let i = 0; i < 10; i += 1) {
+      setOrder([agent(`churn-${i}`), ...many])
+      flush()
+      setOrder(many)
+      flush()
+    }
+    expect(count()).toBe(16)
+    // Unbuilt agents move ahead of the built ones: still one row at most.
+    setOrder([...many.slice(16, 40), ...many.slice(0, 16), ...many.slice(40)])
+    flush()
+    expect(count()).toBe(17)
+  })
+
   it("requests a section and agent placement in one action", () => {
     mocks.agentsAvailable = true
     mocks.createForAgent.mockResolvedValue({
