@@ -8093,6 +8093,12 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const pixelEmoteSessionId = () =>
     activeThreadId() ?? newThreadDraftAgentID() ?? MAIN_SESSION_ID
+  const pixelEmoteStreaming = () => {
+    if (pendingAgentThread()) return false
+    const kg = resolvedActiveKgID()
+    if (kg === undefined) return false
+    return isSessionStreaming(activeThreadId() ?? MAIN_SESSION_ID, kg)
+  }
   useDraftEmote({
     userId: () => authUser()?.uid,
     graphId: resolvedActiveKgID,
@@ -8103,12 +8109,9 @@ export default function SendMessage(props: SendMessageProps) {
       aiDataConsentAccepted() &&
       !accountTransitionMasked() &&
       !codeChromeActive() &&
+      !temporaryComposerActive() &&
       resolvedActiveKgID() !== undefined,
-    isStreaming: () => {
-      const kg = resolvedActiveKgID()
-      if (kg === undefined) return false
-      return isSessionStreaming(activeThreadId() ?? MAIN_SESSION_ID, kg)
-    },
+    isStreaming: pixelEmoteStreaming,
     composing: promptComposing,
     socketClient: chatSocket.client,
     socketStatus: chatSocket.status,
@@ -8810,10 +8813,7 @@ export default function SendMessage(props: SendMessageProps) {
               coreColor={activePixelStage().coreColor}
               composerFocused={isTextareaFocused()}
               draftText={composerText()}
-              isStreaming={isSessionStreaming(
-                activeThreadId() ?? MAIN_SESSION_ID,
-                resolvedActiveKgID()!
-              )}
+              isStreaming={pixelEmoteStreaming()}
               hasMessages={pixelCompanionHasMessages()}
             />
           </Show>

@@ -239,8 +239,10 @@ export function PixelCompanion(props: PixelCompanionProps) {
 
   // Hold the last turn emote for 7.5s after streaming finishes, then settle.
   // Live draft emotes (`phase === "draft"`) stay active for as long as the
-  // unsent draft text remains in the composer.
+  // unsent draft text remains in the composer, and must not restart an
+  // already-expired turn-emote hold when the draft is cleared.
   let holdTimer: ReturnType<typeof setTimeout> | undefined
+  let lastTurnHoldKey: string | undefined
   createEffect(
     () =>
       [
@@ -249,9 +251,13 @@ export function PixelCompanion(props: PixelCompanionProps) {
         props.isStreaming,
       ] as const,
     ([seq, phase, streaming]) => {
+      if (phase === "draft") return
+      const turnHoldKey = `${seq}:${streaming}`
+      if (turnHoldKey === lastTurnHoldKey) return
+      lastTurnHoldKey = turnHoldKey
       if (holdTimer !== undefined) clearTimeout(holdTimer)
       setServerHoldExpired(false)
-      if (!seq || streaming || phase === "draft") return
+      if (!seq || streaming) return
       holdTimer = setTimeout(() => setServerHoldExpired(true), 7500)
     }
   )

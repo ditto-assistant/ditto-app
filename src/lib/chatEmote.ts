@@ -231,11 +231,14 @@ export function applyChatEmoteEvent(
   if (parsed.phase === "draft") {
     const expected = activeDraftSeqByScope.get(key)
     if (!expected) return null
-    if (
-      options?.draftSeq !== undefined &&
-      options.draftSeq > 0 &&
-      options.draftSeq !== expected
-    ) {
+    const echoedDraftSeq =
+      raw !== null && typeof raw === "object" && !Array.isArray(raw)
+        ? (raw as Record<string, unknown>).draftSeq
+        : undefined
+    const draftSeq =
+      options?.draftSeq ??
+      (typeof echoedDraftSeq === "number" ? echoedDraftSeq : undefined)
+    if (draftSeq !== undefined && draftSeq > 0 && draftSeq !== expected) {
       return null
     }
     appliedDraftSeqByScope.set(key, expected)
