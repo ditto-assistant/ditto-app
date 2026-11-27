@@ -8091,12 +8091,13 @@ export default function SendMessage(props: SendMessageProps) {
     skipMemories: () => !memoryRecallEnabled(),
     memorySourceProviders,
   })
+  const pixelEmoteSessionId = () =>
+    activeThreadId() ?? newThreadDraftAgentID() ?? MAIN_SESSION_ID
   useDraftEmote({
     userId: () => authUser()?.uid,
     graphId: resolvedActiveKgID,
-    sessionId: () => activeThreadId() ?? MAIN_SESSION_ID,
-    agentId: () =>
-      activeThreadId() ?? newThreadDraftAgentID() ?? MAIN_SESSION_ID,
+    sessionId: pixelEmoteSessionId,
+    agentId: pixelEmoteSessionId,
     text: composerText,
     enabled: () =>
       aiDataConsentAccepted() &&
@@ -8801,7 +8802,7 @@ export default function SendMessage(props: SendMessageProps) {
           >
             <PixelCompanion
               graphId={resolvedActiveKgID()!}
-              sessionId={activeThreadId() ?? MAIN_SESSION_ID}
+              sessionId={pixelEmoteSessionId()}
               agentKey={activePixelStage().agentKey}
               shape={activePixelStage().shape}
               tint={activePixelStage().tint}

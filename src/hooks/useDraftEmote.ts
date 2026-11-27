@@ -88,7 +88,11 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
   let activeController: AbortController | undefined
   let lastClassifiedText = ""
   let latestText = ""
-  let prevScope: { graphId: string; sessionId: string } | null = null
+  let prevScope: {
+    graphId: string
+    sessionId: string
+    agentId: string
+  } | null = null
   let prevSocketStatus: ChatSocketStatus | null = null
   let pendingWS: {
     graphId: string
@@ -152,12 +156,12 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
         pendingWS = { graphId, sessionId, draftSeq, text: trimmed }
         return
       }
-      // Socket transitioned out of sendable state before status updated; do not
-      // mark the draft classified so the upcoming status/reconnect run retries.
-      return
+      // Socket transitioned out of sendable state before status updated; fall
+      // through to the REST fallback so the draft is not dropped while status
+      // remains "open".
     }
 
-    // Fallback path: socket is connecting/degraded/closed -> REST endpoint.
+    // Fallback path: socket is connecting/degraded/closed (or send rejected) -> REST endpoint.
     if (restEndpointUnsupported) return
     lastClassifiedText = trimmed
     pendingWS = null
@@ -172,6 +176,7 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
           if (code === 404 || code === 405) {
             restEndpointUnsupported = true
           }
+          if (lastClassifiedText === trimmed) lastClassifiedText = ""
           return
         }
         if (!result.ok?.decided || !result.ok.mood) return
@@ -189,6 +194,7 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
         )
       })
       .catch(() => {
+        if (lastClassifiedText === trimmed) lastClassifiedText = ""
         // Best-effort interactive polish; never disrupt typing.
       })
   }
@@ -237,18 +243,20 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
       const scopeChanged =
         prevScope !== null &&
         (prevScope.graphId !== (graphId ?? "") ||
-          prevScope.sessionId !== sessionId)
+          prevScope.sessionId !== sessionId ||
+          prevScope.agentId !== agentId)
 
       if (scopeChanged && prevScope) {
         clearTimers()
         abortInFlight()
         invalidateDraftEmote(prevScope.graphId, prevScope.sessionId)
         lastClassifiedText = ""
+        restEndpointUnsupported = false
         pendingWS = null
       }
 
       if (graphId !== undefined) {
-        prevScope = { graphId, sessionId }
+        prevScope = { graphId, sessionId, agentId }
       } else {
         prevScope = null
       }
@@ -280,9 +288,7 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
         if (graphId !== undefined) {
           invalidateDraftEmote(graphId, sessionId)
         }
-        if (isStreaming || trimmed.length === 0) {
-          lastClassifiedText = ""
-        }
+        lastClassifiedText = ""
         return
       }
 

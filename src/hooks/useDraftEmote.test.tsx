@@ -330,7 +330,7 @@ describe("useDraftEmote", () => {
     dispose()
   })
 
-  it("retries when sendDraftEmote rejects, when a socket drops before reply, and reads fresh socket state on maxWait", () => {
+  it("retries when sendDraftEmote rejects, when a socket drops before reply, and reads fresh socket state on maxWait", async () => {
     const sent: DraftEmoteInput[] = []
     let acceptSend = false
     const client = createMockSocketClient((input) => {
@@ -341,10 +341,16 @@ describe("useDraftEmote", () => {
     const [text, setText] = createSignal("")
     const [status, setStatus] = createSignal<ChatSocketStatus>("open")
     const [supportsWS, setSupportsWS] = createSignal(true)
-    const classifyREST = vi.fn(async () => ({
-      ok: { mood: "sad", phase: "draft", motion: "", decided: true },
-      err: null,
-    }))
+    const [enabled, setEnabled] = createSignal(true)
+    let failRest = true
+    const classifyREST = vi.fn(async () =>
+      failRest
+        ? { ok: null, err: { status: 503, message: "unavailable" } }
+        : {
+            ok: { mood: "sad", phase: "draft", motion: "", decided: true },
+            err: null,
+          }
+    )
 
     const dispose = createRoot((d) => {
       useDraftEmote({
@@ -352,7 +358,7 @@ describe("useDraftEmote", () => {
         graphId: () => "",
         sessionId: () => "main",
         text,
-        enabled: () => true,
+        enabled,
         isStreaming: () => false,
         socketClient: () => client,
         socketStatus: status,
@@ -363,14 +369,19 @@ describe("useDraftEmote", () => {
       return d
     })
 
-    // 1. sendDraftEmote returns false -> must NOT permanently dedupe.
+    // 1. sendDraftEmote returns false -> falls through to REST; REST error clears
+    //    dedupe so reconnect retries over WS.
     setText("I am feeling really down today")
     flush()
     vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
     expect(sent).toHaveLength(0)
+    expect(classifyREST).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    await Promise.resolve()
 
     // Socket reconnects -> unchanged draft retries and succeeds.
     acceptSend = true
+    failRest = false
     setStatus("connecting")
     flush()
     setStatus("open")
@@ -400,7 +411,16 @@ describe("useDraftEmote", () => {
     vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
     expect(sent).toHaveLength(2)
 
+    // Disable -> re-enable must clear dedupe and re-classify unchanged text.
+    setEnabled(false)
+    flush()
+    setEnabled(true)
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    expect(sent).toHaveLength(3)
+
     // 3. Socket opens mid-continuous typing -> maxWait uses live WS instead of stale REST.
+    classifyREST.mockClear()
     setStatus("connecting")
     setSupportsWS(false)
     flush()
@@ -425,7 +445,7 @@ describe("useDraftEmote", () => {
       vi.advanceTimersByTime(500)
     }
     expect(classifyREST).not.toHaveBeenCalled()
-    expect(sent).toHaveLength(3)
+    expect(sent).toHaveLength(4)
 
     dispose()
   })
