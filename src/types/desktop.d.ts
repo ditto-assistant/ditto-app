@@ -1,6 +1,6 @@
 import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
-export type DittoDesktopCommand = "new-chat" | "settings"
+export type DittoDesktopCommand = "new-chat" | "settings" | "find-in-page"
 
 export type DittoDesktopOpenExternalResult =
   | { ok: true }
@@ -104,6 +104,9 @@ export interface DittoDesktopBittensorAPI {
 }
 
 export interface DittoDesktopAPI {
+  onFindClosed?(callback: () => void): () => void
+  openFindInPage?(): Promise<{ ok: boolean }>
+  closeFindInPage?(): Promise<{ ok: boolean }>
   platform: "electron"
   bittensor?: DittoDesktopBittensorAPI
   capabilities?: DesktopCapabilitiesBridge

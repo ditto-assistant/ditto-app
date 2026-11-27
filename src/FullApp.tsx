@@ -10,6 +10,7 @@ import {
   Show,
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
+import DesktopFindInPage from "@/desktop/DesktopFindInPage"
 import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
 import AwayDigestController from "@/components/AwayDigestController"
@@ -766,6 +767,11 @@ const FullApp = () => {
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
+                              <Show
+                                when={!!window.dittoDesktop?.openFindInPage}
+                              >
+                                <DesktopFindInPage />
+                              </Show>
                               <Show
                                 when={
                                   window.dittoDesktop?.capabilities
