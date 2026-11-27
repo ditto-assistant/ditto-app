@@ -72,7 +72,15 @@ esac
     assert.match(both.stdout, /dispatched android-release\.yml/)
     assert.match(both.stdout, /dispatched ios-release\.yml/)
 
-    assert.doesNotMatch(run("valid", { attempt: "2" }).stdout, /dispatched/)
+    // A rerun never dispatches; it fails with the manual recovery commands.
+    const rerun = run("valid", { attempt: "2", ios: "true" })
+    assert.notEqual(rerun.status, 0)
+    assert.doesNotMatch(rerun.stdout, /dispatched/)
+    assert.match(
+      rerun.stdout,
+      /gh workflow run android-release\.yml .*ref=a{40}/
+    )
+    assert.match(rerun.stdout, /gh workflow run ios-release\.yml .*ref=a{40}/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

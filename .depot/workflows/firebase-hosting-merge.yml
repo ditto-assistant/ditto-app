@@ -335,10 +335,15 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
-          # A rerun must not enqueue second builds while the first are running.
+          # A rerun must not enqueue second builds while the first may still be
+          # running, so it never retries the dispatch. Fail visibly instead, with
+          # the commands that recover a missed one (each workflow's own gate
+          # refuses a version that already shipped).
           if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
-            echo "Skipping mobile dispatch on a workflow rerun."
-            exit 0
+            echo "::error::A rerun does not retry mobile dispatch. Dispatch any missed release by hand:"
+            echo "  gh workflow run android-release.yml -R $GITHUB_REPOSITORY --ref main -f ref=$GITHUB_SHA -f publish=true"
+            echo "  gh workflow run ios-release.yml -R $GITHUB_REPOSITORY --ref main -f ref=$GITHUB_SHA -f publish=true"
+            exit 1
           fi
           err="$RUNNER_TEMP/mobile-release-api-error"
           if ! tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha 2> "$err")"; then
