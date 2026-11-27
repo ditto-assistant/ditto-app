@@ -64,44 +64,72 @@ describe("semantic-release integration", () => {
     expect(releaseConfig.tagFormat).toBe("v${version}")
   })
 
-  it("deploys the newest tag and never lets the release block the deploy", () => {
-    const baselineIndex = deployWorkflow.indexOf("Establish release baseline")
-    const releaseIndex = deployWorkflow.indexOf(
-      "./node_modules/.bin/semantic-release"
-    )
-    const versionIndex = deployWorkflow.indexOf(
-      "Resolve version to deploy",
-      releaseIndex
-    )
+  it.each([
+    [".github", () => deployWorkflow, "runs-on: ubuntu-24.04"],
+    [".depot", () => depotDeployWorkflow, "runs-on: depot-ubuntu-24.04"],
+  ])(
+    "deploys the newest tag and never lets the %s release block the deploy",
+    (_copy, workflow, expectedReleaseRunner) => {
+      const source = workflow()
+      const baselineIndex = source.indexOf("Establish release baseline")
+      const releaseIndex = source.indexOf(
+        "./node_modules/.bin/semantic-release"
+      )
+      const versionIndex = source.indexOf(
+        "Resolve version to deploy",
+        releaseIndex
+      )
 
-    expect(baselineIndex).toBeGreaterThan(-1)
-    expect(releaseIndex).toBeGreaterThan(baselineIndex)
-    expect(versionIndex).toBeGreaterThan(releaseIndex)
-    expect(deployWorkflow.match(/continue-on-error: true/g)).toHaveLength(2)
-    expect(deployWorkflow).toContain("Report release failures")
-    expect(deployWorkflow).toContain('git push origin "v$package_version"')
-    expect(deployWorkflow).not.toMatch(/git push origin (main|HEAD)/)
-    expect(deployWorkflow).toContain(
-      "VITE_APP_VERSION: ${{ steps.version.outputs.version }}"
+      expect(baselineIndex).toBeGreaterThan(-1)
+      expect(releaseIndex).toBeGreaterThan(baselineIndex)
+      expect(versionIndex).toBeGreaterThan(releaseIndex)
+      expect(source.match(/continue-on-error: true/g)).toHaveLength(2)
+      expect(source).toContain("Report release failures")
+      expect(source).toContain('git push origin "v$package_version"')
+      expect(source).not.toMatch(/git push origin (main|HEAD)/)
+      expect(source).toContain(
+        "VITE_APP_VERSION: ${{ steps.version.outputs.version }}"
+      )
+      expect(source).toContain(
+        "VITE_GOOGLE_REDIRECT_HOSTS: ${{ vars.GOOGLE_REDIRECT_HOSTS }}"
+      )
+      expect(source).toContain(
+        "AUTH_CONSENT_ENABLED: ${{ vars.AUTH_CONSENT_ENABLED }}"
+      )
+      // A failed release job falls back to the newest tag, not package.json.
+      expect(source).toContain("RELEASED: ${{ needs.release.outputs.version }}")
+      // Both version steps resolve through the one script, which falls back to
+      // package.json explicitly and refuses an empty version
+      // (scripts/release/resolve-version.test.ts).
+      expect(
+        source.match(/bun scripts\/release\/resolve-version\.ts/g)
+      ).toHaveLength(2)
+      // The release job holds a contents:write token; it never runs on a
+      // persistent self-hosted machine.
+      const releaseJob = source.slice(
+        source.indexOf("  release:"),
+        source.indexOf("  build_and_deploy:")
+      )
+      expect(releaseJob).toContain(expectedReleaseRunner)
+      expect(releaseJob).not.toMatch(/runs-on: \[?self-hosted/)
+    }
+  )
+
+  it("warns when required Depot production variables are unset or malformed", () => {
+    const start = depotDeployWorkflow.indexOf(
+      "- name: Check production workflow variables"
     )
-    // A failed release job falls back to the newest tag, not package.json.
-    expect(deployWorkflow).toContain(
-      "RELEASED: ${{ needs.release.outputs.version }}"
+    const end = depotDeployWorkflow.indexOf(
+      "- run: bun install --frozen-lockfile",
+      start
     )
-    // Both version steps resolve through the one script, which falls back to
-    // package.json explicitly and refuses an empty version
-    // (scripts/release/resolve-version.test.ts).
-    expect(
-      deployWorkflow.match(/bun scripts\/release\/resolve-version\.ts/g)
-    ).toHaveLength(2)
-    // The release job holds a contents:write token; it never runs on a
-    // persistent self-hosted machine.
-    const releaseJob = deployWorkflow.slice(
-      deployWorkflow.indexOf("  release:"),
-      deployWorkflow.indexOf("  build_and_deploy:")
-    )
-    expect(releaseJob).toContain("runs-on: ubuntu-24.04")
-    expect(releaseJob).not.toMatch(/runs-on: \[?self-hosted/)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const guardStep = depotDeployWorkflow.slice(start, end)
+    expect(guardStep).toContain("Missing Depot variable")
+    expect(guardStep).toContain("Invalid Depot variable")
+    expect(guardStep).toContain("AUTH_CONSENT_ENABLED")
+    expect(guardStep).toContain("GOOGLE_REDIRECT_HOSTS")
   })
 
   it.each([
