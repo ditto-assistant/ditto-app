@@ -174,9 +174,11 @@ export function useDraftEmote(options: UseDraftEmoteOptions): void {
       if (
         disposed ||
         restEndpointUnsupported ||
-        statusCode === 404 ||
-        statusCode === 405 ||
-        statusCode === 429 ||
+        (statusCode !== undefined &&
+          statusCode >= 400 &&
+          statusCode < 500 &&
+          statusCode !== 408 &&
+          statusCode !== 425) ||
         trimmed !== latestText ||
         restRetryAttemptedForText === trimmed ||
         trailingTimer !== undefined

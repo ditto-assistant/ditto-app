@@ -15,6 +15,7 @@ import {
   DRAFT_EMOTE_MAX_WAIT_MS,
   useDraftEmote,
 } from "./useDraftEmote"
+import { DittoHTTPError } from "@/types/errors"
 
 function createMockSocketClient(onSend: (input: DraftEmoteInput) => boolean) {
   return {
@@ -493,6 +494,45 @@ describe("useDraftEmote", () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(calls).toBe(2)
+
+    dispose()
+  })
+
+  it("does not schedule a delayed retry for deterministic 4xx REST errors", async () => {
+    const classifyREST = vi.fn(async () => ({
+      ok: null,
+      err: new DittoHTTPError(403, "forbidden"),
+    }))
+    const [text, setText] = createSignal("")
+
+    const dispose = createRoot((d) => {
+      useDraftEmote({
+        userId: () => "user-1",
+        graphId: () => "graph-1",
+        sessionId: () => "main",
+        text,
+        enabled: () => true,
+        isStreaming: () => false,
+        socketClient: () => null,
+        socketStatus: () => "degraded",
+        socketSupportsDraftEmote: () => false,
+        classifyREST:
+          classifyREST as unknown as typeof import("@/api/userDrafts").classifyAgentDraftEmote,
+      })
+      return d
+    })
+
+    setText("I am feeling quite sad right now")
+    flush()
+    vi.advanceTimersByTime(DRAFT_EMOTE_DEBOUNCE_MS)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(classifyREST).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(DRAFT_EMOTE_MAX_WAIT_MS * 2)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(classifyREST).toHaveBeenCalledTimes(1)
 
     dispose()
   })
