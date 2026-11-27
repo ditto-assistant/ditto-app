@@ -342,7 +342,12 @@ jobs:
           if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
             echo "::error::A rerun does not retry mobile dispatch. Dispatch any missed release by hand:"
             echo "  gh workflow run android-release.yml -R $GITHUB_REPOSITORY --ref main -f ref=$GITHUB_SHA -f publish=true"
-            echo "  gh workflow run ios-release.yml -R $GITHUB_REPOSITORY --ref main -f ref=$GITHUB_SHA -f publish=true"
+            if [ "$IOS_AUTOMATIC" = true ]; then
+              echo "  gh workflow run ios-release.yml -R $GITHUB_REPOSITORY --ref main -f ref=$GITHUB_SHA -f publish=true"
+            else
+              # The switches are read now, not as they were on attempt 1.
+              echo "  (Automatic iOS releases are currently off. If they were on for attempt 1, check whether ios-release.yml was dispatched before recovering it by hand.)"
+            fi
             exit 1
           fi
           err="$RUNNER_TEMP/mobile-release-api-error"

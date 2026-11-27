@@ -81,6 +81,15 @@ esac
       /gh workflow run android-release\.yml .*ref=a{40}/
     )
     assert.match(rerun.stdout, /gh workflow run ios-release\.yml .*ref=a{40}/)
+
+    // With automatic iOS releases off now, the recovery text must not offer
+    // a TestFlight publish, nor claim what attempt 1 did.
+    const rerunNoIos = run("valid", { attempt: "2", ios: "false" })
+    assert.notEqual(rerunNoIos.status, 0)
+    assert.match(rerunNoIos.stdout, /gh workflow run android-release\.yml/)
+    assert.doesNotMatch(rerunNoIos.stdout, /gh workflow run ios-release\.yml/)
+    assert.match(rerunNoIos.stdout, /Automatic iOS releases are currently off/)
+    assert.doesNotMatch(rerunNoIos.stdout, /never dispatched/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
