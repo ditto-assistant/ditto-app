@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   calendarDaysBetween,
+  compactChatTime,
   chatTimeDistance,
   formatChatDayLabel,
   formatChatTimeDistance,
@@ -136,5 +137,35 @@ describe("calendar helpers", () => {
   it("keys a day in local time and rejects unusable timestamps", () => {
     expect(localDayKey(at(2026, 3, 7, 23, 30))).toBe("2026-03-07")
     expect(localDayKey(Number.POSITIVE_INFINITY)).toBe("")
+  })
+})
+
+describe("compactChatTime", () => {
+  const compact = (value: number) =>
+    compactChatTime(value, NOW, t as never, "en-US")
+
+  it("reads like a messaging app's chat list", () => {
+    expect(compact(NOW - 20_000)).toBe("now")
+    expect(compact(at(2026, 10, 3, 14, 55))).toBe("5m")
+    expect(compact(at(2026, 10, 3, 12, 0))).toBe("3h")
+    expect(compact(at(2026, 9, 30, 9, 0))).toBe("Wed")
+    expect(compact(at(2026, 9, 2, 9, 0))).toBe("Sep 2")
+    expect(compact(at(2025, 9, 2, 9, 0))).toBe("Sep 2, 25")
+  })
+
+  it("keeps a short gap across midnight in hours", () => {
+    const justAfterMidnight = at(2026, 10, 3, 0, 30)
+    expect(
+      compactChatTime(
+        at(2026, 10, 2, 23, 0),
+        justAfterMidnight,
+        t as never,
+        "en-US"
+      )
+    ).toBe("1h")
+  })
+
+  it("never shows a time for a timestamp it cannot read", () => {
+    expect(compact(Number.NaN)).toBe("")
   })
 })

@@ -43,7 +43,7 @@ import {
 import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { msg, T, useAppLocale, useT } from "@/i18n"
-import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
+import { compactChatTime, formatChatTimeDistance } from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
 import {
   isDittoCodeSession,
@@ -149,8 +149,16 @@ const AGENT_ROW_SLICE_MAX = 48
  * started on purpose from the agent's ··· menu, and its full history is in the
  * same menu. Messaging apps and coding clients are in the launcher, not here.
  */
-export default function BotSidebar(props: { onNavigate?: () => void }) {
+export default function BotSidebar(props: {
+  onNavigate?: () => void
+  /**
+   * The phone home screen (option A inbox): Ditto and every agent show their
+   * newest message and when it arrived, like a messaging app's chat list.
+   */
+  mobile?: boolean
+}) {
   const t = useT()
+  const { locale } = useAppLocale()
   const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
@@ -323,26 +331,55 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // Rows are kept by agent id, not position: the directory reorders by
   // activity, and a positional slice would swap a built row out for a new
   // one when an agent moves up while the list is still filling in. New rows
-  // fill whatever budget is left, in directory order.
+  // fill whatever budget is left, in directory order. A new agent that sorts
+  // inside the stretch already built (one just created, or one that just
+  // moved up) is always built: otherwise it would be missing from the list
+  // the reader is looking at until they scrolled to the end of it. The
+  // stretch only grows as rows are built, so a built row moving down does
+  // not pull every row above its new place in at once. Stretch rows still
+  // spend the slice budget; past it, one per pass may be built (and is added
+  // to an allowance, so the next new agent is not crowded out by it), which
+  // keeps a large reorder from mounting the whole stretch in one frame. The
+  // allowance counts only such rows still in the directory, so creating and
+  // deleting agents, or switching Space, cannot inflate it.
   const mountedAgentIds = new Set<string>()
+  const stretchChargedIds = new Set<string>()
+  let builtThrough = -1
   const mountedGroups = createMemo(() => {
     const groups = groupedAgents()
-    let left = agentRowBudget()
+    let present = 0
+    let stretchAllowance = 0
     for (const group of groups)
       for (const agent of group.agents)
-        if (mountedAgentIds.has(agent.id)) left -= 1
-    return groups.map((group) => {
+        if (mountedAgentIds.has(agent.id)) {
+          present += 1
+          if (stretchChargedIds.has(agent.id)) stretchAllowance += 1
+        }
+    let left = agentRowBudget() + stretchAllowance - present
+    const boundary = Math.min(builtThrough, present - 1)
+    let reached = boundary
+    let overBudget = false
+    let position = 0
+    const result = groups.map((group) => {
       const agents = group.agents.filter((agent) => {
+        const at = position
+        position += 1
         if (mountedAgentIds.has(agent.id)) return true
-        if (left <= 0) return false
-        left -= 1
+        if (left > 0) left -= 1
+        else if (at <= boundary && !overBudget) {
+          overBudget = true
+          stretchChargedIds.add(agent.id)
+        } else return false
         mountedAgentIds.add(agent.id)
+        reached = Math.max(reached, at)
         return true
       })
       return agents.length === group.agents.length
         ? group
         : { ...group, agents }
     })
+    builtThrough = reached
+    return result
   })
   const [editingSection, setEditingSection] = createSignal("")
   const [sectionName, setSectionName] = createSignal("")
@@ -643,6 +680,19 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       ? t(msg("{{count}} chats"), { count: agent.threadCount })
       : "")
   const unreadOf = (agent: ChatAgent): number => agent.unreadMessages ?? 0
+  // When the newest message arrived ("2m", "Tue"); home rows only. A
+  // half-minute clock keeps "now" and "5m" moving while home stays open.
+  const [clockNow, setClockNow] = createSignal(Date.now())
+  if (props.mobile) {
+    const timer = setInterval(() => setClockNow(Date.now()), 30_000)
+    onCleanup(() => clearInterval(timer))
+  }
+  const lastMessageTime = (agent: ChatAgent): string => {
+    if (!props.mobile) return ""
+    const at = agent.lastMessage?.at?.getTime()
+    if (at === undefined || !Number.isFinite(at)) return ""
+    return compactChatTime(at, clockNow(), t, locale())
+  }
   const needsYouOf = (agent: ChatAgent): number => agent.pendingApprovals ?? 0
 
   // An agent waiting on a decision outranks unread replies: it cannot go on
@@ -852,7 +902,17 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     />
                     <span class="bot-primary__copy">
                       <span class="bot-primary__name">{agentName(main())}</span>
+                      <Show when={props.mobile && lastMessageLine(main())}>
+                        <span class="bot-row__subtitle">
+                          {lastMessageLine(main())}
+                        </span>
+                      </Show>
                     </span>
+                    <Show when={lastMessageTime(main())}>
+                      <span class="bot-row__time">
+                        {lastMessageTime(main())}
+                      </span>
+                    </Show>
                     <NeedsYou agent={main()} />
                     <UnreadCount agent={main()} />
                     <Show when={isThreadStreaming(mainThreadOf(main()))}>
@@ -1113,6 +1173,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                   </span>
                                 </Show>
                               </span>
+                              <Show when={lastMessageTime(agent())}>
+                                <span class="bot-row__time">
+                                  {lastMessageTime(agent())}
+                                </span>
+                              </Show>
                               <NeedsYou agent={agent()} />
                               <UnreadCount agent={agent()} />
                               <Show

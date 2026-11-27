@@ -272,6 +272,7 @@ export default function HomeScreen() {
     <>
       <FilesDirectoryProvider>
         <Shell
+          landOnMobileHome
           chatFeed={
             <div class="flex h-full min-h-0 flex-col">
               {/* Each one links to /onboarding, out of the setup chat:

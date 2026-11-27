@@ -4,6 +4,7 @@ import {
   setSecretFormRequest,
 } from "@/lib/secretFormRequest"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   pendingAgentThread,
@@ -23,6 +24,7 @@ import {
   rearmBrowserAutoOpen,
   requestAgentTasks,
   requestArchive,
+  requestAutomations,
   requestBrowser,
   requestedBrowserSession,
   requestedFilesNavigation,
@@ -755,4 +757,46 @@ describe("useHomeScreen requested browser session lifecycle", () => {
     closeBrowser()
     flush()
   })
+})
+
+it.each([true, false])(
+  "announces a guard-deferred navigation only once it is approved (approved: %s, DITTO-3169)",
+  async (allowed) => {
+    requestFiles()
+    flush()
+    let resolve!: (value: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => pending,
+    })
+    try {
+      const before = surfaceNavigationRequests()
+      requestMemories()
+      flush()
+      // Waiting on the editor: nothing has navigated yet.
+      expect(surfaceNavigationRequests()).toBe(before)
+      resolve(allowed)
+      await pending
+      await Promise.resolve()
+      flush()
+      expect(mainSurface()).toBe(allowed ? "memories" : "files")
+      expect(surfaceNavigationRequests()).toBe(before + (allowed ? 1 : 0))
+    } finally {
+      unregister()
+    }
+  }
+)
+
+it.each([
+  ["Workflows", () => requestAutomations()],
+  ["Settings → Friends", () => requestSettings("friends" as never)],
+  ["Settings → Archive", () => requestSettings("archived" as never)],
+])("announces a composite command once: %s", (_label, open) => {
+  const before = surfaceNavigationRequests()
+  open()
+  flush()
+  expect(surfaceNavigationRequests()).toBe(before + 1)
 })

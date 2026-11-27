@@ -493,6 +493,120 @@ describe("BotSidebar", () => {
     ).toEqual(order().map((a) => a.name))
   })
 
+  it("shows an agent created above the built rows without waiting for a scroll", () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const names = () =>
+      [...document.querySelectorAll(".bot-list .bot-row__name")].map(
+        (el) => el.textContent
+      )
+    expect(names()).toEqual(many.slice(0, 16).map((a) => a.name))
+    // Creating an agent puts it first while the first screenful is in use.
+    setOrder([agent("just-made"), ...many])
+    flush()
+    expect(names()[0]).toBe("just-made")
+    expect(names().slice(1)).toEqual(many.slice(0, 16).map((a) => a.name))
+  })
+
+  it("keeps building a slice at a time when a built row moves far down", () => {
+    const many = Array.from({ length: 200 }, (_, i) =>
+      agent(`agent-${String(i).padStart(3, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const count = () => document.querySelectorAll(".bot-list .bot-row").length
+    expect(count()).toBe(16)
+    // A built agent goes quiet and sinks below every unbuilt one.
+    setOrder([...many.slice(1), many[0]])
+    flush()
+    expect(count()).toBeLessThanOrEqual(17)
+  })
+
+  it("builds at most one stretch row past budget when unbuilt agents move above built ones", () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const count = () => document.querySelectorAll(".bot-list .bot-row").length
+    expect(count()).toBe(16)
+    // A refetch puts sixteen unbuilt agents ahead of every built one.
+    setOrder([...many.slice(16, 32), ...many.slice(0, 16), ...many.slice(32)])
+    flush()
+    expect(count()).toBe(17)
+  })
+
+  it("shows two agents created one after another without a scroll", () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const names = () =>
+      [...document.querySelectorAll(".bot-list .bot-row__name")].map(
+        (el) => el.textContent
+      )
+    setOrder([agent("first-made"), ...many])
+    flush()
+    setOrder([agent("second-made"), agent("first-made"), ...many])
+    flush()
+    expect(names().slice(0, 2)).toEqual(["second-made", "first-made"])
+  })
+
+  it("does not bank allowance for created agents that are deleted again", () => {
+    const many = Array.from({ length: 60 }, (_, i) =>
+      agent(`agent-${String(i).padStart(2, "0")}`)
+    )
+    const main = agent("main", {
+      kind: "main",
+      name: "Main Ditto",
+      mainThreadId: "",
+    })
+    const [order, setOrder] = createSignal(many)
+    mocks.agents = () => [main, ...order()]
+    render(() => <BotSidebar />)
+    const count = () => document.querySelectorAll(".bot-list .bot-row").length
+    expect(count()).toBe(16)
+    for (let i = 0; i < 10; i += 1) {
+      setOrder([agent(`churn-${i}`), ...many])
+      flush()
+      setOrder(many)
+      flush()
+    }
+    expect(count()).toBe(16)
+    // Unbuilt agents move ahead of the built ones: still one row at most.
+    setOrder([...many.slice(16, 40), ...many.slice(0, 16), ...many.slice(40)])
+    flush()
+    expect(count()).toBe(17)
+  })
+
   it("requests a section and agent placement in one action", () => {
     mocks.agentsAvailable = true
     mocks.createForAgent.mockResolvedValue({
@@ -1482,6 +1596,51 @@ describe("BotSidebar", () => {
     expect(screen.getByLabelText("120 unread messages")).toHaveTextContent(
       "99+"
     )
+  })
+
+  it("gives phone-home rows a compact time that advances while home stays open", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    try {
+      vi.setSystemTime(new Date("2026-10-30T10:00:20Z"))
+      mocks.agents = () => [
+        agent("ops", {
+          name: "Ops agent",
+          lastMessage: {
+            at: new Date("2026-10-30T10:00:00Z"),
+            threadId: "ops-main",
+            text: "Deploy finished",
+            senderName: "",
+            fromSelf: false,
+          },
+        }),
+      ]
+      render(() => <BotSidebar mobile />)
+      const ops = screen.getByText("Deploy finished").closest("button")!
+      expect(ops.querySelector(".bot-row__time")).toHaveTextContent("now")
+      // No refetch, no new message: only time passes.
+      vi.advanceTimersByTime(5 * 60 * 1000)
+      flush()
+      expect(ops.querySelector(".bot-row__time")).toHaveTextContent("5m")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps the desktop pane free of row times", () => {
+    mocks.agents = () => [
+      agent("ops", {
+        name: "Ops agent",
+        lastMessage: {
+          at: new Date("2026-10-30T10:00:00Z"),
+          threadId: "ops-main",
+          text: "Deploy finished",
+          senderName: "",
+          fromSelf: false,
+        },
+      }),
+    ]
+    render(() => <BotSidebar />)
+    expect(document.querySelector(".bot-row__time")).toBeNull()
   })
 
   it("marks an agent waiting on your approval apart from unread replies", () => {

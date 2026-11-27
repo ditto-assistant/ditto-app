@@ -1454,7 +1454,9 @@ html .product-shell.studio-shell .settings-header-trigger {
 }
 @media (max-width: 1023px) {
   .studio-shell.product-shell {
-    --app-mobile-sidebar-reveal-width: min(280px, calc(100vw - 48px));
+    /* Phones have no left drawer: the agents list is the home screen and
+       fills the viewport (it slides in like a navigation pop). */
+    --app-mobile-sidebar-reveal-width: 100vw;
     --app-mobile-sidebar-stage-scale: 1;
   }
   .studio-shell.product-shell .shell-stage,
@@ -1467,8 +1469,7 @@ html .product-shell.studio-shell .settings-header-trigger {
     z-index: 100;
     position: absolute;
     inset: 0;
-    background: rgb(16 24 18 / 35%);
-    transition: background-color 240ms ease;
+    background: transparent;
   }
   .studio-shell .studio-mobile-overlay.is-closing {
     background: transparent;
@@ -1483,9 +1484,8 @@ html .product-shell.studio-shell .settings-header-trigger {
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-right: 1px solid var(--app-line);
     border-radius: 0;
-    background: var(--app-studio-sidebar, var(--app-raised));
+    background: var(--app-canvas, var(--app-studio-sidebar, var(--app-raised)));
     transform: translateX(var(--app-mobile-sidebar-drag-offset, 0px));
     transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
     animation: none;

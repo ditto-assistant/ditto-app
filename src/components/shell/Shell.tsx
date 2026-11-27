@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-solid"
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
@@ -19,6 +20,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
 import QuickSearch from "@/components/QuickSearch"
@@ -63,6 +65,7 @@ import { installNativeKeyboardMotion } from "@/lib/nativeKeyboardMotion"
 import { track } from "@/lib/analytics"
 import { LiveModeHeaderButton } from "@/components/live/LiveModeDock"
 import { useThreads } from "@/hooks/useThreads"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 import { chatHeaderTitle } from "./chatHeaderTitle"
 import { closeContextPane, toggleContextPane } from "./contextPaneNavigation"
 import { requestChatSearch } from "./chatSearchRequest"
@@ -153,6 +156,11 @@ const DesktopChatSync = lazy(() =>
 )
 
 interface ShellProps {
+  /**
+   * Phones open on the agents list when launched at the app root. The app
+   * screen opts in; embedded/test shells keep showing their chat.
+   */
+  landOnMobileHome?: boolean
   chatFeed: JSX.Element
 }
 
@@ -201,13 +209,14 @@ export default function Shell(props: ShellProps) {
   const [quickSearchChatsOnly, setQuickSearchChatsOnly] = createSignal(false)
   const openQuickSearch = (
     entry: "keyboard_shortcut" | "sidebar" | "header",
-    chatsOnly = false
+    chatsOnly = false,
+    query?: string
   ): void => {
     // Search is navigation; it waits with the rest of it during onboarding.
     if (!chrome.shows("navigation")) return
     if (
       rightSidebarOpen() &&
-      deferSurfaceLeave(() => openQuickSearch(entry, chatsOnly))
+      deferSurfaceLeave(() => openQuickSearch(entry, chatsOnly, query))
     )
       return
     setRightSidebarOpen(false)
@@ -236,6 +245,12 @@ export default function Shell(props: ShellProps) {
       ".quick-search.is-header input"
     )
     input?.focus({ preventScroll: true })
+    if (input && query?.trim()) {
+      // Carry the term over through the field's own input handler, so the
+      // palette searches exactly as if it had been typed there.
+      input.value = query
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    }
     if (input) restoreFocusAfterModalClose(input)
   }
   const dismissQuickSearch = (): void => {
@@ -313,6 +328,29 @@ export default function Shell(props: ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
+  // Home covers the stage on phones: any explicit navigation (a
+  // notification, live action, quick search, or home's own taps) brings its
+  // destination forward. See surfaceNavigation for why this is not inferred
+  // from the active thread.
+  createEffect(surfaceNavigationRequests, (count, previous) => {
+    if (previous === undefined || count === previous) return
+    if (!isDesktop() && sidebarOpen()) closeSidebar()
+  })
+  // Phones land on the agents list, not on a chat: a cold launch at the app
+  // root (no thread in the URL) opens home. Deep links keep their chat.
+  let mobileHomeLanded = false
+  createEffect(
+    () => [isDesktop(), sidebarShown()] as const,
+    ([desktop, shown]) => {
+      if (!props.landOnMobileHome || mobileHomeLanded || desktop || !shown)
+        return
+      mobileHomeLanded = true
+      // Someone who already opened something while the app loaded stays
+      // there; home must not pop over it.
+      if (untrack(surfaceNavigationRequests) > 0) return
+      if (isMobileHomePath(window.location.pathname)) openSidebar()
+    }
+  )
   // Context belongs to the conversation, including an editor opened from it.
   // Surface coordinator leave guards run before any destination change.
   const conversationSurface = (): boolean =>
@@ -742,7 +780,13 @@ export default function Shell(props: ShellProps) {
       value={{
         openSidebar,
         sidebarOpen,
-        openQuickSearch: () => openQuickSearch("sidebar"),
+        // Also bound straight to onClick, so a click event can arrive here.
+        openQuickSearch: (query?: unknown) =>
+          openQuickSearch(
+            "sidebar",
+            false,
+            typeof query === "string" ? query : undefined
+          ),
         contactContext,
         setContactContext,
       }}
@@ -1514,7 +1558,13 @@ function ShellHeader(props: {
                 : shellNavigation.openSidebar(event.currentTarget)
             }
           >
-            <BrandIcon name="sidebar" />
+            {/* Phones: the agents list is home, so this is a way back to it. */}
+            <Show
+              when={!props.isDesktop}
+              fallback={<BrandIcon name="sidebar" />}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Show>
           </button>
         </Show>
         <div class="studio-breadcrumbs">
@@ -1641,6 +1691,12 @@ function ShellHeader(props: {
     </header>
   )
 }
+/** The app root and the bare Main chat path open on the agents home. */
+export function isMobileHomePath(pathname: string): boolean {
+  const path = pathname.replace(/\/+$/, "") || "/"
+  return path === "/" || path === "/chat" || path === "/chats"
+}
+
 function MobileSidebar(props: { onClose: () => void; open: boolean }) {
   const t = useT()
   let panelRef: HTMLDivElement | undefined

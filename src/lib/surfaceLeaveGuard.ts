@@ -1,3 +1,5 @@
+import { carryNavigationCommand } from "@/lib/surfaceNavigation"
+
 /** A mounted editor may finish a draft before a signal-based destination change. */
 interface SurfaceLeaveGuard {
   shouldBlock: () => boolean
@@ -72,11 +74,15 @@ export function deferSurfaceLeave(action: () => void): boolean {
   if (replaying) return false
   if (pending) {
     // A later destination replaces the old intent while the same saves finish.
-    pending.intent = action
+    pending.intent = carryNavigationCommand(action)
     return true
   }
   if (![...registrations].some((guard) => guard.shouldBlock())) return false
-  const transaction: LeaveTransaction = { intent: action, approved: new Set() }
+  // A deferred navigation command announces when (and only if) it replays.
+  const transaction: LeaveTransaction = {
+    intent: carryNavigationCommand(action),
+    approved: new Set(),
+  }
   pending = transaction
   void finishLeave(transaction)
   return true
