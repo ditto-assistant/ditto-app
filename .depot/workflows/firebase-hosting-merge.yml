@@ -6,8 +6,10 @@
 # manual dispatch only, so the two never both deploy one commit.
 #
 # GitHub workflows that listen for "Deploy to Firebase Hosting on merge" via
-# workflow_run (release-notes, android-release, ios-release) do not see Depot
-# runs; dispatch them by hand while GitHub Actions is out of budget.
+# workflow_run do not see Depot runs. mobile_release below dispatches
+# android-release and ios-release for each new release; release-notes falls
+# back to its two-hourly schedule. All of them still run on GitHub-hosted
+# runners, so they start only once GitHub Actions has budget again.
 
 name: Deploy to Firebase Hosting on merge (Depot)
 on:
@@ -54,6 +56,9 @@ permissions:
 
 jobs:
   release:
+    # Only main is deployed: a manual dispatch may pick any ref, and neither
+    # the release nor the live deploy may run for an unreviewed branch.
+    if: ${{ github.ref == 'refs/heads/main' }}
     # Tag-based semantic-release: cuts a vX.Y.Z tag + GitHub Release from the
     # conventional-commit headers merged to main. It never pushes to main (the
     # org ruleset requires reviewed PRs), and tags created with GITHUB_TOKEN do
@@ -237,7 +242,7 @@ jobs:
     needs: release
     # Deploy even when the release job failed; the version step below then
     # finds the newest tag itself.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     # Bounds a hung install, build or deploy so it cannot hold the
     # firebase-hosting-live slot until GitHub's six-hour default.
     timeout-minutes: 30
@@ -300,9 +305,68 @@ jobs:
           AUTH_CONSENT_ENABLED: ${{ vars.AUTH_CONSENT_ENABLED }}
         run: bun scripts/auth/configure-hosting-redirects.ts firebase.json
 
-      - uses: omniaura/firebase-action-hosting-deploy@v1
+      - uses: omniaura/firebase-action-hosting-deploy@669b2fdca5cbb93da69aefedf2f49818d7cf8fce # v1.1.2
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           channelId: live
           projectId: ditto-app-dev
+
+  mobile_release:
+    # android-release.yml and ios-release.yml start on the GitHub copy's
+    # workflow_run, which a Depot run never produces. Dispatch them instead,
+    # once the deploy has finished (as workflow_run did, whatever its result),
+    # and only for a commit that received a published semantic release. Their
+    # own gates still refuse to publish a version that already shipped.
+    needs: [release, build_and_deploy]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release.result == 'success' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch the Android and iOS builds for a new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+          # The same switches ios-release.yml checks on its automatic path.
+          IOS_AUTOMATIC: ${{ vars.IOS_RELEASE_ENABLED == 'true' && vars.IOS_TESTFLIGHT_UPLOAD_ENABLED == 'true' && vars.IOS_AUTOMATIC_RELEASE_ENABLED == 'true' }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          # A rerun must not enqueue second builds while the first are running.
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            echo "Skipping mobile dispatch on a workflow rerun."
+            exit 0
+          fi
+          err="$RUNNER_TEMP/mobile-release-api-error"
+          if ! tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha 2> "$err")"; then
+            if grep -q 'HTTP 404' "$err"; then
+              echo "No semantic release tag for this commit."
+              exit 0
+            fi
+            cat "$err" >&2
+            exit 1
+          fi
+          if [ "$tag_sha" != "$GITHUB_SHA" ]; then
+            echo "No semantic release for this commit."
+            exit 0
+          fi
+          if ! release_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq 'select(.draft == false and .prerelease == false) | .tag_name' 2> "$err")"; then
+            if grep -q 'HTTP 404' "$err"; then
+              echo "No published GitHub Release for v$VERSION."
+              exit 0
+            fi
+            cat "$err" >&2
+            exit 1
+          fi
+          [ "$release_tag" = "v$VERSION" ] || { echo "No published stable release for v$VERSION."; exit 0; }
+          gh workflow run android-release.yml -R "$GITHUB_REPOSITORY" --ref main \
+            -f ref="$GITHUB_SHA" -f publish=true
+          if [ "$IOS_AUTOMATIC" = true ]; then
+            gh workflow run ios-release.yml -R "$GITHUB_REPOSITORY" --ref main \
+              -f ref="$GITHUB_SHA" -f publish=true
+          else
+            echo "Automatic iOS releases are off; not dispatching ios-release.yml."
+          fi

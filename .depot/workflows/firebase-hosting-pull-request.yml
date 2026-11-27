@@ -288,7 +288,7 @@ jobs:
         if: github.event.pull_request.base.ref == 'v2'
         run: cp firebase.v2.json firebase.json
 
-      - uses: omniaura/firebase-action-hosting-deploy@v1
+      - uses: omniaura/firebase-action-hosting-deploy@669b2fdca5cbb93da69aefedf2f49818d7cf8fce # v1.1.2
         id: firebase_deploy
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}

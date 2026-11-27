@@ -37,7 +37,8 @@ The production web deploy also runs on Depot
 stopped starting once the organisation's Actions budget ran out. The GitHub copy
 (`.github/workflows/firebase-hosting-merge.yml`) is kept for manual dispatch only;
 never give both a push trigger. GitHub workflows that wait on its `workflow_run`
-(release notes, Android, iOS) do not see Depot runs, so dispatch them by hand.
+do not see Depot runs: the Depot job `mobile_release` dispatches the Android and
+iOS releases for each new release, and release notes catch up on their schedule.
 The daily orphan sweep remains on GitHub.
 
 ### Deployment gate
