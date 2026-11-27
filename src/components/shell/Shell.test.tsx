@@ -1270,6 +1270,26 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toBe(main)
   })
 
+  it("steps the phone home aside when a surface opens from elsewhere", async () => {
+    // A notification, deep link or live action can change the surface while
+    // home covers the stage; the destination must come forward, not open
+    // hidden behind home (DITTO-3169).
+    setIsDesktop(false)
+    setMainSurface("chat")
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    const header = document.querySelector<HTMLElement>(".shell-header")!
+    await fireEvent.click(
+      within(header).getByRole("button", { name: "Open app menu" })
+    )
+    expect(
+      await screen.findByRole("dialog", { name: "App menu" })
+    ).toBeInTheDocument()
+    setMainSurface("files")
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+    )
+  })
+
   it("hands mobile sidebar search to the header without stealing input focus", async () => {
     setIsDesktop(false)
     flush()

@@ -326,6 +326,20 @@ export default function Shell(props: ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
+  // Home covers the stage on phones. A chat or surface opened from anywhere
+  // but home itself (a notification, a deep link, quick search, a simulator
+  // or live action) must come forward, not open hidden behind it.
+  const shellThreads = useThreads()
+  let lastDestination: string | null = null
+  createEffect(
+    () => `${mainSurface()}\u0000${shellThreads.activeThreadId() ?? ""}`,
+    (destination) => {
+      const previous = lastDestination
+      lastDestination = destination
+      if (previous === null || previous === destination) return
+      if (!isDesktop() && sidebarOpen()) closeSidebar()
+    }
+  )
   // Phones land on the agents list, not on a chat: a cold launch at the app
   // root (no thread in the URL) opens home. Deep links keep their chat.
   let mobileHomeLanded = false

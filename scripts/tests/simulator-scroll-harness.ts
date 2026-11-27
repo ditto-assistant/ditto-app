@@ -7641,15 +7641,9 @@ async function main() {
         // scroll-to-bottom that overrode the send-time prompt lift.
         id: "new-chat-send-lifts-prompt-to-top",
         run: async () => {
-          if (viewport.id === "desktop") {
-            await page.keyboard.press("Alt+n")
-          } else {
-            await openMobileAppMenu(page)
-            await page
-              .getByRole("dialog", { name: "App menu", exact: true })
-              .getByRole("button", { name: "New chat", exact: true })
-              .click()
-          }
+          // The phone home has no New chat button (DITTO-3169); the shortcut
+          // reaches the same openNewChat on every viewport.
+          await page.keyboard.press("Alt+n")
           await page
             .getByRole("region", { name: "Chats home" })
             .waitFor({ state: "visible", timeout: 15_000 })
