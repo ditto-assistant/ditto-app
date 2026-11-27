@@ -36,14 +36,19 @@ function runCommand<R>(run: () => R): R {
   const outermost = depth === 0
   if (outermost) deferredInCommand = false
   depth += 1
+  // A command that throws never navigated, so it must not announce.
+  let completed = false
   try {
-    return run()
+    const result = run()
+    completed = true
+    return result
   } finally {
     depth -= 1
     if (outermost) {
       const deferred = deferredInCommand
       deferredInCommand = false
-      if (!deferred && quiet === 0) setRequests((count) => count + 1)
+      if (completed && !deferred && quiet === 0)
+        setRequests((count) => count + 1)
     }
   }
 }
