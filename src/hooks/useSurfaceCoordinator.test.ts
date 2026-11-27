@@ -16,6 +16,7 @@ import {
   showCards,
 } from "@/components/files/cardSurfaceState"
 import { setSettingsHeld } from "@/lib/settingsHold"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 
 const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
@@ -88,6 +89,40 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 
 describe("useSurfaceCoordinator", () => {
+  it("announces each navigation command, even to the current destination, but not URL syncing", () => {
+    // The phone home steps aside on these (DITTO-3169).
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      const start = surfaceNavigationRequests()
+      runWithOwner(null, () => surfaces.openThread("chat-1"))
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 1)
+      runWithOwner(null, () => surfaces.openThread("chat-1"))
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 2)
+      runWithOwner(null, () => surfaces.openSettings())
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 3)
+      // The address bar being mirrored (first load, back/forward) is not a
+      // command, or it would cancel the cold-start landing on home.
+      runWithOwner(null, () =>
+        surfaces.applyView({
+          surface: "chat",
+          threadId: "chat-2",
+          settingsTab: null,
+          memoriesTab: null,
+        })
+      )
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 3)
+      dispose()
+    })
+  })
+
   it("routes the sidebar Back action through the settings return command", () => {
     createRoot((dispose) => {
       runWithOwner(null, () => {

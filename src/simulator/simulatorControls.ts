@@ -4,6 +4,7 @@ import {
   type ConnectorMessagesPage,
 } from "@/api/connectors"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
 import {
   type RehearsalOutcome,
   setSimulatorRehearsalScript,
@@ -566,16 +567,19 @@ export function installSimulatorControls(
       clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
+      announceSurfaceNavigation()
     },
     openMainThread: () => {
       clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(null)
+      announceSurfaceNavigation()
     },
     openNewChat: () => {
       clearPendingAgentThread()
       requestNewChat()
       threads.setActiveThreadId(null, { invalidateConversations: false })
+      announceSurfaceNavigation()
     },
     openFilesSurface: () => {
       requestFiles()

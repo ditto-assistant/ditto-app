@@ -20,6 +20,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
 import QuickSearch from "@/components/QuickSearch"
@@ -64,6 +65,7 @@ import { installNativeKeyboardMotion } from "@/lib/nativeKeyboardMotion"
 import { track } from "@/lib/analytics"
 import { LiveModeHeaderButton } from "@/components/live/LiveModeDock"
 import { useThreads } from "@/hooks/useThreads"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 import { chatHeaderTitle } from "./chatHeaderTitle"
 import { closeContextPane, toggleContextPane } from "./contextPaneNavigation"
 import { requestChatSearch } from "./chatSearchRequest"
@@ -326,20 +328,14 @@ export default function Shell(props: ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
-  // Home covers the stage on phones. A chat or surface opened from anywhere
-  // but home itself (a notification, a deep link, quick search, a simulator
-  // or live action) must come forward, not open hidden behind it.
-  const shellThreads = useThreads()
-  let lastDestination: string | null = null
-  createEffect(
-    () => `${mainSurface()}\u0000${shellThreads.activeThreadId() ?? ""}`,
-    (destination) => {
-      const previous = lastDestination
-      lastDestination = destination
-      if (previous === null || previous === destination) return
-      if (!isDesktop() && sidebarOpen()) closeSidebar()
-    }
-  )
+  // Home covers the stage on phones: any explicit navigation (a
+  // notification, live action, quick search, or home's own taps) brings its
+  // destination forward. See surfaceNavigation for why this is not inferred
+  // from the active thread.
+  createEffect(surfaceNavigationRequests, (count, previous) => {
+    if (previous === undefined || count === previous) return
+    if (!isDesktop() && sidebarOpen()) closeSidebar()
+  })
   // Phones land on the agents list, not on a chat: a cold launch at the app
   // root (no thread in the URL) opens home. Deep links keep their chat.
   let mobileHomeLanded = false
@@ -349,6 +345,9 @@ export default function Shell(props: ShellProps) {
       if (!props.landOnMobileHome || mobileHomeLanded || desktop || !shown)
         return
       mobileHomeLanded = true
+      // Someone who already opened something while the app loaded stays
+      // there; home must not pop over it.
+      if (untrack(surfaceNavigationRequests) > 0) return
       if (isMobileHomePath(window.location.pathname)) openSidebar()
     }
   )

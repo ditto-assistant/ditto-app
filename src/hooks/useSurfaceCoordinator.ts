@@ -46,6 +46,7 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { settingsHeld } from "@/lib/settingsHold"
 
@@ -440,6 +441,16 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         clearLocalSelection()
         action(...args)
       })
+  // A command someone (or something acting for them) issued. URL syncing
+  // (applyView) mirrors the address bar instead, including on first load, so
+  // it stays on plain `guarded` and never announces.
+  const navigation = <Args extends unknown[]>(
+    action: (...args: Args) => void
+  ) =>
+    guarded((...args: Args): void => {
+      action(...args)
+      announceSurfaceNavigation()
+    })
 
   return {
     surface: mainSurface,
@@ -453,29 +464,29 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     temporaryChatFocusRequest,
     setTemporaryChatDraft,
     setFriendsSearchQuery,
-    openPrimary: guarded(openPrimary),
-    openNewChat: guarded(openNewChat),
-    openMainChat: guarded(openMainChat),
+    openPrimary: navigation(openPrimary),
+    openNewChat: navigation(openNewChat),
+    openMainChat: navigation(openMainChat),
     mainDraftWritesMain,
     mainDraftMainThread,
-    openChatDirectory: guarded(openChatDirectory),
-    openMainAgent: guarded(openMainAgent),
-    openMainLaunch: guarded(openMainLaunch),
-    openThread: guarded(openThread),
-    openFiles: guarded(openFiles),
-    openStudio: guarded(openStudio),
-    openFriends: guarded(openFriends),
-    openFriendSearch: guarded(openFriendSearch),
+    openChatDirectory: navigation(openChatDirectory),
+    openMainAgent: navigation(openMainAgent),
+    openMainLaunch: navigation(openMainLaunch),
+    openThread: navigation(openThread),
+    openFiles: navigation(openFiles),
+    openStudio: navigation(openStudio),
+    openFriends: navigation(openFriends),
+    openFriendSearch: navigation(openFriendSearch),
     closeFriendSearch,
-    openFriend: guarded(openFriend),
-    clearFriendSelection: guarded(clearFriendSelection),
-    openTemporaryChats: guarded(openTemporaryChats),
-    openSettings: guarded(openSettings),
-    returnFromSettings: guarded(returnFromSettings),
-    openArchive: guarded(openArchive),
-    openMemories: guarded(openMemories),
-    openAgentTasks: guarded(openAgentTasks),
-    openCode: guarded(openCode),
+    openFriend: navigation(openFriend),
+    clearFriendSelection: navigation(clearFriendSelection),
+    openTemporaryChats: navigation(openTemporaryChats),
+    openSettings: navigation(openSettings),
+    returnFromSettings: navigation(returnFromSettings),
+    openArchive: navigation(openArchive),
+    openMemories: navigation(openMemories),
+    openAgentTasks: navigation(openAgentTasks),
+    openCode: navigation(openCode),
     openBrowser,
     applyView: guarded(applyView),
   }

@@ -1,3 +1,4 @@
+import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
 import { flush } from "solid-js"
 vi.mock("@/hooks/useHasConnectedApps", () => ({
   useHasConnectedApps: () => () => true,
@@ -1270,10 +1271,11 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toBe(main)
   })
 
-  it("steps the phone home aside when a surface opens from elsewhere", async () => {
-    // A notification, deep link or live action can change the surface while
-    // home covers the stage; the destination must come forward, not open
-    // hidden behind home (DITTO-3169).
+  it("steps the phone home aside on any explicit navigation, even to where you already are", async () => {
+    // A notification, live action or quick search can open a chat while
+    // home covers the stage; it must come forward (DITTO-3169). Re-opening
+    // the chat already underneath changes no state, so the close follows the
+    // navigation command, not a state diff.
     setIsDesktop(false)
     setMainSurface("chat")
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
@@ -1284,10 +1286,30 @@ describe("Shell desktop sidebar", () => {
     expect(
       await screen.findByRole("dialog", { name: "App menu" })
     ).toBeInTheDocument()
-    setMainSurface("files")
+    announceSurfaceNavigation()
+    flush()
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
     )
+  })
+
+  it("keeps the phone home open when the surface or chat changes by itself", async () => {
+    // A deleted or unreadable chat falls back to Main, a pending chat takes
+    // its saved id: none of that is the person navigating, so home stays.
+    setIsDesktop(false)
+    setMainSurface("chat")
+    mocks.activeThreadID = "chat-1"
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    const header = document.querySelector<HTMLElement>(".shell-header")!
+    await fireEvent.click(
+      within(header).getByRole("button", { name: "Open app menu" })
+    )
+    const home = await screen.findByRole("dialog", { name: "App menu" })
+    mocks.activeThreadID = null
+    setMainSurface("files")
+    flush()
+    expect(home.isConnected).toBe(true)
+    expect(screen.getByRole("dialog", { name: "App menu" })).toBe(home)
   })
 
   it("hands mobile sidebar search to the header without stealing input focus", async () => {
