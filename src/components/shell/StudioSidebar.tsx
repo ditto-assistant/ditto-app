@@ -102,8 +102,8 @@ export default function StudioSidebar(props: {
     props.onNavigate?.()
   }
   const [searchOpen, setSearchOpen] = createSignal(false)
-  // The big "Agents" title heads the list itself, not an app's chats or a
-  // history drilled into from it.
+  // The "Agents" heading (screen readers only) heads the list itself, not an
+  // app's chats or a history drilled into from it.
   const onAgentsList = () =>
     showChatHistory() && mainSurface() !== "temporary" && !sidebarDrill()
   return (
@@ -141,7 +141,7 @@ export default function StudioSidebar(props: {
         </div>
       </header>
       <Show when={onAgentsList()}>
-        <h1 class="mobile-home__title">
+        <h1 class="sr-only">
           <T>Agents</T>
         </h1>
       </Show>
