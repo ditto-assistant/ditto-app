@@ -321,10 +321,8 @@ describe("BillingTabContent", () => {
     }
     render(() => <BillingTabContent />)
     flush()
-    expect(screen.getByText("Buy more credits")).toBeVisible()
-    expect(
-      screen.queryByText("Or buy credits without a subscription")
-    ).toBeNull()
+    expect(screen.getByText("Buy more credits (from $5)")).toBeVisible()
+    expect(screen.queryByText("Or buy one-time credits (from $5)")).toBeNull()
   })
   it("puts plan selection before optional credit purchases and usage controls", () => {
     render(() => <BillingTabContent />)
@@ -337,10 +335,8 @@ describe("BillingTabContent", () => {
     ).toBeTruthy()
     expect(topup.closest("details")).not.toHaveAttribute("open")
     expect(usage.closest("details")).not.toHaveAttribute("open")
-    expect(
-      screen.getByText("Or buy credits without a subscription")
-    ).toBeVisible()
-    expect(screen.queryByText("Buy more credits")).toBeNull()
+    expect(screen.getByText("Or buy one-time credits (from $5)")).toBeVisible()
+    expect(screen.queryByText("Buy more credits (from $5)")).toBeNull()
     expect(
       screen.getByText("Usage details and spending controls")
     ).toBeVisible()
