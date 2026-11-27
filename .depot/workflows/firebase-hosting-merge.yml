@@ -298,6 +298,8 @@ jobs:
           set -euo pipefail
           if [ -z "$AUTH_CONSENT_ENABLED" ]; then
             echo "::warning title=Missing Depot variable::AUTH_CONSENT_ENABLED is unset in Depot CI variables (depot ci vars list --repo $GITHUB_REPOSITORY). Production consent redirects will not be configured."
+          elif [ "$AUTH_CONSENT_ENABLED" != "true" ] && [ "$AUTH_CONSENT_ENABLED" != "false" ]; then
+            echo "::warning title=Invalid Depot variable::AUTH_CONSENT_ENABLED must be exactly 'true' or 'false' (depot ci vars set AUTH_CONSENT_ENABLED --repo $GITHUB_REPOSITORY --value true). Production consent redirects will not be configured."
           fi
           if [ -z "$GOOGLE_REDIRECT_HOSTS" ]; then
             echo "::warning title=Missing Depot variable::GOOGLE_REDIRECT_HOSTS is unset in Depot CI variables (depot ci vars list --repo $GITHUB_REPOSITORY). VITE_GOOGLE_REDIRECT_HOSTS will be empty."

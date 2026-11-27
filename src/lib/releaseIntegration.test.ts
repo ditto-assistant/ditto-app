@@ -115,11 +115,21 @@ describe("semantic-release integration", () => {
     }
   )
 
-  it("warns when required Depot production variables are unset", () => {
-    expect(depotDeployWorkflow).toContain("Check production workflow variables")
-    expect(depotDeployWorkflow).toContain("Missing Depot variable")
-    expect(depotDeployWorkflow).toContain("AUTH_CONSENT_ENABLED")
-    expect(depotDeployWorkflow).toContain("GOOGLE_REDIRECT_HOSTS")
+  it("warns when required Depot production variables are unset or malformed", () => {
+    const start = depotDeployWorkflow.indexOf(
+      "- name: Check production workflow variables"
+    )
+    const end = depotDeployWorkflow.indexOf(
+      "- run: bun install --frozen-lockfile",
+      start
+    )
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const guardStep = depotDeployWorkflow.slice(start, end)
+    expect(guardStep).toContain("Missing Depot variable")
+    expect(guardStep).toContain("Invalid Depot variable")
+    expect(guardStep).toContain("AUTH_CONSENT_ENABLED")
+    expect(guardStep).toContain("GOOGLE_REDIRECT_HOSTS")
   })
 
   it.each([
