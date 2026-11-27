@@ -36,6 +36,7 @@ import {
 import { artifactMentionId } from "@/lib/contextMentions"
 import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
@@ -1014,10 +1015,15 @@ function MarkdownBlocks(props: {
   blocks: readonly string[]
   class: string
   onClick: (event: MouseEvent) => void
+  onAuxClick: (event: MouseEvent) => void
   ref: (element: HTMLDivElement) => void
 }) {
   const element = (
-    <div class={props.class} onClick={props.onClick} />
+    <div
+      class={props.class}
+      onClick={props.onClick}
+      onAuxClick={props.onAuxClick}
+    />
   ) as HTMLDivElement
   // load does not bubble, so listen in the capture phase.
   element.addEventListener("load", markLoadedMarkdownImage, true)
@@ -1137,7 +1143,8 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
     (node) => node.dataset.contextFileId!
   )
 
-  // Handle copy button clicks via event delegation
+  const followDesktopExternalLink = useDesktopExternalLink()
+  // Handle links and copy buttons via event delegation
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
 
@@ -1257,7 +1264,10 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
           button.classList.remove("copied")
         }, 2000)
       })
+      return
     }
+
+    followDesktopExternalLink(e)
   }
 
   // SolidJS: Use Show for reactive conditional rendering instead of early return
@@ -1269,6 +1279,7 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
         blocks={blocks()}
         class={`markdown-content ${cssClass()}`}
         onClick={handleClick}
+        onAuxClick={followDesktopExternalLink}
         ref={(element) => {
           contentElement = element
         }}

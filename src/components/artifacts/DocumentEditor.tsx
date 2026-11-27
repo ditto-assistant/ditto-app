@@ -13,6 +13,7 @@ import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
 import {
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
@@ -52,6 +53,7 @@ export default function DocumentEditor(props: {
   const { viewArtifact } = useArtifactViewer()
   const { viewMemory } = useMemoryViewer()
   const { viewSubjectById } = useSubjectViewer()
+  const followDesktopExternalLink = useDesktopExternalLink()
   const [editor, setEditor] = createSignal<Editor>()
   const [revision, setRevision] = createSignal(0)
   const [words, setWords] = createSignal(0)
@@ -294,13 +296,19 @@ export default function DocumentEditor(props: {
             canvas = element
           }}
           class="document-content-scroll doc-canvas"
+          onAuxClick={(event) => {
+            if (!canEdit()) followDesktopExternalLink(event)
+          }}
           onClick={(event) => {
             const target =
               event.target instanceof Element
                 ? event.target.closest<HTMLElement>("[data-ditto-kind]")
                 : null
             const id = target?.dataset.dittoId
-            if (!id) return
+            if (!id) {
+              if (!canEdit()) followDesktopExternalLink(event)
+              return
+            }
             event.preventDefault()
             event.stopPropagation()
             if (target.dataset.dittoKind === "artifact")

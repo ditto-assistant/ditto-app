@@ -19,7 +19,10 @@ vi.mock("./GenUIBillingControl", () => ({
 
 // Drafts are keyed by uiId and outlive the component on purpose, so they
 // outlive a test too unless the suite says otherwise.
-afterEach(() => clearAllGenUIDrafts())
+afterEach(() => {
+  clearAllGenUIDrafts()
+  vi.unstubAllGlobals()
+})
 
 const reviewCard: GenUICardValue = {
   kind: "gen_ui",
@@ -69,7 +72,9 @@ it("renders trusted billing controls and suppresses model-authored generic appro
     />
   ))
   // The billing control loads on demand (DITTO-2802).
-  expect(await screen.findByText("Trusted account billing controls")).toBeTruthy()
+  expect(
+    await screen.findByText("Trusted account billing controls")
+  ).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
   expect(screen.getByText("12 slides")).toBeTruthy()
   expect(invokeHost.approveTask).not.toHaveBeenCalled()
@@ -86,10 +91,48 @@ it("never renders a free-text agent reply for a pending billing card", async () 
       }}
     />
   ))
-  expect(await screen.findByText("Trusted account billing controls")).toBeTruthy()
+  expect(
+    await screen.findByText("Trusted account billing controls")
+  ).toBeTruthy()
   expect(screen.queryByRole("textbox")).toBeNull()
 })
 describe("GenUICard", () => {
+  it.each(["click", "auxclick"])(
+    "hands suggested resource links to the desktop shell (%s)",
+    (type) => {
+      const openExternal = vi.fn().mockResolvedValue({ ok: true })
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      const url =
+        "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
+      render(() => (
+        <GenUICard
+          value={{
+            ...reviewCard,
+            sections: [
+              {
+                ...reviewCard.sections[0],
+                type: "links",
+                items: [{ ...reviewCard.sections[0].items[0], value: url }],
+              },
+            ],
+          }}
+        />
+      ))
+
+      expect(
+        fireEvent(
+          screen.getByRole("link", { name: "Open" }),
+          new MouseEvent(type, {
+            button: type === "auxclick" ? 1 : 0,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      ).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    }
+  )
+
   it("submits through the composer seam and resolves its deck lifecycle", async () => {
     const submitted = vi.fn()
     const stop = onGenUIResponse(async (request) => {

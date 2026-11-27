@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { strToU8, zipSync } from "fflate"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
@@ -118,6 +118,72 @@ beforeEach(() => {
       Promise.reject(new Error("Signed storage URL must not be fetched"))
     )
   )
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+const guideURL = "https://guide.example.test/word?section=two#verify"
+
+async function mountPreviewLinks() {
+  renderPreview.mockImplementation(async (_bytes, container) => {
+    for (const [name, href] of [
+      ["guide", guideURL],
+      ["local", "#bookmark"],
+      ["file", "file:///private/fixture.docx"],
+      ["credentials", "https://user:pass@guide.example.test/word"],
+    ]) {
+      const link = container.ownerDocument.createElement("a")
+      link.textContent = name
+      link.setAttribute("href", href)
+      const label = container.ownerDocument.createElement("span")
+      label.textContent = name
+      link.replaceChildren(label)
+      container.append(link)
+    }
+  })
+
+  render(() => <DocxArtifactViewer artifact={artifact} />)
+  const preview = (await screen.findByTitle(
+    "Local Word document preview"
+  )) as HTMLIFrameElement
+  const link = (name: string) =>
+    [...(preview.contentDocument?.querySelectorAll("a") ?? [])].find(
+      (candidate) => candidate.textContent === name
+    )
+  await waitFor(() => expect(link("guide")).toBeDefined())
+  return { preview, link }
+}
+
+describe("Word preview links", () => {
+  it("opens an explicit web link from the parent while retaining the frame sandbox", async () => {
+    const open = vi.fn()
+    vi.stubGlobal("open", open)
+    const { preview, link } = await mountPreviewLinks()
+
+    fireEvent.click(link("guide")!.firstElementChild!)
+    expect(open).toHaveBeenCalledWith(guideURL, "_blank", "noopener,noreferrer")
+    expect(preview).toHaveAttribute("sandbox", "allow-same-origin")
+
+    fireEvent.click(link("guide")!, { metaKey: true })
+    fireEvent.click(link("local")!)
+    fireEvent.click(link("file")!)
+    fireEvent.click(link("credentials")!)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(link("file")).not.toHaveAttribute("href")
+  })
+
+  it("hands a Word link to the existing Desktop browser bridge", async () => {
+    const open = vi.fn()
+    const openExternal = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal("open", open)
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+    const { link } = await mountPreviewLinks()
+
+    fireEvent.click(link("guide")!.firstElementChild!)
+
+    expect(openExternal).toHaveBeenCalledWith(guideURL)
+    expect(open).not.toHaveBeenCalled()
+  })
 })
 
 describe("DocxArtifactViewer", () => {

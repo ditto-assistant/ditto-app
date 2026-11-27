@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ExternalToast } from "@/lib/toast"
 import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
 
 const fileMetadata = vi.hoisted(() => ({ title: (): string => "photo.png" }))
@@ -60,6 +61,12 @@ vi.mock("@/hooks/useMemoryShare", () => ({
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: copyTextToClipboardMock,
 }))
+
+const linkNotices = vi.hoisted(() => ({
+  error: vi.fn<(_title: string, _options?: ExternalToast) => void>(),
+  success: vi.fn(),
+}))
+vi.mock("@/lib/toast", () => ({ toast: linkNotices }))
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
@@ -832,6 +839,189 @@ describe("MarkdownRenderer attribute escaping", () => {
 
     expect(parses).toEqual([])
   })
+})
+
+describe("MarkdownRenderer desktop external links", () => {
+  const url = "https://example.com/guide?section=parity#step"
+  const email =
+    "mailto:team@example.test?subject=Checklist%20review&body=See%20the%20notes."
+  const openExternal = vi.fn()
+
+  beforeEach(() => {
+    openExternal.mockReset()
+    linkNotices.error.mockClear()
+    linkNotices.success.mockClear()
+    copyTextToClipboardMock.mockClear()
+    vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([url, email])(
+    "offers to copy the exact URL when its handoff is denied: %s",
+    async (href) => {
+      openExternal.mockResolvedValue({ ok: false })
+      render(() => (
+        <MarkdownRenderer>{`[**Guide**](${href})`}</MarkdownRenderer>
+      ))
+
+      expect(fireEvent.click(screen.getByText("Guide"))).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(href)
+      await waitFor(() =>
+        expect(linkNotices.error).toHaveBeenCalledWith(
+          "Couldn't open this link.",
+          expect.objectContaining({
+            retention: "transient",
+            action: expect.objectContaining({ label: "Copy link" }),
+          })
+        )
+      )
+      await linkNotices.error.mock.calls[0][1]?.action?.onClick?.(
+        new MouseEvent("click")
+      )
+      expect(copyTextToClipboardMock).toHaveBeenCalledExactlyOnceWith(href)
+      expect(linkNotices.success).toHaveBeenCalledWith("Link copied")
+    }
+  )
+
+  it.each([{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }])(
+    "hands off an approved link once without showing an error: %j",
+    async (modifiers) => {
+      const github = "https://github.com/ditto-assistant/ditto-app"
+      openExternal.mockResolvedValue({ ok: true })
+      render(() => (
+        <MarkdownRenderer>{`[Repository](${github})`}</MarkdownRenderer>
+      ))
+
+      expect(
+        fireEvent.click(
+          screen.getByRole("link", { name: "Repository" }),
+          modifiers
+        )
+      ).toBe(false)
+      await Promise.resolve()
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(github)
+      expect(linkNotices.error).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }])(
+    "offers recovery for a denied desktop modified click: %j",
+    async (modifiers) => {
+      openExternal.mockResolvedValue({ ok: false })
+      render(() => <MarkdownRenderer>{`[Guide](${url})`}</MarkdownRenderer>)
+      expect(
+        fireEvent.click(screen.getByRole("link", { name: "Guide" }), modifiers)
+      ).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+      await waitFor(() =>
+        expect(linkNotices.error).toHaveBeenCalledWith(
+          "Couldn't open this link.",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Copy link" }),
+          })
+        )
+      )
+    }
+  )
+
+  it("recovers a denied desktop middle-click and copies the full target", async () => {
+    openExternal.mockResolvedValue({ ok: false })
+    render(() => <MarkdownRenderer>{`[**Guide**](${url})`}</MarkdownRenderer>)
+    expect(
+      fireEvent(
+        screen.getByText("Guide"),
+        new MouseEvent("auxclick", {
+          button: 1,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    ).toBe(false)
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    await waitFor(() => expect(linkNotices.error).toHaveBeenCalled())
+    await linkNotices.error.mock.calls[0][1]?.action?.onClick?.(
+      new MouseEvent("click")
+    )
+    expect(copyTextToClipboardMock).toHaveBeenCalledExactlyOnceWith(url)
+    expect(linkNotices.success).toHaveBeenCalledWith("Link copied")
+  })
+
+  it("hands an approved desktop middle-click to the shell exactly once", async () => {
+    const github =
+      "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
+    openExternal.mockResolvedValue({ ok: true })
+    render(() => (
+      <MarkdownRenderer>{`[Repository](${github})`}</MarkdownRenderer>
+    ))
+    expect(
+      fireEvent(
+        screen.getByRole("link", { name: "Repository" }),
+        new MouseEvent("auxclick", {
+          button: 1,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    ).toBe(false)
+    await Promise.resolve()
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(github)
+    expect(linkNotices.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [url, 1, false, false],
+    [url, 0, false, true],
+    [url, 2, false, true],
+    [url, 1, true, true],
+    ["https://app.heyditto.ai/chat/123", 1, false, true],
+    ["https://accounts.google.com/o/oauth2/v2/auth", 1, false, true],
+  ])(
+    "preserves native auxiliary behavior for %s (%s, alt=%s, desktop=%s)",
+    (href, button, altKey, desktop) => {
+      if (!desktop) vi.stubGlobal("dittoDesktop", undefined)
+      render(() => <MarkdownRenderer>{`[Guide](${href})`}</MarkdownRenderer>)
+      expect(
+        fireEvent(
+          screen.getByRole("link", { name: "Guide" }),
+          new MouseEvent("auxclick", {
+            button,
+            altKey,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      ).toBe(true)
+      expect(openExternal).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ["/chat/123", {}, true],
+    ["https://app.heyditto.ai/chat/123", {}, true],
+    [email, { shiftKey: true }, false],
+    [email, {}, false],
+    ["https://accounts.google.com/o/oauth2/v2/auth", {}, true],
+    [url, { metaKey: true }, false],
+    [url, { ctrlKey: true }, false],
+    [url, { shiftKey: true }, false],
+    [url, { altKey: true }, true],
+    [url, { button: 1 }, true],
+    [url, {}, false],
+  ])(
+    "keeps native clicks for %s with %j (desktop %s)",
+    (href, event, desktop) => {
+      if (!desktop) vi.stubGlobal("dittoDesktop", undefined)
+      render(() => <MarkdownRenderer>{`[Guide](${href})`}</MarkdownRenderer>)
+
+      const link = screen.getByRole("link", { name: "Guide" })
+      expect(link).toHaveAttribute("target", "_blank")
+      expect(fireEvent.click(link, event)).toBe(true)
+      expect(openExternal).not.toHaveBeenCalled()
+    }
+  )
 })
 
 // The final DOMPurify pass (SAFE_FOR_XML) drops any attribute whose value looks

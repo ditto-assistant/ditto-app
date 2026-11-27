@@ -16,6 +16,7 @@ import { MemoryResultCard } from "./MemoryResultCard"
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe("MemoryResultCard", () => {
@@ -88,6 +89,31 @@ describe("MemoryResultCard", () => {
       "https://example.com/page"
     )
   })
+
+  it.each(["click", "auxclick"])(
+    "hands Pages Read links to the desktop shell (%s)",
+    (type) => {
+      const openExternal = vi.fn().mockResolvedValue({ ok: true })
+      vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      const url =
+        "https://github.com/ditto-assistant/ditto-app?tab=readme#guide"
+      render(() => (
+        <MemoryResultCard type="url" result={{ url, title: "Source" }} />
+      ))
+
+      expect(
+        fireEvent(
+          screen.getByRole("link", { name: "Source" }),
+          new MouseEvent(type, {
+            button: type === "auxclick" ? 1 : 0,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      ).toBe(false)
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith(url)
+    }
+  )
 
   it.each([
     "javascript:alert(document.domain)",

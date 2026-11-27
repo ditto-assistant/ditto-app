@@ -12,6 +12,7 @@ import {
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { cn } from "@/lib/utils"
 
@@ -1620,6 +1621,7 @@ export const MarkdownWysiwygEditor: Component<{
   const { viewArtifact } = useArtifactViewer()
   const { viewMemory } = useMemoryViewer()
   const { viewSubjectById } = useSubjectViewer()
+  const followDesktopExternalLink = useDesktopExternalLink()
 
   const editorHasFocus = () => {
     if (
@@ -2032,6 +2034,9 @@ export const MarkdownWysiwygEditor: Component<{
           style={{ zoom: documentLayout() ? `${tools.zoom()}%` : undefined }}
           role="textbox"
           aria-label={props.ariaLabel ?? t(msg("Markdown artifact content"))}
+          onAuxClick={(event) => {
+            if (!props.canEdit) followDesktopExternalLink(event)
+          }}
           aria-multiline="true"
           spellcheck="true"
           onPaste={handleMarkdownPaste}
@@ -2066,6 +2071,14 @@ export const MarkdownWysiwygEditor: Component<{
               const editorLink = target.closest<HTMLAnchorElement>(
                 "a[data-markdown-link]"
               )
+              if (
+                editorLink &&
+                !props.canEdit &&
+                followDesktopExternalLink(event)
+              ) {
+                event.stopPropagation()
+                return
+              }
               if (editorLink?.href) {
                 event.preventDefault()
                 event.stopPropagation()

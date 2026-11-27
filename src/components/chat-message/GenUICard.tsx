@@ -42,6 +42,7 @@ import {
 import { GenUIField, genUIOptionLabel } from "./GenUIFields"
 import { GenUISettingControl } from "./GenUISettingControl"
 import { T } from "@/i18n"
+import { useDesktopExternalLink } from "@/hooks/useDesktopExternalLink"
 
 // DITTO-2802: the billing cards (plans, top-ups, store purchases) load only
 // when a card actually carries a billing control.
@@ -90,6 +91,7 @@ const isChoiceSection = (section: GenUISection): boolean =>
 
 const GenUISectionView: Component<{
   section: GenUISection
+  onOpenLink: (event: MouseEvent) => void
   onItemActivate?: (itemId: string) => void
   selectable?: boolean
   isSelected?: (itemId: string) => boolean
@@ -160,7 +162,14 @@ const GenUISectionView: Component<{
                         rel="noopener noreferrer"
                         // The row itself may be a button (activatable rows);
                         // a link inside it must not also fire the row.
-                        onClick={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          props.onOpenLink(event)
+                        }}
+                        onAuxClick={(event) => {
+                          event.stopPropagation()
+                          props.onOpenLink(event)
+                        }}
                       >
                         Open
                       </a>
@@ -434,6 +443,7 @@ export const GenUICard: Component<{
   // A client-side card-generation layer (a2ui/providers/*) builds cards that
   // use this verb, so it must be handled here too, not only in the deck.
   const actionHost = useActionHost()
+  const followDesktopExternalLink = useDesktopExternalLink()
 
   const [activeAction, setActiveAction] = createSignal<string>()
   const [confirmationAction, setConfirmationAction] = createSignal<string>()
@@ -669,6 +679,7 @@ export const GenUICard: Component<{
             {(section) => (
               <GenUISectionView
                 section={section}
+                onOpenLink={followDesktopExternalLink}
                 onItemActivate={
                   props.value.billingControl ? undefined : props.onItemActivate
                 }

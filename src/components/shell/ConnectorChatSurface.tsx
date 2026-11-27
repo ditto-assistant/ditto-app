@@ -87,6 +87,11 @@ import type { GroupMeRichReference } from "@/api/groupme"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import { useDesktopExternalURL } from "@/hooks/useDesktopExternalLink"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
+import { downloadBlob } from "@/lib/artifactDownloads"
+import { saveRemoteFile } from "@/lib/artifactFileDownload"
+import { isDesktopApp } from "@/lib/platform"
 import { isScrollbarPointerDown } from "@/lib/chat/scrollbarGesture"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { hasRestorableMeta } from "@/lib/composerDrafts"
@@ -466,6 +471,7 @@ export const ConnectorAttachmentView: Component<{
 }> = (props) => {
   const t = useT()
   const modal = useModal()
+  const openExternalURL = useDesktopExternalURL()
   const { setMediaUrl } = useMediaViewer()
   const [state, setState] = createSignal<AttachmentLoadState>("idle")
   const [localURL, setLocalURL] = createSignal("")
@@ -574,11 +580,52 @@ export const ConnectorAttachmentView: Component<{
   }
 
   const download = async () => {
+    if (state() === "loading") return
     const href = await load()
-    if (!href) return
+    if (!href || !root?.isConnected || href !== localURL()) return
+    const filename = props.attachment.name || "attachment"
+    const url = isDesktopApp() ? URL.parse(href, window.location.href) : null
+    if (
+      url?.protocol === "https:" &&
+      url.origin !== window.location.origin &&
+      !url.username &&
+      !url.password
+    ) {
+      // A cross-origin download attribute can become a navigation, which Electron blocks.
+      if (state() === "loading") return
+      const request = new AbortController()
+      controller = request
+      const scope = getNotificationScopeRevision()
+      const isCurrent = () =>
+        !request.signal.aborted &&
+        controller === request &&
+        root?.isConnected &&
+        scope === getNotificationScopeRevision()
+      setState("loading")
+      try {
+        await saveRemoteFile(url.href, filename, {
+          signal: request.signal,
+          save: (blob, name) => {
+            if (isCurrent()) downloadBlob(blob, name)
+          },
+        })
+      } catch {
+        if (isCurrent() && !openExternalURL(url)) {
+          toast.error(t(msg("Failed to download file")), {
+            retention: "transient",
+          })
+        }
+      } finally {
+        if (controller === request && !request.signal.aborted) {
+          controller = undefined
+          setState("ready")
+        }
+      }
+      return
+    }
     const anchor = document.createElement("a")
     anchor.href = href
-    anchor.download = props.attachment.name || "attachment"
+    anchor.download = filename
     anchor.rel = "noopener"
     anchor.click()
   }
