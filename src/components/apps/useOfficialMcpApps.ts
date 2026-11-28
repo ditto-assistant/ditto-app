@@ -24,6 +24,11 @@ import { track } from "@/lib/analytics"
 import { brandedConnectorLogoURL } from "@/lib/brandedConnectors"
 import { bundleForApp, installForApp } from "@/lib/pluginSkills"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
+import {
+  openSignInPopup,
+  requireSafeAuthorizationURL,
+  UnsafeAuthorizationURLError,
+} from "@/lib/oauthNavigation"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import {
@@ -223,8 +228,7 @@ export function useOfficialMcpApps(options: {
     // Open the window inside the click: popup blockers allow nothing later.
     const popup =
       request.popup === undefined
-        ? (window.open("about:blank", "_blank", "width=600,height=720") ??
-          undefined)
+        ? (openSignInPopup() ?? undefined)
         : (request.popup ?? undefined)
     setBusy(app.id, "connecting")
     const wasConnected = officialMcpAppStatus(existing) === "connected"
@@ -239,15 +243,27 @@ export function useOfficialMcpApps(options: {
         await serversQuery.refetch()
       }
       const result = await startOAuth.mutate(server.id)
+      const authorizationURL = requireSafeAuthorizationURL(
+        result.authorization_url
+      )
       if (popup && !popup.closed) {
-        popup.location.href = result.authorization_url
+        popup.location.href = authorizationURL
         watch(app, server.id, wasConnected)
       } else {
         rememberOfficialMcpRedirect(app.id)
-        window.location.assign(result.authorization_url)
+        window.location.assign(authorizationURL)
       }
-    } catch {
-      // The mutation hooks already showed the error.
+    } catch (error) {
+      // The mutation hooks already showed their errors; an unsafe sign-in
+      // URL never reaches them (DITTO-3203).
+      if (error instanceof UnsafeAuthorizationURLError)
+        toast.error(
+          t(
+            msg(
+              "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+            )
+          )
+        )
       popup?.close()
     } finally {
       setBusy(app.id, undefined)

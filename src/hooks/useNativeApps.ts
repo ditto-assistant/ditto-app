@@ -14,6 +14,7 @@ import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { closeConnectionWindow } from "@/lib/connectionWindow"
+import { requireSafeAuthorizationURL } from "@/lib/oauthNavigation"
 
 export const NATIVE_APPS_QUERY_KEY = "native-apps"
 
@@ -339,7 +340,9 @@ export function useConnectNativeApp() {
       candidate.request = undefined
       candidate.id = result.attemptId
       candidate.ready = true
-      candidate.popup.location.href = result.authorizationUrl
+      candidate.popup.location.href = requireSafeAuthorizationURL(
+        result.authorizationUrl
+      )
       start(candidate)
     } catch (error) {
       if (!current(candidate)) return
