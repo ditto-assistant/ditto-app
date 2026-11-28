@@ -165,10 +165,7 @@ export function createMobileLongPress(options: {
       return
     }
     const eventTarget = event.target
-    if (
-      suppressedPointerId !== null ||
-      (eventTarget instanceof Node && target.contains(eventTarget))
-    ) {
+    if (eventTarget instanceof Node && target.contains(eventTarget)) {
       event.preventDefault()
       event.stopImmediatePropagation()
     }
@@ -338,8 +335,8 @@ export function createMobileLongPress(options: {
         event.currentTarget instanceof HTMLElement ? event.currentTarget : null
       if (
         suppressContextMenuTarget &&
-        (suppressedPointerId !== null ||
-          (target && suppressContextMenuTarget === target))
+        target &&
+        suppressContextMenuTarget === target
       ) {
         event.preventDefault()
         event.stopPropagation()

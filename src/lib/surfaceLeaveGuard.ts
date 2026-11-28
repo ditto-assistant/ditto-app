@@ -67,8 +67,12 @@ async function finishLeave(transaction: LeaveTransaction): Promise<void> {
     // navigation; none should start another prompt halfway through its writes.
     replaying = true
     try {
-      transaction.intent()
-      for (const hook of transaction.after ?? []) hook()
+      try {
+        transaction.intent()
+        for (const hook of transaction.after ?? []) hook()
+      } catch {
+        for (const hook of transaction.onCancel ?? []) hook()
+      }
     } finally {
       replaying = false
     }

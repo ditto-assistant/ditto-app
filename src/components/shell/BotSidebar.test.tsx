@@ -2028,6 +2028,7 @@ describe("BotSidebar", () => {
 
       window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 1 }))
       fireEvent.click(ops)
+      vi.advanceTimersByTime(20)
       expect(mocks.openThread).not.toHaveBeenCalled()
 
       // Long-pressing Main Ditto opens its menu with Customize / Rename / Projects / Skills.

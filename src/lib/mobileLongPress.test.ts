@@ -256,4 +256,41 @@ describe("createMobileLongPress", () => {
 
     controller.dispose()
   })
+
+  it("does not suppress contextmenu on unrelated targets while a long-press pointer is still down", () => {
+    const controller = createMobileLongPress({ enabled: () => true })
+    const { button, open } = attachRow(controller)
+    const other = document.createElement("div")
+    document.body.appendChild(other)
+
+    button.dispatchEvent(
+      pointerEvent("pointerdown", {
+        pointerType: "touch",
+        pointerId: 1,
+        clientX: 40,
+        clientY: 60,
+      })
+    )
+    vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+    expect(open).toHaveBeenCalledTimes(1)
+
+    // Unrelated target contextmenu must not be canceled while pointer is still down.
+    const unrelatedCtx = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    })
+    other.dispatchEvent(unrelatedCtx)
+    expect(unrelatedCtx.defaultPrevented).toBe(false)
+
+    // Trailing contextmenu on the long-pressed row itself remains suppressed.
+    const trailingCtx = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+    })
+    button.dispatchEvent(trailingCtx)
+    expect(trailingCtx.defaultPrevented).toBe(true)
+
+    other.remove()
+    controller.dispose()
+  })
 })
