@@ -173,9 +173,7 @@ export default function BrowserSurface() {
     if (result.value) {
       setViewSession(result.value)
       setDisconnected(false)
-      setStreamState(
-        isDesktopBrowserSession(result.value) ? "connecting" : "idle"
-      )
+      setStreamState("idle")
     }
   })
 
@@ -277,7 +275,7 @@ export default function BrowserSurface() {
     }
     setConnectionError(false)
     setDisconnected(false)
-    setStreamState(isDesktop() ? "connecting" : "idle")
+    setStreamState("idle")
     setGeneration((value) => value + 1)
   }
 
@@ -443,10 +441,19 @@ export default function BrowserSurface() {
       return
     }
     if (!allowedOrigins.has(event.origin)) return
-    setStreamState(state)
-    if (state === "disconnected") {
+    const prevState = streamState()
+    const effectiveState =
+      state === "connecting" &&
+      (disconnected() ||
+        prevState === "disconnected" ||
+        prevState === "reconnecting" ||
+        prevState === "recovering")
+        ? "reconnecting"
+        : state
+    setStreamState(effectiveState)
+    if (effectiveState === "disconnected") {
       setDisconnected(true)
-    } else if (state === "connected") {
+    } else if (effectiveState === "connected") {
       setDisconnected(false)
       setConnectionError(false)
     } else {

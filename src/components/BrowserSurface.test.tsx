@@ -824,6 +824,17 @@ describe("BrowserSurface computer desktop mode", () => {
       })
     )
     await screen.findByRole("button", { name: "Reconnect" })
+
+    // Connecting after a disconnect keeps the reconnecting banner visible until connected.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "connecting" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByText(/Reconnecting to live computer/)
   })
 
   it("docks minimized at the top and hides the iframe when opened minimized with mobile keyboard open", async () => {

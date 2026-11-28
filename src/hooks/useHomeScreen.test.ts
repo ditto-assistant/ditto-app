@@ -639,6 +639,43 @@ describe("useHomeScreen browser auto-open", () => {
     flush()
     expect(browserOpen()).toBe(true)
     expect(browserMinimized()).toBe(false)
+
+    // Focus inside the browser overlay with the soft keyboard open must NOT re-minimize.
+    const overlay = document.createElement("section")
+    overlay.setAttribute("data-main-surface", "browser")
+    const overlayInput = document.createElement("input")
+    overlay.appendChild(overlayInput)
+    document.body.appendChild(overlay)
+    document.body.classList.add("kb-open")
+    try {
+      overlayInput.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      overlayInput.blur()
+      overlay.remove()
+      document.body.classList.remove("kb-open")
+    }
+
+    // Native date/time picker inputs do not open a text-entry keyboard and must not minimize auto-open.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    const dateInput = document.createElement("input")
+    dateInput.type = "date"
+    document.body.appendChild(dateInput)
+    try {
+      dateInput.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      dateInput.blur()
+      dateInput.remove()
+    }
   })
 })
 

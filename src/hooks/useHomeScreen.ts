@@ -78,13 +78,18 @@ const NON_TEXT_INPUT_TYPES = new Set([
   "button",
   "checkbox",
   "color",
+  "date",
+  "datetime-local",
   "file",
   "hidden",
   "image",
+  "month",
   "radio",
   "range",
   "reset",
   "submit",
+  "time",
+  "week",
 ])
 
 /**
@@ -94,10 +99,15 @@ const NON_TEXT_INPUT_TYPES = new Set([
  */
 const isUserActivelyTyping = (): boolean => {
   if (typeof document === "undefined") return false
-  if (softKeyboardOpen()) return true
   const active = document.activeElement
+  if (
+    active instanceof HTMLElement &&
+    active.closest('[data-main-surface="browser"]')
+  ) {
+    return false
+  }
+  if (softKeyboardOpen()) return true
   if (!(active instanceof HTMLElement)) return false
-  if (active.closest('[data-main-surface="browser"]')) return false
   if (
     active.matches("textarea, [contenteditable]:not([contenteditable='false'])")
   ) {
