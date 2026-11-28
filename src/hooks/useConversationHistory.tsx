@@ -2865,6 +2865,28 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // Before the rename lands: the row keeps the key it was first drawn with.
       rememberMessageRenderKey(pendingMessageId, renameFrom)
       sendingRowDrawnAt.delete(renameFrom)
+      // If the stream started before the command acknowledgement renamed
+      // `sending-*` -> `remote-*`, backfill the slot's startedAt with the
+      // original send timestamp so ordering stays pinned to send time.
+      const renamedMs = finiteTimestampMs(renamed.timestamp)
+      if (renamedMs !== undefined) {
+        const streamKey = getConversationStreamKey(cacheSessionId, graphID)
+        const existingSlot = streamingStore.bySession[streamKey]
+        if (
+          existingSlot?.pendingMessageId === pendingMessageId &&
+          renamedMs < existingSlot.startedAt
+        ) {
+          setStreamingStore((state) => {
+            const target = state.bySession[streamKey]
+            if (
+              target?.pendingMessageId === pendingMessageId &&
+              renamedMs < target.startedAt
+            ) {
+              target.startedAt = renamedMs
+            }
+          })
+        }
+      }
     } else if (
       pendingMessageId.startsWith("sending-") &&
       !sendingRowDrawnAt.has(pendingMessageId)
@@ -4403,24 +4425,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
     const cacheSessionId = getConversationSessionId(sessionId)
     const commandRowID = `remote-${answeredQueueTurnID || stableRemoteID}`
+    const knownRowTimestamp =
+      finiteTimestampMs(
+        commandMessageRow(sessionId, graphID, commandRowID)?.timestamp
+      ) ??
+      finiteTimestampMs(
+        queryClient
+          .getQueryData<InfiniteData<ConversationResponse>>(
+            conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId)
+          )
+          ?.pages.flatMap((page) => page.items)
+          .find(
+            (item) =>
+              item.id === commandRowID || item.id === `remote-${stableRemoteID}`
+          )?.timestamp
+      )
     const existingRowTimestamp = existingRemote
-      ? existing.startedAt
-      : (finiteTimestampMs(
-          commandMessageRow(sessionId, graphID, commandRowID)?.timestamp
-        ) ??
-        finiteTimestampMs(
-          queryClient
-            .getQueryData<InfiniteData<ConversationResponse>>(
-              conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId)
-            )
-            ?.pages.flatMap((page) => page.items)
-            .find(
-              (item) =>
-                item.id === commandRowID ||
-                item.id === `remote-${stableRemoteID}`
-            )?.timestamp
-        ) ??
-        Date.now())
+      ? knownRowTimestamp !== undefined
+        ? Math.min(existing.startedAt, knownRowTimestamp)
+        : existing.startedAt
+      : (knownRowTimestamp ?? Date.now())
     setStreamingStore((state) => {
       state.bySession[key] = {
         pendingMessageId: existingRemote

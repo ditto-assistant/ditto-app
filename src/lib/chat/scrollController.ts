@@ -35,6 +35,8 @@ export const CHAT_SCROLL_SELECTOR = ".messages-scroll-view"
 export const AT_LATEST_TOLERANCE_PX = 24
 /** Minimum viewport shrink (px) treated as a soft keyboard opening (vs tiny composer/chrome jitter). */
 const KEYBOARD_SHRINK_MIN_PX = 80
+/** Max gap (ms) between consecutive resize frames belonging to one animated keyboard transition. */
+const KEYBOARD_SHRINK_BURST_MS = 450
 /** Within this many px of the far end the reader is "at the oldest loaded row". */
 export const AT_OLDEST_TOLERANCE_PX = 150
 /** Beyond this many viewports a smooth scroll lands wherever late rows leave it. */
@@ -352,9 +354,11 @@ export function createChatScrollController(
   let lifted: { row: HTMLElement | null; turnKey?: string } | null = null
   let liftObserver: ResizeObserver | undefined
   let cumulativeKeyboardShrinkPx = 0
+  let lastShrinkAt = 0
   const endLift = () => {
     lifted = null
     cumulativeKeyboardShrinkPx = 0
+    lastShrinkAt = 0
   }
   const holdLift = () => {
     if (!lifted) return
@@ -444,11 +448,20 @@ export function createChatScrollController(
     const shrinkPx =
       lastClientHeight > 0 && nextHeight > 0 ? lastClientHeight - nextHeight : 0
     lastClientHeight = nextHeight
-    if (shrinkPx < 0) cumulativeKeyboardShrinkPx = 0
+    if (shrinkPx < 0) {
+      cumulativeKeyboardShrinkPx = 0
+      lastShrinkAt = 0
+    }
     if (shrinkPx > 0 && (pinnedToLatest || lifted)) {
-      // Accumulate consecutive shrink callbacks so animated soft keyboards
-      // (whose per-frame deltas are each < KEYBOARD_SHRINK_MIN_PX) still
-      // release an active lift once total shrink reaches keyboard height.
+      // Accumulate consecutive shrink callbacks within one keyboard animation
+      // burst so animated soft keyboards (whose per-frame deltas are each
+      // < KEYBOARD_SHRINK_MIN_PX) release an active lift without letting slow,
+      // spaced-out typing growth accumulate across seconds.
+      const now = Date.now()
+      if (lastShrinkAt > 0 && now - lastShrinkAt > KEYBOARD_SHRINK_BURST_MS) {
+        cumulativeKeyboardShrinkPx = 0
+      }
+      lastShrinkAt = now
       cumulativeKeyboardShrinkPx += shrinkPx
       if (cumulativeKeyboardShrinkPx >= KEYBOARD_SHRINK_MIN_PX) {
         endLift()

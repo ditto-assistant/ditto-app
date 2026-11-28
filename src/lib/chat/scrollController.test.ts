@@ -485,6 +485,32 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     controller.dispose()
   })
 
+  it("does not accumulate spaced-out composer shrink deltas across typing pauses", () => {
+    vi.useFakeTimers()
+    try {
+      const resize = withResizeObserver()
+      const { el, content, state } = feed({ height: 3000, viewport: 600 })
+      const turnHeight = 450
+      latestTurn(content, state, () => turnHeight)
+      const controller = createChatScrollController(el, content)
+      controller.toLatest({ reason: "send" })
+      controller.liftLatest()
+
+      // First line wrap shrinks feed by 45px, then user pauses 1s before next line.
+      state.viewport = 555
+      resize()
+      expect(controller.isLifted()).toBe(true)
+
+      vi.advanceTimersByTime(1000)
+      state.viewport = 510
+      resize()
+      expect(controller.isLifted()).toBe(true)
+      controller.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("snaps back to latest when a viewport shrink shifts a near-bottom scrollTop via native anchoring", () => {
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })

@@ -582,11 +582,10 @@ if (import.meta.main) {
           .getByTestId("chat-composer-textarea")
           .waitFor({ state: "visible", timeout: 30_000 })
         await page.evaluate(() =>
-          window.__dittoSimulator?.openThread("sim-long-thread")
+          window.__dittoSimulator?.openThread("sim-history-long")
         )
         await page
-          .locator(".message-pair")
-          .first()
+          .locator('.message-pair[data-message-id="sim-long-40"]')
           .waitFor({ state: "visible", timeout: 15_000 })
         const res = await runMobileKeyboardBottomPinAndPixelClearance(
           page,
