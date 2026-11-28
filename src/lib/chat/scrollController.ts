@@ -37,6 +37,8 @@ export const AT_LATEST_TOLERANCE_PX = 24
 const KEYBOARD_SHRINK_MIN_PX = 80
 /** Max gap (ms) between consecutive resize frames belonging to one animated keyboard transition. */
 const KEYBOARD_SHRINK_BURST_MS = 450
+/** Desktop breakpoint: window resizes above this without `kb-open` are not soft keyboards. */
+const DESKTOP_VIEWPORT_MIN_PX = 1024
 /** Within this many px of the far end the reader is "at the oldest loaded row". */
 export const AT_OLDEST_TOLERANCE_PX = 150
 /** Beyond this many viewports a smooth scroll lands wherever late rows leave it. */
@@ -443,6 +445,12 @@ export function createChatScrollController(
      slightly-negative scrollTop (within AT_LATEST_TOLERANCE_PX) by the full
      keyboard height, and a lingering post-send lift scrolls up into the turn,
      breaking bottom-stickiness and popping up "Jump to latest". */
+  const isMobileKeyboardViewport = () =>
+    (typeof document !== "undefined" &&
+      document.body.classList.contains("kb-open")) ||
+    (typeof window !== "undefined" &&
+      window.innerWidth < DESKTOP_VIEWPORT_MIN_PX)
+
   const handleViewportResize = () => {
     const nextHeight = element.clientHeight
     const shrinkPx =
@@ -452,19 +460,22 @@ export function createChatScrollController(
       cumulativeKeyboardShrinkPx = 0
       lastShrinkAt = 0
     }
-    if (shrinkPx > 0 && (pinnedToLatest || lifted)) {
-      // Accumulate consecutive shrink callbacks within one keyboard animation
-      // burst so animated soft keyboards (whose per-frame deltas are each
-      // < KEYBOARD_SHRINK_MIN_PX) release an active lift without letting slow,
-      // spaced-out typing growth accumulate across seconds.
-      const now = Date.now()
-      if (lastShrinkAt > 0 && now - lastShrinkAt > KEYBOARD_SHRINK_BURST_MS) {
-        cumulativeKeyboardShrinkPx = 0
-      }
-      lastShrinkAt = now
-      cumulativeKeyboardShrinkPx += shrinkPx
-      if (cumulativeKeyboardShrinkPx >= KEYBOARD_SHRINK_MIN_PX) {
-        endLift()
+    const keyboardViewport = isMobileKeyboardViewport()
+    if (shrinkPx > 0 && (pinnedToLatest || (lifted && keyboardViewport))) {
+      // Accumulate consecutive shrink callbacks within one mobile keyboard
+      // animation burst so animated soft keyboards (whose per-frame deltas are
+      // each < KEYBOARD_SHRINK_MIN_PX) release an active lift without treating
+      // ordinary desktop window resizes or spaced-out typing as keyboard opens.
+      if (lifted && keyboardViewport) {
+        const now = Date.now()
+        if (lastShrinkAt > 0 && now - lastShrinkAt > KEYBOARD_SHRINK_BURST_MS) {
+          cumulativeKeyboardShrinkPx = 0
+        }
+        lastShrinkAt = now
+        cumulativeKeyboardShrinkPx += shrinkPx
+        if (cumulativeKeyboardShrinkPx >= KEYBOARD_SHRINK_MIN_PX) {
+          endLift()
+        }
       }
       if (!lifted) {
         fallbackAnchor = null

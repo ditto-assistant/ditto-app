@@ -383,6 +383,7 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
   })
 
   it("stays pinned to the latest and releases lift when the viewport shrinks for a mobile keyboard", () => {
+    vi.stubGlobal("innerWidth", 390)
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })
     const turnHeight = 450
@@ -405,7 +406,32 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     controller.dispose()
   })
 
+  it("keeps lift active when a desktop window shrinks by >= 80px without a mobile keyboard", () => {
+    vi.stubGlobal("innerWidth", 1280)
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let turnHeight = 300
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+
+    turnHeight = 900
+    resize()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBe(-312)
+
+    // Resizing a desktop browser window must not release lift or snap to latest.
+    state.viewport = 450
+    resize()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBeLessThanOrEqual(-312)
+    expect(window.__dittoChatScrollWrites?.latest).toBeUndefined()
+    controller.dispose()
+  })
+
   it("keeps lift active through minor composer/chrome height jitter (<80px) so long replies stay anchored", () => {
+    vi.stubGlobal("innerWidth", 390)
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })
     let turnHeight = 300
@@ -428,6 +454,7 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
   })
 
   it("releases an active lift and returns to latest on a keyboard-sized viewport shrink even after holdLift scrolled away from 0", () => {
+    vi.stubGlobal("innerWidth", 390)
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })
     let turnHeight = 300
@@ -455,6 +482,7 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
   })
 
   it("accumulates sub-threshold shrink frames for an animated keyboard and resets on growth", () => {
+    vi.stubGlobal("innerWidth", 390)
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })
     const turnHeight = 450
@@ -488,6 +516,7 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
   it("does not accumulate spaced-out composer shrink deltas across typing pauses", () => {
     vi.useFakeTimers()
     try {
+      vi.stubGlobal("innerWidth", 390)
       const resize = withResizeObserver()
       const { el, content, state } = feed({ height: 3000, viewport: 600 })
       const turnHeight = 450

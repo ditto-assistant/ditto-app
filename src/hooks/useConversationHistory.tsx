@@ -2447,9 +2447,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       depth: 0,
       ...optimisticMessageMetadata(slot),
     }
-    // Keep a missing active stream slot behind any newer queued synthetic rows
-    // (newest-first in feedMessages) so the newer queued message never jumps
-    // above the turn currently streaming.
+    // Keep a missing active stream slot behind any leading newer queued
+    // synthetic rows (newest-first in feedMessages). Stop at saved server pairs
+    // because client/server clock skew can give an earlier persisted pair a
+    // timestamp ahead of the client's local `startedAt` (e.g. Router turns).
     let insertAt = 0
     while (insertAt < shownItems.length) {
       const item = shownItems[insertAt]!

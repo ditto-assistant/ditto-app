@@ -497,6 +497,24 @@ describe("buildChatTimeline turn rows", () => {
       "folded-thread:after",
     ])
   })
+
+  it("clamps timestamps only for synthetic turns and preserves raw calendar days for saved pairs", () => {
+    const nov28 = new Date(2026, 10, 28, 0, 1, 0).toISOString()
+    const nov27 = new Date(2026, 10, 27, 23, 59, 0).toISOString()
+
+    const timeline = buildChatTimeline(
+      [memory("pair-nov28", nov28), memory("pair-nov27", nov27)],
+      [],
+      { dayDividers: true }
+    )
+
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "day:2026-11-27",
+      "memory:pair-nov27",
+      "day:2026-11-28",
+      "memory:pair-nov28",
+    ])
+  })
 })
 
 describe("buildChatTimeline folded threads", () => {

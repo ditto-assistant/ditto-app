@@ -145,10 +145,13 @@ export function buildChatTimeline(
   const entries = [
     ...visibleMessages.map((message, index) => {
       const rawTimestamp = timestampOrInfinity(message.timestamp)
-      const timestamp = Number.isFinite(rawTimestamp)
-        ? Math.max(monotonicTimestamp, rawTimestamp)
-        : rawTimestamp
-      if (Number.isFinite(timestamp)) monotonicTimestamp = timestamp
+      const timestamp =
+        Number.isFinite(rawTimestamp) && isSyntheticTurnID(message.id)
+          ? Math.max(monotonicTimestamp, rawTimestamp)
+          : rawTimestamp
+      if (Number.isFinite(timestamp)) {
+        monotonicTimestamp = Math.max(monotonicTimestamp, timestamp)
+      }
       const key = turnRowKey(message.id)
       if (!effectiveMemoryTimestamps.has(key))
         effectiveMemoryTimestamps.set(key, timestamp)
