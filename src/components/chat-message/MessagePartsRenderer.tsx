@@ -3141,11 +3141,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               ? parsedOutput.console
               : ""
           // The sandbox writes a string; a boolean or object error (an MCP
-          // envelope a script returned as-is) still names its failure.
+          // envelope a script returned as-is) still names its failure, by a
+          // text field only: the object itself is never serialized here.
+          const runErrValue: unknown = parsedOutput?.error
+          const runErrText = (...values: unknown[]) =>
+            values.find(
+              (value): value is string =>
+                typeof value === "string" && !!value.trim()
+            )
+          const runErrRecord = parseStructuredRecord(runErrValue)
           const runErr =
-            typeof parsedOutput?.error === "string"
-              ? parsedOutput.error
-              : (getToolResultError(parsedOutput, t)?.message ?? "")
+            typeof runErrValue === "string"
+              ? runErrValue
+              : runErrValue === false || runErrValue == null
+                ? ""
+                : (runErrText(
+                    runErrRecord?.message,
+                    runErrRecord?.detail,
+                    parsedOutput?.message,
+                    parsedOutput?.detail
+                  ) ?? t(msg("The script failed without details.")))
           // A script that drove the remote browser gets the same card a direct
           // browser tool call does; the envelope stays below it. Search the
           // whole envelope, not just `return`: a script that replied with only

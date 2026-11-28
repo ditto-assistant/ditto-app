@@ -3158,6 +3158,10 @@ describe("MessagePartsRenderer run_code rendering", () => {
       "MCP boolean error",
       { error: true, message: "TypeError: element not found" },
     ],
+    [
+      "object error",
+      { error: { message: "TypeError: element not found", stack: "at x" } },
+    ],
   ] as const) {
     it(`keeps a failed Code Mode browser run's error in a chat reply (${label})`, () => {
       const parts: ContentV2[] = [
@@ -3208,6 +3212,41 @@ describe("MessagePartsRenderer run_code rendering", () => {
       ).toBeInTheDocument()
     })
   }
+
+  it("does not serialize a run_code error object without a message", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "rc-obj-err", name: "run_code", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-obj-err",
+          output: JSON.stringify({
+            console: "",
+            return: null,
+            error: { internal: "session sess-xyz ticket=abc" },
+          }),
+        },
+      },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="run-code-obj-err" />
+    ))
+    openActivity()
+    const output = screen.queryByRole("button", { name: "Output" })
+    if (output) {
+      fireEvent.click(output)
+      flush()
+    }
+    expect(
+      screen.getByText("The script failed without details.")
+    ).toBeInTheDocument()
+    expect(container.textContent ?? "").not.toContain("ticket=abc")
+  })
 
   it("surfaces run_code errors", () => {
     const parts: ContentV2[] = [
