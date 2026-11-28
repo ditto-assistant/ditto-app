@@ -994,11 +994,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       isBrowserLoginOutput(part.toolCallResponse.output)
     )
   }
-  const isGenerativeToolResult = (part: ContentV2, partIndex?: number) => {
+  const isGenerativeToolResult = (part: ContentV2, partIndex: number) => {
     const browserPromoted =
       part.type === "tool_result" &&
-      (partIndex === undefined ||
-        !suppressedBlankBrowserIndices().has(partIndex)) &&
+      !suppressedBlankBrowserIndices().has(partIndex) &&
       hasPromotedBrowserSession(part.toolCallResponse?.output)
     return (
       isNonBrowserGenerativeToolResult(part) ||
@@ -1058,6 +1057,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         )
     )
   )
+  const nonImagePartIndexByPart = createMemo(() => {
+    const map = new Map<ContentV2, number>()
+    nonImageParts().forEach((part, index) => map.set(part, index))
+    return map
+  })
 
   // Suppress cold-start `about:blank` browser cards when the tool reported
   // `rendered: false` or when a subsequent navigated browser card exists in
@@ -1393,8 +1397,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const isRefusedView =
           !!refusedViewCallId &&
           viewResult().refusedCallIds.has(refusedViewCallId)
+        const isFailedToolResult =
+          part.type === "tool_result" &&
+          !!getToolResultError(
+            parseStructuredRecord(part.toolCallResponse?.output),
+            t,
+            toolName
+          )
         const isOnlyToolOutput =
-          !props.hideToolDetails &&
+          (!props.hideToolDetails || isFailedToolResult) &&
           !props.isMessageStreaming &&
           !hasAnswer &&
           !isCodeExecution &&
@@ -1681,12 +1692,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   // rendering (search/memory cards, artifacts, run_code, generative cards).
   // Generic MCP payloads and error envelopes read better as the call row's
   // status + expandable detail than as a second, near-identical card.
-  const isAbsorbedToolResult = (part: ContentV2): boolean => {
+  const isAbsorbedToolResult = (
+    part: ContentV2,
+    partIndex: number,
+    inAnswer = false
+  ): boolean => {
     if (part.type !== "tool_result" || !part.toolCallResponse?.id) return false
     const originToolName = toolCallNames().get(part.toolCallResponse.id)
     // Orphan results (call missing from this message) keep their own card.
     if (!originToolName) return false
-    if (isGenerativeToolResult(part)) return false
+    if (isGenerativeToolResult(part, partIndex)) return false
     // Approval cards outside the generative registry (tool approval,
     // browser action, feedback follow-up) are answered here: absorbed, they
     // rendered as a JSON "Result" under the call and could not be approved.
@@ -1702,7 +1717,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parseBrowserLoginResult(parsedOutput)
     )
       return false
-    if (getToolResultError(parsedOutput, t, originToolName)) return true
+    if (getToolResultError(parsedOutput, t, originToolName)) {
+      // In consumer chat answers the matching tool_call row is hidden inside
+      // Details, so a promoted failure must render its own sanitized error card.
+      return !(inAnswer && props.hideToolDetails)
+    }
     if (originToolName === "artifacts" && !isStringFallback) return false
     if (originToolName === "run_code" && !isStringFallback) return false
     // Tool search results have their own card (ToolSearchResultsCard).
@@ -2029,7 +2048,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const result = part.toolCall
             ? toolResultPartsById().get(part.toolCall.id)
             : undefined
-          return result && isAbsorbedToolResult(result) ? result : undefined
+          if (!result) return undefined
+          const resultIndex = nonImagePartIndexByPart().get(result) ?? -1
+          return isAbsorbedToolResult(result, resultIndex) ? result : undefined
         }
         const resultError = () => {
           const result = absorbedResult()
@@ -2446,7 +2467,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (!part.toolCallResponse) return null
         // Generic and error results render inside their tool call row (status
         // + disclosure); a second standalone card would just duplicate it.
-        if (isAbsorbedToolResult(part)) return null
+        if (isAbsorbedToolResult(part, index, inAnswer)) return null
         // In the answer, a result promoted because it carries a live browser
         // is that browser and nothing else. Its envelope (session id, view
         // ticket, console, /results paths) is tool detail (FB-113).
@@ -3750,7 +3771,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const hasInteractiveToolResult = createMemo(() =>
       groupProps.items.some(
         (item) =>
-          isGenerativeToolResult(item.part) ||
+          isGenerativeToolResult(item.part, item.index) ||
           (item.part.type === "tool_call" &&
             isAskUserQuestionTool(item.part.toolCall?.name ?? ""))
       )

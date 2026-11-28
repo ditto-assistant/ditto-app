@@ -3467,6 +3467,109 @@ describe("MessagePartsRenderer run_code rendering", () => {
     second.unmount()
   })
 
+  it("keeps failed textless non-code tool errors visible in consumer chat when hideToolDetails is true (FB-113)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "mc-err-1",
+          name: "custom_mcp__inspect",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "mc-err-1",
+          output: JSON.stringify({
+            error: true,
+            message: "Permission denied for workspace",
+          }),
+        },
+      },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="fb113-failed-tool-only"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(screen.getByText("Custom Mcp: Inspect error")).toBeInTheDocument()
+    expect(
+      screen.getAllByText("Permission denied for workspace").length
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
+    expect(container.querySelector('[data-chat-card="activity"]')).toBeNull()
+  })
+
+  it("absorbs a suppressed cold-start about:blank result into its tool call row and keeps Details collapsed (FB-112)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "cb-cold",
+          name: "computer_browser",
+          args: '{"action":"open"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "cb-cold",
+          output: JSON.stringify({
+            id: "ditto-c-cold",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-cold/view/?ticket=t1",
+            mode: "desktop",
+            page: { title: "", url: "about:blank" },
+          }),
+        },
+      },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "cb-nav",
+          name: "computer_browser",
+          args: '{"action":"goto","url":"https://x.com"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "cb-nav",
+          output: JSON.stringify({
+            id: "ditto-c-live",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-live/view/?ticket=t2",
+            mode: "desktop",
+            page: { title: "X", url: "https://x.com" },
+          }),
+        },
+      },
+      { type: "text", content: "Opened X." },
+    ]
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="fb112-absorbed-blank" />
+    ))
+    // Activity group stays collapsed (not auto-opened as interactive by the suppressed blank result).
+    const activityToggle = screen.getByRole("button", { name: /Details/i })
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    // Only the navigated card is rendered.
+    expect(screen.getAllByText("Remote computer ready")).toHaveLength(1)
+    expect(screen.getByText("X")).toBeInTheDocument()
+    // Opening Details shows the absorbed tool call row without a second standalone Tool result card.
+    fireEvent.click(activityToggle)
+    flush()
+    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+    expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
+  })
+
   it("does not serialize a run_code error object without a message", () => {
     const parts: ContentV2[] = [
       {
