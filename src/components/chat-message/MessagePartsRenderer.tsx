@@ -1830,23 +1830,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       getInteractiveToolResultRecord(output)
     )
       return null
+    // No tool name: run_code is exempt from the generic error box, but any
+    // truthy error (a string, `true` with a message, an object) still means
+    // the run failed, and it takes the ordinary path that shows it.
     const { parsedOutput } = parseToolResultOutput(part)
-    if (
-      parsedOutput &&
-      typeof parsedOutput === "object" &&
-      typeof parsedOutput.error === "string" &&
-      parsedOutput.error.trim()
-    )
-      return null
-    const callId = part.toolCallResponse?.id
-    if (
-      getToolResultError(
-        parsedOutput,
-        t,
-        callId ? toolCallNames().get(callId) : undefined
-      )
-    )
-      return null
+    if (getToolResultError(parsedOutput, t)) return null
     return findBrowserSessionInToolResult(output)
   }
 

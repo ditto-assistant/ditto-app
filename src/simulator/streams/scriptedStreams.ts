@@ -374,7 +374,7 @@ export const STREAM_SCRIPTS: StreamScript[] = [
         name: "run_code",
         args: '{"code":"const shot = mcp.browser_observe({}); console.log(shot.html); return shot.files;"}',
         result: browserCodeEnvelope(
-          `observed example.com\n${"<p>sim page body</p>".repeat(3400)}`
+          `observed example.com\n${"<p>sim page body</p>".repeat(3275)}`
         ),
         ms: 900,
       },
