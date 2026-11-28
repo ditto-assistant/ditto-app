@@ -822,7 +822,7 @@ const hasLoginShapedPayload = (output: unknown, depth = 0): boolean => {
     if (!output.includes("browser_login")) return false
     if (isBrowserLoginOutput(output)) return true
     try {
-      return hasLoginShapedPayload(JSON.parse(output), depth)
+      return hasLoginShapedPayload(JSON.parse(output), depth + 1)
     } catch {
       return false
     }

@@ -97,7 +97,7 @@ function hasUnrenderedBrowserResult(value: unknown, depth = 0): boolean {
     const decoded = parseJSON(value)
     return decoded === undefined
       ? false
-      : hasUnrenderedBrowserResult(decoded, depth)
+      : hasUnrenderedBrowserResult(decoded, depth + 1)
   }
   if (typeof value !== "object") return false
   if (

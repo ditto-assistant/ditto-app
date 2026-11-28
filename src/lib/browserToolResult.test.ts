@@ -188,4 +188,12 @@ describe("about:blank and unrendered browser session detection (FB-112)", () => 
       )
     ).toBe(false)
   })
+
+  it("caps recursion depth across multiply JSON-encoded strings", () => {
+    let encoded: string = JSON.stringify({ rendered: false })
+    for (let i = 0; i < 6; i++) {
+      encoded = JSON.stringify(encoded)
+    }
+    expect(isSuppressedBlankBrowserResult(encoded, blankSession)).toBe(false)
+  })
 })
