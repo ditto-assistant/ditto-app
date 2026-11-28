@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { PIXEL_COLORS } from "@/components/shell/PixelAvatar"
 import {
+  busyControlsFitCompact,
   COMPOSER_AGENT_ACTION_PALETTES,
   composerAgentActionColors,
   estimateCompactInlineSlotWidth,
@@ -150,5 +151,18 @@ describe("composerShape", () => {
         `${color} hoverBg contrast`
       ).toBeGreaterThanOrEqual(4.5)
     }
+  })
+})
+
+describe("busyControlsFitCompact", () => {
+  it("keeps a wide desktop pill compact while a turn runs", () => {
+    // 1440px desktop: the measured idle slot is ~594px.
+    expect(busyControlsFitCompact(594)).toBe(true)
+  })
+  it("still expands a phone composer for Interrupt + Stop", () => {
+    // 390px phone: composer ~374px wide with mic -> ~228px idle slot.
+    expect(
+      busyControlsFitCompact(estimateCompactInlineSlotWidth(374, true))
+    ).toBe(false)
   })
 })

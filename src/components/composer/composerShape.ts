@@ -71,6 +71,31 @@ export const COMPOSER_EXPAND_BUFFER_PX = 16
 export const COMPOSER_COLLAPSE_HYSTERESIS_PX = 20
 /** Minimum meaningful inline slot width before falling back. */
 export const COMPOSER_MIN_COMPACT_SLOT_PX = 72
+/**
+ * Extra trailing width the busy controls take over the idle primary action:
+ * the Interrupt cue or Interrupt pill (~105px) beside Stop (44px) replaces the
+ * single 44px Live/Send button.
+ */
+export const COMPOSER_BUSY_CONTROLS_EXTRA_PX = 112
+/**
+ * Inline text room the compact pill needs during a running turn, enough for
+ * the "Type to interrupt or redirect..." placeholder without truncation.
+ */
+export const COMPOSER_BUSY_MIN_SLOT_PX = 240
+
+/**
+ * Whether the busy controls (Interrupt + Stop) fit beside the text in the
+ * compact pill. When they do, a running turn keeps the pill instead of growing
+ * into the card, so a wide composer never changes height (and the desktop
+ * feed never shrinks) at the start and end of every turn.
+ */
+export function busyControlsFitCompact(idleCompactSlotWidth: number): boolean {
+  return (
+    idleCompactSlotWidth - COMPOSER_BUSY_CONTROLS_EXTRA_PX >=
+    COMPOSER_BUSY_MIN_SLOT_PX
+  )
+}
+
 /** Approximate character width fallback when canvas measurement is unavailable (jsdom). */
 const FALLBACK_CHAR_WIDTH_PX = 8.5
 
