@@ -25,6 +25,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getActiveAuth } from "@/lib/firebase"
 import { timestampMs } from "@/lib/chatTimeDistance"
 import {
+  agentsHomeAgentPatchEpoch,
   agentsHomeDirectoryEpoch,
   agentsHomeSnapshotClearGeneration,
   bumpAgentsHomeDirectoryEpoch,
@@ -198,6 +199,7 @@ async function refreshDirectoryHead(
   const keyUid = typeof key[2] === "string" ? key[2] : ""
   const keyQ = typeof key[4] === "string" ? key[4] : ""
   const clearGen = keyUid ? agentsHomeSnapshotClearGeneration(keyUid) : 0
+  const agentPatchEpoch = keyUid ? agentsHomeAgentPatchEpoch(keyUid, keyKg) : 0
   const readsBefore = localReadSeq
   // Settled now so a failure cannot go unhandled while the merge waits.
   const page = await fetchAgentDirectoryPage(key, "").catch(() => undefined)
@@ -207,6 +209,10 @@ async function refreshDirectoryHead(
     if (!(await directorySettled(client, query))) break
     const loaded = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
     if (!loaded?.pages.length) break
+    // A local rename or agent mutation landed while the head request was in
+    // flight: skip merging the pre-mutation page and let invalidation refetch.
+    if (keyUid && agentsHomeAgentPatchEpoch(keyUid, keyKg) !== agentPatchEpoch)
+      break
     const next = keepLocalReads(
       mergeAgentDirectoryHead(loaded, page),
       loaded,

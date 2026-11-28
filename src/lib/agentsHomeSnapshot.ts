@@ -577,6 +577,7 @@ export function patchAgentInHomeSnapshot(
     }
   }
 
+  bumpAgentsHomeAgentPatchEpoch(uid, kgID)
   bumpAgentsHomeDirectoryEpoch(uid, kgID)
   writeSnapshotRecord(uid, kgID, {
     savedAt,
@@ -666,6 +667,7 @@ const clearGenerationsByUid = new Map<string, number>()
 let clearAllGeneration = 0
 const countsEpochsByScope = new Map<string, number>()
 const directoryEpochsByScope = new Map<string, number>()
+const agentPatchEpochsByScope = new Map<string, number>()
 
 function epochScopeKey(uid: string, kgID: string): string {
   return `${uid}\u0000${kgID}`
@@ -708,6 +710,22 @@ export function bumpAgentsHomeDirectoryEpoch(uid: string, kgID = ""): number {
   const key = epochScopeKey(uid, kgID)
   const next = (directoryEpochsByScope.get(key) ?? 0) + 1
   directoryEpochsByScope.set(key, next)
+  return next
+}
+
+/**
+ * Epoch bumped only on local agent identity/metadata mutations (renames,
+ * avatar edits, pins, archives), separate from local mark-read updates which
+ * `refreshDirectoryHead` reconciles via `keepLocalReads`.
+ */
+export function agentsHomeAgentPatchEpoch(uid: string, kgID = ""): number {
+  return agentPatchEpochsByScope.get(epochScopeKey(uid, kgID)) ?? 0
+}
+
+export function bumpAgentsHomeAgentPatchEpoch(uid: string, kgID = ""): number {
+  const key = epochScopeKey(uid, kgID)
+  const next = (agentPatchEpochsByScope.get(key) ?? 0) + 1
+  agentPatchEpochsByScope.set(key, next)
   return next
 }
 
