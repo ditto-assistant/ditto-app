@@ -816,7 +816,14 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
+const hasLoginShapedPayload = (output: unknown) => {
+  if (isBrowserLoginOutput(output)) return true
+  const record = parseStructuredRecord(output)
+  return !!record && isBrowserLoginOutput(record.return)
+}
+
 const hasPromotedBrowserSession = (output: unknown) => {
+  if (hasLoginShapedPayload(output)) return false
   const session = findBrowserSessionInToolResult(output)
   return !!session && !isSuppressedBlankBrowserResult(output, session)
 }
@@ -1911,6 +1918,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const output = part.toolCallResponse?.output
     if (
       isGenerativeCardOutput(output) ||
+      hasLoginShapedPayload(output) ||
       isBrowserLoginToolResult(part) ||
       isAskUserQuestionResult(output) ||
       getInteractiveToolResultRecord(output)
@@ -2645,14 +2653,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (isBrowserToolName(resolvedToolName)) {
           const session = parseBrowserToolResult(parsedOutput)
           if (session) {
-            const suppressed =
+            if (
               suppressedBlankBrowserIndices().has(index) ||
               isSuppressedBlankBrowserResult(parsedOutput, session)
-            if (suppressed) {
-              if (inAnswer && props.hideToolDetails) return null
-            } else {
-              return <BrowserSessionCard session={session} />
+            ) {
+              return null
             }
+            return <BrowserSessionCard session={session} />
           }
         }
 
@@ -3279,8 +3286,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           // whole envelope, not just `return`: a script that replied with only
           // a page title leaves the session in the backend's `browser` field
           // (ditto-assistant/backend#2659).
-          const rawRunBrowserSession =
-            findBrowserSessionInToolResult(parsedOutput)
+          const rawRunBrowserSession = hasLoginShapedPayload(parsedOutput)
+            ? null
+            : findBrowserSessionInToolResult(parsedOutput)
           const runBrowserSession =
             rawRunBrowserSession &&
             !suppressedBlankBrowserIndices().has(index) &&

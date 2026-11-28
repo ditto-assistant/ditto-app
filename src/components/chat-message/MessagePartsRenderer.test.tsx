@@ -3570,6 +3570,89 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
   })
 
+  it("omits an orphan suppressed about:blank result without falling through to raw JSON when hideToolDetails is false (FB-112)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "cm-orphan-blank",
+          originToolName: "computer_browser",
+          output: JSON.stringify({
+            rendered: false,
+            id: "ditto-c-orphan-blank",
+            viewUrl:
+              "/api/v5/browser/sessions/ditto-c-orphan-blank/view/?ticket=secret-orphan-t",
+            mode: "desktop",
+            page: { title: "", url: "about:blank" },
+          }),
+        },
+      },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="fb112-orphan-blank"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByText("Remote computer ready")).not.toBeInTheDocument()
+    expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
+    expect(container.textContent ?? "").not.toContain("secret-orphan-t")
+  })
+
+  it("does not promote a run_code login envelope with a browser session to a plain BrowserSessionCard (FB-113)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-login-env",
+          name: "run_code",
+          args: '{"code":"return mcp.computer_browser({action:\\"login\\"})"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-login-env",
+          output: JSON.stringify({
+            return: {
+              kind: "browser_login_unlock",
+              status: "unlock_required",
+              host: "x.com",
+              login: "X_LOGIN",
+            },
+            browser: {
+              id: "ditto-c-login-env",
+              viewUrl:
+                "/api/v5/browser/sessions/ditto-c-login-env/view/?ticket=secret-login-env",
+              mode: "desktop",
+              page: { title: "Sign in", url: "https://x.com/login" },
+            },
+          }),
+        },
+      },
+      { type: "text", content: "Please sign in first." },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="fb113-run-code-login-env"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(screen.queryByText("Remote computer ready")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("browser-login-card")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Output" })
+    ).not.toBeInTheDocument()
+    expect(container.textContent ?? "").not.toContain("secret-login-env")
+    expect(screen.getByText("Please sign in first.")).toBeInTheDocument()
+  })
+
   it("does not serialize a run_code error object without a message", () => {
     const parts: ContentV2[] = [
       {
