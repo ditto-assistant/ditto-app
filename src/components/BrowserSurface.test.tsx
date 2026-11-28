@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { Errored, flush, omit } from "solid-js"
+import { createSignal, Errored, flush, omit } from "solid-js"
 import type { ComponentProps } from "@solidjs/web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
@@ -22,6 +22,8 @@ import {
 } from "@/hooks/useHomeScreen"
 
 const browserOpenState = vi.hoisted(() => ({ current: true }))
+const browserMinimizedState = vi.hoisted(() => ({ current: false }))
+const [minimizedSig, setMinimizedSig] = createSignal(false)
 
 const requestedSessionState = vi.hoisted(() => ({
   current: undefined as
@@ -75,6 +77,11 @@ vi.mock("@/api/browserSessions", () => ({
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   browserOpen: () => browserOpenState.current,
+  browserMinimized: () => minimizedSig(),
+  setBrowserMinimized: (next: boolean) => {
+    browserMinimizedState.current = next
+    setMinimizedSig(next)
+  },
   clearRequestedBrowserSession: vi.fn(() => {
     requestedSessionState.current = undefined
     requestedSessionState.fresh = false
@@ -113,6 +120,9 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   browserOpenState.current = true
+  browserMinimizedState.current = false
+  setMinimizedSig(false)
+  document.body.classList.remove("kb-open", "ios-keyboard-open")
   requestedSessionState.current = undefined
   requestedSessionState.fresh = false
   vi.mocked(listBrowserTabs).mockResolvedValue([])
@@ -741,5 +751,89 @@ describe("BrowserSurface computer desktop mode", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("shows Ditto recovery status and clears disconnect banner on structured desktop state messages", async () => {
+    const desktopSession = {
+      id: "ditto-c-recovering",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-recovering/view/?ticket=t7",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+
+    render(() => <BrowserSurface />)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+
+    // Spoofed origin must be ignored for structured state messages too.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "recovering" },
+        origin: "https://evil.example",
+        source: iframe.contentWindow,
+      })
+    )
+    expect(screen.queryByText(/Switching to a healthy computer/)).toBeNull()
+
+    // Trusted recovering state shows clean Ditto status banner.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "recovering" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByText(/Switching to a healthy computer/)
+
+    // Trusted connected state clears recovering & disconnected banners.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "connected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText(/Switching to a healthy computer/)).toBeNull()
+    )
+
+    // Trusted disconnected state shows Ditto reconnect banner.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "disconnected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByRole("button", { name: "Reconnect" })
+  })
+
+  it("docks minimized at the top and hides the iframe when opened minimized with mobile keyboard open", async () => {
+    const desktopSession = {
+      id: "ditto-c-mobile-min",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-mobile-min/view/?ticket=t8",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    document.body.classList.add("kb-open")
+    browserMinimizedState.current = true
+    setMinimizedSig(true)
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+
+    render(() => <BrowserSurface />)
+    const section = await screen.findByLabelText("Remote browser")
+    const panel = document.getElementById("remote-browser-panel") as HTMLElement
+    expect(panel.style.display).toBe("none")
+    expect(section.style.top).toContain("3.5rem")
+    expect(section.style.bottom).toBe("")
+    expect(screen.getByText(/Live computer/)).toBeInTheDocument()
   })
 })

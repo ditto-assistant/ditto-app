@@ -12,6 +12,7 @@ import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { DEFAULT_SETTINGS_TAB, isSettingsTab } from "@/lib/navigationSpaces"
+import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 
 export type MainSurface =
   | "new-chat"
@@ -61,9 +62,46 @@ export type FilesMemoryView = "closed" | "list" | "graph"
 
 const [mainSurface, setMainSurfaceSignal] = createSignal<MainSurface>("chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
+const [browserMinimized, setBrowserMinimized] = createSignal(false)
 const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
 >(undefined)
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+])
+
+/**
+ * True while the user is actively composing text (an editable field outside the
+ * browser overlay is focused, or the mobile soft keyboard is open). Agent-driven
+ * auto-opens open minimized so they never pop over the keyboard or composer.
+ */
+const isUserActivelyTyping = (): boolean => {
+  if (typeof document === "undefined") return false
+  if (softKeyboardOpen()) return true
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return false
+  if (active.closest('[data-main-surface="browser"]')) return false
+  if (
+    active.matches("textarea, [contenteditable]:not([contenteditable='false'])")
+  ) {
+    return true
+  }
+  if (active.tagName === "INPUT") {
+    const type = ((active as HTMLInputElement).type || "text").toLowerCase()
+    return !NON_TEXT_INPUT_TYPES.has(type)
+  }
+  return false
+}
 let requestedBrowserSessionFreshFlag = false
 const consumeRequestedBrowserSessionFresh = (): boolean => {
   if (!requestedBrowserSessionFreshFlag) return false
@@ -164,10 +202,12 @@ const clearRequestedBrowserSession = () => {
 const requestBrowser = (session?: BrowserSession) => {
   applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
+  setBrowserMinimized(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
   setBrowserOpen(false)
+  setBrowserMinimized(false)
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
   setBrowserAutoOpenSuppressed(true)
@@ -175,7 +215,11 @@ const closeBrowser = () => {
 /** Open the live browser/computer desktop for an agent-driven tool call. */
 const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
+  const alreadyOpen = browserOpen()
   applyRequestedBrowserSession(session, true)
+  if (!alreadyOpen) {
+    setBrowserMinimized(isUserActivelyTyping())
+  }
   setBrowserOpen(true)
 }
 /** A new user turn earns a fresh auto-open. */
@@ -632,6 +676,8 @@ export {
   requestBrowser,
   autoOpenBrowser,
   browserOpen,
+  browserMinimized,
+  setBrowserMinimized,
   requestedBrowserSession,
   consumeRequestedBrowserSessionFresh,
   clearRequestedBrowserSession,

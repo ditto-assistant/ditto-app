@@ -14,6 +14,7 @@ import {
   activeSubjectData,
   agentTasksReturnSurface,
   autoOpenBrowser,
+  browserMinimized,
   browserOpen,
   closeBrowser,
   filesReturnSurface,
@@ -555,6 +556,57 @@ describe("useHomeScreen browser auto-open", () => {
     requestBrowser()
     flush()
     expect(browserOpen()).toBe(true)
+  })
+
+  it("opens minimized when autoOpenBrowser fires while the user is typing in the composer or the mobile keyboard is open", () => {
+    const textarea = document.createElement("textarea")
+    document.body.appendChild(textarea)
+    try {
+      textarea.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(true)
+
+      // Subsequent progress events while already open keep it minimized.
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(true)
+
+      // Explicit Take control (requestBrowser) always opens expanded immediately.
+      requestBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      textarea.blur()
+      textarea.remove()
+    }
+
+    // Soft-keyboard class alone (even without textarea focus) also opens minimized.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    document.body.classList.add("ios-keyboard-open")
+    try {
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(true)
+    } finally {
+      document.body.classList.remove("ios-keyboard-open")
+    }
+
+    // Idle auto-open (no focus, no soft keyboard) opens expanded as usual.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(browserMinimized()).toBe(false)
   })
 })
 
