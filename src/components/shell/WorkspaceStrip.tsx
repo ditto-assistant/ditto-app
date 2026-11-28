@@ -119,11 +119,14 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const activeLabel = createMemo(() => {
     const active = directory.activeWorkspace()
     if (active) return workspaceLabel(active)
+    const alias = activeGraphAlias()
+    // Personal Space is always the caller's own main graph; paint its label
+    // immediately on cold boot instead of flashing "Loading memory…".
+    if (!alias || alias === "main") return "Personal Space"
     if (directory.isPending()) return "Loading memory…"
     // Keep the current route identifiable if its directory request fails;
     // this label does not create a selectable graph or imply access.
-    const alias = activeGraphAlias()
-    return !alias || alias === "main" ? "Personal Space" : alias
+    return alias
   })
 
   const activeIsReadOnly = createMemo(() => {

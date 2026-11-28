@@ -1,0 +1,367 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
+import type { ChatSidebarCounts } from "@/api/chatSidebar"
+import {
+  clearAgentsHomeSnapshot,
+  clearAgentUnreadInHomeSnapshot,
+  clearAllAgentsHomeSnapshots,
+  patchAgentInHomeSnapshot,
+  patchAgentReadInHomeSnapshot,
+  readAgentsHomeSnapshot,
+  snapshotToAgentDirectoryData,
+  writeAgentsHomeCountsSnapshot,
+  writeAgentsHomeDirectorySnapshot,
+} from "./agentsHomeSnapshot"
+
+const mocks = vi.hoisted(() => ({
+  apiBaseURL: "https://api.heyditto.ai",
+}))
+
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => mocks.apiBaseURL,
+}))
+
+function makeAgent(overrides: Partial<ChatAgent> = {}): ChatAgent {
+  return {
+    id: "agent-1",
+    kind: "chat",
+    name: "Romanee",
+    mainThreadId: "agent-1-main",
+    kgId: "",
+    status: "active",
+    pinned: false,
+    threadCount: 2,
+    lastActivityAt: new Date("2026-11-28T10:00:00Z"),
+    metadata: {
+      avatar: { color: "amber", shape: "cat" },
+      description: "Design partner",
+    },
+    connections: [],
+    unreadChats: 1,
+    unreadMessages: 3,
+    pendingApprovals: 0,
+    lastMessage: {
+      at: new Date("2026-11-28T10:00:00Z"),
+      threadId: "agent-1-main",
+      text: "Here's an idea that's new and exciting",
+      senderName: "Romanee",
+      fromSelf: false,
+    },
+    ...overrides,
+  }
+}
+
+function makeMainAgent(overrides: Partial<ChatAgent> = {}): ChatAgent {
+  return makeAgent({
+    id: "main",
+    kind: "main",
+    name: "Main Ditto",
+    mainThreadId: "main",
+    metadata: { avatar: { color: "tide", shape: "round" } },
+    unreadChats: 0,
+    unreadMessages: 0,
+    lastMessage: {
+      at: new Date("2026-11-28T10:30:00Z"),
+      threadId: "main",
+      text: "First one's in — the interrupt button feedback",
+      senderName: "Ditto",
+      fromSelf: false,
+    },
+    ...overrides,
+  })
+}
+
+function makeCounts(
+  overrides: Partial<ChatSidebarCounts> = {}
+): ChatSidebarCounts {
+  return {
+    total: 42,
+    pinnedTotal: 2,
+    unreadTotal: 5,
+    unreadMessages: 33,
+    agentsTotal: 12,
+    providers: [
+      {
+        provider: "discord",
+        total: 4,
+        pinned: 0,
+        unread: 1,
+        unreadMessages: 1,
+      },
+      {
+        provider: "slack",
+        total: 18,
+        pinned: 1,
+        unread: 11,
+        unreadMessages: 11,
+      },
+      {
+        provider: "telegram",
+        total: 12,
+        pinned: 0,
+        unread: 15,
+        unreadMessages: 15,
+      },
+      {
+        provider: "whatsapp",
+        total: 8,
+        pinned: 0,
+        unread: 6,
+        unreadMessages: 6,
+      },
+    ],
+    routers: [],
+    ...overrides,
+  }
+}
+
+describe("agentsHomeSnapshot", () => {
+  const NOW = Date.parse("2026-11-28T11:00:00Z")
+
+  beforeEach(() => {
+    localStorage.clear()
+    clearAllAgentsHomeSnapshots()
+    mocks.apiBaseURL = "https://api.heyditto.ai"
+  })
+
+  it("round-trips agents, Main Ditto appearance, and chat app counts synchronously", () => {
+    const main = makeMainAgent({ name: "Jarvis" })
+    const romanee = makeAgent()
+    const counts = makeCounts()
+
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      { agents: [main, romanee], agentsTotal: 2, agentNextCursor: "" },
+      NOW
+    )
+    writeAgentsHomeCountsSnapshot("alice", "", counts, NOW + 100)
+
+    const loaded = readAgentsHomeSnapshot("alice", "", NOW + 200)
+    expect(loaded).not.toBeNull()
+    expect(loaded!.agents).toHaveLength(2)
+    expect(loaded!.agents![0]!.name).toBe("Jarvis")
+    expect(loaded!.agents![0]!.metadata.avatar).toEqual({
+      color: "tide",
+      shape: "round",
+    })
+    expect(loaded!.agents![0]!.lastMessage?.at).toBeInstanceOf(Date)
+    expect(loaded!.agents![1]!.id).toBe("agent-1")
+    expect(loaded!.agents![1]!.unreadMessages).toBe(3)
+    expect(loaded!.counts?.providers.map((p) => p.provider)).toEqual([
+      "discord",
+      "slack",
+      "telegram",
+      "whatsapp",
+    ])
+
+    const seeded = snapshotToAgentDirectoryData(loaded!)
+    expect(seeded?.pages[0].agents).toHaveLength(2)
+    expect(seeded?.pageParams).toEqual([""])
+  })
+
+  it("persists Main Ditto renames and avatar updates immediately, even before a directory fetch", () => {
+    const renamedMain = makeMainAgent({
+      name: "Friday",
+      metadata: { avatar: { color: "rose", shape: "star" } },
+    })
+
+    patchAgentInHomeSnapshot("alice", renamedMain, NOW)
+
+    const loaded = readAgentsHomeSnapshot("alice", "", NOW + 50)
+    expect(loaded?.agents).toHaveLength(1)
+    expect(loaded?.agents?.[0]?.kind).toBe("main")
+    expect(loaded?.agents?.[0]?.name).toBe("Friday")
+    expect(loaded?.agents?.[0]?.metadata.avatar).toEqual({
+      color: "rose",
+      shape: "star",
+    })
+  })
+
+  it("patches an existing agent rename and archive in place while keeping counts intact", () => {
+    const main = makeMainAgent()
+    const romanee = makeAgent()
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      { agents: [main, romanee], agentsTotal: 2, agentNextCursor: "" },
+      NOW
+    )
+    writeAgentsHomeCountsSnapshot("alice", "", makeCounts(), NOW)
+
+    patchAgentInHomeSnapshot(
+      "alice",
+      makeAgent({
+        name: "Romanee V2",
+        status: "archived",
+      }),
+      NOW + 100
+    )
+
+    const loaded = readAgentsHomeSnapshot("alice", "", NOW + 200)
+    expect(loaded?.agents?.find((a) => a.id === "agent-1")?.name).toBe(
+      "Romanee V2"
+    )
+    expect(loaded?.agents?.find((a) => a.id === "agent-1")?.status).toBe(
+      "archived"
+    )
+    expect(loaded?.counts?.providers).toHaveLength(4)
+  })
+
+  it("mirrors per-agent and bulk mark-read updates into the snapshot", () => {
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [
+          makeMainAgent({ unreadMessages: 2, unreadChats: 1 }),
+          makeAgent(),
+        ],
+        agentsTotal: 2,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+
+    patchAgentReadInHomeSnapshot("alice", "", "agent-1", 3, NOW + 10)
+    let loaded = readAgentsHomeSnapshot("alice", "", NOW + 20)
+    expect(
+      loaded?.agents?.find((a) => a.id === "agent-1")?.unreadMessages
+    ).toBe(0)
+    expect(loaded?.agents?.find((a) => a.id === "main")?.unreadMessages).toBe(2)
+
+    clearAgentUnreadInHomeSnapshot("alice", "", undefined, NOW + 30)
+    loaded = readAgentsHomeSnapshot("alice", "", NOW + 40)
+    expect(loaded?.agents?.find((a) => a.id === "main")?.unreadMessages).toBe(0)
+  })
+
+  it("adopts authoritative empty directories instead of resurrecting deleted agents", () => {
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      { agents: [makeAgent()], agentsTotal: 1, agentNextCursor: "" },
+      NOW
+    )
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      { agents: [], agentsTotal: 0, agentNextCursor: "" },
+      NOW + 100
+    )
+
+    const loaded = readAgentsHomeSnapshot("alice", "", NOW + 200)
+    expect(loaded?.agents).toEqual([])
+  })
+
+  it("strips plaintext connection keys and truncates oversized preview snippets", () => {
+    const agent = makeAgent({
+      connections: [
+        {
+          id: "conn-1",
+          agentId: "agent-1",
+          kind: "mcp_api_key",
+          refId: "ref-1",
+          name: "CLI",
+          sessionCooldownSeconds: 600,
+          createdAt: new Date("2026-11-28T09:00:00Z"),
+          lastUsedAt: null,
+          expiresAt: null,
+          revokedAt: null,
+          key: "secret-mcp-key-should-not-persist",
+        },
+      ],
+      lastMessage: {
+        at: new Date("2026-11-28T10:00:00Z"),
+        threadId: "agent-1-main",
+        text: "x".repeat(500),
+        senderName: "Romanee",
+        fromSelf: false,
+      },
+    })
+
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      { agents: [agent], agentsTotal: 1, agentNextCursor: "" },
+      NOW
+    )
+
+    const loaded = readAgentsHomeSnapshot("alice", "", NOW + 100)
+    expect(loaded?.agents?.[0]?.connections?.[0]?.key).toBeUndefined()
+    expect(loaded?.agents?.[0]?.lastMessage?.text.length).toBe(240)
+    expect(JSON.stringify(loaded)).not.toContain("secret-mcp-key")
+  })
+
+  it("isolates snapshots by account, Space, and API host, and clears one account cleanly", () => {
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [makeMainAgent({ name: "Alice Ditto" })],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "space-1",
+      {
+        agents: [
+          makeMainAgent({
+            id: "main:space-1",
+            kgId: "space-1",
+            name: "Space Ditto",
+          }),
+        ],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+    writeAgentsHomeDirectorySnapshot(
+      "bob",
+      "",
+      {
+        agents: [makeMainAgent({ name: "Bob Ditto" })],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+
+    expect(readAgentsHomeSnapshot("alice", "", NOW)?.agents?.[0]?.name).toBe(
+      "Alice Ditto"
+    )
+    expect(
+      readAgentsHomeSnapshot("alice", "space-1", NOW)?.agents?.[0]?.name
+    ).toBe("Space Ditto")
+    expect(readAgentsHomeSnapshot("bob", "", NOW)?.agents?.[0]?.name).toBe(
+      "Bob Ditto"
+    )
+
+    clearAgentsHomeSnapshot("alice")
+    expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
+    expect(readAgentsHomeSnapshot("alice", "space-1", NOW)).toBeNull()
+    expect(readAgentsHomeSnapshot("bob", "", NOW)?.agents?.[0]?.name).toBe(
+      "Bob Ditto"
+    )
+  })
+
+  it("drops expired or corrupted snapshots", () => {
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      { agents: [makeMainAgent()], agentsTotal: 1, agentNextCursor: "" },
+      NOW
+    )
+    const eightDaysLater = NOW + 8 * 24 * 60 * 60 * 1000
+    expect(readAgentsHomeSnapshot("alice", "", eightDaysLater)).toBeNull()
+
+    localStorage.setItem(
+      "ditto:agents-home:v1:https-api-heyditto-ai:alice:",
+      "{corrupted"
+    )
+    expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
+  })
+})

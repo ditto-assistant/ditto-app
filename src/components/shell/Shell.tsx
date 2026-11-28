@@ -85,6 +85,8 @@ import {
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
 import { DESKTOP_MEDIA_QUERY, panelShowsChats } from "@/lib/shell"
+import { isMobileHomePath } from "@/lib/viewRoutes"
+export { isMobileHomePath }
 import {
   clampDesktopSidebarWidth,
   DESKTOP_SIDEBAR_KEYBOARD_COARSE_STEP,
@@ -179,7 +181,26 @@ export default function Shell(props: ShellProps) {
   >(loadDesktopSidebarWidth())
   const [desktopSidebarResizing, setDesktopSidebarResizing] =
     createSignal(false)
-  const [sidebarOpen, setSidebarOpen] = createSignal(false)
+  // Conversational onboarding reveals the chrome as setup progresses
+  // (DITTO-2775). Everyone else sees all of it.
+  const chrome = useShellChrome()
+  // Settings keeps its navigation in the pane, so the pane shows whenever
+  // Settings is open, however it was reached.
+  const sidebarShown = () =>
+    chrome.shows("sidebar") || mainSurface() === "settings"
+  // Cold launch on mobile starts already on the Agents home screen with no
+  // initial slide-in animation or 1-frame flash of Main Ditto underneath.
+  const mountNavigationRequests = untrack(surfaceNavigationRequests)
+  const initialMobileHomeOpen =
+    Boolean(props.landOnMobileHome) &&
+    !untrack(isDesktop) &&
+    untrack(sidebarShown) &&
+    typeof window !== "undefined" &&
+    isMobileHomePath(window.location.pathname)
+  const [sidebarOpen, setSidebarOpen] = createSignal(initialMobileHomeOpen)
+  const [sidebarInstantOpen, setSidebarInstantOpen] = createSignal(
+    initialMobileHomeOpen
+  )
   const [contactContext, setContactContext] = createSignal<{
     contactId: string
     threadId: string
@@ -197,13 +218,6 @@ export default function Shell(props: ShellProps) {
   )
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
-  // Conversational onboarding reveals the chrome as setup progresses
-  // (DITTO-2775). Everyone else sees all of it.
-  const chrome = useShellChrome()
-  // Settings keeps its navigation in the pane, so the pane shows whenever
-  // Settings is open, however it was reached.
-  const sidebarShown = () =>
-    chrome.shows("sidebar") || mainSurface() === "settings"
   // Search shares the persistent header on every viewport.
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchChatsOnly, setQuickSearchChatsOnly] = createSignal(false)
@@ -230,6 +244,7 @@ export default function Shell(props: ShellProps) {
     // focus restoration cannot keep the header input behind an inert surface.
     if (sidebarMounted()) {
       clearSidebarCloseTimer()
+      setSidebarInstantOpen(false)
       setSidebarDragging(false)
       setSidebarDragOffset(0)
       setSidebarClosing(false)
@@ -304,6 +319,7 @@ export default function Shell(props: ShellProps) {
       (document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null)
+    setSidebarInstantOpen(false)
     setSidebarDragging(false)
     setSidebarDragOffset(0)
     setSidebarClosing(false)
@@ -312,6 +328,7 @@ export default function Shell(props: ShellProps) {
   const closeSidebar = (): void => {
     if (!sidebarOpen()) return
     clearSidebarCloseTimer()
+    setSidebarInstantOpen(false)
     setSidebarDragging(false)
     setSidebarDragOffset(0)
     // Keep the underlying menu mounted before the foreground sheet starts its
@@ -338,7 +355,7 @@ export default function Shell(props: ShellProps) {
   })
   // Phones land on the agents list, not on a chat: a cold launch at the app
   // root (no thread in the URL) opens home. Deep links keep their chat.
-  let mobileHomeLanded = false
+  let mobileHomeLanded = initialMobileHomeOpen
   createEffect(
     () => [isDesktop(), sidebarShown()] as const,
     ([desktop, shown]) => {
@@ -347,7 +364,7 @@ export default function Shell(props: ShellProps) {
       mobileHomeLanded = true
       // Someone who already opened something while the app loaded stays
       // there; home must not pop over it.
-      if (untrack(surfaceNavigationRequests) > 0) return
+      if (untrack(surfaceNavigationRequests) > mountNavigationRequests) return
       if (isMobileHomePath(window.location.pathname)) openSidebar()
     }
   )
@@ -664,6 +681,7 @@ export default function Shell(props: ShellProps) {
   createEffect(isDesktop, (desktop) => {
     if (!desktop) return
     clearSidebarCloseTimer()
+    setSidebarInstantOpen(false)
     setSidebarOpen(false)
     setSidebarClosing(false)
     setSidebarDragging(false)
@@ -903,7 +921,11 @@ export default function Shell(props: ShellProps) {
         </Show>
 
         <Show when={sidebarMounted()}>
-          <MobileSidebar open={sidebarOpen()} onClose={closeSidebar} />
+          <MobileSidebar
+            open={sidebarOpen()}
+            instant={sidebarInstantOpen()}
+            onClose={closeSidebar}
+          />
         </Show>
 
         <div
@@ -1691,13 +1713,11 @@ function ShellHeader(props: {
     </header>
   )
 }
-/** The app root and the bare Main chat path open on the agents home. */
-export function isMobileHomePath(pathname: string): boolean {
-  const path = pathname.replace(/\/+$/, "") || "/"
-  return path === "/" || path === "/chat" || path === "/chats"
-}
-
-function MobileSidebar(props: { onClose: () => void; open: boolean }) {
+function MobileSidebar(props: {
+  onClose: () => void
+  open: boolean
+  instant?: boolean
+}) {
   const t = useT()
   let panelRef: HTMLDivElement | undefined
   onSettled(() => {
@@ -1717,7 +1737,7 @@ function MobileSidebar(props: { onClose: () => void; open: boolean }) {
     <div
       class={[
         "sidebar-overlay portal-scope is-global-sidebar studio-mobile-overlay",
-        { "is-closing": !props.open },
+        { "is-closing": !props.open, "is-instant": !!props.instant },
       ]}
     >
       <div

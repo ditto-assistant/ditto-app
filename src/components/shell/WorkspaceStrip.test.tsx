@@ -6,6 +6,7 @@ import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mocks = vi.hoisted(() => ({
+  activeAlias: "main",
   activeWorkspace: vi.fn(),
   createSpaceMutate: vi.fn(),
   createSpacePending: false,
@@ -50,7 +51,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 
 vi.mock("@/hooks/activeGraphParam", () => ({
-  activeGraphAlias: () => "main",
+  activeGraphAlias: () => mocks.activeAlias,
   graphAliasMatches: (candidate: string, requested: string) =>
     candidate === requested,
   setActiveGraphAlias: mocks.setActiveGraphAlias,
@@ -279,19 +280,28 @@ describe("WorkspaceStrip", () => {
     ).toBeVisible()
   })
 
-  it("opens the dropdown with loading feedback while the directory loads", () => {
+  it("paints Personal Space immediately while the directory loads, and shows loading feedback for non-main spaces and inside the menu", () => {
+    mocks.activeAlias = "main"
     mocks.isPending.mockReturnValue(true)
     mocks.activeWorkspace.mockReturnValue(undefined)
     mocks.workspaces.mockReturnValue([])
-    render(() => <WorkspaceStrip />)
+    const { unmount } = render(() => <WorkspaceStrip />)
 
     expect(
-      screen.getByRole("button", { name: /^Memory: Loading memory/ })
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toBeVisible()
     openMenu()
     expect(
       within(screen.getByRole("menu")).getByRole("status")
     ).toHaveTextContent("Loading memories")
+    unmount()
+
+    mocks.activeAlias = "acme-ops"
+    render(() => <WorkspaceStrip />)
+    expect(
+      screen.getByRole("button", { name: /^Memory: Loading memory/ })
+    ).toBeVisible()
+    mocks.activeAlias = "main"
   })
 
   it("keeps the open menu and trigger mounted as pending memories arrive", () => {

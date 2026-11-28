@@ -69,6 +69,10 @@ import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
+import {
+  readAgentsHomeSnapshot,
+  writeAgentsHomeCountsSnapshot,
+} from "@/lib/agentsHomeSnapshot"
 import type { JSX } from "@solidjs/web"
 
 const RECENT_PAGE_SIZE = 50
@@ -344,7 +348,19 @@ export function ThreadProvider(props: {
   const settledLanes = new Map<string, unknown>()
   const queryClient = useQueryClient()
   const t = useT()
-  const { user, accountScopedStateVersion } = useAuth()
+  const auth = useAuth()
+  const { user, accountScopedStateVersion } = auth
+  const bootSnapshotUid = (): string => {
+    const liveUid = user()?.uid
+    if (liveUid) return liveUid
+    if (!auth.isLoading?.()) return ""
+    const activeID = auth.activeAccountID?.()
+    if (!activeID) return ""
+    return (
+      auth.accountSessions?.().find((account) => account.id === activeID)
+        ?.uid ?? ""
+    )
+  }
   const activeKgID = useActiveGraphKgID()
   const readRequestsInFlight = new Map<string, Promise<boolean>>()
   // A successful mark-read can clear unread without moving the read token, so a
@@ -534,11 +550,15 @@ export function ThreadProvider(props: {
         const kgID = activeKgID()
         if (kgID === undefined)
           throw new Error("Workspace scope is not resolved")
-        return fetchDittoAPIOrThrow(
+        const counts = await fetchDittoAPIOrThrow(
           () => chatSidebarCountsUrl(uid, kgID),
           ChatSidebarCountsSchema,
           { user: principal ?? undefined }
         )
+        if (counts && Array.isArray(counts.providers)) {
+          writeAgentsHomeCountsSnapshot(uid, kgID, counts)
+        }
+        return counts
       },
       enabled:
         !props.directoryOnly && !!principal?.uid && activeKgID() !== undefined,
@@ -1557,11 +1577,20 @@ export function ThreadProvider(props: {
     const uid = user()?.uid
     const kgID = activeKgID()
     void countsQuery.dataUpdatedAt
-    if (!uid || kgID === undefined || countsQuery.status !== "success")
-      return null
-    return (
-      queryClient.getQueryData<ChatSidebarCounts>(countsKey(kgID, uid)) ?? null
-    )
+    if (kgID === undefined) return null
+    if (uid && countsQuery.status === "success") {
+      return (
+        queryClient.getQueryData<ChatSidebarCounts>(countsKey(kgID, uid)) ??
+        null
+      )
+    }
+    if (countsQuery.status !== "error") {
+      const snapshotUid = bootSnapshotUid()
+      if (snapshotUid) {
+        return readAgentsHomeSnapshot(snapshotUid, kgID)?.counts ?? null
+      }
+    }
+    return null
   })
 
   const selectedReadState = createMemo(() => {
@@ -1991,6 +2020,12 @@ export function ThreadProvider(props: {
         ),
       }
     })
+    const updatedCounts = queryClient.getQueryData<ChatSidebarCounts>(
+      countsKey(kgID, uid)
+    )
+    if (updatedCounts) {
+      writeAgentsHomeCountsSnapshot(uid, kgID, updatedCounts)
+    }
 
     if (request.scope === "all") {
       clearAgentDirectoryUnread(queryClient, { kgID, uid })

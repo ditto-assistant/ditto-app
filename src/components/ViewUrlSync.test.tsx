@@ -14,6 +14,7 @@ import {
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import type { BeforeLeaveEventArgs } from "@solidjs/router"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 import ViewUrlSync from "./ViewUrlSync"
 import {
   cardSurfaceView,
@@ -150,8 +151,9 @@ describe("ViewUrlSync", () => {
   })
 
   it.each(["/"])(
-    "opens %s directly in Main chat without creating a draft on launch",
+    "opens %s directly in Main chat without creating a draft or announcing navigation on launch",
     (path) => {
+      const beforeNav = surfaceNavigationRequests()
       setPathname(path)
       flush()
       setSearch("")
@@ -166,6 +168,7 @@ describe("ViewUrlSync", () => {
       expect(mainSurface()).toBe("chat")
       flush()
       expect(pathname()).toBe("/chat")
+      expect(surfaceNavigationRequests()).toBe(beforeNav)
     }
   )
 

@@ -119,6 +119,12 @@ describe("useSurfaceCoordinator", () => {
       flush()
       flush()
       expect(surfaceNavigationRequests()).toBe(start + 3)
+      // Initial default launch mirrors boot state rather than an explicit user
+      // command, so it must not announce and dismiss the mobile Agents home.
+      runWithOwner(null, () => surfaces.openMainLaunch())
+      flush()
+      flush()
+      expect(surfaceNavigationRequests()).toBe(start + 3)
       // A Live Mode view command asks to be announced.
       runWithOwner(null, () =>
         surfaces.applyView(

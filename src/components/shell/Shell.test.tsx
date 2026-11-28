@@ -1293,6 +1293,38 @@ describe("Shell desktop sidebar", () => {
     )
   })
 
+  it("starts already on the mobile Agents home without slide-in animation and stays there through cold launch hydration", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      // Available on initial render with `.is-instant` (no slide-in animation
+      // or flash of Main Ditto underneath).
+      const dialog = screen.getByRole("dialog", { name: "App menu" })
+      expect(dialog).toBeInTheDocument()
+      expect(dialog.closest(".studio-mobile-overlay")).toHaveClass("is-instant")
+
+      // Quiet launch hydration must not dismiss the phone home.
+      setMainSurface("chat")
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBe(dialog)
+
+      // An explicit user navigation clears `.is-instant` and steps home aside.
+      announceSurfaceNavigation()
+      flush()
+      expect(dialog.closest(".studio-mobile-overlay")).not.toHaveClass(
+        "is-instant"
+      )
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+    } finally {
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
   it("keeps the phone home open when the surface or chat changes by itself", async () => {
     // A deleted or unreadable chat falls back to Main, a pending chat takes
     // its saved id: none of that is the person navigating, so home stays.

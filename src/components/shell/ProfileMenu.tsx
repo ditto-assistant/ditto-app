@@ -40,13 +40,34 @@ export default function ProfileMenu(props: ProfileMenuProps) {
 }
 
 export function useProfileIdentity() {
-  const { user } = useAuth()
+  const auth = useAuth()
+  const { user } = auth
   const profile = useUser()
+
+  // While Firebase auth or the user profile query is still loading on cold
+  // boot, reuse the locally remembered identity for the active account so the
+  // avatar photo and name paint on frame 0 instead of flashing "YA" initials.
+  const remembered = createMemo(() => {
+    const accounts = auth.accountSessions?.() ?? []
+    const liveUid = user()?.uid
+    if (liveUid) {
+      return accounts.find((account) => account.uid === liveUid)
+    }
+    if (!auth.isLoading?.()) return undefined
+    const activeID = auth.activeAccountID?.()
+    if (!activeID) return undefined
+    return accounts.find((account) => account.id === activeID)
+  })
 
   const name = createMemo(() => {
     if (profile.isPending || profile.isLoading) {
+      const saved = remembered()
+      if (saved?.profile?.name) return saved.profile.name
       return identityDisplayName(
-        { displayName: user()?.displayName, email: user()?.email },
+        {
+          displayName: user()?.displayName ?? saved?.displayName,
+          email: user()?.email ?? saved?.email,
+        },
         "Your account"
       )
     }
@@ -67,7 +88,10 @@ export function useProfileIdentity() {
   // account email, which put every new (handle-less) user's address on
   // screen in the sidebar (DITTO-1795).
   const detail = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return ""
+    if (profile.isPending || profile.isLoading) {
+      const savedHandle = remembered()?.profile?.handle
+      return savedHandle ? `@${savedHandle.replace(/^@+/, "")}` : ""
+    }
     const handle = queryData(profile)?.handle || queryData(profile)?.username
     return handle ? `@${handle.replace(/^@+/, "")}` : ""
   })
@@ -76,9 +100,13 @@ export function useProfileIdentity() {
 
   // The uploaded Ditto avatar, else the sign-in provider's photo; undefined
   // leaves callers on the initials.
-  const avatarURL = createMemo(() =>
-    userAvatarSrc(queryData(profile)?.avatarURL, user()?.photoURL)
-  )
+  const avatarURL = createMemo(() => {
+    const saved = remembered()
+    return userAvatarSrc(
+      queryData(profile)?.avatarURL ?? saved?.profile?.avatarURL,
+      user()?.photoURL ?? saved?.photoURL
+    )
+  })
 
   return { avatarURL, detail, initials, name }
 }

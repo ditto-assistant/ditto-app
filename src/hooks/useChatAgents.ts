@@ -59,11 +59,13 @@ import {
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
-  type ChatSidebarList,
   chatSidebarItemUrl,
+  type ChatSidebarList,
   ChatSidebarSelectedItemSchema,
 } from "@/api/chatSidebar"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
+import { patchAgentInHomeSnapshot } from "@/lib/agentsHomeSnapshot"
 
 export const CHAT_AGENTS_QUERY_KEY = "chatAgents"
 export const CHAT_AGENT_THREADS_QUERY_KEY = "chatAgentThreads"
@@ -281,13 +283,18 @@ export function useCreateChatAgent() {
  */
 export function applyUpdatedChatAgentToCache(
   queryClient: QueryClient,
-  updated: ChatAgent
+  updated: ChatAgent,
+  uid?: string
 ): void {
   const targetKg = updated.kgId || ""
   const isMain =
     updated.kind === "main" || (!!targetKg && updated.id === `main:${targetKg}`)
   const normalizedUpdated: ChatAgent =
     isMain && updated.kind !== "main" ? { ...updated, kind: "main" } : updated
+
+  const snapshotUids = new Set<string>()
+  const explicitUid = uid?.trim() || getActiveAuth().currentUser?.uid || ""
+  if (explicitUid) snapshotUids.add(explicitUid)
 
   const matchesAgent = (candidate: ChatAgent): boolean => {
     if ((candidate.kgId || "") !== targetKg) return false
@@ -331,6 +338,9 @@ export function applyUpdatedChatAgentToCache(
   })) {
     const keyKg = typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
     if (keyKg !== targetKg) continue
+    const keyUid =
+      typeof query.queryKey[2] === "string" ? query.queryKey[2] : ""
+    if (keyUid) snapshotUids.add(keyUid)
     const data = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
       query.queryKey
     )
@@ -432,6 +442,13 @@ export function applyUpdatedChatAgentToCache(
         items: list.items.map((session) => patchSession(session, keyKg)),
       })
     }
+  }
+
+  // Persist renames / avatar customizations / status changes synchronously to
+  // the local Agents home snapshot so the next cold launch paints the updated
+  // identity on frame 0 without waiting for a directory refetch.
+  for (const targetUid of snapshotUids) {
+    patchAgentInHomeSnapshot(targetUid, normalizedUpdated)
   }
 }
 

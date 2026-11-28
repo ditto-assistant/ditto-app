@@ -5,13 +5,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatAgentDirectory } from "./useChatAgentDirectory"
 import { useAppScopedThreads } from "./useAppScopedThreads"
 import { ChatSidebarListSchema } from "@/api/chatSidebar"
+import {
+  clearAllAgentsHomeSnapshots,
+  writeAgentsHomeDirectorySnapshot,
+} from "@/lib/agentsHomeSnapshot"
 
 const mocks = vi.hoisted(() => ({
   kg: (() => "") as () => string,
+  user: (() => ({ uid: "user" })) as () => { uid: string } | null,
+  isLoading: (() => false) as () => boolean,
+  activeAccountID: (() => "default") as () => string,
+  accountSessions: (() => []) as () => Array<{ id: string; uid: string }>,
   fetch: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user" }) }),
+  useAuth: () => ({
+    user: () => mocks.user(),
+    isLoading: () => mocks.isLoading(),
+    activeAccountID: () => mocks.activeAccountID(),
+    accountSessions: () => mocks.accountSessions(),
+  }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.kg(),
@@ -42,8 +55,14 @@ const page = (id: string, cursor = "") =>
   })
 let client: QueryClient
 beforeEach(() => {
+  localStorage.clear()
+  clearAllAgentsHomeSnapshots()
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   mocks.kg = () => ""
+  mocks.user = () => ({ uid: "user" })
+  mocks.isLoading = () => false
+  mocks.activeAccountID = () => "default"
+  mocks.accountSessions = () => []
   mocks.fetch.mockReset().mockResolvedValue(page("first", "next"))
 })
 afterEach(() => {
@@ -295,5 +314,60 @@ describe("agent directory and owned chats", () => {
         "https://example.test"
       ).searchParams.get("agentId")
     ).toBe("Agent:Case")
+  })
+
+  it("renders the locally persisted agents snapshot immediately while auth and network settle, then refreshes from backend", async () => {
+    writeAgentsHomeDirectorySnapshot("user", "", page("CachedRomanee"))
+    const [currentUser, setCurrentUser] = createSignal<{ uid: string } | null>(
+      null
+    )
+    const [authLoading, setAuthLoading] = createSignal(true)
+    mocks.user = currentUser
+    mocks.isLoading = authLoading
+    mocks.accountSessions = () => [{ id: "default", uid: "user" }]
+
+    let resolveNetwork!: (result: ReturnType<typeof page>) => void
+    mocks.fetch.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolveNetwork = done
+        })
+    )
+
+    const Harness = () => {
+      const lane = useChatAgentDirectory(
+        () => true,
+        () => ""
+      )
+      return (
+        <span>
+          {lane
+            .agents()
+            .map((agent) => agent.name)
+            .join(",") || "Empty"}
+        </span>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    // Frame 0 while Firebase auth is still restoring: cached agents paint immediately.
+    expect(screen.getByText("CachedRomanee")).toBeInTheDocument()
+    expect(mocks.fetch).not.toHaveBeenCalled()
+
+    // Auth finishes -> network fetch starts, cached agents remain visible until fresh response lands.
+    setCurrentUser({ uid: "user" })
+    setAuthLoading(false)
+    flush()
+    await waitFor(() => expect(resolveNetwork).toBeTypeOf("function"))
+    expect(screen.getByText("CachedRomanee")).toBeInTheDocument()
+
+    // Fresh backend response arrives -> replaces snapshot seamlessly.
+    resolveNetwork(page("FreshAgent"))
+    await screen.findByText("FreshAgent")
   })
 })

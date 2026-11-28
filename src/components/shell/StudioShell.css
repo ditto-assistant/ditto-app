@@ -1648,7 +1648,9 @@ html .product-shell.studio-shell .settings-header-trigger {
     .studio-shell .studio-mobile-overlay {
       background: transparent;
     }
-    .studio-shell .studio-mobile-overlay .mobile-sidebar.is-app-menu {
+    .studio-shell
+      .studio-mobile-overlay:not(.is-instant)
+      .mobile-sidebar.is-app-menu {
       transform: translateX(-100%);
     }
   }
