@@ -1301,6 +1301,51 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: { rows: 1, asUI: ["QA browser page"] },
   },
   {
+    id: "remote-computer-repeat",
+    covers: ["tool:browser_*", "result:browser-session"],
+    note: "FB-112: two replies open the same computer (takeover, then a refresh); only the newest card shows.",
+    items: [
+      // Newest first: the refresh reply (13:05), then the first takeover (13:00).
+      pair(
+        "qa-rc-2",
+        "I can't see the desktop",
+        tool(
+          "qa-rc-2",
+          "computer_browser",
+          { action: "takeover" },
+          {
+            id: "ditto-c-qa-repeat",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=2",
+            mode: "desktop",
+            page: { title: "QA refreshed takeover", url: "https://x.com/login" },
+          }
+        ),
+        { timestamp: "2026-10-30T13:05:00.000Z" }
+      ),
+      pair(
+        "qa-rc-1",
+        "Open the computer and log me in",
+        tool(
+          "qa-rc-1",
+          "computer_browser",
+          { action: "takeover" },
+          {
+            id: "ditto-c-qa-repeat",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=1",
+            mode: "desktop",
+            page: { title: "QA first takeover", url: "https://x.com/login" },
+          }
+        ),
+        { timestamp: "2026-10-30T13:00:00.000Z" }
+      ),
+    ],
+    expect: {
+      rows: 2,
+      text: ["QA refreshed takeover"],
+      absentText: ["QA first takeover"],
+    },
+  },
+  {
     id: "chat-app-discovery",
     covers: ["tool:discover_apps", "result:chat-discovery"],
     note: "App discovery offer (flag chat_app_discovery).",
