@@ -87,100 +87,123 @@ describe("ComposerAttachMenu with real menu primitives", () => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
     )
 
-  it.each(["touch", "mouse"] as const)(
-    "keeps composer textarea focus open across %s tap, toggle, and close so mobile keyboard stays open",
-    async (pointerType) => {
-      const [recall, setRecall] = createSignal(true)
-      const onCloseAutoFocus = vi.fn()
-      render(() => (
-        <>
-          <textarea data-testid="composer-field" aria-label="Message Ditto" />
-          <ComposerAttachMenu
-            onFiles={vi.fn()}
-            onCloseAutoFocus={onCloseAutoFocus}
+  it("keeps composer textarea focus open across touch tap, toggle, and close so mobile keyboard stays open", async () => {
+    const [recall, setRecall] = createSignal(true)
+    const onCloseAutoFocus = vi.fn()
+    render(() => (
+      <>
+        <textarea data-testid="composer-field" aria-label="Message Ditto" />
+        <ComposerAttachMenu
+          onFiles={vi.fn()}
+          onCloseAutoFocus={onCloseAutoFocus}
+        >
+          <DropdownMenuCheckboxItem
+            checked={recall()}
+            onChange={setRecall}
+            data-testid="composer-recall-toggle"
           >
-            <DropdownMenuCheckboxItem
-              checked={recall()}
-              onChange={setRecall}
-              data-testid="composer-recall-toggle"
-            >
-              Automatic recall
-            </DropdownMenuCheckboxItem>
-          </ComposerAttachMenu>
-        </>
-      ))
+            Automatic recall
+          </DropdownMenuCheckboxItem>
+        </ComposerAttachMenu>
+      </>
+    ))
 
-      const textarea = screen.getByTestId("composer-field")
-      const trigger = screen.getByTestId("composer-attach")
-      const onBlur = vi.fn()
-      textarea.addEventListener("blur", onBlur)
-      textarea.focus()
-      expect(textarea).toHaveFocus()
+    const textarea = screen.getByTestId("composer-field")
+    const trigger = screen.getByTestId("composer-attach")
+    const onBlur = vi.fn()
+    textarea.addEventListener("blur", onBlur)
+    textarea.focus()
+    expect(textarea).toHaveFocus()
 
-      // Open via pointer tap (preventDefault keeps browser from moving focus
-      // to the trigger button on mousedown).
-      const pointerDown = new PointerEvent("pointerdown", {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-        pointerType,
-      })
-      trigger.dispatchEvent(pointerDown)
-      expect(pointerDown.defaultPrevented).toBe(true)
+    // Open via touch tap (preventDefault keeps browser from moving focus
+    // to the trigger button on compatibility mousedown).
+    const pointerDown = new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerType: "touch",
+    })
+    trigger.dispatchEvent(pointerDown)
+    expect(pointerDown.defaultPrevented).toBe(true)
 
-      const mouseDown = new MouseEvent("mousedown", {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-      })
-      trigger.dispatchEvent(mouseDown)
-      expect(mouseDown.defaultPrevented).toBe(true)
+    const mouseDown = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    })
+    trigger.dispatchEvent(mouseDown)
+    expect(mouseDown.defaultPrevented).toBe(true)
 
-      if (pointerType === "touch") {
-        fireEvent.pointerUp(trigger, { button: 0, pointerType })
-        fireEvent.click(trigger)
-      }
+    fireEvent.pointerUp(trigger, { button: 0, pointerType: "touch" })
+    fireEvent.click(trigger)
 
-      const toggle = await screen.findByTestId("composer-recall-toggle")
-      // Let Kobalte's deferred tryAutoFocus (setTimeout 0) and afterPaint run.
-      await afterPaint()
-      expect(textarea).toHaveFocus()
-      expect(onBlur).not.toHaveBeenCalled()
+    const toggle = await screen.findByTestId("composer-recall-toggle")
+    // Let Kobalte's deferred tryAutoFocus (setTimeout 0) and afterPaint run.
+    await afterPaint()
+    expect(textarea).toHaveFocus()
+    expect(onBlur).not.toHaveBeenCalled()
 
-      // Tapping a stay-open checkbox item inside the menu must also avoid
-      // stealing focus from the composer textarea.
-      fireEvent.pointerDown(toggle, { button: 0, pointerType })
-      const itemMouseDown = new MouseEvent("mousedown", {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-      })
-      toggle.dispatchEvent(itemMouseDown)
-      expect(itemMouseDown.defaultPrevented).toBe(true)
-      fireEvent.pointerUp(toggle, { button: 0, pointerType })
-      fireEvent.click(toggle)
-      flush()
-      expect(recall()).toBe(false)
-      expect(textarea).toHaveFocus()
+    // Tapping a stay-open checkbox item inside the menu must also avoid
+    // stealing focus from the composer textarea.
+    fireEvent.pointerDown(toggle, { button: 0, pointerType: "touch" })
+    const itemMouseDown = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    })
+    toggle.dispatchEvent(itemMouseDown)
+    expect(itemMouseDown.defaultPrevented).toBe(true)
+    fireEvent.pointerUp(toggle, { button: 0, pointerType: "touch" })
+    fireEvent.click(toggle)
+    flush()
+    expect(recall()).toBe(false)
+    expect(textarea).toHaveFocus()
 
-      // Tapping the + trigger again closes the menu without pulling focus onto
-      // the trigger button.
-      fireEvent.pointerDown(trigger, { button: 0, pointerType })
-      if (pointerType === "touch") {
-        fireEvent.pointerUp(trigger, { button: 0, pointerType })
-        fireEvent.click(trigger)
-      }
-      await waitFor(() =>
-        expect(screen.queryByTestId("composer-attach-files")).toBeNull()
-      )
-      await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledOnce(), {
-        timeout: 500,
-      })
-      await afterPaint()
-      expect(textarea).toHaveFocus()
-      expect(onBlur).not.toHaveBeenCalled()
-    }
-  )
+    // Tapping the + trigger again closes the menu without pulling focus onto
+    // the trigger button.
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
+    fireEvent.pointerUp(trigger, { button: 0, pointerType: "touch" })
+    fireEvent.click(trigger)
+    await waitFor(() =>
+      expect(screen.queryByTestId("composer-attach-files")).toBeNull()
+    )
+    await waitFor(() => expect(onCloseAutoFocus).toHaveBeenCalledOnce(), {
+      timeout: 500,
+    })
+    await afterPaint()
+    expect(textarea).toHaveFocus()
+    expect(onBlur).not.toHaveBeenCalled()
+  })
+
+  it("moves focus into the menu on desktop mouse click so arrow keys navigate items", async () => {
+    render(() => (
+      <>
+        <textarea data-testid="composer-field" aria-label="Message Ditto" />
+        <ComposerAttachMenu onFiles={vi.fn()} />
+      </>
+    ))
+
+    const textarea = screen.getByTestId("composer-field")
+    const trigger = screen.getByTestId("composer-attach")
+    textarea.focus()
+    expect(textarea).toHaveFocus()
+
+    const pointerDown = new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      pointerType: "mouse",
+    })
+    trigger.dispatchEvent(pointerDown)
+    expect(pointerDown.defaultPrevented).toBe(false)
+
+    const menu = await screen.findByRole("menu")
+    await waitFor(() => expect(menu).toHaveFocus(), { timeout: 500 })
+
+    fireEvent.keyDown(menu, { key: "ArrowDown" })
+    const camera = screen.getByTestId("composer-attach-camera")
+    await waitFor(() => expect(camera).toHaveFocus(), { timeout: 500 })
+  })
 
   it("still focuses the menu and restores trigger focus when opened from the keyboard", async () => {
     render(() => (
