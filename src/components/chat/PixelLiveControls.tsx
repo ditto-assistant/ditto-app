@@ -5,7 +5,6 @@ import {
   useLiveAgentLabel,
   useLiveCallElapsed,
   useLiveOrbStatus,
-  useLiveSessionCaption,
   useReturnToLiveCall,
 } from "@/components/live/LiveModeDock"
 import { useLiveMode } from "@/contexts/LiveModeContext"
@@ -13,14 +12,14 @@ import { msg, useT } from "@/i18n"
 import "./PixelLiveControls.css"
 
 /**
- * A minimized live call's controls, grown out of Pixel's side above the chat
- * composer: status, agent, timer and caption, then mute, expand and end.
+ * A minimized live call's controls, a strip the chat composer grows upward
+ * for Pixel to rise out of: a status line that reopens the full call when
+ * tapped, then mute and end. The transcript and caption stay in the expanded view.
  *
  * This replaces the floating orb dock on chat surfaces. The orb floated
  * bottom-right over the composer, exactly where Pixel peeks above the rim, so
  * it covered the animated avatar on mobile and narrow web. Here the controls
- * are part of Pixel instead: the pill tucks under Pixel's chin, Pixel stays
- * fully visible, and the pill's edge carries the agent's tint.
+ * are part of the composer and Pixel instead, and Pixel stays fully visible.
  *
  * Rendered by the composer only while useLiveDockView() is "pixel".
  */
@@ -32,7 +31,6 @@ export function PixelLiveControls(props: {
   const live = useLiveMode()
   const state = () => live.state()
   const status = useLiveOrbStatus(state)
-  const caption = useLiveSessionCaption()
   const agent = useLiveAgentLabel()
   const elapsed = useLiveCallElapsed()
   const returnToCall = useReturnToLiveCall()
@@ -52,55 +50,46 @@ export function PixelLiveControls(props: {
       data-state={state()}
       data-muted={live.isMuted() ? "" : undefined}
       role="group"
-      aria-label={t(msg("Live mode"))}
+      aria-label={
+        agent()
+          ? t(msg("Live mode with {{agent}}"), { agent: agent() })
+          : t(msg("Live mode"))
+      }
       style={{
         "--pixel-live-tint": props.tint ?? "#5CE1E6",
         "--live-level": String(level()),
       }}
     >
-      <div class="pixel-live-text">
-        <p class="pixel-live-status">
-          <span class="pixel-live-dot" aria-hidden="true" />
-          <span
-            class="pixel-live-state"
-            data-testid="pixel-live-status"
-            role="status"
-            aria-live="polite"
-          >
-            {status()}
-          </span>
-          <Show when={elapsed()}>
-            {(value) => (
-              <>
-                <span class="sr-only"> </span>
-                {/* Outside the live region, so the tick is never announced. */}
-                <span class="pixel-live-timer" data-testid="pixel-live-timer">
-                  {value()}
-                </span>
-              </>
-            )}
-          </Show>
-        </p>
-        <Show
-          when={caption()}
-          fallback={
-            <Show when={agent()}>
-              {(name) => (
-                <p class="pixel-live-caption" data-testid="pixel-live-agent">
-                  {t(msg("with {{agent}}"), { agent: name() })}
-                </p>
-              )}
-            </Show>
-          }
+      {/* The status line is the way back into the full call, so the strip
+        needs only two buttons of its own. */}
+      <button
+        type="button"
+        class="pixel-live-status"
+        onClick={() => returnToCall()}
+        aria-label={t(msg("Expand live mode"))}
+      >
+        <span class="pixel-live-dot" aria-hidden="true" />
+        <span
+          class="pixel-live-state"
+          data-testid="pixel-live-status"
+          role="status"
+          aria-live="polite"
         >
-          {(text) => (
-            <p class="pixel-live-caption" data-testid="pixel-live-caption">
-              <span class="sr-only">{": "}</span>
-              {text()}
-            </p>
+          {status()}
+        </span>
+        <Show when={elapsed()}>
+          {(value) => (
+            <>
+              <span class="sr-only"> </span>
+              {/* Outside the live region, so the tick is never announced. */}
+              <span class="pixel-live-timer" data-testid="pixel-live-timer">
+                {value()}
+              </span>
+            </>
           )}
         </Show>
-      </div>
+        <Maximize2 class="pixel-live-expand-glyph" aria-hidden="true" />
+      </button>
       <Show
         when={!lost()}
         fallback={
@@ -134,14 +123,6 @@ export function PixelLiveControls(props: {
           </Show>
         </button>
       </Show>
-      <button
-        type="button"
-        class="pixel-live-button"
-        onClick={() => returnToCall()}
-        aria-label={t(msg("Expand live mode"))}
-      >
-        <Maximize2 class="h-5 w-5" aria-hidden="true" />
-      </button>
       <button
         type="button"
         class="pixel-live-button pixel-live-end"

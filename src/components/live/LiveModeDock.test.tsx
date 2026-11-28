@@ -267,7 +267,7 @@ describe("live controls on Pixel", () => {
     expect(screen.getByTestId("live-orb")).toBeInTheDocument()
   })
 
-  it("shows the caption on Pixel and returns to the call on Expand", () => {
+  it("reopens the full call from Pixel's status line", () => {
     render(() => (
       <>
         <LiveModeDock />
@@ -278,14 +278,12 @@ describe("live controls on Pixel", () => {
     flush()
     intersect?.(true)
     flush()
-    setTranscripts([
-      { role: "assistant", text: "Here is the plan", timestamp: 1 },
-    ])
-    flush()
 
-    expect(screen.getByTestId("pixel-live-caption")).toHaveTextContent(
-      "Here is the plan"
-    )
+    // One line: status and timer; the strip carries only Mute and End.
+    expect(screen.queryByTestId("pixel-live-caption")).not.toBeInTheDocument()
+    expect(
+      screen.getByTestId("pixel-live-controls").querySelectorAll("button")
+    ).toHaveLength(3)
     fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
     flush()
     expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")

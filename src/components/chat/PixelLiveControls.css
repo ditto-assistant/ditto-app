@@ -1,47 +1,51 @@
-/* A minimized live call's controls, grown out of Pixel's side above the chat
-   composer. Geometry mirrors .pixel-companion-clip (PixelCompanion.css): the
-   pill's right end tucks under Pixel's chin (Pixel is z-index 4, the pill 3),
-   so the two read as one expanded avatar and Pixel is never covered. */
+/* A minimized live call's controls: the chat composer grows upward into a
+   call strip that Pixel rises out of. The strip spans the composer's full
+   width, matches its 26px radius and border, and the composer squares its
+   own top corners while the strip is there, so composer and strip read as
+   one card with Pixel standing on its right end (Pixel is z-index 4, the
+   strip 3). Geometry mirrors .pixel-companion-clip (PixelCompanion.css). */
 
 .pixel-live-controls {
   --px-w: 112px;
   --px-right: 22px;
-  --pixel-live-tuck: calc(var(--px-w) * 0.42);
+  --pixel-live-surface: var(
+    --app-header-surface,
+    var(--app-surface, var(--card))
+  );
+  --pixel-live-line: var(--app-bar-border, var(--app-line, var(--border)));
   position: absolute;
-  right: calc(var(--px-right) + var(--px-w) - var(--pixel-live-tuck));
-  bottom: calc(100% + 8px);
-  left: auto;
+  /* Over the composer's own side borders, so the edges run unbroken. */
+  right: -1px;
+  left: -1px;
+  bottom: 100%;
   z-index: 3;
   display: flex;
-  max-width: calc(
-    100% - var(--px-right) - var(--px-w) + var(--pixel-live-tuck) - 12px
-  );
-  min-height: 52px;
+  min-height: 46px;
   align-items: center;
-  gap: 2px;
-  padding: 4px calc(var(--pixel-live-tuck) + 4px) 4px 12px;
-  border: 1px solid
-    color-mix(
-      in oklch,
-      var(--pixel-live-tint) 45%,
-      var(--ditto-rule, var(--border))
-    );
-  border-radius: 999px;
-  background: color-mix(
-    in oklch,
-    var(--ditto-surface, var(--card)) 94%,
-    transparent
-  );
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow:
-    0 6px 20px -8px color-mix(in oklch, var(--pixel-live-tint) 45%, transparent),
-    0 1px 2px rgb(0 0 0 / 0.08);
+  gap: 0;
+  padding: 1px calc(var(--px-right) + var(--px-w)) 0 16px;
+  border: 1px solid var(--pixel-live-line);
+  border-bottom: 0;
+  border-radius: 26px 26px 0 0;
+  background: var(--pixel-live-surface);
   color: var(--ditto-ink, var(--foreground));
   pointer-events: auto;
   transition:
     bottom 0.25s ease,
     opacity 0.2s ease;
+}
+
+/* The composer hands its top edge to the strip: square, borderless top
+   corners, so the two are one shape. Matches the specificity of the shell's
+   composer rule (StudioChat.css). */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"]):has(
+    > .pixel-live-controls
+  ) {
+  border-top-color: transparent !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
 }
 
 @media (max-width: 767px) {
@@ -51,11 +55,32 @@
   }
 }
 
-/* Follow Pixel up onto the desktop context deck (see PixelCompanion.css). */
+/* On phones the composer sits in a rounded command panel; while the strip
+   is up, the composer card is the only shape, so the panel steps back. */
+.mobile-command-region:has(.pixel-live-controls) {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+
+/* Desktop context deck: Pixel rests on top of the deck (PixelCompanion.css),
+   so the strip follows it up as a bar of its own and the composer keeps
+   its corners. */
 @media (min-width: 1024px) {
   .composer-form-body[data-v2-composer-layout="context"]
     > .pixel-live-controls {
-    bottom: calc(100% + 55px + 8px);
+    bottom: calc(100% + 55px);
+    border-bottom: 1px solid var(--pixel-live-line);
+    border-radius: 26px;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body[data-v2-composer-layout="context"]:has(
+      > .pixel-live-controls
+    ) {
+    border-top-color: var(--app-bar-border, var(--app-line)) !important;
+    border-top-left-radius: 26px !important;
+    border-top-right-radius: 26px !important;
   }
 }
 
@@ -69,25 +94,43 @@
   pointer-events: none;
 }
 
-.pixel-live-text {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 auto;
-  flex-direction: column;
-  justify-content: center;
-  padding-right: 6px;
-}
-
 .pixel-live-status {
   display: flex;
   min-width: 0;
+  min-height: 44px;
+  flex: 1 1 auto;
   align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 12px;
+  gap: 8px;
+  margin: 0 4px 0 -8px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 16px;
+  line-height: 18px;
   white-space: nowrap;
+}
+
+.pixel-live-status:hover {
+  background: color-mix(in oklch, var(--ditto-ink, black) 7%, transparent);
+}
+
+.pixel-live-status:focus-visible {
+  outline: 2px solid var(--pixel-live-tint);
+  outline-offset: 2px;
+}
+
+.pixel-live-expand-glyph {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-left: auto;
+  color: var(--ditto-muted, var(--muted-foreground));
 }
 
 .pixel-live-state {
@@ -99,17 +142,6 @@
   flex: none;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
-  color: var(--ditto-muted, var(--muted-foreground));
-}
-
-.pixel-live-caption {
-  max-width: 16rem;
-  margin: 0;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--ditto-muted, var(--muted-foreground));
 }
 
@@ -162,19 +194,22 @@
   outline-offset: 2px;
 }
 
-.pixel-live-end,
-.pixel-live-end:hover {
-  background: var(--status-danger, var(--destructive));
-  color: var(--status-danger-foreground, white);
+/* End is the one coloured control, but tinted rather than a solid disc. */
+.pixel-live-end {
+  color: var(--status-danger, var(--destructive));
 }
 
 .pixel-live-end:hover {
-  filter: brightness(1.08);
+  background: color-mix(
+    in oklch,
+    var(--status-danger, var(--destructive)) 16%,
+    transparent
+  );
 }
 
-/* Narrow phones: drop the caption line before squeezing the controls. */
+/* Narrow phones: drop the timer before squeezing the controls. */
 @media (max-width: 359px) {
-  .pixel-live-caption {
+  .pixel-live-timer {
     display: none;
   }
 }
