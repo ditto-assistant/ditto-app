@@ -85,7 +85,9 @@ export const turnRowKey = (id: string) => `memory:${messageRenderKey(id)}`
 
 /** A client-side id for a turn not yet saved as a pair. */
 const isSyntheticTurnID = (id: string) =>
-  id.startsWith("pending-") || id.startsWith("remote-")
+  id.startsWith("pending-") ||
+  id.startsWith("remote-") ||
+  id.startsWith("sending-")
 
 const failedMessageKey = (message: ChatSocketEvent, index: number) => {
   // A failed command turn streamed as `remote-<turnID>`; its durable failure
@@ -129,17 +131,38 @@ export function buildChatTimeline(
         (message) => !failedLiveRowKeys.has(turnRowKey(message.id))
       )
     : messages
+  // Messages arrive in oldest-first causal order from the conversation feed
+  // (older server pages -> newer server pairs -> live/queued turns). A turn
+  // queued while an earlier turn is still streaming carries its client send
+  // time, while the earlier turn gets its later server completion time once
+  // persisted (or may differ slightly from client clock). Clamp each message's
+  // effective sort timestamp monotonically so raw timestamp sorting can never
+  // jump a later user message above an earlier one during streaming, steering,
+  // or history refetch, while still interleaving failed prompts, folded
+  // threads, and day dividers cleanly.
+  let monotonicTimestamp = Number.NEGATIVE_INFINITY
+  const effectiveMemoryTimestamps = new Map<string, number>()
   const entries = [
-    ...visibleMessages.map((message, index) => ({
-      entry: {
-        key: turnRowKey(message.id),
-        kind: "memory" as const,
-        message,
-      },
-      timestamp: timestampOrInfinity(message.timestamp),
-      kindOrder: 0,
-      stableOrder: index,
-    })),
+    ...visibleMessages.map((message, index) => {
+      const rawTimestamp = timestampOrInfinity(message.timestamp)
+      const timestamp = Number.isFinite(rawTimestamp)
+        ? Math.max(monotonicTimestamp, rawTimestamp)
+        : rawTimestamp
+      if (Number.isFinite(timestamp)) monotonicTimestamp = timestamp
+      const key = turnRowKey(message.id)
+      if (!effectiveMemoryTimestamps.has(key))
+        effectiveMemoryTimestamps.set(key, timestamp)
+      return {
+        entry: {
+          key,
+          kind: "memory" as const,
+          message,
+        },
+        timestamp,
+        kindOrder: 0,
+        stableOrder: index,
+      }
+    }),
     ...failedMessages.map((message, index) => ({
       entry: {
         key: failedMessageKey(message, index),
@@ -153,10 +176,10 @@ export function buildChatTimeline(
   ]
 
   // One row per key. Two representations of one turn (a synthetic
-  // `pending-*`/`remote-*` row and its saved pair that the cache has not
-  // dropped yet) must not both claim a row: a repeated key would make the
-  // feed's <For> place one row in two slots. The row keeps the first slot in
-  // render order and shows the saved pair's data when both are present.
+  // `pending-*`/`remote-*`/`sending-*` row and its saved pair that the cache
+  // has not dropped yet) must not both claim a row: a repeated key would make
+  // the feed's <For> place one row in two slots. The row keeps the first slot
+  // in render order and shows the saved pair's data when both are present.
   const slotByKey = new Map<string, number>()
   const timeline: ChatTimelineEntry[] = []
   for (const { entry } of entries.sort(
@@ -189,15 +212,22 @@ export function buildChatTimeline(
     ? withFoldedThreads(
         withStarts,
         options.foldedThreads,
-        options.hasEarlierMessages === true
+        options.hasEarlierMessages === true,
+        effectiveMemoryTimestamps
       )
     : withStarts
-  return options.dayDividers ? withDayDividers(withFolded) : withFolded
+  return options.dayDividers
+    ? withDayDividers(withFolded, effectiveMemoryTimestamps)
+    : withFolded
 }
 
-const rowTimestamp = (entry: ChatTimelineEntry) =>
+const rowTimestamp = (
+  entry: ChatTimelineEntry,
+  effectiveMemoryTimestamps?: ReadonlyMap<string, number>
+) =>
   entry.kind === "memory"
-    ? timestampOrInfinity(entry.message.timestamp)
+    ? (effectiveMemoryTimestamps?.get(entry.key) ??
+      timestampOrInfinity(entry.message.timestamp))
     : entry.kind === "failed"
       ? failedMessageTimestamp(entry.message)
       : entry.kind === "folded-thread"
@@ -211,10 +241,11 @@ const rowTimestamp = (entry: ChatTimelineEntry) =>
 function withFoldedThreads(
   timeline: ChatTimelineEntry[],
   folded: readonly FoldedThreadMarker[],
-  hasEarlierMessages: boolean
+  hasEarlierMessages: boolean,
+  effectiveMemoryTimestamps: ReadonlyMap<string, number>
 ): ChatTimelineEntry[] {
   const rowTimes = timeline
-    .map(rowTimestamp)
+    .map((entry) => rowTimestamp(entry, effectiveMemoryTimestamps))
     .filter((at) => Number.isFinite(at))
   const windowStart =
     hasEarlierMessages && rowTimes.length > 0
@@ -239,7 +270,7 @@ function withFoldedThreads(
     const at =
       entry.kind === "conversation-start"
         ? entry.at.getTime()
-        : rowTimestamp(entry)
+        : rowTimestamp(entry, effectiveMemoryTimestamps)
     if (Number.isFinite(at)) {
       while (next < pending.length && rowTimestamp(pending[next]) <= at) {
         result.push(pending[next])
@@ -260,10 +291,13 @@ function withFoldedThreads(
  * local day). A day that opens with a new conversation needs none: that
  * marker already carries the date.
  */
-function withDayDividers(timeline: ChatTimelineEntry[]): ChatTimelineEntry[] {
+function withDayDividers(
+  timeline: ChatTimelineEntry[],
+  effectiveMemoryTimestamps: ReadonlyMap<string, number>
+): ChatTimelineEntry[] {
   const days = new Set<string>()
   for (const entry of timeline) {
-    const day = localDayKey(rowTimestamp(entry))
+    const day = localDayKey(rowTimestamp(entry, effectiveMemoryTimestamps))
     if (day) days.add(day)
   }
   if (days.size < 2) return timeline
@@ -271,7 +305,7 @@ function withDayDividers(timeline: ChatTimelineEntry[]): ChatTimelineEntry[] {
   const result: ChatTimelineEntry[] = []
   let currentDay = ""
   for (const entry of timeline) {
-    const at = rowTimestamp(entry)
+    const at = rowTimestamp(entry, effectiveMemoryTimestamps)
     const day = localDayKey(at)
     if (day && day !== currentDay) {
       currentDay = day

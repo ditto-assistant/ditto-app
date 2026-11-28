@@ -381,6 +381,89 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     controller.toLatest()
     expect(controller.isLifted()).toBe(false)
   })
+
+  it("stays pinned to the latest and releases lift when the viewport shrinks for a mobile keyboard", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const turnHeight = 450
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBe(0)
+
+    // Soft keyboard shrinks viewport from 600px to 260px: the latest turn now
+    // exceeds the shorter viewport, but shrinking the viewport must NOT trigger
+    // lift to pull the reader away from the bottom.
+    state.viewport = 260
+    resize()
+
+    expect(controller.isLifted()).toBe(false)
+    expect(state.top).toBe(0)
+    expect(window.__dittoChatScrollWrites?.lift).toBeUndefined()
+    controller.dispose()
+  })
+
+  it("keeps lift active through minor composer/chrome height jitter (<80px) so long replies stay anchored", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let turnHeight = 300
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+
+    // Small 12px composer/chrome settle after clicking Send must not release lift.
+    state.viewport = 588
+    resize()
+    expect(controller.isLifted()).toBe(true)
+
+    // Reply outgrows viewport: lift still holds prompt at LIFT_TOP_INSET_PX.
+    turnHeight = 900
+    resize()
+    expect(state.top).toBe(-324)
+    expect(window.__dittoChatScrollWrites?.lift).toBe(1)
+    controller.dispose()
+  })
+
+  it("snaps back to latest when a viewport shrink shifts a near-bottom scrollTop via native anchoring", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const controller = createChatScrollController(el, content)
+    // Within AT_LATEST_TOLERANCE_PX (24px): reader is still at latest.
+    state.top = -10
+    el.dispatchEvent(new Event("scroll"))
+    expect(controller.metrics().atLatest).toBe(true)
+
+    // Keyboard opens; Chromium overflow-anchor shifts scrollTop by -Δviewport
+    // and fires scroll before ResizeObserver.
+    state.viewport = 260
+    state.top = -350
+    el.dispatchEvent(new Event("scroll"))
+    resize()
+
+    expect(state.top).toBe(0)
+    expect(controller.metrics().atLatest).toBe(true)
+    expect(window.__dittoChatScrollWrites?.latest).toBe(1)
+    controller.dispose()
+  })
+
+  it("does not jump to latest on viewport shrink when the reader was intentionally scrolled up", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const controller = createChatScrollController(el, content)
+    state.top = -500
+    el.dispatchEvent(new Event("scroll"))
+    expect(controller.metrics().atLatest).toBe(false)
+
+    state.viewport = 260
+    resize()
+
+    expect(state.top).toBe(-500)
+    expect(window.__dittoChatScrollWrites?.latest).toBeUndefined()
+    controller.dispose()
+  })
 })
 
 describe("WebKit fallback (no native scroll anchoring)", () => {

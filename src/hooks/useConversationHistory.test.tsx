@@ -17,6 +17,7 @@ import {
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
+import { buildChatTimeline } from "@/lib/chatTimeline"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { resetPendingMessageDeletesForTesting } from "@/lib/pendingMessageDeletes"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
@@ -7564,6 +7565,96 @@ describe("concurrent turns in one thread", () => {
     flush()
     expect(ids(get)).not.toContain("remote-unknown-turn")
     expect(get().streamingAssistant()?.output ?? []).toEqual([])
+  })
+
+  it("preserves chronological order when a queued turn retires an earlier streaming turn", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-11-28T01:27:00.000Z"))
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+
+      const turnA = { streamID: "stream-a", turnID: "turn-a" }
+      const turnB = { streamID: "stream-b", turnID: "turn-b" }
+
+      // User sends Message A at 01:27 and Ditto starts streaming on it.
+      get().addCommandMessage(
+        [{ type: "text", content: "Message A" }],
+        "turn-a",
+        "main"
+      )
+      get().startRemoteStream("main", "Message A", "", turnA)
+      flush()
+      get().appendRemoteStream("main", "Thinking on A", "", turnA)
+      flush()
+
+      // User queues Message B at 01:40 while A is still streaming.
+      vi.setSystemTime(new Date("2026-11-28T01:40:00.000Z"))
+      get().addCommandMessage(
+        [{ type: "text", content: "Message B" }],
+        "turn-b",
+        "main"
+      )
+      flush()
+
+      // At 01:49 Message B starts streaming, retiring Turn A.
+      vi.setSystemTime(new Date("2026-11-28T01:49:00.000Z"))
+      get().startRemoteStream("main", "Message B", "", turnB)
+      flush()
+
+      const oldestFirst = get().messages().slice().reverse()
+      const timeline = buildChatTimeline(oldestFirst, [])
+      expect(
+        timeline.map((entry) =>
+          entry.kind === "memory" ? entry.message.id : entry.key
+        )
+      ).toEqual(["remote-turn-a", "remote-turn-b"])
+
+      // Turn A's retired row kept its original 01:27 send timestamp, not 01:49.
+      const rowA = oldestFirst.find((m) => m.id === "remote-turn-a")
+      const rowB = oldestFirst.find((m) => m.id === "remote-turn-b")
+      expect(rowA?.timestamp?.getTime()).toBeLessThan(
+        rowB?.timestamp?.getTime() ?? 0
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps a queued turn below an earlier streaming slot when the active slot falls back from the cache", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-11-28T01:27:00.000Z"))
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+
+      // Turn A streams from another device (slot-only, not in query cache).
+      get().startRemoteStream("main", "Message A", "", {
+        streamID: "stream-a",
+        turnID: "turn-a",
+      })
+      flush()
+
+      // At 01:40 this device sends Message B while A is still live.
+      vi.setSystemTime(new Date("2026-11-28T01:40:00.000Z"))
+      get().addSendingCommandMessage(
+        [{ type: "text", content: "Message B" }],
+        "main",
+        "cmid-b"
+      )
+      flush()
+
+      // Feed messages are newest-first: [sending-cmid-b, remote-turn-a].
+      expect(ids(get)).toEqual(["sending-cmid-b", "remote-turn-a"])
+      const timeline = buildChatTimeline(get().messages().slice().reverse(), [])
+      expect(
+        timeline.map((entry) =>
+          entry.kind === "memory" ? entry.message.id : entry.key
+        )
+      ).toEqual(["remote-turn-a", "sending-cmid-b"])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

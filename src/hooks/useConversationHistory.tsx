@@ -299,6 +299,18 @@ interface ToolCallProgressData {
   arguments?: string
 }
 
+const finiteTimestampMs = (
+  value: Date | string | number | undefined
+): number | undefined => {
+  const ms =
+    typeof value === "number"
+      ? value
+      : value instanceof Date
+        ? value.getTime()
+        : Date.parse(value ?? "")
+  return Number.isFinite(ms) ? ms : undefined
+}
+
 // Per-session streaming slot. Mirrors the fields the previous single-session
 // store held (minus rollbackData, which is now top-level — see streamingStore).
 interface SessionStreamState {
@@ -316,6 +328,8 @@ interface SessionStreamState {
   /** The feed projection which owns this stream's optimistic row. */
   pendingConversationKey: readonly string[]
   pendingInput: PromptV2Content[]
+  /** Original send/start epoch ms for this turn; preserved across retirement and finalization. */
+  startedAt: number
   // The turn began a new conversation in its thread (see OptimisticMessageOptions).
   // Kept on the slot because the slot, not the cache, is what the pending row
   // is rebuilt from when a cold thread's history replaces the cache mid-turn.
@@ -2282,14 +2296,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
     const itemIds = new Set(items.map((item) => item.id))
-    const visibleItems = [
-      ...commandMessages.filter(
-        (message) =>
-          !itemIds.has(message.id) &&
-          !itemIds.has(commandMessageAliases.get(message.id) ?? "")
-      ),
-      ...items,
-    ]
     const slot =
       streamingStore.bySession[
         getConversationStreamKey(currentSessionId, activeConversationGraphID())
@@ -2313,6 +2319,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         retired.sessionID === currentSessionId &&
         retired.graphID === activeConversationGraphID()
     )
+    const retiredPendingIDs = new Set(
+      retiredInScope.map((retired) => retired.pendingID)
+    )
+    // Do not blindly prepend a retired command row ahead of newer cache items;
+    // when absent from `items`, the retiredSnapshots loop places it using its
+    // recorded `sourceOrder` and `newerIDs` so it stays behind newer turns.
+    const visibleItems = [
+      ...commandMessages.filter(
+        (message) =>
+          !itemIds.has(message.id) &&
+          !itemIds.has(commandMessageAliases.get(message.id) ?? "") &&
+          !retiredPendingIDs.has(message.id)
+      ),
+      ...items,
+    ]
     const visibleByID = new Map<string, Memory>()
     if (retiredInScope.length)
       for (const item of visibleItems)
@@ -2413,21 +2434,48 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
       return shownItems
 
+    const slotRow: Memory = {
+      id: pendingId,
+      sourceContext: slot.sourceContext,
+      messageOrigin: slot.messageOrigin,
+      messageContext: slot.messageContext,
+      input: slot.pendingInput,
+      output: [],
+      timestamp: new Date(slot.startedAt),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+      ...optimisticMessageMetadata(slot),
+    }
+    // Keep a missing active stream slot behind any newer queued synthetic rows
+    // (newest-first in feedMessages) so the newer queued message never jumps
+    // above the turn currently streaming.
+    let insertAt = 0
+    while (insertAt < shownItems.length) {
+      const item = shownItems[insertAt]!
+      if (
+        !item.id.startsWith("sending-") &&
+        !item.id.startsWith("remote-") &&
+        !item.id.startsWith("pending-")
+      ) {
+        break
+      }
+      const itemMs = finiteTimestampMs(item.timestamp)
+      const drawnAfter =
+        item.id.startsWith("sending-") &&
+        slot.remoteOpenedAt !== undefined &&
+        (sendingRowDrawnAt.get(item.id) ?? 0) > slot.remoteOpenedAt
+      if (drawnAfter || (itemMs !== undefined && itemMs > slot.startedAt)) {
+        insertAt += 1
+        continue
+      }
+      break
+    }
+    if (insertAt === 0) return [slotRow, ...shownItems]
     return [
-      {
-        id: pendingId,
-        sourceContext: slot.sourceContext,
-        messageOrigin: slot.messageOrigin,
-        messageContext: slot.messageContext,
-        input: slot.pendingInput,
-        output: [],
-        timestamp: new Date(),
-        score: 0,
-        vector_distance: 0,
-        depth: 0,
-        ...optimisticMessageMetadata(slot),
-      },
-      ...shownItems,
+      ...shownItems.slice(0, insertAt),
+      slotRow,
+      ...shownItems.slice(insertAt),
     ]
   })
 
@@ -2761,6 +2809,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         pendingGraphID: graphID,
         pendingConversationKey: queryKey,
         pendingInput: input,
+        startedAt: timestamp,
         conversationStart: options.conversationStart,
         voiceAgent: options.voiceAgent,
         // Recorded so the socket bridge suppresses only THIS turn's own WS echo
@@ -3202,7 +3251,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       id: pendingId,
       input: snapshot(slot?.pendingInput ?? []),
       output: streamedOutput,
-      timestamp: new Date(),
+      timestamp: new Date(slot?.startedAt ?? Date.now()),
       score: 0,
       vector_distance: 0,
       depth: 0,
@@ -3386,7 +3435,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       id: pendingId,
       input: pendingInput,
       output: streamedOutput,
-      timestamp: new Date(),
+      timestamp: new Date(slot?.startedAt ?? Date.now()),
       score: 0,
       vector_distance: 0,
       depth: 0,
@@ -4068,7 +4117,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         messageContext: slot.messageContext,
         input: slot.pendingInput,
         output: slot.output,
-        timestamp: new Date(),
+        timestamp: new Date(slot.startedAt),
         score: 0,
         vector_distance: 0,
         depth: 0,
@@ -4352,6 +4401,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         `remote-${stableRemoteID}`
       )
     }
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const commandRowID = `remote-${answeredQueueTurnID || stableRemoteID}`
+    const existingRowTimestamp = existingRemote
+      ? existing.startedAt
+      : (finiteTimestampMs(
+          commandMessageRow(sessionId, graphID, commandRowID)?.timestamp
+        ) ??
+        finiteTimestampMs(
+          queryClient
+            .getQueryData<InfiniteData<ConversationResponse>>(
+              conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId)
+            )
+            ?.pages.flatMap((page) => page.items)
+            .find(
+              (item) =>
+                item.id === commandRowID ||
+                item.id === `remote-${stableRemoteID}`
+            )?.timestamp
+        ) ??
+        Date.now())
     setStreamingStore((state) => {
       state.bySession[key] = {
         pendingMessageId: existingRemote
@@ -4366,19 +4435,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         sourceContext:
           identity.sourceContext ||
           (existingRemote ? existing.sourceContext : undefined),
-        pendingSessionId: getConversationSessionId(sessionId),
+        pendingSessionId: cacheSessionId,
         pendingGraphID: graphID,
         pendingConversationKey: existingRemote
-          ? streamConversationKey(
-              existing,
-              getConversationSessionId(sessionId),
-              graphID
-            )
-          : conversationKeys.list(
-              user()?.uid ?? "",
-              graphID,
-              getConversationSessionId(sessionId)
-            ),
+          ? streamConversationKey(existing, cacheSessionId, graphID)
+          : conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId),
+        startedAt: existingRowTimestamp,
         // A command-driven local send marked its confirmed row; the stream that
         // follows is the same turn under the same `remote-<turnID>` id.
         conversationStart: existingRemote
@@ -5216,7 +5278,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         messageContext: slot.messageContext,
         input: slot.pendingInput,
         output: terminalOutput,
-        timestamp: new Date(),
+        timestamp: new Date(slot.startedAt),
         score: 0,
         vector_distance: 0,
         depth: 0,
@@ -5282,7 +5344,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             messageContext: slot.messageContext,
             input: slot.pendingInput,
             output: [],
-            timestamp: new Date(),
+            timestamp: new Date(slot.startedAt),
             score: 0,
             vector_distance: 0,
             depth: 0,
