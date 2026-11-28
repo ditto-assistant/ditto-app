@@ -3152,6 +3152,51 @@ describe("MessagePartsRenderer run_code rendering", () => {
     })
   }
 
+  it("keeps a failed Code Mode browser run's error in a chat reply", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-fb113-err",
+          name: "run_code",
+          args: JSON.stringify({ code: "mcp.browser_click({});" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-fb113-err",
+          output: JSON.stringify({
+            browser: {
+              id: "session-fb113-err",
+              viewUrl: "/api/v5/browser/sessions/session-fb113-err/view/",
+              page: { title: "Example Domain", url: "https://example.com" },
+            },
+            console: "",
+            return: null,
+            error: "TypeError: element not found",
+          }),
+        },
+      },
+      { type: "text", content: "The click failed." },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="run-code-fb113-err"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Output" }))
+    flush()
+    expect(screen.getByText("TypeError: element not found")).toBeInTheDocument()
+  })
+
   it("surfaces run_code errors", () => {
     const parts: ContentV2[] = [
       {

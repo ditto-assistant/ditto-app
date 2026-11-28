@@ -1818,7 +1818,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // The live browser a promoted tool result carries, when the browser is the
   // only reason it is in the answer. Login, question, approval and generative
-  // cards keep their own rendering.
+  // cards keep their own rendering, and a failed result keeps its error: a
+  // stale session must not read as "browser ready" over a script failure.
   const answerBrowserSessionOf = (part: ContentV2) => {
     if (!props.compactAssistant || part.type !== "tool_result") return null
     const output = part.toolCallResponse?.output
@@ -1827,6 +1828,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       isBrowserLoginOutput(output) ||
       isAskUserQuestionResult(output) ||
       getInteractiveToolResultRecord(output)
+    )
+      return null
+    const { parsedOutput } = parseToolResultOutput(part)
+    if (
+      parsedOutput &&
+      typeof parsedOutput === "object" &&
+      typeof parsedOutput.error === "string" &&
+      parsedOutput.error.trim()
+    )
+      return null
+    const callId = part.toolCallResponse?.id
+    if (
+      getToolResultError(
+        parsedOutput,
+        t,
+        callId ? toolCallNames().get(callId) : undefined
+      )
     )
       return null
     return findBrowserSessionInToolResult(output)
