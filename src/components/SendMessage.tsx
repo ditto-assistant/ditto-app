@@ -198,6 +198,7 @@ import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
 import {
   PIXEL_PALETTES,
@@ -3719,7 +3720,7 @@ export default function SendMessage(props: SendMessageProps) {
   // stays possible.
   const liveDockView = useLiveDockView()
   const liveDockOwnsVoice = () =>
-    !codeChromeActive() && liveDockView() === "orb"
+    !codeChromeActive() && liveDockView() !== "none"
   const showDictationButton = () =>
     !codeChromeActive() && hasAudioInput() && !liveDockOwnsVoice()
   // Multipurpose primary action button: when the draft is empty and idle, it
@@ -9021,7 +9022,13 @@ export default function SendMessage(props: SendMessageProps) {
               draftText={composerText()}
               isStreaming={pixelEmoteStreaming()}
               hasMessages={pixelCompanionHasMessages()}
+              liveState={liveDockView() === "pixel" ? liveMode.state() : null}
             />
+            {/* A minimized call's controls grow out of Pixel's side rather
+              than floating as an orb over it (useLiveDockView). */}
+            <Show when={liveDockView() === "pixel"}>
+              <PixelLiveControls tint={activePixelStage().tint} />
+            </Show>
           </Show>
           <Show when={stopRequestHere()}>
             <p

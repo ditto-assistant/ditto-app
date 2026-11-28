@@ -52,6 +52,7 @@ import {
   liveDockObstacles,
   registerComposerLiveEntry,
 } from "@/lib/liveDockObstacles"
+import { pixelLiveHostMounted } from "@/lib/pixelLiveHost"
 import { cn } from "@/lib/utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import "./liveDock.css"
@@ -470,31 +471,75 @@ declare global {
 }
 
 /**
- * What the dock floats right now: the orb of a running, minimized session, or
- * nothing (idle, expanded to full screen, meeting mode). Shared with the
- * compact composer, which drops its own voice controls only while the orb's
- * mute, expand and end controls are really there (DITTO-3042).
+ * Where a running, minimized live session's controls are right now:
+ *
+ * - `"pixel"`: beside Pixel above the chat composer (PixelLiveControls). This
+ *   is the primary home: the call's controls are part of the animated
+ *   companion instead of a separate overlay floating on top of it.
+ * - `"orb"`: the floating orb dock, kept only as a fallback for surfaces with
+ *   no Pixel on screen (agents home, settings, code chrome), so a call is
+ *   never left without mute and end controls.
+ * - `"none"`: idle, expanded to full screen, or meeting mode.
+ *
+ * Shared with the compact composer, which drops its own voice controls only
+ * while one of those mute, expand and end control sets is really there
+ * (DITTO-3042).
  */
-export function useLiveDockView(): () => "none" | "orb" {
+export type LiveDockView = "none" | "orb" | "pixel"
+
+export function useLiveDockView(): () => LiveDockView {
   const auth = useAuth()
   const live = useLiveMode()
-  return createMemo(() => {
+  return createMemo<LiveDockView>(() => {
+    // The simulator preview measures the orb itself, so it always floats.
     if (simulatorDevtoolsEnabled() && dockPreview()) return "orb"
     if (!auth.user() || !live.isActive()) return "none"
     if (live.mode() !== "live") return "none"
-    return live.liveView() === "orb" ? "orb" : "none"
+    if (live.liveView() !== "orb") return "none"
+    return pixelLiveHostMounted() ? "pixel" : "orb"
   })
 }
 
 /**
- * The always-present live-mode affordance, anchored bottom-right: a waveform
- * button while idle, the floating orb while a live session is minimized, and
- * nothing while the session is expanded to full screen or in meeting mode.
- * It lifts itself above any registered composer so the send button stays
+ * The minimized session's caption line: the last action, a recovery prompt,
+ * the tool in use, or the latest transcript line. Shared by the orb dock and
+ * Pixel's live controls so both say the same thing.
+ */
+export function useLiveSessionCaption(): () => string | null {
+  const t = useT()
+  const live = useLiveMode()
+  return createMemo<string | null>(() => {
+    const action = live.actionCaption()
+    if (action) return action
+    if (live.recoveryNeedsUnmute()) {
+      return t(msg("Connection recovered. Unmute to continue."))
+    }
+    // The last transcript line is a reply the provider never finished; the
+    // controls must not present it as the answer (DITTO-296).
+    if (live.recoveryNeedsInput()) {
+      return t(
+        msg("Connection recovered. Please tell me what you’d like to do next.")
+      )
+    }
+    const tool = live.activeToolCall()
+    if (tool && !live.pendingApproval()) {
+      return t(msg("Using {{name}}…"), { name: tool.name })
+    }
+    const lines = live.transcripts()
+    const last = lines[lines.length - 1]
+    return last?.text.trim() || null
+  })
+}
+
+/**
+ * @deprecated as the primary minimized-call UI: a minimized call's controls
+ * now live beside Pixel above the composer (PixelLiveControls), because the
+ * floating orb covered Pixel. This dock still owns the global live hotkey and
+ * floats the orb only where no Pixel is on screen, so a call can always be
+ * muted, reopened and ended. It lifts itself above any registered composer so the send button stays
  * reachable at every width.
  */
 export function LiveModeDock(): JSX.Element {
-  const t = useT()
   const auth = useAuth()
   const live = useLiveMode()
   const chrome = useShellChrome()
@@ -522,32 +567,16 @@ export function LiveModeDock(): JSX.Element {
   }
   const status = useLiveOrbStatus(state)
 
+  const sessionCaption = useLiveSessionCaption()
   const caption = createMemo<string | null>(() => {
     const p = preview()
     if (p) return p.caption ?? null
-    const action = live.actionCaption()
-    if (action) return action
-    if (live.recoveryNeedsUnmute()) {
-      return t(msg("Connection recovered. Unmute to continue."))
-    }
-    // The last transcript line is a reply the provider never finished; the
-    // orb must not present it as the answer (DITTO-296).
-    if (live.recoveryNeedsInput()) {
-      return t(
-        msg("Connection recovered. Please tell me what you’d like to do next.")
-      )
-    }
-    const tool = live.activeToolCall()
-    if (tool && !live.pendingApproval()) {
-      return t(msg("Using {{name}}…"), { name: tool.name })
-    }
-    const lines = live.transcripts()
-    const last = lines[lines.length - 1]
-    return last?.text.trim() || null
+    return sessionCaption()
   })
 
-  // Idle, the entry point lives in the composer or header (LiveModeButton);
-  // the dock only floats the orb of a running, minimized session.
+  // Idle, the entry point lives in the composer or header (LiveModeButton).
+  // A running, minimized session's controls live beside Pixel; the dock only
+  // floats the orb on surfaces with no Pixel on screen (useLiveDockView).
   const view = useLiveDockView()
 
   const agent = useLiveAgentLabel()
@@ -642,7 +671,7 @@ export function LiveModeDock(): JSX.Element {
   return (
     <div
       ref={dockRef}
-      class={cn("live-dock", view() === "none" && "live-dock-hidden")}
+      class={cn("live-dock", view() !== "orb" && "live-dock-hidden")}
       data-testid="live-dock"
       data-view={view()}
       style={{ "--live-dock-lift": `${lift()}px` }}

@@ -1,0 +1,187 @@
+/* A minimized live call's controls, grown out of Pixel's side above the chat
+   composer. Geometry mirrors .pixel-companion-clip (PixelCompanion.css): the
+   pill's right end tucks under Pixel's chin (Pixel is z-index 4, the pill 3),
+   so the two read as one expanded avatar and Pixel is never covered. */
+
+.pixel-live-controls {
+  --px-w: 112px;
+  --px-right: 22px;
+  --pixel-live-tuck: calc(var(--px-w) * 0.42);
+  position: absolute;
+  right: calc(var(--px-right) + var(--px-w) - var(--pixel-live-tuck));
+  bottom: calc(100% + 8px);
+  left: auto;
+  z-index: 3;
+  display: flex;
+  max-width: calc(
+    100% - var(--px-right) - var(--px-w) + var(--pixel-live-tuck) - 12px
+  );
+  min-height: 52px;
+  align-items: center;
+  gap: 2px;
+  padding: 4px calc(var(--pixel-live-tuck) + 4px) 4px 12px;
+  border: 1px solid
+    color-mix(
+      in oklch,
+      var(--pixel-live-tint) 45%,
+      var(--ditto-rule, var(--border))
+    );
+  border-radius: 999px;
+  background: color-mix(
+    in oklch,
+    var(--ditto-surface, var(--card)) 94%,
+    transparent
+  );
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 6px 20px -8px color-mix(in oklch, var(--pixel-live-tint) 45%, transparent),
+    0 1px 2px rgb(0 0 0 / 0.08);
+  color: var(--ditto-ink, var(--foreground));
+  pointer-events: auto;
+  transition:
+    bottom 0.25s ease,
+    opacity 0.2s ease;
+}
+
+@media (max-width: 767px) {
+  .pixel-live-controls {
+    --px-w: 84px;
+    --px-right: 14px;
+  }
+}
+
+/* Follow Pixel up onto the desktop context deck (see PixelCompanion.css). */
+@media (min-width: 1024px) {
+  .composer-form-body[data-v2-composer-layout="context"]
+    > .pixel-live-controls {
+    bottom: calc(100% + 55px + 8px);
+  }
+}
+
+/* Step aside with Pixel while a tall composer drawer opens upward. */
+.composer-form-body:is(
+    [data-v2-composer-layout="model"],
+    [data-v2-composer-layout="picker"]
+  )
+  > .pixel-live-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pixel-live-text {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  padding-right: 6px;
+}
+
+.pixel-live-status {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.pixel-live-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pixel-live-timer {
+  flex: none;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--ditto-muted, var(--muted-foreground));
+}
+
+.pixel-live-caption {
+  max-width: 16rem;
+  margin: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ditto-muted, var(--muted-foreground));
+}
+
+/* The dot breathes with the audio level; only transform animates. */
+.pixel-live-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--pixel-live-tint);
+  transform: scale(calc(1 + var(--live-level, 0) * 0.6));
+  transition: transform 90ms linear;
+}
+
+.pixel-live-controls[data-state="connecting"] .pixel-live-dot,
+.pixel-live-controls[data-state="reconnecting"] .pixel-live-dot {
+  background: var(--status-warning, #f59e0b);
+}
+
+.pixel-live-controls[data-state="resume_unavailable"] .pixel-live-dot {
+  background: var(--status-danger, var(--destructive));
+}
+
+.pixel-live-controls[data-muted] .pixel-live-dot {
+  background: var(--ditto-muted, var(--muted-foreground));
+}
+
+.pixel-live-button {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ditto-ink, var(--foreground));
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.pixel-live-button:hover,
+.pixel-live-button[data-active] {
+  background: color-mix(in oklch, var(--ditto-ink, black) 9%, transparent);
+}
+
+.pixel-live-button:focus-visible {
+  outline: 2px solid var(--pixel-live-tint);
+  outline-offset: 2px;
+}
+
+.pixel-live-end,
+.pixel-live-end:hover {
+  background: var(--status-danger, var(--destructive));
+  color: var(--status-danger-foreground, white);
+}
+
+.pixel-live-end:hover {
+  filter: brightness(1.08);
+}
+
+/* Narrow phones: drop the caption line before squeezing the controls. */
+@media (max-width: 359px) {
+  .pixel-live-caption {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-live-dot {
+    transform: none;
+    transition: none;
+  }
+}

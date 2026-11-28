@@ -568,8 +568,7 @@ const liveCall = createSignal<null | {
   mode: "live" | "meeting"
   view: "orb" | "expanded"
 }>(null)
-vi.mock("@/contexts/LiveModeContext", () => ({
-  useLiveMode: () => ({
+const liveModeTestDouble = () => ({
     isActive: () => liveCall[0]() !== null,
     mode: () => liveCall[0]()?.mode ?? "live",
     liveView: () => liveCall[0]()?.view ?? "orb",
@@ -584,7 +583,19 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     sendText: vi.fn(),
     isMuted: () => false,
     toggleMute: vi.fn(),
-  }),
+    // Read by Pixel's live controls while a minimized call sits beside it.
+    actionCaption: () => null,
+    recoveryNeedsInput: () => false,
+    recoveryNeedsUnmute: () => false,
+    pendingApproval: () => null,
+    callThreadId: () => undefined,
+    callStartedAt: () => null,
+    setLiveView: vi.fn(),
+    restartLiveMode: vi.fn(),
+  })
+vi.mock("@/contexts/LiveModeContext", () => ({
+  useLiveMode: liveModeTestDouble,
+  useOptionalLiveMode: liveModeTestDouble,
 }))
 
 vi.mock("@/contexts/ComposeContext", () => ({
@@ -5506,13 +5517,23 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Dictate message")).toBe(mic)
     })
 
-    it("leaves a minimized call's voice controls to the dock on mobile (DITTO-3042)", () => {
+    it("leaves a minimized call's voice controls to Pixel on mobile (DITTO-3042)", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
       try {
         renderSendMessage()
         liveCall[1]({ mode: "live", view: "orb" })
         flush()
-        // The dock mutes, reopens and ends the call; the composer still texts.
+        // Pixel's live controls mute, reopen and end the call (no floating
+        // orb over Pixel); the composer still texts.
+        const controls = screen.getByTestId("pixel-live-controls")
+        expect(controls).toContainElement(
+          screen.getByLabelText("Mute microphone")
+        )
+        expect(controls).toContainElement(screen.getByLabelText("End live mode"))
+        expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+          "data-pixel-mood",
+          "warm"
+        )
         expect(screen.queryByLabelText("Dictate message")).toBeNull()
         expect(screen.queryByTestId("live-mode-launcher")).toBeNull()
         expect(screen.getByLabelText("Send message")).toBeInTheDocument()
@@ -5524,6 +5545,7 @@ describe("SendMessage", () => {
         ] as const) {
           liveCall[1](call)
           flush()
+          expect(screen.queryByTestId("pixel-live-controls")).toBeNull()
           expect(screen.getByLabelText("Show live mode")).toBeInTheDocument()
           expect(screen.getByLabelText("Dictate message")).toBeDisabled()
         }
