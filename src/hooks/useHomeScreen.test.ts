@@ -580,18 +580,35 @@ describe("useHomeScreen browser auto-open", () => {
       flush()
       expect(browserMinimized()).toBe(false)
 
+      // If the user starts typing again while it is auto-expanded, a follow-up auto-open yields by re-minimizing.
+      textarea.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(true)
+
+      // Explicit user restore while typing is respected by later auto-opens.
+      setBrowserMinimized(false)
+      flush()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+
       // Manual minimize is respected on subsequent idle auto-opens.
+      textarea.blur()
       setBrowserMinimized(true)
       flush()
       autoOpenBrowser()
       flush()
       expect(browserMinimized()).toBe(true)
 
-      // Explicit Take control (requestBrowser) always opens expanded immediately.
+      // Explicit Take control (requestBrowser) always opens expanded immediately and stays expanded.
       textarea.focus()
       requestBrowser()
       flush()
       expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+      autoOpenBrowser()
+      flush()
       expect(browserMinimized()).toBe(false)
     } finally {
       textarea.blur()

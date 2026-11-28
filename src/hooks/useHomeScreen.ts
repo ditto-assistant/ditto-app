@@ -64,8 +64,10 @@ const [mainSurface, setMainSurfaceSignal] = createSignal<MainSurface>("chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
 const [browserMinimized, setBrowserMinimizedSignal] = createSignal(false)
 let browserAutoMinimized = false
+let browserAutoExpanded = false
 const setBrowserMinimized = (next: boolean) => {
   browserAutoMinimized = false
+  browserAutoExpanded = false
   setBrowserMinimizedSignal(next)
 }
 const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
@@ -208,12 +210,14 @@ const requestBrowser = (session?: BrowserSession) => {
   applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
   browserAutoMinimized = false
+  browserAutoExpanded = false
   setBrowserMinimizedSignal(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
   setBrowserOpen(false)
   browserAutoMinimized = false
+  browserAutoExpanded = false
   setBrowserMinimizedSignal(false)
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
@@ -227,11 +231,18 @@ const autoOpenBrowser = (session?: BrowserSession) => {
   applyRequestedBrowserSession(session, true)
   if (!alreadyOpen) {
     browserAutoMinimized = typing
+    browserAutoExpanded = !typing
     setBrowserMinimizedSignal(typing)
   } else if (browserAutoMinimized && !typing) {
     // Only expand if minimization was originally due to typing (respect manual minimize).
     browserAutoMinimized = false
+    browserAutoExpanded = true
     setBrowserMinimizedSignal(false)
+  } else if (browserAutoExpanded && typing) {
+    // Only re-minimize if expansion was automatic (respect explicit user expand/request).
+    browserAutoExpanded = false
+    browserAutoMinimized = true
+    setBrowserMinimizedSignal(true)
   }
   setBrowserOpen(true)
 }

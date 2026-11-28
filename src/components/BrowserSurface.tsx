@@ -540,18 +540,18 @@ export default function BrowserSurface() {
       return { ...shadow, inset: "1rem", width: "auto", height: "auto" }
     }
     const current = position()
-    const dockMinimizedTop =
-      !current && minimized() && (isKeyboardOpen() || isCompactViewport())
+    const dockTop =
+      !current && (isKeyboardOpen() || (minimized() && isCompactViewport()))
     return {
       ...shadow,
       left: current ? `${current.x}px` : undefined,
       top: current
         ? `${current.y}px`
-        : dockMinimizedTop
+        : dockTop
           ? "calc(env(safe-area-inset-top, 0px) + 3.5rem)"
           : undefined,
-      right: current ? undefined : dockMinimizedTop ? "1rem" : "1.5rem",
-      bottom: current || dockMinimizedTop ? undefined : "1.5rem",
+      right: current ? undefined : dockTop ? "1rem" : "1.5rem",
+      bottom: current || dockTop ? undefined : "1.5rem",
       width: minimized()
         ? "min(22rem, calc(100vw - 2rem))"
         : "min(60rem, calc(100vw - 3rem))",

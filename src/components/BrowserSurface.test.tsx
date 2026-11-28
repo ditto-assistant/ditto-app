@@ -847,7 +847,16 @@ describe("BrowserSurface computer desktop mode", () => {
     expect(section.style.bottom).toBe("")
     expect(screen.getByText(/Live computer/)).toBeInTheDocument()
 
-    // Clearing soft keyboard on a wide viewport reactively returns minimized pill to bottom.
+    // Restoring while the mobile keyboard is still open keeps the window docked at the top above the keyboard.
+    browserMinimizedState.current = false
+    setMinimizedSig(false)
+    await waitFor(() => {
+      expect(panel.style.display).not.toBe("none")
+      expect(section.style.top).toContain("3.5rem")
+      expect(section.style.bottom).toBe("")
+    })
+
+    // Clearing soft keyboard on a wide viewport reactively returns the window to bottom.
     const origWidth = window.innerWidth
     Object.defineProperty(window, "innerWidth", {
       value: 1024,
