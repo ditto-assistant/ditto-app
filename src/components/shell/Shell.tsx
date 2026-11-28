@@ -70,9 +70,20 @@ import { chatHeaderTitle } from "./chatHeaderTitle"
 import { closeContextPane, toggleContextPane } from "./contextPaneNavigation"
 import { requestChatSearch } from "./chatSearchRequest"
 import {
+  afterPendingSurfaceLeave,
   deferSurfaceLeave,
+  hasBlockingSurfaceLeaveGuard,
   runAfterSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import {
+  clearMobileNavHistoryEntry,
+  isMobileHomeHistoryState,
+  isMobileStageHistoryState,
+  markMobileHomeHistoryEntry,
+  pushMobileStageHistoryEntry,
+  setMobileHomeOpen,
+  setMobileNavDisabledForDesktop,
+} from "@/lib/mobileHomeHistory"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { useFilesDirectory } from "../files/FilesDirectory"
 import {
@@ -201,6 +212,17 @@ export default function Shell(props: ShellProps) {
   const [sidebarInstantOpen, setSidebarInstantOpen] = createSignal(
     initialMobileHomeOpen
   )
+  if (initialMobileHomeOpen) {
+    markMobileHomeHistoryEntry()
+  }
+  createEffect(
+    () => !isDesktop() && sidebarOpen(),
+    (open) => {
+      setMobileHomeOpen(open)
+    }
+  )
+  let pendingProgrammaticHomePop = false
+  let reopenStageAfterHomePop = false
   const [contactContext, setContactContext] = createSignal<{
     contactId: string
     threadId: string
@@ -249,6 +271,14 @@ export default function Shell(props: ShellProps) {
       setSidebarDragOffset(0)
       setSidebarClosing(false)
       setSidebarOpen(false)
+      setMobileHomeOpen(false)
+      if (!isDesktop() && typeof window !== "undefined") {
+        if (pendingProgrammaticHomePop) {
+          reopenStageAfterHomePop = mainSurface() !== "settings"
+        } else if (mainSurface() !== "settings") {
+          pushMobileStageHistoryEntry()
+        }
+      }
       sidebarReturnFocus = null
     }
     setQuickSearchOpen(true)
@@ -297,7 +327,10 @@ export default function Shell(props: ShellProps) {
     clearTimeout(sidebarCloseTimer)
     sidebarCloseTimer = undefined
   }
-  const openSidebar = (returnFocusTo?: HTMLElement): void => {
+  const openSidebar = (
+    returnFocusTo?: HTMLElement,
+    options?: { fromHistory?: boolean }
+  ): void => {
     if (!sidebarShown()) return
     if (isDesktop()) {
       if (desktopSidebarCollapsed()) {
@@ -312,6 +345,7 @@ export default function Shell(props: ShellProps) {
       })
       return
     }
+    const wasOpen = sidebarOpen()
     clearSidebarCloseTimer()
     sidebarTouchOpenGesture = null
     sidebarReturnFocus =
@@ -324,8 +358,18 @@ export default function Shell(props: ShellProps) {
     setSidebarDragOffset(0)
     setSidebarClosing(false)
     setSidebarOpen(true)
+    setMobileHomeOpen(true)
+    if (!options?.fromHistory && !wasOpen && typeof window !== "undefined") {
+      if (isMobileStageHistoryState(window.history.state)) {
+        pendingProgrammaticHomePop = true
+        reopenStageAfterHomePop = false
+        window.history.back()
+      } else if (!isMobileHomeHistoryState(window.history.state)) {
+        markMobileHomeHistoryEntry()
+      }
+    }
   }
-  const closeSidebar = (): void => {
+  const closeSidebar = (options?: { fromHistory?: boolean }): void => {
     if (!sidebarOpen()) return
     clearSidebarCloseTimer()
     setSidebarInstantOpen(false)
@@ -336,6 +380,18 @@ export default function Shell(props: ShellProps) {
     // and made the close animation reveal an empty canvas.
     setSidebarClosing(true)
     setSidebarOpen(false)
+    setMobileHomeOpen(false)
+    if (
+      !options?.fromHistory &&
+      !isDesktop() &&
+      typeof window !== "undefined"
+    ) {
+      if (pendingProgrammaticHomePop) {
+        reopenStageAfterHomePop = mainSurface() !== "settings"
+      } else if (mainSurface() !== "settings") {
+        pushMobileStageHistoryEntry()
+      }
+    }
     sidebarCloseTimer = setTimeout(() => {
       sidebarCloseTimer = undefined
       setSidebarClosing(false)
@@ -679,16 +735,91 @@ export default function Shell(props: ShellProps) {
   }
 
   createEffect(isDesktop, (desktop) => {
+    setMobileNavDisabledForDesktop(desktop)
     if (!desktop) return
     clearSidebarCloseTimer()
+    clearMobileNavHistoryEntry()
     setSidebarInstantOpen(false)
     setSidebarOpen(false)
+    setMobileHomeOpen(false)
     setSidebarClosing(false)
     setSidebarDragging(false)
     setSidebarDragOffset(0)
+    pendingProgrammaticHomePop = false
+    reopenStageAfterHomePop = false
     sidebarTouchOpenGesture = null
     sidebarReturnFocus = null
   })
+
+  // Hardware/browser Back on phones pops the single stage entry back to the
+  // mobile Agents home entry instead of cycling through previous chats.
+  if (typeof window !== "undefined") {
+    const onPopState = () => {
+      if (isDesktop() || !sidebarShown()) return
+      const state = window.history.state
+      if (isMobileHomeHistoryState(state)) {
+        if (reopenStageAfterHomePop) {
+          pendingProgrammaticHomePop = false
+          reopenStageAfterHomePop = false
+          if (!sidebarOpen() && mainSurface() !== "settings") {
+            pushMobileStageHistoryEntry()
+          }
+          return
+        }
+        if (pendingProgrammaticHomePop) {
+          pendingProgrammaticHomePop = false
+          return
+        }
+        if (!sidebarOpen()) {
+          if (!hasBlockingSurfaceLeaveGuard()) {
+            openSidebar(undefined, { fromHistory: true })
+          } else if (
+            afterPendingSurfaceLeave(
+              () => {
+                if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
+                  openSidebar(undefined, { fromHistory: true })
+                }
+              },
+              () => {
+                if (
+                  !isDesktop() &&
+                  !sidebarOpen() &&
+                  isMobileHomeHistoryState(window.history.state)
+                ) {
+                  pushMobileStageHistoryEntry()
+                }
+              }
+            )
+          ) {
+            // Router owns this URL-changing Back; once its deferred leave is
+            // approved and retried, open mobile home without re-popping.
+          } else {
+            // Same-URL Back (no router useBeforeLeave) with a blocking guard:
+            // restore the stage entry so a later Back retries instead of
+            // leaving the app, and defer opening mobile home through the guard.
+            pushMobileStageHistoryEntry()
+            deferSurfaceLeave(() => {
+              if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
+                openSidebar()
+              }
+            })
+          }
+        }
+        return
+      }
+      pendingProgrammaticHomePop = false
+      reopenStageAfterHomePop = false
+      if (sidebarOpen()) {
+        closeSidebar({ fromHistory: true })
+      }
+    }
+    window.addEventListener("popstate", onPopState)
+    onCleanup(() => {
+      window.removeEventListener("popstate", onPopState)
+      setMobileHomeOpen(false)
+      setMobileNavDisabledForDesktop(false)
+    })
+  }
 
   createEffect(
     () => rightSidebarOpen() && !conversationSurface(),
@@ -790,6 +921,7 @@ export default function Shell(props: ShellProps) {
   onCleanup(() => {
     clearSidebarCloseTimer()
     sidebarTouchOpenGesture = null
+    setMobileHomeOpen(false)
     setRightSidebarOpen(false)
   })
 
@@ -924,7 +1056,7 @@ export default function Shell(props: ShellProps) {
           <MobileSidebar
             open={sidebarOpen()}
             instant={sidebarInstantOpen()}
-            onClose={closeSidebar}
+            onClose={() => closeSidebar()}
           />
         </Show>
 
@@ -968,7 +1100,7 @@ export default function Shell(props: ShellProps) {
             data-testid="sidebar-stage-dismiss"
             aria-hidden="true"
             tabindex="-1"
-            onClick={closeSidebar}
+            onClick={() => closeSidebar()}
             onPointerDown={beginSidebarCloseGesture}
             onPointerMove={updateSidebarCloseGesture}
             onPointerUp={finishSidebarCloseGesture}

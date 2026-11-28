@@ -1325,6 +1325,189 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it("returns to the mobile Agents home screen on hardware/browser Back instead of cycling through chats", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("home")
+
+      // Leaving mobile home pushes a single stage entry above home.
+      announceSurfaceNavigation()
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Hardware/browser Back pops back to the home entry and re-opens mobile home.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+
+      // Entering another chat and tapping the in-app Back button pops the stage entry.
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      fireEvent.click(
+        within(header).getByRole("button", { name: "Open app menu" })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(backSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("restores the stage entry and defers mobile home when Back hits a blocking leave guard", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    let resolveGuard!: (allowed: boolean) => void
+    let dirty = true
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => dirty,
+      beforeLeave: () =>
+        new Promise<boolean>((resolve) => {
+          resolveGuard = resolve
+        }),
+    })
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Back pops to home while guard blocks: home must stay closed and stage restored.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+
+      // Even if shouldBlock flips false while the transaction is still awaiting,
+      // another Back must not open mobile home prematurely.
+      dirty = false
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+
+      // Approving the guard replays opening mobile home.
+      resolveGuard(true)
+      await waitFor(() =>
+        expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      )
+    } finally {
+      unregister()
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("opens mobile home after a router-owned pending leave guard approves, closes on untagged popstate, and cleans up popstate on unmount", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    let resolveGuard!: (allowed: boolean) => void
+    const routerRetry = vi.fn()
+    const { deferSurfaceLeave, registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () =>
+        new Promise<boolean>((resolve) => {
+          resolveGuard = resolve
+        }),
+    })
+    try {
+      const { unmount } = render(() => (
+        <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />
+      ))
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Router's useBeforeLeave already started a pending leave transaction.
+      expect(deferSurfaceLeave(routerRetry)).toBe(true)
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+
+      // Approving runs the router retry AND opens mobile home.
+      resolveGuard(true)
+      await waitFor(() => {
+        expect(routerRetry).toHaveBeenCalledTimes(1)
+        expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      })
+
+      // Popping to an untagged route closes mobile home instead of leaving it stuck open.
+      window.history.replaceState({ _depth: 0 }, "", "/chat/earlier")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { _depth: 0 } })
+      )
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Unmounting removes the popstate listener so it never fires after cleanup.
+      const removeSpy = vi.spyOn(window, "removeEventListener")
+      unmount()
+      expect(removeSpy).toHaveBeenCalledWith("popstate", expect.any(Function))
+      removeSpy.mockRestore()
+    } finally {
+      unregister()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
   it("keeps the phone home open when the surface or chat changes by itself", async () => {
     // A deleted or unreadable chat falls back to Main, a pending chat takes
     // its saved id: none of that is the person navigating, so home stays.

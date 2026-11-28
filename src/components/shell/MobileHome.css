@@ -119,6 +119,36 @@
 .studio-sidebar.is-mobile-home .bot-row__open[aria-current="page"]::before {
   display: none;
 }
+/* Disable native long-press text selection and iOS callouts on mobile list rows
+   so holding a row cleanly opens its action menu instead. Inputs stay selectable. */
+.studio-sidebar.is-mobile .bot-primary__card,
+.studio-sidebar.is-mobile .bot-primary__card *,
+.studio-sidebar.is-mobile .bot-row__open,
+.studio-sidebar.is-mobile .bot-row__open *,
+.studio-sidebar.is-mobile .bot-thread__open,
+.studio-sidebar.is-mobile .bot-thread__open * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.studio-sidebar.is-mobile .bot-primary__card[data-long-pressing="true"],
+.studio-sidebar.is-mobile .bot-row__open[data-long-pressing="true"],
+.studio-sidebar.is-mobile .bot-thread__open[data-long-pressing="true"] {
+  background: var(--app-control-hover, var(--app-raised));
+  transform: scale(0.985);
+  transition: transform 140ms var(--app-ease-out-quart, ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-sidebar.is-mobile .bot-primary__card[data-long-pressing="true"],
+  .studio-sidebar.is-mobile .bot-row__open[data-long-pressing="true"],
+  .studio-sidebar.is-mobile .bot-thread__open[data-long-pressing="true"] {
+    transform: none;
+    transition: none;
+  }
+}
+
 .studio-sidebar.is-mobile-home .bot-primary__card {
   min-height: 80px;
   padding: 12px 14px;
