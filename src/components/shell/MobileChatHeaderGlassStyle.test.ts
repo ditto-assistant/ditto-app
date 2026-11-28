@@ -11,14 +11,26 @@ const styles = readFileSync(
 const mediaContaining = (marker: string) => {
   const at = styles.indexOf(marker)
   expect(at).toBeGreaterThan(-1)
-  const open = styles.lastIndexOf("@media", at)
-  let depth = 0
-  for (let index = styles.indexOf("{", open); index < styles.length; index++) {
-    if (styles[index] === "{") depth++
-    else if (styles[index] === "}" && --depth === 0)
-      return styles.slice(open, index + 1)
+  // Walk back past any earlier @media block that closes before the marker.
+  for (
+    let open = styles.lastIndexOf("@media", at);
+    open !== -1;
+    open = styles.lastIndexOf("@media", open - 1)
+  ) {
+    let depth = 0
+    for (
+      let index = styles.indexOf("{", open);
+      index < styles.length;
+      index++
+    ) {
+      if (styles[index] === "{") depth++
+      else if (styles[index] === "}" && --depth === 0) {
+        if (index > at) return styles.slice(open, index + 1)
+        break
+      }
+    }
   }
-  throw new Error(`unterminated @media around ${marker}`)
+  throw new Error(`no @media block encloses ${marker}`)
 }
 
 describe("phone chat header glass", () => {
