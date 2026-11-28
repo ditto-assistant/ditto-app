@@ -311,7 +311,10 @@ export default function ViewUrlSync() {
           (poppedToMobileHome &&
             isMobileHomeHistoryState(window.history.state)))
       )
-        return { suppressedByMobileHome: true as const }
+        return {
+          suppressedByMobileHome: true as const,
+          consumePoppedHome: !mobileHomeOpen(),
+        }
       const desiredPath = buildViewPath({
         surface: surfaces.surface(),
         threadId: surfaces.activeThreadId(),
@@ -346,6 +349,7 @@ export default function ViewUrlSync() {
     (plan) => {
       if (!plan) return
       if ("suppressedByMobileHome" in plan) {
+        if (plan.consumePoppedHome) poppedToMobileHome = false
         replaceNormalization = false
         return
       }

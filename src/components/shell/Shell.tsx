@@ -774,11 +774,22 @@ export default function Shell(props: ShellProps) {
           if (!hasBlockingSurfaceLeaveGuard()) {
             openSidebar(undefined, { fromHistory: true })
           } else if (
-            afterPendingSurfaceLeave(() => {
-              if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
-                openSidebar(undefined, { fromHistory: true })
+            afterPendingSurfaceLeave(
+              () => {
+                if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
+                  openSidebar(undefined, { fromHistory: true })
+                }
+              },
+              () => {
+                if (
+                  !isDesktop() &&
+                  !sidebarOpen() &&
+                  isMobileHomeHistoryState(window.history.state)
+                ) {
+                  pushMobileStageHistoryEntry()
+                }
               }
-            })
+            )
           ) {
             // Router owns this URL-changing Back; once its deferred leave is
             // approved and retried, open mobile home without re-popping.

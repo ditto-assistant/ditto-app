@@ -150,8 +150,16 @@ export function planMobileAwareHistoryStep(args: {
   // Settings manages its own 1-entry return stack above either `home` or `stage`.
   if (fromSettings || toSettings) return base
 
-  // Leaving mobile home for a surface pushes one `stage` entry above `home`.
+  // Leaving mobile home for a surface pushes one `stage` entry above `home`,
+  // while URL normalization replaces the home entry in place.
   if (role === "home") {
+    if (base.replace) {
+      return {
+        kind: "navigate",
+        replace: true,
+        state: withMobileNavState(base.state, "home"),
+      }
+    }
     return {
       kind: "navigate",
       replace: false,

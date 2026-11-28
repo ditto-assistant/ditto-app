@@ -366,7 +366,7 @@ export function createMobileLongPress(options: {
           !event.ctrlKey &&
           !event.metaKey &&
           !event.altKey)
-      if (!isContextKey) return
+      if (!isContextKey || event.repeat) return
       const target =
         event.currentTarget instanceof HTMLElement ? event.currentTarget : null
       if (!target) return
