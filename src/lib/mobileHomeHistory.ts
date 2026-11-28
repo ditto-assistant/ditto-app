@@ -106,7 +106,6 @@ export function planMobileAwareHistoryStep(args: {
   desired: string
   normalize: boolean
   entryState: unknown
-  mobileHomeVisible: boolean
 }): MobileAwareHistoryStep {
   const base: SettingsHistoryStep = planSettingsHistoryStep({
     current: args.current,
@@ -124,15 +123,6 @@ export function planMobileAwareHistoryStep(args: {
 
   // Settings manages its own 1-entry return stack above either `home` or `stage`.
   if (fromSettings || toSettings) return base
-
-  // While mobile home itself is visible, only replace in place and keep `home`.
-  if (args.mobileHomeVisible) {
-    return {
-      kind: "navigate",
-      replace: true,
-      state: withMobileNavState(base.state, "home"),
-    }
-  }
 
   // Leaving mobile home for a surface pushes one `stage` entry above `home`.
   if (role === "home") {

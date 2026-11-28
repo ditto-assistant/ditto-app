@@ -285,14 +285,15 @@ export default function ViewUrlSync() {
       // Hydrate an incoming router location before reflecting the previous
       // surface over it. Also keep simulator navigation state-owned after launch.
       // While mobile home is open, keep the home history entry intact instead of
-      // overwriting it with the hidden background surface.
+      // overwriting it with the hidden background surface, but clear any pending
+      // normalization flag so later navigations push normally.
       if (
         simulatorDrivesSurfaces() ||
         !hydrated() ||
-        mobileHomeOpen() ||
         appliedPath() !== location.pathname + location.search
       )
         return
+      if (mobileHomeOpen()) return { suppressedByMobileHome: true as const }
       const desiredPath = buildViewPath({
         surface: surfaces.surface(),
         threadId: surfaces.activeThreadId(),
@@ -326,6 +327,10 @@ export default function ViewUrlSync() {
     },
     (plan) => {
       if (!plan) return
+      if ("suppressedByMobileHome" in plan) {
+        replaceNormalization = false
+        return
+      }
       const { desired, hash } = plan
       // Where the address bar already is: our latest write still on its way
       // to the router, else the router's location. Comparing against the
@@ -337,7 +342,6 @@ export default function ViewUrlSync() {
           desired,
           normalize: replaceNormalization,
           entryState: window.history.state,
-          mobileHomeVisible: false,
         })
         reflectionsInFlight.push(desired)
         reflecting = true

@@ -824,11 +824,13 @@ export default function BotSidebar(props: {
                       ? "page"
                       : undefined
                   }
+                  aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
                   onPointerDown={press.onPointerDown}
                   onPointerMove={press.onPointerMove}
                   onPointerUp={press.onPointerUp}
                   onPointerCancel={press.onPointerCancel}
                   onContextMenu={press.onContextMenu}
+                  onKeyDown={press.onKeyDown}
                   onClick={(event) => {
                     if (longPress.consumeSuppressedClick(event)) return
                     openRecent(row.agent, session())
@@ -933,11 +935,13 @@ export default function BotSidebar(props: {
                       aria-current={isShownActive(main()) ? "page" : undefined}
                       data-unread={unreadOf(main()) > 0 ? "" : undefined}
                       data-needs-you={needsYouOf(main()) > 0 ? "" : undefined}
+                      aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
                       onPointerDown={mainPress.onPointerDown}
                       onPointerMove={mainPress.onPointerMove}
                       onPointerUp={mainPress.onPointerUp}
                       onPointerCancel={mainPress.onPointerCancel}
                       onContextMenu={mainPress.onContextMenu}
+                      onKeyDown={mainPress.onKeyDown}
                       onClick={(event) => {
                         if (longPress.consumeSuppressedClick(event)) return
                         openBot(main())
@@ -1160,11 +1164,15 @@ export default function BotSidebar(props: {
                             <button
                               type="button"
                               class="bot-row__open"
+                              aria-keyshortcuts={
+                                props.mobile ? "Shift+F10" : undefined
+                              }
                               onPointerDown={threadPress.onPointerDown}
                               onPointerMove={threadPress.onPointerMove}
                               onPointerUp={threadPress.onPointerUp}
                               onPointerCancel={threadPress.onPointerCancel}
                               onContextMenu={threadPress.onContextMenu}
+                              onKeyDown={threadPress.onKeyDown}
                               onClick={(event) => {
                                 if (longPress.consumeSuppressedClick(event))
                                   return
@@ -1248,11 +1256,15 @@ export default function BotSidebar(props: {
                                 data-needs-you={
                                   needsYouOf(agent()) > 0 ? "" : undefined
                                 }
+                                aria-keyshortcuts={
+                                  props.mobile ? "Shift+F10" : undefined
+                                }
                                 onPointerDown={agentPress.onPointerDown}
                                 onPointerMove={agentPress.onPointerMove}
                                 onPointerUp={agentPress.onPointerUp}
                                 onPointerCancel={agentPress.onPointerCancel}
                                 onContextMenu={agentPress.onContextMenu}
+                                onKeyDown={agentPress.onKeyDown}
                                 onClick={(event) => {
                                   if (longPress.consumeSuppressedClick(event))
                                     return
@@ -1655,11 +1667,13 @@ function BotThreads(props: {
                         ? "page"
                         : undefined
                     }
+                    aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
                     onPointerDown={press.onPointerDown}
                     onPointerMove={press.onPointerMove}
                     onPointerUp={press.onPointerUp}
                     onPointerCancel={press.onPointerCancel}
                     onContextMenu={press.onContextMenu}
+                    onKeyDown={press.onKeyDown}
                     onClick={(event) => {
                       if (longPress.consumeSuppressedClick(event)) return
                       open(session())

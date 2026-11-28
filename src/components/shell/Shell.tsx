@@ -72,6 +72,7 @@ import { requestChatSearch } from "./chatSearchRequest"
 import {
   deferSurfaceLeave,
   hasBlockingSurfaceLeaveGuard,
+  hasPendingSurfaceLeaveTransaction,
   runAfterSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import {
@@ -765,8 +766,20 @@ export default function Shell(props: ShellProps) {
           pendingProgrammaticHomePop = false
           return
         }
-        if (!sidebarOpen() && !hasBlockingSurfaceLeaveGuard()) {
-          openSidebar(undefined, { fromHistory: true })
+        if (!sidebarOpen()) {
+          if (!hasBlockingSurfaceLeaveGuard()) {
+            openSidebar(undefined, { fromHistory: true })
+          } else if (!hasPendingSurfaceLeaveTransaction()) {
+            // Same-URL Back (no router useBeforeLeave) with a blocking guard:
+            // restore the stage entry so a later Back retries instead of
+            // leaving the app, and defer opening mobile home through the guard.
+            pushMobileStageHistoryEntry()
+            deferSurfaceLeave(() => {
+              if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
+                openSidebar()
+              }
+            })
+          }
         }
         return
       }

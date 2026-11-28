@@ -20,7 +20,6 @@ describe("mobileHomeHistory", () => {
         desired: "/chat/agent-b",
         normalize: false,
         entryState: { _depth: 1 },
-        mobileHomeVisible: false,
       })
     ).toEqual({ kind: "navigate", replace: false })
   })
@@ -32,7 +31,6 @@ describe("mobileHomeHistory", () => {
         desired: "/chat/agent-a",
         normalize: false,
         entryState: { [MOBILE_NAV_STATE_KEY]: "home", _depth: 0 },
-        mobileHomeVisible: false,
       })
     ).toEqual({
       kind: "navigate",
@@ -46,7 +44,6 @@ describe("mobileHomeHistory", () => {
         desired: "/chat/agent-b",
         normalize: false,
         entryState: { [MOBILE_NAV_STATE_KEY]: "stage", _depth: 1 },
-        mobileHomeVisible: false,
       })
     ).toEqual({
       kind: "navigate",
@@ -61,7 +58,6 @@ describe("mobileHomeHistory", () => {
       desired: "/settings/general",
       normalize: false,
       entryState: { [MOBILE_NAV_STATE_KEY]: "stage" },
-      mobileHomeVisible: false,
     })
     expect(enter).toEqual({
       kind: "navigate",

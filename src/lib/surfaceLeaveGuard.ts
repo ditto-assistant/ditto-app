@@ -69,9 +69,16 @@ async function finishLeave(transaction: LeaveTransaction): Promise<void> {
   }
 }
 
+export function hasPendingSurfaceLeaveTransaction(): boolean {
+  return pending !== undefined
+}
+
 export function hasBlockingSurfaceLeaveGuard(): boolean {
   if (replaying) return false
-  return [...registrations].some((guard) => guard.shouldBlock())
+  return (
+    pending !== undefined ||
+    [...registrations].some((guard) => guard.shouldBlock())
+  )
 }
 
 /** Returns true when the caller must defer its entire navigation operation. */

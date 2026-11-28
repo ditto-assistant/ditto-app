@@ -34,6 +34,7 @@ export interface MobileLongPressRowHandlers {
   onPointerUp: (event: PointerEvent) => void
   onPointerCancel: (event: PointerEvent) => void
   onContextMenu: (event: MouseEvent) => void
+  onKeyDown: (event: KeyboardEvent) => void
 }
 
 export interface MobileLongPressController {
@@ -354,6 +355,30 @@ export function createMobileLongPress(options: {
         armPostLongPressGuards(target, inFlight.pointerId, false)
       }
       open(event)
+    },
+
+    onKeyDown: (event: KeyboardEvent) => {
+      if (!options.enabled()) return
+      const isContextKey =
+        event.key === "ContextMenu" ||
+        (event.key === "F10" &&
+          event.shiftKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey)
+      if (!isContextKey) return
+      const target =
+        event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+      if (!target) return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelActivePress()
+      const rect = target.getBoundingClientRect()
+      open({
+        x: Math.round(rect.left + rect.width / 2),
+        y: Math.round(rect.bottom),
+        returnFocusTo: target,
+      })
     },
   })
 

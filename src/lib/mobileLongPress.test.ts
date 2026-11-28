@@ -52,6 +52,7 @@ function attachRow(controller: ReturnType<typeof createMobileLongPress>) {
   button.addEventListener("pointerup", handlers.onPointerUp)
   button.addEventListener("pointercancel", handlers.onPointerCancel)
   button.addEventListener("contextmenu", handlers.onContextMenu)
+  button.addEventListener("keydown", handlers.onKeyDown)
   button.addEventListener("click", (event) => {
     if (controller.consumeSuppressedClick(event)) return
     onClick(event)
@@ -226,6 +227,32 @@ describe("createMobileLongPress", () => {
       new MouseEvent("click", { bubbles: true, cancelable: true })
     )
     expect(onClick).not.toHaveBeenCalled()
+
+    controller.dispose()
+  })
+
+  it("opens the menu via Shift+F10 and ContextMenu keys for mobile keyboard users", () => {
+    const controller = createMobileLongPress({ enabled: () => true })
+    const { button, open } = attachRow(controller)
+
+    const shiftF10 = new KeyboardEvent("keydown", {
+      key: "F10",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    button.dispatchEvent(shiftF10)
+    expect(shiftF10.defaultPrevented).toBe(true)
+    expect(open).toHaveBeenCalledTimes(1)
+
+    const ctxKey = new KeyboardEvent("keydown", {
+      key: "ContextMenu",
+      bubbles: true,
+      cancelable: true,
+    })
+    button.dispatchEvent(ctxKey)
+    expect(ctxKey.defaultPrevented).toBe(true)
+    expect(open).toHaveBeenCalledTimes(2)
 
     controller.dispose()
   })

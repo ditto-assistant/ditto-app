@@ -64,11 +64,13 @@ export default function ChatAppsSection(props: {
                     type="button"
                     class="bot-row__open"
                     data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
+                    aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
                     onPointerDown={press.onPointerDown}
                     onPointerMove={press.onPointerMove}
                     onPointerUp={press.onPointerUp}
                     onPointerCancel={press.onPointerCancel}
                     onContextMenu={press.onContextMenu}
+                    onKeyDown={press.onKeyDown}
                     onClick={(event) => {
                       if (longPress.consumeSuppressedClick(event)) return
                       openApp(app().provider, event.currentTarget)

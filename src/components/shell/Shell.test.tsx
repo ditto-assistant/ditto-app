@@ -1384,6 +1384,67 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it("restores the stage entry and defers mobile home when Back hits a blocking leave guard", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    let resolveGuard!: (allowed: boolean) => void
+    let dirty = true
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => dirty,
+      beforeLeave: () =>
+        new Promise<boolean>((resolve) => {
+          resolveGuard = resolve
+        }),
+    })
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Back pops to home while guard blocks: home must stay closed and stage restored.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+
+      // Even if shouldBlock flips false while the transaction is still awaiting,
+      // another Back must not open mobile home prematurely.
+      dirty = false
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+
+      // Approving the guard replays opening mobile home.
+      resolveGuard(true)
+      await waitFor(() =>
+        expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      )
+    } finally {
+      unregister()
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
   it("keeps the phone home open when the surface or chat changes by itself", async () => {
     // A deleted or unreadable chat falls back to Main, a pending chat takes
     // its saved id: none of that is the person navigating, so home stays.
