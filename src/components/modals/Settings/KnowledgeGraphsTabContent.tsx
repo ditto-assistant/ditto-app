@@ -61,6 +61,8 @@ import {
   useRenameGraphSlug,
   useRevokeGraphShare,
   useShareGraph,
+  useSpacePrivacySettings,
+  useUpdateSpacePrivacySettings,
 } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import GraphSwitcher from "@/components/GraphSwitcher"
@@ -388,8 +390,79 @@ function FriendShareManager(props: {
 
 const GUEST_ROLE_OPTIONS = [
   { value: "viewer", label: msg("Viewer") },
+  { value: "student", label: msg("Student") },
   { value: "editor", label: msg("Editor") },
 ]
+
+const SpaceThreadPrivacyCard: Component<{ appId: Accessor<string> }> = (
+  props
+) => {
+  const t = useT()
+  const settingsQuery = useSpacePrivacySettings(props.appId)
+  const update = useUpdateSpacePrivacySettings(props.appId)
+  const settings = () => queryData(settingsQuery)
+
+  const togglePrivateThreads = (checked: boolean) => {
+    void update.mutate({ privateMemberThreads: checked }).catch(() => {})
+  }
+  const toggleAdminView = (checked: boolean) => {
+    void update.mutate({ adminCanViewPrivateThreads: checked }).catch(() => {})
+  }
+
+  return (
+    <SettingsGroup
+      title={<T>Thread privacy</T>}
+      description={
+        <T>
+          Control whether member conversations stay private per person. Student
+          conversations are always private to that student and never shared with
+          other students.
+        </T>
+      }
+    >
+      <SettingsRow
+        title={<T>Private member threads</T>}
+        description={
+          <T>
+            Keep every member's new conversations with Space agents private to
+            that member.
+          </T>
+        }
+        action={
+          <input
+            type="checkbox"
+            class="h-4 w-4 cursor-pointer accent-primary"
+            aria-label={t(msg("Private member threads"))}
+            data-testid="space-private-member-threads-toggle"
+            checked={settings()?.privateMemberThreads ?? false}
+            disabled={settingsQuery.isPending || update.isPending}
+            onChange={(e) => togglePrivateThreads(e.currentTarget.checked)}
+          />
+        }
+      />
+      <SettingsRow
+        title={<T>Allow admins to view private threads</T>}
+        description={
+          <T>
+            Off by default. When enabled, Space owners and admins can view
+            private member threads read-only. Other students never see them.
+          </T>
+        }
+        action={
+          <input
+            type="checkbox"
+            class="h-4 w-4 cursor-pointer accent-primary"
+            aria-label={t(msg("Allow admins to view private threads"))}
+            data-testid="space-admin-view-private-threads-toggle"
+            checked={settings()?.adminCanViewPrivateThreads ?? false}
+            disabled={settingsQuery.isPending || update.isPending}
+            onChange={(e) => toggleAdminView(e.currentTarget.checked)}
+          />
+        }
+      />
+    </SettingsGroup>
+  )
+}
 
 const PeopleAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
   const t = useT()
@@ -1707,6 +1780,9 @@ export default function KnowledgeGraphsTabContent(props: {
             {/* Visibility + subscribers for the SELECTED graph (main or a graph you
               own) — same controls as your personal Space, per graph. */}
             <GraphSharingPanel kg={selectedAppId} />
+            <Show when={selectedAppId()}>
+              <SpaceThreadPrivacyCard appId={selectedAppId} />
+            </Show>
             <SubscribersList kg={selectedAppId} />
             <Show when={archivableGraph()}>
               {(graph) => <ArchiveSpaceCard graph={graph()} />}

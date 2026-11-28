@@ -19,8 +19,9 @@ export const AccessibleKnowledgeGraphSchema = z.object({
   // fallback during rolling deploys.
   graphPath: z.string().optional(),
   mode: z.enum(["personal", "company", "shared"]),
-  role: z.enum(["owner", "admin", "editor", "viewer"]),
+  role: z.enum(["owner", "admin", "editor", "student", "viewer"]),
   canRead: z.boolean().optional().default(true),
+  canChat: z.boolean().optional(),
   canWrite: z.boolean().optional().default(false),
   // A friendly label (the app/graph name) when known; the UI prefers it over
   // the bare alias.

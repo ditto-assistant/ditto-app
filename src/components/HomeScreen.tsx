@@ -31,7 +31,7 @@ import { Eye } from "@/components/shell/AppIcons"
 import { BrandIcon } from "@/components/shell/Brand"
 import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
 import Shell from "@/components/shell/Shell"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { activeGraphCanChat, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -364,7 +364,7 @@ export default function HomeScreen() {
                             </Loading>
                           </Errored>
                         </Match>
-                        <Match when={!activeGraph().canWrite}>
+                        <Match when={!activeGraphCanChat(activeGraph())}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                             <Eye class="h-4 w-4 shrink-0" />
                             <span>
@@ -376,7 +376,7 @@ export default function HomeScreen() {
                             </span>
                           </div>
                         </Match>
-                        <Match when={activeGraph().canWrite}>
+                        <Match when={activeGraphCanChat(activeGraph())}>
                           <div
                             style={{
                               display: isCameraOpen() ? "none" : "block",

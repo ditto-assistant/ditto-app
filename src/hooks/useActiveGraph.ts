@@ -44,6 +44,12 @@ export interface ActiveGraphState {
   /** False for unresolved aliases and resolved read-only workspaces. */
   canWrite: boolean
   /**
+   * True when the caller may message Space agents (student role or higher).
+   * Students can chat in private per-member threads without KG write rights.
+   * Optional for compatibility with fixtures; default falls back to canWrite.
+   */
+  canChat?: boolean
+  /**
    * The viewer may moderate the graph (owner or admin): the backend lets them
    * cancel, promote, steer and reorder a teammate's queued turn, but never
    * edit it. Personal Main is the viewer's own graph.
@@ -69,6 +75,12 @@ export interface ActiveGraphTarget {
   companyName?: string
 }
 
+export function activeGraphCanChat(
+  graph: Pick<ActiveGraphState, "canWrite" | "canChat">
+): boolean {
+  return graph.canChat ?? graph.canWrite
+}
+
 /** Capture one immutable, authoritative workspace for an async write flow. */
 export function writableActiveGraphTarget(
   graph: ActiveGraphState
@@ -91,6 +103,38 @@ export function activeGraphTargetMatches(
   return (
     graph.ready &&
     graph.canWrite &&
+    graph.alias === target.alias &&
+    graph.kgID === target.kgID &&
+    graph.companyID === target.companyID
+  )
+}
+
+/**
+ * Capture one immutable, authoritative workspace for chat messaging.
+ * Admits student-role Spaces (canChat=true, canWrite=false) without opening
+ * KG/artifact/agent write surfaces that still require writableActiveGraphTarget.
+ */
+export function chatableActiveGraphTarget(
+  graph: ActiveGraphState
+): ActiveGraphTarget | null {
+  if (!graph.ready || !activeGraphCanChat(graph)) return null
+  return {
+    alias: graph.alias,
+    kgID: graph.kgID,
+    label: graph.label,
+    companyID: graph.companyID,
+    companySlug: graph.companySlug,
+    companyName: graph.companyName,
+  }
+}
+
+export function chatableActiveGraphTargetMatches(
+  target: ActiveGraphTarget,
+  graph: ActiveGraphState
+): boolean {
+  return (
+    graph.ready &&
+    activeGraphCanChat(graph) &&
     graph.alias === target.alias &&
     graph.kgID === target.kgID &&
     graph.companyID === target.companyID
@@ -170,6 +214,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
           status: "main",
           label: "Personal Space",
           canWrite: true,
+          canChat: true,
           canAdminister: true,
           owned: true,
           mode: "personal",
@@ -236,6 +281,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         status: "resolved",
         label: match.name?.trim() || match.alias,
         canWrite: match.canWrite,
+        canChat: match.canChat ?? (match.canWrite || match.role === "student"),
         canAdminister: match.role === "owner" || match.role === "admin",
         owned: match.owned,
         mode: match.mode,
@@ -269,6 +315,7 @@ const sameActiveGraphState = (
   a.status === b.status &&
   a.label === b.label &&
   a.canWrite === b.canWrite &&
+  a.canChat === b.canChat &&
   a.canAdminister === b.canAdminister &&
   a.owned === b.owned &&
   a.mode === b.mode &&
