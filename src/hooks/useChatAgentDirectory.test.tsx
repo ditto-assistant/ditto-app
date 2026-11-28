@@ -6,17 +6,23 @@ import { useChatAgentDirectory } from "./useChatAgentDirectory"
 import { useAppScopedThreads } from "./useAppScopedThreads"
 import { ChatSidebarListSchema } from "@/api/chatSidebar"
 import {
+  clearAgentsHomeSnapshot,
   clearAllAgentsHomeSnapshots,
+  readAgentsHomeSnapshot,
   writeAgentsHomeDirectorySnapshot,
 } from "@/lib/agentsHomeSnapshot"
 
 const mocks = vi.hoisted(() => ({
   kg: (() => "") as () => string,
   user: (() => ({ uid: "user" })) as () => { uid: string } | null,
+  activeAuthUser: { uid: "user" } as { uid: string } | null,
   isLoading: (() => false) as () => boolean,
   activeAccountID: (() => "default") as () => string,
   accountSessions: (() => []) as () => Array<{ id: string; uid: string }>,
   fetch: vi.fn(),
+}))
+vi.mock("@/lib/firebase", () => ({
+  getActiveAuth: () => ({ currentUser: mocks.activeAuthUser }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -60,6 +66,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   mocks.kg = () => ""
   mocks.user = () => ({ uid: "user" })
+  mocks.activeAuthUser = { uid: "user" }
   mocks.isLoading = () => false
   mocks.activeAccountID = () => "default"
   mocks.accountSessions = () => []
@@ -369,5 +376,40 @@ describe("agent directory and owned chats", () => {
     // Fresh backend response arrives -> replaces snapshot seamlessly.
     resolveNetwork(page("FreshAgent"))
     await screen.findByText("FreshAgent")
+  })
+
+  it("does not recreate a cleared home snapshot when an in-flight first-page fetch resolves after sign-out", async () => {
+    mocks.activeAuthUser = { uid: "user" }
+    let resolveNetwork!: (result: ReturnType<typeof page>) => void
+    mocks.fetch.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolveNetwork = done
+        })
+    )
+
+    const Harness = () => {
+      const lane = useChatAgentDirectory(
+        () => true,
+        () => ""
+      )
+      return <span>{lane.agents().length}</span>
+    }
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() => expect(resolveNetwork).toBeTypeOf("function"))
+
+    // Simulate sign-out clearing snapshots while the fetch is still in flight.
+    mocks.activeAuthUser = null
+    clearAgentsHomeSnapshot("user")
+    resolveNetwork(page("StaleAgent"))
+    await screen.findByText("1")
+
+    expect(readAgentsHomeSnapshot("user", "")).toBeNull()
   })
 })

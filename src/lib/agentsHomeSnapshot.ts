@@ -209,6 +209,7 @@ export function readAgentsHomeSnapshot(
       now - cached.snapshot.savedAt > SNAPSHOT_MAX_AGE_MS
     ) {
       parsedCache.delete(key)
+      lastWrittenStates.delete(key)
       try {
         localStorage.removeItem(key)
       } catch {
@@ -228,11 +229,13 @@ export function readAgentsHomeSnapshot(
       !Number.isFinite(parsed.savedAt)
     ) {
       parsedCache.delete(key)
+      lastWrittenStates.delete(key)
       localStorage.removeItem(key)
       return null
     }
     if (now - parsed.savedAt > SNAPSHOT_MAX_AGE_MS) {
       parsedCache.delete(key)
+      lastWrittenStates.delete(key)
       localStorage.removeItem(key)
       return null
     }
@@ -321,7 +324,12 @@ function writeSnapshotRecord(
       prev.quotaTrimmedAt === null ||
       next.savedAt - prev.quotaTrimmedAt < QUOTA_TRIM_RETRY_MS
     ) {
-      return
+      try {
+        const storedRaw = localStorage.getItem(key)
+        if (storedRaw && storedRaw.length <= MAX_SNAPSHOT_BYTES) return
+      } catch {
+        // Fall through and attempt to rewrite.
+      }
     }
   }
 
@@ -434,7 +442,13 @@ export function writeAgentsHomeDirectorySnapshot(
   if (!Array.isArray(page.agents)) return
   const existing = readAgentsHomeSnapshot(uid, kgID, savedAt)
   const agents = dedupeAgentsPreserveMain(page.agents, kgID)
-  const truncatedByCap = page.agents.length > agents.length
+  const uniqueIds = new Set<string>()
+  for (const agent of page.agents) {
+    if (agent && typeof agent.id === "string" && agent.id) {
+      uniqueIds.add(agent.id)
+    }
+  }
+  const truncatedByCap = uniqueIds.size > MAX_SNAPSHOT_AGENTS
   writeSnapshotRecord(uid, kgID, {
     savedAt,
     agentsSavedAt: savedAt,

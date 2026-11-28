@@ -22,6 +22,7 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
 import { timestampMs } from "@/lib/chatTimeDistance"
 import {
   clearAgentUnreadInHomeSnapshot,
@@ -69,7 +70,12 @@ export async function fetchAgentDirectoryPage(
     ChatSidebarListSchema,
     { expectedUserID: uid }
   )
-  if (!cursor && !q && Array.isArray(result?.agents)) {
+  if (
+    !cursor &&
+    !q &&
+    Array.isArray(result?.agents) &&
+    getActiveAuth().currentUser?.uid === uid
+  ) {
     writeAgentsHomeDirectorySnapshot(uid, kg, result)
   }
   return result

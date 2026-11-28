@@ -364,4 +364,54 @@ describe("agentsHomeSnapshot", () => {
     )
     expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
   })
+
+  it("rewrites an identical snapshot if the stored entry was removed or expired", () => {
+    const page = {
+      agents: [makeMainAgent({ name: "Jarvis" })],
+      agentsTotal: 1,
+      agentNextCursor: "",
+    }
+    writeAgentsHomeDirectorySnapshot("alice", "", page, NOW)
+    expect(readAgentsHomeSnapshot("alice", "", NOW)?.agents?.[0]?.name).toBe(
+      "Jarvis"
+    )
+
+    // External storage removal (or eviction) leaves in-memory dedupe stale
+    // unless writeSnapshotRecord checks storage before skipping.
+    localStorage.removeItem("ditto:agents-home:v1:https-api-heyditto-ai:alice:")
+    writeAgentsHomeDirectorySnapshot("alice", "", page, NOW + 1000)
+    expect(
+      readAgentsHomeSnapshot("alice", "", NOW + 1000)?.agents?.[0]?.name
+    ).toBe("Jarvis")
+
+    // Expiry also clears the stored entry and allows the same payload to be rewritten.
+    const eightDaysLater = NOW + 8 * 24 * 60 * 60 * 1000
+    expect(readAgentsHomeSnapshot("alice", "", eightDaysLater)).toBeNull()
+    writeAgentsHomeDirectorySnapshot("alice", "", page, eightDaysLater + 1000)
+    expect(
+      readAgentsHomeSnapshot("alice", "", eightDaysLater + 1000)?.agents?.[0]
+        ?.name
+    ).toBe("Jarvis")
+  })
+
+  it("preserves agentNextCursor when duplicate agent IDs are deduped below the 50-agent cap", () => {
+    const main = makeMainAgent()
+    const agent = makeAgent({ id: "agent-dup", name: "Dup Agent" })
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [main, agent, { ...agent }],
+        agentsTotal: 25,
+        agentNextCursor: "cursor-page-2",
+      },
+      NOW
+    )
+    const loaded = readAgentsHomeSnapshot("alice", "", NOW)
+    expect(loaded?.agents?.map((item) => item.id)).toEqual([
+      "main",
+      "agent-dup",
+    ])
+    expect(loaded?.agentNextCursor).toBe("cursor-page-2")
+  })
 })

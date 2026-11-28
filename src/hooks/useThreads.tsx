@@ -52,6 +52,7 @@ import {
 } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { getActiveAuth } from "@/lib/firebase"
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { notifyError } from "@/lib/errors"
@@ -362,6 +363,17 @@ export function ThreadProvider(props: {
     )
   }
   const activeKgID = useActiveGraphKgID()
+  const countsSnapshotEpoch = new Map<string, number>()
+  const countsEpochKey = (uid: string, kgID: string): string =>
+    `${uid}\u0000${kgID}`
+  const readCountsSnapshotEpoch = (uid: string, kgID: string): number =>
+    countsSnapshotEpoch.get(countsEpochKey(uid, kgID)) ?? 0
+  const bumpCountsSnapshotEpoch = (uid: string, kgID: string): number => {
+    const key = countsEpochKey(uid, kgID)
+    const next = (countsSnapshotEpoch.get(key) ?? 0) + 1
+    countsSnapshotEpoch.set(key, next)
+    return next
+  }
   const readRequestsInFlight = new Map<string, Promise<boolean>>()
   // A successful mark-read can clear unread without moving the read token, so a
   // metadata response that left the server before the ack carries that same
@@ -544,18 +556,25 @@ export function ThreadProvider(props: {
     const principal = user()
     return {
       queryKey: countsKey(activeKgID() ?? "", principal?.uid ?? ""),
-      queryFn: async () => {
+      queryFn: async ({ signal }) => {
         const uid = principal?.uid
         if (!uid) throw new Error("Not authenticated")
         const kgID = activeKgID()
         if (kgID === undefined)
           throw new Error("Workspace scope is not resolved")
+        const epochAtStart = readCountsSnapshotEpoch(uid, kgID)
         const counts = await fetchDittoAPIOrThrow(
           () => chatSidebarCountsUrl(uid, kgID),
           ChatSidebarCountsSchema,
-          { user: principal ?? undefined }
+          { user: principal ?? undefined, signal }
         )
-        if (counts && Array.isArray(counts.providers)) {
+        if (
+          !signal?.aborted &&
+          readCountsSnapshotEpoch(uid, kgID) === epochAtStart &&
+          getActiveAuth().currentUser?.uid === uid &&
+          counts &&
+          Array.isArray(counts.providers)
+        ) {
           writeAgentsHomeCountsSnapshot(uid, kgID, counts)
         }
         return counts
@@ -1359,6 +1378,52 @@ export function ThreadProvider(props: {
           agentId,
           unreadBefore
         )
+        bumpCountsSnapshotEpoch(uid, kgID)
+        await queryClient.cancelQueries({
+          queryKey: countsKey(kgID, uid),
+          exact: true,
+        })
+        if (user()?.uid !== uid || activeKgID() !== kgID) {
+          return true
+        }
+        if (unreadBefore > 0) {
+          const providerKey = provider?.trim().toLowerCase() ?? ""
+          queryClient.setQueryData<ChatSidebarCounts>(
+            countsKey(kgID, uid),
+            (old) => {
+              if (!old) return old
+              const providers = providerKey
+                ? old.providers.map((entry) =>
+                    entry.provider.toLowerCase() === providerKey
+                      ? {
+                          ...entry,
+                          unread: Math.max(0, (entry.unread ?? 0) - 1),
+                          unreadMessages: Math.max(
+                            0,
+                            (entry.unreadMessages ?? 0) - unreadBefore
+                          ),
+                        }
+                      : entry
+                  )
+                : old.providers
+              return {
+                ...old,
+                providers,
+                unreadTotal: Math.max(0, (old.unreadTotal ?? 0) - 1),
+                unreadMessages: Math.max(
+                  0,
+                  (old.unreadMessages ?? 0) - unreadBefore
+                ),
+              }
+            }
+          )
+          const updatedCounts = queryClient.getQueryData<ChatSidebarCounts>(
+            countsKey(kgID, uid)
+          )
+          if (updatedCounts && getActiveAuth().currentUser?.uid === uid) {
+            writeAgentsHomeCountsSnapshot(uid, kgID, updatedCounts)
+          }
+        }
         const rowKey = selectedRowKey(uid, kgID, sessionId)
         const updatedAgent = cachedDirectoryAgentFor(kgID, uid, session)
         if (
@@ -1584,11 +1649,9 @@ export function ThreadProvider(props: {
         null
       )
     }
-    if (countsQuery.status !== "error") {
-      const snapshotUid = bootSnapshotUid()
-      if (snapshotUid) {
-        return readAgentsHomeSnapshot(snapshotUid, kgID)?.counts ?? null
-      }
+    const snapshotUid = uid || bootSnapshotUid()
+    if (snapshotUid) {
+      return readAgentsHomeSnapshot(snapshotUid, kgID)?.counts ?? null
     }
     return null
   })
@@ -1972,6 +2035,13 @@ export function ThreadProvider(props: {
       }
     )
 
+    bumpCountsSnapshotEpoch(uid, kgID)
+    await queryClient.cancelQueries({
+      queryKey: countsKey(kgID, uid),
+      exact: true,
+    })
+    if (user()?.uid !== uid || activeKgID() !== kgID) return parsed
+
     // Optimistically zero matching provider counts without losing unrepresented totals (e.g. Router).
     queryClient.setQueryData<ChatSidebarCounts>(countsKey(kgID, uid), (old) => {
       if (!old) return old
@@ -2023,7 +2093,7 @@ export function ThreadProvider(props: {
     const updatedCounts = queryClient.getQueryData<ChatSidebarCounts>(
       countsKey(kgID, uid)
     )
-    if (updatedCounts) {
+    if (updatedCounts && getActiveAuth().currentUser?.uid === uid) {
       writeAgentsHomeCountsSnapshot(uid, kgID, updatedCounts)
     }
 
