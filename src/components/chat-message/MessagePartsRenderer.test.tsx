@@ -3082,8 +3082,15 @@ describe("MessagePartsRenderer run_code rendering", () => {
   // FB-113: in a chat reply the browser card is the only thing a browser
   // script puts in the answer; its envelope (session id, view ticket,
   // console, /results paths) is tool detail the person never sees.
-  for (const hideToolDetails of [true, false]) {
-    it(`shows only the browser card for a Code Mode envelope in a chat reply (hideToolDetails=${hideToolDetails})`, () => {
+  for (const [hideToolDetails, consoleText] of [
+    [true, "navigated to example.com"],
+    [false, "navigated to example.com"],
+    // A script at the 64 KiB output cap: console + return alone fill
+    // MAX_INLINE_TOOL_RESULT_CHARS, so the envelope with its browser and
+    // files fields is over it and used to fall to "Large tool result".
+    [true, "navigated to example.com\n" + "x".repeat(64 * 1024)],
+  ] as const) {
+    it(`shows only the browser card for a Code Mode envelope in a chat reply (hideToolDetails=${hideToolDetails}, ${consoleText.length} chars)`, () => {
       const session = {
         id: "session-fb113",
         viewUrl: "/api/v5/browser/sessions/session-fb113/view/?ticket=secret-t",
@@ -3107,9 +3114,11 @@ describe("MessagePartsRenderer run_code rendering", () => {
           toolCallResponse: {
             id: "rc-fb113",
             output: JSON.stringify({
-              return: { files: ["/results/screenshot-1.png"] },
-              console: "navigated to example.com",
               browser: session,
+              console: consoleText,
+              return: { files: ["/results/screenshot-1.png"] },
+              files: [{ path: "/results/page.html", bytes: 90000 }],
+              tool_calls: 2,
             }),
           },
         },
@@ -3133,6 +3142,8 @@ describe("MessagePartsRenderer run_code rendering", () => {
       expect(
         screen.queryByRole("button", { name: "Output" })
       ).not.toBeInTheDocument()
+      expect(screen.queryByText(/Large tool result/)).not.toBeInTheDocument()
+      expect(screen.queryByText("Show full result")).not.toBeInTheDocument()
       const text = container.textContent ?? ""
       expect(text).not.toContain("/results/")
       expect(text).not.toContain("navigated to example.com")
