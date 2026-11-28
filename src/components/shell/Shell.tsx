@@ -70,17 +70,19 @@ import { chatHeaderTitle } from "./chatHeaderTitle"
 import { closeContextPane, toggleContextPane } from "./contextPaneNavigation"
 import { requestChatSearch } from "./chatSearchRequest"
 import {
+  afterPendingSurfaceLeave,
   deferSurfaceLeave,
   hasBlockingSurfaceLeaveGuard,
-  hasPendingSurfaceLeaveTransaction,
   runAfterSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import {
+  clearMobileNavHistoryEntry,
   isMobileHomeHistoryState,
   isMobileStageHistoryState,
   markMobileHomeHistoryEntry,
   pushMobileStageHistoryEntry,
   setMobileHomeOpen,
+  setMobileNavDisabledForDesktop,
 } from "@/lib/mobileHomeHistory"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { useFilesDirectory } from "../files/FilesDirectory"
@@ -733,8 +735,10 @@ export default function Shell(props: ShellProps) {
   }
 
   createEffect(isDesktop, (desktop) => {
+    setMobileNavDisabledForDesktop(desktop)
     if (!desktop) return
     clearSidebarCloseTimer()
+    clearMobileNavHistoryEntry()
     setSidebarInstantOpen(false)
     setSidebarOpen(false)
     setMobileHomeOpen(false)
@@ -749,7 +753,7 @@ export default function Shell(props: ShellProps) {
 
   // Hardware/browser Back on phones pops the single stage entry back to the
   // mobile Agents home entry instead of cycling through previous chats.
-  onSettled(() => {
+  if (typeof window !== "undefined") {
     const onPopState = () => {
       if (isDesktop() || !sidebarShown()) return
       const state = window.history.state
@@ -769,7 +773,16 @@ export default function Shell(props: ShellProps) {
         if (!sidebarOpen()) {
           if (!hasBlockingSurfaceLeaveGuard()) {
             openSidebar(undefined, { fromHistory: true })
-          } else if (!hasPendingSurfaceLeaveTransaction()) {
+          } else if (
+            afterPendingSurfaceLeave(() => {
+              if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
+                openSidebar(undefined, { fromHistory: true })
+              }
+            })
+          ) {
+            // Router owns this URL-changing Back; once its deferred leave is
+            // approved and retried, open mobile home without re-popping.
+          } else {
             // Same-URL Back (no router useBeforeLeave) with a blocking guard:
             // restore the stage entry so a later Back retries instead of
             // leaving the app, and defer opening mobile home through the guard.
@@ -785,13 +798,17 @@ export default function Shell(props: ShellProps) {
       }
       pendingProgrammaticHomePop = false
       reopenStageAfterHomePop = false
-      if (isMobileStageHistoryState(state) && sidebarOpen()) {
+      if (sidebarOpen()) {
         closeSidebar({ fromHistory: true })
       }
     }
     window.addEventListener("popstate", onPopState)
-    return () => window.removeEventListener("popstate", onPopState)
-  })
+    onCleanup(() => {
+      window.removeEventListener("popstate", onPopState)
+      setMobileHomeOpen(false)
+      setMobileNavDisabledForDesktop(false)
+    })
+  }
 
   createEffect(
     () => rightSidebarOpen() && !conversationSurface(),

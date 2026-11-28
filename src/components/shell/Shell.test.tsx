@@ -1445,6 +1445,69 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it("opens mobile home after a router-owned pending leave guard approves, closes on untagged popstate, and cleans up popstate on unmount", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    let resolveGuard!: (allowed: boolean) => void
+    const routerRetry = vi.fn()
+    const { deferSurfaceLeave, registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () =>
+        new Promise<boolean>((resolve) => {
+          resolveGuard = resolve
+        }),
+    })
+    try {
+      const { unmount } = render(() => (
+        <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />
+      ))
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Router's useBeforeLeave already started a pending leave transaction.
+      expect(deferSurfaceLeave(routerRetry)).toBe(true)
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+
+      // Approving runs the router retry AND opens mobile home.
+      resolveGuard(true)
+      await waitFor(() => {
+        expect(routerRetry).toHaveBeenCalledTimes(1)
+        expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      })
+
+      // Popping to an untagged route closes mobile home instead of leaving it stuck open.
+      window.history.replaceState({ _depth: 0 }, "", "/chat/earlier")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { _depth: 0 } })
+      )
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Unmounting removes the popstate listener so it never fires after cleanup.
+      const removeSpy = vi.spyOn(window, "removeEventListener")
+      unmount()
+      expect(removeSpy).toHaveBeenCalledWith("popstate", expect.any(Function))
+      removeSpy.mockRestore()
+    } finally {
+      unregister()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
   it("keeps the phone home open when the surface or chat changes by itself", async () => {
     // A deleted or unreadable chat falls back to Main, a pending chat takes
     // its saved id: none of that is the person navigating, so home stays.

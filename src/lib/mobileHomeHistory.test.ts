@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
+  clearMobileNavHistoryEntry,
   isMobileHomeHistoryState,
   isMobileStageHistoryState,
   markMobileHomeHistoryEntry,
@@ -78,5 +79,25 @@ describe("mobileHomeHistory", () => {
 
     // Calling again while already on stage must not push a second entry.
     expect(pushMobileStageHistoryEntry()).toBe(false)
+  })
+
+  it("ignores mobile tags when mobileViewport is false and clears tags on desktop resize", () => {
+    window.history.replaceState({ _depth: 1 }, "", "/")
+    markMobileHomeHistoryEntry()
+    expect(isMobileHomeHistoryState(window.history.state)).toBe(true)
+
+    expect(
+      planMobileAwareHistoryStep({
+        current: "/chat/agent-a",
+        desired: "/chat/agent-b",
+        normalize: false,
+        entryState: { [MOBILE_NAV_STATE_KEY]: "stage", _depth: 2 },
+        mobileViewport: false,
+      })
+    ).toEqual({ kind: "navigate", replace: false })
+
+    clearMobileNavHistoryEntry()
+    expect(isMobileHomeHistoryState(window.history.state)).toBe(false)
+    expect((window.history.state as { _depth?: number })._depth).toBe(1)
   })
 })

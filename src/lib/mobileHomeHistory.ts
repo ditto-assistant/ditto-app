@@ -15,8 +15,15 @@ export type MobileNavHistoryState = Record<string, unknown> & {
 }
 
 const [mobileHomeOpen, setMobileHomeOpen] = createSignal(false)
+const [mobileNavDisabledForDesktop, setMobileNavDisabledForDesktop] =
+  createSignal(false)
 
-export { mobileHomeOpen, setMobileHomeOpen }
+export {
+  mobileHomeOpen,
+  setMobileHomeOpen,
+  mobileNavDisabledForDesktop,
+  setMobileNavDisabledForDesktop,
+}
 
 export function mobileNavRoleFromState(
   state: unknown
@@ -65,6 +72,22 @@ export function markMobileHomeHistoryEntry(): void {
 }
 
 /**
+ * Remove any mobile navigation role tag from the current history entry when
+ * resizing onto a desktop viewport so desktop history stays unaffected.
+ */
+export function clearMobileNavHistoryEntry(): void {
+  if (typeof window === "undefined") return
+  if (mobileNavRoleFromState(window.history.state) === undefined) return
+  try {
+    const next = stateObject(window.history.state)
+    delete next[MOBILE_NAV_STATE_KEY]
+    window.history.replaceState(next, "", window.location.href)
+  } catch {
+    // Ignore sandboxed or rate-limited history failures.
+  }
+}
+
+/**
  * Push one stage entry directly above the mobile home entry so hardware or
  * browser Back pops straight back to mobile home (even for Main Ditto, whose
  * path can already match `/chat`). No-op if not currently sitting on `home`.
@@ -98,14 +121,16 @@ export type MobileAwareHistoryStep =
 
 /**
  * Wraps `planSettingsHistoryStep` with the mobile two-level navigation stack
- * (`home` ↔ `stage`). Desktop entries carry no `dittoMobileNav` key, so
- * desktop history behavior is completely unchanged.
+ * (`home` ↔ `stage`). Desktop entries carry no `dittoMobileNav` key, and
+ * `mobileViewport: false` always falls back to desktop history even for
+ * entries created before a resize.
  */
 export function planMobileAwareHistoryStep(args: {
   current: string
   desired: string
   normalize: boolean
   entryState: unknown
+  mobileViewport?: boolean
 }): MobileAwareHistoryStep {
   const base: SettingsHistoryStep = planSettingsHistoryStep({
     current: args.current,
@@ -114,6 +139,7 @@ export function planMobileAwareHistoryStep(args: {
     entryState: args.entryState,
   })
   if (base.kind === "back") return base
+  if (args.mobileViewport === false) return base
 
   const role = mobileNavRoleFromState(args.entryState)
   if (!role) return base

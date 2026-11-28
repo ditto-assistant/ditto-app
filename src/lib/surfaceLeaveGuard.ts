@@ -9,6 +9,7 @@ interface SurfaceLeaveGuard {
 type Registration = SurfaceLeaveGuard
 interface LeaveTransaction {
   intent: () => void
+  after?: (() => void)[]
   approved: Set<Registration>
   waiting?: Registration
 }
@@ -60,6 +61,7 @@ async function finishLeave(transaction: LeaveTransaction): Promise<void> {
     replaying = true
     try {
       transaction.intent()
+      for (const hook of transaction.after ?? []) hook()
     } finally {
       replaying = false
     }
@@ -71,6 +73,17 @@ async function finishLeave(transaction: LeaveTransaction): Promise<void> {
 
 export function hasPendingSurfaceLeaveTransaction(): boolean {
   return pending !== undefined
+}
+
+/**
+ * Run a follow-up after the currently pending leave transaction is approved
+ * and its primary intent finishes, without replacing that intent.
+ */
+export function afterPendingSurfaceLeave(action: () => void): boolean {
+  if (!pending) return false
+  pending.after ??= []
+  pending.after.push(action)
+  return true
 }
 
 export function hasBlockingSurfaceLeaveGuard(): boolean {

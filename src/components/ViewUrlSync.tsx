@@ -26,6 +26,7 @@ import { takeWebPushLaunchSurface } from "@/lib/webPush"
 import {
   isMobileHomeHistoryState,
   mobileHomeOpen,
+  mobileNavDisabledForDesktop,
   planMobileAwareHistoryStep,
 } from "@/lib/mobileHomeHistory"
 import { cardSurfaceView } from "@/components/files/cardSurfaceState"
@@ -132,13 +133,20 @@ export default function ViewUrlSync() {
   // reaches the path effect, so a flag it set would linger and misread the
   // next URL we write as the person's navigation.
   let traversedTo: string | undefined
+  let poppedToMobileHome = false
   const onPopState = () => {
     const to = window.location.pathname + window.location.search
     const at = reflectionsInFlight.at(-1) ?? location.pathname + location.search
     traversedTo = to === at ? undefined : to
+    poppedToMobileHome =
+      !mobileNavDisabledForDesktop() &&
+      isMobileHomeHistoryState(window.history.state)
   }
   window.addEventListener("popstate", onPopState)
   onCleanup(() => window.removeEventListener("popstate", onPopState))
+  createEffect(mobileHomeOpen, () => {
+    poppedToMobileHome = false
+  })
   let reflecting = false
   let replaceNormalization = false
   // Leaving Settings pops its entry; until the router lands there, the
@@ -254,7 +262,11 @@ export default function ViewUrlSync() {
         // On phones, popping back to the mobile home history entry re-opens
         // the Agents home screen in Shell without switching or flashing the
         // hidden background chat behind it.
-        if (fromTraversal && isMobileHomeHistoryState(window.history.state)) {
+        if (
+          fromTraversal &&
+          !mobileNavDisabledForDesktop() &&
+          isMobileHomeHistoryState(window.history.state)
+        ) {
           replaceNormalization = false
           return
         }
@@ -293,7 +305,13 @@ export default function ViewUrlSync() {
         appliedPath() !== location.pathname + location.search
       )
         return
-      if (mobileHomeOpen()) return { suppressedByMobileHome: true as const }
+      if (
+        !mobileNavDisabledForDesktop() &&
+        (mobileHomeOpen() ||
+          (poppedToMobileHome &&
+            isMobileHomeHistoryState(window.history.state)))
+      )
+        return { suppressedByMobileHome: true as const }
       const desiredPath = buildViewPath({
         surface: surfaces.surface(),
         threadId: surfaces.activeThreadId(),
@@ -342,6 +360,7 @@ export default function ViewUrlSync() {
           desired,
           normalize: replaceNormalization,
           entryState: window.history.state,
+          mobileViewport: !mobileNavDisabledForDesktop(),
         })
         reflectionsInFlight.push(desired)
         reflecting = true
