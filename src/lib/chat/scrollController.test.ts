@@ -454,6 +454,37 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     controller.dispose()
   })
 
+  it("accumulates sub-threshold shrink frames for an animated keyboard and resets on growth", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const turnHeight = 450
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+
+    // Partial sub-threshold shrink (50px), then growth back to 600 resets accumulator.
+    state.viewport = 550
+    resize()
+    expect(controller.isLifted()).toBe(true)
+    state.viewport = 600
+    resize()
+    expect(controller.isLifted()).toBe(true)
+
+    // Another single 50px shrink stays below 80px because growth reset the total.
+    state.viewport = 550
+    resize()
+    expect(controller.isLifted()).toBe(true)
+
+    // Animated keyboard continues shrinking in 30px steps (50 + 30 = 80px >= threshold).
+    state.viewport = 520
+    resize()
+    expect(controller.isLifted()).toBe(false)
+    expect(state.top).toBe(0)
+    expect(window.__dittoChatScrollWrites?.lift).toBeUndefined()
+    controller.dispose()
+  })
+
   it("snaps back to latest when a viewport shrink shifts a near-bottom scrollTop via native anchoring", () => {
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })

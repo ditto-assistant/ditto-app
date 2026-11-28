@@ -462,6 +462,41 @@ describe("buildChatTimeline turn rows", () => {
       "memory:remote-c",
     ])
   })
+
+  it("places folded-thread pills consistently when a queued turn is clamped across midnight", () => {
+    const earlierDay = new Date(2026, 10, 27, 23, 40, 0).toISOString()
+    const pairDay = new Date(2026, 10, 28, 0, 5, 0).toISOString()
+    const queuedPrevDay = new Date(2026, 10, 27, 23, 50, 0).toISOString()
+    const pillBetween = new Date(2026, 10, 27, 23, 55, 0)
+    const pillAfter = new Date(2026, 10, 28, 0, 10, 0)
+
+    const timeline = buildChatTimeline(
+      [
+        memory("pair-a", earlierDay),
+        memory("pair-b", pairDay),
+        homeStart("remote-c", queuedPrevDay),
+      ],
+      [],
+      {
+        dayDividers: true,
+        foldedThreads: [
+          { threadId: "between", title: "Between", at: pillBetween },
+          { threadId: "after", title: "After", at: pillAfter },
+        ],
+      }
+    )
+
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "day:2026-11-27",
+      "memory:pair-a",
+      "folded-thread:between",
+      "day:2026-11-28",
+      "memory:pair-b",
+      "conversation-start:remote-c",
+      "memory:remote-c",
+      "folded-thread:after",
+    ])
+  })
 })
 
 describe("buildChatTimeline folded threads", () => {

@@ -266,11 +266,12 @@ function withFoldedThreads(
   let next = 0
   for (const entry of timeline) {
     // A divider sits above its pair; a pill older than that pair goes above
-    // the divider, so compare against the pair the divider introduces.
+    // the divider, so compare against the pair's raw timestamp (never a
+    // clamped synthetic timestamp) to keep marker placement consistent.
     const at =
       entry.kind === "conversation-start"
         ? entry.at.getTime()
-        : rowTimestamp(entry, effectiveMemoryTimestamps)
+        : rowTimestamp(entry)
     if (Number.isFinite(at)) {
       while (next < pending.length && rowTimestamp(pending[next]) <= at) {
         result.push(pending[next])

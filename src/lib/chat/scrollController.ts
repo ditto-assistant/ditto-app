@@ -351,8 +351,10 @@ export function createChatScrollController(
      the latest message. */
   let lifted: { row: HTMLElement | null; turnKey?: string } | null = null
   let liftObserver: ResizeObserver | undefined
+  let cumulativeKeyboardShrinkPx = 0
   const endLift = () => {
     lifted = null
+    cumulativeKeyboardShrinkPx = 0
   }
   const holdLift = () => {
     if (!lifted) return
@@ -442,8 +444,13 @@ export function createChatScrollController(
     const shrinkPx =
       lastClientHeight > 0 && nextHeight > 0 ? lastClientHeight - nextHeight : 0
     lastClientHeight = nextHeight
+    if (shrinkPx < 0) cumulativeKeyboardShrinkPx = 0
     if (shrinkPx > 0 && (pinnedToLatest || lifted)) {
-      if (shrinkPx >= KEYBOARD_SHRINK_MIN_PX) {
+      // Accumulate consecutive shrink callbacks so animated soft keyboards
+      // (whose per-frame deltas are each < KEYBOARD_SHRINK_MIN_PX) still
+      // release an active lift once total shrink reaches keyboard height.
+      cumulativeKeyboardShrinkPx += shrinkPx
+      if (cumulativeKeyboardShrinkPx >= KEYBOARD_SHRINK_MIN_PX) {
         endLift()
       }
       if (!lifted) {
@@ -547,6 +554,7 @@ export function createChatScrollController(
     },
     liftLatest: (turnKey) => {
       lifted = { row: null, turnKey }
+      cumulativeKeyboardShrinkPx = 0
       if (!liftObserver && typeof ResizeObserver !== "undefined") {
         liftObserver = new ResizeObserver(holdLift)
         // Observe content growth only: shrinking the viewport (e.g. opening
