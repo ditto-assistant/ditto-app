@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { ChatSidebarCounts } from "@/api/chatSidebar"
 import {
+  agentsHomeAgentPatchEpoch,
   clearAgentsHomeSnapshot,
   clearAgentUnreadInHomeSnapshot,
   clearAllAgentsHomeSnapshots,
@@ -466,5 +467,16 @@ describe("agentsHomeSnapshot", () => {
     const loaded = readAgentsHomeSnapshot("alice", "", eightDaysAfterOriginal)
     expect(loaded?.savedAt).toBe(sixDaysLater)
     expect(loaded?.agents?.[0]?.name).toBe("Jarvis")
+  })
+
+  it("bumps the agent patch epoch even when a renamed non-Main agent is absent from the snapshot", () => {
+    const before = agentsHomeAgentPatchEpoch("alice", "")
+    patchAgentInHomeSnapshot(
+      "alice",
+      makeAgent({ id: "agent-new", name: "Renamed New" }),
+      NOW
+    )
+    expect(agentsHomeAgentPatchEpoch("alice", "")).toBe(before + 1)
+    expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
   })
 })

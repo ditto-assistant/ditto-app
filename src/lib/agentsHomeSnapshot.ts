@@ -564,6 +564,7 @@ export function patchAgentInHomeSnapshot(
     }
   })
 
+  bumpAgentsHomeAgentPatchEpoch(uid, kgID)
   if (!found) {
     if (!isMain && existing?.agents === undefined) {
       // No directory snapshot cached yet; avoid synthesizing a partial 1-agent
@@ -577,7 +578,6 @@ export function patchAgentInHomeSnapshot(
     }
   }
 
-  bumpAgentsHomeAgentPatchEpoch(uid, kgID)
   bumpAgentsHomeDirectoryEpoch(uid, kgID)
   writeSnapshotRecord(uid, kgID, {
     savedAt,
