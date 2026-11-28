@@ -386,6 +386,8 @@ import {
 import { summarizeAttachmentUploads } from "@/lib/attachmentUploadSummary"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
+  busyControlsFitCompact,
+  COMPOSER_BUSY_CONTROLS_EXTRA_PX,
   captureComposerMorph,
   composerAgentActionColors,
   estimateCompactInlineSlotWidth,
@@ -4871,17 +4873,22 @@ export default function SendMessage(props: SendMessageProps) {
       (!accountTransitionMasked() && failedSubmissionsHere().length > 0) ||
       !!composerWriteBlockedReason() ||
       !!codeThreadReplyBlockedReason() ||
-      showSeparateStop() ||
-      showInterruptCue() ||
       codeComposerActive() ||
       (!isDesktopViewport() &&
         (isContextMenuOpen() || isMobileModelPickerOpen()))
     )
   })
+  // Interrupt + Stop take more of the pill than the idle Live/Send action.
+  // They keep the compact pill when they still leave room for the text, and
+  // force the card only where they do not (phones).
+  const busyControlsShown = () => showSeparateStop() || showInterruptCue()
   const sampleCompactSlotWidth = (
     textarea: HTMLTextAreaElement | undefined
   ) => {
-    if (!textarea || untrack(composerExpanded)) return
+    // Sample the idle slot only: while busy the textarea is narrowed by the
+    // busy controls, which the shape effect subtracts itself.
+    if (!textarea || untrack(composerExpanded) || untrack(busyControlsShown))
+      return
     const rect = textarea.getBoundingClientRect()
     if (rect.width <= 0) return
     const style = getComputedStyle(textarea)
@@ -4907,8 +4914,9 @@ export default function SendMessage(props: SendMessageProps) {
         showDictationButton(),
         composerForceExpanded(),
         isVoiceRecording(),
+        busyControlsShown(),
       ] as const,
-    ([text, width, textarea, hasMic, forced, recording]) => {
+    ([text, width, textarea, hasMic, forcedByState, recording, busy]) => {
       if (recording) {
         if (untrack(composerExpanded)) setComposerExpanded(false)
         return
@@ -4916,9 +4924,14 @@ export default function SendMessage(props: SendMessageProps) {
       if (!untrack(composerExpanded)) {
         sampleCompactSlotWidth(textarea)
       }
-      const compactSlotWidth =
+      const idleSlotWidth =
         measuredCompactSlotWidth ??
         estimateCompactInlineSlotWidth(width ?? 358, hasMic)
+      const busyFits = !busy || busyControlsFitCompact(idleSlotWidth)
+      const forced = forcedByState || !busyFits
+      const compactSlotWidth = busy
+        ? idleSlotWidth - COMPOSER_BUSY_CONTROLS_EXTRA_PX
+        : idleSlotWidth
       const measuredTextWidth = measureComposerTextWidth(text, textarea)
       const prev = untrack(composerExpanded)
       const next = resolveComposerExpanded({
