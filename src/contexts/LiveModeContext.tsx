@@ -1242,6 +1242,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     audio.flushPlayback()
     void liveAudioSession.stop()
     removeNativeAppStateListener()
+    // A call that cannot resume must not keep the screen on: drop the held
+    // lock and orphan any in-flight request (acquireWakeLock releases a lock
+    // whose request is no longer current).
+    wakeLockRequest = null
+    if (wakeLock) {
+      wakeLock.release().catch(() => {})
+      wakeLock = null
+    }
     setRecoveryNeedsInput(false)
     setRecoveryNeedsUnmute(false)
     setCallControlNotice(false)
@@ -1997,7 +2005,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     wakeLockRequest = request
     try {
       const lock = await navigator.wakeLock.request("screen")
-      if (providerDisposed || startupGeneration !== generation || !isActive()) {
+      if (
+        providerDisposed ||
+        startupGeneration !== generation ||
+        wakeLockRequest !== request ||
+        !isActive() ||
+        state() === "resume_unavailable"
+      ) {
         await lock.release().catch(() => {})
         return
       }
@@ -2074,7 +2088,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       liveAudioSession.ensureActive()
       void audio.ensureActive?.()
     }
-    if (document.visibilityState === "visible") {
+    if (
+      document.visibilityState === "visible" &&
+      state() !== "resume_unavailable"
+    ) {
       if (state() === "reconnecting" && !ws) {
         clearReconnectTimer()
         void connectLiveModeWebSocket(true)

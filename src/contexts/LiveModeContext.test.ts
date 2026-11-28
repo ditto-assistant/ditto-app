@@ -718,6 +718,29 @@ describe("LiveModeProvider websocket setup", () => {
     flush()
   }
 
+  it("releases the screen wake lock and stops re-acquiring it once a call cannot resume (DITTO-3194)", async () => {
+    const lock = mockWakeLock()
+    const request = vi.fn().mockResolvedValue(lock)
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: { request },
+    })
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+
+    receiveMessage(socket, { type: "resume_unavailable" })
+    flush()
+    expect(live().state()).toBe("resume_unavailable")
+    expect(lock.release).toHaveBeenCalledOnce()
+
+    document.dispatchEvent(new Event("visibilitychange"))
+    await Promise.resolve()
+    flush()
+    expect(request).toHaveBeenCalledOnce()
+  })
+
   it("shows a denied-end notice without changing playback, capture, recovery, approvals or resending input", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
