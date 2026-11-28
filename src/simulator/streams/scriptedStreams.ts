@@ -61,7 +61,7 @@ const MARKDOWN_ANSWER = `Here's a plan that should get the launch over the line 
 ## What to do this week
 
 1. **Freeze the scope today.** Anything not merged by 5pm moves to the next release.
-2. **Run the checklist with Maya** — she owns sign-off for billing and auth.
+2. **Run the checklist with Maya** (she owns sign-off for billing and auth).
 3. **Verify the release build** on a clean device before the store submission.
 
 ### Risks
@@ -76,7 +76,7 @@ const MARKDOWN_ANSWER = `Here's a plan that should get the launch over the line 
 | Onboarding | Sam | Needs review |
 | Notifications | Priya | In progress |
 
-> If anything slips, slip notifications first — it is the least user-visible.
+> If anything slips, slip notifications first; it is the least user-visible.
 
 A small script to check the build number before you submit:
 

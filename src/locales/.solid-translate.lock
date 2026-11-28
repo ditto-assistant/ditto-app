@@ -41190,9 +41190,9 @@
       "source": "Google sign-in now opens in your default browser, so you can use your existing Google session. Confirm the matching code in both the app and browser to finish signing in.",
       "hash": "798fecd925040a62"
     },
-    "I checked the terminal—allow retry": {
-      "source": "I checked the terminal—allow retry",
-      "hash": "35686e52bc52a3b5"
+    "I checked the terminal. Allow retry": {
+      "source": "I checked the terminal. Allow retry",
+      "hash": "f24e5bc6b2e8e145"
     },
     "If Telegram can’t connect, Ditto explains what happened and when to try again instead of showing a technical error.": {
       "source": "If Telegram can’t connect, Ditto explains what happened and when to try again instead of showing a technical error.",
@@ -42850,9 +42850,9 @@
       "hash": "87c2fa2cecce1951",
       "source": "This connection is reconnecting or disconnecting"
     },
-    "This is taking longer than usual. It's still going — no need to press again.": {
-      "hash": "e46506bf33cfb622",
-      "source": "This is taking longer than usual. It's still going — no need to press again."
+    "This is taking longer than usual. It's still going, so there's no need to press again.": {
+      "hash": "36555aaf64c85edb",
+      "source": "This is taking longer than usual. It's still going, so there's no need to press again."
     },
     "Track workflow saves and retry if needed": {
       "hash": "02782232fb44e57f",

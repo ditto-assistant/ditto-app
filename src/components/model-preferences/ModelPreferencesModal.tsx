@@ -717,7 +717,7 @@ const ManualModelPreferences: Component<{
               />
               <span>
                 <T>
-                  TEE-only mode is on — only confidential TEE models are shown,
+                  TEE-only mode is on. Only confidential TEE models are shown,
                   and Auto routes strictly to TEE inference.
                 </T>
               </span>
