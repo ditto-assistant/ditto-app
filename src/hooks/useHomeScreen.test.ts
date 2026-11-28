@@ -14,6 +14,7 @@ import {
   activeSubjectData,
   agentTasksReturnSurface,
   autoOpenBrowser,
+  browserMinimized,
   browserOpen,
   closeBrowser,
   filesReturnSurface,
@@ -40,6 +41,7 @@ import {
   returnFromFiles,
   returnFromSettings,
   setActiveSubject,
+  setBrowserMinimized,
   setMainSurface,
   setMemoriesTab,
   setSettingsSurfaceTab,
@@ -555,6 +557,147 @@ describe("useHomeScreen browser auto-open", () => {
     requestBrowser()
     flush()
     expect(browserOpen()).toBe(true)
+  })
+
+  it("opens minimized when autoOpenBrowser fires while the user is typing in the composer or the mobile keyboard is open", () => {
+    const textarea = document.createElement("textarea")
+    document.body.appendChild(textarea)
+    try {
+      textarea.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(true)
+
+      // Subsequent progress events while still typing keep it minimized.
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(true)
+
+      // Once the user finishes typing, an idle follow-up auto-open expands it.
+      textarea.blur()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+
+      // If the user starts typing again while it is auto-expanded, a follow-up auto-open yields by re-minimizing.
+      textarea.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(true)
+
+      // Explicit user restore while typing is respected by later auto-opens.
+      setBrowserMinimized(false)
+      flush()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+
+      // Manual minimize is respected on subsequent idle auto-opens.
+      textarea.blur()
+      setBrowserMinimized(true)
+      flush()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(true)
+
+      // Explicit Take control (requestBrowser) always opens expanded immediately and stays expanded.
+      textarea.focus()
+      requestBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      textarea.blur()
+      textarea.remove()
+    }
+
+    // Soft-keyboard class alone (even without textarea focus) also opens minimized.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    document.body.classList.add("ios-keyboard-open")
+    try {
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(true)
+    } finally {
+      document.body.classList.remove("ios-keyboard-open")
+    }
+
+    // Idle auto-open (no focus, no soft keyboard) opens expanded as usual.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(browserMinimized()).toBe(false)
+
+    // Focus inside the browser overlay with the soft keyboard open must NOT re-minimize.
+    const overlay = document.createElement("section")
+    overlay.setAttribute("data-main-surface", "browser")
+    const overlayInput = document.createElement("input")
+    overlay.appendChild(overlayInput)
+    document.body.appendChild(overlay)
+    document.body.classList.add("kb-open")
+    try {
+      overlayInput.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      overlayInput.blur()
+      overlay.remove()
+      document.body.classList.remove("kb-open")
+    }
+
+    // Native date/time picker inputs do not open a text-entry keyboard and must not minimize auto-open.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    const dateInput = document.createElement("input")
+    dateInput.type = "date"
+    document.body.appendChild(dateInput)
+    try {
+      dateInput.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      dateInput.blur()
+      dateInput.remove()
+    }
+
+    // Focused descendant inheriting editability from a contenteditable ancestor opens minimized.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    const editorHost = document.createElement("div")
+    editorHost.setAttribute("contenteditable", "true")
+    const editorChild = document.createElement("span")
+    editorChild.tabIndex = 0
+    editorHost.appendChild(editorChild)
+    document.body.appendChild(editorHost)
+    try {
+      editorChild.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(true)
+    } finally {
+      editorChild.blur()
+      editorHost.remove()
+    }
   })
 })
 

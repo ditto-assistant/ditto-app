@@ -33,12 +33,15 @@ import {
 import { Button } from "@/components/ui/button"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import {
+  browserMinimized,
   browserOpen,
   clearRequestedBrowserSession,
   closeBrowser,
   consumeRequestedBrowserSessionFresh,
   requestedBrowserSession,
+  setBrowserMinimized,
 } from "@/hooks/useHomeScreen"
+import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
 import type { JSX } from "@solidjs/web"
@@ -57,13 +60,39 @@ export default function BrowserSurface() {
   let sessionRequestSeq = 0
   const [generation, setGeneration] = createSignal(1)
   const [disconnected, setDisconnected] = createSignal(false)
+  const [streamState, setStreamState] = createSignal<
+    | "idle"
+    | "connecting"
+    | "connected"
+    | "reconnecting"
+    | "recovering"
+    | "disconnected"
+  >("idle")
   const [connectionError, setConnectionError] = createSignal(false)
+  const [isCompactViewport, setIsCompactViewport] = createSignal(
+    typeof window !== "undefined" && window.innerWidth < 768
+  )
+  const [isKeyboardOpen, setIsKeyboardOpen] = createSignal(
+    typeof document !== "undefined" && softKeyboardOpen()
+  )
   const [viewSession, setViewSession] = createSignal<BrowserSession>()
   const [tabs, setTabs] = createSignal<BrowserTab[]>([])
   const [selectedTabID, setSelectedTabID] = createSignal("")
   const [knownTabIDs, setKnownTabIDs] = createSignal(new Set<string>())
   const [switchingTab, setSwitchingTab] = createSignal(false)
-  const [minimized, setMinimized] = createSignal(false)
+  const [localMinimized, setLocalMinimized] = createSignal(false)
+  const minimized = () =>
+    typeof browserMinimized === "function"
+      ? browserMinimized()
+      : localMinimized()
+  const setMinimized = (next: boolean | ((prev: boolean) => boolean)) => {
+    const value = typeof next === "function" ? next(minimized()) : next
+    if (typeof setBrowserMinimized === "function") {
+      setBrowserMinimized(value)
+    } else {
+      setLocalMinimized(value)
+    }
+  }
   // Open, the window sits over the composer and its live button.
   registerComposerOccluder(() => !minimized())
   const [maximized, setMaximized] = createSignal(false)
@@ -136,6 +165,7 @@ export default function BrowserSurface() {
       setSelectedTabID("")
       setKnownTabIDs(new Set<string>())
       setDisconnected(false)
+      setStreamState("idle")
       setConnectionError(false)
       return
     }
@@ -143,6 +173,7 @@ export default function BrowserSurface() {
     if (result.value) {
       setViewSession(result.value)
       setDisconnected(false)
+      setStreamState("idle")
     }
   })
 
@@ -170,6 +201,7 @@ export default function BrowserSurface() {
       )
       setDisconnected(false)
       setConnectionError(false)
+      setStreamState((prev) => (prev === "disconnected" ? "idle" : prev))
     } catch {
       if (!disposed && seq === sessionRequestSeq) setConnectionError(true)
     } finally {
@@ -243,6 +275,8 @@ export default function BrowserSurface() {
       clearRequestedBrowserSession?.()
     }
     setConnectionError(false)
+    setDisconnected(false)
+    setStreamState("idle")
     setGeneration((value) => value + 1)
   }
 
@@ -359,13 +393,43 @@ export default function BrowserSurface() {
     }
   }
 
-  const handleMessage = (event: MessageEvent) => {
+  const parseDesktopStateMessage = (
+    data: unknown
+  ):
+    | "connecting"
+    | "connected"
+    | "reconnecting"
+    | "recovering"
+    | "disconnected"
+    | null => {
     if (
-      event.data !== "browserbase-disconnected" &&
-      event.data !== "ditto-desktop-disconnected"
+      data === "browserbase-disconnected" ||
+      data === "ditto-desktop-disconnected"
     ) {
-      return
+      return "disconnected"
     }
+    if (
+      data &&
+      typeof data === "object" &&
+      (data as { type?: unknown }).type === "ditto-desktop-state"
+    ) {
+      const state = (data as { state?: unknown }).state
+      if (
+        state === "connecting" ||
+        state === "connected" ||
+        state === "reconnecting" ||
+        state === "recovering" ||
+        state === "disconnected"
+      ) {
+        return state
+      }
+    }
+    return null
+  }
+
+  const handleMessage = (event: MessageEvent) => {
+    const state = parseDesktopStateMessage(event.data)
+    if (!state) return
     const frame = liveViewFrame()
     const current = viewSession()
     if (!frame || !current || event.source !== frame.contentWindow) return
@@ -378,13 +442,47 @@ export default function BrowserSurface() {
       return
     }
     if (!allowedOrigins.has(event.origin)) return
-    setDisconnected(true)
+    const prevState = streamState()
+    const effectiveState =
+      state === "connecting" &&
+      (disconnected() ||
+        prevState === "disconnected" ||
+        prevState === "reconnecting" ||
+        prevState === "recovering")
+        ? "reconnecting"
+        : state
+    setStreamState(effectiveState)
+    if (effectiveState === "disconnected") {
+      setDisconnected(true)
+    } else if (effectiveState === "connected") {
+      setDisconnected(false)
+      setConnectionError(false)
+    } else {
+      setDisconnected(false)
+    }
   }
 
   onSettled(() => {
     window.addEventListener("message", handleMessage)
+    const syncViewport = () => setIsCompactViewport(window.innerWidth < 768)
+    syncViewport()
+    window.addEventListener("resize", syncViewport)
+    const syncKeyboard = () => setIsKeyboardOpen(softKeyboardOpen())
+    syncKeyboard()
+    const observer =
+      typeof MutationObserver !== "undefined" && document.body
+        ? new MutationObserver(syncKeyboard)
+        : undefined
+    observer?.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["class"],
+    })
     const interval = window.setInterval(refreshTabs, 3_000)
-    return () => window.clearInterval(interval)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener("resize", syncViewport)
+      observer?.disconnect()
+    }
   })
   onCleanup(() => {
     disposed = true
@@ -417,7 +515,26 @@ export default function BrowserSurface() {
 
   // Only shown while the page itself is hidden, so a collapsed window still
   // says which page it is holding.
-  const pageLabel = () => desktopHeaderLabel() || "Browser"
+  const pageLabel = () =>
+    isDesktop()
+      ? desktopHeaderLabel()
+        ? `Live computer · ${desktopHeaderLabel()}`
+        : "Live computer"
+      : desktopHeaderLabel() || "Browser"
+
+  const desktopStatusDotClass = () => {
+    if (disconnected() || connectionError()) {
+      return "size-2 shrink-0 rounded-full bg-destructive"
+    }
+    if (
+      streamState() === "connecting" ||
+      streamState() === "reconnecting" ||
+      streamState() === "recovering"
+    ) {
+      return "size-2 shrink-0 rounded-full bg-amber-500 animate-pulse"
+    }
+    return "size-2 shrink-0 rounded-full bg-emerald-500"
+  }
 
   const windowStyle = (): JSX.CSSProperties => {
     const shadow = { "box-shadow": WINDOW_SHADOW }
@@ -427,12 +544,18 @@ export default function BrowserSurface() {
       return { ...shadow, inset: "1rem", width: "auto", height: "auto" }
     }
     const current = position()
+    const dockTop =
+      !current && (isKeyboardOpen() || (minimized() && isCompactViewport()))
     return {
       ...shadow,
       left: current ? `${current.x}px` : undefined,
-      top: current ? `${current.y}px` : undefined,
-      right: current ? undefined : "1.5rem",
-      bottom: current ? undefined : "1.5rem",
+      top: current
+        ? `${current.y}px`
+        : dockTop
+          ? "calc(env(safe-area-inset-top, 0px) + 3.5rem)"
+          : undefined,
+      right: current ? undefined : dockTop ? "1rem" : "1.5rem",
+      bottom: current || dockTop ? undefined : "1.5rem",
       width: minimized()
         ? "min(22rem, calc(100vw - 2rem))"
         : "min(60rem, calc(100vw - 3rem))",
@@ -507,10 +630,7 @@ export default function BrowserSurface() {
                 when={minimized()}
                 fallback={
                   <Show when={isDesktop()}>
-                    <span
-                      class="size-2 shrink-0 rounded-full bg-emerald-500"
-                      aria-hidden="true"
-                    />
+                    <span class={desktopStatusDotClass()} aria-hidden="true" />
                     <span class="truncate text-xs font-medium text-foreground/90">
                       Live computer
                     </span>
@@ -669,6 +789,25 @@ export default function BrowserSurface() {
         </div>
       </div>
 
+      <Show
+        when={
+          !minimized() &&
+          (streamState() === "recovering" || streamState() === "reconnecting")
+        }
+      >
+        <div
+          class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+          role="status"
+        >
+          <Loader2 size={13} class="shrink-0 animate-spin" />
+          <span>
+            {streamState() === "recovering"
+              ? "Switching to a healthy computer… Your session is safe."
+              : "Reconnecting to live computer… Your session is safe."}
+          </span>
+        </div>
+      </Show>
+
       <Show when={!minimized() && disconnected()}>
         <div class="flex shrink-0 items-center justify-between gap-3 bg-destructive/5 px-3 py-1.5 text-xs">
           <span>The live view disconnected. Your session is saved.</span>
@@ -682,7 +821,11 @@ export default function BrowserSurface() {
         <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <Monitor size={28} class="text-muted-foreground" />
           <div>
-            <div class="font-medium">Couldn’t open the remote browser</div>
+            <div class="font-medium">
+              {isDesktop()
+                ? "Couldn’t open the remote computer"
+                : "Couldn’t open the remote browser"}
+            </div>
             <div class="mt-1 text-sm text-muted-foreground">
               Your saved session is safe. Try reconnecting.
             </div>

@@ -12,6 +12,7 @@ import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { DEFAULT_SETTINGS_TAB, isSettingsTab } from "@/lib/navigationSpaces"
+import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 
 export type MainSurface =
   | "new-chat"
@@ -61,9 +62,67 @@ export type FilesMemoryView = "closed" | "list" | "graph"
 
 const [mainSurface, setMainSurfaceSignal] = createSignal<MainSurface>("chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
+const [browserMinimized, setBrowserMinimizedSignal] = createSignal(false)
+let browserAutoMinimized = false
+let browserAutoExpanded = false
+const setBrowserMinimized = (next: boolean) => {
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(next)
+}
 const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
 >(undefined)
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "date",
+  "datetime-local",
+  "file",
+  "hidden",
+  "image",
+  "month",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+  "time",
+  "week",
+])
+
+/**
+ * True while the user is actively composing text (an editable field outside the
+ * browser overlay is focused, or the mobile soft keyboard is open). Agent-driven
+ * auto-opens open minimized so they never pop over the keyboard or composer.
+ */
+const isUserActivelyTyping = (): boolean => {
+  if (typeof document === "undefined") return false
+  const active = document.activeElement
+  if (
+    active instanceof HTMLElement &&
+    active.closest('[data-main-surface="browser"]')
+  ) {
+    return false
+  }
+  if (softKeyboardOpen()) return true
+  if (!(active instanceof HTMLElement)) return false
+  const editableHost = active.closest("[contenteditable]")
+  if (
+    active.matches("textarea") ||
+    active.isContentEditable ||
+    (editableHost !== null &&
+      editableHost.getAttribute("contenteditable") !== "false")
+  ) {
+    return true
+  }
+  if (active.tagName === "INPUT") {
+    const type = ((active as HTMLInputElement).type || "text").toLowerCase()
+    return !NON_TEXT_INPUT_TYPES.has(type)
+  }
+  return false
+}
 let requestedBrowserSessionFreshFlag = false
 const consumeRequestedBrowserSessionFresh = (): boolean => {
   if (!requestedBrowserSessionFreshFlag) return false
@@ -164,10 +223,16 @@ const clearRequestedBrowserSession = () => {
 const requestBrowser = (session?: BrowserSession) => {
   applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
   setBrowserOpen(false)
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(false)
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
   setBrowserAutoOpenSuppressed(true)
@@ -175,7 +240,24 @@ const closeBrowser = () => {
 /** Open the live browser/computer desktop for an agent-driven tool call. */
 const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
+  const alreadyOpen = browserOpen()
+  const typing = isUserActivelyTyping()
   applyRequestedBrowserSession(session, true)
+  if (!alreadyOpen) {
+    browserAutoMinimized = typing
+    browserAutoExpanded = !typing
+    setBrowserMinimizedSignal(typing)
+  } else if (browserAutoMinimized && !typing) {
+    // Only expand if minimization was originally due to typing (respect manual minimize).
+    browserAutoMinimized = false
+    browserAutoExpanded = true
+    setBrowserMinimizedSignal(false)
+  } else if (browserAutoExpanded && typing) {
+    // Only re-minimize if expansion was automatic (respect explicit user expand/request).
+    browserAutoExpanded = false
+    browserAutoMinimized = true
+    setBrowserMinimizedSignal(true)
+  }
   setBrowserOpen(true)
 }
 /** A new user turn earns a fresh auto-open. */
@@ -241,7 +323,10 @@ const openAgentTasksView = (view: AgentTasksView) => {
   setMainSurface("agent-tasks")
 }
 const requestAgentTasksRaw = () => {
-  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasksRaw))
+  if (
+    mainSurface() !== "agent-tasks" &&
+    deferSurfaceLeave(requestAgentTasksRaw)
+  )
     return
   openAgentTasksView("tasks")
 }
@@ -632,6 +717,8 @@ export {
   requestBrowser,
   autoOpenBrowser,
   browserOpen,
+  browserMinimized,
+  setBrowserMinimized,
   requestedBrowserSession,
   consumeRequestedBrowserSessionFresh,
   clearRequestedBrowserSession,
