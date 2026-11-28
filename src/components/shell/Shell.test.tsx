@@ -1508,6 +1508,81 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it("pushes a mobile drill history entry for Chat Apps so hardware Back returns home and chat Back returns to the app list", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    const { setSidebarDrill, sidebarDrill } = await import("./agentPane")
+    setSidebarDrill(null)
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("home")
+
+      // Tapping a Chat App (e.g. Telegram) pushes a single drill entry above home.
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("drill")
+
+      // Hardware/browser Back from the Chat App list returns directly to mobile home.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(sidebarDrill()).toBeNull()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(backSpy).not.toHaveBeenCalled()
+
+      // Tapping Telegram again pushes drill, and opening a Telegram chat pushes stage above drill.
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("drill")
+
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+
+      // Hardware Back from the Telegram chat returns to the Telegram chat list (drill),
+      // and a second hardware Back returns to mobile home.
+      window.history.replaceState({ dittoMobileNav: "drill" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "drill" } })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+
+      // Tapping in-app "< All agents" clears the drill and pops the drill entry.
+      setSidebarDrill(null)
+      flush()
+      expect(backSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      setSidebarDrill(null)
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
   it("keeps the phone home open when the surface or chat changes by itself", async () => {
     // A deleted or unreadable chat falls back to Main, a pending chat takes
     // its saved id: none of that is the person navigating, so home stays.

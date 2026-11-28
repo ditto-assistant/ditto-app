@@ -24,7 +24,7 @@ import {
 } from "@/lib/surfaceLeaveGuard"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
 import {
-  isMobileHomeHistoryState,
+  isMobileSidebarHistoryState,
   mobileHomeOpen,
   mobileNavDisabledForDesktop,
   planMobileAwareHistoryStep,
@@ -140,7 +140,7 @@ export default function ViewUrlSync() {
     traversedTo = to === at ? undefined : to
     poppedToMobileHome =
       !mobileNavDisabledForDesktop() &&
-      isMobileHomeHistoryState(window.history.state)
+      isMobileSidebarHistoryState(window.history.state)
   }
   window.addEventListener("popstate", onPopState)
   onCleanup(() => window.removeEventListener("popstate", onPopState))
@@ -259,13 +259,13 @@ export default function ViewUrlSync() {
         // Somewhere else (a link, Back/Forward): it supersedes every write.
         reflectionsInFlight.length = 0
 
-        // On phones, popping back to the mobile home history entry re-opens
-        // the Agents home screen in Shell without switching or flashing the
+        // On phones, popping back to the mobile home or drilled sidebar entry
+        // re-opens the overlay in Shell without switching or flashing the
         // hidden background chat behind it.
         if (
           fromTraversal &&
           !mobileNavDisabledForDesktop() &&
-          isMobileHomeHistoryState(window.history.state)
+          isMobileSidebarHistoryState(window.history.state)
         ) {
           replaceNormalization = false
           return
@@ -309,7 +309,7 @@ export default function ViewUrlSync() {
         !mobileNavDisabledForDesktop() &&
         (mobileHomeOpen() ||
           (poppedToMobileHome &&
-            isMobileHomeHistoryState(window.history.state)))
+            isMobileSidebarHistoryState(window.history.state)))
       )
         return {
           suppressedByMobileHome: true as const,

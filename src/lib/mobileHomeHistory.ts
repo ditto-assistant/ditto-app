@@ -5,10 +5,10 @@ import {
   type SettingsHistoryStep,
 } from "@/lib/settingsHistory"
 
-/** Key on `history.state` distinguishing mobile home from a single stage layer. */
+/** Key on `history.state` distinguishing mobile home, drilled lists, and stage. */
 export const MOBILE_NAV_STATE_KEY = "dittoMobileNav"
 
-export type MobileNavRole = "home" | "stage"
+export type MobileNavRole = "home" | "drill" | "stage"
 
 export type MobileNavHistoryState = Record<string, unknown> & {
   [MOBILE_NAV_STATE_KEY]: MobileNavRole
@@ -30,11 +30,23 @@ export function mobileNavRoleFromState(
 ): MobileNavRole | undefined {
   if (!state || typeof state !== "object") return undefined
   const value = (state as Record<string, unknown>)[MOBILE_NAV_STATE_KEY]
-  return value === "home" || value === "stage" ? value : undefined
+  return value === "home" || value === "drill" || value === "stage"
+    ? value
+    : undefined
 }
 
 export function isMobileHomeHistoryState(state: unknown): boolean {
   return mobileNavRoleFromState(state) === "home"
+}
+
+export function isMobileDrillHistoryState(state: unknown): boolean {
+  return mobileNavRoleFromState(state) === "drill"
+}
+
+/** True when the entry represents the mobile sidebar overlay (`home` or a drilled view). */
+export function isMobileSidebarHistoryState(state: unknown): boolean {
+  const role = mobileNavRoleFromState(state)
+  return role === "home" || role === "drill"
 }
 
 export function isMobileStageHistoryState(state: unknown): boolean {
@@ -88,13 +100,39 @@ export function clearMobileNavHistoryEntry(): void {
 }
 
 /**
- * Push one stage entry directly above the mobile home entry so hardware or
- * browser Back pops straight back to mobile home (even for Main Ditto, whose
- * path can already match `/chat`). No-op if not currently sitting on `home`.
+ * Push one drilled-list entry above the mobile home entry (e.g. a Chat App or
+ * agent history view inside the mobile sidebar) so hardware/browser Back
+ * returns to the mobile Agents home screen instead of leaving the app.
+ * No-op if not currently sitting on `home`.
+ */
+export function pushMobileDrillHistoryEntry(): boolean {
+  if (typeof window === "undefined") return false
+  if (!isMobileHomeHistoryState(window.history.state)) return false
+  try {
+    const prevDepth = (window.history.state as { _depth?: number } | null)
+      ?._depth
+    const nextDepth =
+      typeof prevDepth === "number" ? prevDepth + 1 : window.history.length
+    window.history.pushState(
+      { [MOBILE_NAV_STATE_KEY]: "drill", _depth: nextDepth },
+      "",
+      window.location.href
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Push one stage entry directly above a mobile sidebar entry (`home` or
+ * `drill`) so hardware or browser Back pops straight back to mobile home or
+ * the drilled list (even for Main Ditto, whose path can already match `/chat`).
+ * No-op if not currently sitting on `home` or `drill`.
  */
 export function pushMobileStageHistoryEntry(): boolean {
   if (typeof window === "undefined") return false
-  if (!isMobileHomeHistoryState(window.history.state)) return false
+  if (!isMobileSidebarHistoryState(window.history.state)) return false
   try {
     const prevDepth = (window.history.state as { _depth?: number } | null)
       ?._depth
@@ -120,9 +158,9 @@ export type MobileAwareHistoryStep =
     }
 
 /**
- * Wraps `planSettingsHistoryStep` with the mobile two-level navigation stack
- * (`home` ↔ `stage`). Desktop entries carry no `dittoMobileNav` key, and
- * `mobileViewport: false` always falls back to desktop history even for
+ * Wraps `planSettingsHistoryStep` with the mobile navigation stack
+ * (`home` ↔ `drill` ↔ `stage`). Desktop entries carry no `dittoMobileNav` key,
+ * and `mobileViewport: false` always falls back to desktop history even for
  * entries created before a resize.
  */
 export function planMobileAwareHistoryStep(args: {
@@ -147,17 +185,17 @@ export function planMobileAwareHistoryStep(args: {
   const fromSettings = isSettingsPath(args.current)
   const toSettings = isSettingsPath(args.desired)
 
-  // Settings manages its own 1-entry return stack above either `home` or `stage`.
+  // Settings manages its own 1-entry return stack above `home`, `drill`, or `stage`.
   if (fromSettings || toSettings) return base
 
-  // Leaving mobile home for a surface pushes one `stage` entry above `home`,
-  // while URL normalization replaces the home entry in place.
-  if (role === "home") {
+  // Leaving mobile home or a drilled list for a stage surface pushes one
+  // `stage` entry above it, while URL normalization replaces in place.
+  if (role === "home" || role === "drill") {
     if (base.replace) {
       return {
         kind: "navigate",
         replace: true,
-        state: withMobileNavState(base.state, "home"),
+        state: withMobileNavState(base.state, role),
       }
     }
     return {
