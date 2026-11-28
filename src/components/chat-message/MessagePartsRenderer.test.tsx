@@ -3653,6 +3653,60 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(screen.getByText("Please sign in first.")).toBeInTheDocument()
   })
 
+  it("does not promote a deeply nested Code Mode login payload (return.result) to a plain BrowserSessionCard (FB-113)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-nested-login",
+          name: "run_code",
+          args: '{"code":"return { result: mcp.computer_browser({action:\\"login\\"}) }"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-nested-login",
+          output: JSON.stringify({
+            return: {
+              result: {
+                kind: "browser_login_unlock",
+                status: "unlock_required",
+                host: "x.com",
+                login: "X_LOGIN",
+              },
+            },
+            browser: {
+              id: "ditto-c-nested-login",
+              viewUrl:
+                "/api/v5/browser/sessions/ditto-c-nested-login/view/?ticket=secret-nested-login",
+              mode: "desktop",
+              page: { title: "Sign in", url: "https://x.com/login" },
+            },
+          }),
+        },
+      },
+      { type: "text", content: "Sign in to continue." },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="fb113-nested-login-env"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(screen.queryByText("Remote computer ready")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("browser-login-card")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Output" })
+    ).not.toBeInTheDocument()
+    expect(container.textContent ?? "").not.toContain("secret-nested-login")
+    expect(screen.getByText("Sign in to continue.")).toBeInTheDocument()
+  })
+
   it("does not serialize a run_code error object without a message", () => {
     const parts: ContentV2[] = [
       {

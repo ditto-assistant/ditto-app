@@ -816,10 +816,22 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
-const hasLoginShapedPayload = (output: unknown) => {
+const hasLoginShapedPayload = (output: unknown, depth = 0): boolean => {
+  if (depth > 4 || output === null || output === undefined) return false
+  if (typeof output === "string") {
+    if (!output.includes("browser_login")) return false
+    if (isBrowserLoginOutput(output)) return true
+    try {
+      return hasLoginShapedPayload(JSON.parse(output), depth)
+    } catch {
+      return false
+    }
+  }
+  if (typeof output !== "object") return false
   if (isBrowserLoginOutput(output)) return true
-  const record = parseStructuredRecord(output)
-  return !!record && isBrowserLoginOutput(record.return)
+  return Object.values(output).some((child) =>
+    hasLoginShapedPayload(child, depth + 1)
+  )
 }
 
 const hasPromotedBrowserSession = (output: unknown) => {
