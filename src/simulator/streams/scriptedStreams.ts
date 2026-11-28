@@ -56,7 +56,8 @@ function browserCodeEnvelope(consoleText: string): string {
   return JSON.stringify({
     browser: {
       id: "sim-browser-session",
-      viewUrl: "/api/v5/browser/sessions/sim-browser-session/view/?ticket=sim-ticket",
+      viewUrl:
+        "/api/v5/browser/sessions/sim-browser-session/view/?ticket=sim-ticket",
       page: { title: "Example Domain", url: "https://example.com" },
     },
     console: consoleText,
