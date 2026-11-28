@@ -569,33 +569,33 @@ const liveCall = createSignal<null | {
   view: "orb" | "expanded"
 }>(null)
 const liveModeTestDouble = () => ({
-    isActive: () => liveCall[0]() !== null,
-    mode: () => liveCall[0]()?.mode ?? "live",
-    liveView: () => liveCall[0]()?.view ?? "orb",
-    state: () => "idle",
-    transcripts: () => [],
-    activeToolCall: () => null,
-    amplitude: () => 0,
-    speechAmplitude: () => 0,
-    startLiveMode: mockStartLiveMode,
-    startMeetingMode: mockStartMeetingMode,
-    stopLiveMode: vi.fn(),
-    sendText: vi.fn(),
-    isMuted: () => false,
-    toggleMute: vi.fn(),
-    // Read by Pixel's live controls while a minimized call sits beside it.
-    actionCaption: () => null,
-    recoveryNeedsInput: () => false,
-    recoveryNeedsUnmute: () => false,
-    pendingApproval: () => null,
-    callThreadId: () => undefined,
-    callStartedAt: () => null,
-    setLiveView: vi.fn(),
-    restartLiveMode: vi.fn(),
-  })
+  isActive: () => liveCall[0]() !== null,
+  mode: () => liveCall[0]()?.mode ?? "live",
+  liveView: () => liveCall[0]()?.view ?? "orb",
+  state: () => "idle",
+  transcripts: () => [],
+  activeToolCall: () => null,
+  amplitude: () => 0,
+  speechAmplitude: () => 0,
+  startLiveMode: mockStartLiveMode,
+  startMeetingMode: mockStartMeetingMode,
+  stopLiveMode: vi.fn(),
+  sendText: vi.fn(),
+  isMuted: () => false,
+  toggleMute: vi.fn(),
+  // Read by Pixel's live controls while a minimized call sits beside it.
+  actionCaption: () => null,
+  recoveryNeedsInput: () => false,
+  recoveryNeedsUnmute: () => false,
+  pendingApproval: () => null,
+  callThreadId: () => undefined,
+  callStartedAt: () => null,
+  setLiveView: vi.fn(),
+  restartLiveMode: vi.fn(),
+})
 vi.mock("@/contexts/LiveModeContext", () => ({
-  useLiveMode: liveModeTestDouble,
-  useOptionalLiveMode: liveModeTestDouble,
+  useLiveMode: () => liveModeTestDouble(),
+  useOptionalLiveMode: () => liveModeTestDouble(),
 }))
 
 vi.mock("@/contexts/ComposeContext", () => ({
@@ -1567,7 +1567,11 @@ vi.mock("lucide-solid", () => ({
   KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
   MessageSquarePlus: () => <span data-testid="icon-message-square-plus" />,
+  Maximize2: () => <span data-testid="icon-maximize" />,
   Mic: () => <span data-testid="icon-mic" />,
+  MicOff: () => <span data-testid="icon-mic-off" />,
+  PhoneOff: () => <span data-testid="icon-phone-off" />,
+  RotateCcw: () => <span data-testid="icon-rotate-ccw" />,
   MoreHorizontal: () => <span data-testid="icon-more" />,
   Navigation: () => <span data-testid="icon-navigation" />,
   Network: () => <span data-testid="icon-network" />,
@@ -5529,7 +5533,9 @@ describe("SendMessage", () => {
         expect(controls).toContainElement(
           screen.getByLabelText("Mute microphone")
         )
-        expect(controls).toContainElement(screen.getByLabelText("End live mode"))
+        expect(controls).toContainElement(
+          screen.getByLabelText("End live mode")
+        )
         expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
           "data-pixel-mood",
           "warm"
