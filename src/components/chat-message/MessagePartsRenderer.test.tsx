@@ -3213,6 +3213,500 @@ describe("MessagePartsRenderer run_code rendering", () => {
     })
   }
 
+  it("does not leak raw Return JSON or Console logs on a failed Code Mode browser run in consumer chat (FB-113)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-fb113-err-leak",
+          name: "run_code",
+          args: JSON.stringify({ code: "mcp.computer_browser({});" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-fb113-err-leak",
+          output: JSON.stringify({
+            browser: {
+              id: "ditto-c-err1",
+              viewUrl:
+                "/api/v5/browser/sessions/ditto-c-err1/view/?ticket=secret-err-ticket",
+              mode: "desktop",
+              page: { title: "X", url: "https://x.com" },
+            },
+            console: "internal stdout /results/debug.log",
+            return: { rendered: false, steps: [{ action: "click" }] },
+            error: "TypeError: element not found",
+          }),
+        },
+      },
+      { type: "text", content: "I ran into an error clicking that button." },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="run-code-fb113-err-leak"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Output" }))
+    flush()
+    expect(screen.getByText("TypeError: element not found")).toBeInTheDocument()
+    const text = container.textContent ?? ""
+    expect(text).not.toContain("/results/debug.log")
+    expect(text).not.toContain("secret-err-ticket")
+    expect(text).not.toContain('"rendered": false')
+  })
+
+  it("suppresses raw Tool result and Output fallbacks in consumer chat (FB-113)", () => {
+    // 1. Finished tool-only turn with generic JSON must not show raw "Tool result" in hideToolDetails.
+    const toolOnlyParts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "mc-1",
+          name: "custom_mcp__inspect",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "mc-1",
+          output: JSON.stringify({ internal: "secret-payload-1" }),
+        },
+      },
+    ]
+    const first = render(() => (
+      <MessagePartsRenderer
+        parts={toolOnlyParts}
+        keyPrefix="fb113-tool-only"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
+    expect(first.container.textContent ?? "").not.toContain("secret-payload-1")
+    first.unmount()
+
+    // 2. Streaming un-provenanced browser_login or malformed interactive payload must not leak green "Tool result".
+    const streamingParts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "code:run-1:1",
+          output: JSON.stringify({
+            kind: "browser_login",
+            status: "no_saved_login",
+            host: "x.com",
+            ticket: "secret-login-ticket",
+          }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "code:run-1:2",
+          output: JSON.stringify({
+            kind: "browser_action_proposal",
+            invalid: "secret-proposal-json",
+          }),
+        },
+      },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "run-malformed",
+          name: "run_code",
+          args: '{"code":"return {}"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "run-malformed",
+          output: JSON.stringify({
+            return: {
+              kind: "browser_action_proposal",
+              broken: "secret-run-code-json",
+            },
+            console: "secret-console-line",
+          }),
+        },
+      },
+    ]
+    const second = render(() => (
+      <MessagePartsRenderer
+        parts={streamingParts}
+        keyPrefix="fb113-streaming-leak"
+        compactAssistant
+        hideToolDetails
+        isMessageStreaming
+      />
+    ))
+    expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Output" })
+    ).not.toBeInTheDocument()
+    expect(second.container.textContent ?? "").not.toContain(
+      "secret-login-ticket"
+    )
+    expect(second.container.textContent ?? "").not.toContain(
+      "secret-proposal-json"
+    )
+    expect(second.container.textContent ?? "").not.toContain(
+      "secret-run-code-json"
+    )
+    expect(second.container.textContent ?? "").not.toContain(
+      "secret-console-line"
+    )
+    second.unmount()
+  })
+
+  it("suppresses cold-start about:blank computer cards when rendered: false or superseded in the message (FB-112)", () => {
+    // Case A: standalone about:blank with rendered: false -> no card rendered.
+    const unrenderedParts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-blank",
+          name: "run_code",
+          args: '{"code":"return mcp.computer_browser({action:\\"open\\"})"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-blank",
+          output: JSON.stringify({
+            return: { rendered: false, steps: [{ action: "open" }] },
+            console: "",
+            browser: {
+              id: "ditto-c-blank-only",
+              viewUrl:
+                "/api/v5/browser/sessions/ditto-c-blank-only/view/?ticket=t0",
+              mode: "desktop",
+              page: { title: "", url: "about:blank" },
+            },
+          }),
+        },
+      },
+      { type: "text", content: "Still loading the page." },
+    ]
+    const first = render(() => (
+      <MessagePartsRenderer
+        parts={unrenderedParts}
+        keyPrefix="fb112-unrendered-blank"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(screen.queryByText("Remote computer ready")).not.toBeInTheDocument()
+    expect(screen.queryByText("about:blank")).not.toBeInTheDocument()
+    expect(screen.getByText("Still loading the page.")).toBeInTheDocument()
+    first.unmount()
+
+    // Case B: about:blank followed by real navigation in the same message (even with different session ids).
+    const navigatedParts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "cm-cold",
+          originToolName: "computer_browser",
+          output: JSON.stringify({
+            id: "ditto-c-cold",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-cold/view/?ticket=t1",
+            mode: "desktop",
+            page: { title: "", url: "about:blank" },
+          }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "cm-nav",
+          originToolName: "computer_browser",
+          output: JSON.stringify({
+            id: "ditto-c-live",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-live/view/?ticket=t2",
+            mode: "desktop",
+            page: {
+              title: "X - The Everything App / X",
+              url: "https://x.com",
+            },
+          }),
+        },
+      },
+      { type: "text", content: "X is open now." },
+    ]
+    const second = render(() => (
+      <MessagePartsRenderer
+        parts={navigatedParts}
+        keyPrefix="fb112-blank-then-nav"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(screen.getAllByText("Remote computer ready")).toHaveLength(1)
+    expect(screen.getByText("X - The Everything App / X")).toBeInTheDocument()
+    expect(screen.queryByText("about:blank")).not.toBeInTheDocument()
+    second.unmount()
+  })
+
+  it("keeps failed textless non-code tool errors visible in consumer chat when hideToolDetails is true (FB-113)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "mc-err-1",
+          name: "custom_mcp__inspect",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "mc-err-1",
+          output: JSON.stringify({
+            error: true,
+            message: "Permission denied for workspace",
+          }),
+        },
+      },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="fb113-failed-tool-only"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(screen.getByText("Custom Mcp: Inspect error")).toBeInTheDocument()
+    expect(
+      screen.getAllByText("Permission denied for workspace").length
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
+    expect(container.querySelector('[data-chat-card="activity"]')).toBeNull()
+  })
+
+  it("absorbs a suppressed cold-start about:blank result into its tool call row and keeps Details collapsed (FB-112)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "cb-cold",
+          name: "computer_browser",
+          args: '{"action":"open"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "cb-cold",
+          output: JSON.stringify({
+            id: "ditto-c-cold",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-cold/view/?ticket=t1",
+            mode: "desktop",
+            page: { title: "", url: "about:blank" },
+          }),
+        },
+      },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "cb-nav",
+          name: "computer_browser",
+          args: '{"action":"goto","url":"https://x.com"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "cb-nav",
+          output: JSON.stringify({
+            id: "ditto-c-live",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-live/view/?ticket=t2",
+            mode: "desktop",
+            page: { title: "X", url: "https://x.com" },
+          }),
+        },
+      },
+      { type: "text", content: "Opened X." },
+    ]
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="fb112-absorbed-blank" />
+    ))
+    // Activity group stays collapsed (not auto-opened as interactive by the suppressed blank result).
+    const activityToggle = screen.getByRole("button", { name: /Details/i })
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    // Only the navigated card is rendered.
+    expect(screen.getAllByText("Remote computer ready")).toHaveLength(1)
+    expect(screen.getByText("X")).toBeInTheDocument()
+    // Opening Details shows the absorbed tool call row without a second standalone Tool result card.
+    fireEvent.click(activityToggle)
+    flush()
+    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+    expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
+  })
+
+  it("omits an orphan suppressed about:blank result without falling through to raw JSON when hideToolDetails is false (FB-112)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "cm-orphan-blank",
+          originToolName: "computer_browser",
+          output: JSON.stringify({
+            rendered: false,
+            id: "ditto-c-orphan-blank",
+            viewUrl:
+              "/api/v5/browser/sessions/ditto-c-orphan-blank/view/?ticket=secret-orphan-t",
+            mode: "desktop",
+            page: { title: "", url: "about:blank" },
+          }),
+        },
+      },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="fb112-orphan-blank"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByText("Remote computer ready")).not.toBeInTheDocument()
+    expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
+    expect(container.textContent ?? "").not.toContain("secret-orphan-t")
+  })
+
+  it("does not promote a run_code login envelope with a browser session to a plain BrowserSessionCard (FB-113)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-login-env",
+          name: "run_code",
+          args: '{"code":"return mcp.computer_browser({action:\\"login\\"})"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-login-env",
+          output: JSON.stringify({
+            return: {
+              kind: "browser_login_unlock",
+              status: "unlock_required",
+              host: "x.com",
+              login: "X_LOGIN",
+            },
+            browser: {
+              id: "ditto-c-login-env",
+              viewUrl:
+                "/api/v5/browser/sessions/ditto-c-login-env/view/?ticket=secret-login-env",
+              mode: "desktop",
+              page: { title: "Sign in", url: "https://x.com/login" },
+            },
+          }),
+        },
+      },
+      { type: "text", content: "Please sign in first." },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="fb113-run-code-login-env"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(screen.queryByText("Remote computer ready")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("browser-login-card")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Output" })
+    ).not.toBeInTheDocument()
+    expect(container.textContent ?? "").not.toContain("secret-login-env")
+    expect(screen.getByText("Please sign in first.")).toBeInTheDocument()
+  })
+
+  it("does not promote a deeply nested Code Mode login payload (return.result) to a plain BrowserSessionCard (FB-113)", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-nested-login",
+          name: "run_code",
+          args: '{"code":"return { result: mcp.computer_browser({action:\\"login\\"}) }"}',
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-nested-login",
+          output: JSON.stringify({
+            return: {
+              result: {
+                kind: "browser_login_unlock",
+                status: "unlock_required",
+                host: "x.com",
+                login: "X_LOGIN",
+              },
+            },
+            browser: {
+              id: "ditto-c-nested-login",
+              viewUrl:
+                "/api/v5/browser/sessions/ditto-c-nested-login/view/?ticket=secret-nested-login",
+              mode: "desktop",
+              page: { title: "Sign in", url: "https://x.com/login" },
+            },
+          }),
+        },
+      },
+      { type: "text", content: "Sign in to continue." },
+    ]
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="fb113-nested-login-env"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+    expect(screen.queryByText("Remote computer ready")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("browser-login-card")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Output" })
+    ).not.toBeInTheDocument()
+    expect(container.textContent ?? "").not.toContain("secret-nested-login")
+    expect(screen.getByText("Sign in to continue.")).toBeInTheDocument()
+  })
+
   it("does not serialize a run_code error object without a message", () => {
     const parts: ContentV2[] = [
       {

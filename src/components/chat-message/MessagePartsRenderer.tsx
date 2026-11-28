@@ -104,7 +104,9 @@ import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
 import {
   findBrowserSessionInToolResult,
+  isAboutBlankBrowserSession,
   isBrowserToolName,
+  isSuppressedBlankBrowserResult,
   parseBrowserToolResult,
 } from "@/lib/browserToolResult"
 import { BrowserSessionCard } from "./BrowserSessionCard"
@@ -814,12 +816,34 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
-const isOtherGenerativeToolResult = (part: ContentV2) => {
+const hasLoginShapedPayload = (output: unknown, depth = 0): boolean => {
+  if (depth > 4 || output === null || output === undefined) return false
+  if (typeof output === "string") {
+    if (!output.includes("browser_login")) return false
+    if (isBrowserLoginOutput(output)) return true
+    try {
+      return hasLoginShapedPayload(JSON.parse(output), depth + 1)
+    } catch {
+      return false
+    }
+  }
+  if (typeof output !== "object") return false
+  if (isBrowserLoginOutput(output)) return true
+  return Object.values(output).some((child) =>
+    hasLoginShapedPayload(child, depth + 1)
+  )
+}
+
+const hasPromotedBrowserSession = (output: unknown) => {
+  if (hasLoginShapedPayload(output)) return false
+  const session = findBrowserSessionInToolResult(output)
+  return !!session && !isSuppressedBlankBrowserResult(output, session)
+}
+
+const isNonBrowserGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return (
     isGenerativeCardOutput(part.toolCallResponse?.output) ||
-    !!findBrowserSessionInToolResult(part.toolCallResponse?.output) ||
-    isBrowserLoginOutput(part.toolCallResponse?.output) ||
     isAskUserQuestionResult(part.toolCallResponse?.output)
   )
 }
@@ -979,12 +1003,31 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const result = rosterToolOf(part)
     return result ? parseAgentRosterUpdate(result.name, result.output) : null
   }
-  const isGenerativeToolResult = (part: ContentV2) =>
-    isOtherGenerativeToolResult(part) ||
-    hasConnectionOffers(part) ||
-    hasAccountAction(part) ||
-    !!agentRosterOf(part) ||
-    !!agentRosterUpdateOf(part)
+  const isBrowserLoginToolResult = (part: ContentV2) => {
+    if (part.type !== "tool_result" || !part.toolCallResponse) return false
+    const resolved =
+      toolCallNames().get(part.toolCallResponse.id) ??
+      part.toolCallResponse.originToolName
+    return (
+      (resolved === "browser_login" || resolved === "computer_browser") &&
+      isBrowserLoginOutput(part.toolCallResponse.output)
+    )
+  }
+  const isGenerativeToolResult = (part: ContentV2, partIndex: number) => {
+    const browserPromoted =
+      part.type === "tool_result" &&
+      !suppressedBlankBrowserIndices().has(partIndex) &&
+      hasPromotedBrowserSession(part.toolCallResponse?.output)
+    return (
+      isNonBrowserGenerativeToolResult(part) ||
+      browserPromoted ||
+      isBrowserLoginToolResult(part) ||
+      hasConnectionOffers(part) ||
+      hasAccountAction(part) ||
+      !!agentRosterOf(part) ||
+      !!agentRosterUpdateOf(part)
+    )
+  }
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
@@ -1033,6 +1076,51 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         )
     )
   )
+  const nonImagePartIndexByPart = createMemo(() => {
+    const map = new Map<ContentV2, number>()
+    nonImageParts().forEach((part, index) => map.set(part, index))
+    return map
+  })
+
+  // Suppress cold-start `about:blank` browser cards when the tool reported
+  // `rendered: false` or when a subsequent navigated browser card exists in
+  // the same message (FB-112).
+  const suppressedBlankBrowserIndices = createMemo(() => {
+    const parts = nonImageParts()
+    const suppressed = new Set<number>()
+    const blankIndices: number[] = []
+    let lastNonBlankIndex = -1
+    parts.forEach((part, index) => {
+      if (!part.toolCallResponse) return
+      const output = part.toolCallResponse.output
+      const session =
+        part.type === "tool_result"
+          ? findBrowserSessionInToolResult(output)
+          : part.type === "tool_result_image"
+            ? parseBrowserToolResult(output)
+            : null
+      if (!session) return
+      if (isSuppressedBlankBrowserResult(output, session)) {
+        suppressed.add(index)
+        return
+      }
+      if (isAboutBlankBrowserSession(session)) {
+        blankIndices.push(index)
+        return
+      }
+      if (
+        part.type === "tool_result" &&
+        getToolResultError(parseStructuredRecord(output), t)
+      ) {
+        return
+      }
+      lastNonBlankIndex = index
+    })
+    for (const idx of blankIndices) {
+      if (idx < lastNonBlankIndex) suppressed.add(idx)
+    }
+    return suppressed
+  })
 
   // A deferred feed part keeps its place: it is a placeholder for something
   // the feed chose to show (usually a card), not a Details step.
@@ -1245,7 +1333,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       // the generic "Worked" disclosure creates a second shell, hides its
       // controls, and makes the card feel like tool-log chrome instead of part
       // of the conversation.
-      if (isGenerativeToolResult(part)) {
+      if (isGenerativeToolResult(part, index)) {
         flushActivity()
         items.push({
           type: "part",
@@ -1328,7 +1416,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const isRefusedView =
           !!refusedViewCallId &&
           viewResult().refusedCallIds.has(refusedViewCallId)
+        const isFailedToolResult =
+          part.type === "tool_result" &&
+          !!getToolResultError(
+            parseStructuredRecord(part.toolCallResponse?.output),
+            t,
+            toolName
+          )
         const isOnlyToolOutput =
+          (!props.hideToolDetails || isFailedToolResult) &&
           !props.isMessageStreaming &&
           !hasAnswer &&
           !isCodeExecution &&
@@ -1615,12 +1711,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   // rendering (search/memory cards, artifacts, run_code, generative cards).
   // Generic MCP payloads and error envelopes read better as the call row's
   // status + expandable detail than as a second, near-identical card.
-  const isAbsorbedToolResult = (part: ContentV2): boolean => {
+  const isAbsorbedToolResult = (
+    part: ContentV2,
+    partIndex: number,
+    inAnswer = false
+  ): boolean => {
     if (part.type !== "tool_result" || !part.toolCallResponse?.id) return false
     const originToolName = toolCallNames().get(part.toolCallResponse.id)
     // Orphan results (call missing from this message) keep their own card.
     if (!originToolName) return false
-    if (isGenerativeToolResult(part)) return false
+    if (isGenerativeToolResult(part, partIndex)) return false
     // Approval cards outside the generative registry (tool approval,
     // browser action, feedback follow-up) are answered here: absorbed, they
     // rendered as a JSON "Result" under the call and could not be approved.
@@ -1636,7 +1736,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       parseBrowserLoginResult(parsedOutput)
     )
       return false
-    if (getToolResultError(parsedOutput, t, originToolName)) return true
+    if (getToolResultError(parsedOutput, t, originToolName)) {
+      // In consumer chat answers the matching tool_call row is hidden inside
+      // Details, so a promoted failure must render its own sanitized error card.
+      return !(inAnswer && props.hideToolDetails)
+    }
     if (originToolName === "artifacts" && !isStringFallback) return false
     if (originToolName === "run_code" && !isStringFallback) return false
     // Tool search results have their own card (ToolSearchResultsCard).
@@ -1820,12 +1924,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   // only reason it is in the answer. Login, question, approval and generative
   // cards keep their own rendering, and a failed result keeps its error: a
   // stale session must not read as "browser ready" over a script failure.
-  const answerBrowserSessionOf = (part: ContentV2) => {
+  const answerBrowserSessionOf = (part: ContentV2, index: number) => {
     if (!props.compactAssistant || part.type !== "tool_result") return null
+    if (suppressedBlankBrowserIndices().has(index)) return null
     const output = part.toolCallResponse?.output
     if (
       isGenerativeCardOutput(output) ||
-      isBrowserLoginOutput(output) ||
+      hasLoginShapedPayload(output) ||
+      isBrowserLoginToolResult(part) ||
       isAskUserQuestionResult(output) ||
       getInteractiveToolResultRecord(output)
     )
@@ -1835,7 +1941,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // the run failed, and it takes the ordinary path that shows it.
     const { parsedOutput } = parseToolResultOutput(part)
     if (getToolResultError(parsedOutput, t)) return null
-    return findBrowserSessionInToolResult(output)
+    const session = findBrowserSessionInToolResult(output)
+    return session && !isSuppressedBlankBrowserResult(output, session)
+      ? session
+      : null
   }
 
   const renderPart = (
@@ -1959,7 +2068,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const result = part.toolCall
             ? toolResultPartsById().get(part.toolCall.id)
             : undefined
-          return result && isAbsorbedToolResult(result) ? result : undefined
+          if (!result) return undefined
+          const resultIndex = nonImagePartIndexByPart().get(result) ?? -1
+          return isAbsorbedToolResult(result, resultIndex) ? result : undefined
         }
         const resultError = () => {
           const result = absorbedResult()
@@ -2222,9 +2333,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           part.toolCallResponse.output
         )
         if (browserSession) {
+          const showSessionCard =
+            !suppressedBlankBrowserIndices().has(index) &&
+            !isSuppressedBlankBrowserResult(
+              part.toolCallResponse.output,
+              browserSession
+            )
+          if (!showSessionCard && !part.content) return null
           return (
             <div class="space-y-3">
-              <BrowserSessionCard session={browserSession} />
+              <Show when={showSessionCard}>
+                <BrowserSessionCard session={browserSession} />
+              </Show>
               <Show when={part.content}>
                 <img
                   src={part.content!}
@@ -2367,12 +2487,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (!part.toolCallResponse) return null
         // Generic and error results render inside their tool call row (status
         // + disclosure); a second standalone card would just duplicate it.
-        if (isAbsorbedToolResult(part)) return null
+        if (isAbsorbedToolResult(part, index, inAnswer)) return null
         // In the answer, a result promoted because it carries a live browser
         // is that browser and nothing else. Its envelope (session id, view
         // ticket, console, /results paths) is tool detail (FB-113).
         if (inAnswer) {
-          const answerSession = answerBrowserSessionOf(part)
+          const answerSession = answerBrowserSessionOf(part, index)
           if (answerSession)
             return <BrowserSessionCard session={answerSession} />
         }
@@ -2388,8 +2508,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
 
         // Huge generic payloads are deferred until asked for; rendering them
-        // inline stalls the transcript.
-        if (isOversizedToolResult(output)) {
+        // inline stalls the transcript. In consumer chat answers, skip the raw
+        // fallback dump so cards/errors can still run without leaking JSON.
+        if (
+          isOversizedToolResult(output) &&
+          !(inAnswer && props.hideToolDetails)
+        ) {
           const oversizedResultKey = `${key}-tool-result-oversized`
           const getOversizedOpen = () =>
             collapsedStates()[oversizedResultKey] ?? false
@@ -2540,7 +2664,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
         if (isBrowserToolName(resolvedToolName)) {
           const session = parseBrowserToolResult(parsedOutput)
-          if (session) return <BrowserSessionCard session={session} />
+          if (session) {
+            if (
+              suppressedBlankBrowserIndices().has(index) ||
+              isSuppressedBlankBrowserResult(parsedOutput, session)
+            ) {
+              return null
+            }
+            return <BrowserSessionCard session={session} />
+          }
         }
 
         // The connected-account card is bound to the one tool allowed to
@@ -3166,10 +3298,24 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           // whole envelope, not just `return`: a script that replied with only
           // a page title leaves the session in the backend's `browser` field
           // (ditto-assistant/backend#2659).
-          const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
+          const rawRunBrowserSession = hasLoginShapedPayload(parsedOutput)
+            ? null
+            : findBrowserSessionInToolResult(parsedOutput)
+          const runBrowserSession =
+            rawRunBrowserSession &&
+            !suppressedBlankBrowserIndices().has(index) &&
+            !isSuppressedBlankBrowserResult(parsedOutput, rawRunBrowserSession)
+              ? rawRunBrowserSession
+              : null
+          const hideRawCodeDetails = inAnswer && !!props.hideToolDetails
+          if (hideRawCodeDetails && !runErr) {
+            return runBrowserSession ? (
+              <BrowserSessionCard session={runBrowserSession} />
+            ) : null
+          }
           const getRunOpen = () => collapsedStates()[toolResultKey] ?? false
           const jsonOutputText = () => {
-            if (!hasReturn) return null
+            if (!hasReturn || hideRawCodeDetails) return null
             try {
               const value = typeof ret === "string" ? JSON.parse(ret) : ret
               const serialized = JSON.stringify(value, null, 2)
@@ -3227,7 +3373,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         {runErr}
                       </div>
                     </Show>
-                    <Show when={hasReturn}>
+                    <Show when={hasReturn && !hideRawCodeDetails}>
                       <div class="space-y-1">
                         <div class="text-xs font-medium text-muted-foreground">
                           <T>Result</T>
@@ -3264,7 +3410,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         </Show>
                       </div>
                     </Show>
-                    <Show when={consoleText}>
+                    <Show when={consoleText && !hideRawCodeDetails}>
                       <div class="space-y-1">
                         <div class="text-xs font-medium text-muted-foreground">
                           <T>Console</T>
@@ -3274,7 +3420,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         </pre>
                       </div>
                     </Show>
-                    <Show when={!hasReturn && !consoleText && !runErr}>
+                    <Show
+                      when={
+                        (!hasReturn || hideRawCodeDetails) &&
+                        (!consoleText || hideRawCodeDetails) &&
+                        !runErr
+                      }
+                    >
                       <div class="text-xs text-muted-foreground italic">
                         <T>No output.</T>
                       </div>
@@ -3285,6 +3437,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           )
         }
+
+        // Consumer chat answers never render raw fallback tool JSON blocks
+        // (FB-113); legitimate cards and errors have already returned above.
+        if (inAnswer && props.hideToolDetails) return null
 
         // Fallback for old formats, plain text, or MCP tool results
         const isXML = isStringFallback && output.trim().startsWith("<")
@@ -3635,7 +3791,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const hasInteractiveToolResult = createMemo(() =>
       groupProps.items.some(
         (item) =>
-          isGenerativeToolResult(item.part) ||
+          isGenerativeToolResult(item.part, item.index) ||
           (item.part.type === "tool_call" &&
             isAskUserQuestionTool(item.part.toolCall?.name ?? ""))
       )
