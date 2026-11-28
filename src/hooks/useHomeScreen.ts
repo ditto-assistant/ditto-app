@@ -108,8 +108,12 @@ const isUserActivelyTyping = (): boolean => {
   }
   if (softKeyboardOpen()) return true
   if (!(active instanceof HTMLElement)) return false
+  const editableHost = active.closest("[contenteditable]")
   if (
-    active.matches("textarea, [contenteditable]:not([contenteditable='false'])")
+    active.matches("textarea") ||
+    active.isContentEditable ||
+    (editableHost !== null &&
+      editableHost.getAttribute("contenteditable") !== "false")
   ) {
     return true
   }

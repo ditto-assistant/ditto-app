@@ -835,6 +835,29 @@ describe("BrowserSurface computer desktop mode", () => {
       })
     )
     await screen.findByText(/Reconnecting to live computer/)
+
+    // A successful tab switch after disconnect clears the red status dot.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "disconnected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByRole("button", { name: "Reconnect" })
+    expect(document.querySelector(".bg-destructive")).not.toBeNull()
+    vi.mocked(listBrowserTabs).mockResolvedValueOnce([
+      { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+      { id: "1", url: "https://x.com", title: "Tab 2", active: false },
+    ])
+    vi.mocked(activateBrowserTab).mockResolvedValueOnce(desktopSession)
+    fireEvent.click(
+      await screen.findByRole("tab", { name: "Tab 2" }, { timeout: 4000 })
+    )
+    await waitFor(() =>
+      expect(document.querySelector(".bg-destructive")).toBeNull()
+    )
   })
 
   it("docks minimized at the top and hides the iframe when opened minimized with mobile keyboard open", async () => {

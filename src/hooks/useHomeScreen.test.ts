@@ -676,6 +676,28 @@ describe("useHomeScreen browser auto-open", () => {
       dateInput.blur()
       dateInput.remove()
     }
+
+    // Focused descendant inheriting editability from a contenteditable ancestor opens minimized.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    const editorHost = document.createElement("div")
+    editorHost.setAttribute("contenteditable", "true")
+    const editorChild = document.createElement("span")
+    editorChild.tabIndex = 0
+    editorHost.appendChild(editorChild)
+    document.body.appendChild(editorHost)
+    try {
+      editorChild.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(true)
+    } finally {
+      editorChild.blur()
+      editorHost.remove()
+    }
   })
 })
 

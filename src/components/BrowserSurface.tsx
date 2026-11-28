@@ -201,6 +201,7 @@ export default function BrowserSurface() {
       )
       setDisconnected(false)
       setConnectionError(false)
+      setStreamState((prev) => (prev === "disconnected" ? "idle" : prev))
     } catch {
       if (!disposed && seq === sessionRequestSeq) setConnectionError(true)
     } finally {
@@ -522,11 +523,7 @@ export default function BrowserSurface() {
       : desktopHeaderLabel() || "Browser"
 
   const desktopStatusDotClass = () => {
-    if (
-      disconnected() ||
-      connectionError() ||
-      streamState() === "disconnected"
-    ) {
+    if (disconnected() || connectionError()) {
       return "size-2 shrink-0 rounded-full bg-destructive"
     }
     if (
