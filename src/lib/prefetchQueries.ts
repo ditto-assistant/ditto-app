@@ -150,16 +150,16 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     // background alongside the agent directory.
     void queryClient.prefetchQuery({
       queryKey: sidebarCountsKey,
-      queryFn: async () => {
+      queryFn: async ({ signal }) => {
         const counts = await fetchDittoAPIOrThrow(
           () => chatSidebarCountsUrl(uid, ""),
           ChatSidebarCountsSchema,
-          { expectedUserID: uid }
+          { expectedUserID: uid, signal }
         )
         if (getActiveAuth().currentUser?.uid !== uid) {
           throw new Error("Active account changed during counts prefetch")
         }
-        if (counts && Array.isArray(counts.providers)) {
+        if (!signal?.aborted && counts && Array.isArray(counts.providers)) {
           writeAgentsHomeCountsSnapshot(uid, "", counts)
         }
         return counts

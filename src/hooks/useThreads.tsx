@@ -1352,6 +1352,7 @@ export function ThreadProvider(props: {
           exact: true,
         })
         if (user()?.uid !== uid || activeKgID() !== kgID) {
+          queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
           return true
         }
         // The server persisted this read even if the user switched chats while
@@ -1384,6 +1385,7 @@ export function ThreadProvider(props: {
           exact: true,
         })
         if (user()?.uid !== uid || activeKgID() !== kgID) {
+          queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
           return true
         }
         markAgentDirectoryChatRead(

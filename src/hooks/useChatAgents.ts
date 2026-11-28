@@ -65,7 +65,10 @@ import {
 } from "@/api/chatSidebar"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getActiveAuth } from "@/lib/firebase"
-import { patchAgentInHomeSnapshot } from "@/lib/agentsHomeSnapshot"
+import {
+  agentsHomeSnapshotClearGeneration,
+  patchAgentInHomeSnapshot,
+} from "@/lib/agentsHomeSnapshot"
 
 export const CHAT_AGENTS_QUERY_KEY = "chatAgents"
 export const CHAT_AGENT_THREADS_QUERY_KEY = "chatAgentThreads"
@@ -284,7 +287,8 @@ export function useCreateChatAgent() {
 export function applyUpdatedChatAgentToCache(
   queryClient: QueryClient,
   updated: ChatAgent,
-  uid?: string
+  uid?: string,
+  options?: { skipSnapshot?: boolean }
 ): void {
   const targetKg = updated.kgId || ""
   const isMain =
@@ -448,31 +452,47 @@ export function applyUpdatedChatAgentToCache(
   // Persist renames / avatar customizations / status changes synchronously to
   // the local Agents home snapshot so the next cold launch paints the updated
   // identity on frame 0 without waiting for a directory refetch.
-  for (const targetUid of snapshotUids) {
-    patchAgentInHomeSnapshot(targetUid, normalizedUpdated)
+  if (!options?.skipSnapshot) {
+    for (const targetUid of snapshotUids) {
+      patchAgentInHomeSnapshot(targetUid, normalizedUpdated)
+    }
   }
 }
 
 export function useUpdateChatAgent() {
   const t = useT()
   const queryClient = useQueryClient()
-  const capturedUids = new WeakMap<object, string>()
+  const capturedScopes = new WeakMap<
+    object,
+    { uid: string; clearGeneration: number }
+  >()
   return useMutation(() => ({
     mutationFn: async (vars: {
       agentId: string
       input: UpdateChatAgentInput
       kg?: string
     }) => {
-      capturedUids.set(vars, getActiveAuth().currentUser?.uid ?? "")
+      const uid = getActiveAuth().currentUser?.uid ?? ""
+      capturedScopes.set(vars, {
+        uid,
+        clearGeneration: uid ? agentsHomeSnapshotClearGeneration(uid) : 0,
+      })
       return unwrap(
         await updateChatAgent(vars.agentId, vars.input, vars.kg || undefined),
         "Failed to update agent"
       )
     },
     onSuccess: (updated, vars) => {
-      const capturedUid = capturedUids.get(vars)
-      capturedUids.delete(vars)
-      applyUpdatedChatAgentToCache(queryClient, updated, capturedUid)
+      const captured = capturedScopes.get(vars)
+      capturedScopes.delete(vars)
+      const clearedSinceStart = Boolean(
+        captured?.uid &&
+        agentsHomeSnapshotClearGeneration(captured.uid) !==
+          captured.clearGeneration
+      )
+      applyUpdatedChatAgentToCache(queryClient, updated, captured?.uid, {
+        skipSnapshot: clearedSinceStart,
+      })
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },

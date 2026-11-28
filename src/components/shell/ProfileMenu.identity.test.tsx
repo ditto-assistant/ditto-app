@@ -168,6 +168,8 @@ describe("useProfileIdentity (DITTO-1795)", () => {
     state.isLoading = false
     state.profile = {
       data: { firstName: "Peyton", lastName: "Spencer", avatarURL: undefined },
+      isSuccess: true,
+      isRefetchError: false,
       isPending: false,
       isLoading: false,
     }

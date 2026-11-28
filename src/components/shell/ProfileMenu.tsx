@@ -60,7 +60,7 @@ export function useProfileIdentity() {
   })
 
   const name = createMemo(() => {
-    if (profile.isPending || profile.isLoading) {
+    if (Boolean(auth.isLoading?.()) || profile.isPending || profile.isLoading) {
       const saved = remembered()
       if (saved?.profile?.name) return saved.profile.name
       return identityDisplayName(
@@ -88,7 +88,7 @@ export function useProfileIdentity() {
   // account email, which put every new (handle-less) user's address on
   // screen in the sidebar (DITTO-1795).
   const detail = createMemo(() => {
-    if (profile.isPending || profile.isLoading) {
+    if (Boolean(auth.isLoading?.()) || profile.isPending || profile.isLoading) {
       const savedHandle = remembered()?.profile?.handle
       return savedHandle ? `@${savedHandle.replace(/^@+/, "")}` : ""
     }

@@ -210,9 +210,16 @@ async function refreshDirectoryHead(
       !keyQ &&
       keyUid &&
       getActiveAuth().currentUser?.uid === keyUid &&
+      Array.isArray(page.agents) &&
       Array.isArray(next.pages[0]?.agents)
     ) {
-      writeAgentsHomeDirectorySnapshot(keyUid, keyKg, next.pages[0]!)
+      const mergedById = new Map(
+        next.pages[0]!.agents.map((current) => [current.id, current])
+      )
+      writeAgentsHomeDirectorySnapshot(keyUid, keyKg, {
+        ...page,
+        agents: page.agents.map((agent) => mergedById.get(agent.id) ?? agent),
+      })
     }
     if (query.state.fetchStatus === "idle") return
   }

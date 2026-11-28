@@ -544,6 +544,7 @@ export function patchAgentInHomeSnapshot(
     found = true
     return {
       ...candidate,
+      id: isMain ? normalized.id : candidate.id,
       kind: isMain ? "main" : candidate.kind,
       name: normalized.name,
       status: normalized.status,
@@ -648,12 +649,26 @@ export function clearAgentUnreadInHomeSnapshot(
   })
 }
 
+const clearGenerationsByUid = new Map<string, number>()
+let clearAllGeneration = 0
+
+/**
+ * Monotonic generation bumped whenever snapshots for `uid` (or all accounts)
+ * are cleared, so in-flight mutations started before sign-out do not recreate
+ * a cleared snapshot when they resolve.
+ */
+export function agentsHomeSnapshotClearGeneration(uid: string): number {
+  return clearAllGeneration + (clearGenerationsByUid.get(uid) ?? 0)
+}
+
 /**
  * Remove Agents home snapshots for `uid` across every API-base and Space scope
  * without touching other signed-in accounts.
  */
 export function clearAgentsHomeSnapshot(uid: string): void {
-  if (!uid || typeof localStorage === "undefined") return
+  if (!uid) return
+  clearGenerationsByUid.set(uid, (clearGenerationsByUid.get(uid) ?? 0) + 1)
+  if (typeof localStorage === "undefined") return
   for (const key of [...parsedCache.keys()]) {
     if (uidFromSnapshotKey(key) === uid) parsedCache.delete(key)
   }
@@ -673,6 +688,7 @@ export function clearAgentsHomeSnapshot(uid: string): void {
 }
 
 export function clearAllAgentsHomeSnapshots(): void {
+  clearAllGeneration += 1
   parsedCache.clear()
   lastWrittenStates.clear()
   if (typeof localStorage === "undefined") return
