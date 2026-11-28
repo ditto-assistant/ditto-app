@@ -1816,10 +1816,33 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       ? part.content
       : removeInlineGeneratedImageArtifactLinks(part.content)
 
+  // The live browser a promoted tool result carries, when the browser is the
+  // only reason it is in the answer. Login, question, approval and generative
+  // cards keep their own rendering, and a failed result keeps its error: a
+  // stale session must not read as "browser ready" over a script failure.
+  const answerBrowserSessionOf = (part: ContentV2) => {
+    if (!props.compactAssistant || part.type !== "tool_result") return null
+    const output = part.toolCallResponse?.output
+    if (
+      isGenerativeCardOutput(output) ||
+      isBrowserLoginOutput(output) ||
+      isAskUserQuestionResult(output) ||
+      getInteractiveToolResultRecord(output)
+    )
+      return null
+    // No tool name: run_code is exempt from the generic error box, but any
+    // truthy error (a string, `true` with a message, an object) still means
+    // the run failed, and it takes the ordinary path that shows it.
+    const { parsedOutput } = parseToolResultOutput(part)
+    if (getToolResultError(parsedOutput, t)) return null
+    return findBrowserSessionInToolResult(output)
+  }
+
   const renderPart = (
     part: ContentV2,
     index: number,
-    isVisible = () => true
+    isVisible = () => true,
+    inAnswer = false
   ) => {
     const key = `${props.keyPrefix}-${index}`
 
@@ -2345,6 +2368,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // Generic and error results render inside their tool call row (status
         // + disclosure); a second standalone card would just duplicate it.
         if (isAbsorbedToolResult(part)) return null
+        // In the answer, a result promoted because it carries a live browser
+        // is that browser and nothing else. Its envelope (session id, view
+        // ticket, console, /results paths) is tool detail (FB-113).
+        if (inAnswer) {
+          const answerSession = answerBrowserSessionOf(part)
+          if (answerSession)
+            return <BrowserSessionCard session={answerSession} />
+        }
         const { rawOutput, output, parsedOutput, isStringFallback } =
           parseToolResultOutput(part)
 
@@ -3109,8 +3140,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             typeof parsedOutput?.console === "string"
               ? parsedOutput.console
               : ""
+          // The sandbox writes a string; a boolean or object error (an MCP
+          // envelope a script returned as-is) still names its failure, by a
+          // text field only: the object itself is never serialized here.
+          const runErrValue: unknown = parsedOutput?.error
+          const runErrText = (...values: unknown[]) =>
+            values.find(
+              (value): value is string =>
+                typeof value === "string" && !!value.trim()
+            )
+          const runErrRecord = parseStructuredRecord(runErrValue)
           const runErr =
-            typeof parsedOutput?.error === "string" ? parsedOutput.error : ""
+            typeof runErrValue === "string"
+              ? runErrValue
+              : runErrValue === false || runErrValue == null
+                ? ""
+                : (runErrText(
+                    runErrRecord?.message,
+                    runErrRecord?.detail,
+                    parsedOutput?.message,
+                    parsedOutput?.detail
+                  ) ?? t(msg("The script failed without details.")))
           // A script that drove the remote browser gets the same card a direct
           // browser tool call does; the envelope stays below it. Search the
           // whole envelope, not just `return`: a script that replied with only
@@ -3898,7 +3948,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     part: ContentV2
     index: number
     isVisible: () => boolean
-  }) => renderPart(bodyProps.part, bodyProps.index, bodyProps.isVisible)
+    inAnswer?: boolean
+  }) =>
+    renderPart(
+      bodyProps.part,
+      bodyProps.index,
+      bodyProps.isVisible,
+      bodyProps.inAnswer
+    )
 
   // A suggested team (or a change to one) is chosen here, reactively, so a
   // result drawn before the suggest_agents flag loaded becomes the card once
@@ -3907,6 +3964,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     part: ContentV2
     index: number
     isVisible: () => boolean
+    inAnswer?: boolean
   }) => (
     <Show
       when={agentRosterOf(bodyProps.part)}
@@ -3918,6 +3976,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               part={bodyProps.part}
               index={bodyProps.index}
               isVisible={bodyProps.isVisible}
+              inAnswer={bodyProps.inAnswer}
             />
           }
         >
@@ -3933,6 +3992,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     part: ContentV2
     index: number
     isVisible?: () => boolean
+    /** Drawn as part of the answer, outside the Details disclosure. */
+    inAnswer?: boolean
   }) => {
     if (props.feed && partProps.part.deferred)
       return (
@@ -3945,6 +4006,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               part={full}
               index={partProps.index}
               isVisible={partProps.isVisible ?? (() => true)}
+              inAnswer={partProps.inAnswer}
             />
           )}
         />
@@ -3954,6 +4016,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         part={partProps.part}
         index={partProps.index}
         isVisible={partProps.isVisible ?? (() => true)}
+        inAnswer={partProps.inAnswer}
       />
     )
   }
@@ -4018,6 +4081,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       keyPrefix={`${props.keyPrefix}-earlier-${parts[0]?.index ?? 0}`}
       genUIEnabled={props.genUIEnabled}
       compactAssistant={props.compactAssistant}
+      // Earlier parts of a chat reply are still the reply: tool detail stays
+      // hidden there too (FB-113).
+      hideToolDetails={props.hideToolDetails}
       feed={props.feed ? { ...props.feed, earlier: true } : undefined}
     />
   )
@@ -4205,7 +4271,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               const standalonePart = () => {
                 const value = item()
                 return value.type === "part" ? (
-                  <RenderedPart part={value.part} index={value.index} />
+                  <RenderedPart
+                    part={value.part}
+                    index={value.index}
+                    inAnswer
+                  />
                 ) : null
               }
               // A text part is the answer: it keeps ONE MarkdownRenderer for
